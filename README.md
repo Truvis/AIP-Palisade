@@ -2,9 +2,295 @@
 
 Windows 10/11 security posture scanner, hardening console and change journal in a single PowerShell file. It ships as two builds of the same code: `dist/Palisade.Source.ps1`, the commented build where every function has comment-based help, and `dist/Palisade.ps1`, the production build with comments and blank lines removed. Neither is encoded or minified beyond that, and the build proves them equivalent (see Build and test). It runs 565 checks: 227 curated checks with risk notes, ATT&CK mapping and Microsoft sources, plus 338 checks generated from the Microsoft Security Baseline for Windows 11 25H2, which bring 437 of that baseline's 443 settings under Palisade (99%). It inventories what is running and persisting, shows which settings differ from Windows defaults, and changes settings only through a before/after review. Hardening profiles are JSON files you can load, preview and apply (nine ship with it), and everything the window does also has a command-line form. Every change is verified, written to a hash-chained journal, and can later be restored or replayed.
 
+![The Overview tab: posture score, Microsoft baseline compliance, the hardening profiles, top findings and results by category](docs/screens/Palisade-1-overview.png)
+
+<sub>The Overview tab, drawn with sample data. See <a href="#screenshots">Screenshots</a> for what the pictures do and do not show.</sub>
+
+> [!WARNING]
+> **Run the first copy on a disposable VM.** Palisade changes security settings on the PC it runs on. Up to and including 1.10.0 its PowerShell has been checked by static analysis and against Python models of its logic, but the window, the engine, the command line and the Pester suites have not yet been run on Windows. [Validation status](#validation-status) lists what has and has not been exercised, and `docs/REVIEW.md` ends with the smoke-test commands for each version.
+
 Palisade was called Bulwark before 1.1. On first run it copies an existing `%ProgramData%\Bulwark\changes.jsonl` into `%ProgramData%\Palisade` (byte for byte, so the hash chain stays valid) and logs that it did.
 
 Running Palisade is Windows-only. Building, the rule tests, the combination harness and the catalog export also work on macOS and Linux.
+
+## Contents
+
+- [Why Palisade](#why-palisade)
+- [How it works](#how-it-works): [the pieces](#the-pieces), [a check is data](#a-check-is-data), [what a scan does](#what-a-scan-does), [what a change does](#what-a-change-does), [the journal](#the-journal-is-a-hash-chain), [inventory scoring](#how-an-inventory-item-is-scored), [the build](#how-the-build-keeps-it-honest)
+- [Screenshots](#screenshots)
+- Reference: [Run it](#run-it-windows), [What you get](#what-you-get), [Profiles](#profiles), [Command line](#command-line), [Seeing what is not default](#seeing-what-is-not-default), [How a change works](#how-a-change-works), [Inventory heuristics](#inventory-heuristics), [Build and test](#build-and-test), [Validation status](#validation-status), [Limitations and blind spots](#limitations-and-blind-spots), [Layout](#layout)
+
+## Why Palisade
+
+Hardening a Windows workstation usually means choosing between two kinds of tool, and each leaves a gap.
+
+- **Scanners** report what is wrong and stop there. The fixes are made by hand in a dozen consoles, and nothing records what the values were before.
+- **Hardening scripts** write values in bulk. Most show no preview, do not read a value back to see whether it took, and cannot undo what they did. Group Policy, Intune or Defender Tamper Protection can reject or overwrite a local write, and the script still reports success.
+
+Palisade puts the scan, the change and the record of the change into one tool, and keeps a person in the loop for every write.
+
+| The gap | What Palisade does about it |
+|---|---|
+| A setting that was "hardened" but did not stick | Every write is read back. A value that was written but is not in effect is reported as `NotEffective`, never as success. |
+| No way back | Every attempted change is appended to a journal with its before, after and read-back values. A batch can be restored (undo) or replayed (re-apply, also on another PC). |
+| Changes nobody looked at | Nothing is written until a review lists each change with its before and after values, impact, restart, whether it can be undone, and the side effects people may notice. A change that could cut off the person running it (turning off Remote Desktop over a Remote Desktop session) starts unticked and is confirmed twice. |
+| "Is this setting the Windows default?" has no published answer | Microsoft publishes no single list of Windows defaults. Palisade combines documented defaults, the Policies keys, and an exact reference snapshot of a clean installation of the same build and edition. |
+| Persistence hides among ordinary autostarts | 81 startup and load locations, following the categories of Sysinternals Autoruns, each with what a default Windows holds there. Anything else is scored by signer, path and command line, and every flag says why. |
+| A tool you cannot audit | One plain PowerShell file: no installer, nothing downloaded, no web requests. The commented build is the one to read, and the build proves the production build has the same syntax tree apart from comments. |
+| Advice without sources | Every check says what it does, the side effects people may notice, its ATT&CK techniques and its Microsoft sources, and whether that text was verified against the pages it cites or inferred from how the setting works. |
+
+Who it is for:
+
+- **Hardening a standalone or small-office PC**, with a profile that fits it (Essential, Strict, Microsoft Security Baseline, Home PC, Gaming PC, Developer workstation, Small office, Travel laptop, High security) or one check at a time.
+- **Triage of a PC you do not trust yet.** `-NoGui` is a read-only scan of the settings and of everything running and persisting, written as HTML, CSV and JSON. It changes no setting, but it does write its reports and a log to disk, so capture memory and disk first if the PC may be evidence.
+- **Drift from a known-good build.** Save a reference snapshot on a clean installation, then list every setting on any PC that differs from it.
+
+It is not a replacement for Group Policy or Intune on a managed fleet. Policy wins: when policy keeps another value in force, Palisade says so (`NotEffective`) instead of fighting it.
+
+## How it works
+
+### The pieces
+
+Palisade is one script with three layers: data generated at build time, an engine that reads and changes Windows, and two front ends that drive the same engine.
+
+```mermaid
+flowchart TB
+  subgraph FRONT["Front ends"]
+    direction LR
+    GUI["WPF window<br/>every task runs in a background runspace"]
+    CLI["Command line<br/>same engine functions, same review"]
+  end
+  subgraph DATA["Data embedded at build time"]
+    direction LR
+    CAT["Check catalog<br/>565 checks"]
+    RUL["Inventory rules<br/>weights, startup-location defaults"]
+    PRF["Profiles<br/>nine built in"]
+  end
+  subgraph ENGINE["Engine"]
+    direction LR
+    EVAL["Evaluator<br/>Pass, Fail, Warn, Info"]
+    INV["Inventory<br/>collectors and scoring"]
+    CHG["Change engine<br/>plan, apply, read back"]
+    SNAP["Reference snapshots<br/>save and compare"]
+  end
+  PROV["Providers: 18 kinds of target<br/>read, write, format, compare"]
+  WIN[("Windows<br/>registry, services, Defender, firewall,<br/>audit and security policy, tasks, WMI")]
+  JRN[("Journal<br/>hash-chained changes.jsonl")]
+  REP["Reports<br/>HTML, CSV, JSON"]
+  FRONT --> ENGINE
+  DATA --> ENGINE
+  EVAL --> PROV
+  CHG --> PROV
+  SNAP --> PROV
+  INV --> WIN
+  PROV <--> WIN
+  CHG --> JRN
+  ENGINE --> REP
+```
+
+- **Every changeable setting is a target of one kind.** There are 18 kinds: registry values, services, Defender preferences, ASR rules, firewall profiles and rules, SMB settings, optional features, audit policy, security policy, event logs, local users, Store apps, scheduled tasks, processes, WMI subscriptions, shares and Startup folder files. Each kind implements the same small interface (read the state, write it, format it, work out its effective value, compare two states), so plan, preview, apply, verify, journal, restore and replay are one code path for all of them.
+- **The registry is read through `Microsoft.Win32` directly**, not the PowerShell registry provider. The 64-bit view is used even from a 32-bit host, `REG_EXPAND_SZ` is read unexpanded so a restore puts back the exact original string, value types round-trip exactly, and `HKCU` is redirected to the console user's hive when Palisade is elevated as another account.
+- **The window never touches the system itself.** Every scan, plan and change runs in a background runspace that loads the engine with `-EngineOnly` and reports back through a message queue. Only data crosses between runspaces, never script blocks. The command line calls the same engine functions directly.
+
+The source is split by responsibility and assembled into one file by `tools/build.py`:
+
+| Source | What it holds |
+|---|---|
+| `src/00_header.ps1` | Parameters and the script help |
+| `src/05_data.ps1` | The embedded catalog, rules and profiles (filled in by the build), the Windows release table and the theme colours |
+| `src/10_core.ps1` | Engine state and helpers that behave the same in PowerShell 5.1 and 7, logging, the data folder and its ACL, OS facts |
+| `src/20_registry.ps1` | The registry provider described above |
+| `src/30_providers.ps1` | The 18 target kinds, and the comparison that decides whether a target passes |
+| `src/40_eval.ps1` | Loading the catalog and evaluating every check |
+| `src/50_changes.ps1` | Plan, apply, read back, journal, restore and replay |
+| `src/55_profiles.ps1` | Loading, validating and resolving profile files |
+| `src/60_inventory.ps1` | The inventory collectors and the scoring heuristics |
+| `src/65_snapshot.ps1` | Reference snapshots and the comparison with one |
+| `src/70_report.ps1` | HTML, CSV and JSON reports, the posture score, the risk catalog export, the About text |
+| `src/75_scan.ps1`, `src/76_jobs.ps1` | Scan order, and the background tasks the window runs |
+| `src/77_commands.ps1` | What each row of a list offers (pure functions: a row goes in, commands come out) |
+| `src/78_theme.ps1`, `src/80_gui.ps1` | The themes and the WPF window |
+| `src/85_cli.ps1` | The command line |
+| `src/89_boundary.ps1`, `src/90_main.ps1` | The `-EngineOnly` boundary, and the entry point that picks the mode and relaunches elevated when the window needs it |
+
+### A check is data
+
+A check is a JSON record in the catalog, not code. This is the LLMNR check as the build embeds it (from `gen/catalog.json`, with the long text shortened):
+
+```json
+{
+  "id": "NET-LLMNR",
+  "title": "LLMNR (multicast name resolution) disabled",
+  "sev": "High",
+  "attack": ["T1557.001"],
+  "risk": "Any host on the segment can answer LLMNR queries. Responder-style tools poison them to capture NetNTLMv2 hashes or relay authentication. ...",
+  "profiles": ["Essential", "Strict", "Baseline"],
+  "targets": [
+    {
+      "kind": "Registry",
+      "path": "HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows NT\\DNSClient",
+      "name": "EnableMulticast",
+      "type": "DWord",
+      "rec": 0,
+      "def": null,
+      "eff": 1,
+      "cmp": "eq"
+    }
+  ],
+  "toggle": "LLMNR off",
+  "does": "Turns off LLMNR, the multicast fallback Windows uses for names that DNS cannot resolve.",
+  "effects": "Short names of devices that are not in DNS (some NAS units, printers, Linux hosts on a home network) may stop resolving; use DNS records, full names or mDNS.",
+  "effBasis": "INFERENCE",
+  "refs": [
+    "https://techcommunity.microsoft.com/blog/networkingblog/aligning-on-mdns-ramping-down-netbios-name-resolution-and-llmnr/3290816",
+    "https://attack.mitre.org/techniques/T1557/001/"
+  ]
+}
+```
+
+- `rec` is the recommended value, `def` the Windows default (`null`: not set), and `eff` what Windows behaves as when the value is not set. A missing `EnableMulticast` therefore reads as 1, LLMNR on, and fails.
+- `cmp` says how the current value is compared with the recommendation: equal, one of a list, at least, at most, within a range, all bits set, equal ignoring white space, empty, absent, or a named test function.
+- `does`, `effects` and `effBasis` are the text shown in the detail pane, the row tooltip and the review. `effBasis` records whether that text was verified against the cited Microsoft pages or inferred; 267 of the 565 notes are verified.
+- `toggle` puts the check on the Quick hardening tab, and `profiles` names the catalog tags (`Essential`, `Strict`, `Baseline`) that profiles are built on.
+
+The 338 generated `MSB-*` checks come from a transcription of the Microsoft Security Baseline (`tools/msb_win11_25h2.json`). They pass only when the value is set, the way Microsoft's Policy Analyzer compares baselines, because their transcribed defaults are not trusted to pass. A small number of checks are judged by a function instead of a stored value: 28 read the inventory (for example `PERS-ASEP` and `PERS-TASKS`), 23 compare user rights with the baseline, and five read OS support, patch age, a pending restart, the registered antivirus products and Tamper Protection.
+
+The catalog is generated by `tools/catalog_src.py`, and the build fails when a check has no note, a generic note, a verified note without a source, or an ATT&CK technique that is not active in Enterprise ATT&CK v20.1.
+
+### What a scan does
+
+```mermaid
+flowchart TD
+  S["Scan button, or -NoGui"] --> A["1. Settings checks<br/>read every target, compare with the catalog"]
+  A --> B["2. Inventory<br/>processes, services, drivers, tasks, 81 startup and load locations,<br/>WMI subscriptions, listeners, shares, firewall rules, software, root CAs, policy values"]
+  B --> C["3. Checks fed by the inventory<br/>PERS-ASEP, PERS-TASKS, EXEC-STOREAPPS and others"]
+  C --> R["Posture score, Microsoft baseline compliance,<br/>findings by category"]
+  R --> O["The window's tabs, or HTML, CSV and JSON reports"]
+```
+
+A scan reads and never writes. "Settings only" in the window, or `-SkipInventory` on the command line, leaves out the inventory. A part of the inventory that could not be collected (a failed query, an unreadable answer file) makes the checks that depend on it report an error rather than a pass, and text that could not be judged (a command line too long to read, a rule that ran out of time) is flagged rather than taken for clean.
+
+### What a change does
+
+Every way of changing something ends in the same plan and the same review: a Hardened tick box, a Quick hardening switch, a profile, an action on a Running & persistence row, Restore and Replay on the Changes tab, and their command-line forms (`-Check`, `-Toggle`, `-Profile`, `-InventoryAction`, `-Restore`, `-Replay`).
+
+```mermaid
+sequenceDiagram
+  actor U as You
+  participant P as Palisade
+  participant W as Windows
+  participant J as Journal
+  U->>P: Tick a box, pick a profile, or run with -Check or -Profile
+  P->>W: Read the current state of every setting involved
+  P-->>U: Review: before, after, impact, restart, undo path, side effects
+  Note over P,U: Lockout risks, change files that lower protection and<br/>baseline values that would replace one already configured start unticked
+  U->>P: Apply (window) or -Apply and confirm (command line)
+  P->>J: Check that the journal can be written
+  loop every ticked change
+    P->>W: Read again, write, read back
+    P->>J: Append the entry, chained to the one before
+  end
+  P-->>U: Applied, NotEffective, Failed or NoChange, plus a change report
+```
+
+- The plan only holds settings that are not already where they should be, and a setting shared by two checks is planned once.
+- If a setting changed between the review and the apply step, the journal records what was really there, and a change that would now lower protection without the review having said so is skipped.
+- If a journal write fails, the batch stops, so no change goes unrecorded.
+- Restore writes the before value of the earliest selected entry for each setting; Replay writes the after value of the latest. Both build a normal plan and go through the same review.
+
+The full rules are under [How a change works](#how-a-change-works) below.
+
+### The journal is a hash chain
+
+Every attempted change is one line of `%ProgramData%\Palisade\changes.jsonl`, chained to the line before it:
+
+```mermaid
+flowchart LR
+  Z["prev = 64 zeros"] --> E1["Entry 1<br/>hash1 = SHA-256(prev + entry1)"]
+  E1 --> E2["Entry 2<br/>hash2 = SHA-256(hash1 + entry2)"]
+  E2 --> E3["Entry 3<br/>hash3 = SHA-256(hash2 + entry3)"]
+  E3 --> N["..."]
+```
+
+Editing, inserting or deleting a line breaks the chain, and every entry from the first bad line on is marked untrusted. That is tamper evidence, not a signature: anyone with administrator rights can rebuild a valid chain, and a cut-off tail cannot be detected. The data folder is created with an ACL for SYSTEM and Administrators only. Restore and replay write only what the catalog describes and a short allowlist of other kinds, and an entry from an untrusted line, or a change file from another PC, starts unticked. [Trust model for journal files](#trust-model-for-journal-files) has the details.
+
+### How an inventory item is scored
+
+```mermaid
+flowchart TB
+  I["Item: service, task, autostart, driver, process, listener, WMI subscription, ..."]
+  I --> SIG["Signature origin<br/>Unsigned, Invalid, Missing<br/>weigh more than signed"]
+  I --> PATH["Path class<br/>Recycle Bin, Temp, Users\Public,<br/>Downloads, AppData, network"]
+  I --> CMD["Command-line rules<br/>after normalising dashes,<br/>carets and empty quotes"]
+  I --> CTX["Context<br/>persistence, writable binary,<br/>unquoted path, remote-access tool"]
+  SIG --> SC(("Score"))
+  PATH --> SC
+  CMD --> SC
+  CTX --> SC
+  SC --> SEV["60 and up: High<br/>35 and up: Medium<br/>15 and up: Low"]
+```
+
+Each reason adds weight and is listed with the item, so a flag always says why it was raised. The weights are data in `tools/rules_src.py`. The 81 startup and load locations are judged differently: each knows what a default Windows holds there (nothing, one fixed value, or a set of entries that ship with Windows) and lists what is beyond that. [Inventory heuristics](#inventory-heuristics) has every weight and rule.
+
+### How the build keeps it honest
+
+```mermaid
+flowchart TD
+  SRC["tools/catalog_src.py, rules_src.py,<br/>profiles_src.py, effects_src.py"] --> GEN["gen/catalog.json, rules.json, profiles.json"]
+  GEN --> BUILD["tools/build.py<br/>assembles src/*.ps1 with the data"]
+  BUILD --> SB["dist/Palisade.Source.ps1<br/>commented build"]
+  SB -- "tools/compact.py<br/>removes comments and blank lines" --> PB["dist/Palisade.ps1<br/>production build"]
+  SB -.- EQ(["Proved: same syntax tree apart from comments"])
+  PB -.- EQ
+  BUILD --> GATES["Static gates<br/>pslint, psbugs, xamlcheck, themecheck,<br/>netcheck, cmdletcheck, bindcheck, doccheck"]
+  BUILD --> HAR["Python harnesses<br/>every combination, plus wrong versions<br/>of the logic that must be caught"]
+  HAR --> COR["tests/*_corpus.json"]
+  COR --> PES["Pester suites replay the corpora<br/>against the real PowerShell on Windows"]
+```
+
+PowerShell could not be run where Palisade was built, so the build checks what it can without it: the two builds against each other, the script against the published APIs of WPF, .NET and Windows PowerShell 5.1, and the logic against Python ports that are tested over every combination of parameters, sequences of operations and Windows variants. Each harness must also catch a set of deliberately wrong versions, so a harness that passes everything fails the build. The harnesses write corpora that the Pester suites replay against the real functions, so the first run on Windows shows any difference between the models and the code. `tools/doccheck.py` holds this README to the script: every parameter in a command line must exist, every count must match the catalog, and the layout must name every file. [Build and test](#build-and-test) has the commands.
+
+## Screenshots
+
+The pictures in `docs/screens/` are illustrations of the window drawn with sample data (a lab PC called `LAB-WIN11` with a made-up Contoso agent), not captures of a running copy. They were drawn for 1.3, so they show the layout and the flow of the tool but not what came later: the "Details and actions" window (1.4.0), the Light and Graphite themes (1.8.0), or the Hardened tick box at the start of each row of the Security settings and Top findings lists (1.9.0).
+
+**Overview.** The posture score of the curated checks, compliance with the Microsoft baseline, and counts of failing, warning, flagged and not-default items. The profile list shows every built-in profile and profile file with how many of its checks the last scan found not passing; Preview changes opens the review.
+
+![Overview tab](docs/screens/Palisade-1-overview.png)
+
+**Security settings.** Every check with its current value, the recommended value, the Windows default and whether the current value differs from that default. The tooltip and the detail pane say what the check does, the side effects people may notice and how to undo it. Here the detail pane shows `EXEC-CERTPAD` (CVE-2013-3900), whose two settings, native and WOW6432Node, are listed on the right.
+
+![Security settings tab with a tooltip and the detail pane](docs/screens/Palisade-2-security-settings.png)
+
+**Quick hardening.** One switch per common protection, each with its side effects in a column. A switch is the Hardened box of its check, so this list and Security settings always agree. A box that cannot be clicked is greyed and says why when the pointer is on it.
+
+![Quick hardening tab](docs/screens/Palisade-3-quick-hardening.png)
+
+**Running & persistence.** The inventory, filtered to what is not default Windows. The selected row is a scheduled task hidden from Task Scheduler, running an unsigned program from `C:\Users\Public\Libraries` under a `\Microsoft\Windows\` name; it scores 72 (High) and the detail pane lists each reason and the action available for it.
+
+![Running and persistence tab with a flagged hidden task](docs/screens/Palisade-4-running-persistence.png)
+
+**Changes.** The journal, batch by batch, with its integrity status ("hash chain intact"). Each entry shows the before value, the value written and the value read back. In the selected Essential batch, the Defender network protection change reads back as Disabled and is reported `NotEffective`, the usual sign of Tamper Protection or a policy holding the old value, and the lockout count shows `Failed`. Restore, Replay and Export work on the selected batches or entries.
+
+![Changes tab with the hash-chained journal](docs/screens/Palisade-5-changes-journal.png)
+
+**Review.** Nothing is written before this dialog. Fourteen changes are proposed and thirteen selected: turning off Remote Desktop starts unticked with a lockout warning, because this session is connected over Remote Desktop. A System Restore point can be created first.
+
+![Review dialog with a lockout-risk change left unticked](docs/screens/Palisade-6-review-dialog.png)
+
+**Compare with reference.** This PC against a snapshot of a clean installation of the same build and edition: settings that changed, exist only here, or exist only in the reference. Where Palisade has a check that writes a setting, the Check column names it.
+
+![Compare with reference tab](docs/screens/Palisade-7-compare-with-reference.png)
+
+**Microsoft Security Baseline review.** Applying the baseline profile proposes 289 changes. A value someone already configured (here a NetBIOS setting) starts unticked, because it may be stricter than the baseline, for example from CIS or a STIG.
+
+![Review of the Microsoft Security Baseline profile with an already-configured value left unticked](docs/screens/Palisade-8-baseline-review.png)
+
+To replace the illustrations with real captures, run Palisade on a VM with the sample state you want to show and save each tab under the same file name in `docs/screens/`, so the links above keep working.
+
+---
+
+The rest of this file is the reference: how to run it, every tab, profiles, the full command line, the change and trust rules, the heuristics, the build, what has been validated, and the known blind spots.
 
 ## Run it (Windows)
 
