@@ -1,0 +1,8 @@
+{
+  "format": "palisade.profile/1",
+  "name": "Strict",
+  "description": "Essential plus settings that can affect legacy apps, remote management, older network devices or Office macros. Read the side effects of each change before applying.",
+  "basedOn": [
+    "Strict"
+  ]
+}

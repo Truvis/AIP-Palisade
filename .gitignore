@@ -1,0 +1,26 @@
+# Python caches, written when the build tools and the harnesses run
+__pycache__/
+*.py[cod]
+
+# Release archives made from this tree
+/*.zip
+
+# Output of Palisade itself. It writes under %ProgramData%\Palisade by default; these patterns keep a report,
+# reference snapshot, drift report, journal export or log that was saved into the working tree out of a
+# commit, because each holds the inventory of one PC and carries its computer name. A snapshot saved under a
+# name of your own (-Snapshot some\name.json) is not matched: keep those outside the repository.
+Palisade-*-[0-9]*.html
+Palisade-*-[0-9]*.csv
+Palisade-*-[0-9]*.json
+Palisade-*-[0-9]*.jsonl
+changes.jsonl
+palisade-[0-9]*.log
+
+# Pester result files
+testResults.xml
+coverage.xml
+
+# Operating system leftovers
+.DS_Store
+Thumbs.db
+desktop.ini

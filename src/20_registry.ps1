@@ -1,0 +1,315 @@
+#region ---------------------------------------------------------------- Registry provider
+# Uses Microsoft.Win32 directly (not the registry PSProvider) so that:
+#  - the 64-bit view is used even from a 32-bit host,
+#  - REG_EXPAND_SZ is read unexpanded (journals restore the exact original string),
+#  - value kinds round-trip exactly (DWORD/QWORD/SZ/EXPAND_SZ/MULTI_SZ/BINARY),
+#  - HKCU can be redirected to the console user's hive (HKU\<SID>) when elevated as another account.
+
+function Resolve-PlRegPath {
+    <#
+    .SYNOPSIS
+        Splits a registry path such as HKLM\SOFTWARE\X into hive and subkey, accepting the common hive
+        spellings.
+    .PARAMETER Path
+        Registry path such as HKLM\SOFTWARE\Policies\X.
+    #>
+    param([string]$Path)
+    $p = "$Path".Trim()
+    $idx = $p.IndexOf('\', [StringComparison]::Ordinal)
+    if ($idx -lt 0) { $hive = $p; $sub = '' }
+    else { $hive = $p.Substring(0, $idx); $sub = $p.Substring($idx + 1) }
+    $hive = $hive.ToUpperInvariant().TrimEnd(':')
+    if ($hive -eq 'HKEY_LOCAL_MACHINE') { $hive = 'HKLM' }
+    elseif ($hive -eq 'HKEY_CURRENT_USER') { $hive = 'HKCU' }
+    elseif ($hive -eq 'HKEY_USERS') { $hive = 'HKU' }
+    elseif ($hive -eq 'HKEY_CLASSES_ROOT') { $hive = 'HKCR' }
+    $sub = $sub.Trim('\')
+    if ($hive -eq 'HKCU' -and $script:Pl.TargetUserSid) {
+        $hive = 'HKU'
+        if ($sub) { $sub = $script:Pl.TargetUserSid + '\' + $sub } else { $sub = $script:Pl.TargetUserSid }
+    }
+    return [pscustomobject]@{ Hive = $hive; SubKey = $sub }
+}
+
+function Open-PlRegBase {
+    <#
+    .SYNOPSIS
+        Opens a registry hive in the native (64-bit) view.
+    .PARAMETER Hive
+        Registry hive name (HKLM, HKCU, HKU, HKCR).
+    #>
+    param([string]$Hive)
+    $view = [Microsoft.Win32.RegistryView]::Default
+    if ([Environment]::Is64BitOperatingSystem) { $view = [Microsoft.Win32.RegistryView]::Registry64 }
+    if ($Hive -eq 'HKLM') { return [Microsoft.Win32.RegistryKey]::OpenBaseKey([Microsoft.Win32.RegistryHive]::LocalMachine, $view) }
+    if ($Hive -eq 'HKCU') { return [Microsoft.Win32.RegistryKey]::OpenBaseKey([Microsoft.Win32.RegistryHive]::CurrentUser, $view) }
+    if ($Hive -eq 'HKU') { return [Microsoft.Win32.RegistryKey]::OpenBaseKey([Microsoft.Win32.RegistryHive]::Users, $view) }
+    if ($Hive -eq 'HKCR') { return [Microsoft.Win32.RegistryKey]::OpenBaseKey([Microsoft.Win32.RegistryHive]::ClassesRoot, $view) }
+    throw "Unsupported registry hive '$Hive'."
+}
+
+function Open-PlRegKey {
+    <#
+    .SYNOPSIS
+        Opens a registry key for reading or writing, optionally creating it.
+    .DESCRIPTION
+        Returns @{ Base; Key; Own }. Key is $null when the subkey does not exist (and -Create not given).
+    .PARAMETER Path
+        Registry key path.
+    .PARAMETER Writable
+        Open the key for writing.
+    .PARAMETER Create
+        Create the key when it is missing.
+    #>
+    param([string]$Path, [switch]$Writable, [switch]$Create)
+    $r = Resolve-PlRegPath -Path $Path
+    $base = Open-PlRegBase -Hive $r.Hive
+    if ([string]::IsNullOrEmpty($r.SubKey)) { return @{ Base = $base; Key = $base; Own = $false } }
+    if ($Create) { $key = $base.CreateSubKey($r.SubKey) }
+    else { $key = $base.OpenSubKey($r.SubKey, [bool]$Writable) }
+    return @{ Base = $base; Key = $key; Own = $true }
+}
+
+function Close-PlRegKey {
+    <#
+    .SYNOPSIS
+        Closes the key and hive handles that Open-PlRegKey returned.
+    .PARAMETER Handle
+        The object Open-PlRegKey returned.
+    #>
+    param([hashtable]$Handle)
+    if ($null -eq $Handle) { return }
+    if ($Handle.Own -and $null -ne $Handle.Key) { $Handle.Key.Close() }
+    if ($null -ne $Handle.Base) { $Handle.Base.Close() }
+}
+
+function ConvertTo-PlRegData {
+    <#
+    .SYNOPSIS
+        Converts a .NET registry value into a JSON-safe value (numbers, strings, string arrays, hex for
+        binary).
+    .DESCRIPTION
+        .NET registry value -> JSON-safe value.
+    .PARAMETER Type
+        Registry value type name.
+    .PARAMETER Data
+        .NET value read from the registry.
+    #>
+    param([string]$Type, $Data)
+    if ($Type -eq 'Binary' -or $Type -eq 'None' -or $Type -eq 'Unknown') {
+        if ($null -eq $Data) { return '' }
+        return [Convert]::ToBase64String([byte[]]$Data)
+    }
+    if ($Type -eq 'MultiString') { return , ([string[]]@($Data)) }
+    if ($Type -eq 'DWord') { return [int]$Data }
+    if ($Type -eq 'QWord') { return [long]$Data }
+    return [string]$Data
+}
+
+function ConvertFrom-PlRegData {
+    <#
+    .SYNOPSIS
+        Converts a JSON value back into the .NET object RegistryKey.SetValue expects for a value type.
+    .DESCRIPTION
+        JSON value -> .NET object for RegistryKey.SetValue. DWORD accepts 0..0xFFFFFFFF and negatives (two's
+        complement).
+    .PARAMETER Type
+        Registry value type name.
+    .PARAMETER Data
+        JSON value to write.
+    #>
+    param([string]$Type, $Data)
+    if ($Type -eq 'DWord') {
+        $n = [long]0
+        if ($Data -is [string]) { $n = [long]::Parse($Data, [Globalization.CultureInfo]::InvariantCulture) } else { $n = [long]$Data }
+        if ($n -gt [int]::MaxValue -and $n -le 4294967295) { $n = $n - 4294967296 }
+        if ($n -lt [int]::MinValue -or $n -gt [int]::MaxValue) { throw "DWORD value out of range: $Data" }
+        return [int]$n
+    }
+    if ($Type -eq 'QWord') { return [long]$Data }
+    if ($Type -eq 'MultiString') {
+        if ($null -eq $Data) { return , ([string[]]@()) }
+        return , ([string[]]@($Data | ForEach-Object { [string]$_ }))
+    }
+    if ($Type -eq 'Binary') { return [Convert]::FromBase64String([string]$Data) }
+    if ($Type -eq 'String' -or $Type -eq 'ExpandString') { return [string]$Data }
+    throw "Unsupported registry value type '$Type'."
+}
+
+function Get-PlRegState {
+    <#
+    .SYNOPSIS
+        Reads one registry value as a state object: Exists, KeyExists, Type and raw Data.
+    .DESCRIPTION
+        @{ Exists; KeyExists; Type; Data } with raw (unexpanded) data.
+    .PARAMETER Path
+        Registry key path.
+    .PARAMETER Name
+        Registry value name.
+    #>
+    param([string]$Path, [string]$Name)
+    $h = Open-PlRegKey -Path $Path
+    try {
+        if ($null -eq $h.Key) { return [pscustomobject]@{ Exists = $false; KeyExists = $false; Type = $null; Data = $null } }
+        $found = $false
+        foreach ($n in $h.Key.GetValueNames()) { if ([string]::Equals($n, $Name, [StringComparison]::OrdinalIgnoreCase)) { $found = $true; break } }
+        if (-not $found) { return [pscustomobject]@{ Exists = $false; KeyExists = $true; Type = $null; Data = $null } }
+        $kind = $h.Key.GetValueKind($Name).ToString()
+        $raw = $h.Key.GetValue($Name, $null, [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
+        return [pscustomobject]@{ Exists = $true; KeyExists = $true; Type = $kind; Data = (ConvertTo-PlRegData -Type $kind -Data $raw) }
+    }
+    finally { Close-PlRegKey -Handle $h }
+}
+
+function Set-PlRegState {
+    <#
+    .SYNOPSIS
+        Writes or deletes one registry value to match a desired state, creating keys as needed.
+    .DESCRIPTION
+        Desired: @{ Exists = $false } deletes the value; @{ Exists = $true; Type; Data } writes it (creating
+        keys).
+    .PARAMETER Path
+        Registry key path.
+    .PARAMETER Name
+        Registry value name.
+    .PARAMETER Desired
+        The state to apply: Exists plus the fields of the target kind (Data, Start, Enabled and so on).
+    #>
+    param([string]$Path, [string]$Name, $Desired)
+    $exists = [bool](Get-PlField $Desired 'Exists' $true)
+    if (-not $exists) {
+        $h = Open-PlRegKey -Path $Path -Writable
+        try {
+            if ($null -ne $h.Key) {
+                foreach ($n in $h.Key.GetValueNames()) {
+                    if ([string]::Equals($n, $Name, [StringComparison]::OrdinalIgnoreCase)) { $h.Key.DeleteValue($n, $false); break }
+                }
+            }
+        }
+        finally { Close-PlRegKey -Handle $h }
+        return
+    }
+    $type = [string](Get-PlField $Desired 'Type')
+    $value = ConvertFrom-PlRegData -Type $type -Data (Get-PlField $Desired 'Data')
+    $kind = [Microsoft.Win32.RegistryValueKind]$type
+    $h = Open-PlRegKey -Path $Path -Create
+    try { $h.Key.SetValue($Name, $value, $kind) }
+    finally { Close-PlRegKey -Handle $h }
+}
+
+function Get-PlRegValue {
+    <#
+    .SYNOPSIS
+        Reads one registry value with a default, expanding REG_EXPAND_SZ unless -Raw is given.
+    .DESCRIPTION
+        Convenience read with default. Expands REG_EXPAND_SZ unless -Raw.
+    .PARAMETER Path
+        Registry key path.
+    .PARAMETER Name
+        Registry value name.
+    .PARAMETER Default
+        Value returned when the field or value is missing.
+    .PARAMETER Raw
+        Return REG_EXPAND_SZ data without expanding it.
+    #>
+    param([string]$Path, [string]$Name, $Default = $null, [switch]$Raw)
+    try {
+        $h = Open-PlRegKey -Path $Path
+        try {
+            if ($null -eq $h.Key) { return $Default }
+            $opt = [Microsoft.Win32.RegistryValueOptions]::None
+            if ($Raw) { $opt = [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames }
+            $v = $h.Key.GetValue($Name, $null, $opt)
+            if ($null -eq $v) { return $Default }
+            return $v
+        }
+        finally { Close-PlRegKey -Handle $h }
+    }
+    catch { return $Default }
+}
+
+function Get-PlRegSubKeyNames {
+    <#
+    .SYNOPSIS
+        Lists the subkey names of a registry key, or nothing when the key is missing.
+    .PARAMETER Path
+        Registry key path.
+    #>
+    param([string]$Path)
+    try {
+        $h = Open-PlRegKey -Path $Path
+        try {
+            if ($null -eq $h.Key) { return }
+            foreach ($n in $h.Key.GetSubKeyNames()) { $n }
+        }
+        finally { Close-PlRegKey -Handle $h }
+    }
+    catch { return }
+}
+
+function Get-PlRegValues {
+    <#
+    .SYNOPSIS
+        Lists every value under a registry key with its type, raw data and expanded data.
+    .DESCRIPTION
+        Emits @{ Name; Type; Data (raw); Expanded } for every value under a key.
+    .PARAMETER Path
+        Registry key path.
+    #>
+    param([string]$Path)
+    try {
+        $h = Open-PlRegKey -Path $Path
+        try {
+            if ($null -eq $h.Key) { return }
+            foreach ($n in $h.Key.GetValueNames()) {
+                $kind = $h.Key.GetValueKind($n).ToString()
+                $raw = $h.Key.GetValue($n, $null, [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
+                $exp = $h.Key.GetValue($n, $null)
+                [pscustomobject]@{ Name = $n; Type = $kind; Data = (ConvertTo-PlRegData -Type $kind -Data $raw); Expanded = $exp }
+            }
+        }
+        finally { Close-PlRegKey -Handle $h }
+    }
+    catch { return }
+}
+
+function Test-PlRegKey {
+    <#
+    .SYNOPSIS
+        Returns $true when a registry key exists.
+    .PARAMETER Path
+        Registry key path.
+    #>
+    param([string]$Path)
+    try {
+        $h = Open-PlRegKey -Path $Path
+        try { return ($null -ne $h.Key) } finally { Close-PlRegKey -Handle $h }
+    }
+    catch { return $false }
+}
+
+function Format-PlRegState {
+    <#
+    .SYNOPSIS
+        Formats a registry state for display, hiding the data of sensitive values.
+    .PARAMETER State
+        Registry state from Get-PlRegState.
+    .PARAMETER Sensitive
+        Hide the data, for values such as passwords.
+    #>
+    param($State, [switch]$Sensitive)
+    if ($null -eq $State -or -not [bool](Get-PlField $State 'Exists' $false)) { return '(not set)' }
+    if ($Sensitive) { return '(set - value hidden)' }
+    $type = [string](Get-PlField $State 'Type')
+    $data = Get-PlField $State 'Data'
+    if ($type -eq 'DWord') {
+        $u = [long]$data; if ($u -lt 0) { $u += 4294967296 }
+        return ('REG_DWORD {0} (0x{1:X})' -f $u, $u)
+    }
+    if ($type -eq 'QWord') { return ('REG_QWORD {0}' -f $data) }
+    if ($type -eq 'MultiString') { return ('REG_MULTI_SZ [' + ((@($data) | ForEach-Object { '"' + $_ + '"' }) -join ', ') + ']') }
+    if ($type -eq 'Binary') { $len = 0; try { $len = ([Convert]::FromBase64String([string]$data)).Length } catch { }; return ('REG_BINARY ({0} bytes)' -f $len) }
+    if ($type -eq 'ExpandString') { return ('REG_EXPAND_SZ "' + $data + '"') }
+    return ('REG_SZ "' + $data + '"')
+}
+#endregion

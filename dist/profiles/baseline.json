@@ -1,0 +1,9 @@
+{
+  "format": "palisade.profile/1",
+  "name": "Microsoft Security Baseline",
+  "description": "Every setting of the Microsoft Security Baseline for Windows 11 that Palisade implements. Written for managed enterprise devices.",
+  "caution": "The Microsoft Security Baseline is written for managed enterprise devices: it restricts remote access, NTLM, legacy protocols, device installation and more. Review every item in the next window, and test it on one machine first.",
+  "basedOn": [
+    "Baseline"
+  ]
+}

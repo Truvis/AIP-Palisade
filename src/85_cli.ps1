@@ -1,0 +1,433 @@
+#region ---------------------------------------------------------------- Command line
+# Everything the window can do has a command-line form. Changes always follow the same path as in the
+# window: build a plan, show the preview (before -> after, side effects, notes), then apply only with
+# -Apply after confirmation, verify each change by reading it back, and journal every attempt.
+#
+#   Window                                   Command line
+#   Scan / Export report                     -NoGui (alias -Scan) [-OutputPath] [-SkipInventory] [-Check ids]
+#   Profile list, Preview changes            -ListProfiles, -Profile <name | id | file.json> [-Apply]
+#   Load profile file                        -Profile C:\path\file.json
+#   Harden selected / Revert to defaults     -Check <ids> [-Mode Recommended | Default | Off] [-Apply]
+#   Save selection as profile                -SaveProfile <file.json> -Check <ids> [-Mode] [-ProfileName] [-ProfileDescription]
+#   Quick hardening switches                 -ListToggles, -Toggle <label> / -ToggleOff <label> [-Apply]
+#   Running & persistence actions            -ListInventory, -InventoryAction 'key=action' [-Apply]
+#   Change journal, restore, replay          -Journal, -Restore / -Replay [-Batch ids | last | all] [-JournalPath] [-Apply]
+#   Export selected entries                  -ExportJournal <file.jsonl> [-Batch] [-JournalPath]
+#   Allow untrusted entries                  -AllowUntrusted
+#   Ticking and unticking in the review      -Include / -Exclude <check ids | plan keys | *>
+#   System Restore point option              -RestorePoint
+#   Snapshots                                -Snapshot <file>, -CompareTo <file> [-OutputPath]
+#   Catalog export                           -ListChecks [-Format] [-OutputPath]
+#   About                                    -About
+
+function Write-PlCliError {
+    <#
+    .SYNOPSIS
+        Writes a command-line error to the error stream of the console without stopping the script.
+    .PARAMETER Message
+        Error text.
+    #>
+    param([string]$Message)
+    $Host.UI.WriteErrorLine('Palisade: ' + $Message)
+}
+
+function Find-PlByKey {
+    <#
+    .SYNOPSIS
+        Returns the rows a key names: the rows with exactly that key, or, for a key copied from a list where
+        hidden characters are written out (<U+202E>), the rows whose key is shown that way.
+    .DESCRIPTION
+        Pure. Lists and CSV files show keys with hidden characters written out, and that text is what gets
+        copied to the command line. Two different keys can read alike there (one holds the character, another
+        the nine letters "<U+202E>"); the text then does not say which is meant, and nothing is returned,
+        also when one of the two matches it letter for letter. Rows are written to the output one by one:
+        wrap the call in @( ).
+    .PARAMETER Rows
+        Objects with a Key property: plan items or inventory action rows.
+    .PARAMETER Text
+        The key as typed.
+    #>
+    param([object[]]$Rows, [string]$Text)
+    $exact = New-Object System.Collections.Generic.List[object]
+    foreach ($r in @($Rows)) {
+        if ($null -ne $r -and [string]::Equals([string]$r.Key, $Text, [StringComparison]::OrdinalIgnoreCase)) { $exact.Add($r) }
+    }
+    if (-not $Text -or $Text.IndexOf('<U+', [StringComparison]::OrdinalIgnoreCase) -lt 0) { return $exact.ToArray() }
+    $shown = New-Object System.Collections.Generic.List[object]
+    $keys = (New-PlMap)
+    foreach ($r in @($Rows)) {
+        if ($null -eq $r) { continue }
+        $k = [string]$r.Key
+        if ([string]::Equals($k, $Text, [StringComparison]::OrdinalIgnoreCase)) { continue }
+        if ([string]::Equals((ConvertTo-PlVisibleText -Text $k), $Text, [StringComparison]::OrdinalIgnoreCase)) { $shown.Add($r); $keys[$k.ToUpperInvariant()] = $true }
+    }
+    if ($shown.Count -eq 0) { return $exact.ToArray() }
+    if ($exact.Count -gt 0 -or $keys.Count -ne 1) { return }
+    return $shown.ToArray()
+}
+
+function Select-PlPlanItems {
+    <#
+    .SYNOPSIS
+        Applies -Include and -Exclude to plan items the way ticking and unticking works in the review.
+    .DESCRIPTION
+        Pure. Entries match a plan item's check id or its key (case-insensitive), or '*' for every item. A key
+        with hidden characters can also be given the way it is shown (<U+202E>), as long as that names one
+        setting only (Find-PlByKey).
+        General before specific, in four steps: -Exclude * unticks everything (Select none); -Include * ticks
+        what Select all ticks (Test-PlItemBulkSelectable: rows held back for safety stay unticked); names in
+        -Include tick their rows like a tick in the window, unless the plan ruled the row out
+        (Test-PlItemApplicable), which is reported as refused; names in -Exclude untick their rows and so
+        always win. '-Exclude * -Include A,B' therefore selects exactly A and B. Returns Unmatched (names
+        that fit nothing) and Refused.
+    .PARAMETER Items
+        Plan items.
+    .PARAMETER Include
+        Check ids, plan keys or '*' to tick.
+    .PARAMETER Exclude
+        Check ids, plan keys or '*' to untick.
+    #>
+    param([object[]]$Items, [string[]]$Include, [string[]]$Exclude)
+    $unmatched = New-Object System.Collections.Generic.List[string]
+    $refused = New-Object System.Collections.Generic.List[string]
+    $inc = @($Include | Where-Object { [string]$_ -ne '' })
+    $exc = @($Exclude | Where-Object { [string]$_ -ne '' })
+    $all = @($Items)
+    if ($exc -contains '*') { foreach ($it in $all) { $it.Include = $false } }
+    if ($inc -contains '*') { foreach ($it in $all) { if (Test-PlItemBulkSelectable $it) { $it.Include = $true } } }
+    foreach ($pass in @(@{ List = $inc; Value = $true }, @{ List = $exc; Value = $false })) {
+        foreach ($sel in $pass.List) {
+            if ($sel -eq '*') { continue }
+            $m = New-Object System.Collections.Generic.List[object]
+            foreach ($it in $all) {
+                if ([string]::Equals([string]$it.CheckId, $sel, [StringComparison]::OrdinalIgnoreCase)) { $m.Add($it) }
+            }
+            foreach ($it in @(Find-PlByKey -Rows $all -Text ([string]$sel))) { $m.Add($it) }
+            if ($m.Count -eq 0) { $unmatched.Add([string]$sel); continue }
+            foreach ($it in $m) {
+                if ($pass.Value -and -not (Test-PlItemApplicable $it)) {
+                    if (-not $refused.Contains([string]$sel)) { $refused.Add([string]$sel) }
+                    continue
+                }
+                $it.Include = $pass.Value
+            }
+        }
+    }
+    return [pscustomobject]@{ Unmatched = $unmatched.ToArray(); Refused = $refused.ToArray() }
+}
+function Write-PlPlanPreview {
+    <#
+    .SYNOPSIS
+        Prints a plan the way the review window shows it: ticked state, location, before -> after, notes and
+        side effects of every ticked item.
+    .PARAMETER Items
+        Plan items.
+    .PARAMETER Title
+        Heading of the preview.
+    #>
+    param([object[]]$Items, [string]$Title)
+    $on = @($Items | Where-Object { $_.Include })
+    Write-Host ''
+    Write-Host ('{0}: {1} change(s) planned, {2} ticked.' -f $Title, @($Items).Count, $on.Count)
+    $shown = (New-PlMap)
+    foreach ($it in @($Items)) {
+        # [-] is a change the plan ruled out: it cannot be ticked, like the disabled box in the review window.
+        $box = '[ ]'; if ($it.Include) { $box = '[x]' } elseif (-not (Test-PlItemApplicable $it)) { $box = '[-]' }
+        $flags = @()
+        if ($it.Reboot) { $flags += 'restart' }
+        if (-not $it.Reversible) { $flags += 'not reversible' }
+        if ([string]$it.Impact -and [string]$it.Impact -ne 'None') { $flags += ('impact ' + [string]$it.Impact) }
+        $f = ''; if ($flags.Count) { $f = '  (' + ($flags -join ', ') + ')' }
+        Write-Host ('{0} {1,-22} {2}' -f $box, [string]$it.CheckId, [string]$it.Location)
+        Write-Host ('      {0} -> {1}{2}' -f [string]$it.BeforeText, [string]$it.AfterText, $f)
+        if ($it.Note) { Write-Host ('      Note: ' + (ConvertTo-PlVisibleText -Text ([string]$it.Note))) }
+        if ($it.Include -and $it.SideEffects -and -not $shown.ContainsKey([string]$it.CheckId)) {
+            $shown[[string]$it.CheckId] = $true
+            Write-Host ('      Side effects: ' + [string]$it.SideEffects)
+        }
+    }
+}
+
+function Export-PlPlanCsv {
+    <#
+    .SYNOPSIS
+        Saves a plan preview as CSV (one row per planned change) for review outside Palisade.
+    .PARAMETER Items
+        Plan items.
+    .PARAMETER Path
+        CSV file to write.
+    #>
+    param([object[]]$Items, [string]$Path)
+    $cols = @('Include', 'Applicable', 'CheckId', 'Title', 'Action', 'Location', 'Before', 'After', 'Impact', 'Restart', 'Reversible', 'Note', 'SideEffects', 'Source', 'Key')
+    $rows = New-Object System.Collections.Generic.List[object]
+    foreach ($it in @($Items)) {
+        if ($null -eq $it) { continue }
+        $rows.Add([pscustomobject]@{
+                Include = [bool]$it.Include; Applicable = [bool](Test-PlItemApplicable $it); CheckId = $it.CheckId; Title = $it.Title; Action = $it.Action
+                Location = $it.Location; Before = $it.BeforeText; After = $it.AfterText; Impact = $it.Impact; Restart = [bool]$it.Reboot
+                Reversible = [bool]$it.Reversible; Note = $it.Note; SideEffects = $it.SideEffects; Source = $it.Source; Key = $it.Key
+            })
+    }
+    $dir = Split-Path -Parent $Path
+    if ($dir -and -not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
+    # An empty plan (everything already passes) still gets a file with the header row: Export-PlCsv writes it.
+    Export-PlCsv -Rows $rows.ToArray() -Columns $cols -Path $Path
+}
+
+function Select-PlJournalRecords {
+    <#
+    .SYNOPSIS
+        Picks journal records by batch id, entry id, 'last' or 'all' (the -Batch parameter).
+    .DESCRIPTION
+        Pure. An id matches a batch or an entry when it equals it or is a prefix of 8 or more characters;
+        a prefix that fits more than one batch or entry is an error, as is an id that fits nothing.
+    .PARAMETER Records
+        Journal records as returned by Read-PlJournal.
+    .PARAMETER Batch
+        Batch ids, entry ids, 'last' or 'all'. Empty means 'last'.
+    #>
+    param([object[]]$Records, [string[]]$Batch)
+    $sel = @($Batch | Where-Object { [string]$_ -ne '' } | ForEach-Object { ([string]$_).Split(',') } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+    if ($sel.Count -eq 0) { $sel = @('last') }
+    $recs = @($Records)
+    $picked = New-Object System.Collections.Generic.List[object]
+    $have = (New-PlMap)
+    $allBatches = $null
+    foreach ($s in $sel) {
+        $found = @()
+        if ($s -eq 'all') { $found = $recs }
+        elseif ($s -eq 'last') {
+            $latest = @(Get-PlJournalBatches -Records $recs) | Select-Object -First 1
+            if ($null -eq $latest) { throw 'The journal has no entries.' }
+            $found = @($latest.Records)
+        }
+        else {
+            if ($s.Length -lt 8) { throw "'$s' is too short: give at least 8 characters of a batch or entry id." }
+            # The distinct batch ids are listed once, in linear time, whatever the number of selectors.
+            if ($null -eq $allBatches) { $allBatches = Get-PlUniqueStrings @(foreach ($r in $recs) { [string]$r.Entry.batch }) }
+            $batches = @($allBatches | Where-Object { $_.StartsWith($s, [StringComparison]::OrdinalIgnoreCase) })
+            $entries = @($recs | Where-Object { ([string]$_.Entry.id).StartsWith($s, [StringComparison]::OrdinalIgnoreCase) })
+            # Batch and entry ids are separate GUIDs, so a prefix can fit a batch and an entry of another batch.
+            if (($batches.Count + $entries.Count) -gt 1) { throw "'$s' matches more than one batch or entry; give more characters." }
+            if ($batches.Count -eq 1) { $found = @($recs | Where-Object { [string]$_.Entry.batch -eq $batches[0] }) }
+            elseif ($entries.Count -eq 1) { $found = $entries }
+            else { throw "No journal batch or entry starts with '$s'." }
+        }
+        foreach ($r in $found) {
+            $k = [string]$r.Entry.id
+            if ($have.ContainsKey($k)) { continue }
+            $have[$k] = $true
+            $picked.Add($r)
+        }
+    }
+    return $picked.ToArray()
+}
+
+function Get-PlInventoryActionRows {
+    <#
+    .SYNOPSIS
+        Lists every inventory item action with the stable 'key=action' string -InventoryAction accepts.
+    .DESCRIPTION
+        Pure. The key is the target key of the setting the action changes (for example Service|SPOOLER or
+        Registry|HKLM\...\RUN|NAME), so it stays the same from one scan to the next. Spec is the text to
+        show and to copy: hidden characters in a name are written out, and Resolve-PlInventoryActionSpec
+        accepts it that way.
+    .PARAMETER Inventory
+        Inventory items from Get-PlInventory.
+    #>
+    param([object[]]$Inventory)
+    $rows = foreach ($i in @($Inventory)) {
+        foreach ($a in @($i.Actions)) {
+            if ($null -eq $a -or $null -eq $a.Target) { continue }
+            $key = Get-PlTargetKey $a.Target
+            [pscustomobject]@{
+                Severity = [string]$i.Severity; SevRank = [int]$i.SevRank; Kind = [string]$i.Kind; Name = [string]$i.Name
+                Action = [string]$a.Label; Key = $key; Spec = (ConvertTo-PlVisibleText -Text ($key + '=' + [string]$a.Label)); NonDefault = [bool]$i.NonDefault
+                Reasons = [string]$i.Reasons; ActionObject = $a
+            }
+        }
+    }
+    return @($rows | Sort-Object -Property @{ Expression = 'SevRank'; Descending = $true }, 'Kind', 'Name', 'Action')
+}
+
+function Resolve-PlInventoryActionSpec {
+    <#
+    .SYNOPSIS
+        Turns 'key=action' strings into inventory actions; the action may be left out when only one exists.
+    .PARAMETER Specs
+        Strings such as 'Service|FOOSVC=Stop and disable service'.
+    .PARAMETER Rows
+        Rows from Get-PlInventoryActionRows.
+    #>
+    param([string[]]$Specs, [object[]]$Rows)
+    $acts = New-Object System.Collections.Generic.List[object]
+    foreach ($spec in @($Specs | Where-Object { [string]$_ -ne '' })) {
+        $key = $spec; $label = ''
+        # A key can contain '=' (a Run value named A=B), so the whole string is tried as a key first.
+        $exact = @(Find-PlByKey -Rows $Rows -Text $spec)
+        if ($exact.Count -eq 0) {
+            $eq = $spec.LastIndexOf('=', [StringComparison]::Ordinal)
+            if ($eq -gt 0) { $key = $spec.Substring(0, $eq); $label = $spec.Substring($eq + 1) }
+        }
+        # The key as it is, or as -ListInventory shows it (hidden characters written out).
+        $m = @(Find-PlByKey -Rows $Rows -Text $key)
+        if ($m.Count -eq 0) {
+            $hint = ''
+            if ($key.IndexOf('<U+', [StringComparison]::OrdinalIgnoreCase) -ge 0) { $hint = ' If two items show this same key, their names differ in characters that are not visible: use the window for them.' }
+            throw "No inventory item has the key '$key' (see -ListInventory).$hint"
+        }
+        if ($label) { $m = @($m | Where-Object { [string]::Equals($_.Action, $label, [StringComparison]::OrdinalIgnoreCase) }) }
+        $labels = @($m | ForEach-Object { $_.Action } | Select-Object -Unique)
+        if ($m.Count -eq 0) { throw "'$key' has no action '$label' (see -ListInventory)." }
+        if ($labels.Count -gt 1) { throw ("'{0}' has several actions; add one: {1}" -f $key, ($labels -join ', ')) }
+        $acts.Add($m[0].ActionObject)
+    }
+    return $acts.ToArray()
+}
+
+function Invoke-PlCliList {
+    <#
+    .SYNOPSIS
+        -ListProfiles and -ListToggles: emits one object per profile or toggle.
+    .PARAMETER Profiles
+        List the profiles.
+    .PARAMETER Toggles
+        List the quick toggles.
+    #>
+    param([switch]$Profiles, [switch]$Toggles)
+    if ($Profiles) {
+        foreach ($p in @(Get-PlProfiles)) {
+            [pscustomobject]@{ Id = $p.Id; Name = $p.Name; Checks = $p.CheckCount; Source = $p.Source; Valid = $p.Valid; Description = $p.Description; Errors = (@($p.Errors) -join ' ') }
+        }
+    }
+    if ($Toggles) {
+        foreach ($c in @((Get-PlCatalog).checks | Where-Object { [string](Get-PlField $_ 'toggle' '') })) {
+            [pscustomobject]@{ Toggle = [string]$c.toggle; CheckId = [string]$c.id; Title = [string]$c.title; SideEffects = [string](Get-PlField $c 'effects' '') }
+        }
+    }
+}
+
+function Invoke-PlCliJournal {
+    <#
+    .SYNOPSIS
+        -Journal lists batches; -ExportJournal writes the selected entries to a change file with reports.
+    .PARAMETER JournalPath
+        Change file to read instead of this PC's journal.
+    .PARAMETER ExportPath
+        Change file (.jsonl) to write; HTML and CSV reports are written next to it.
+    .PARAMETER Batch
+        Batch or entry ids, 'last' or 'all' (default all for an export).
+    #>
+    param([string]$JournalPath, [string]$ExportPath, [string[]]$Batch)
+    $j = Read-PlJournal -Path $JournalPath
+    if (-not $j.Exists) {
+        if ($ExportPath) { throw ('No journal at ' + $j.Path + ': nothing was exported.') }
+        Write-Warning ('No journal at ' + $j.Path)
+        return
+    }
+    $integrity = 'intact'
+    if (-not $j.ChainOk) { $integrity = ('HASH CHAIN BROKEN at line {0}: entries from that line on are untrusted' -f $j.FirstBadLine) }
+    if (-not $j.OwnerTrusted) { $integrity = (@(@($integrity) | Where-Object { $_ -ne 'intact' }) + 'file owner is not Administrators or SYSTEM: entries are untrusted') -join '; ' }
+    $marked = @($j.Records | Where-Object { [string](Get-PlField $_.Entry 'untrustedSource' '') }).Count
+    if ($marked) { $integrity += ('; {0} entries were exported from untrusted entries and stay untrusted' -f $marked) }
+    Write-Host ('{0}: {1} entries, chain {2}.' -f $j.Path, $j.Count, $integrity)
+    if ($ExportPath) {
+        $sel = @($Batch | Where-Object { [string]$_ -ne '' })
+        if ($sel.Count -eq 0) { $sel = @('all') }
+        $recs = @(Select-PlJournalRecords -Records @($j.Records) -Batch $sel)
+        Export-PlJournalSlice -Records $recs -Path $ExportPath
+        $base = [System.IO.Path]::ChangeExtension($ExportPath, $null).TrimEnd('.')
+        New-PlChangeReport -Records $recs -Path ($base + '.html') -Title 'Palisade change report (export)'
+        Export-PlChangeCsv -Records $recs -Path ($base + '.csv')
+        Write-Host ('Exported {0} entries to {1} (reports: {2}.html / .csv).' -f $recs.Count, $ExportPath, $base)
+        return
+    }
+    foreach ($b in @(Get-PlJournalBatches -Records @($j.Records))) {
+        [pscustomobject]@{
+            Time = $b.Time; Batch = $b.Batch; Source = $b.Source; Action = $b.Action; Entries = $b.Count; Applied = $b.Applied
+            NotEffective = $b.NotEffective; Failed = $b.Failed; Trusted = $b.Trusted; Computer = $b.Computer; User = $b.User
+        }
+    }
+}
+
+function New-PlCliPlan {
+    <#
+    .SYNOPSIS
+        Builds the plan for the change the command line asked for (profile, checks, toggle, inventory
+        actions, restore or replay) and returns it with a title and journal label.
+    .PARAMETER Bound
+        The script's bound parameters.
+    #>
+    param([hashtable]$Bound)
+    $g = { param($n) $Bound[$n] }
+    if (& $g 'Profile') {
+        $rec = Find-PlProfile -Name ([string](& $g 'Profile'))
+        if (-not $rec.Valid) { throw ("Profile '{0}' cannot be used: {1}" -f $rec.Name, (@($rec.Errors) -join ' ')) }
+        if ($rec.Caution) { Write-Warning ([string]$rec.Caution) }
+        Write-Host ('Profile {0} ({1}): {2} checks. {3}' -f $rec.Name, $rec.Source, $rec.CheckCount, $rec.Description)
+        return @{ Items = @(New-PlProfilePlan -Profile $rec); Title = ('Profile: ' + $rec.Name); Label = ($rec.Name + ' profile') }
+    }
+    if (& $g 'Check') {
+        $ids = @(@(& $g 'Check') | ForEach-Object { ([string]$_).Split(',') } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+        $bad = @($ids | Where-Object { $null -eq (Get-PlCheckById $_) })
+        if ($bad.Count) { throw ('Unknown check id(s): ' + ($bad -join ', ') + '. -ListChecks lists them.') }
+        $mode = [string](& $g 'Mode'); if (-not $mode) { $mode = 'Recommended' }
+        $ids = @($ids | ForEach-Object { [string](Get-PlCheckById $_).id })
+        $label = @{ Recommended = 'Harden selected'; Default = 'Revert to defaults'; Off = 'Turn off' }[$mode]
+        return @{ Items = @(New-PlPlan -CheckIds $ids -Mode $mode -Source ('Command line: ' + $label)); Title = $label; Label = $label }
+    }
+    foreach ($n in @('Toggle', 'ToggleOff')) {
+        $t = [string](& $g $n)
+        if (-not $t) { continue }
+        $chk = @((Get-PlCatalog).checks | Where-Object { [string]::Equals([string](Get-PlField $_ 'toggle' ''), $t, [StringComparison]::OrdinalIgnoreCase) }) | Select-Object -First 1
+        if ($null -eq $chk) { throw "Unknown toggle '$t'. -ListToggles lists them." }
+        $on = ($n -eq 'Toggle')
+        $verb = 'off'; if ($on) { $verb = 'on' }
+        return @{ Items = @(New-PlTogglePlan -Toggle ([string]$chk.toggle) -On $on); Title = ('Turn {0}: {1}' -f $verb, $chk.toggle); Label = ('Toggle ' + $verb + ': ' + $chk.toggle) }
+    }
+    if (& $g 'InventoryAction') {
+        Write-Host 'Collecting the Running & persistence inventory...'
+        $rows = @(Get-PlInventoryActionRows -Inventory @(Get-PlInventory))
+        $acts = @(Resolve-PlInventoryActionSpec -Specs @(& $g 'InventoryAction') -Rows $rows)
+        $label = (@($acts | ForEach-Object { $_.Label } | Select-Object -Unique) -join ', ')
+        return @{ Items = @(New-PlActionPlan -Actions $acts -Source ('Inventory: ' + $label)); Title = ('Review: ' + $label); Label = $label }
+    }
+    foreach ($n in @('Restore', 'Replay')) {
+        if (-not (& $g $n)) { continue }
+        $j = Read-PlJournal -Path ([string](& $g 'JournalPath'))
+        if (-not $j.Exists) { throw ('No journal at ' + $j.Path) }
+        $recs = @(Select-PlJournalRecords -Records @($j.Records) -Batch @(& $g 'Batch'))
+        $src = ''; if (& $g 'JournalPath') { $src = $j.Path }
+        $items = @(New-PlPlanFromJournal -Records $recs -Mode $n -AllowUntrusted:([bool](& $g 'AllowUntrusted')) -SourceFile $src)
+        $title = @{ Restore = 'Restore previous values'; Replay = 'Replay recorded changes' }[$n]
+        return @{ Items = $items; Title = ('{0} ({1} journal entries)' -f $title, $recs.Count); Label = $n }
+    }
+    throw 'Nothing to plan.'
+}
+
+function Invoke-PlCliApply {
+    <#
+    .SYNOPSIS
+        Applies the ticked plan items and prints each result; returns the exit code: 0, or 2 when a change
+        failed, did not take effect, was skipped or could not be written to the journal.
+    .PARAMETER Items
+        Plan items.
+    .PARAMETER Label
+        Name of the batch in the journal and the change report.
+    .PARAMETER RestorePoint
+        Create a System Restore point first.
+    #>
+    param([object[]]$Items, [string]$Label, [switch]$RestorePoint)
+    $sum = Invoke-PlPlan -Items $Items -RestorePoint:$RestorePoint -Label $Label
+    foreach ($it in @($Items | Where-Object { $_.Include })) {
+        Write-Host ('  {0,-13} {1,-22} {2}: {3}' -f [string]$it.Status, [string]$it.CheckId, [string]$it.Location, [string]$it.VerifiedText)
+        if ([string]$it.Message) { Write-Host ('                ' + [string]$it.Message) }
+    }
+    Write-Host ('Applied {0}, not effective {1}, failed {2}, already set {3}, skipped {4} (batch {5}).' -f $sum.Applied, $sum.NotEffective, $sum.Failed, $sum.NoChange, $sum.Skipped, $sum.Batch)
+    if ($sum.ReportPath) { Write-Host ('Change report: ' + $sum.ReportPath) }
+    if ($sum.Reboot) { Write-Warning 'Restart Windows to finish some of these changes.' }
+    if ($sum.JournalFailed) { Write-PlCliError 'The change journal could not be written; the batch stopped at that change.' }
+    if ($sum.Failed -gt 0 -or $sum.NotEffective -gt 0 -or $sum.Skipped -gt 0 -or $sum.JournalFailed) { return 2 }
+    return 0
+}
+#endregion

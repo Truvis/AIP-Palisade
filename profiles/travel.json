@@ -1,0 +1,18 @@
+{
+  "format": "palisade.profile/1",
+  "name": "Travel laptop",
+  "description": "Essential plus protection for laptops on hotel, airport and cafe networks: no inbound connections on public networks, no network switching at the sign-in screen, SMB client signing, NetBIOS, mDNS and WebDAV off, and DMA protection against unknown devices.",
+  "basedOn": [
+    "Essential"
+  ],
+  "checks": [
+    "FW-PUBLICSHIELD",
+    "ACCT-NETSELECTUI",
+    "ACCT-LASTUSER",
+    "NET-SMBSIGNCLI",
+    "NET-NETBT",
+    "NET-MDNS",
+    "NET-WEBCLIENT",
+    "PLAT-DMA"
+  ]
+}

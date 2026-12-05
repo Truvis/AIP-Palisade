@@ -1,0 +1,1221 @@
+#Requires -Modules @{ ModuleName = 'Pester'; ModuleVersion = '5.5.0'; MaximumVersion = '5.999.999' }
+<#
+    Pester 5 tests for Palisade's engine. Build first (python3 tools/build.py), then:
+        Invoke-Pester -Path ./tests/Palisade.Tests.ps1 -Output Detailed
+    Pure tests run anywhere PowerShell runs (Windows PowerShell 5.1, pwsh on Windows/Linux/macOS).
+    Tests tagged 'Windows' read live system state (read-only) and are skipped elsewhere.
+    No test changes system settings.
+#>
+
+# Pester 5 evaluates -ForEach data during discovery, before any BeforeAll runs, so the corpus
+# must be loaded here as well (in 1.0 it was only loaded in BeforeAll and the corpus tests
+# silently expanded to zero cases).
+BeforeDiscovery {
+    $script:Corpus = Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot 'corpus.json') | ConvertFrom-Json
+}
+
+BeforeAll {
+    $script:RepoRoot = Split-Path -Parent $PSScriptRoot
+    . (Join-Path $script:RepoRoot 'dist/Palisade.ps1') -EngineOnly
+    Initialize-PlState
+    $script:Corpus = Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot 'corpus.json') | ConvertFrom-Json
+    $script:OnWindows = ($env:OS -eq 'Windows_NT')
+    # Windows-only cmdlets do not exist in PowerShell 7 on Linux or macOS, and Pester can only mock commands that
+    # exist: stand-ins let the mocked tests run there too (they throw if a test forgets its mock).
+    if (-not (Get-Command -Name 'Get-WinEvent' -ErrorAction SilentlyContinue)) {
+        function script:Get-WinEvent {
+            [CmdletBinding()]
+            param([string[]]$ListLog)
+            throw 'Get-WinEvent is Windows only.'
+        }
+    }
+    if (-not (Get-Command -Name 'Get-CimInstance' -ErrorAction SilentlyContinue)) {
+        function script:Get-CimInstance {
+            [CmdletBinding()]
+            param([string]$Namespace, [string]$ClassName, [string]$Filter)
+            throw 'CIM is Windows only.'
+        }
+    }
+    if (-not (Get-Command -Name 'Invoke-CimMethod' -ErrorAction SilentlyContinue)) {
+        function script:Invoke-CimMethod {
+            [CmdletBinding()]
+            param($InputObject, [string]$MethodName, [hashtable]$Arguments)
+            throw 'CIM is Windows only.'
+        }
+    }
+}
+
+Describe 'Catalog' {
+    It 'loads and has unique check ids' {
+        $c = Get-PlCatalog
+        @($c.checks).Count | Should -BeGreaterThan 150
+        $ids = @($c.checks | ForEach-Object { $_.id })
+        ($ids | Select-Object -Unique).Count | Should -Be $ids.Count
+    }
+    It 'every evaluator / hook function it names exists' {
+        $names = foreach ($c in @((Get-PlCatalog).checks)) {
+            foreach ($k in @('eval', 'runtimeFn', 'targetsFn')) { if ($c.$k) { $c.$k } }
+            if ($c.applies -and $c.applies.requiresFn) { $c.applies.requiresFn }
+            foreach ($t in @($c.targets)) { if ($t -and $t.fn) { $t.fn } }
+        }
+        foreach ($n in @($names | Select-Object -Unique)) { Get-Command -Name $n -CommandType Function -ErrorAction SilentlyContinue | Should -Not -BeNullOrEmpty -Because $n }
+    }
+    It 'every check maps to ATT&CK and has a recommendation and references' {
+        foreach ($c in @((Get-PlCatalog).checks)) {
+            $c.recText | Should -Not -BeNullOrEmpty -Because $c.id
+            @($c.refs).Count | Should -BeGreaterThan 0 -Because $c.id
+            foreach ($a in @($c.attack)) { $a | Should -Match '^T\d{4}(\.\d{3})?$' -Because $c.id }
+        }
+    }
+    It 'exports the risk catalog as Markdown and CSV' {
+        $md = Export-PlCatalog -Format Markdown
+        foreach ($c in @((Get-PlCatalog).checks)) { $md | Should -Match ([regex]::Escape('### ' + $c.id + ' ')) }
+        $csv = Join-Path $TestDrive 'cat.csv'
+        Export-PlCatalog -Format Csv -Path $csv
+        @(Import-Csv -LiteralPath $csv).Count | Should -Be @((Get-PlCatalog).checks).Count
+    }
+}
+
+Describe 'Heuristics corpus (same cases as tests/test_rules.py)' {
+    It 'loaded every corpus case at discovery time' {
+        @($script:Corpus.commands).Count | Should -BeGreaterThan 40
+        @($script:Corpus.paths).Count | Should -BeGreaterThan 10
+    }
+    It 'command line: <label>' -ForEach @($script:Corpus.commands | ForEach-Object { @{ label = $_.label; cmd = $_.cmd; expect = @($_.expect) } }) {
+        $hits = @(Get-PlArgHits -Command $cmd | ForEach-Object { $_.id } | Sort-Object)
+        ($hits -join ',') | Should -Be ((@($expect) | Sort-Object) -join ',')
+    }
+    It 'path class: <path>' -ForEach @($script:Corpus.paths | ForEach-Object { @{ path = $_.path; cls = $_.cls } }) {
+        Get-PlPathClass -Path $path | Should -Be $cls
+    }
+    It 'remote access tool: <text>' -ForEach @($script:Corpus.rmm | ForEach-Object { @{ text = $_.text; expect = $_.expect } }) {
+        $m = Get-PlRmmMatch -Text $text
+        if ($null -eq $expect) { $m | Should -BeNullOrEmpty } else { $m.name | Should -Be $expect }
+    }
+    It 'weak policy: <key>\<name>' -ForEach @($script:Corpus.policies | ForEach-Object { @{ key = $_.key; name = $_.name; value = $_.value; expect = [bool]$_.expect } }) {
+        ($null -ne (Test-PlPolicyWeak -Key $key -Name $name -Value $value)) | Should -Be $expect
+    }
+    It 'inventory action allowlist: <path> [<name>]' -ForEach @($script:Corpus.invAllow | ForEach-Object { @{ path = $_.path; name = $_.name; expect = [bool]$_.expect } }) {
+        Test-PlInvAllowed -Path $path -Name $name | Should -Be $expect
+    }
+    It 'obfuscated variant: <label>' -ForEach @($script:Corpus.variants | ForEach-Object { @{ label = $_.label; cmd = $_.cmd; expect = @($_.expect); mode = [string]$_.mode } }) {
+        # Generated by tests/make_variants.py: a variant fires every rule its original fires (exact for clean cases).
+        $hits = @(Get-PlArgHits -Command $cmd | ForEach-Object { $_.id } | Sort-Object -Unique)
+        if ($mode -eq 'exact') { ($hits -join ',') | Should -Be ((@($expect) | Sort-Object) -join ',') }
+        else { foreach ($e in @($expect)) { $hits | Should -Contain $e } }
+    }
+    It 'normalizes Unicode dashes, carets and empty quotes' {
+        $cmd = 'p^ow^er^shell ' + [char]0x2013 + 'e""nc AAAA'
+        ConvertTo-PlNormalizedCommand -Text $cmd | Should -Be 'powershell -enc AAAA'
+    }
+}
+
+Describe 'Command line parsing' {
+    It 'executable of <cmd>' -ForEach @(
+        @{ cmd = '"C:\Program Files\App\app.exe" --x'; exp = 'C:\Program Files\App\app.exe' }
+        @{ cmd = 'C:\Program Files\My App\svc.exe -k'; exp = 'C:\Program Files\My App\svc.exe' }
+        @{ cmd = 'rundll32.exe C:\Users\a\x.dll,Start'; exp = 'rundll32.exe' }
+        @{ cmd = '\??\C:\drv\x.sys'; exp = 'C:\drv\x.sys' }
+        @{ cmd = 'C:\WINDOWS\system32\svchost.exe -k netsvcs -p'; exp = 'C:\WINDOWS\system32\svchost.exe' }
+    ) {
+        Get-PlExecutablePath -Command $cmd | Should -Be $exp
+    }
+    It 'unquoted service path detection' {
+        Test-PlUnquotedPath -ImagePath 'C:\Program Files\My App\svc.exe -k' | Should -BeTrue
+        Test-PlUnquotedPath -ImagePath '"C:\Program Files\My App\svc.exe" -k' | Should -BeFalse
+        Test-PlUnquotedPath -ImagePath 'C:\WINDOWS\system32\svchost.exe -k netsvcs' | Should -BeFalse
+    }
+    It 'finds the payload of a LOLBin command line' {
+        Get-PlPayloadPath -Command 'rundll32.exe C:\Users\a\AppData\Local\Temp\x.dll,Start' | Should -Be 'C:\Users\a\AppData\Local\Temp\x.dll'
+        Get-PlPayloadPath -Command 'mshta.exe "C:\Users\Public\a b.hta"' | Should -Be 'C:\Users\Public\a b.hta'
+        Get-PlPayloadPath -Command 'cmd.exe /c echo hi' | Should -Be ''
+    }
+}
+
+Describe 'Scoring' {
+    It 'maps scores to severity bands' {
+        Get-PlSeverityFromScore -Score 0 | Should -Be 'Info'
+        Get-PlSeverityFromScore -Score 15 | Should -Be 'Low'
+        Get-PlSeverityFromScore -Score 35 | Should -Be 'Medium'
+        Get-PlSeverityFromScore -Score 60 | Should -Be 'High'
+    }
+    It 'a minimum severity wins over a low score' {
+        $i = New-PlInvItem -Kind 'Test' -Name 'x'
+        Add-PlReason $i 5 'minor'
+        Set-PlInvMinSeverity $i 'High' 'explicit'
+        [void](Complete-PlInvItem $i)
+        $i.Severity | Should -Be 'High'
+        $i.Reasons | Should -Match 'minor \[\+5\]; explicit'
+    }
+    It 'posture score weights severity and counts Warn as half' {
+        $r = @(
+            [pscustomobject]@{ Status = 'Pass'; Severity = 'High' },
+            [pscustomobject]@{ Status = 'Fail'; Severity = 'High' },
+            [pscustomobject]@{ Status = 'Warn'; Severity = 'Low' },
+            [pscustomobject]@{ Status = 'N/A'; Severity = 'Critical' }
+        )
+        Get-PlPostureScore -Results $r | Should -Be ([int][Math]::Round(100 * 6.5 / 13))
+    }
+}
+
+Describe 'Parsers' {
+    It 'auditpol backup CSV' {
+        $lines = @(
+            'Machine Name,Policy Target,Subcategory,Subcategory GUID,Inclusion Setting,Exclusion Setting,Setting Value',
+            'PC,System,Process Creation,{0cce922b-69ae-11d9-bed3-505054503030},Success,,1',
+            'PC,System,Logon,{0CCE9215-69AE-11D9-BED3-505054503030},Success and Failure,,3',
+            'PC,,Option:CrashOnAuditFail,,Disabled,,0'
+        )
+        $t = ConvertFrom-PlAuditCsv -Lines $lines
+        $t['{0CCE922B-69AE-11D9-BED3-505054503030}'] | Should -Be 1
+        $t['{0CCE9215-69AE-11D9-BED3-505054503030}'] | Should -Be 3
+        $t.Count | Should -Be 2
+    }
+    It 'secedit INF export' {
+        $t = ConvertFrom-PlInf -Lines @('[Unicode]', 'Unicode=yes', '[System Access]', 'LSAAnonymousNameLookup = 0', '; comment', '[Privilege Rights]', 'SeDebugPrivilege = *S-1-5-32-544')
+        $t['System Access']['LSAAnonymousNameLookup'] | Should -Be '0'
+        $t['Privilege Rights']['SeDebugPrivilege'] | Should -Be '*S-1-5-32-544'
+    }
+    It 'hosts file entries' {
+        $e = @(ConvertFrom-PlHosts -Lines @('# comment', '127.0.0.1 localhost', '0.0.0.0 update.microsoft.com # blocked', ''))
+        $e.Count | Should -Be 2
+        $e[1].Address | Should -Be '0.0.0.0'
+        $e[1].Names | Should -Contain 'update.microsoft.com'
+    }
+    It 'privilege lists keep SIDs' {
+        @(ConvertFrom-PlPrivilegeList -Value '*S-1-5-32-544,*S-1-5-19') | Should -Be @('S-1-5-32-544', 'S-1-5-19')
+    }
+    It 'Kerberos AES-only encryption mask' {
+        Test-PlKerbAesOnly -Value 24 | Should -BeTrue
+        Test-PlKerbAesOnly -Value 2147483640 | Should -BeTrue
+        Test-PlKerbAesOnly -Value 28 | Should -BeFalse
+        Test-PlKerbAesOnly -Value 0 | Should -BeFalse
+    }
+}
+
+Describe 'State comparison and desired state' {
+    It 'DWORD values compare as unsigned 32-bit' {
+        $t = [pscustomobject]@{ kind = 'Registry'; path = 'HKLM\SOFTWARE\X'; name = 'V'; type = 'DWord' }
+        $a = [pscustomobject]@{ Exists = $true; Type = 'DWord'; Data = -1 }
+        $b = [pscustomobject]@{ Exists = $true; Type = 'DWord'; Data = 4294967295 }
+        Test-PlStateEqual -Target $t -A $a -B $b | Should -BeTrue
+    }
+    It 'string values compare case-sensitively; absent equals absent' {
+        $t = [pscustomobject]@{ kind = 'Registry'; path = 'HKLM\SOFTWARE\X'; name = 'V'; type = 'String' }
+        Test-PlStateEqual -Target $t -A ([pscustomobject]@{ Exists = $true; Type = 'String'; Data = 'A' }) -B ([pscustomobject]@{ Exists = $true; Type = 'String'; Data = 'a' }) | Should -BeFalse
+        Test-PlStateEqual -Target $t -A ([pscustomobject]@{ Exists = $false }) -B ([pscustomobject]@{ Exists = $false }) | Should -BeTrue
+    }
+    It 'Windows default for a policy value with no default is "not set"' {
+        $t = [pscustomobject]@{ kind = 'Registry'; path = 'HKLM\SOFTWARE\Policies\X'; name = 'V'; type = 'DWord'; rec = 1; def = $null; eff = 0; cmp = 'eq' }
+        $d = Get-PlDesiredState -Target $t -Mode Default
+        $d.Exists | Should -BeFalse
+        (Get-PlDesiredState -Target $t -Mode Recommended).Data | Should -Be 1
+        Get-PlDesiredState -Target $t -Mode Off | Should -BeNullOrEmpty
+    }
+    It 'pass/fail uses the effective value when the policy is absent' {
+        $t = [pscustomobject]@{ kind = 'Registry'; path = 'HKLM\SOFTWARE\Policies\X'; name = 'V'; type = 'DWord'; rec = 1; def = $null; eff = 0; cmp = 'eq' }
+        Test-PlTargetPass -Target $t -State ([pscustomobject]@{ Exists = $false }) | Should -Be 'Fail'
+        Test-PlTargetPass -Target $t -State ([pscustomobject]@{ Exists = $true; Type = 'DWord'; Data = 1 }) | Should -Be 'Pass'
+        $t2 = [pscustomobject]@{ kind = 'Registry'; path = 'HKLM\SOFTWARE\Policies\X'; name = 'V'; type = 'DWord'; rec = 1; eff = 1; cmp = 'eq' }
+        Test-PlTargetPass -Target $t2 -State ([pscustomobject]@{ Exists = $false }) | Should -Be 'Pass'
+    }
+}
+
+Describe 'Change journal' {
+    BeforeAll {
+        function New-TestEntry {
+            param([int]$N)
+            [ordered]@{ v = 1; id = ('{0:D8}-0000-0000-0000-000000000000' -f $N); batch = 'b1'; time = ('2026-01-01T00:00:{0:D2}Z' -f $N); kind = 'Registry'; key = 'K'; result = 'Applied'; before = @{ Exists = $false }; after = @{ Exists = $true; Type = 'DWord'; Data = $N } }
+        }
+    }
+    It 'chains entries with SHA-256 and verifies them' {
+        $p = Join-Path $TestDrive 'j1.jsonl'
+        1..3 | ForEach-Object { [void](Add-PlJournalEntry -Entry (New-TestEntry $_) -Path $p) }
+        $r = Test-PlJournalText -Lines (Get-Content -LiteralPath $p)
+        $r.ChainOk | Should -BeTrue
+        $r.Count | Should -Be 3
+        @($r.Records | Where-Object { -not $_.Trusted }).Count | Should -Be 0
+    }
+    It 'detects an edited entry and distrusts everything from that line on' {
+        $p = Join-Path $TestDrive 'j2.jsonl'
+        1..4 | ForEach-Object { [void](Add-PlJournalEntry -Entry (New-TestEntry $_) -Path $p) }
+        $lines = Get-Content -LiteralPath $p
+        $lines[1] = $lines[1].Replace('"Data":2', '"Data":7')
+        $r = Test-PlJournalText -Lines $lines
+        $r.ChainOk | Should -BeFalse
+        $r.FirstBadLine | Should -Be 2
+        @($r.Records | Where-Object { $_.Trusted }).Count | Should -Be 1
+    }
+    It 'detects a deleted line' {
+        $p = Join-Path $TestDrive 'j3.jsonl'
+        1..3 | ForEach-Object { [void](Add-PlJournalEntry -Entry (New-TestEntry $_) -Path $p) }
+        $lines = @(Get-Content -LiteralPath $p)
+        $r = Test-PlJournalText -Lines @($lines[0], $lines[2])
+        $r.ChainOk | Should -BeFalse
+        $r.FirstBadLine | Should -Be 2
+    }
+    It 'exports a slice as a new, valid chain' {
+        $p = Join-Path $TestDrive 'j4.jsonl'
+        1..5 | ForEach-Object { [void](Add-PlJournalEntry -Entry (New-TestEntry $_) -Path $p) }
+        $all = Test-PlJournalText -Lines (Get-Content -LiteralPath $p)
+        $slice = Join-Path $TestDrive 'slice.jsonl'
+        Export-PlJournalSlice -Records @($all.Records[2], $all.Records[4]) -Path $slice
+        $r = Test-PlJournalText -Lines (Get-Content -LiteralPath $slice)
+        $r.ChainOk | Should -BeTrue
+        $r.Count | Should -Be 2
+    }
+    It 'detects reordered lines' {
+        $p = Join-Path $TestDrive 'j6.jsonl'
+        1..3 | ForEach-Object { [void](Add-PlJournalEntry -Entry (New-TestEntry $_) -Path $p) }
+        $lines = @(Get-Content -LiteralPath $p)
+        $r = Test-PlJournalText -Lines @($lines[0], $lines[2], $lines[1])
+        $r.ChainOk | Should -BeFalse
+        $r.FirstBadLine | Should -Be 2
+    }
+    It 'detects an inserted line that copies a valid entry but not the chain' {
+        $p = Join-Path $TestDrive 'j7.jsonl'
+        1..3 | ForEach-Object { [void](Add-PlJournalEntry -Entry (New-TestEntry $_) -Path $p) }
+        $lines = @(Get-Content -LiteralPath $p)
+        $r = Test-PlJournalText -Lines @($lines[0], $lines[1], $lines[1], $lines[2])
+        $r.ChainOk | Should -BeFalse
+        $r.FirstBadLine | Should -Be 3
+        @($r.Records | Where-Object { $_.Trusted }).Count | Should -Be 2
+    }
+    It 'treats a garbage line as a break but keeps blank lines harmless' {
+        $p = Join-Path $TestDrive 'j8.jsonl'
+        1..2 | ForEach-Object { [void](Add-PlJournalEntry -Entry (New-TestEntry $_) -Path $p) }
+        $lines = @(Get-Content -LiteralPath $p)
+        (Test-PlJournalText -Lines @('', $lines[0], '   ', $lines[1], '')).ChainOk | Should -BeTrue
+        $r = Test-PlJournalText -Lines @($lines[0], 'not json', $lines[1])
+        $r.ChainOk | Should -BeFalse
+        $r.FirstBadLine | Should -Be 2
+    }
+    It 'cannot detect a removed tail (documented limit of a hash chain without a signature)' {
+        $p = Join-Path $TestDrive 'j9.jsonl'
+        1..3 | ForEach-Object { [void](Add-PlJournalEntry -Entry (New-TestEntry $_) -Path $p) }
+        $lines = @(Get-Content -LiteralPath $p)
+        $r = Test-PlJournalText -Lines @($lines[0], $lines[1])
+        $r.ChainOk | Should -BeTrue
+        $r.Count | Should -Be 2
+    }
+    It 'keeps entry field order (ordered dictionary is not flattened)' {
+        $p = Join-Path $TestDrive 'j5.jsonl'
+        [void](Add-PlJournalEntry -Entry (New-TestEntry 1) -Path $p)
+        (Get-Content -LiteralPath $p -First 1) | Should -Match '"entry":\{"v":1,"id":'
+    }
+}
+
+Describe 'Restore / replay plans from journal files' {
+    BeforeAll {
+        $script:CatTarget = @((Get-PlCatalog).checks | ForEach-Object { @($_.targets) } | Where-Object { $_ -and $_.kind -eq 'Registry' -and -not $_.readonly -and -not $_.sensitive -and $_.path -like 'HKLM\*' }) | Select-Object -First 1
+        function New-Rec {
+            param($Target, $Before, $After, [bool]$Trusted = $true, [bool]$Reversible = $true, [string]$Result = 'Applied')
+            $e = [ordered]@{ v = 1; id = [guid]::NewGuid().ToString(); batch = 'b'; time = '2026-01-01T00:00:00Z'; computer = 'PC1'; action = 'Harden'; kind = 'Registry'; key = (Get-PlTargetKey $Target); location = 'x'; target = $Target; before = $Before; after = $After; result = $Result; reversible = $Reversible; changed = $true }
+            $json = ConvertTo-Json -InputObject $e -Depth 8 -Compress
+            [pscustomobject]@{ Line = 1; Trusted = $Trusted; Entry = (ConvertFrom-Json -InputObject $json); Hash = '' }
+        }
+    }
+    BeforeEach {
+        Mock Get-PlTargetState { [pscustomobject]@{ Exists = $true; Type = 'DWord'; Data = 5 } }
+    }
+    It 'restores a catalog setting to its BEFORE value' {
+        $rec = New-Rec -Target $script:CatTarget -Before @{ Exists = $true; Type = 'DWord'; Data = 0 } -After @{ Exists = $true; Type = 'DWord'; Data = 1 }
+        $p = @(New-PlPlanFromJournal -Records @($rec) -Mode Restore)
+        $p.Count | Should -Be 1
+        $p[0].Include | Should -BeTrue
+        $p[0].After.Data | Should -Be 0
+    }
+    It 'replays the AFTER value' {
+        $rec = New-Rec -Target $script:CatTarget -Before @{ Exists = $true; Type = 'DWord'; Data = 0 } -After @{ Exists = $true; Type = 'DWord'; Data = 1 }
+        $p = @(New-PlPlanFromJournal -Records @($rec) -Mode Replay)
+        $p[0].After.Data | Should -Be 1
+    }
+    It 'blocks registry values that Palisade does not manage unless overridden' {
+        $evil = [pscustomobject]@{ kind = 'Registry'; path = 'HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon'; name = 'Notify'; type = 'String' }
+        $rec = New-Rec -Target $evil -Before @{ Exists = $true; Type = 'String'; Data = 'evil.dll' } -After @{ Exists = $false }
+        $p = @(New-PlPlanFromJournal -Records @($rec) -Mode Restore)
+        $p[0].Include | Should -BeFalse
+        $p[0].Note | Should -Match '^Blocked'
+        $p[0].Blocked | Should -BeTrue
+        Test-PlItemApplicable $p[0] | Should -BeFalse
+        # -AllowUntrusted marks the override but the entry still starts unticked, as documented (R-38)
+        $o = @(New-PlPlanFromJournal -Records @($rec) -Mode Restore -AllowUntrusted)
+        $o[0].Include | Should -BeFalse
+        $o[0].Override | Should -BeTrue
+        $o[0].Note | Should -Match '^OVERRIDE'
+        Test-PlItemApplicable $o[0] | Should -BeTrue
+        Test-PlItemBulkSelectable $o[0] | Should -BeFalse
+    }
+    It 'marks redacted and unwritable entries as not applicable, so nothing can tick or apply them (R-37)' {
+        $rec = New-Rec -Target $script:CatTarget -Before @{ Exists = $true; Type = 'DWord'; Data = '<redacted>' } -After @{ Exists = $true; Type = 'DWord'; Data = 1 }
+        $p = @(New-PlPlanFromJournal -Records @($rec) -Mode Restore)
+        $p[0].Note | Should -Be 'Value was redacted in the journal'
+        $p[0].CanApply | Should -BeFalse
+        Test-PlItemApplicable $p[0] | Should -BeFalse
+        Test-PlItemBulkSelectable $p[0] | Should -BeFalse
+        $sel = Select-PlPlanItems -Items $p -Include @('*', [string]$p[0].Key)
+        $p[0].Include | Should -BeFalse
+        @($sel.Refused) | Should -Be @([string]$p[0].Key)
+        $svc = [pscustomobject]@{ kind = 'Service'; name = 'Spooler' }
+        $r2 = New-Rec -Target $svc -Before @{ Exists = $false } -After @{ Exists = $true; Start = 'Disabled' }
+        Mock Get-PlTargetState { [pscustomobject]@{ Exists = $true; Start = 'Automatic'; Status = 'Running' } }
+        $q = @(New-PlPlanFromJournal -Records @($r2) -Mode Restore -AllowUntrusted)
+        $q[0].CanApply | Should -BeFalse
+        Test-PlItemApplicable $q[0] | Should -BeFalse
+    }
+    It 'allows autorun values through the inventory allowlist, flagged when a command comes back or changes' {
+        $run = [pscustomobject]@{ kind = 'Registry'; path = 'HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Run'; name = 'Updater'; type = 'String' }
+        $rec = New-Rec -Target $run -Before @{ Exists = $true; Type = 'String'; Data = 'C:\x.exe' } -After @{ Exists = $false }
+        # The value exists with other data (the mock above): restoring would change what the entry runs. Until
+        # 1.3.2 only a value that did not exist was flagged, so this row started ticked.
+        $p = @(New-PlPlanFromJournal -Records @($rec) -Mode Restore)
+        $p[0].Blocked | Should -BeFalse -Because 'Run keys are on the inventory allowlist'
+        Test-PlItemApplicable $p[0] | Should -BeTrue
+        $p[0].Include | Should -BeFalse -Because 'the entry was recorded on another computer (PC1)'
+        $p[0].Note | Should -Match '^LOWERS PROTECTION, not selected: Changes what an existing autostart'
+        Mock Get-PlTargetState { [pscustomobject]@{ Exists = $false; KeyExists = $true; Type = $null; Data = $null } }
+        $q = @(New-PlPlanFromJournal -Records @($rec) -Mode Restore)
+        $q[0].Include | Should -BeFalse
+        $q[0].Note | Should -Match '^LOWERS PROTECTION, not selected: Re-creates an autostart'
+        # The value is already what the entry recorded: nothing to do.
+        Mock Get-PlTargetState { [pscustomobject]@{ Exists = $true; Type = 'String'; Data = 'C:\x.exe' } }
+        @(New-PlPlanFromJournal -Records @($rec) -Mode Restore)[0].Note | Should -Be 'Already in this state'
+    }
+    It 'ticks a row that lowers protection only for a trusted entry of this computer in its own journal' {
+        $t = @(Get-PlCheckTargets -Check (Get-PlCheckById 'NET-LLMNR'))[0]
+        Mock Get-PlTargetState { [pscustomobject]@{ Exists = $true; KeyExists = $true; Type = 'DWord'; Data = 0 } }
+        $rec = New-Rec -Target $t -Before @{ Exists = $true; Type = 'DWord'; Data = 1 } -After @{ Exists = $true; Type = 'DWord'; Data = 0 }
+        # Recorded on another computer (PC1): unticked, as from a change file.
+        $other = @(New-PlPlanFromJournal -Records @($rec) -Mode Restore)
+        $other[0].Include | Should -BeFalse
+        $other[0].Note | Should -Match '^LOWERS PROTECTION, not selected: NET-LLMNR passes now'
+        # Recorded here, read from the own journal: ticked, with the warning.
+        $rec.Entry.computer = [string](Get-PlOsInfo).ComputerName
+        $own = @(New-PlPlanFromJournal -Records @($rec) -Mode Restore)
+        $own[0].Include | Should -BeTrue
+        $own[0].Note | Should -Match '^LOWERS PROTECTION: NET-LLMNR passes now'
+        Test-PlItemBulkSelectable $own[0] | Should -BeTrue
+        # The same entry from a change file, or with a broken chain: unticked.
+        @(New-PlPlanFromJournal -Records @($rec) -Mode Restore -SourceFile 'C:\Temp\other.jsonl')[0].Include | Should -BeFalse
+        $rec.Trusted = $false
+        $bad = @(New-PlPlanFromJournal -Records @($rec) -Mode Restore)
+        $bad[0].Include | Should -BeFalse
+        $bad[0].Note | Should -Match 'integrity'
+    }
+    It 'distrusts entries after a broken hash chain' {
+        $rec = New-Rec -Target $script:CatTarget -Before @{ Exists = $true; Type = 'DWord'; Data = 0 } -After @{ Exists = $true; Type = 'DWord'; Data = 1 } -Trusted $false
+        $p = @(New-PlPlanFromJournal -Records @($rec) -Mode Restore)
+        $p[0].Include | Should -BeFalse
+        $p[0].Note | Should -Match 'integrity'
+    }
+    It 'skips non-reversible and already-satisfied entries' {
+        $r1 = New-Rec -Target $script:CatTarget -Before @{ Exists = $true; Type = 'DWord'; Data = 0 } -After @{ Exists = $true; Type = 'DWord'; Data = 1 } -Reversible $false
+        @(New-PlPlanFromJournal -Records @($r1) -Mode Restore)[0].Include | Should -BeFalse
+        $r2 = New-Rec -Target $script:CatTarget -Before @{ Exists = $true; Type = 'DWord'; Data = 5 } -After @{ Exists = $true; Type = 'DWord'; Data = 1 }
+        $p = @(New-PlPlanFromJournal -Records @($r2) -Mode Restore)
+        $p[0].Include | Should -BeFalse
+        $p[0].Note | Should -Be 'Already in this state'
+    }
+    It 'restores to the earliest BEFORE when several entries touch one setting' {
+        $a = New-Rec -Target $script:CatTarget -Before @{ Exists = $true; Type = 'DWord'; Data = 0 } -After @{ Exists = $true; Type = 'DWord'; Data = 1 }
+        $b = New-Rec -Target $script:CatTarget -Before @{ Exists = $true; Type = 'DWord'; Data = 1 } -After @{ Exists = $true; Type = 'DWord'; Data = 2 }
+        $b.Entry.time = '2026-01-02T00:00:00Z'
+        $p = @(New-PlPlanFromJournal -Records @($b, $a) -Mode Restore)
+        $p.Count | Should -Be 1
+        $p[0].After.Data | Should -Be 0
+    }
+}
+
+Describe 'Command-line modes (every combination of parameters)' {
+    BeforeDiscovery {
+        $names = @('NoGui', 'OutputPath', 'ListChecks', 'Format', 'SkipInventory', 'NoElevate', 'Snapshot', 'CompareTo')
+        $script:ModeCases = foreach ($mask in 0..255) {
+            $b = @{}
+            for ($i = 0; $i -lt $names.Count; $i++) {
+                if (($mask -band (1 -shl $i)) -eq 0) { continue }
+                $n = $names[$i]
+                if ($n -in @('OutputPath', 'Snapshot', 'CompareTo')) { $b[$n] = 'C:\x' } elseif ($n -eq 'Format') { $b[$n] = 'Csv' } else { $b[$n] = [switch]$true }
+            }
+            @{ Bound = $b; Label = (@($b.Keys | Sort-Object) -join ' ') }
+        }
+    }
+    It 'selects one mode and names the ignored parameters: [<Label>]' -ForEach $script:ModeCases {
+        $r = Get-PlRunMode -Bound $Bound
+        # Independent statement of the rules in README "Run it": -ListChecks first, then snapshots, then -NoGui, else the window.
+        if ($Bound.ContainsKey('ListChecks')) { $mode = 'ListChecks'; $uses = @('ListChecks', 'Format', 'OutputPath') }
+        elseif ($Bound.ContainsKey('Snapshot') -or $Bound.ContainsKey('CompareTo')) { $mode = 'Snapshot'; $uses = @('Snapshot', 'CompareTo') + @(if ($Bound.ContainsKey('CompareTo')) { 'OutputPath' }) }
+        elseif ($Bound.ContainsKey('NoGui')) { $mode = 'Headless'; $uses = @('NoGui', 'OutputPath', 'SkipInventory') }
+        else { $mode = 'Gui'; $uses = @('NoElevate') }
+        $r.Mode | Should -Be $mode
+        (@($r.Ignored | Sort-Object) -join ',') | Should -Be (@($Bound.Keys | Where-Object { $uses -notcontains $_ } | Sort-Object) -join ',')
+    }
+    It 'treats -Switch:$false and empty strings as not given' {
+        (Get-PlRunMode -Bound @{ ListChecks = [switch]$false; NoGui = [switch]$true; OutputPath = '' }).Mode | Should -Be 'Headless'
+        @((Get-PlRunMode -Bound @{ NoGui = [switch]$true; OutputPath = '' }).Ignored).Count | Should -Be 0
+    }
+}
+
+Describe 'Profiles (palisade.profile/1 files)' {
+    BeforeAll {
+        $script:Shipped = Get-Content -Raw -LiteralPath (Join-Path $script:RepoRoot 'gen/profiles.json') | ConvertFrom-Json
+        function New-ProfileData {
+            param([hashtable]$Extra)
+            $h = [ordered]@{ format = 'palisade.profile/1'; name = 'T'; description = 'Test profile.' }
+            foreach ($k in $Extra.Keys) { $h[$k] = $Extra[$k] }
+            return $h
+        }
+    }
+    It 'ships nine valid built-in profiles, in display order' {
+        $b = @(Get-PlBuiltinProfiles)
+        @($b | ForEach-Object { $_.Id }) -join ',' | Should -Be 'essential,strict,baseline,home,gaming,developer,small-office,travel,high-security'
+        foreach ($p in $b) { $p.Valid | Should -BeTrue -Because ($p.Id + ': ' + (@($p.Errors) -join ' ')) }
+    }
+    It 'resolves Essential and Strict to exactly the catalog tags' {
+        $cat = @((Get-PlCatalog).checks)
+        $ess = @($cat | Where-Object { @($_.profiles) -contains 'Essential' } | ForEach-Object { [string]$_.id })
+        $str = @($cat | Where-Object { @($_.profiles) -contains 'Strict' } | ForEach-Object { [string]$_.id })
+        (@((Find-PlProfile -Name 'Essential').Checks | ForEach-Object { $_.Id }) -join ',') | Should -Be ($ess -join ',')
+        (@((Find-PlProfile -Name 'strict').Checks | ForEach-Object { $_.Id }) -join ',') | Should -Be ($str -join ',')
+    }
+    It 'applies checks after basedOn and exclude last, in catalog order' {
+        $g = Find-PlProfile -Name 'gaming'
+        @($g.Checks | ForEach-Object { $_.Id }) | Should -Not -Contain 'PLAT-VDB'
+        @($g.Checks | ForEach-Object { $_.Id }) | Should -Contain 'ASR-EMAILEXE'
+        $d = ConvertTo-PlProfileRecord -Data (New-ProfileData @{ checks = @([ordered]@{ id = 'RA-RDP'; mode = 'Off' }, 'NET-LLMNR'); exclude = @() }) -Id 't' -Source 'x'
+        $d.Valid | Should -BeTrue
+        @($d.Checks | ForEach-Object { $_.Id + '=' + $_.Mode }) -join ',' | Should -Be 'NET-LLMNR=Recommended,RA-RDP=Off'
+    }
+    It 'rejects <Label>' -ForEach @(
+        @{ Label = 'an unknown field'; Extra = @{ basedOn = @('Essential'); extra = 1 }; Match = "Unknown field 'extra'" }
+        @{ Label = 'a lower-case tag'; Extra = @{ basedOn = @('essential') }; Match = 'basedOn' }
+        @{ Label = 'an unknown check'; Extra = @{ checks = @('NOPE-1') }; Match = 'no such check' }
+        @{ Label = 'a read-only check'; Extra = @{ checks = @('PLAT-BLPIN') }; Match = 'read-only' }
+        @{ Label = 'a mode the check lacks'; Extra = @{ checks = @(@{ id = 'NET-LLMNR'; mode = 'Off' }) }; Match = 'has no Off state' }
+        @{ Label = 'a duplicate'; Extra = @{ checks = @('NET-LLMNR', 'net-llmnr') }; Match = 'more than once' }
+        @{ Label = 'a check also excluded'; Extra = @{ checks = @('NET-LLMNR'); exclude = @('NET-LLMNR') }; Match = 'both in checks and in exclude' }
+        @{ Label = 'an empty selection'; Extra = @{}; Match = 'selects nothing' }
+    ) {
+        $errs = @(Test-PlProfileData -Data (New-ProfileData $Extra))
+        ($errs -join ' ') | Should -Match $Match
+    }
+    It 'rejects a wrong format and a missing name' {
+        $h = New-ProfileData @{ basedOn = @('Strict') }; $h.format = 'palisade.profile/2'; $h.name = ''
+        $e = @(Test-PlProfileData -Data $h) -join ' '
+        $e | Should -Match 'format must be'
+        $e | Should -Match 'name must be'
+    }
+    It 'saves a selection as a profile and reads it back identically' {
+        $path = Join-Path $TestDrive 'mine.json'
+        $rec = Save-PlProfile -Data (New-PlProfileData -Name 'Mine' -Description 'Two checks.' -CheckIds @('NET-LLMNR', 'net-llmnr', 'RA-RDP') -Mode Recommended) -Path $path
+        $rec.Valid | Should -BeTrue
+        @($rec.Checks | ForEach-Object { $_.Id }) -join ',' | Should -Be 'NET-LLMNR,RA-RDP'
+        (Read-PlProfileFile -Path $path).Name | Should -Be 'Mine'
+        [System.IO.File]::ReadAllBytes($path)[0] | Should -Not -Be 0xEF
+    }
+    It 'refuses to save an invalid profile and lists invalid files with their errors' {
+        { Save-PlProfile -Data (New-PlProfileData -Name 'Bad' -Description 'x' -CheckIds @('PLAT-BLPIN')) -Path (Join-Path $TestDrive 'bad.json') } | Should -Throw '*read-only*'
+        Set-Content -LiteralPath (Join-Path $TestDrive 'broken.json') -Value '{ not json' -Encoding ASCII
+        $r = Read-PlProfileFile -Path (Join-Path $TestDrive 'broken.json')
+        $r.Valid | Should -BeFalse
+        (@($r.Errors) -join ' ') | Should -Match 'Not valid JSON'
+    }
+    It 'finds profiles by id, name or path, and plans with the profile as the source' {
+        Mock Get-PlTargetState { [pscustomobject]@{ Exists = $false; KeyExists = $false; Type = $null; Data = $null } }
+        (Find-PlProfile -Name 'Home PC').Id | Should -Be 'home'
+        { Find-PlProfile -Name 'no-such-profile' } | Should -Throw '*Known profiles*'
+        $rec = ConvertTo-PlProfileRecord -Data (New-ProfileData @{ checks = @('NET-LLMNR') }) -Id 't' -Source 'x'
+        $items = @(New-PlProfilePlan -Profile $rec)
+        $items.Count | Should -Be 1
+        $items[0].Source | Should -Be 'Profile: T'
+    }
+    It 'counts not-passing checks from the last scan without reading the system' {
+        $rec = ConvertTo-PlProfileRecord -Data (New-ProfileData @{ checks = @('NET-LLMNR', 'RA-RDP', [ordered]@{ id = 'NET-MDNS'; mode = 'Default' }) }) -Id 't' -Source 'x'
+        $st = Get-PlProfileStatus -Profile $rec -Results @([pscustomobject]@{ Id = 'NET-LLMNR'; Status = 'Fail' }, [pscustomobject]@{ Id = 'RA-RDP'; Status = 'Pass' })
+        $st.NotPassing | Should -Be 1
+        $st.OtherMode | Should -Be 1
+        (Get-PlProfileStatus -Profile $rec -Results @()).Scanned | Should -BeFalse
+    }
+}
+
+Describe 'Command line (every window action has a command-line form)' {
+    BeforeDiscovery {
+        $names = @('ListChecks', 'ListProfiles', 'Snapshot', 'Journal', 'SaveProfile', 'ListInventory', 'Profile', 'Check', 'Toggle', 'Restore', 'NoGui')
+        $script:CliCases = foreach ($mask in 0..2047) {
+            $b = @{}
+            for ($i = 0; $i -lt $names.Count; $i++) {
+                if (($mask -band (1 -shl $i)) -eq 0) { continue }
+                $n = $names[$i]
+                if ($n -in @('Snapshot', 'SaveProfile', 'Profile', 'Toggle')) { $b[$n] = 'x' } elseif ($n -eq 'Check') { $b[$n] = @('NET-LLMNR') } else { $b[$n] = [switch]$true }
+            }
+            @{ Bound = $b; Label = (@($b.Keys | Sort-Object) -join ' ') }
+        }
+    }
+    It 'picks one mode by the documented precedence: [<Label>]' -ForEach $script:CliCases {
+        $r = Get-PlRunMode -Bound $Bound
+        $k = { param($n) $Bound.ContainsKey($n) }
+        $src = @(@('Profile', 'Toggle', 'Restore') | Where-Object { & $k $_ })
+        if ((& $k 'Check') -and -not (& $k 'NoGui') -and -not (& $k 'SaveProfile')) { $src += 'Check' }
+        if (& $k 'ListChecks') { $m = 'ListChecks' }
+        elseif (& $k 'ListProfiles') { $m = 'List' }
+        elseif (& $k 'Snapshot') { $m = 'Snapshot' }
+        elseif (& $k 'Journal') { $m = 'Journal' }
+        elseif (& $k 'SaveProfile') { $m = 'SaveProfile' }
+        elseif (& $k 'ListInventory') { $m = 'Inventory' }
+        elseif ($src.Count -gt 0) { $m = 'Change' }
+        elseif (& $k 'NoGui') { $m = 'Headless' }
+        else { $m = 'Gui' }
+        $r.Mode | Should -Be $m
+        $wantErr = ($m -eq 'Change' -and $src.Count -gt 1) -or ($m -eq 'SaveProfile' -and -not (& $k 'Check'))
+        [bool]$r.Error | Should -Be $wantErr
+    }
+    It 'puts -About before every other mode, with no usage error, and reports everything else as ignored' {
+        $names = @('ListChecks', 'ListProfiles', 'Snapshot', 'Journal', 'SaveProfile', 'ListInventory', 'Profile', 'Check', 'Toggle', 'Restore', 'NoGui', 'Apply', 'OutputPath')
+        $bad = New-Object System.Collections.Generic.List[string]
+        foreach ($mask in 0..8191) {
+            $b = @{ About = [switch]$true }
+            for ($i = 0; $i -lt $names.Count; $i++) {
+                if (($mask -band (1 -shl $i)) -eq 0) { continue }
+                $n = $names[$i]
+                if ($n -in @('Snapshot', 'SaveProfile', 'Profile', 'Toggle', 'OutputPath')) { $b[$n] = 'x' } elseif ($n -eq 'Check') { $b[$n] = @('NET-LLMNR') } else { $b[$n] = [switch]$true }
+            }
+            $r = Get-PlRunMode -Bound $b
+            $others = @($b.Keys | Where-Object { $_ -ne 'About' } | Sort-Object)
+            if ([string]$r.Mode -ne 'About' -or [string]$r.Error -ne '' -or ((@($r.Ignored | Sort-Object) -join ',') -cne ($others -join ','))) { $bad.Add((@($b.Keys | Sort-Object) -join ' ')) }
+        }
+        $bad.Count | Should -Be 0 -Because ('first of them: ' + [string]($bad | Select-Object -First 1))
+        (Get-PlRunMode -Bound @{ About = [switch]$false; NoGui = [switch]$true }).Mode | Should -Be 'Headless'
+    }
+    It 'ticks and unticks plan items like the review window' {
+        $items = @(
+            [pscustomobject]@{ CheckId = 'A-1'; Key = 'Registry|K|A'; Include = $true; Note = '' }
+            [pscustomobject]@{ CheckId = 'B-2'; Key = 'Registry|K|B'; Include = $false; Note = 'ALREADY CONFIGURED, not selected: x' }
+            [pscustomobject]@{ CheckId = 'C-3'; Key = 'Registry|K|C'; Include = $false; Note = 'Blocked: untrusted' }
+        )
+        $u = Select-PlPlanItems -Items $items -Include @('b-2', 'C-3', 'Z-9') -Exclude @('registry|k|a')
+        @($items | ForEach-Object { [bool]$_.Include }) -join ',' | Should -Be 'False,True,False'
+        @($u.Unmatched) | Should -Be @('Z-9')
+        @($u.Refused) | Should -Be @('C-3')
+        $null = Select-PlPlanItems -Items $items -Include @('*') -Exclude @()
+        @($items | ForEach-Object { [bool]$_.Include }) -join ',' | Should -Be 'True,True,False'
+        # '*' is Select all: it leaves items that start unticked for safety alone (R-39)
+        $items[1].Include = $false
+        $null = Select-PlPlanItems -Items $items -Include @('*') -Exclude @()
+        [bool]$items[1].Include | Should -BeFalse
+    }
+    It 'selects journal entries by last, all, batch or entry prefix' {
+        $mk = { param($id, $b, $t) [pscustomobject]@{ Line = 1; Trusted = $true; Entry = [pscustomobject]@{ id = $id; batch = $b; time = $t; result = 'Applied'; source = 's'; action = 'Harden'; computer = 'PC'; user = 'u' } } }
+        $recs = @((& $mk 'aaaa1111-e1' 'bbbb2222-old' '2026-01-01T00:00:00Z'), (& $mk 'aaaa1111-e2' 'bbbb3333-new' '2026-02-01T00:00:00Z'), (& $mk 'cccc4444-e3' 'bbbb3333-new' '2026-02-01T00:00:01Z'))
+        @(Select-PlJournalRecords -Records $recs -Batch @()).Count | Should -Be 2
+        @(Select-PlJournalRecords -Records $recs -Batch @('all')).Count | Should -Be 3
+        @(Select-PlJournalRecords -Records $recs -Batch @('bbbb2222')).Count | Should -Be 1
+        @(Select-PlJournalRecords -Records $recs -Batch @('cccc4444-e3')).Count | Should -Be 1
+        { Select-PlJournalRecords -Records $recs -Batch @('aaaa1111') } | Should -Throw '*more than one*'
+        { Select-PlJournalRecords -Records $recs -Batch @('bbbb') } | Should -Throw '*too short*'
+        { Select-PlJournalRecords -Records $recs -Batch @('dddd5555') } | Should -Throw '*No journal*'
+    }
+    It 'turns key=action strings into inventory actions' {
+        $act1 = [pscustomobject]@{ Label = 'Stop and disable service'; Target = [pscustomobject]@{ kind = 'Service'; name = 'FooSvc' } }
+        $act2 = [pscustomobject]@{ Label = 'Set service to Manual'; Target = [pscustomobject]@{ kind = 'Service'; name = 'FooSvc' } }
+        $act3 = [pscustomobject]@{ Label = 'Disable task'; Target = [pscustomobject]@{ kind = 'Task'; path = '\X\'; name = 'T' } }
+        $inv = @([pscustomobject]@{ Severity = 'High'; SevRank = 4; Kind = 'Service'; Name = 'Foo'; NonDefault = $true; Reasons = ''; Actions = @($act1, $act2) },
+            [pscustomobject]@{ Severity = 'Low'; SevRank = 2; Kind = 'Task'; Name = 'T'; NonDefault = $true; Reasons = ''; Actions = @($act3) })
+        $rows = @(Get-PlInventoryActionRows -Inventory $inv)
+        $rows.Count | Should -Be 3
+        $rows[0].Spec | Should -Match '^Service\|FOOSVC='
+        @(Resolve-PlInventoryActionSpec -Specs @('task|\X\T') -Rows $rows)[0].Label | Should -Be 'Disable task'
+        @(Resolve-PlInventoryActionSpec -Specs @('Service|FOOSVC=set service to manual') -Rows $rows)[0].Label | Should -Be 'Set service to Manual'
+        { Resolve-PlInventoryActionSpec -Specs @('Service|FOOSVC') -Rows $rows } | Should -Throw '*several actions*'
+        { Resolve-PlInventoryActionSpec -Specs @('Service|NOPE') -Rows $rows } | Should -Throw '*No inventory item*'
+    }
+}
+
+Describe 'Providers added in 1.3 (features on demand, event log enablement, TPM+PIN)' {
+    It 'tells features on demand from optional features and maps their states' {
+        Test-PlCapabilityName 'VBSCRIPT~~~~' | Should -BeTrue
+        Test-PlCapabilityName 'SMB1Protocol' | Should -BeFalse
+        foreach ($s in @('Installed', 'InstallPending', 'PartiallyInstalled')) { ConvertTo-PlCapabilityState $s | Should -Be 'Enabled' }
+        foreach ($s in @('NotPresent', 'UninstallPending', 'Staged', 'Removed', 'Superseded')) { ConvertTo-PlCapabilityState $s | Should -Be 'Disabled' }
+        Get-PlTargetLabel ([pscustomobject]@{ kind = 'Feature'; name = 'VBSCRIPT~~~~' }) | Should -Be 'Feature on demand VBSCRIPT~~~~'
+    }
+    It 'matches a capability by prefix, whatever version Windows reports' {
+        $script:Pl.Cache['Capabilities'] = @{ 'VBSCRIPT~~~~0.0.1.0' = [pscustomobject]@{ Name = 'VBScript~~~~0.0.1.0'; State = 'Installed' } }
+        try { (Get-PlCapabilityState -Name 'VBSCRIPT~~~~').State | Should -Be 'Enabled' }
+        finally { $script:Pl.Cache.Remove('Capabilities') }
+    }
+    It 'keys, labels and formats event log enablement apart from its size' {
+        $e = [pscustomobject]@{ kind = 'EventLog'; log = 'Microsoft-Windows-TaskScheduler/Operational'; prop = 'Enabled' }
+        $z = [pscustomobject]@{ kind = 'EventLog'; log = 'Security' }
+        Get-PlTargetKey $e | Should -Be 'EventLog|MICROSOFT-WINDOWS-TASKSCHEDULER/OPERATIONAL|ENABLED'
+        Get-PlTargetKey $z | Should -Be 'EventLog|SECURITY'
+        Get-PlTargetLabel $e | Should -Match '^Event log enabled '
+        Format-PlState -Target $e -State ([pscustomobject]@{ Exists = $true; Value = $false }) | Should -Be 'Disabled'
+        Format-PlState -Target $z -State ([pscustomobject]@{ Exists = $true; Value = 20971520 }) | Should -Match 'KB$'
+    }
+    It 'passes TPM+PIN only with a PIN protector, and is N/A without BitLocker' {
+        Mock Get-CimInstance { @([pscustomobject]@{ ProtectionStatus = 1 }) }
+        Mock Invoke-CimMethod { if ($Arguments.KeyProtectorType -eq 1) { [pscustomobject]@{ VolumeKeyProtectorID = @('{1}') } } else { [pscustomobject]@{ VolumeKeyProtectorID = $null } } } -RemoveParameterType 'InputObject'
+        (Test-PlBitLockerPin -Check $null -Inventory $null).Status | Should -Be 'Warn'
+        Mock Invoke-CimMethod { if ($Arguments.KeyProtectorType -eq 4) { [pscustomobject]@{ VolumeKeyProtectorID = @('{4}') } } else { [pscustomobject]@{ VolumeKeyProtectorID = @() } } } -RemoveParameterType 'InputObject'
+        (Test-PlBitLockerPin -Check $null -Inventory $null).Status | Should -Be 'Pass'
+        Mock Get-CimInstance { @([pscustomobject]@{ ProtectionStatus = 0 }) }
+        (Test-PlBitLockerPin -Check $null -Inventory $null).Status | Should -Be 'N/A'
+    }
+}
+
+Describe 'Engine caches' {
+    It 'parses the catalog and rules once per runspace, across state resets' {
+        $a = Get-PlCatalog; $ra = Get-PlRules
+        Initialize-PlState
+        [object]::ReferenceEquals($a, (Get-PlCatalog)) | Should -BeTrue
+        [object]::ReferenceEquals($ra, (Get-PlRules)) | Should -BeTrue
+        (Get-PlCheckById 'NET-LLMNR') | Should -Not -BeNullOrEmpty
+        (Get-PlCatalogTargetIndex).Count | Should -BeGreaterThan 400
+    }
+    It 'caches a failing provider once and lets Clear-PlCache retry it' {
+        Initialize-PlState
+        $script:calls = 0
+        $fetch = { $script:calls++; throw 'component missing' }
+        { Get-PlCachedValue -Key 'MpPref' -Fetch $fetch } | Should -Throw '*component missing*'
+        { Get-PlCachedValue -Key 'MpPref' -Fetch $fetch } | Should -Throw '*component missing*'
+        $script:calls | Should -Be 1
+        Clear-PlCache -Kind MpPref
+        Get-PlCachedValue -Key 'MpPref' -Fetch { 'ok' } | Should -Be 'ok'
+        Get-PlCachedValue -Key 'MpPref' -Fetch { 'again' } | Should -Be 'ok'
+    }
+}
+
+Describe 'Side effects (what each option does and may change)' {
+    It 'every check says what it does and what people may notice, with a basis' {
+        foreach ($c in @((Get-PlCatalog).checks)) {
+            [string]$c.does | Should -Not -BeNullOrEmpty -Because $c.id
+            ([string]$c.effects).Length | Should -BeGreaterThan 14 -Because $c.id
+            $c.effBasis | Should -BeIn @('VERIFIED', 'INFERENCE') -Because $c.id
+            if ($c.effBasis -eq 'VERIFIED') { @($c.effRefs).Count | Should -BeGreaterThan 0 -Because $c.id }
+            foreach ($u in @($c.effRefs)) { $u | Should -Match '^https://' }
+        }
+    }
+    It 'results carry the text and a tooltip that leads with what the check does' {
+        $chk = Get-PlCheckById 'NET-SMBSIGNCLI'
+        $r = New-PlResult -Check $chk
+        $r.Does | Should -Be $chk.does
+        $r.SideEffects | Should -Be $chk.effects
+        $r.EffBasis | Should -Be 'VERIFIED'
+        $r.Tip | Should -BeLike ('What it does: ' + $chk.does + '*')
+        $r.Tip | Should -Match 'Side effects: '
+    }
+    It 'leaves out catalog advice that only repeats the side effects' {
+        $q = @((Get-PlCatalog).checks | Where-Object { $_.quietNote }) | Select-Object -First 1
+        $q | Should -Not -BeNullOrEmpty
+        (New-PlResult -Check $q).Advice | Should -Be ''
+        (New-PlResult -Check $q).Tip | Should -Not -Match 'Before you apply'
+        $n = @((Get-PlCatalog).checks | Where-Object { -not $_.quietNote -and $_.impactNote }) | Select-Object -First 1
+        (New-PlResult -Check $n).Advice | Should -Be $n.impactNote
+    }
+    It 'tooltips skip empty parts and advice that repeats the side effects' {
+        Join-PlTip -Does '' -SideEffects 'X happens.' | Should -Be 'Side effects: X happens.'
+        Join-PlTip -Does 'Does Y.' -SideEffects 'X happens.' -Advice 'X happens.' | Should -Be ("What it does: Does Y.`r`n`r`nSide effects: X happens.")
+        Join-PlTip -Does '' -SideEffects '' | Should -Be ''
+    }
+    It 'planned changes carry the side effects into the review dialog' {
+        Mock Get-PlTargetState { [pscustomobject]@{ Exists = $false; KeyExists = $false; Type = $null; Data = $null } }
+        # LLMNR is on when the policy value is absent, so the recommended value (0) is planned.
+        $items = @(New-PlPlan -CheckIds @('NET-LLMNR') -Mode Recommended)
+        $items.Count | Should -Be 1
+        $items[0].SideEffects | Should -Be (Get-PlCheckById 'NET-LLMNR').effects
+        $items[0].Tip | Should -Match '^What it does: '
+    }
+    It 'inventory actions explain what disabling or removing an entry stops' {
+        foreach ($l in @('Stop and disable service', 'Set service to Manual', 'Disable task', 'Disable firewall rule', 'Remove value', 'Clear AppInit_DLLs', 'Set LoadAppInit_DLLs to 0', 'Reset to explorer.exe', 'Reset to userinit.exe', 'Enable service (Manual start)', 'Enable task')) {
+            (Get-PlActionEffects -Label $l).Length | Should -BeGreaterThan 40 -Because $l
+        }
+        Get-PlActionEffects -Label 'Something new' | Should -Match 'stops'
+    }
+    It 'the risk catalog export includes what each check does and its side effects' {
+        $csv = @(Export-PlCatalog -Format Csv | ConvertFrom-Csv)
+        $csv[0].PSObject.Properties.Name | Should -Contain 'SideEffects'
+        @($csv | Where-Object { -not $_.SideEffects }).Count | Should -Be 0
+        (Export-PlCatalog -Format Markdown) | Should -Match '\*\*Side effects \((verified|inferred)\)\.\*\*'
+    }
+}
+
+Describe 'About: what this copy is and where it runs' {
+    BeforeAll {
+        $script:AboutFile = Join-Path $script:RepoRoot 'dist/Palisade.ps1'
+        $script:AboutHash = (Get-FileHash -LiteralPath $script:AboutFile -Algorithm SHA256).Hash.ToLowerInvariant()
+    }
+    It 'names the file with its SHA-256, the version and what the catalog holds' {
+        $i = Get-PlAboutInfo -ScriptPath $script:AboutFile -StartSha256 ''
+        $i.Name | Should -Be 'Palisade'
+        $i.Version | Should -Be $script:PlVersion
+        $i.Sha256 | Should -BeExactly $script:AboutHash
+        $i.FileNote | Should -Be ''
+        $i.File | Should -Be $script:AboutFile
+        $cat = Get-PlCatalog
+        $i.Checks | Should -Be @($cat.checks).Count
+        ($i.Curated + $i.Baseline) | Should -Be $i.Checks
+        $i.Baseline | Should -Be @($cat.checks | Where-Object { ([string]$_.id) -clike 'MSB-*' }).Count
+        $i.Toggles | Should -Be @(Invoke-PlCliList -Toggles).Count
+        $i.Profiles | Should -Be @(Get-PlBuiltinProfiles).Count
+        $i.BaselineName | Should -BeLike 'Microsoft Security Baseline*'
+        $i.Attack | Should -Match '^Enterprise v\d+(\.\d+)*$'
+        @($i.Notices).Count | Should -Be 4
+        $i.PowerShell | Should -BeLike ('{0} (*' -f $PSVersionTable.PSVersion)
+    }
+    It 'says which build it is: the production build has no comments, the source build has' {
+        (Get-PlAboutInfo -ScriptPath $script:AboutFile).Build | Should -BeLike 'production build*'
+        $ps = [powershell]::Create()
+        try {
+            [void]$ps.AddScript({ param($Path) . $Path -EngineOnly; Initialize-PlState; (Get-PlAboutInfo -ScriptPath $Path).Build }).AddArgument((Join-Path $script:RepoRoot 'dist/Palisade.Source.ps1'))
+            $out = @($ps.Invoke())
+            @($ps.Streams.Error) | Should -BeNullOrEmpty
+            [string]$out[-1] | Should -Be 'commented source build'
+        }
+        finally { $ps.Dispose() }
+    }
+    It 'keeps the hash taken at the start and says when the file on disk has another one, is gone, or was never there' {
+        $old = '0' * 64
+        $i = Get-PlAboutInfo -ScriptPath $script:AboutFile -StartSha256 $old
+        $i.Sha256 | Should -Be $old
+        $i.FileNote | Should -BeLike ('*has changed since Palisade started*' + $script:AboutHash + '*')
+        $gone = Get-PlAboutInfo -ScriptPath (Join-Path $script:RepoRoot 'dist/NoSuchFile.ps1') -StartSha256 $old
+        $gone.Sha256 | Should -Be $old
+        $gone.FileNote | Should -BeLike '*no longer at this path*'
+        $none = Get-PlAboutInfo -ScriptPath '' -StartSha256 ''
+        $none.Sha256 | Should -Be ''
+        $none.File | Should -Be ''
+        $none.FileNote | Should -BeLike 'Not started from a file*'
+    }
+    It 'names the data folder without creating one, and the one in use when there is one' {
+        $keep = @{}
+        foreach ($k in @('DataDir', 'JournalPath', 'ReportDir', 'LogPath')) { $keep[$k] = $script:Pl[$k] }
+        try {
+            foreach ($k in @('DataDir', 'JournalPath', 'ReportDir', 'LogPath')) { $script:Pl[$k] = $null }
+            $i = Get-PlAboutInfo -ScriptPath $script:AboutFile
+            $root = [string](Get-PlDataRoot)
+            $i.DataFolder | Should -Be $root
+            if ($root) {
+                $root | Should -BeLike '*Palisade'
+                $i.Journal | Should -Be (Join-Path $root 'changes.jsonl')
+                $i.Reports | Should -Be (Join-Path $root 'Reports')
+            }
+            else { $i.Journal | Should -Be '' }
+            $i.Log | Should -Be ''
+            $script:Pl.DataDir = 'X:\Data'; $script:Pl.JournalPath = 'X:\Data\changes.jsonl'; $script:Pl.ReportDir = 'X:\Data\Reports'; $script:Pl.LogPath = 'X:\Data\Logs\p.log'
+            $j = Get-PlAboutInfo -ScriptPath $script:AboutFile
+            $j.DataFolder | Should -Be 'X:\Data'
+            $j.Journal | Should -Be 'X:\Data\changes.jsonl'
+            $j.Log | Should -Be 'X:\Data\Logs\p.log'
+        }
+        finally { foreach ($k in @($keep.Keys)) { $script:Pl[$k] = $keep[$k] } }
+    }
+    It 'writes the facts, a command line for each everyday task, and the notices' {
+        $i = Get-PlAboutInfo -ScriptPath $script:AboutFile
+        $t = [string](Get-PlAboutText -Info $i)
+        $lines = @($t -split "`r?`n")
+        $lines[0] | Should -Be ('Palisade {0}, {1}' -f $script:PlVersion, $i.Build)
+        ($lines | Where-Object { $_ -clike 'SHA-256 *' }) | Should -BeLike ('*' + $script:AboutHash)
+        $exe = 'powershell.exe'
+        if ([string]$PSVersionTable.PSEdition -eq 'Core') { $exe = 'pwsh.exe' }
+        @($script:PlAboutCommands).Count | Should -BeGreaterThan 5
+        foreach ($c in @($script:PlAboutCommands)) {
+            $want = ('    {0} -NoProfile -ExecutionPolicy Bypass -File "{1}" {2}' -f $exe, $script:AboutFile, $c.Args).TrimEnd()
+            $lines | Should -Contain $want
+        }
+        foreach ($n in @($i.Notices)) { $lines | Should -Contain ('  ' + [string]$n) }
+        $t | Should -Not -Match "`t"
+    }
+    It 'names only parameters of the script in its command lines' {
+        $params = @((Get-Command -Name (Join-Path $script:RepoRoot 'dist/Palisade.ps1')).Parameters.Keys)
+        foreach ($c in @($script:PlAboutCommands)) {
+            foreach ($m in [regex]::Matches([string]$c.Args, '(?<![\w-])-([A-Za-z]+)')) { $params | Should -Contain $m.Groups[1].Value }
+        }
+    }
+    It 'writes a hidden character in the path out, so a command line with it cannot be run by mistake' {
+        $rlo = [string][char]0x202E
+        $i = Get-PlAboutInfo -ScriptPath ('C:\Tools\Pal' + $rlo + 'cod.ps1') -StartSha256 ('a' * 64)
+        $i.File | Should -Be 'C:\Tools\Pal<U+202E>cod.ps1'
+        $t = [string](Get-PlAboutText -Info $i)
+        $t.IndexOf($rlo, [StringComparison]::Ordinal) | Should -Be -1
+        $t | Should -BeLike '*-File "C:\Tools\Pal<U+202E>cod.ps1" -About*'
+    }
+    It 'says why it cannot run in a constrained language mode, and nothing in the full language' {
+        Get-PlLanguageModeRefusal -Mode 'FullLanguage' | Should -Be ''
+        foreach ($m in @('ConstrainedLanguage', 'RestrictedLanguage', 'NoLanguage', '')) {
+            $r = [string](Get-PlLanguageModeRefusal -Mode $m)
+            $r | Should -BeLike 'Palisade cannot run here*'
+            $r | Should -BeLike '*application control policy*'
+            $r | Should -BeLike '*Nothing was read or changed.'
+        }
+        (Get-PlLanguageModeRefusal -Mode 'ConstrainedLanguage') | Should -BeLike '*ConstrainedLanguage mode*'
+        (Get-PlLanguageModeRefusal -Mode 'ConstrainedLanguage') | Should -BeLike '*Have the script allowed by the policy*'
+        # The engine loaded on its own, as the window does for background tasks: the file may be allowed, the text is not.
+        $e = [string](Get-PlLanguageModeRefusal -Mode 'ConstrainedLanguage' -Engine)
+        $e | Should -BeLike '*background tasks*'
+        $e | Should -BeLike '*Try the command line*'
+        $e | Should -Not -BeLike '*Have the script allowed*'
+        Get-PlLanguageModeRefusal -Mode 'FullLanguage' -Engine | Should -Be ''
+    }
+}
+
+Describe 'Batch rows of the change journal' {
+    It 'reads as failed when a change in it failed, as not effective when one did not take effect, and as applied otherwise' {
+        $mk = { param($b, $res) [pscustomobject]@{ Line = 1; Trusted = $true; Entry = [pscustomobject]@{ id = [guid]::NewGuid().ToString(); batch = $b; time = '2026-01-01T00:00:00Z'; result = $res; source = 's'; action = 'Harden'; computer = 'PC'; user = 'u' } } }
+        $recs = @((& $mk 'b-ok' 'Applied'), (& $mk 'b-ok' 'Applied'), (& $mk 'b-ne' 'Applied'), (& $mk 'b-ne' 'NotEffective'), (& $mk 'b-bad' 'NotEffective'), (& $mk 'b-bad' 'Failed'), (& $mk 'b-bad' 'Applied'))
+        $rows = @(Get-PlJournalBatches -Records $recs)
+        $rows.Count | Should -Be 3
+        ($rows | Where-Object { $_.Batch -eq 'b-ok' }).Result | Should -Be 'Applied'
+        ($rows | Where-Object { $_.Batch -eq 'b-ne' }).Result | Should -Be 'NotEffective'
+        ($rows | Where-Object { $_.Batch -eq 'b-bad' }).Result | Should -Be 'Failed'
+        # The row style of the list reads these two: a row without them is a binding error WPF does not show.
+        foreach ($r in $rows) { @($r.PSObject.Properties.Name) | Should -Contain 'Result'; @($r.PSObject.Properties.Name) | Should -Contain 'Trusted' }
+    }
+}
+
+Describe 'Themes: named colours, the choice of theme and the window as assembled' {
+    BeforeAll {
+        function script:Get-TestLuminance {
+            param([string]$Hex)
+            $h = $Hex.TrimStart('#')
+            $h = $h.Substring($h.Length - 6)
+            $lum = 0.0
+            $weights = @(0.2126, 0.7152, 0.0722)
+            for ($i = 0; $i -lt 3; $i++) {
+                $c = [Convert]::ToInt32($h.Substring(2 * $i, 2), 16) / 255.0
+                if ($c -le 0.04045) { $lin = $c / 12.92 } else { $lin = [Math]::Pow(($c + 0.055) / 1.055, 2.4) }
+                $lum += $weights[$i] * $lin
+            }
+            return $lum
+        }
+        function script:Get-TestContrast {
+            param([string]$A, [string]$B)
+            $la = Get-TestLuminance -Hex $A
+            $lb = Get-TestLuminance -Hex $B
+            return ([Math]::Max($la, $lb) + 0.05) / ([Math]::Min($la, $lb) + 0.05)
+        }
+        $script:WindowDefs = [ordered]@{ PlMainXaml = $script:PlMainXaml; PlReviewXaml = $script:PlReviewXaml; PlItemXaml = $script:PlItemXaml; PlAboutXaml = $script:PlAboutXaml }
+    }
+    It 'takes the theme that was asked for, and otherwise follows Windows: contrast theme, then the app mode, then Light' {
+        foreach ($hc in @($true, $false)) {
+            foreach ($apps in @($null, $true, $false, 1, 0)) {
+                foreach ($req in @('Auto', 'auto', '', 'Follow Windows', 'Contrast', 'light ', 'Light', 'LIGHT', 'graphite', 'Graphite', 'classic', 'Classic')) {
+                    $want = 'Light'
+                    if ($hc) { $want = 'Contrast' }
+                    elseif ($null -ne $apps -and -not $apps) { $want = 'Graphite' }
+                    $low = $req.ToLowerInvariant()
+                    if ($low -eq 'light') { $want = 'Light' } elseif ($low -eq 'graphite') { $want = 'Graphite' } elseif ($low -eq 'classic') { $want = 'Classic' }
+                    Resolve-PlTheme -Requested $req -HighContrast $hc -AppsUseLight $apps | Should -BeExactly $want -Because ("requested '{0}', contrast theme {1}, apps use light {2}" -f $req, $hc, $apps)
+                }
+            }
+        }
+        Resolve-PlTheme | Should -BeExactly 'Light'
+    }
+    It 'draws Light and Graphite with its own controls and leaves Classic and a contrast theme to the Windows controls' {
+        Get-PlThemeVariant -Theme 'Light' | Should -Be 'Own'
+        Get-PlThemeVariant -Theme 'Graphite' | Should -Be 'Own'
+        Get-PlThemeVariant -Theme 'Classic' | Should -Be 'Stock'
+        Get-PlThemeVariant -Theme 'Contrast' | Should -Be 'Stock'
+        Get-PlThemeVariant -Theme '' | Should -Be 'Stock'
+    }
+    It 'has every colour name once, with a colour in three themes and a Windows system colour' {
+        $names = @($script:PlThemeTable | ForEach-Object { ([string]$_).Split('|')[0] })
+        $names.Count | Should -BeGreaterThan 30
+        @($names | Sort-Object -Unique).Count | Should -Be $names.Count
+        foreach ($t in @('Classic', 'Light', 'Graphite')) {
+            $c = Get-PlThemeColors -Theme $t
+            (@($c.Keys) -join ',') | Should -BeExactly ($names -join ',')
+            foreach ($k in @($c.Keys)) { [string]$c[$k] | Should -Match '^#(?:[0-9A-F]{6}|[0-9A-F]{8})$' -Because "$t $k" }
+        }
+        $sys = Get-PlThemeColors -Theme 'Contrast'
+        foreach ($k in @($sys.Keys)) { [string]$sys[$k] | Should -BeIn @('Window', 'WindowText', 'Control', 'ControlText', 'Highlight', 'HighlightText', 'HotTrack', 'GrayText', 'Transparent') -Because $k }
+        { Get-PlThemeColors -Theme 'Midnight' } | Should -Throw '*Unknown theme*'
+        { Get-PlThemeColors -Theme 'light' } | Should -Throw '*Unknown theme*'
+    }
+    It 'keeps text readable in Light and Graphite: <Fg> on <Bg> reaches <Need> to 1' -ForEach @(
+        @{ Fg = 'Text'; Bg = 'Surface'; Need = 4.5 }, @{ Fg = 'Text'; Bg = 'Alt'; Need = 4.5 }, @{ Fg = 'Muted'; Bg = 'Win'; Need = 4.5 }, @{ Fg = 'HeaderFg'; Bg = 'Header'; Need = 4.5 }
+        @{ Fg = 'PrimaryFg'; Bg = 'PrimaryBg'; Need = 4.5 }, @{ Fg = 'BtnFg'; Bg = 'BtnBg'; Need = 4.5 }, @{ Fg = 'SelFg'; Bg = 'Sel'; Need = 4.5 }, @{ Fg = 'NA'; Bg = 'Alt'; Need = 4.5 }
+        @{ Fg = 'Fail'; Bg = 'Alt'; Need = 4.5 }, @{ Fg = 'Warn'; Bg = 'Untrusted'; Need = 4.5 }, @{ Fg = 'Pass'; Bg = 'Alt'; Need = 4.5 }, @{ Fg = 'Accent'; Bg = 'Win'; Need = 3.0 }
+        @{ Fg = 'Thumb'; Bg = 'Alt'; Need = 3.0 }, @{ Fg = 'BtnBorder'; Bg = 'Win'; Need = 3.0 }
+    ) {
+        foreach ($t in @('Light', 'Graphite')) {
+            $c = Get-PlThemeColors -Theme $t
+            Get-TestContrast -A ([string]$c[$Fg]) -B ([string]$c[$Bg]) | Should -BeGreaterOrEqual $Need -Because ('{0}: {1} on {2}' -f $t, $c[$Fg], $c[$Bg])
+        }
+    }
+    It 'measures contrast as WCAG does (black on white is 21 to 1, #767676 on white passes 4.5 and #777777 does not)' {
+        [Math]::Round((Get-TestContrast -A '#000000' -B '#FFFFFF'), 6) | Should -Be 21
+        Get-TestContrast -A '#767676' -B '#FFFFFF' | Should -BeGreaterOrEqual 4.5
+        Get-TestContrast -A '#777777' -B '#FFFFFF' | Should -BeLessThan 4.5
+    }
+    It 'reads the Windows app mode: light, dark, the taskbar mode as fallback, and nothing when Windows does not say' {
+        $script:ThemeReg = @{ AppsUseLightTheme = 0; SystemUsesLightTheme = 1 }
+        Mock Get-PlRegValue { return $script:ThemeReg[[string]$Name] } -ParameterFilter { [string]$Path -like '*\Themes\Personalize' }
+        Get-PlAppsUseLight | Should -BeFalse
+        $script:ThemeReg = @{ AppsUseLightTheme = 1; SystemUsesLightTheme = 0 }
+        Get-PlAppsUseLight | Should -BeTrue
+        $script:ThemeReg = @{ SystemUsesLightTheme = 0 }
+        Get-PlAppsUseLight | Should -BeFalse
+        $script:ThemeReg = @{ AppsUseLightTheme = 'not a number'; SystemUsesLightTheme = 1 }
+        Get-PlAppsUseLight | Should -BeTrue
+        $script:ThemeReg = @{}
+        Get-PlAppsUseLight | Should -Be $null
+    }
+    It 'carries a theme to a restarted Palisade as one of three fixed words, and nothing else' {
+        (@(Get-PlThemeArguments -Requested 'graphite') -join ' ') | Should -BeExactly '-Theme Graphite'
+        (@(Get-PlThemeArguments -Requested 'LIGHT') -join ' ') | Should -BeExactly '-Theme Light'
+        (@(Get-PlThemeArguments -Requested 'Classic') -join ' ') | Should -BeExactly '-Theme Classic'
+        foreach ($bad in @('Auto', '', 'Light -Apply', 'Graphite"', 'Light;calc', '-Theme', 'Contrast')) { @(Get-PlThemeArguments -Requested $bad).Count | Should -Be 0 -Because $bad }
+    }
+    It 'gives -Theme to the window and reports it as ignored by every mode without one' {
+        (Get-PlRunMode -Bound @{ Theme = 'Graphite' }).Mode | Should -Be 'Gui'
+        @((Get-PlRunMode -Bound @{ Theme = 'Graphite'; NoElevate = [switch]$true }).Ignored).Count | Should -Be 0
+        foreach ($other in @(@{ NoGui = [switch]$true }, @{ About = [switch]$true }, @{ ListChecks = [switch]$true }, @{ Snapshot = 'C:\x.json' }, @{ Profile = 'Baseline' }, @{ Journal = [switch]$true })) {
+            $b = @{ Theme = 'Light' }
+            foreach ($k in @($other.Keys)) { $b[$k] = $other[$k] }
+            $r = Get-PlRunMode -Bound $b
+            $r.Mode | Should -Not -Be 'Gui'
+            @($r.Ignored) | Should -Contain 'Theme'
+        }
+    }
+    It 'accepts only the four theme names on the command line' {
+        $p = (Get-Command -Name (Join-Path $script:RepoRoot 'dist/Palisade.ps1')).Parameters['Theme']
+        $set = @($p.Attributes | Where-Object { $_ -is [System.Management.Automation.ValidateSetAttribute] })[0]
+        (@($set.ValidValues) -join ',') | Should -BeExactly 'Auto,Light,Graphite,Classic'
+    }
+    It 'assembles <_> with the own templates and the title bar, or with the stock styles and no frame, as well-formed XML' -ForEach @('PlMainXaml', 'PlReviewXaml', 'PlItemXaml', 'PlAboutXaml') {
+        $x = [string]$script:WindowDefs[$_]
+        $own = Get-PlWindowXaml -Xaml $x -Own $true
+        $stock = Get-PlWindowXaml -Xaml $x -Own $false
+        foreach ($t in @($own, $stock)) {
+            $t | Should -Not -Match 'PL-(?:BASE-STYLES|FRAME-HEAD|FRAME-TAIL)'
+            { [xml]$t } | Should -Not -Throw
+            ([xml]$t).DocumentElement.LocalName | Should -Be 'Window'
+            # One content element besides the resources: the frame, or the content of the window itself.
+            @(([xml]$t).DocumentElement.ChildNodes | Where-Object { $_.NodeType -eq 'Element' -and $_.LocalName -ne 'Window.Resources' }).Count | Should -Be 1
+        }
+        $own | Should -Match 'x:Name="PlChromeBar"'
+        $own | Should -Match 'x:Name="PART_ContentHost"'
+        $stock | Should -Not -Match 'PlChrome'
+        $stock | Should -Not -Match '<ControlTemplate TargetType='
+        foreach ($key in @('PlButton', 'PlDataGrid', 'PlToolTip', 'PlGridCheck')) {
+            $own | Should -Match ('<Style x:Key="{0}" ' -f $key)
+            $stock | Should -Match ('<Style x:Key="{0}" ' -f $key)
+        }
+    }
+    It 'refuses a window definition that lacks one of its markers' {
+        $x = [string]$script:WindowDefs['PlAboutXaml']
+        { Get-PlWindowXaml -Xaml $x.Replace('<!--PL-FRAME-TAIL-->', '') -Own $true } | Should -Throw '*lacks the marker*'
+        { Get-PlWindowXaml -Xaml $x.Replace('<!--PL-BASE-STYLES-->', '') -Own $false } | Should -Throw '*lacks the marker*'
+    }
+    It 'takes every colour of a window by name: no fixed colour is left in a window definition, and every name is in the table' {
+        $names = @($script:PlThemeTable | ForEach-Object { ([string]$_).Split('|')[0] })
+        foreach ($k in @($script:WindowDefs.Keys)) {
+            $x = [string]$script:WindowDefs[$k]
+            [regex]::Matches($x, '="#[0-9A-Fa-f]{3,8}"').Count | Should -Be 0 -Because $k
+            foreach ($m in [regex]::Matches($x, '\{DynamicResource Pl\.(\w+)\}')) { $names | Should -Contain $m.Groups[1].Value -Because $k }
+        }
+        foreach ($m in [regex]::Matches(($script:PlStylesOwn + $script:PlChromeHead), '\{DynamicResource Pl\.(\w+)\}')) { $names | Should -Contain $m.Groups[1].Value }
+        [regex]::Matches($script:PlStylesOwn, '="#[0-9A-Fa-f]{3,8}"').Count | Should -Be 0
+    }
+    It 'says in the About text which theme is in use' {
+        $keepT = $script:PlTheme; $keepR = $script:PlThemeRequested
+        try {
+            $script:PlTheme = ''; $script:PlThemeRequested = 'Auto'
+            Get-PlThemeLabel | Should -BeLike 'set when the window opens*'
+            $script:PlTheme = 'Graphite'
+            Get-PlThemeLabel | Should -Be 'Graphite (follows the Windows app mode)'
+            $script:PlThemeRequested = 'Graphite'
+            Get-PlThemeLabel | Should -Be 'Graphite (chosen with -Theme or in the window)'
+            $script:PlTheme = 'Contrast'; $script:PlThemeRequested = 'Auto'
+            Get-PlThemeLabel | Should -BeLike 'the Windows contrast theme*'
+            $script:PlTheme = 'Light'
+            $i = Get-PlAboutInfo -ScriptPath (Join-Path $script:RepoRoot 'dist/Palisade.ps1')
+            $i.Theme | Should -Be 'Light (follows the Windows app mode)'
+            @((Get-PlAboutText -Info $i) -split "`r?`n") | Should -Contain ('{0,-12} {1}' -f 'Theme', $i.Theme)
+        }
+        finally { $script:PlTheme = $keepT; $script:PlThemeRequested = $keepR }
+    }
+}
+
+Describe 'Builds (commented source and compact production)' {
+    BeforeAll {
+        $script:SrcBuild = Join-Path $script:RepoRoot 'dist/Palisade.Source.ps1'
+        $script:ProdBuild = Join-Path $script:RepoRoot 'dist/Palisade.ps1'
+        function Get-Tokens {
+            param([string]$Path)
+            $t = $null; $e = $null
+            [void][System.Management.Automation.Language.Parser]::ParseFile($Path, [ref]$t, [ref]$e)
+            @($e).Count | Should -Be 0 -Because ('{0} must parse without errors' -f $Path)
+            return $t
+        }
+    }
+    It 'both builds exist and the production build is smaller' {
+        (Get-Item -LiteralPath $script:SrcBuild).Length | Should -BeGreaterThan (Get-Item -LiteralPath $script:ProdBuild).Length
+    }
+    It 'PowerShell tokenizes both builds to the same code (comments and line breaks aside)' {
+        $skip = @('Comment', 'NewLine', 'EndOfInput')
+        $a = @(Get-Tokens -Path $script:SrcBuild | Where-Object { $skip -notcontains [string]$_.Kind } | ForEach-Object { [string]$_.Kind + ':' + $_.Text })
+        $b = @(Get-Tokens -Path $script:ProdBuild | Where-Object { $skip -notcontains [string]$_.Kind } | ForEach-Object { [string]$_.Kind + ':' + $_.Text })
+        $a.Count | Should -Be $b.Count
+        ($a -join "`n") -ceq ($b -join "`n") | Should -BeTrue
+    }
+    It 'the production build keeps only the script help block and the build notice as comments' {
+        $c = @(Get-Tokens -Path $script:ProdBuild | Where-Object { [string]$_.Kind -eq 'Comment' })
+        $c.Count | Should -Be 2
+        $c[0].Text | Should -Match '\.SYNOPSIS'
+        $c[1].Text | Should -BeLike '# Production build:*'
+    }
+    It 'every function in the source build has comment-based help with a synopsis' {
+        $t = $null; $e = $null
+        $ast = [System.Management.Automation.Language.Parser]::ParseFile($script:SrcBuild, [ref]$t, [ref]$e)
+        $fns = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $true) | Where-Object { $_.Name -like '*-Pl*' })
+        $fns.Count | Should -BeGreaterThan 250
+        foreach ($f in $fns) { $f.GetHelpContent().Synopsis | Should -Not -BeNullOrEmpty -Because $f.Name }
+    }
+}
+
+Describe 'Window definitions' -Tag 'Windows' -Skip:($env:OS -ne 'Windows_NT') {
+    BeforeAll {
+        function script:Invoke-ThemeSta {
+            <# Runs a script text on an STA thread (WPF needs one; Pester may run on an MTA thread in PowerShell 7) with the built script loaded. #>
+            param([string]$Body)
+            $rs = [runspacefactory]::CreateRunspace()
+            $rs.ApartmentState = [System.Threading.ApartmentState]::STA
+            $rs.Open()
+            try {
+                $ps = [powershell]::Create()
+                $ps.Runspace = $rs
+                $head = "param(`$ScriptPath)`n`$ErrorActionPreference = 'Stop'`n. `$ScriptPath -EngineOnly`nInitialize-PlState`nInitialize-PlWpf`n"
+                [void]$ps.AddScript($head + $Body, $false).AddArgument((Join-Path $script:RepoRoot 'dist/Palisade.ps1'))
+                $out = @($ps.Invoke())
+                $err = @($ps.Streams.Error | ForEach-Object { 'ERROR ' + [string]$_ + ' ' + $_.InvocationInfo.PositionMessage })
+                $ps.Dispose()
+                return @($out + $err)
+            }
+            finally { $rs.Dispose() }
+        }
+    }
+    It 'builds every window in every theme, with every control the code uses, each button and tab with an icon and a tooltip, and a brush for every colour name' {
+        $out = Invoke-ThemeSta -Body @'
+$defs = [ordered]@{ PlMainXaml = $script:PlMainXaml; PlReviewXaml = $script:PlReviewXaml; PlItemXaml = $script:PlItemXaml; PlAboutXaml = $script:PlAboutXaml }
+if ($defs.Count -ne 4) { 'expected the main window, the review dialog, the details window and the About window' }
+foreach ($theme in @($script:PlThemeNames)) {
+    $script:PlTheme = $theme
+    $own = ((Get-PlThemeVariant -Theme $theme) -eq 'Own')
+    $colors = Get-PlThemeColors -Theme $theme
+    foreach ($name in @($defs.Keys)) {
+        $x = [string]$defs[$name]
+        $tag = $theme + ' ' + $name + ': '
+        $w = New-PlWindow -Xaml $x
+        $win = $w.Window
+        foreach ($m in [regex]::Matches($x, 'x:Name="([^"]+)"')) { if ($null -eq $w.C[$m.Groups[1].Value]) { $tag + 'missing ' + $m.Groups[1].Value } }
+        $n = [regex]::Matches($x, '<(?:Button|TabItem)\b').Count
+        $icons = [regex]::Matches($x, 'Style="\{StaticResource (?:Tab)?Icon\}"').Count
+        if ($icons -lt $n) { $tag + "only $icons icons for $n buttons and tabs" }
+        foreach ($m in [regex]::Matches($x, '<(?:Button|CheckBox|ComboBox) x:Name="([^"]+)"')) {
+            $el = $win.FindName($m.Groups[1].Value)
+            if ($null -ne $el -and [string]::IsNullOrWhiteSpace([string]$el.ToolTip)) { $tag + 'no tooltip on ' + $m.Groups[1].Value }
+        }
+        foreach ($k in @($colors.Keys)) { if ($win.Resources[('Pl.' + [string]$k)] -isnot [System.Windows.Media.Brush]) { $tag + 'no brush for ' + $k } }
+        if ($win.Background -isnot [System.Windows.Media.SolidColorBrush]) { $tag + 'the window has no background brush' }
+        elseif ($theme -ne 'Contrast' -and [string]$win.Background.Color -ne ('#FF' + ([string]$colors['Win']).Substring(1))) { $tag + 'the background is ' + [string]$win.Background.Color }
+        if ($win.Foreground -isnot [System.Windows.Media.SolidColorBrush]) { $tag + 'the window has no text brush' }
+        $bar = $win.FindName('PlChromeBar')
+        $chrome = [System.Windows.Shell.WindowChrome]::GetWindowChrome($win)
+        if ($own -ne ($null -ne $bar)) { $tag + 'title bar frame present: ' + ($null -ne $bar) }
+        if (($theme -eq 'Graphite') -ne ($null -ne $chrome)) { $tag + 'own title bar attached: ' + ($null -ne $chrome) }
+        if ($own) {
+            if (($bar.Visibility -eq [System.Windows.Visibility]::Visible) -ne ($theme -eq 'Graphite')) { $tag + 'title bar shown: ' + [string]$bar.Visibility }
+            foreach ($b in @('BtnChromeMin', 'BtnChromeMax', 'BtnChromeClose', 'TxtChromeTitle', 'PlChromeFrame')) { if ($null -eq $win.FindName($b)) { $tag + 'missing ' + $b } }
+        }
+        $win.Close()
+    }
+}
+'done'
+'@
+        ($out -join "`n") | Should -Be 'done'
+    }
+    It 'switches an open window between Light and Graphite: the colours and the title bar follow at once, and back' {
+        $out = Invoke-ThemeSta -Body @'
+$script:PlTheme = 'Light'
+$w = New-PlWindow -Xaml $script:PlAboutXaml
+$win = $w.Window
+$light = [string]$win.Background.Color
+Set-PlWindowTheme -Window $win -Theme 'Graphite'
+$dark = [string]$win.Background.Color
+if ($dark -eq $light) { 'the background did not change' }
+if ($dark -ne ('#FF' + ([string](Get-PlThemeColors -Theme 'Graphite')['Win']).Substring(1))) { 'the background is ' + $dark }
+if ($null -eq [System.Windows.Shell.WindowChrome]::GetWindowChrome($win)) { 'no own title bar in Graphite' }
+if ($win.FindName('PlChromeBar').Visibility -ne [System.Windows.Visibility]::Visible) { 'the title bar is hidden in Graphite' }
+if ($win.FindName('PlChromeFrame').BorderThickness.Left -ne 1) { 'no edge around the window in Graphite' }
+Set-PlWindowTheme -Window $win -Theme 'Light'
+if ([string]$win.Background.Color -ne $light) { 'the background did not come back' }
+if ($null -ne [System.Windows.Shell.WindowChrome]::GetWindowChrome($win)) { 'the own title bar stayed in Light' }
+if ($win.FindName('PlChromeBar').Visibility -ne [System.Windows.Visibility]::Collapsed) { 'the title bar stayed visible in Light' }
+if ($win.FindName('PlChromeFrame').BorderThickness.Left -ne 0) { 'the edge stayed in Light' }
+$win.Close()
+'done'
+'@
+        ($out -join "`n") | Should -Be 'done'
+    }
+    It 'offers the theme choice in the main window for its own themes only, and applies a choice' {
+        $out = Invoke-ThemeSta -Body @'
+$script:PlThemeRequested = 'Graphite'
+New-PlMainWindow
+$c = $script:Ui.C
+if ($script:PlTheme -ne 'Graphite') { 'the theme is ' + $script:PlTheme }
+if ($c.CmbTheme.Visibility -ne [System.Windows.Visibility]::Visible) { 'the theme choice is hidden' }
+if ([int]$c.CmbTheme.SelectedIndex -ne 2) { 'the choice shows ' + [string]$c.CmbTheme.SelectedItem }
+$c.CmbTheme.SelectedIndex = 1
+if ($script:PlTheme -ne 'Light' -or $script:PlThemeRequested -ne 'Light') { 'choosing Light gave ' + $script:PlTheme }
+if ($null -ne [System.Windows.Shell.WindowChrome]::GetWindowChrome($script:Ui.Window)) { 'the own title bar stayed after choosing Light' }
+$script:Ui.Window.Close()
+$script:PlTheme = ''
+$script:PlThemeRequested = 'Classic'
+New-PlMainWindow
+if ($script:PlTheme -ne 'Classic') { 'the theme is ' + $script:PlTheme }
+if ($script:Ui.C.CmbTheme.Visibility -ne [System.Windows.Visibility]::Collapsed -or $script:Ui.C.TxtTheme.Visibility -ne [System.Windows.Visibility]::Collapsed) { 'the theme choice shows in Classic' }
+$script:Ui.Window.Close()
+'done'
+'@
+        ($out -join "`n") | Should -Be 'done'
+    }
+    It 'sets a progress bar at once and never leaves it animated: the value read back is the value set' {
+        $out = Invoke-ThemeSta -Body @'
+$bar = New-Object System.Windows.Controls.ProgressBar
+Set-PlProgress -Bar $bar -Value 40
+Set-PlProgress -Bar $bar -Value 10
+$bar.BeginAnimation([System.Windows.Controls.Primitives.RangeBase]::ValueProperty, $null)
+if ([double]$bar.Value -ne 10) { 'the bar holds ' + [string]$bar.Value }
+Set-PlProgress -Bar $bar -Value 0
+if ([double]$bar.Value -ne 0) { 'a reset left ' + [string]$bar.Value }
+Set-PlProgress -Bar $null -Value 5
+Start-PlEntrance -Element $null
+Start-PlEntrance -Element 'not an element'
+if ((Test-PlMotion) -isnot [bool]) { 'Test-PlMotion does not answer yes or no' }
+'done'
+'@
+        ($out -join "`n") | Should -Be 'done'
+    }
+}
+
+Describe 'Live read-only checks' -Tag 'Windows' -Skip:($env:OS -ne 'Windows_NT') {
+    It 'reads OS information' {
+        $os = Get-PlOsInfo
+        $os.Build | Should -BeGreaterThan 10000
+        $os.Family | Should -Not -BeNullOrEmpty
+    }
+    It 'classifies notepad.exe as a Windows binary' {
+        (Get-PlSignatureInfo -Path (Join-Path $env:SystemRoot 'System32\notepad.exe')).Origin | Should -BeIn @('Windows', 'Microsoft')
+    }
+    It 'evaluates every non-inventory check without throwing' {
+        foreach ($c in @((Get-PlCatalog).checks | Where-Object { $_.stage -ne 'Post' })) {
+            $r = Invoke-PlCheck -Check $c -Inventory $null
+            $r.Status | Should -BeIn @('Pass', 'Fail', 'Warn', 'Info', 'N/A', 'NeedsAdmin', 'Error') -Because $c.id
+            if ($r.Status -eq 'Error') { Write-Warning ('{0}: {1}' -f $c.id, $r.Current) }
+        }
+    }
+    It 'builds (but does not apply) the Essential plan' {
+        $items = @(New-PlProfilePlan -Profile Essential)
+        foreach ($i in $items) { $i.Status | Should -Be 'Pending' }
+    }
+}

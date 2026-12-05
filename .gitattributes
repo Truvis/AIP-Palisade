@@ -1,0 +1,10 @@
+# Every file is stored and checked out byte for byte: Git converts no line endings here.
+#
+# The tree mixes line endings on purpose. The built scripts in dist/, the profile files and the risk catalog
+# CSV use CRLF because they are read on Windows; the sources, tools and tests use LF. tools/build.py writes
+# its outputs with fixed endings, so a build gives the same bytes on every system.
+#
+# A conversion on checkout would change the SHA-256 of dist/Palisade.ps1 and dist/Palisade.Source.ps1, and
+# would show generated files as modified after a build. This rule overrides core.autocrlf on every clone.
+* -text
+*.png binary

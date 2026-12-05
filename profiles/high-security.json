@@ -1,0 +1,15 @@
+{
+  "format": "palisade.profile/1",
+  "name": "High security",
+  "description": "Strict plus settings that trade convenience for protection: SMB without NTLM, no saved network passwords, no inbound connections on public networks and VBScript removed. For PCs that hold sensitive data.",
+  "caution": "This profile breaks things on purpose: shares that need NTLM, saved network passwords, inbound connections on public networks and anything that still uses VBScript. Read every side effect in the next window before applying.",
+  "basedOn": [
+    "Strict"
+  ],
+  "checks": [
+    "NET-SMBNTLMBLOCK",
+    "CRED-NETCREDS",
+    "FW-PUBLICSHIELD",
+    "EXEC-VBSCRIPT"
+  ]
+}
