@@ -1,0 +1,936 @@
+#region ---------------------------------------------------------------- Core state & helpers
+# Engine state and the small helpers everything else uses: null-safe field access, regex and JSON
+# wrappers that behave the same in PowerShell 5.1 and 7, logging, the data folder and its ACL, and the
+# OS facts (build, edition, release lifecycle) that decide which checks apply.
+
+function New-PlMap {
+    <#
+    .SYNOPSIS
+        Returns an empty hashtable whose keys are compared character by character, without regard to case.
+    .DESCRIPTION
+        A hashtable written as @{} compares its keys by the rules of a language in Windows PowerShell 5.1, and by
+        those of the language the process started in: two names that differ only in a character without weight
+        (a soft hyphen, a zero-width space) are one key, and in Turkish I and i are not the same letter. A map
+        that is filled with names from the system (services, registry values, files) would then keep one of two
+        such entries and never list the other. PowerShell 7 already compares the way this map does.
+    #>
+    return (New-Object System.Collections.Hashtable ([System.StringComparer]::OrdinalIgnoreCase))
+}
+
+function New-PlOrderedMap {
+    <#
+    .SYNOPSIS
+        Returns an empty ordered dictionary whose keys are compared character by character, without regard to
+        case (see New-PlMap); the counterpart of [ordered]@{}.
+    #>
+    return (New-Object System.Collections.Specialized.OrderedDictionary ([System.StringComparer]::OrdinalIgnoreCase))
+}
+
+function Set-PlSafeCulture {
+    <#
+    .SYNOPSIS
+        Switches this thread to the invariant culture where the current one would break matching without regard
+        to case; returns the name of the culture it replaced, or an empty text.
+    .DESCRIPTION
+        A pattern that ignores case follows the casing rules of the current culture, and in Turkish and
+        Azerbaijani the capital of i is not I: there 'WINLOGON' does not match 'winlogon', a value called API_KEY
+        is not taken for a secret, and a process called WSCRIPT.EXE is not taken for a script host. In those two
+        languages, and only there, this thread compares and formats by the invariant culture from here on.
+        The rule patterns are not affected either way: Get-PlRegex builds them culture-invariant.
+    #>
+    try {
+        $cur = [System.Globalization.CultureInfo]::CurrentCulture
+        $lang = [string]$cur.TwoLetterISOLanguageName
+        if ([string]::Equals($lang, 'tr', [StringComparison]::Ordinal) -or [string]::Equals($lang, 'az', [StringComparison]::Ordinal)) {
+            [System.Threading.Thread]::CurrentThread.CurrentCulture = [System.Globalization.CultureInfo]::InvariantCulture
+            return [string]$cur.Name
+        }
+    }
+    catch { return '' }
+    return ''
+}
+
+function Initialize-PlState {
+    <#
+    .SYNOPSIS
+        Creates the engine state ($script:Pl) for this runspace: paths, OS facts, caches and the parsed
+        catalog.
+    .DESCRIPTION
+        Creates the engine state. Safe to call in the GUI runspace, worker runspaces and headless mode.
+    .PARAMETER Shared
+        Data-only state from the GUI runspace (Get-PlSharedState), or $null.
+    .PARAMETER Sync
+        The synchronized message queue of the GUI, or $null in headless mode.
+    #>
+    [CmdletBinding()]
+    param(
+        [hashtable]$Shared,
+        [hashtable]$Sync
+    )
+    $isWin = ([Environment]::OSVersion.Platform -eq [PlatformID]::Win32NT)
+    [void](Set-PlSafeCulture)
+    $script:Pl = @{
+        Version       = $script:PlVersion
+        IsWindows     = $isWin
+        IsAdmin       = $false
+        Os            = $null
+        DataDir       = $null
+        TempDir       = $null
+        ReportDir     = $null
+        LogDir        = $null
+        LogPath       = $null
+        JournalPath   = $null
+        SessionId     = [guid]::NewGuid().ToString()
+        TargetUserSid = $null
+        Sync          = $Sync
+        Cache         = (New-PlMap)
+        SigCache      = (New-PlMap)
+        Catalog       = $null
+        Rules         = $null
+        RegexCache    = (New-PlMap)
+        RegexTimeouts = 0
+        SlowMatchMs   = 0
+        InvErrors     = (New-PlMap)
+        SnapshotUnread = (New-PlMap)
+        StartupNotes  = (New-Object System.Collections.Generic.List[string])
+        Utf8NoBom     = (New-Object System.Text.UTF8Encoding($false))
+    }
+    if ($isWin) { $script:Pl.IsAdmin = Test-PlAdmin }
+    # Windows PowerShell 5.1: the System.Array type data makes ConvertTo-Json emit {"value":[...],"Count":n}
+    # for wrapped arrays, which would corrupt journal entries. Removing it is session-local.
+    if ([string]$PSVersionTable.PSEdition -ne 'Core') { Remove-TypeData -TypeName System.Array -ErrorAction SilentlyContinue }
+    if ($null -ne $Sync -and $Sync.ContainsKey('SigCache')) { $script:Pl.SigCache = $Sync['SigCache'] }
+    if ($null -ne $Shared) {
+        foreach ($k in @('DataDir', 'TempDir', 'ReportDir', 'LogDir', 'LogPath', 'JournalPath', 'SessionId', 'TargetUserSid')) {
+            if ($Shared.ContainsKey($k)) { $script:Pl[$k] = $Shared[$k] }
+        }
+    }
+}
+
+function Get-PlSharedState {
+    <#
+    .SYNOPSIS
+        Returns the data-only part of the engine state that is safe to hand to a background runspace.
+    .DESCRIPTION
+        Data-only subset of state handed to background runspaces.
+    #>
+    $h = (New-PlMap)
+    foreach ($k in @('DataDir', 'TempDir', 'ReportDir', 'LogDir', 'LogPath', 'JournalPath', 'SessionId', 'TargetUserSid')) { $h[$k] = $script:Pl[$k] }
+    return $h
+}
+
+function Get-PlRunMode {
+    <#
+    .SYNOPSIS
+        Decides which command-line mode runs and which given parameters that mode ignores.
+    .DESCRIPTION
+        Pure, so every combination is tested. Precedence: -About; -ListChecks; -ListProfiles / -ListToggles;
+        -Snapshot / -CompareTo; -Journal / -ExportJournal; -SaveProfile; -ListInventory; a change source
+        (-Profile, -Toggle, -ToggleOff, -InventoryAction, -Restore, -Replay, or -Check without -NoGui);
+        -NoGui; the window (the only mode that uses -NoElevate and -Theme). A switch passed as -Name:$false
+        and an empty string count as not given.
+        Error is set (and the mode should not run) when two change sources are given, or -SaveProfile
+        has no -Check.
+    .PARAMETER Bound
+        The parameters given on the command line ($PSBoundParameters).
+    #>
+    param([hashtable]$Bound)
+    $given = (New-PlMap)
+    foreach ($k in @($Bound.Keys)) {
+        $v = $Bound[$k]
+        if ($v -is [System.Management.Automation.SwitchParameter]) { $v = $v.IsPresent }
+        if ($null -eq $v) { continue }
+        # Booleans by value; never "$v -ne $false" on a string, which compares it with 'False' and drops -Profile False.
+        if ($v -is [bool]) { $on = $v }
+        elseif ($v -is [array]) { $on = (@($v | Where-Object { [string]$_ -ne '' }).Count -gt 0) }
+        else { $on = ([string]$v -ne '') }
+        if ($on) { $given[[string]$k] = $true }
+    }
+    $err = ''
+    $sources = @(@('Profile', 'Toggle', 'ToggleOff', 'InventoryAction', 'Restore', 'Replay') | Where-Object { $given[$_] })
+    if ($given['Check'] -and -not $given['NoGui'] -and -not $given['SaveProfile']) { $sources += 'Check' }
+    if ($given['About']) { $mode = 'About'; $uses = @('About') }
+    elseif ($given['ListChecks']) { $mode = 'ListChecks'; $uses = @('ListChecks', 'Format', 'OutputPath') }
+    elseif ($given['ListProfiles'] -or $given['ListToggles']) { $mode = 'List'; $uses = @('ListProfiles', 'ListToggles') }
+    elseif ($given['Snapshot'] -or $given['CompareTo']) {
+        $mode = 'Snapshot'; $uses = @('Snapshot', 'CompareTo')
+        if ($given['CompareTo']) { $uses += 'OutputPath' }
+    }
+    elseif ($given['Journal'] -or $given['ExportJournal']) { $mode = 'Journal'; $uses = @('Journal', 'ExportJournal', 'JournalPath', 'Batch') }
+    elseif ($given['SaveProfile']) {
+        $mode = 'SaveProfile'; $uses = @('SaveProfile', 'Check', 'Mode', 'ProfileName', 'ProfileDescription')
+        if (-not $given['Check']) { $err = '-SaveProfile needs -Check with the check ids to save.' }
+    }
+    elseif ($given['ListInventory']) { $mode = 'Inventory'; $uses = @('ListInventory', 'OutputPath') }
+    elseif ($sources.Count -gt 0) {
+        $mode = 'Change'; $uses = @($sources) + @('Include', 'Exclude', 'Apply', 'RestorePoint', 'OutputPath')
+        if ($sources -contains 'Check') { $uses += 'Mode' }
+        if ($given['Restore'] -or $given['Replay']) { $uses += @('Batch', 'JournalPath', 'AllowUntrusted') }
+        if ($sources.Count -gt 1) { $err = ('Give one change at a time: {0} were all given.' -f (@($sources | ForEach-Object { '-' + $_ }) -join ', ')) }
+    }
+    elseif ($given['NoGui']) { $mode = 'Headless'; $uses = @('NoGui', 'OutputPath', 'SkipInventory', 'Check') }
+    else { $mode = 'Gui'; $uses = @('NoElevate', 'Theme') }
+    $all = @('NoGui', 'OutputPath', 'ListChecks', 'Format', 'SkipInventory', 'NoElevate', 'Snapshot', 'CompareTo', 'Profile', 'Check', 'Mode',
+        'Toggle', 'ToggleOff', 'InventoryAction', 'Restore', 'Replay', 'Batch', 'JournalPath', 'AllowUntrusted', 'Include', 'Exclude', 'Apply',
+        'RestorePoint', 'ListProfiles', 'ListToggles', 'ListInventory', 'Journal', 'ExportJournal', 'SaveProfile', 'ProfileName', 'ProfileDescription', 'About', 'Theme')
+    $ignored = @($all | Where-Object { $given[$_] -and $uses -notcontains $_ })
+    return [pscustomobject]@{ Mode = $mode; Ignored = $ignored; Error = $err }
+}
+
+function Test-PlAdmin {
+    <#
+    .SYNOPSIS
+        Returns $true when the current process runs elevated (member of BUILTIN\Administrators with an admin
+        token).
+    #>
+    try {
+        $id = [Security.Principal.WindowsIdentity]::GetCurrent()
+        $p = New-Object Security.Principal.WindowsPrincipal($id)
+        return $p.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+    }
+    catch { return $false }
+}
+
+function Get-PlField {
+    <#
+    .SYNOPSIS
+        Reads a property or hashtable key without failing on $null objects or missing names.
+    .DESCRIPTION
+        Null-safe property/key read for JSON-derived objects and hashtables.
+    .PARAMETER Object
+        The object or hashtable to read from; $null is allowed.
+    .PARAMETER Name
+        Property or key name.
+    .PARAMETER Default
+        Value returned when the field or value is missing.
+    #>
+    param($Object, [string]$Name, $Default = $null)
+    if ($null -eq $Object) { return $Default }
+    if ($Object -is [System.Collections.IDictionary]) {
+        if ($Object.Contains($Name)) { return $Object[$Name] }
+        return $Default
+    }
+    $p = $Object.PSObject.Properties[$Name]
+    if ($null -eq $p) { return $Default }
+    return $p.Value
+}
+
+function Get-PlUniqueStrings {
+    <#
+    .SYNOPSIS
+        Returns the distinct strings of a list in first-seen order, compared like Select-Object -Unique
+        (case-sensitive), in linear time.
+    .DESCRIPTION
+        Select-Object -Unique compares every new item with every kept one, which is quadratic; journal batch
+        lists and profile check lists are long enough for that to show.
+    .PARAMETER Values
+        The values; each is converted to text.
+    #>
+    param([object[]]$Values)
+    $seen = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
+    $out = New-Object System.Collections.Generic.List[string]
+    foreach ($v in @($Values)) {
+        $t = [string]$v
+        if ($seen.Add($t)) { $out.Add($t) }
+    }
+    return , $out.ToArray()
+}
+
+function Get-PlList {
+    <#
+    .SYNOPSIS
+        Emits the elements of a value one by one, and nothing for $null.
+    .DESCRIPTION
+        Emits the elements of a value; nothing for $null. Wrap calls in @() to get an array.
+    .PARAMETER Value
+        A single value, an array or $null.
+    #>
+    param($Value)
+    if ($null -eq $Value) { return }
+    foreach ($v in @($Value)) { $v }
+}
+
+# One rule match may take this long. Rules run on text other people control (command lines, registry data, a
+# change file's paths); a pattern with ".*" in the middle needs time that grows with the square of the text
+# length on text built for it, and .NET has no limit unless one is given.
+$script:PlRegexTimeout = [TimeSpan]::FromMilliseconds(500)
+
+function Get-PlRegex {
+    <#
+    .SYNOPSIS
+        Returns the regex object for a rule pattern, built once per pattern, with a match timeout.
+    .DESCRIPTION
+        Patterns are used as written: rules that ignore case say so with (?i). Every object carries the match
+        timeout $script:PlRegexTimeout.
+    .PARAMETER Pattern
+        Regular expression pattern.
+    #>
+    param([string]$Pattern)
+    if (-not $script:Pl.RegexCache.ContainsKey($Pattern)) {
+        $script:Pl.RegexCache[$Pattern] = New-Object System.Text.RegularExpressions.Regex($Pattern, [System.Text.RegularExpressions.RegexOptions]::CultureInvariant, $script:PlRegexTimeout)
+    }
+    return $script:Pl.RegexCache[$Pattern]
+}
+function Test-PlRegex {
+    <#
+    .SYNOPSIS
+        Tests text against a cached pattern, treating $null text as an empty string; a match that runs into the
+        timeout counts as no match and is counted in $script:Pl.RegexTimeouts.
+    .DESCRIPTION
+        Callers that must not miss a match on such text compare the counter before and after (Get-PlArgHits
+        flags the command line). For allowlists "no match" is the safe answer.
+    .PARAMETER Text
+        Text to test.
+    .PARAMETER Pattern
+        Regular expression pattern.
+    #>
+    param([string]$Text, [string]$Pattern)
+    if ($null -eq $Text) { $Text = '' }
+    try { return (Get-PlRegex -Pattern $Pattern).IsMatch($Text) }
+    catch {
+        if ($_.Exception.GetBaseException() -is [System.Text.RegularExpressions.RegexMatchTimeoutException]) {
+            $script:Pl.RegexTimeouts = 1 + [int]$script:Pl.RegexTimeouts
+            return $false
+        }
+        throw
+    }
+}
+# Characters that cannot be seen, that break a line, or that change the direction text is drawn in. Names and
+# command lines read from the system can hold them, and so can a change file or a snapshot somebody else wrote:
+# U+202E (right-to-left override, ATT&CK T1036.002) makes "gnp.js" read "sj.png", and a line break followed by
+# "Signer: Microsoft" reads as a line Palisade wrote. Shown as <U+202E> they cannot rearrange what is on screen.
+# On the list: control characters, line and paragraph separators, the direction embeddings, overrides and
+# isolates, and what is invisible without any script needing it in a name (zero-width space, word joiner,
+# invisible operators, deprecated format characters, byte order mark, interlinear annotation, the blank
+# Hangul fillers U+3164 and U+FFA0). Left alone on purpose, because ordinary text in some scripts needs them:
+# the joiners U+200C and U+200D, the direction marks U+200E, U+200F and U+061C, the soft hyphen, variation
+# selectors, conjoining Hangul fillers and the Mongolian separators. Look-alike letters are not marked either.
+$script:PlLineCodes = @(9, 10, 13)
+$script:PlHiddenCodes = @(0..8) + @(11, 12) + @(14..31) + @(127..159) + @(0x200B) + @(0x2028..0x202E) + @(0x2060..0x206F) + @(0x3164) + @(0xFEFF) + @(0xFFA0) + @(0xFFF9..0xFFFB)
+$script:PlHiddenTextRe = New-Object System.Text.RegularExpressions.Regex('[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F\u200B\u2028-\u202E\u2060-\u206F\u3164\uFEFF\uFFA0\uFFF9-\uFFFB]', [System.Text.RegularExpressions.RegexOptions]::CultureInvariant)
+$script:PlHiddenLineRe = New-Object System.Text.RegularExpressions.Regex('[\u0000-\u001F\u007F-\u009F\u200B\u2028-\u202E\u2060-\u206F\u3164\uFEFF\uFFA0\uFFF9-\uFFFB]', [System.Text.RegularExpressions.RegexOptions]::CultureInvariant)
+
+function ConvertTo-PlVisibleText {
+    <#
+    .SYNOPSIS
+        Returns text with control characters, zero-width characters and text direction controls written out as
+        <U+XXXX>, so that what is shown or exported is what the text holds.
+    .DESCRIPTION
+        For text people read: grids, detail panes, reports, the log. The data used to act on something (a
+        target's path or name) is never passed through here. Text without such characters is returned as it is,
+        which is the normal case and costs one scan of the text.
+    .PARAMETER Text
+        Text to show.
+    .PARAMETER KeepLines
+        Keeps tabs and line breaks, for text that may have several lines (a script, a detail text). Without it
+        they are written out too, as in a name or a path.
+    #>
+    param([string]$Text, [switch]$KeepLines)
+    if (-not $Text) { return $Text }
+    $re = $script:PlHiddenLineRe
+    if ($KeepLines) { $re = $script:PlHiddenTextRe }
+    if (-not $re.IsMatch($Text)) { return $Text }
+    $codes = $script:PlHiddenCodes
+    if (-not $KeepLines) { $codes = @($script:PlHiddenCodes) + @($script:PlLineCodes) }
+    $t = $Text
+    foreach ($code in $codes) {
+        $ch = [char][int]$code
+        if ($t.IndexOf([char]$ch) -ge 0) { $t = $t.Replace([string]$ch, ('<U+{0:X4}>' -f [int]$code)) }
+    }
+    return $t
+}
+
+# A spreadsheet runs a cell that starts with one of these as a formula (OWASP, CSV Injection; CWE-1236). Blanks
+# in front are skipped because some importers trim them; a cell that starts with a tab or a line break counts
+# whatever follows, as in the OWASP list.
+$script:PlCsvFormulaRe = New-Object System.Text.RegularExpressions.Regex('^(?:[\t\r\n]|[ \u00A0\u1680\u2000-\u200A\u202F\u205F\u3000]*[=+\-@\uFF1D\uFF0B\uFF0D\uFF20])', [System.Text.RegularExpressions.RegexOptions]::CultureInvariant)
+$script:PlCsvNumberRe = New-Object System.Text.RegularExpressions.Regex('^[ \u00A0]*[+\-]?[0-9]+(?:[.,][0-9]+)?[ \u00A0]*$', [System.Text.RegularExpressions.RegexOptions]::CultureInvariant)
+
+function ConvertTo-PlCsvCell {
+    <#
+    .SYNOPSIS
+        Returns a value ready for a CSV cell: hidden characters written out, and text a spreadsheet would run as
+        a formula given a leading apostrophe.
+    .DESCRIPTION
+        Cells hold names, command lines and registry data that a standard user or the author of a change file
+        chooses. "=cmd|' /C calc'!A0" in a Run value must not become a formula on the administrator's desk. A
+        plain number such as -1 is left alone: it cannot carry a formula. Values that are not text (numbers,
+        true/false, dates) are returned unchanged; a list becomes its items joined by ", ".
+    .PARAMETER Value
+        The value of one cell.
+    #>
+    param($Value)
+    if ($null -eq $Value) { return $Value }
+    if ($Value -isnot [string]) {
+        if ($Value -is [System.Collections.IEnumerable]) { $Value = (@($Value) | ForEach-Object { [string]$_ }) -join ', ' }
+        else { return $Value }
+    }
+    if ($Value.Length -eq 0) { return $Value }
+    $t = ConvertTo-PlVisibleText -Text $Value -KeepLines
+    if ($script:PlCsvFormulaRe.IsMatch($t) -and -not $script:PlCsvNumberRe.IsMatch($t)) { return ("'" + $t) }
+    return $t
+}
+
+function Export-PlCsv {
+    <#
+    .SYNOPSIS
+        Writes rows as CSV, to a file or as text lines, with every cell made safe to open in a spreadsheet.
+    .DESCRIPTION
+        The only place that writes CSV (tools/pslint.py checks that). Every cell goes through
+        ConvertTo-PlCsvCell. A file is UTF-8 with a byte order mark, without which Excel does not read it as
+        UTF-8, and always has the header row, also when there are no rows.
+    .PARAMETER Rows
+        Objects to write.
+    .PARAMETER Columns
+        Property names to write, in column order.
+    .PARAMETER Path
+        File to write; the lines are returned when empty.
+    #>
+    param([object[]]$Rows, [string[]]$Columns, [string]$Path)
+    $lines = New-Object System.Collections.Generic.List[string]
+    $lines.Add((@($Columns | ForEach-Object { '"' + ([string]$_).Replace('"', '""') + '"' }) -join ','))
+    $safe = New-Object System.Collections.Generic.List[object]
+    foreach ($r in @($Rows)) {
+        if ($null -eq $r) { continue }
+        $o = (New-PlOrderedMap)
+        $dict = ($r -is [System.Collections.IDictionary])
+        foreach ($c in $Columns) {
+            $v = $null
+            if ($dict) { if ($r.Contains($c)) { $v = $r[$c] } }
+            else {
+                $p = $r.PSObject.Properties[$c]
+                if ($null -ne $p) { $v = $p.Value }
+            }
+            # An inventory export has tens of thousands of cells and nearly all need nothing: the two tests are
+            # made here, and ConvertTo-PlCsvCell is called only for a cell that needs it.
+            if ($v -is [string]) {
+                if ($v.Length -gt 0 -and ($script:PlCsvFormulaRe.IsMatch($v) -or $script:PlHiddenTextRe.IsMatch($v))) { $v = ConvertTo-PlCsvCell -Value $v }
+            }
+            elseif ($null -ne $v -and $v -is [System.Collections.IEnumerable]) { $v = ConvertTo-PlCsvCell -Value $v }
+            $o[$c] = $v
+        }
+        $safe.Add([pscustomobject]$o)
+    }
+    if ($safe.Count -gt 0) {
+        $body = @($safe | ConvertTo-Csv -NoTypeInformation)
+        for ($i = 1; $i -lt $body.Count; $i++) { $lines.Add([string]$body[$i]) }
+    }
+    if (-not $Path) {
+        foreach ($l in $lines) { $l }
+        return
+    }
+    [System.IO.File]::WriteAllText($Path, (($lines -join "`r`n") + "`r`n"), (New-Object System.Text.UTF8Encoding($true)))
+}
+
+function Send-PlMessage {
+    <#
+    .SYNOPSIS
+        Queues a message (log line, progress, result) for the GUI thread; does nothing in headless mode.
+    .DESCRIPTION
+        Posts a message to the UI thread queue when running under the GUI; no-op otherwise.
+    .PARAMETER Type
+        Message type the GUI handles (Log, Progress, ScanDone and others).
+    .PARAMETER Data
+        Message payload (data only).
+    #>
+    param([string]$Type, $Data)
+    $sync = $script:Pl.Sync
+    if ($null -ne $sync -and $sync.ContainsKey('Queue')) {
+        $sync['Queue'].Enqueue([pscustomobject]@{ Type = $Type; Data = $Data; Time = [DateTime]::Now })
+    }
+}
+
+function Write-PlLog {
+    <#
+    .SYNOPSIS
+        Writes a timestamped line to the log file and, under the GUI, to the log view; without the GUI,
+        warnings and errors also go to the warning stream so command-line runs show them.
+    .PARAMETER Message
+        Text to log.
+    .PARAMETER Level
+        Log level label, for example INFO or WARN.
+    #>
+    param(
+        [string]$Message,
+        [ValidateSet('Info', 'Warn', 'Error', 'Change')]
+        [string]$Level = 'Info'
+    )
+    # One line per entry: names read from the system (a registry value name, say) can contain line breaks, and a
+    # break followed by text shaped like a log line would read as an entry Palisade never wrote.
+    $text = ConvertTo-PlVisibleText -Text (([string]$Message) -replace '[\r\n]+', ' ') -KeepLines
+    $line = '{0} [{1}] {2}' -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), $Level.ToUpperInvariant(), $text
+    if ($script:Pl.LogPath) {
+        try { [System.IO.File]::AppendAllText($script:Pl.LogPath, $line + "`r`n", $script:Pl.Utf8NoBom) } catch { }
+    }
+    if ($null -ne $script:Pl.Sync) { Send-PlMessage -Type 'Log' -Data $line }
+    elseif ($Level -eq 'Warn' -or $Level -eq 'Error') { Write-Warning $text }
+    else { Write-Verbose $line }
+}
+
+function Get-PlSha256Hex {
+    <#
+    .SYNOPSIS
+        Returns the SHA-256 hash of a string (UTF-8) as lowercase hex.
+    .PARAMETER Text
+        Text to hash.
+    #>
+    param([string]$Text)
+    # One hasher per runspace (each runspace has its own script scope): reading a journal hashes every line.
+    if ($null -eq $script:PlSha256) { $script:PlSha256 = [System.Security.Cryptography.SHA256]::Create() }
+    $bytes = $script:PlSha256.ComputeHash([System.Text.Encoding]::UTF8.GetBytes($Text))
+    return ([System.BitConverter]::ToString($bytes) -replace '-', '').ToLowerInvariant()
+}
+
+function ConvertTo-PlJson {
+    <#
+    .SYNOPSIS
+        Serializes an object to JSON with a fixed depth, the same way in PowerShell 5.1 and 7.
+    .PARAMETER InputObject
+        The object to serialize.
+    .PARAMETER Compress
+        Write JSON without indentation.
+    #>
+    param($InputObject, [switch]$Compress)
+    if ($Compress) { return (ConvertTo-Json -InputObject $InputObject -Depth 12 -Compress) }
+    return (ConvertTo-Json -InputObject $InputObject -Depth 12)
+}
+
+function ConvertFrom-PlJToken {
+    <#
+    .SYNOPSIS
+        Converts a Newtonsoft JToken into the same shapes ConvertFrom-Json produces.
+    .DESCRIPTION
+        Newtonsoft JToken -> the same shapes ConvertFrom-Json produces (PSCustomObject, object[], scalars).
+    .PARAMETER Token
+        The Newtonsoft JToken to convert.
+    #>
+    param($Token)
+    if ($null -eq $Token) { return $null }
+    # Type tests instead of $Token.Type: JObject is a dictionary, so member access could hit a key named 'Type'.
+    if ($Token -is [Newtonsoft.Json.Linq.JObject]) {
+        $o = (New-PlOrderedMap)
+        foreach ($p in $Token.Properties()) { $o[$p.Name] = ConvertFrom-PlJToken -Token $p.Value }
+        return [pscustomobject]$o
+    }
+    if ($Token -is [Newtonsoft.Json.Linq.JArray]) {
+        $list = New-Object System.Collections.Generic.List[object]
+        foreach ($i in $Token) { $list.Add((ConvertFrom-PlJToken -Token $i)) }
+        return , $list.ToArray()
+    }
+    if ($Token -is [Newtonsoft.Json.Linq.JValue]) {
+        $v = $Token.Value
+        if ($v -is [long] -and $v -ge [int]::MinValue -and $v -le [int]::MaxValue) { return [int]$v }
+        return $v
+    }
+    return [string]$Token
+}
+
+function ConvertFrom-PlJson {
+    <#
+    .SYNOPSIS
+        Parses JSON without turning ISO-8601 strings into DateTime values.
+    .DESCRIPTION
+        ConvertFrom-Json that never turns ISO-8601 strings into DateTime. PowerShell 7 does that by default,
+        which breaks text sorting of journal times and silently changes string values that look like dates
+        when they are restored. Windows PowerShell 5.1 keeps strings as they are.
+    .PARAMETER Json
+        JSON text.
+    #>
+    param([string]$Json)
+    if ($PSVersionTable.PSVersion.Major -lt 6) { return (ConvertFrom-Json -InputObject $Json) }
+    if ($null -eq $script:PlJsonHasDateKind) { $script:PlJsonHasDateKind = (Get-Command -Name 'ConvertFrom-Json').Parameters.ContainsKey('DateKind') }
+    if ($script:PlJsonHasDateKind) { return (ConvertFrom-Json -InputObject $Json -DateKind String) }
+    $settings = New-Object Newtonsoft.Json.JsonSerializerSettings
+    $settings.DateParseHandling = [Newtonsoft.Json.DateParseHandling]::None
+    $token = [Newtonsoft.Json.JsonConvert]::DeserializeObject($Json, [Newtonsoft.Json.Linq.JToken], $settings)
+    return (ConvertFrom-PlJToken -Token $token)
+}
+
+function ConvertTo-PlIsoTime {
+    <#
+    .SYNOPSIS
+        Formats a DateTime as a round-trip UTC string; other values are returned as text.
+    .DESCRIPTION
+        DateTime -> round-trip UTC string; anything else is returned as text (or $null).
+    .PARAMETER Value
+        DateTime or text.
+    #>
+    param($Value)
+    if ($null -eq $Value) { return $null }
+    if ($Value -is [datetime]) { return $Value.ToUniversalTime().ToString('o') }
+    return [string]$Value
+}
+
+function Test-PlRemoteDesktopSession {
+    <#
+    .SYNOPSIS
+        Returns $true when Palisade runs inside a Remote Desktop session.
+    .DESCRIPTION
+        True when this process runs in a Remote Desktop session (used to avoid cutting off the operator).
+    #>
+    if ([string]$env:SESSIONNAME -like 'RDP-*') { return $true }
+    try {
+        Add-Type -AssemblyName System.Windows.Forms -ErrorAction Stop
+        return [bool][System.Windows.Forms.SystemInformation]::TerminalServerSession
+    }
+    catch { return $false }
+}
+
+function Expand-PlEnv {
+    <#
+    .SYNOPSIS
+        Expands %VARIABLE% references in a string.
+    .PARAMETER Text
+        Text with %VARIABLE% references.
+    #>
+    param([string]$Text)
+    if ([string]::IsNullOrEmpty($Text)) { return $Text }
+    return [Environment]::ExpandEnvironmentVariables($Text)
+}
+
+function Test-PlExactIn {
+    <#
+    .SYNOPSIS
+        Returns $true when a text is one of the texts of a list, character for character.
+    .DESCRIPTION
+        The comparison operators of PowerShell (-eq, -contains, -in) compare text by the rules of a language:
+        characters that have no weight there, such as a soft hyphen or a NUL, are skipped, so a name with one of
+        them inside equals the name without. Wherever "is on the list of known names" lowers a rating or allows a
+        change, the comparison is made here, by code point.
+    .PARAMETER Text
+        The text to look for.
+    .PARAMETER List
+        The texts it may equal.
+    .PARAMETER IgnoreCase
+        Compare without regard to case (ordinal, not by language).
+    #>
+    param([string]$Text, [string[]]$List, [switch]$IgnoreCase)
+    $how = [StringComparison]::Ordinal
+    if ($IgnoreCase) { $how = [StringComparison]::OrdinalIgnoreCase }
+    foreach ($x in @($List)) { if ([string]::Equals([string]$x, $Text, $how)) { return $true } }
+    return $false
+}
+
+function Test-PlPathChars {
+    <#
+    .SYNOPSIS
+        Returns $true when a path has none of the characters that no Windows file name can hold.
+    .DESCRIPTION
+        A quote, <, >, | or a control character. On Windows PowerShell the .NET Framework path methods
+        (GetFileName, IsPathRooted) and Test-Path stop with "Illegal characters in path" when given one, so a
+        path read from the registry, a task or a service is checked here before it reaches them. Without the
+        check, one autostart value written by a standard user stopped the collector that read it.
+    .PARAMETER Path
+        The path, as read from the machine.
+    #>
+    param([string]$Path)
+    if ([string]::IsNullOrEmpty($Path)) { return $false }
+    return ($Path -notmatch '[\x00-\x1F"<>|]')
+}
+
+function Get-PlLeafName {
+    <#
+    .SYNOPSIS
+        Returns the file name part of a path without validating the path (so it never throws).
+    .PARAMETER Path
+        The path, as read from the machine.
+    #>
+    param([string]$Path)
+    if ([string]::IsNullOrEmpty($Path)) { return '' }
+    $i = $Path.LastIndexOfAny([char[]]@([char]92, [char]47, [char]58))
+    if ($i -lt 0) { return $Path }
+    return $Path.Substring($i + 1)
+}
+
+function Test-PlOnDisk {
+    <#
+    .SYNOPSIS
+        Returns $true when a file (or, with -Container, a folder) exists; $false for a path that cannot exist.
+    .PARAMETER Path
+        The path, as read from the machine.
+    .PARAMETER Container
+        Test for a folder instead of a file.
+    #>
+    param([string]$Path, [switch]$Container)
+    if (-not (Test-PlPathChars -Path $Path)) { return $false }
+    $type = 'Leaf'
+    if ($Container) { $type = 'Container' }
+    try { return [bool](Test-Path -LiteralPath $Path -PathType $type -ErrorAction Stop) } catch { return $false }
+}
+
+function Get-PlSystemTool {
+    <#
+    .SYNOPSIS
+        Returns the absolute System32 path of a Windows tool, so PATH cannot redirect Palisade's own calls.
+    .DESCRIPTION
+        Absolute path to a System32 tool, so PATH hijacking cannot redirect Palisade's own calls.
+    .PARAMETER Name
+        File name of the tool, for example auditpol.exe.
+    #>
+    param([string]$Name)
+    return (Join-Path ([Environment]::GetFolderPath('System')) $Name)
+}
+
+function Invoke-PlNative {
+    <#
+    .SYNOPSIS
+        Runs a console tool by absolute path and returns its exit code and output lines.
+    .DESCRIPTION
+        Runs a console tool by absolute path; returns exit code and merged output lines. EAP is forced to
+        Continue locally: in Windows PowerShell 5.1, 2>&1 plus EAP=Stop turns any stderr line from a native
+        tool into a terminating NativeCommandError.
+    .PARAMETER FilePath
+        Absolute path of the console tool.
+    .PARAMETER Arguments
+        Command-line arguments passed to the tool.
+    #>
+    param([string]$FilePath, [string[]]$Arguments)
+    # A missing tool would not stop here (the call operator's error is not terminating at this preference), and
+    # $LASTEXITCODE would still hold the previous tool's exit code, which could read as success.
+    if (-not (Test-Path -LiteralPath $FilePath -PathType Leaf)) { throw "Tool not found: $FilePath" }
+    $ErrorActionPreference = 'Continue'
+    $out = & $FilePath @Arguments 2>&1
+    $code = $LASTEXITCODE
+    return [pscustomobject]@{ ExitCode = $code; Output = @($out | ForEach-Object { "$_" }) }
+}
+
+function Get-PlTrustedOwnerSids {
+    <#
+    .SYNOPSIS
+        Lists the SIDs that may own Palisade's data folder and the files it trusts (Administrators, SYSTEM,
+        TrustedInstaller).
+    #>
+    return @('S-1-5-32-544', 'S-1-5-18', 'S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464')
+}
+
+function Test-PlTrustedOwner {
+    <#
+    .SYNOPSIS
+        Returns $true when a file or folder is owned by one of the trusted SIDs.
+    .PARAMETER Path
+        File or folder to check.
+    #>
+    param([string]$Path)
+    try {
+        $acl = Get-Acl -LiteralPath $Path -ErrorAction Stop
+        $owner = $acl.GetOwner([System.Security.Principal.SecurityIdentifier]).Value
+        return ((Get-PlTrustedOwnerSids) -contains $owner)
+    }
+    catch { return $false }
+}
+
+function Protect-PlDirectory {
+    <#
+    .SYNOPSIS
+        Restricts a folder to SYSTEM and Administrators, with inheritance off.
+    .DESCRIPTION
+        Admin-only ACL: SYSTEM + Administrators full control, inheritance off, owner Administrators. The
+        change journal drives registry writes on restore/replay, so it must not be user-writable.
+    .PARAMETER Path
+        Folder to protect.
+    #>
+    param([string]$Path)
+    $acl = New-Object System.Security.AccessControl.DirectorySecurity
+    $acl.SetAccessRuleProtection($true, $false)
+    $inherit = [System.Security.AccessControl.InheritanceFlags]'ContainerInherit, ObjectInherit'
+    $prop = [System.Security.AccessControl.PropagationFlags]::None
+    foreach ($sidText in @('S-1-5-18', 'S-1-5-32-544')) {
+        $sid = New-Object System.Security.Principal.SecurityIdentifier($sidText)
+        $rule = New-Object System.Security.AccessControl.FileSystemAccessRule($sid, [System.Security.AccessControl.FileSystemRights]::FullControl, $inherit, $prop, [System.Security.AccessControl.AccessControlType]::Allow)
+        $acl.AddAccessRule($rule)
+    }
+    try { $acl.SetOwner((New-Object System.Security.Principal.SecurityIdentifier('S-1-5-32-544'))) } catch { }
+    Set-Acl -LiteralPath $Path -AclObject $acl -ErrorAction Stop
+}
+
+function Get-PlDataRoot {
+    <#
+    .SYNOPSIS
+        Returns the data folder of this session: under ProgramData when elevated, under the user's LocalAppData
+        otherwise, and an empty text on another operating system than Windows.
+    .DESCRIPTION
+        Names the folder only. Initialize-PlDataDir creates and protects it; -About names it without creating it.
+    #>
+    if (-not $script:Pl.IsWindows) { return '' }
+    if ($script:Pl.IsAdmin) { return (Join-Path $env:ProgramData 'Palisade') }
+    return (Join-Path $env:LOCALAPPDATA 'Palisade')
+}
+
+function Initialize-PlDataDir {
+    <#
+    .SYNOPSIS
+        Chooses and prepares the data folder: ProgramData when elevated, LocalAppData (read-only mode)
+        otherwise.
+    .DESCRIPTION
+        %ProgramData%\Palisade when elevated (ACL-hardened); %LOCALAPPDATA%\Palisade read-only mode
+        otherwise.
+    #>
+    if (-not $script:Pl.IsWindows) { return }
+    $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
+    $root = Get-PlDataRoot
+    if ($script:Pl.IsAdmin) {
+        if ((Test-Path -LiteralPath $root) -and -not (Test-PlTrustedOwner -Path $root)) {
+            $aside = 'Palisade.untrusted-' + $stamp
+            Rename-Item -LiteralPath $root -NewName $aside -ErrorAction Stop
+            Write-Warning "Existing $root was not owned by Administrators/SYSTEM and was moved aside to $aside."
+        }
+        if (-not (Test-Path -LiteralPath $root)) { New-Item -ItemType Directory -Path $root -Force | Out-Null }
+        Protect-PlDirectory -Path $root
+        $journal = Join-Path $root 'changes.jsonl'
+        if ((Test-Path -LiteralPath $journal) -and -not (Test-PlTrustedOwner -Path $journal)) {
+            Rename-Item -LiteralPath $journal -NewName ('changes.untrusted-' + $stamp + '.jsonl')
+            Write-Warning 'Existing change journal had an untrusted owner and was moved aside.'
+        }
+        # Palisade was called Bulwark before 1.1. Carry an existing journal over once (a byte-for-byte copy,
+        # so its hash chain stays valid) so changes made under the old name can still be restored.
+        $legacyJournal = Join-Path (Join-Path $env:ProgramData 'Bulwark') 'changes.jsonl'
+        if (-not (Test-Path -LiteralPath $journal) -and (Test-Path -LiteralPath $legacyJournal) -and (Test-PlTrustedOwner -Path $legacyJournal)) {
+            Copy-Item -LiteralPath $legacyJournal -Destination $journal -ErrorAction Stop
+            $script:Pl.StartupNotes.Add('Copied the change journal from ' + $legacyJournal + ' (the tool was renamed from Bulwark to Palisade). Old reports stay in that folder.')
+        }
+    }
+    elseif (-not (Test-Path -LiteralPath $root)) { New-Item -ItemType Directory -Path $root -Force | Out-Null }
+    foreach ($sub in @('Reports', 'Logs', 'Temp')) {
+        $p = Join-Path $root $sub
+        if (-not (Test-Path -LiteralPath $p)) { New-Item -ItemType Directory -Path $p -Force | Out-Null }
+    }
+    $script:Pl.DataDir = $root
+    $script:Pl.ReportDir = Join-Path $root 'Reports'
+    $script:Pl.LogDir = Join-Path $root 'Logs'
+    $script:Pl.TempDir = Join-Path $root 'Temp'
+    $script:Pl.LogPath = Join-Path $script:Pl.LogDir ('palisade-' + (Get-Date -Format 'yyyyMMdd') + '.log')
+    $script:Pl.JournalPath = Join-Path $root 'changes.jsonl'
+    foreach ($n in @($script:Pl.StartupNotes)) { Write-PlLog $n 'Warn' }
+}
+
+function New-PlTempPath {
+    <#
+    .SYNOPSIS
+        Returns a new, unique file path in Palisade's temp folder.
+    .PARAMETER Extension
+        File extension of the temporary file, with the dot.
+    #>
+    param([string]$Extension = '.tmp')
+    $dir = $script:Pl.TempDir
+    if (-not $dir) { $dir = [System.IO.Path]::GetTempPath() }
+    return (Join-Path $dir ('bw-' + [guid]::NewGuid().ToString('N') + $Extension))
+}
+
+function Get-PlEditionFamily {
+    <#
+    .SYNOPSIS
+        Maps a Windows EditionID to the servicing family used by the release table (HomePro, EntEdu, Ltsc).
+    .PARAMETER EditionId
+        Windows EditionID from the registry.
+    #>
+    param([string]$EditionId)
+    $e = "$EditionId"
+    if ($e -match '^(?:EnterpriseS|IoTEnterpriseS)') { return 'LTSC' }
+    if ($e -match '^Core') { return 'Home' }
+    if ($e -match '^Professional') { return 'Pro' }
+    if ($e -match '^(?:Enterprise|IoTEnterprise|ServerRdsh)') { return 'Enterprise' }
+    if ($e -match '^Education') { return 'Education' }
+    if ($e -match '^Server') { return 'Server' }
+    if ($e -match '^Cloud') { return 'Home' }
+    return 'Other'
+}
+
+function Get-PlReleaseInfo {
+    <#
+    .SYNOPSIS
+        Looks up a Windows build in the release table.
+    .PARAMETER Build
+        Windows build number.
+    #>
+    param([int]$Build)
+    foreach ($r in $script:PlReleaseTable) { if ($r.Build -eq $Build) { return $r } }
+    return $null
+}
+
+function Get-PlOsInfo {
+    <#
+    .SYNOPSIS
+        Reads and caches facts about the running Windows: build, edition, domain join, Defender and firewall
+        state.
+    #>
+    if ($null -ne $script:Pl.Os) { return $script:Pl.Os }
+    $cv = 'HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
+    $build = 0
+    [void][int]::TryParse([string](Get-PlRegValue -Path $cv -Name 'CurrentBuildNumber' -Default '0'), [ref]$build)
+    $edition = [string](Get-PlRegValue -Path $cv -Name 'EditionID' -Default '')
+    $info = [ordered]@{
+        ComputerName   = $env:COMPUTERNAME
+        Build          = $build
+        Ubr            = [int](Get-PlRegValue -Path $cv -Name 'UBR' -Default 0)
+        DisplayVersion = [string](Get-PlRegValue -Path $cv -Name 'DisplayVersion' -Default '')
+        EditionId      = $edition
+        Family         = (Get-PlEditionFamily -EditionId $edition)
+        Caption        = ''
+        ProductType    = 1
+        Arch           = $env:PROCESSOR_ARCHITECTURE
+        DomainJoined   = $false
+        Domain         = ''
+        EntraJoined    = $false
+        MdmEnrolled    = $false
+        ConsoleUser    = ''
+        CurrentUser    = ([Environment]::UserDomainName + '\' + [Environment]::UserName)
+        CurrentUserSid = ''
+        RemoteDesktop  = $false
+        RemotePS       = ($null -ne (Get-Variable -Name PSSenderInfo -ValueOnly -ErrorAction SilentlyContinue))
+        IsAdmin        = $script:Pl.IsAdmin
+        PSVersion      = $PSVersionTable.PSVersion.ToString()
+        PSEdition      = [string]$PSVersionTable.PSEdition
+        LastBoot       = $null
+        Release        = $null
+    }
+    try {
+        $os = Get-CimInstance -ClassName Win32_OperatingSystem -ErrorAction Stop
+        $info.Caption = [string]$os.Caption
+        $info.ProductType = [int]$os.ProductType
+        $info.LastBoot = $os.LastBootUpTime
+    }
+    catch { }
+    try {
+        $cs = Get-CimInstance -ClassName Win32_ComputerSystem -ErrorAction Stop
+        $info.DomainJoined = [bool]$cs.PartOfDomain
+        $info.Domain = [string]$cs.Domain
+        $info.ConsoleUser = [string]$cs.UserName
+    }
+    catch { }
+    try { $info.EntraJoined = (@(Get-PlRegSubKeyNames -Path 'HKLM\SYSTEM\CurrentControlSet\Control\CloudDomainJoin\JoinInfo').Count -gt 0) } catch { }
+    try {
+        foreach ($sub in @(Get-PlRegSubKeyNames -Path 'HKLM\SOFTWARE\Microsoft\Enrollments')) {
+            $prov = Get-PlRegValue -Path ('HKLM\SOFTWARE\Microsoft\Enrollments\' + $sub) -Name 'ProviderID' -Default ''
+            $st = Get-PlRegValue -Path ('HKLM\SOFTWARE\Microsoft\Enrollments\' + $sub) -Name 'EnrollmentState' -Default 0
+            if ($prov -eq 'MS DM Server' -and $st -eq 1) { $info.MdmEnrolled = $true }
+        }
+    }
+    catch { }
+    try { $info.CurrentUserSid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value } catch { }
+    $info.RemoteDesktop = Test-PlRemoteDesktopSession
+    $info.Release = Get-PlReleaseInfo -Build $build
+    $script:Pl.Os = [pscustomobject]$info
+    return $script:Pl.Os
+}
+
+function Get-PlConsoleUserSid {
+    <#
+    .SYNOPSIS
+        Returns the SID of the interactive console user when it differs from the elevated account.
+    .DESCRIPTION
+        SID of the interactive console user when it differs from the elevated account (UAC
+        over-the-shoulder).
+    #>
+    $os = Get-PlOsInfo
+    if ([string]::IsNullOrEmpty($os.ConsoleUser)) { return $null }
+    if ($os.ConsoleUser -eq $os.CurrentUser) { return $null }
+    try {
+        $sid = (New-Object System.Security.Principal.NTAccount($os.ConsoleUser)).Translate([System.Security.Principal.SecurityIdentifier]).Value
+        if (@(Get-PlRegSubKeyNames -Path 'HKU\').Count -gt 0) {
+            if ((@(Get-PlRegSubKeyNames -Path 'HKU\') -contains $sid)) { return $sid }
+        }
+    }
+    catch { }
+    return $null
+}
+#endregion

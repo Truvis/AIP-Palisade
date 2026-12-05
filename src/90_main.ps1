@@ -1,0 +1,246 @@
+#region ---------------------------------------------------------------- Entry point
+# Picks the mode from the command line (Get-PlRunMode), relaunches elevated and 64-bit when the GUI
+# needs it, and starts the GUI, a headless scan, a snapshot or the catalog export.
+
+function Start-PlElevated {
+    <#
+    .SYNOPSIS
+        Relaunches Palisade elevated with the same PowerShell host.
+    .DESCRIPTION
+        Relaunches Palisade elevated with the same PowerShell host. Returns $true when a new process
+        started.
+    .PARAMETER Arguments
+        Parameters for the new Palisade (from Get-PlThemeArguments). Each must be a plain word, with or
+        without a leading dash: the list becomes part of the command line of an elevated process.
+    #>
+    param([string[]]$Arguments = @())
+    if (-not $script:PlScriptPath) {
+        Write-Warning 'Start Palisade from its .ps1 file to relaunch elevated.'
+        return $false
+    }
+    $exe = (Get-Process -Id $PID).Path
+    $argList = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-STA', '-File', ('"' + $script:PlScriptPath + '"'))
+    foreach ($a in @($Arguments)) {
+        if ([string]$a -notmatch '^-?[A-Za-z]+$') {
+            Write-Warning ('Not restarting: the argument "{0}" is not a plain word.' -f $a)
+            return $false
+        }
+        $argList += [string]$a
+    }
+    try {
+        Start-Process -FilePath $exe -ArgumentList $argList -Verb RunAs | Out-Null
+        return $true
+    }
+    catch {
+        Write-Warning ('Elevation was cancelled or failed: ' + $_.Exception.Message)
+        return $false
+    }
+}
+
+$ErrorActionPreference = 'Stop'
+Initialize-PlState
+# -WhatIf and -Confirm decide only whether planned changes are applied (the ShouldProcess call below);
+# Palisade's own housekeeping (data folder, journal, reports) runs with the normal preferences.
+$cliWhatIf = [bool]$WhatIfPreference
+$WhatIfPreference = $false
+$ConfirmPreference = 'High'
+
+$run = Get-PlRunMode -Bound $PSBoundParameters
+$modeName = @{
+    About = '-About'; ListChecks = '-ListChecks'; List = '-ListProfiles and -ListToggles'; Snapshot = 'the snapshot modes (-Snapshot, -CompareTo)'
+    Journal = '-Journal and -ExportJournal'; SaveProfile = '-SaveProfile'; Inventory = '-ListInventory'; Change = 'planning a change'
+    Headless = '-NoGui'; Gui = 'the window'
+}[$run.Mode]
+foreach ($n in $run.Ignored) { Write-Warning ('-{0} does not apply to {1} and is ignored.' -f $n, $modeName) }
+if ($run.Error) { Write-PlCliError $run.Error; exit 1 }
+
+# Relative paths are resolved against the PowerShell location, not the process working folder.
+foreach ($pn in @('OutputPath', 'Snapshot', 'CompareTo', 'JournalPath', 'ExportJournal', 'SaveProfile', 'Profile')) {
+    $pv = Get-Variable -Name $pn -ValueOnly
+    if (-not $pv) { continue }
+    if ($pn -eq 'Profile' -and -not ($pv -match '[\\/]' -or $pv -like '*.json')) { continue }
+    $full = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($pv)
+    Set-Variable -Name $pn -Value $full
+    if ($PSBoundParameters.ContainsKey($pn)) { $PSBoundParameters[$pn] = $full }
+}
+
+$script:PlScriptPath = $PSCommandPath
+if (-not $script:PlScriptPath) { $script:PlScriptPath = $MyInvocation.MyCommand.Path }
+
+# Every command-line mode reports errors the same way (Write-PlCliError, exit 1) and ends with an explicit
+# exit code, so a caller never sees a raw exception or a stale $LASTEXITCODE.
+if ($run.Mode -eq 'About') {
+    # Reads only: no data folder is prepared, and it works on any operating system.
+    try { Get-PlAboutInfo }
+    catch { Write-PlCliError $_.Exception.Message; exit 1 }
+    exit 0
+}
+
+if ($run.Mode -eq 'ListChecks') {
+    try {
+        if ($OutputPath) {
+            Export-PlCatalog -Format $Format -Path $OutputPath
+            Write-Host ('Palisade catalog ({0}) written to {1}' -f $Format, $OutputPath)
+        }
+        else { Export-PlCatalog -Format $Format }
+    }
+    catch { Write-PlCliError $_.Exception.Message; exit 1 }
+    exit 0
+}
+
+if ($run.Mode -eq 'List') {
+    if ($script:Pl.IsWindows) { try { Initialize-PlDataDir } catch { Write-Warning ('Data folder unavailable: ' + $_.Exception.Message) } }
+    try { Invoke-PlCliList -Profiles:$ListProfiles -Toggles:$ListToggles }
+    catch { Write-PlCliError $_.Exception.Message; exit 1 }
+    exit 0
+}
+
+if (-not $script:Pl.IsWindows) {
+    Write-PlCliError 'Palisade scans Windows 10/11. On other operating systems only -About, -ListChecks, -ListProfiles and -ListToggles are available.'
+    exit 1
+}
+
+$script:PlSelfSource = $null
+$script:PlSelfSha256 = ''
+if ($script:PlScriptPath -and (Test-Path -LiteralPath $script:PlScriptPath)) {
+    $script:PlSelfSource = [System.IO.File]::ReadAllText($script:PlScriptPath)
+    # The hash of the file as it was started, for About: the window keeps running the text read here.
+    try { $script:PlSelfSha256 = Get-PlFileSha256 -Path $script:PlScriptPath } catch { $script:PlSelfSha256 = '' }
+}
+
+if ($run.Mode -eq 'Snapshot') {
+    try {
+        Initialize-PlDataDir
+        $script:Pl.TargetUserSid = Get-PlConsoleUserSid
+        if (-not $script:Pl.IsAdmin) { Write-Warning 'Not elevated: audit policy, security policy, optional features and some keys are missing from the snapshot.' }
+        if ($Snapshot) {
+            $r = Save-PlSnapshot -Path $Snapshot
+            Write-Host ('Reference snapshot saved: {0} ({1} settings).' -f $r.Path, $r.Count)
+            if (@($r.Unread).Count -gt 0) { Write-Warning ('Not read: {0}. A comparison with this snapshot leaves these areas out.' -f (@($r.Unread) -join ', ')) }
+        }
+        if ($CompareTo) {
+            $ref = Read-PlSnapshot -Path $CompareTo
+            $cur = @(Get-PlSnapshotEntries)
+            $unread = @(Get-PlSnapshotUnread)
+            $rows = @(Compare-PlSnapshot -Reference $ref -Entries $cur -Unread $unread)
+            $summary = Get-PlDriftSummary -Reference $ref -Rows $rows -Unread $unread
+            $dir = $OutputPath
+            if (-not $dir) { $dir = $script:Pl.ReportDir }
+            if (-not $dir) { $dir = (Get-Location).Path }
+            if (-not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
+            $base = Join-Path $dir ('Palisade-drift-{0}-{1}' -f $env:COMPUTERNAME, (Get-Date -Format 'yyyyMMdd-HHmmss'))
+            Export-PlDriftReport -Rows $rows -Summary $summary -BasePath $base
+            Write-Host $summary
+            Write-Host ('Differences: {0}.html / .csv' -f $base)
+        }
+    }
+    catch { Write-PlCliError $_.Exception.Message; exit 1 }
+    exit 0
+}
+
+if ($run.Mode -ne 'Gui') {
+    try {
+        Initialize-PlDataDir
+        $script:Pl.TargetUserSid = Get-PlConsoleUserSid
+        if ($run.Mode -eq 'Headless') {
+            $ids = @($Check | ForEach-Object { ([string]$_).Split(',') } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+            $bad = @($ids | Where-Object { $null -eq (Get-PlCheckById $_) })
+            if ($bad.Count) { Write-PlCliError ('Unknown check id(s): ' + ($bad -join ', ')); exit 1 }
+            $null = Invoke-PlHeadless -OutputPath $OutputPath -SkipInventory:$SkipInventory -CheckIds $ids
+            exit 0
+        }
+        if ($run.Mode -eq 'Journal') {
+            Invoke-PlCliJournal -JournalPath $JournalPath -ExportPath $ExportJournal -Batch $Batch
+            exit 0
+        }
+        if ($run.Mode -eq 'SaveProfile') {
+            $ids = @($Check | ForEach-Object { ([string]$_).Split(',') } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+            $name = $ProfileName
+            if (-not $name) { $name = [System.IO.Path]::GetFileNameWithoutExtension($SaveProfile) }
+            $desc = $ProfileDescription
+            if (-not $desc) { $desc = ('{0} checks saved from {1} on {2}.' -f $ids.Count, $env:COMPUTERNAME, (Get-Date -Format 'yyyy-MM-dd')) }
+            $rec = Save-PlProfile -Data (New-PlProfileData -Name $name -Description $desc -CheckIds $ids -Mode $Mode) -Path $SaveProfile
+            Write-Host ('Saved profile {0} ({1} checks) to {2}' -f $rec.Name, $rec.CheckCount, $rec.Source)
+            exit 0
+        }
+        if ($run.Mode -eq 'Inventory') {
+            if (-not $script:Pl.IsAdmin) { Write-Warning 'Not elevated: the inventory is partial.' }
+            $rows = @(Get-PlInventoryActionRows -Inventory @(Get-PlInventory))
+            if ($OutputPath) {
+                Export-PlCsv -Rows $rows -Columns @('Severity', 'Kind', 'Name', 'Action', 'Spec', 'NonDefault', 'Reasons') -Path $OutputPath
+                Write-Host ('{0} actions written to {1}' -f $rows.Count, $OutputPath)
+            }
+            $rows | Select-Object -Property Severity, Kind, Name, Action, Spec
+            exit 0
+        }
+        # Change: plan, preview, then apply only with -Apply after confirmation.
+        $plan = New-PlCliPlan -Bound $PSBoundParameters
+        $sel = Select-PlPlanItems -Items $plan.Items -Include $Include -Exclude $Exclude
+        foreach ($u in @($sel.Unmatched)) { Write-Warning ("-Include/-Exclude: '{0}' matches no planned change." -f $u) }
+        foreach ($u in @($sel.Refused)) { Write-Warning ("-Include: '{0}' cannot be applied (see its note in the preview); it stays unticked." -f $u) }
+        Write-PlPlanPreview -Items $plan.Items -Title $plan.Title
+        if ($OutputPath) {
+            Export-PlPlanCsv -Items $plan.Items -Path $OutputPath
+            Write-Host ('Plan saved to ' + $OutputPath)
+        }
+        $todo = @($plan.Items | Where-Object { $_.Include })
+        # The window asks again before risky or untrusted changes; here, naming them in -Include is that choice.
+        $flagged = @($todo | Where-Object { [string]$_.Note -match '^(?:LOCKOUT RISK|LOWERS PROTECTION|ALREADY CONFIGURED|OVERRIDE)' -or -not $_.Trusted })
+        $what = ('Apply {0} change(s): {1}' -f $todo.Count, $plan.Title)
+        if ($flagged.Count) {
+            $what += (' ({0} flagged: lockout risk, lowers protection, already configured or untrusted)' -f $flagged.Count)
+            Write-Warning ('{0} ticked change(s) are flagged as lockout risk, lowering protection, replacing a configured value or untrusted; read their notes above.' -f $flagged.Count)
+        }
+        if (-not $Apply) {
+            if ($todo.Count -eq 0) { Write-Host 'Nothing to apply.' } else { Write-Host 'Preview only: nothing was changed. Add -Apply to make the ticked changes.' }
+            exit 0
+        }
+        if ($cliWhatIf) {
+            if ($todo.Count -eq 0) { Write-Host 'Nothing to apply.' } else { [void]$PSCmdlet.ShouldProcess($env:COMPUTERNAME, $what) }
+            exit 0
+        }
+        # Checked before "nothing to apply": unelevated, some settings read as unreadable and start unticked.
+        if (-not $script:Pl.IsAdmin) { Write-PlCliError 'Applying changes needs an elevated PowerShell (Run as administrator). Nothing was changed.'; exit 3 }
+        if ($todo.Count -eq 0) { Write-Host 'Nothing to apply.'; exit 0 }
+        if (-not $PSCmdlet.ShouldProcess($env:COMPUTERNAME, $what)) { Write-Host 'Nothing was changed.'; exit 0 }
+        exit (Invoke-PlCliApply -Items $plan.Items -Label $plan.Label -RestorePoint:$RestorePoint)
+    }
+    catch {
+        Write-PlCliError $_.Exception.Message
+        exit 1
+    }
+}
+
+# The GUI needs a 64-bit process (registry views, Defender/firewall cmdlets) and an STA thread (WPF).
+$passThru = @()
+if ($NoElevate) { $passThru += '-NoElevate' }
+$themeArgs = @(Get-PlThemeArguments -Requested $Theme)
+$passThru += $themeArgs
+if ([Environment]::Is64BitOperatingSystem -and -not [Environment]::Is64BitProcess) {
+    $ps64 = Join-Path $env:SystemRoot 'sysnative\WindowsPowerShell\v1.0\powershell.exe'
+    if ($script:PlScriptPath -and (Test-Path -LiteralPath $ps64)) {
+        & $ps64 -NoProfile -ExecutionPolicy Bypass -STA -File $script:PlScriptPath @passThru
+        return
+    }
+    Write-Warning 'Running in a 32-bit PowerShell; some checks will be incomplete. Use the 64-bit PowerShell.'
+}
+if ([System.Threading.Thread]::CurrentThread.GetApartmentState() -ne [System.Threading.ApartmentState]::STA) {
+    if (-not $script:PlScriptPath) { throw 'The Palisade window needs an STA thread. Run: powershell.exe -STA -File .\Palisade.ps1' }
+    $exe = (Get-Process -Id $PID).Path
+    & $exe -NoProfile -ExecutionPolicy Bypass -STA -File $script:PlScriptPath @passThru
+    return
+}
+if (-not $script:Pl.IsAdmin -and -not $NoElevate) {
+    Initialize-PlWpf
+    $msg = "Palisade is not running as administrator.`r`n`r`nWithout elevation it shows a partial, read-only scan: many checks report NeedsAdmin and no changes can be applied.`r`n`r`nRestart Palisade as administrator?"
+    $ans = [System.Windows.MessageBox]::Show($msg, 'Palisade', [System.Windows.MessageBoxButton]::YesNo, [System.Windows.MessageBoxImage]::Question)
+    if ($ans -eq [System.Windows.MessageBoxResult]::Yes) {
+        if (Start-PlElevated -Arguments $themeArgs) { return }
+    }
+}
+Initialize-PlDataDir
+$script:Pl.TargetUserSid = Get-PlConsoleUserSid
+# The theme is settled when the first window is built (New-PlWindow), after the user whose desktop this is is known.
+$script:PlThemeRequested = [string]$Theme
+Start-PlGui
+#endregion

@@ -1,0 +1,17 @@
+{
+  "format": "palisade.profile/1",
+  "name": "Gaming PC",
+  "description": "Essential plus the low-impact email and script protections, but the vulnerable driver blocklist is left as it is, because some anti-cheat, overclocking and fan-control tools ship drivers it blocks. Memory integrity is not touched.",
+  "basedOn": [
+    "Essential"
+  ],
+  "checks": [
+    "ASR-EMAILEXE",
+    "ASR-JSVBSDL",
+    "ASR-OFFICEEXE",
+    "EXEC-SCRIPTASSOC"
+  ],
+  "exclude": [
+    "PLAT-VDB"
+  ]
+}

@@ -1,0 +1,8 @@
+{
+  "format": "palisade.profile/1",
+  "name": "Essential",
+  "description": "Low-impact hardening for almost any Windows 10 or 11 PC: Defender, firewall, legacy protocols, credential protection and logging. It rarely breaks anything.",
+  "basedOn": [
+    "Essential"
+  ]
+}

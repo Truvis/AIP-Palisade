@@ -1,0 +1,531 @@
+#Requires -Modules @{ ModuleName = 'Pester'; ModuleVersion = '5.5.0'; MaximumVersion = '5.999.999' }
+<#
+    Every catalog check and quick toggle through the real plan -> apply -> verify -> journal ->
+    restore -> replay code, against an in-memory provider. Only the per-kind Get-/Set- provider
+    functions are mocked, so dispatch, comparison, journaling, the restore allowlist, weakening
+    flags and lockout guards all run as shipped. Nothing on the machine is read or changed, so the
+    suite runs on Windows PowerShell 5.1 and on PowerShell 7 on any OS.
+
+        python3 tools/build.py
+        Invoke-Pester -Path ./tests/Combinations.Tests.ps1 -Output Detailed
+
+    The Python harness tests/combo_harness.py checks the same invariants over 192 OS variants.
+#>
+
+BeforeDiscovery {
+    $root = Split-Path -Parent $PSScriptRoot
+    $cat = Get-Content -Raw -LiteralPath (Join-Path $root 'gen/catalog.json') | ConvertFrom-Json
+    $script:CheckCases = @($cat.checks | Where-Object { @($_.targets).Count -gt 0 } | ForEach-Object { @{ Id = [string]$_.id } })
+    $script:ToggleCases = @($cat.checks | Where-Object { $_.toggle } | ForEach-Object { @{ Id = [string]$_.id; Toggle = [string]$_.toggle } })
+}
+
+BeforeAll {
+    $script:RepoRoot = Split-Path -Parent $PSScriptRoot
+    . (Join-Path $script:RepoRoot 'dist/Palisade.ps1') -EngineOnly
+
+    function Reset-TestEnv {
+        param([string]$Name = 'run')
+        Initialize-PlState
+        $script:Pl.IsAdmin = $true
+        $script:Pl.ReportDir = $null
+        $script:Pl.JournalPath = Join-Path $TestDrive ($Name + '-' + [guid]::NewGuid().ToString('N') + '.jsonl')
+        $script:Pl.Os = [pscustomobject]@{
+            ComputerName = 'TESTPC'; Build = 26100; Ubr = 1000; DisplayVersion = '24H2'; EditionId = 'Enterprise'; Family = 'Enterprise'
+            Caption = 'Test'; ProductType = 1; Arch = 'AMD64'; DomainJoined = $true; Domain = 'contoso.test'; EntraJoined = $false
+            MdmEnrolled = $false; ConsoleUser = ''; CurrentUser = 'TESTPC\admin'; CurrentUserSid = 'S-1-5-21-11-22-33-1001'
+            RemoteDesktop = $false; RemotePS = $false; IsAdmin = $true; PSVersion = '5.1'; PSEdition = 'Desktop'; LastBoot = $null; Release = $null
+        }
+        $script:Store = @{}
+    }
+
+    function Get-TestFailingValue {
+        <# A value that does not satisfy the target's recommendation, so hardening has work to do. #>
+        param($Target)
+        $rec = Get-PlField $Target 'rec'
+        if ($rec -is [bool]) { return (-not $rec) }
+        $n = ConvertTo-PlNumber $rec
+        if ($null -ne $n) { if ($n -eq 0) { return 1 }; return 0 }
+        return $null
+    }
+
+    function Get-TestInitial {
+        param([string]$Kind, $Target, [string]$Prop = '')
+        switch ($Kind) {
+            'Registry' { return [pscustomobject]@{ Exists = $false; KeyExists = $false; Type = $null; Data = $null } }
+            'Service' { return [pscustomobject]@{ Exists = $true; Start = 'Automatic'; Status = 'Running' } }
+            'MpAsr' { return [pscustomobject]@{ Exists = $false; Action = $null } }
+            'FwProfile' {
+                $local = @{ Enabled = 'False'; DefaultInboundAction = 'Allow'; LogBlocked = 'False'; LogMaxSizeKilobytes = '4096' }[$Prop]
+                if (-not $local) { $local = 'NotConfigured' }
+                return [pscustomobject]@{ Exists = $true; Local = $local; Effective = (Resolve-PlFwEffective -Prop $Prop -Value $local) }
+            }
+            'Feature' { return [pscustomobject]@{ Exists = $true; State = 'Enabled' } }
+            'LocalUser' { return $null }
+            'Appx' { return [pscustomobject]@{ Exists = $true; State = 'Present' } }
+            default { return [pscustomobject]@{ Exists = $true; Value = (Get-TestFailingValue -Target $Target) } }
+        }
+    }
+
+    function Find-TestTarget {
+        <# The catalog target that a provider call refers to (for initial failing values). #>
+        param([string]$Key)
+        $idx = Get-PlCatalogTargetIndex
+        if ($idx.ContainsKey($Key)) { return $idx[$Key].Target }
+        return $null
+    }
+
+    function Read-TestState {
+        param([string]$Key, [string]$Kind, [string]$Prop = '')
+        $k = $Key.ToUpperInvariant()
+        if (-not $script:Store.ContainsKey($k)) { $script:Store[$k] = Get-TestInitial -Kind $Kind -Target (Find-TestTarget -Key $k) -Prop $Prop }
+        return $script:Store[$k]
+    }
+
+    function Write-TestState {
+        param([string]$Key, $State)
+        $script:Store[$Key.ToUpperInvariant()] = $State
+    }
+}
+
+Describe 'Every catalog check through plan, apply, verify, journal, restore and replay' {
+    BeforeAll {
+        # The journal of a test lives in the test folder and belongs to whoever runs the suite; on a real system
+        # it must belong to Administrators or SYSTEM to be trusted. Without this, every restore row is an
+        # untrusted one unless the suite runs elevated on Windows.
+        Mock Test-PlTrustedOwner { $true }
+        Mock Get-PlThirdPartyAv { $null }
+        Mock Get-PlThirdPartyFirewall { $null }
+        Mock Get-PlMpStatus { [pscustomobject]@{ AMRunningMode = 'Normal' } }
+        Mock Test-PlOfficeInstalled { $true }
+        Mock Get-PlRunningDependents { @() }
+        Mock Get-PlDeviceGuard { [pscustomobject]@{ SecurityServicesRunning = @(1, 2); VirtualizationBasedSecurityStatus = 2 } }
+
+        Mock Get-PlRegState { Read-TestState -Key ('Registry|' + $Path + '|' + $Name) -Kind 'Registry' }
+        Mock Set-PlRegState {
+            $k = 'Registry|' + $Path + '|' + $Name
+            if (-not [bool](Get-PlField $Desired 'Exists' $true)) { Write-TestState $k ([pscustomobject]@{ Exists = $false; KeyExists = $true; Type = $null; Data = $null }); return }
+            $type = [string](Get-PlField $Desired 'Type')
+            $raw = ConvertFrom-PlRegData -Type $type -Data (Get-PlField $Desired 'Data')
+            Write-TestState $k ([pscustomobject]@{ Exists = $true; KeyExists = $true; Type = $type; Data = (ConvertTo-PlRegData -Type $type -Data $raw) })
+        }
+        Mock Get-PlServiceState { Read-TestState -Key ('Service|' + $Name) -Kind 'Service' }
+        Mock Set-PlServiceState {
+            $prior = Read-TestState -Key ('Service|' + $Name) -Kind 'Service'
+            $start = [string](Get-PlField $Desired 'Start'); if (-not $start) { $start = $prior.Start }
+            $status = [string](Get-PlField $Desired 'Status'); if (-not $status) { $status = $prior.Status }
+            Write-TestState ('Service|' + $Name) ([pscustomobject]@{ Exists = $true; Start = $start; Status = $status })
+        }
+        Mock Get-PlMpPrefState { Read-TestState -Key ('MpPref|' + $Name) -Kind 'MpPref' }
+        Mock Set-PlMpPrefState { Write-TestState ('MpPref|' + $Name) ([pscustomobject]@{ Exists = $true; Value = (Get-PlField $Desired 'Value') }) }
+        Mock Get-PlAsrState { Read-TestState -Key ('MpAsr|' + $Id) -Kind 'MpAsr' }
+        Mock Set-PlAsrState {
+            if (-not [bool](Get-PlField $Desired 'Exists' $true)) { Write-TestState ('MpAsr|' + $Id) ([pscustomobject]@{ Exists = $false; Action = $null }); return }
+            Write-TestState ('MpAsr|' + $Id) ([pscustomobject]@{ Exists = $true; Action = [int](Get-PlField $Desired 'Action') })
+        }
+        Mock Get-PlFwProfileState { Read-TestState -Key ('FwProfile|' + $Profile + '|' + $Prop) -Kind 'FwProfile' -Prop $Prop }
+        Mock Set-PlFwProfileState {
+            $l = [string](Get-PlField $Desired 'Local')
+            Write-TestState ('FwProfile|' + $Profile + '|' + $Prop) ([pscustomobject]@{ Exists = $true; Local = $l; Effective = (Resolve-PlFwEffective -Prop $Prop -Value $l) })
+        }
+        Mock Get-PlSmbState { Read-TestState -Key ('Smb|' + $Side + '|' + $Prop) -Kind 'Smb' }
+        Mock Set-PlSmbState { Write-TestState ('Smb|' + $Side + '|' + $Prop) ([pscustomobject]@{ Exists = $true; Value = (Get-PlField $Desired 'Value') }) }
+        Mock Get-PlFeatureState { Read-TestState -Key ('Feature|' + $Name) -Kind 'Feature' }
+        Mock Set-PlFeatureState { Write-TestState ('Feature|' + $Name) ([pscustomobject]@{ Exists = $true; State = [string](Get-PlField $Desired 'State') }) }
+        Mock Get-PlAuditState { Read-TestState -Key ('Audit|' + $Guid) -Kind 'Audit' }
+        Mock Set-PlAuditState { Write-TestState ('Audit|' + $Guid) ([pscustomobject]@{ Exists = $true; Value = [int](Get-PlField $Desired 'Value') }) }
+        Mock Get-PlSecPolState { Read-TestState -Key ('SecPol|' + $Key) -Kind 'SecPol' }
+        Mock Set-PlSecPolState { Write-TestState ('SecPol|' + $Key) ([pscustomobject]@{ Exists = $true; Value = [int](Get-PlField $Desired 'Value') }) }
+        Mock Get-PlEventLogState { Read-TestState -Key ('EventLog|' + $Log) -Kind 'EventLog' }
+        Mock Set-PlEventLogState { Write-TestState ('EventLog|' + $Log) ([pscustomobject]@{ Exists = $true; Value = [long](Get-PlField $Desired 'Value') }) }
+        Mock Get-PlLocalUserState {
+            $k = ('LocalUser|' + $Rid).ToUpperInvariant()
+            if (-not $script:Store.ContainsKey($k)) { $script:Store[$k] = [pscustomobject]@{ Exists = $true; Enabled = $true; Name = ('user' + $Rid); Sid = ('S-1-5-21-11-22-33-' + $Rid) } }
+            return $script:Store[$k]
+        }
+        Mock Set-PlLocalUserState {
+            $cur = Get-PlLocalUserState -Rid $Rid
+            Write-TestState ('LocalUser|' + $Rid) ([pscustomobject]@{ Exists = $true; Enabled = (ConvertTo-PlBool (Get-PlField $Desired 'Enabled')); Name = $cur.Name; Sid = $cur.Sid })
+        }
+        Mock Get-PlAppxState { Read-TestState -Key ('Appx|' + $Name) -Kind 'Appx' }
+        Mock Set-PlAppxState {
+            if ([string](Get-PlField $Desired 'State') -ne 'Absent') { throw 'cannot reinstall' }
+            Write-TestState ('Appx|' + $Name) ([pscustomobject]@{ Exists = $true; State = 'Absent' })
+        }
+    }
+
+    It '<Id>: hardening applies, verifies and is journaled; restore and replay round-trip' -ForEach $script:CheckCases {
+        Reset-TestEnv -Name $Id
+        $chk = Get-PlCheckById $Id
+        if (-not (Test-PlApplies -Check $chk).Applies) { Set-ItResult -Skipped -Because 'does not apply to the test OS'; return }
+        $targets = @(Get-PlCheckTargets -Check $chk | Where-Object { -not [bool](Get-PlField $_ 'readonly' $false) -and $null -ne (Get-PlDesiredState -Target $_ -Mode Recommended) })
+        $original = @{}
+        foreach ($t in $targets) { $original[(Get-PlTargetKey $t)] = Get-PlTargetState $t }
+
+        $plan = @(New-PlPlan -CheckIds @($Id) -Mode Recommended)
+        @($plan | Where-Object { -not $_.Include }).Count | Should -Be 0 -Because 'nothing in a plain hardening plan should start unticked here'
+        $sum = Invoke-PlPlan -Items $plan -Label 'test'
+        $sum.Failed | Should -Be 0
+        $sum.NotEffective | Should -Be 0 -Because 'a provider read-back must equal the requested state'
+        $sum.Skipped | Should -Be 0
+        foreach ($t in $targets) { Test-PlTargetPass -Target $t -State (Get-PlTargetState $t) | Should -Be 'Pass' -Because (Get-PlTargetLabel $t) }
+
+        $j = Read-PlJournal -Path $script:Pl.JournalPath
+        if ($sum.Applied -eq 0) { $j.Exists | Should -BeFalse; return }
+        $j.ChainOk | Should -BeTrue
+        $j.Count | Should -Be $sum.Applied
+
+        # Restoring this computer's own journal lowers protection, and that is what was asked for: the rows that
+        # can be applied start ticked and carry the warning (1.3.1 left them unticked, where Select all and
+        # -Include * then passed them by). Rows that cannot be applied start unticked.
+        $restore = @(New-PlPlanFromJournal -Records $j.Records -Mode Restore)
+        $restore.Count | Should -Be $sum.Applied
+        foreach ($it in $restore) {
+            $it.Note | Should -Match '^(LOWERS PROTECTION: |Original change is not reversible|Value was redacted)' -Because $it.Location
+            [bool]$it.Include | Should -Be ([bool]($it.Note -like 'LOWERS PROTECTION: *')) -Because ('restore of ' + $it.Location + ': ' + $it.Note)
+        }
+        # The same entries read as a change file from somewhere else: nothing that lowers protection starts ticked.
+        $asFile = @(New-PlPlanFromJournal -Records $j.Records -Mode Restore -SourceFile (Join-Path $TestDrive 'from-elsewhere.jsonl'))
+        @($asFile | Where-Object { $_.Include }).Count | Should -Be 0 -Because 'a change file decides what "before" was'
+        foreach ($it in $asFile) { $it.Note | Should -Match '^(LOWERS PROTECTION, not selected: |Original change is not reversible|Value was redacted)' -Because $it.Location }
+        $chosen = @($restore | Where-Object { $_.Note -like 'LOWERS PROTECTION: *' })
+        if ($chosen.Count -gt 0) {
+            $rs = Invoke-PlPlan -Items $restore -Label 'restore'
+            $rs.Failed | Should -Be 0
+            $rs.NotEffective | Should -Be 0
+            foreach ($it in $chosen) {
+                Test-PlStateEqual -Target $it.Target -A (Get-PlTargetState $it.Target) -B $original[$it.Key] | Should -BeTrue -Because ('restored ' + $it.Location)
+            }
+            # Replay the hardening batch: AFTER values come back and pass, and replay is not flagged.
+            $hardening = @((Read-PlJournal -Path $script:Pl.JournalPath).Records | Where-Object { [string]$_.Entry.action -eq 'Harden' })
+            $replay = @(New-PlPlanFromJournal -Records $hardening -Mode Replay)
+            foreach ($it in $replay) { $it.Note | Should -Not -Match '^(LOWERS PROTECTION|LOCKOUT RISK)' }
+            $rp = Invoke-PlPlan -Items $replay -Label 'replay'
+            $rp.Failed | Should -Be 0
+            foreach ($it in @($replay | Where-Object { $_.Include })) { Test-PlTargetPass -Target $it.Target -State (Get-PlTargetState $it.Target) | Should -Be 'Pass' }
+        }
+    }
+
+    It '<Id>: Default and Off plans apply without failures' -ForEach $script:CheckCases {
+        Reset-TestEnv -Name ($Id + '-modes')
+        $chk = Get-PlCheckById $Id
+        if (-not (Test-PlApplies -Check $chk).Applies) { Set-ItResult -Skipped -Because 'does not apply to the test OS'; return }
+        [void](Invoke-PlPlan -Items @(New-PlPlan -CheckIds @($Id) -Mode Recommended) -Label 'harden')
+        foreach ($mode in @('Default', 'Off')) {
+            $p = @(New-PlPlan -CheckIds @($Id) -Mode $mode)
+            if ($p.Count -eq 0) { continue }
+            $s = Invoke-PlPlan -Items $p -Label $mode
+            $s.Failed | Should -Be 0 -Because $mode
+            $s.NotEffective | Should -Be 0 -Because $mode
+            foreach ($it in @($p | Where-Object { $_.Include })) { Test-PlStateEqual -Target $it.Target -A (Get-PlTargetState $it.Target) -B $it.After | Should -BeTrue -Because ($mode + ' ' + $it.Location) }
+        }
+    }
+
+    It '<Id>: the commands of its row are enabled exactly when their plan would change something' -ForEach $script:CheckCases {
+        # tests/item_harness.py holds this (J1) for its Python port; here the real check result, the real commands
+        # and the real planner must agree, from the first read, after hardening and after returning to defaults.
+        Reset-TestEnv -Name ($Id + '-commands')
+        $chk = Get-PlCheckById $Id
+        if (-not (Test-PlApplies -Check $chk).Applies) { Set-ItResult -Skipped -Because 'does not apply to the test OS'; return }
+        foreach ($phase in @('as found', 'hardened', 'back to defaults')) {
+            if ($phase -eq 'hardened') { [void](Invoke-PlPlan -Items @(New-PlPlan -CheckIds @($Id) -Mode Recommended) -Label 'harden') }
+            if ($phase -eq 'back to defaults') { [void](Invoke-PlPlan -Items @(New-PlPlan -CheckIds @($Id) -Mode Default) -Label 'default') }
+            $row = Invoke-PlCheck -Check $chk -Inventory $null
+            $cmds = @(Get-PlCheckCommands -Row $row)
+            foreach ($m in @(@{ Id = 'Harden'; Mode = 'Recommended' }, @{ Id = 'Default'; Mode = 'Default' }, @{ Id = 'Off'; Mode = 'Off' })) {
+                $planned = @(New-PlPlan -CheckIds @($Id) -Mode $m.Mode).Count
+                $c = @($cmds | Where-Object { $_.Id -eq $m.Id })
+                if ($c.Count -eq 0) {
+                    if (Test-PlCheckChangeable -Check $chk) { $m.Id | Should -Be 'Off' -Because 'only the off command may be left out of a check Palisade writes' }
+                    $planned | Should -Be 0 -Because ($phase + ': no ' + $m.Id + ' command, so its plan must be empty')
+                    continue
+                }
+                [bool]$c[0].Enabled | Should -Be ($planned -gt 0) -Because ('{0}: {1} with {2} planned change(s); reason given: {3}' -f $phase, $m.Id, $planned, [string]$c[0].Why)
+            }
+        }
+    }
+
+    It '<Id>: the switch of its row ends in the other position, in both directions, or says why it cannot be clicked' -ForEach $script:CheckCases {
+        # tests/item_harness.py holds this (J12) for its Python port over twelve Windows variants. Here the real
+        # engine reads the check, the real switch names a command, the real planner and the real apply run it,
+        # and the check is read again: the tick box must have changed sides. Up to three flips per check, so a
+        # check that can be ticked is also unticked when it has an off position, and ticked once more.
+        Reset-TestEnv -Name ($Id + '-switch')
+        $chk = Get-PlCheckById $Id
+        if (-not (Test-PlApplies -Check $chk).Applies) { Set-ItResult -Skipped -Because 'does not apply to the test OS'; return }
+        $modes = @{ Harden = 'Recommended'; Default = 'Default'; Off = 'Off' }
+        $flips = 0
+        for ($step = 1; $step -le 3; $step++) {
+            $row = Invoke-PlCheck -Check $chk -Inventory $null
+            $sw = Get-PlRowSwitch -Row $row -IsAdmin $true
+            [string]$sw.Tip | Should -Match '\.$' -Because ('step {0}: a tick box always says what a click does, or why it cannot be clicked' -f $step)
+            foreach ($t in @($row.Targets)) {
+                # What the row promises about the default must be what the default then turns out to be.
+                if ([string]$t.DefStatus) { [string]$t.DefStatus | Should -BeIn @('Pass', 'Fail', 'Warn', 'Info') -Because ($Id + ' ' + [string]$t.Location) }
+            }
+            if (-not $sw.Can) {
+                $sw.Command | Should -BeNullOrEmpty -Because 'a box that cannot be clicked carries no command'
+                break
+            }
+            [string]$sw.Command.Id | Should -Be ([string]$sw.Id)
+            [bool]$sw.Command.Enabled | Should -BeTrue
+            $plan = @(New-PlPlan -CheckIds @($Id) -Mode $modes[[string]$sw.Id])
+            $plan.Count | Should -BeGreaterThan 0 -Because ('step {0}: the switch runs {1}, so its plan must hold a change' -f $step, $sw.Id)
+            # Changes that start unticked for safety (a lockout guard, a value someone configured) are the person's
+            # call in the review; ticked here, as "apply anyway" would.
+            foreach ($it in $plan) { if (Test-PlItemApplicable $it) { $it.Include = $true } }
+            $s = Invoke-PlPlan -Items $plan -Label ('switch ' + $sw.Id)
+            $s.Failed | Should -Be 0 -Because ('step {0}: {1}' -f $step, $sw.Id)
+            $after = Get-PlRowSwitch -Row (Invoke-PlCheck -Check $chk -Inventory $null) -IsAdmin $true
+            [bool]$after.On | Should -Be (-not [bool]$sw.On) -Because ('step {0}: {1} was run from a box that was {2}; the tip was: {3}' -f $step, $sw.Id, $(if ($sw.On) { 'ticked' } else { 'not ticked' }), $sw.Tip)
+            $flips++
+        }
+        if ($flips -eq 0 -and (Test-PlCheckChangeable -Check $chk)) {
+            # Never flipped: then it was not a failing check with a way to harden it.
+            $last = Invoke-PlCheck -Check $chk -Inventory $null
+            if ([string]$last.Status -in @('Fail', 'Warn')) {
+                $h = @(Get-PlCheckCommands -Row $last | Where-Object { $_.Id -eq 'Harden' }) | Select-Object -First 1
+                [bool]$h.Enabled | Should -BeFalse -Because 'a check that does not pass and can be hardened has a switch'
+            }
+        }
+    }
+
+    It 'without administrator rights no row has a switch, and the tick box says to restart elevated' {
+        Reset-TestEnv -Name 'switch-not-admin'
+        $n = 0
+        foreach ($c in @((Get-PlCatalog).checks | Where-Object { @($_.targets).Count -gt 0 } | Select-Object -First 40)) {
+            if (-not (Test-PlApplies -Check $c).Applies) { continue }
+            $row = Invoke-PlCheck -Check $c -Inventory $null
+            $sw = Get-PlRowSwitch -Row $row -IsAdmin $false
+            [bool]$sw.Can | Should -BeFalse -Because ([string]$c.id)
+            if ($sw.Has -and [string]$row.Status -in @('Pass', 'Fail', 'Warn')) { [string]$sw.Tip | Should -Be ([string]$script:PlSwitchText['NotAdmin']); $n++ }
+        }
+        $n | Should -BeGreaterThan 20
+    }
+
+    It 'toggle "<Toggle>" ticks from the Quick hardening list, and unticks when it has an off position' -ForEach $script:ToggleCases {
+        # Before 1.9.0 this test asked for "not Pass" after the off plan of New-PlTogglePlan, which three toggles
+        # never met: WinRM off, WDigest cleartext caching off and Remote UAC filtering pass with the Windows
+        # default too. The Quick hardening list now uses the switch of the check, and so does this test.
+        Reset-TestEnv -Name ($Id + '-toggle')
+        $chk = Get-PlCheckById $Id
+        if (-not (Test-PlApplies -Check $chk).Applies) { Set-ItResult -Skipped -Because 'does not apply to the test OS'; return }
+        $row = Invoke-PlCheck -Check $chk -Inventory $null
+        $sw = Get-PlRowSwitch -Row $row -IsAdmin $true
+        if (-not $sw.On) {
+            [bool]$sw.Can | Should -BeTrue -Because ('a toggle that is off can be ticked; the tip was: ' + [string]$sw.Tip)
+            [string]$sw.Id | Should -Be 'Harden'
+            $on = Invoke-PlPlan -Items @(New-PlPlan -CheckIds @($Id) -Mode Recommended) -Label 'on'
+            $on.Failed | Should -Be 0
+            $row = Invoke-PlCheck -Check $chk -Inventory $null
+            $sw = Get-PlRowSwitch -Row $row -IsAdmin $true
+        }
+        [bool]$sw.On | Should -BeTrue -Because 'the toggle was ticked'
+        $row.Status | Should -BeIn @('Pass', 'Warn') -Because 'runtime checks may still warn before a restart'
+        if (-not $sw.Can) {
+            # No off position: the tick box says why, and the command line's -ToggleOff still plans the default.
+            [string]$sw.Tip | Should -Match '(Windows default also meets|what Windows does by default|no documented default|cannot be undone)' -Because 'a toggle that cannot be unticked says why'
+            return
+        }
+        [string]$sw.Id | Should -BeIn @('Default', 'Off')
+        $off = @(New-PlPlan -CheckIds @($Id) -Mode $(if ([string]$sw.Id -eq 'Off') { 'Off' } else { 'Default' }))
+        $off.Count | Should -BeGreaterThan 0
+        foreach ($it in $off) { if (Test-PlItemApplicable $it) { $it.Include = $true } }
+        $s = Invoke-PlPlan -Items $off -Label 'off'
+        $s.Failed | Should -Be 0
+        (Get-PlRowSwitch -Row (Invoke-PlCheck -Check $chk -Inventory $null) -IsAdmin $true).On | Should -BeFalse -Because 'unticking ends with the box not ticked'
+    }
+
+    It 'the command line still plans the off value or the Windows default for -ToggleOff "<Toggle>"' -ForEach $script:ToggleCases {
+        Reset-TestEnv -Name ($Id + '-toggleoff')
+        $chk = Get-PlCheckById $Id
+        if (-not (Test-PlApplies -Check $chk).Applies) { Set-ItResult -Skipped -Because 'does not apply to the test OS'; return }
+        $on = Invoke-PlPlan -Items @(New-PlTogglePlan -Toggle $Toggle -On $true) -Label 'on'
+        $on.Failed | Should -Be 0
+        $off = @(New-PlTogglePlan -Toggle $Toggle -On $false)
+        if ($off.Count -eq 0) { return }
+        $s = Invoke-PlPlan -Items $off -Label 'off'
+        $s.Failed | Should -Be 0
+        foreach ($it in @($off | Where-Object { $_.Include })) { Test-PlStateEqual -Target $it.Target -A (Get-PlTargetState $it.Target) -B $it.After | Should -BeTrue -Because ([string]$it.Location) }
+    }
+
+    It 'builds the Microsoft baseline profile with one item per setting' {
+        Reset-TestEnv -Name 'baseline'
+        $p = @(New-PlProfilePlan -Profile Baseline)
+        $p.Count | Should -BeGreaterThan 250
+        @($p | Group-Object -Property Key | Where-Object { $_.Count -gt 1 }).Count | Should -Be 0
+        @($p | Where-Object { $_.CheckId -like 'MSB-*' }).Count | Should -BeGreaterThan 200
+    }
+
+    It 'does not let the baseline lower a stricter value set by another benchmark' {
+        Reset-TestEnv -Name 'stricter'
+        # CIS and STIG values that are stricter than the Microsoft baseline must pass and plan nothing.
+        foreach ($case in @(@{ Id = 'MSB-10716'; Data = 785 }, @{ Id = 'MSB-10725'; Data = 785 }, @{ Id = 'MSB-10726'; Data = 1 }, @{ Id = 'MSB-11001'; Data = 0 })) {
+            $t = @(Get-PlCheckTargets -Check (Get-PlCheckById $case.Id))[0]
+            Write-TestState ('Registry|' + $t.path + '|' + $t.name) ([pscustomobject]@{ Exists = $true; KeyExists = $true; Type = 'DWord'; Data = $case.Data })
+            Test-PlTargetPass -Target $t -State (Get-PlTargetState $t) | Should -Be 'Pass' -Because $case.Id
+            @(New-PlPlan -CheckIds @($case.Id) -Mode Recommended).Count | Should -Be 0 -Because $case.Id
+        }
+    }
+
+    It 'leaves a configured value that differs from the baseline unticked' {
+        Reset-TestEnv -Name 'configured'
+        # CIS sets NetBIOS to "disable on public networks" (2); the 25H2 baseline disables it everywhere (0).
+        $t = @(Get-PlCheckTargets -Check (Get-PlCheckById 'MSB-10657'))[0]
+        Write-TestState ('Registry|' + $t.path + '|' + $t.name) ([pscustomobject]@{ Exists = $true; KeyExists = $true; Type = 'DWord'; Data = 2 })
+        $p = @(New-PlPlan -CheckIds @('MSB-10657') -Mode Recommended)
+        $p.Count | Should -Be 1
+        $p[0].Include | Should -BeFalse
+        $p[0].Note | Should -Match '^ALREADY CONFIGURED'
+        # A value that is still the Windows default is not "configured": Ink Workspace at 2 is selected.
+        $ink = @(Get-PlCheckTargets -Check (Get-PlCheckById 'MSB-11001'))[0]
+        Write-TestState ('Registry|' + $ink.path + '|' + $ink.name) ([pscustomobject]@{ Exists = $true; KeyExists = $true; Type = 'DWord'; Data = 2 })
+        $q = @(New-PlPlan -CheckIds @('MSB-11001') -Mode Recommended)
+        $q.Count | Should -Be 1
+        $q[0].Include | Should -BeTrue
+    }
+
+    It 'fails a generated baseline setting that is not set, whatever the transcribed default says' {
+        Reset-TestEnv -Name 'requireset'
+        $t = @(Get-PlCheckTargets -Check (Get-PlCheckById 'MSB-10202'))[0]
+        [bool](Get-PlField $t 'requireSet' $false) | Should -BeTrue
+        Test-PlTargetPass -Target $t -State ([pscustomobject]@{ Exists = $false; KeyExists = $true; Type = $null; Data = $null }) | Should -Be 'Fail'
+        Test-PlTargetPass -Target $t -State ([pscustomobject]@{ Exists = $true; KeyExists = $true; Type = 'DWord'; Data = 1 }) | Should -Be 'Pass'
+    }
+
+    It 'keeps the operator connected: disabling Remote Desktop from an RDP session starts unticked' {
+        Reset-TestEnv -Name 'rdp'
+        $script:Pl.Os.RemoteDesktop = $true
+        Write-TestState 'Registry|HKLM\SYSTEM\CurrentControlSet\Control\Terminal Server|fDenyTSConnections' ([pscustomobject]@{ Exists = $true; KeyExists = $true; Type = 'DWord'; Data = 0 })
+        $p = @(New-PlPlan -CheckIds @('RA-RDP') -Mode Recommended)
+        $deny = @($p | Where-Object { $_.Key -like '*FDENYTSCONNECTIONS' })
+        $deny.Count | Should -BeGreaterThan 0
+        foreach ($it in $deny) { $it.Include | Should -BeFalse; $it.Note | Should -Match '^LOCKOUT RISK' }
+    }
+
+    It 'keeps the operator signed in: disabling the account in use starts unticked' {
+        Reset-TestEnv -Name 'rid500'
+        $script:Pl.Os.CurrentUserSid = 'S-1-5-21-11-22-33-500'
+        $p = @(New-PlPlan -CheckIds @('ACCT-ADMIN500') -Mode Recommended)
+        $p.Count | Should -Be 1
+        $p[0].Include | Should -BeFalse
+        $p[0].Note | Should -Match '^LOCKOUT RISK'
+    }
+
+    It 'refuses to start a batch when the journal cannot be written, and changes nothing' {
+        Reset-TestEnv -Name 'nojournal'
+        $script:Pl.JournalPath = Join-Path $TestDrive 'missing-folder/changes.jsonl'
+        $p = @(New-PlPlan -CheckIds @('CRED-WDIGEST', 'EXEC-AUTORUN') -Mode Recommended)
+        $before = $script:Store.Clone()
+        { Invoke-PlPlan -Items $p -Label 'x' } | Should -Throw '*journal*'
+        $script:Store.Count | Should -Be $before.Count
+        Should -Invoke Set-PlRegState -Times 0 -Exactly -Scope It
+    }
+
+    It 'stops the batch after the first change whose journal entry cannot be written' {
+        Reset-TestEnv -Name 'journalfail'
+        Mock Add-PlJournalEntry { throw 'disk full' }
+        $p = @(New-PlPlan -CheckIds @('EXEC-AUTORUN', 'CRED-WDIGEST', 'PRIV-AIE') -Mode Recommended)
+        $p.Count | Should -BeGreaterThan 1
+        $s = Invoke-PlPlan -Items $p -Label 'x'
+        ($s.Applied + $s.NotEffective + $s.Failed) | Should -Be 1
+        $s.Skipped | Should -Be ($p.Count - 1)
+        @($p | Where-Object { $_.Status -eq 'Skipped' }).Count | Should -Be ($p.Count - 1)
+    }
+}
+
+Describe 'State handling details found in the 1.1 review' {
+    BeforeAll { Initialize-PlState }
+    It 'JSON parsing keeps ISO-8601 strings as strings (PowerShell 7 would make them DateTime)' {
+        $o = ConvertFrom-PlJson -Json '{"t":"2026-12-02T10:00:00.0000000Z","d":"2026-01-01","n":5,"a":["x","2026-01-02T00:00:00Z"],"o":{"b":true}}'
+        $o.t | Should -BeOfType [string]
+        $o.t | Should -Be '2026-12-02T10:00:00.0000000Z'
+        $o.d | Should -Be '2026-01-01'
+        $o.a[1] | Should -BeOfType [string]
+        $o.n | Should -Be 5
+        $o.o.b | Should -BeTrue
+    }
+    It 'binary registry data compares case-sensitively (base64)' {
+        $t = [pscustomobject]@{ kind = 'Registry'; path = 'HKLM\SOFTWARE\X'; name = 'B'; type = 'Binary' }
+        $a = [pscustomobject]@{ Exists = $true; Type = 'Binary'; Data = 'QUJD' }
+        $b = [pscustomobject]@{ Exists = $true; Type = 'Binary'; Data = 'qUJD' }
+        Test-PlStateEqual -Target $t -A $a -B $b | Should -BeFalse
+        Test-PlStateEqual -Target $t -A $a -B $a | Should -BeTrue
+    }
+    It 'refuses to write "not set" to a scalar setting instead of writing 0' {
+        { Set-PlTargetState -Target ([pscustomobject]@{ kind = 'SecPol'; key = 'MinimumPasswordLength' }) -Desired ([pscustomobject]@{ Exists = $false }) } | Should -Throw '*not set*'
+    }
+    It 'reports a Windows-default firewall profile and an unconfigured ASR rule as Default' {
+        $fwT = [pscustomobject]@{ kind = 'FwProfile'; profile = 'Public'; prop = 'Enabled'; def = 'NotConfigured' }
+        Get-PlDefaultEffective -Target $fwT | Should -Be 'True'
+        $asrT = [pscustomobject]@{ kind = 'MpAsr'; id = '9e6c4e1f-7d60-472f-ba1a-a39ef669e4b2'; eff = 0; def = $null }
+        Get-PlDefaultEffective -Target $asrT | Should -Be 0
+    }
+    It 'evaluates a planned firewall state without its Effective value' {
+        $t = [pscustomobject]@{ kind = 'FwProfile'; profile = 'Public'; prop = 'Enabled'; rec = 'True'; cmp = 'in'; ok = @('True') }
+        Test-PlTargetPass -Target $t -State ([pscustomobject]@{ Exists = $true; Local = 'True'; Effective = $null }) | Should -Be 'Pass'
+        Test-PlTargetPass -Target $t -State ([pscustomobject]@{ Exists = $true; Local = 'NotConfigured'; Effective = $null }) | Should -Be 'Pass'
+        Test-PlTargetPass -Target $t -State ([pscustomobject]@{ Exists = $true; Local = 'False'; Effective = $null }) | Should -Be 'Fail'
+    }
+    It 'classifies Authenticode results without touching the file system' {
+        (ConvertTo-PlSignatureInfo -Status 'Valid' -Subject 'CN=Microsoft Windows, O=Microsoft Corporation' -IsOs $true -Company 'Microsoft' -Failed $false).Origin | Should -Be 'Windows'
+        (ConvertTo-PlSignatureInfo -Status 'Valid' -Subject 'CN=Contoso Ltd, O=Contoso Ltd' -IsOs $false -Company 'Contoso' -Failed $false).Origin | Should -Be 'ThirdParty'
+        (ConvertTo-PlSignatureInfo -Status 'NotSigned' -Subject '' -IsOs $false -Company '' -Failed $false).Origin | Should -Be 'Unsigned'
+        (ConvertTo-PlSignatureInfo -Status 'HashMismatch' -Subject 'CN=X' -IsOs $false -Company '' -Failed $false).Origin | Should -Be 'Invalid'
+        (ConvertTo-PlSignatureInfo -Status '' -Subject '' -IsOs $false -Company '' -Failed $true).Status | Should -Be 'Error'
+    }
+    It 'compares a reference snapshot: changed, only here, only in the reference' {
+        $ref = [pscustomobject]@{ format = 1; computer = 'REF'; created = '2026-12-01T00:00:00Z'; elevated = $true
+            os = [pscustomobject]@{ Caption = 'Windows 11 Pro'; EditionId = 'Professional'; Build = 26200; DisplayVersion = '25H2' }
+            entries = @(
+                [pscustomobject]@{ Area = 'Policy'; Key = 'A'; Label = 'a'; Value = '1'; CheckId = '' },
+                [pscustomobject]@{ Area = 'Service'; Key = 'B'; Label = 'b'; Value = 'Manual'; CheckId = '' },
+                [pscustomobject]@{ Area = 'Task'; Key = 'C'; Label = 'c'; Value = 'Enabled'; CheckId = '' }) }
+        $cur = @(
+            [pscustomobject]@{ Area = 'Policy'; Key = 'A'; Label = 'a'; Value = '1'; CheckId = '' },
+            [pscustomobject]@{ Area = 'Service'; Key = 'B'; Label = 'b'; Value = 'Disabled'; CheckId = 'X-1' },
+            [pscustomobject]@{ Area = 'Policy'; Key = 'D'; Label = 'd'; Value = '0'; CheckId = '' })
+        $rows = @(Compare-PlSnapshot -Reference $ref -Entries $cur)
+        $rows.Count | Should -Be 3
+        ($rows | Where-Object Key -eq 'B').Change | Should -Be 'Changed'
+        ($rows | Where-Object Key -eq 'D').Change | Should -Be 'Only here'
+        ($rows | Where-Object Key -eq 'C').Change | Should -Be 'Only in reference'
+        $rows[0].Change | Should -Be 'Changed'
+    }
+    It 'counts Microsoft baseline compliance once per setting across curated and generated checks' {
+        $b = (Get-PlCatalog).baseline
+        @($b.keys).Count | Should -BeGreaterThan 300
+        $k1 = [string]@($b.keys)[0]; $k2 = [string]@($b.keys)[1]
+        $results = @(
+            [pscustomobject]@{ Id = 'X'; Category = 'NET'; Status = 'Fail'; Targets = @([pscustomobject]@{ Key = $k1; Status = 'Pass' }, [pscustomobject]@{ Key = $k2; Status = 'Fail' }) },
+            [pscustomobject]@{ Id = 'Y'; Category = 'MSB'; Status = 'Pass'; Targets = @([pscustomobject]@{ Key = $k1; Status = 'Pass' }) })
+        $c = Get-PlBaselineCompliance -Results $results
+        $c.Total | Should -Be 2
+        $c.Pass | Should -Be 1
+        $c.Percent | Should -Be 50
+    }
+    It 'keeps the generated baseline pack out of the posture score and the default counts' {
+        $results = @(
+            [pscustomobject]@{ Id = 'A'; Category = 'NET'; Severity = 'High'; Status = 'Pass' },
+            [pscustomobject]@{ Id = 'MSB-1'; Category = 'MSB'; Severity = 'High'; Status = 'Fail' })
+        Get-PlPostureScore -Results $results | Should -Be 100
+        (Get-PlScanCounts -Results $results)['Fail'] | Should -Be 0
+        (Get-PlScanCounts -Results $results -IncludeBaseline)['Fail'] | Should -Be 1
+    }
+    It 'evaluates a baseline user right by SID, including localized well-known groups' {
+        Mock Get-PlSecPolTable { @{ 'Privilege Rights' = @{ 'SeDebugPrivilege' = '*S-1-5-32-544'; 'SeBackupPrivilege' = '*S-1-5-32-544,*S-1-5-32-551' } } }
+        $ok = Test-PlUserRightBaseline -Check ([pscustomobject]@{ data = [pscustomobject]@{ priv = 'SeDebugPrivilege'; expected = @('BUILTIN\Administrators'); default = @('BUILTIN\Administrators') } }) -Inventory $null
+        $ok.Status | Should -Be 'Pass'
+        $ok.DefaultState | Should -Be 'Default'
+        $bad = Test-PlUserRightBaseline -Check ([pscustomobject]@{ data = [pscustomobject]@{ priv = 'SeBackupPrivilege'; expected = @('BUILTIN\Administrators'); default = @('BUILTIN\Administrators', 'BUILTIN\Backup Operators') } }) -Inventory $null
+        $bad.Status | Should -Be 'Fail'
+        $bad.Detail | Should -Match 'S-1-5-32-551'
+        $none = Test-PlUserRightBaseline -Check ([pscustomobject]@{ data = [pscustomobject]@{ priv = 'SeTcbPrivilege'; expected = @(); default = @() } }) -Inventory $null
+        $none.Status | Should -Be 'Pass'
+        $none.Current | Should -Be 'No one'
+    }
+    It 'catalog ATT&CK IDs carry names from the pinned Enterprise ATT&CK version' {
+        $c = Get-PlCatalog
+        [string]$c.attackVersion | Should -Match '^\d+\.\d+$'
+        foreach ($chk in @($c.checks)) { foreach ($a in @($chk.attack)) { [string](Get-PlField $c.attackNames $a '') | Should -Not -BeNullOrEmpty -Because ($chk.id + ' ' + $a) } }
+    }
+}

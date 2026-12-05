@@ -1,0 +1,254 @@
+# Palisade 1.3 coverage of Windows security areas
+
+This answers "have we covered all the Windows security options?" four ways: measured coverage of the Microsoft Security Baseline, CIS and DISA STIG lists; an area-by-area matrix of what Palisade checks and what it deliberately leaves out; a view against MITRE Enterprise ATT&CK v20.1 computed from the official STIX bundle; and how Palisade shows which settings are not at their Windows default.
+
+Tags follow the project convention: [VERIFIED: source], [INFERENCE: basis], [ASSUMPTION: basis], [SPECULATION].
+
+## How it was assessed
+
+1. Benchmark lists. The Microsoft Security Baseline for Windows 11 25H2, the CIS Microsoft Windows 11 Enterprise 24H2 benchmark and the DISA Windows 10 STIG v2r1, all in the HardeningKitty finding-list format (scipag/HardeningKitty, commit da09760, July 2026). `tools/measure_coverage.py` matched each row against the settings Palisade reads; nothing from the CIS or STIG lists is copied into Palisade. [VERIFIED: https://github.com/scipag/HardeningKitty/tree/master/lists]
+2. MITRE Enterprise ATT&CK v20.1 (released 2026-11-05). The numbers were computed from `enterprise-attack-20.1.json` in mitre-attack/attack-stix-data. [VERIFIED: https://github.com/mitre-attack/attack-stix-data]
+3. The CISA Known Exploited Vulnerabilities catalog (version 2026.11.30), for Windows CVEs that depend on configuration and that a settings scanner can detect. [VERIFIED: https://www.cisa.gov/known-exploited-vulnerabilities-catalog]
+4. Microsoft's own documentation for each control (Learn, KB and MSRC pages), cited per check in `docs/Palisade-RiskCatalog.md`.
+
+A benchmark row counts as covered when Palisade reads the same setting: same registry path and value name, audit subcategory GUID, security policy key, user right, service, ASR rule or built-in account. The recommended value may differ (see "Where the lists disagree"). Checks that assess a setting through an evaluator rather than a declared target are only matched for user rights, so every figure below is a lower bound. [INFERENCE: matching method]
+
+## Benchmark coverage
+
+| List | Rows | Read by Palisade |
+|---|---|---|
+| Microsoft Security Baseline, Windows 11 25H2, computer | 438 | 432 (99%) |
+| Microsoft Security Baseline, Windows 11 25H2, user | 5 | 5 (100%) |
+| CIS Microsoft Windows 11 Enterprise 24H2, computer | 647 | 299 (46%); 290 (45%) in 1.2 |
+| CIS Microsoft Windows 11 Enterprise 24H2, user | 13 | 4 (31%) |
+| DISA Windows 10 STIG v2r1, computer | 393 | 158 (40%); 158 of 201 (79%) without the per-application exploit protection rows |
+| DISA Windows 10 STIG v2r1, user | 4 | 2 (50%) |
+
+[VERIFIED: measured with tools/measure_coverage.py against the lists above]
+
+The Microsoft baseline is the reference Palisade implements, through the MIT-licensed HardeningKitty transcription; the CIS and STIG figures are measurements, not goals. CIS Benchmark PDFs are licensed CC BY-NC-SA 4.0, which does not allow commercial use, so Palisade does not ship CIS content. [VERIFIED: https://www.cisecurity.org/terms-of-use-for-non-member-cis-products] To check your own licensed lists, run the measurement yourself (commands at the end of this file).
+
+Where CIS goes further than Palisade, by benchmark section: Administrative Templates 220 rows, System Services 72 (CIS Level 2 disables many services that the Microsoft baseline leaves alone), Security Options 27, User Rights Assignment 17, MSS (Legacy) 7, Microsoft Defender Application Guard 6 (a deprecated feature), Account Policies 3, Windows Firewall 3, Advanced Audit Policy 2. For the STIG the gap is mostly the 192 per-application exploit protection (ProcessMitigation) rows; Palisade scores only the system-wide mitigation defaults. [VERIFIED: measured]
+
+### The 6 baseline settings Palisade does not implement
+
+| Baseline ID | Setting | Why |
+|---|---|---|
+| 10679 | Device Installation Restrictions: prevent installation of SBP-2 drives by device class | A device-class list (RegistryList); Palisade has no list-valued target kind. |
+| 10693, 10694 | Remote Assistance: maximum ticket time (value, units) | The baseline turns Remote Assistance off, so these sub-values carry no recommended value. RA-ASSIST covers the setting itself. |
+| 10695 | Remote Assistance: method for sending email invitations | Same. |
+| 10696 | Remote Assistance: permit remote control of this computer | Same. |
+| 11060 | XblGameSave Standby Task disabled | Scheduled tasks are inventoried and can be disabled from the Running tab, but are not a catalog target kind. |
+
+[VERIFIED: gen/catalog.json baseline.notImplemented]
+
+### How the baseline pack works
+
+The 25H2 baseline lists 443 settings. 99 of them are already covered by curated checks, which keep their own Microsoft-documented logic; 338 became generated checks in the "Microsoft Security Baseline" category, 23 of which are user rights that Palisade assesses but never changes; 6 are not implemented. The "Microsoft baseline" profile applies the 382 checks that have something to set (67 curated, 315 generated). The Overview card counts each distinct setting once, 435 in all, because the baseline lists the two SmartScreen policy values twice. [VERIFIED: tools/catalog_src.py and gen/catalog.json]
+
+Two rules make the generated checks safe to apply:
+
+1. A generated setting passes only when the value is set to the baseline value, as Microsoft's Policy Analyzer compares a machine with a baseline. The transcription's "default value" column is shown for reference but no longer decides a pass, because it proved unreliable: it gives 1 as the Windows default for Allow Windows Ink Workspace, where Microsoft documents 2 (Ink available above the lock screen), so an unconfigured machine passed. [VERIFIED: https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-windowsinkworkspace] [INFERENCE: Policy Analyzer semantics]
+2. Where a stricter value exists, it is accepted, and a value someone configured is never overwritten silently. Microsoft's 24H2 and 25H2 baselines set the minimum SMB dialect to 3.0.0 and Lanman Workstation "Require Encryption" to Disabled [VERIFIED: https://techcommunity.microsoft.com/t5/microsoft-security-baselines/windows-11-version-24h2-security-baseline/ba-p/4252801]; CIS sets 3.1.1 and Enabled, and Palisade 1.0 would have lowered both. Those settings, and Ink Workspace (0, off, is stricter than 1), now accept the stricter value. In addition, when the Microsoft baseline profile would replace a value that exists and is not the Windows default, the change starts unticked as "ALREADY CONFIGURED".
+
+### Where the lists disagree
+
+Where Palisade and another list read the same registry value and both values are comparable, they agree on 193 of 195 CIS rows and 91 of 93 STIG rows. In all four disagreements Palisade follows Microsoft, whose value is the same or stricter:
+
+| Setting | Palisade (Microsoft 25H2) | Other list |
+|---|---|---|
+| Configure NetBIOS settings | 0, disabled on all networks; new in the 25H2 baseline [VERIFIED: https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231] | CIS 24H2: 2, disabled on public networks only |
+| Join Microsoft MAPS | 2, advanced cloud protection | CIS 24H2: 0, off (a privacy choice that also turns off cloud-delivered protection) |
+| Include command line in process creation events | 1 | STIG v2r1 transcription: 0. DISA requires the setting enabled, so the transcription row looks inverted. [INFERENCE: DISA rule WN10-CC-000066] |
+| Require UEFI Memory Attributes Table | 1 | STIG v2r1 transcription: 0 |
+
+[VERIFIED: measured; values from the finding lists]
+
+### Microsoft baseline 26H2 (September 2026)
+
+The 26H2 baseline changes three things relative to 25H2. None of them is a generated check yet, because there is no 26H2 transcription to import and Palisade only generates checks from a value list. [VERIFIED: https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-26h2-security-baseline/4560382]
+
+- Printer: Configure Windows Ready Print driver ranking, Enabled. The registry value behind it could not be confirmed from a Microsoft source.
+- The "Turn off encryption support" policy now allows only TLS 1.2 and TLS 1.3 (TLS 1.1 removed). [INFERENCE: SecureProtocols 0x2800 = TLS 1.2 (0x800) + TLS 1.3 (0x2000); not verified against the 26H2 GPO backup]
+- Administrator protection: "Configure type of Admin Approval Mode" (curated check PRIV-ADMINPROT) and "Behavior of the elevation prompt for administrators running with Administrator protection" (value name not verified, not implemented).
+
+## Seeing what is not default
+
+Microsoft documents defaults per setting (Policy CSP, the Security Options reference, service documentation) but publishes no single list of a stock machine's state, and that state varies by build, edition and installed features. [INFERENCE: no such list found in Microsoft Learn or the Security Compliance Toolkit] Palisade therefore uses three methods, from approximate to exact:
+
+1. Documented defaults. Each curated check records the Windows default from Microsoft documentation; the Security settings tab shows whether the current value differs ("Changed from Windows default" filter).
+2. Policy values. On a stock install `HKLM\SOFTWARE\Policies` (including WOW6432Node) and `HKCU\SOFTWARE\Policies` are nearly empty, so every value configured there is listed in the inventory as not default, and the ones that weaken security are flagged. [INFERENCE: these keys are written by Group Policy, MDM, administrators or tools] The `...\CurrentVersion\Policies` keys are not listed this way, because Windows itself writes defaults there (UAC, for example).
+3. Reference snapshot (exact). Install the same build and edition in a clean VM, run `Palisade.ps1 -Snapshot <file>` elevated (or "Save this PC as a reference" on the Compare tab), then compare any machine with it. The snapshot holds every catalog setting, every value under the Policies keys (including `...\CurrentVersion\Policies`, whose defaults cancel out against the reference), service start types, audit policy, security policy including user rights, Defender preferences, firewall profiles and rules, optional features (when elevated) and scheduled tasks. Service running state and other volatile values are left out, per-user values are those of the account running Palisade, and a warning appears when build, edition or elevation differ between the two machines.
+
+## Side effects per area (added in 1.2)
+
+Every check has a "what it does" and a "side effects you may notice" note (`tools/effects_src.py`). Verified notes were checked against the Microsoft page they cite; inferred notes follow from how the setting works. The split per category:
+
+| Category | Verified | Inferred |
+|---|---|---|
+| Microsoft Security Baseline | 209 | 129 |
+| Network Protocols & Exposure | 5 | 31 |
+| Microsoft Defender Antivirus | 8 | 12 |
+| Persistence & Tampering Indicators | 0 | 19 |
+| Attack Surface Reduction Rules | 16 | 2 |
+| Logging & Visibility | 4 | 14 |
+| Privilege & UAC | 2 | 13 |
+| Platform & Boot Integrity | 3 | 11 |
+| Credential Protection | 2 | 10 |
+| Execution & Content Trust | 0 | 12 |
+| Remote Access | 2 | 9 |
+| Local Accounts & Password Policy | 0 | 9 |
+| Security Service Integrity | 0 | 6 |
+| Updates & Lifecycle | 0 | 5 |
+| Windows Firewall | 1 | 3 |
+| Data Protection | 0 | 2 |
+
+The Microsoft baseline category is mostly verified because its 136 Internet Explorer settings share one verified fact (Edge IE mode honors the IE zone and Protected Mode policies) plus a per-setting effect, and its SMB, firewall, Remote Desktop, Enhanced Phishing Protection, LAPS and VBS settings are documented in detail. Read-only categories (Running & persistence, most of Updates) are inferred because they describe what fixing a finding involves rather than a Microsoft setting.
+
+## Area matrix
+
+| Area | What Palisade checks (catalog IDs) | Inventory | Not covered, and why |
+|---|---|---|---|
+| Patching and lifecycle | UPD-SUPPORT, UPD-RECENT, UPD-POLICY, UPD-PENDING, UPD-WSUS, SVC-WU | Software list (third-party versions shown, not scored) | Third-party application patch levels: no reliable local source of "latest version" without an online feed. |
+| Antimalware | AV-* (20 checks: RTP, behaviour, cloud, PUA, network protection, CFA, tamper, signatures, exclusions, AMSI), SVC-DEFENDER, SVC-SENSE | Processes, services, drivers | Third-party AV internals beyond Security Center state (vendor-specific). |
+| Attack surface reduction | ASR-* (18 rules) | | "Block Webshell creation for Servers" is server-only and out of scope for a workstation tool. [INFERENCE: Microsoft ASR reference lists it for servers] |
+| Exploit mitigation | PLAT-MITIGATIONS, PLAT-SEHOP, PLAT-SPECEXEC, EXEC-SAFEDLL | | Per-process exploit protection overrides (only system-wide defaults are scored; the STIG lists 192 of them). |
+| Application control and code trust | PLAT-APPCONTROL, PLAT-SAC, EXEC-SMARTSCREEN, EXEC-SMARTSCREENBLOCK, EXEC-EDGESS, EXEC-MOTW, EXEC-CERTPAD | Signature origin on every executable | Writing App Control or AppLocker policy (reported, never authored by Palisade). |
+| Script and macro execution | EXEC-PSV2, EXEC-WSH, EXEC-SCRIPTASSOC, EXEC-AUTORUN, EXEC-OFFICEMACRO, EXEC-OFFICEVBA, AV-AMSIPROV, AV-AMSIWSH | LOLBin argument rules on tasks, services, Run keys | PowerShell Constrained Language Mode (depends on App Control policy, covered only indirectly). |
+| Host firewall | FW-ENABLED, FW-INBOUND, FW-LOGDROP, FW-RULES, SVC-FIREWALL, plus baseline firewall policy values | Firewall rules, listeners | Outbound filtering policy (environment-specific). |
+| Network protocols and name resolution | NET-* (36: SMB 1/signing/guest, LLMNR, NBT-NS, NetBT, mDNS, WPAD, NTLM, LDAP signing, Kerberos AES, TLS/SSL, source routing, ICMP redirects, null sessions, admin shares, UNC hardening, WebDAV, MSMQ, IIS), plus baseline SMB dialect and NetBIOS policy | Shares, listeners | DNS over HTTPS policy, IPv6 transition tunnels (low value on current builds). |
+| Printing | NET-SPOOLREMOTE, NET-POINTPRINT, NET-SPOOLRPC | Print monitors and processors (PERS-PRINT) | Redirection Guard and Windows Ready Print driver ranking: value names not confirmed from a Microsoft source. |
+| Remote access | RA-* (11: RDP, NLA, TLS, port, Remote Assistance, WinRM, WinRM auth, SSH server, Remote Registry, Quick Assist, RMM tools) | RMM and tunnelling tools (42 signatures) | Third-party remote access configuration inside the tools themselves. |
+| Credential protection | CRED-LSAPPL, CRED-WDIGEST, CRED-LMHASH, CRED-BLANKPW, CRED-CACHED, CRED-CREDSSP, CRED-AUTOLOGON, CRED-LAPS, CRED-URA, CRED-DENYNET, CRED-ARSO, CRED-HIVEACL, PLAT-CG | Unattend files, LSA packages | Credential Manager and DPAPI vault contents (reading them would expose secrets). |
+| Accounts and password policy | ACCT-* (9), baseline password history and lockout options | Local Administrators membership | Maximum and minimum password age (CIS, STIG); Windows Hello for Business and passwordless policy (identity-provider side). |
+| Privilege and UAC | PRIV-* (15, including Administrator protection, AlwaysInstallElevated, unquoted paths, service and task ACLs, PATH ACLs, developer mode, PRIV-SUDO), 23 baseline user rights (read-only) | Writable binaries of privileged services and tasks | Token privilege abuse at runtime (behavioural, not configuration). |
+| Logging and audit | LOG-* (18: PowerShell logging, command line in 4688, audit subcategories, log sizes, Sysmon, LOG-MININT, LOG-AUTOLOGGER), SVC-EVENTLOG | | Event forwarding (WEF) and SIEM delivery, which are off-host. |
+| Boot and platform integrity | PLAT-SECUREBOOT, PLAT-SBCERT, PLAT-TPM, PLAT-VBS, PLAT-HVCI, PLAT-VDB, PLAT-BCD, PLAT-DMA | Drivers (signature, path) | Firmware versions and UEFI DBX contents (vendor tooling needed). |
+| Data protection | DATA-BITLOCKER, DATA-RECALL, baseline BitLocker and removable-storage policy values | | Device installation control by class (list-valued policy). |
+| Security service and tamper integrity | SVC-* (6), AV-TAMPER, LOG-MININT, LOG-AUTOLOGGER, PERS-POLICY | Policy values that switch off Defender, updates, logging | |
+| Persistence | PERS-* (19 indicators: IFEO, accessibility, Winlogon, AppInit/AppCert, LSA, WMI, Run keys, tasks, services, drivers, netsh, print, time providers, BootExecute, root CAs, COM, policies, unattend, listeners) | Nine collectors | Browser extensions (T1176.001) and Office add-ins: per-application stores, planned for a later version. |
+| Recovery (ransomware pre-staging) | PLAT-BCD (recoveryenabled, bootstatuspolicy), CRED-HIVEACL (shadow copy count) | | Backup catalog and WinRE state: `wbadmin` and `reagentc` output is localized, so no reliable parse yet. [INFERENCE] |
+
+## ATT&CK Enterprise v20.1 view
+
+Counts include sub-techniques. "Windows" means the technique lists Windows as a platform, and a technique in several tactics is counted in each. A technique counts as referenced only when a check names that exact ID. [VERIFIED: computed from enterprise-attack-20.1.json and gen/catalog.json]
+
+| Tactic | Windows techniques | Referenced by a Palisade check |
+|---|---|---|
+| Initial Access | 21 | 11 |
+| Execution | 45 | 15 |
+| Persistence | 80 | 29 |
+| Privilege Escalation | 64 | 26 |
+| Stealth | 132 | 19 |
+| Defense Impairment | 31 | 13 |
+| Credential Access | 53 | 20 |
+| Discovery | 42 | 6 |
+| Lateral Movement | 18 | 11 |
+| Collection | 32 | 6 |
+| Command and Control | 45 | 7 |
+| Exfiltration | 18 | 2 |
+| Impact | 30 | 4 |
+| Distinct techniques | 479 | 122 |
+
+An earlier version of this table reported 142 referenced techniques; it also counted a parent technique whenever one of its sub-techniques was referenced. The figures above count exact IDs only.
+
+The low numbers for Discovery, Collection, Command and Control and Exfiltration are expected: those techniques use normal system functionality and are answered by detection, not by a configuration setting. Configuration matters most in Initial Access, Lateral Movement, Defense Impairment, Credential Access and Persistence, where Palisade's share is highest. [INFERENCE: ATT&CK lists few or no preventive mitigations for most Discovery techniques] The generated baseline checks carry no ATT&CK mapping, because the transcription has none and inventing one per setting would be guesswork.
+
+### ATT&CK restructure handled in 1.1
+
+ATT&CK v19 (2026) split Defense Evasion into Stealth (TA0005) and Defense Impairment (TA0112) and revoked the Impair Defenses sub-techniques. Palisade 1.0 used 26 revoked mappings; 1.1 maps them to their replacements, and the catalog build now fails on any revoked or unknown ID. [VERIFIED: revoked-by relationships in enterprise-attack-20.1.json]
+
+| 1.0 ID (revoked) | 1.1 ID | Name in v20.1 |
+|---|---|---|
+| T1562.001 | T1685 | Disable or Modify Tools |
+| T1562.002 | T1685.001 | Disable or Modify Windows Event Log |
+| T1562.004 | T1686.003 | Windows Host Firewall (the revoked-by target is the parent T1686; the Windows sub-technique is more precise) |
+| T1562.009 | T1688 | Safe Mode Boot |
+| T1562.010 | T1689 | Downgrade Attack |
+| T1070.001 | T1685.005 | Clear Windows Event Logs |
+
+## Added in 1.3
+
+A gap review in December 2026 compared the catalog with the CIS Windows 11 Enterprise 24H2 list (row by row) and with Microsoft guidance published since 1.2. These 14 checks came out of it; each has its side effects written down like every other check. Read-only checks report and explain; they never change anything.
+
+| ID | Area | What it checks | Profiles | Source |
+|---|---|---|---|---|
+| EXEC-WINGET | Code trust | App Installer: ms-appinstaller link installs, winget installer-hash override and local archive malware-scan override all blocked by policy. | Essential | [VERIFIED: Policy CSP DesktopAppInstaller; MSRC App Installer abuse advisory] |
+| LOG-PS7SBL | Logging | Script block logging for PowerShell 7, which has its own policy key (applies only where PowerShell 7 is installed). | Essential | [VERIFIED: about_Logging_Windows] |
+| LOG-TASKSCHED | Logging | The Task Scheduler operational log is enabled. New in the engine: an EventLog target can now switch a log on or off, not only size it. | Essential | [VERIFIED: wevtutil set-log /e; INFERENCE: off by default on client editions] |
+| NET-DOTNETTLS | Protocols | .NET Framework 2.0 and 4.x, 64-bit and 32-bit, use the OS TLS defaults and strong cryptography (eight values). | Essential | [VERIFIED: TLS best practices with the .NET Framework] |
+| NET-SMBNTLMBLOCK | Protocols | SMB client refuses NTLM (Windows 11 24H2 and later). | High security | [VERIFIED: Block NTLM connections on SMB] |
+| NET-WPP | Printing | Windows protected print mode policy (read-only: turning it on removes printers with third-party drivers). | none | [VERIFIED: Windows protected print mode; INFERENCE: policy value name from CIS, not documented by Microsoft] |
+| NET-RPCEPAUTH | Protocols | RPC clients authenticate to the endpoint mapper. | Strict | [VERIFIED: Policy CSP RemoteProcedureCall] |
+| CRED-NETCREDS | Credentials | Credential Manager does not store network passwords (DisableDomainCreds). | High security | [VERIFIED: Learn security policy reference] |
+| ACCT-SECQUESTIONS | Accounts | Local accounts cannot use security questions. | Strict | [VERIFIED: Policy CSP ADMX_CredUI] |
+| ACCT-NETSELECTUI | Accounts | No network selection on the sign-in screen. | Strict, Travel laptop | [VERIFIED: Policy CSP WindowsLogon] |
+| DATA-CLIPSYNC | Data | Clipboard sync across devices off. | Strict | [VERIFIED: Policy CSP Privacy] |
+| FW-PUBLICSHIELD | Firewall | The Public profile ignores inbound allow rules (shields up). | Travel laptop, High security | [VERIFIED: Set-NetFirewallProfile AllowInboundRules] |
+| PLAT-BLPIN | Data | The OS drive has a TPM+PIN BitLocker protector (read-only). | none | [VERIFIED: BitLocker countermeasures; GetKeyProtectors types 4 and 6] |
+| EXEC-VBSCRIPT | Code trust | The VBScript feature on demand is removed (24H2 and later). New in the engine: Feature targets accept features on demand, matched by identity prefix. | High security | [VERIFIED: VBScript deprecation timelines; Remove-WindowsCapability] |
+
+Profiles also became files in 1.3 (see README "Profiles"): nine ship with the script, and any `palisade.profile/1` file in the profile folders, or anywhere with `-Profile`, can be previewed and applied in the window or on the command line.
+
+## Added in 1.1
+
+| ID | Area | What it checks | Source |
+|---|---|---|---|
+| MSB-* (338) | All areas | Microsoft Security Baseline 25H2 settings not covered by curated checks, plus the Microsoft baseline profile and compliance card. | [INFERENCE: HardeningKitty transcription of Microsoft's baseline, a secondary source] |
+| Compare with reference | Defaults | Reference snapshot and drift report (`-Snapshot`, `-CompareTo`, Compare tab). | Palisade design |
+| PLAT-SBCERT | Boot integrity | Secure Boot moved to the 2023 Microsoft CAs (UEFICA2023Status, WindowsUEFICA2023Capable, UEFICA2023Error). The 2011 KEK and UEFI CAs expired in June 2026 and the Windows Production PCA in October 2026; devices left on them keep booting but stop receiving boot-level fixes. | [VERIFIED: KB5062710, KB5079373, KB5068202] |
+| PLAT-DMA | Boot integrity | Kernel DMA Protection enumeration policy (0 blocks incompatible external DMA devices). | [VERIFIED: Policy CSP DmaGuard] |
+| PLAT-SPECEXEC | Exploit mitigation | FeatureSettingsOverride does not disable the Spectre v2 / Meltdown mitigations. | [VERIFIED: KB4073119] |
+| EXEC-CERTPAD | Code trust | WinVerifyTrust strict padding check (CVE-2013-3900), native and WOW6432Node, REG_DWORD 1. Listed by CISA as known exploited. | [VERIFIED: MSRC CVE-2013-3900 FAQ revision 2.3; CISA KEV 2022-01-10] |
+| EXEC-SAFEDLL | Exploit mitigation | SafeDllSearchMode not set to 0. | [VERIFIED: Learn, DLL search order] |
+| CRED-ARSO | Credential protection | Automatic Restart Sign-On disabled (no LSA-secret copy of the last user's credentials). | [VERIFIED: Learn ARSO; DISA STIG WN25-CC-000450] |
+| CRED-HIVEACL | Credential protection | SAM, SYSTEM and SECURITY hive files not readable by Users (HiveNightmare), plus shadow copy count. | [VERIFIED: MSRC CVE-2021-36934; KB5005357; CISA KEV 2022-02-10] |
+| LOG-MININT | Logging integrity | The MiniNt key that silences the Event Log after a reboot is absent. | [VERIFIED: ATT&CK T1685.001; CAR-2022-03-001] |
+| LOG-AUTOLOGGER | Logging integrity | EventLog-Application/System/Security autologger Start = 1. | [VERIFIED: ATT&CK T1685.001; INFERENCE: default value 1] |
+| NET-SPOOLRPC | Printing | RpcAuthnLevelPrivacyEnabled not set to 0 (CVE-2021-1678 relay fix). | [VERIFIED: KB4599464] |
+| PRIV-SUDO | Privilege | Sudo for Windows disabled or limited to "force new window" by policy (inline mode is a documented elevation risk). | [VERIFIED: Learn Sudo for Windows; Policy CSP Sudo; INFERENCE: value name from a Sudo.admx mirror] |
+| UPD-WSUS | Patching | A configured WSUS server is reached over HTTPS, not HTTP. | [VERIFIED: Learn, Configure WSUS section 2.3] |
+| PLAT-BCD (extended) | Recovery | Adds recoveryenabled No and bootstatuspolicy IgnoreAllFailures (ransomware pre-encryption steps). | [VERIFIED: ATT&CK T1490] |
+| AV-AMSIPROV (extended) | Antimalware | Each AMSI provider DLL must exist and be validly signed. | [INFERENCE: provider hijack and removal are tampering indicators] |
+
+## Deliberately not covered (and why)
+
+These are real Windows risk areas that Palisade does not score, so nobody reads the posture score as covering them:
+
+- TLS cipher suite order and 3DES. Windows 11 still enables TLS_RSA_WITH_3DES_EDE_CBC_SHA by default, but Microsoft says cipher suites should be managed through the cipher suite order and that editing the undocumented Schannel cipher keys is not recommended, so Palisade does not write them. [VERIFIED: Learn, TLS registry settings] Use the "SSL Cipher Suite Order" policy or Disable-TlsCipherSuite.
+- Microsoft Store automatic app updates (UPD-STORE). The CSP names the AutoDownload value, but the meaning of its numbers could not be confirmed against a Microsoft page, so no check ships.
+- WMIC. Already removed from supported Windows 11 releases, so there is nothing left to remove. [VERIFIED: KB5067470]
+- CIS Level 2 and privacy rows (telemetry, advertising ID, consumer features, many service disables). They are mostly privacy or attack-surface preferences with real usability costs; the CIS gap list is reproducible with `measure_coverage.py --missing`.
+
+- Browser and Office extensions or add-ins (T1176.001). Per-browser profile stores need their own parsers; planned as an inventory collector.
+- Device installation control by device class or ID (list-valued policies), and BitLocker To Go beyond the baseline's policy values.
+- Per-application exploit protection settings.
+- Identity-provider controls (Conditional Access, MFA, Windows Hello for Business). They live in Entra ID or AD, not on the endpoint.
+- Third-party application patch levels. No trustworthy offline source.
+- Redirection Guard and Windows Ready Print driver ranking. Value names could not be verified, and Palisade only ships settings it can cite.
+- Backup catalog and WinRE health. Tool output is localized; a parser that guesses would produce false alarms.
+- Credential Manager, DPAPI and Wi-Fi profile secrets. Inspecting them means reading secrets, which a hardening tool should not do.
+
+## Reproducing the measurements
+
+Download the HardeningKitty lists (or point the script at your own lists in the same CSV format) into a folder of their own, then run the measurement from the Palisade folder. `--missing` lists every row Palisade does not read.
+
+macOS (zsh/bash):
+```bash
+git clone --depth 1 https://github.com/scipag/HardeningKitty.git ~/bench/hk
+python3 -I tools/measure_coverage.py ~/bench/hk/lists/finding_list_msft_security_baseline_windows_11_25h2_machine.csv ~/bench/hk/lists/finding_list_cis_microsoft_windows_11_enterprise_24h2_machine.csv
+```
+
+Windows (PowerShell 7):
+```powershell
+git clone --depth 1 https://github.com/scipag/HardeningKitty.git "$HOME\bench\hk"
+python -I tools\measure_coverage.py "$HOME\bench\hk\lists\finding_list_msft_security_baseline_windows_11_25h2_machine.csv" "$HOME\bench\hk\lists\finding_list_cis_microsoft_windows_11_enterprise_24h2_machine.csv"
+```
+
+Linux (bash): identical to macOS.
+
+Linux (fish):
+```fish
+git clone --depth 1 https://github.com/scipag/HardeningKitty.git ~/bench/hk
+python3 -I tools/measure_coverage.py ~/bench/hk/lists/finding_list_msft_security_baseline_windows_11_25h2_machine.csv ~/bench/hk/lists/finding_list_cis_microsoft_windows_11_enterprise_24h2_machine.csv
+```

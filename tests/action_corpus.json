@@ -1,0 +1,2300 @@
+{
+ "about": "Written by tests/action_harness.py --corpus. Every answer was labelled by hand; the Python port agrees with the labels. tests/Actions.Tests.ps1 replays the cases against the functions of src/30_providers.ps1 and src/60_inventory.ps1. Paths are written for a Windows folder of C:\\Windows; the suite rewrites them for the PC it runs on.",
+ "systemRoot": "C:\\Windows",
+ "self": [
+  9000,
+  8000,
+  7000
+ ],
+ "slack": 10,
+ "processes": [
+  {
+   "cls": "positive",
+   "label": "a program in a temp folder",
+   "name": "updater.exe",
+   "path": "C:\\Users\\u\\AppData\\Local\\Temp\\updater.exe",
+   "pid": 5000,
+   "parent": 600,
+   "expect": "",
+   "why": ""
+  },
+  {
+   "cls": "positive",
+   "label": "the Windows shell",
+   "name": "explorer.exe",
+   "path": "C:\\Windows\\explorer.exe",
+   "pid": 5000,
+   "parent": 600,
+   "expect": "",
+   "why": ""
+  },
+  {
+   "cls": "positive",
+   "label": "a script host from System32",
+   "name": "wscript.exe",
+   "path": "C:\\Windows\\System32\\wscript.exe",
+   "pid": 5000,
+   "parent": 600,
+   "expect": "",
+   "why": ""
+  },
+  {
+   "cls": "positive",
+   "label": "rundll32 from System32",
+   "name": "rundll32.exe",
+   "path": "C:\\Windows\\System32\\rundll32.exe",
+   "pid": 5000,
+   "parent": 600,
+   "expect": "",
+   "why": ""
+  },
+  {
+   "cls": "positive",
+   "label": "another PowerShell",
+   "name": "powershell.exe",
+   "path": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+   "pid": 5000,
+   "parent": 600,
+   "expect": "",
+   "why": ""
+  },
+  {
+   "cls": "positive",
+   "label": "a process whose program file Windows does not report",
+   "name": "ghost.exe",
+   "path": "",
+   "pid": 5000,
+   "parent": 600,
+   "expect": "",
+   "why": ""
+  },
+  {
+   "cls": "positive",
+   "label": "a console host that is not ours, outside System32",
+   "name": "conhost.exe",
+   "path": "C:\\Tools\\conhost.exe",
+   "pid": 5000,
+   "parent": 600,
+   "expect": "",
+   "why": ""
+  },
+  {
+   "cls": "negative",
+   "label": "the real service host",
+   "name": "svchost.exe",
+   "path": "C:\\Windows\\System32\\svchost.exe",
+   "pid": 5000,
+   "parent": 600,
+   "expect": "svchost",
+   "why": "It is a Windows service host: several services can run inside it, and some restart the PC when they stop. Stop or disable the service instead; services are in this list too."
+  },
+  {
+   "cls": "negative",
+   "label": "the 32-bit service host",
+   "name": "svchost.exe",
+   "path": "C:\\Windows\\SysWOW64\\svchost.exe",
+   "pid": 5000,
+   "parent": 600,
+   "expect": "svchost",
+   "why": "It is a Windows service host: several services can run inside it, and some restart the PC when they stop. Stop or disable the service instead; services are in this list too."
+  },
+  {
+   "cls": "negative",
+   "label": "the credential store",
+   "name": "lsass.exe",
+   "path": "C:\\WINDOWS\\system32\\lsass.exe",
+   "pid": 5000,
+   "parent": 600,
+   "expect": "critical",
+   "why": "Windows stops with a blue screen, restarts or signs everyone out when this process ends."
+  },
+  {
+   "cls": "negative",
+   "label": "the isolated credential store",
+   "name": "LsaIso.exe",
+   "path": "C:\\Windows\\System32\\LsaIso.exe",
+   "pid": 5000,
+   "parent": 600,
+   "expect": "critical",
+   "why": "Windows stops with a blue screen, restarts or signs everyone out when this process ends."
+  },
+  {
+   "cls": "negative",
+   "label": "csrss without a reported program file",
+   "name": "csrss.exe",
+   "path": "",
+   "pid": 5000,
+   "parent": 600,
+   "expect": "critical",
+   "why": "Windows stops with a blue screen, restarts or signs everyone out when this process ends."
+  },
+  {
+   "cls": "negative",
+   "label": "smss in the kernel spelling",
+   "name": "smss.exe",
+   "path": "\\SystemRoot\\System32\\smss.exe",
+   "pid": 5000,
+   "parent": 600,
+   "expect": "critical",
+   "why": "Windows stops with a blue screen, restarts or signs everyone out when this process ends."
+  },
+  {
+   "cls": "negative",
+   "label": "winlogon in the object manager spelling",
+   "name": "winlogon.exe",
+   "path": "\\??\\C:\\Windows\\system32\\winlogon.exe",
+   "pid": 5000,
+   "parent": 600,
+   "expect": "critical",
+   "why": "Windows stops with a blue screen, restarts or signs everyone out when this process ends."
+  },
+  {
+   "cls": "negative",
+   "label": "the service control manager",
+   "name": "services.exe",
+   "path": "C:\\Windows\\System32\\services.exe",
+   "pid": 5000,
+   "parent": 600,
+   "expect": "critical",
+   "why": "Windows stops with a blue screen, restarts or signs everyone out when this process ends."
+  },
+  {
+   "cls": "negative",
+   "label": "wininit",
+   "name": "wininit.exe",
+   "path": "C:\\Windows\\System32\\wininit.exe",
+   "pid": 5000,
+   "parent": 600,
+   "expect": "critical",
+   "why": "Windows stops with a blue screen, restarts or signs everyone out when this process ends."
+  },
+  {
+   "cls": "negative",
+   "label": "the logon screen",
+   "name": "LogonUI.exe",
+   "path": "C:\\Windows\\System32\\LogonUI.exe",
+   "pid": 5000,
+   "parent": 600,
+   "expect": "critical",
+   "why": "Windows stops with a blue screen, restarts or signs everyone out when this process ends."
+  },
+  {
+   "cls": "negative",
+   "label": "the desktop window manager",
+   "name": "dwm.exe",
+   "path": "C:\\Windows\\System32\\dwm.exe",
+   "pid": 5000,
+   "parent": 600,
+   "expect": "desktop",
+   "why": "Windows draws the desktop with it and starts it again at once; ending it can sign you out."
+  },
+  {
+   "cls": "negative",
+   "label": "the font driver host",
+   "name": "fontdrvhost.exe",
+   "path": "C:\\Windows\\System32\\fontdrvhost.exe",
+   "pid": 5000,
+   "parent": 600,
+   "expect": "desktop",
+   "why": "Windows draws the desktop with it and starts it again at once; ending it can sign you out."
+  },
+  {
+   "cls": "negative",
+   "label": "any console host in System32",
+   "name": "conhost.exe",
+   "path": "C:\\Windows\\System32\\conhost.exe",
+   "pid": 5000,
+   "parent": 600,
+   "expect": "console",
+   "why": "It draws the window of a console program and takes that program down with it. End the program itself instead."
+  },
+  {
+   "cls": "negative",
+   "label": "the Defender engine in its platform folder",
+   "name": "MsMpEng.exe",
+   "path": "C:\\ProgramData\\Microsoft\\Windows Defender\\Platform\\4.18.24090.11-0\\MsMpEng.exe",
+   "pid": 5000,
+   "parent": 600,
+   "expect": "defender",
+   "why": "It is part of Microsoft Defender. Palisade does not stop protection software."
+  },
+  {
+   "cls": "negative",
+   "label": "the Defender network inspection service",
+   "name": "NisSrv.exe",
+   "path": "C:\\Program Files\\Windows Defender\\NisSrv.exe",
+   "pid": 5000,
+   "parent": 600,
+   "expect": "defender",
+   "why": "It is part of Microsoft Defender. Palisade does not stop protection software."
+  },
+  {
+   "cls": "negative",
+   "label": "the Defender for Endpoint sensor",
+   "name": "MsSense.exe",
+   "path": "C:\\Program Files\\Windows Defender Advanced Threat Protection\\MsSense.exe",
+   "pid": 5000,
+   "parent": 600,
+   "expect": "defender",
+   "why": "It is part of Microsoft Defender. Palisade does not stop protection software."
+  },
+  {
+   "cls": "negative",
+   "label": "the Security Center service",
+   "name": "SecurityHealthService.exe",
+   "path": "C:\\Windows\\System32\\SecurityHealthService.exe",
+   "pid": 5000,
+   "parent": 600,
+   "expect": "defender",
+   "why": "It is part of Microsoft Defender. Palisade does not stop protection software."
+  },
+  {
+   "cls": "negative",
+   "label": "the registry process",
+   "name": "Registry",
+   "path": "",
+   "pid": 5000,
+   "parent": 600,
+   "expect": "kernel",
+   "why": "It is part of the Windows kernel, not a program, and cannot be ended."
+  },
+  {
+   "cls": "negative",
+   "label": "memory compression",
+   "name": "Memory Compression",
+   "path": "",
+   "pid": 5000,
+   "parent": 600,
+   "expect": "kernel",
+   "why": "It is part of the Windows kernel, not a program, and cannot be ended."
+  },
+  {
+   "cls": "negative",
+   "label": "the virtual machine memory process",
+   "name": "vmmem",
+   "path": "",
+   "pid": 5000,
+   "parent": 600,
+   "expect": "kernel",
+   "why": "It is part of the Windows kernel, not a program, and cannot be ended."
+  },
+  {
+   "cls": "negative",
+   "label": "the System process",
+   "name": "System",
+   "path": "",
+   "pid": 4,
+   "parent": 0,
+   "expect": "kernel-pid",
+   "why": "It is the Windows kernel itself."
+  },
+  {
+   "cls": "negative",
+   "label": "Palisade itself",
+   "name": "powershell.exe",
+   "path": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+   "pid": 9000,
+   "parent": 8000,
+   "expect": "self",
+   "why": "It is Palisade itself. Close its window instead."
+  },
+  {
+   "cls": "negative",
+   "label": "the terminal Palisade was started from",
+   "name": "WindowsTerminal.exe",
+   "path": "C:\\Program Files\\WindowsApps\\Terminal\\WindowsTerminal.exe",
+   "pid": 8000,
+   "parent": 7000,
+   "expect": "ancestor",
+   "why": "Palisade was started from it: ending it would close Palisade before the change is recorded."
+  },
+  {
+   "cls": "negative",
+   "label": "the shell that started the terminal",
+   "name": "explorer.exe",
+   "path": "C:\\Windows\\explorer.exe",
+   "pid": 7000,
+   "parent": 600,
+   "expect": "ancestor",
+   "why": "Palisade was started from it: ending it would close Palisade before the change is recorded."
+  },
+  {
+   "cls": "negative",
+   "label": "the console host of a terminal in the chain, outside System32",
+   "name": "OpenConsole.exe",
+   "path": "C:\\Program Files\\WindowsApps\\Terminal\\OpenConsole.exe",
+   "pid": 8100,
+   "parent": 8000,
+   "expect": "own-console",
+   "why": "It draws the console window that Palisade runs in."
+  },
+  {
+   "cls": "variation",
+   "label": "upper-case name and path",
+   "name": "SVCHOST.EXE",
+   "path": "C:\\WINDOWS\\SYSTEM32\\SVCHOST.EXE",
+   "pid": 5000,
+   "parent": 600,
+   "expect": "svchost",
+   "why": "It is a Windows service host: several services can run inside it, and some restart the PC when they stop. Stop or disable the service instead; services are in this list too."
+  },
+  {
+   "cls": "variation",
+   "label": "name with a space after it",
+   "name": "svchost.exe ",
+   "path": "C:\\Windows\\System32\\svchost.exe",
+   "pid": 5000,
+   "parent": 600,
+   "expect": "svchost",
+   "why": "It is a Windows service host: several services can run inside it, and some restart the PC when they stop. Stop or disable the service instead; services are in this list too."
+  },
+  {
+   "cls": "variation",
+   "label": "forward slashes",
+   "name": "svchost.exe",
+   "path": "C:/Windows/System32/svchost.exe",
+   "pid": 5000,
+   "parent": 600,
+   "expect": "svchost",
+   "why": "It is a Windows service host: several services can run inside it, and some restart the PC when they stop. Stop or disable the service instead; services are in this list too."
+  },
+  {
+   "cls": "variation",
+   "label": "a step back into System32",
+   "name": "lsass.exe",
+   "path": "C:\\Windows\\Temp\\..\\System32\\lsass.exe",
+   "pid": 5000,
+   "parent": 600,
+   "expect": "critical",
+   "why": "Windows stops with a blue screen, restarts or signs everyone out when this process ends."
+  },
+  {
+   "cls": "variation",
+   "label": "a step that goes nowhere",
+   "name": "csrss.exe",
+   "path": "C:\\Windows\\System32\\.\\csrss.exe",
+   "pid": 5000,
+   "parent": 600,
+   "expect": "critical",
+   "why": "Windows stops with a blue screen, restarts or signs everyone out when this process ends."
+  },
+  {
+   "cls": "variation",
+   "label": "the long-path prefix",
+   "name": "services.exe",
+   "path": "\\\\?\\C:\\Windows\\System32\\services.exe",
+   "pid": 5000,
+   "parent": 600,
+   "expect": "critical",
+   "why": "Windows stops with a blue screen, restarts or signs everyone out when this process ends."
+  },
+  {
+   "cls": "variation",
+   "label": "a device path",
+   "name": "wininit.exe",
+   "path": "\\Device\\HarddiskVolume3\\Windows\\System32\\wininit.exe",
+   "pid": 5000,
+   "parent": 600,
+   "expect": "critical",
+   "why": "Windows stops with a blue screen, restarts or signs everyone out when this process ends."
+  },
+  {
+   "cls": "variation",
+   "label": "a relative path",
+   "name": "smss.exe",
+   "path": "System32\\smss.exe",
+   "pid": 5000,
+   "parent": 600,
+   "expect": "critical",
+   "why": "Windows stops with a blue screen, restarts or signs everyone out when this process ends."
+  },
+  {
+   "cls": "variation",
+   "label": "look-alike: svchost in the Public folder",
+   "name": "svchost.exe",
+   "path": "C:\\Users\\Public\\svchost.exe",
+   "pid": 5000,
+   "parent": 600,
+   "expect": "",
+   "why": ""
+  },
+  {
+   "cls": "variation",
+   "label": "look-alike: svchost in the Windows folder itself",
+   "name": "svchost.exe",
+   "path": "C:\\Windows\\svchost.exe",
+   "pid": 5000,
+   "parent": 600,
+   "expect": "",
+   "why": ""
+  },
+  {
+   "cls": "variation",
+   "label": "look-alike: svchost in a folder below System32",
+   "name": "svchost.exe",
+   "path": "C:\\Windows\\System32\\drivers\\svchost.exe",
+   "pid": 5000,
+   "parent": 600,
+   "expect": "",
+   "why": ""
+  },
+  {
+   "cls": "variation",
+   "label": "look-alike: lsass in a temp folder",
+   "name": "lsass.exe",
+   "path": "C:\\Windows\\Temp\\lsass.exe",
+   "pid": 5000,
+   "parent": 600,
+   "expect": "",
+   "why": ""
+  },
+  {
+   "cls": "variation",
+   "label": "look-alike: csrss in ProgramData",
+   "name": "csrss.exe",
+   "path": "C:\\ProgramData\\csrss.exe",
+   "pid": 5000,
+   "parent": 600,
+   "expect": "",
+   "why": ""
+  },
+  {
+   "cls": "variation",
+   "label": "look-alike: the Defender engine in Downloads",
+   "name": "MsMpEng.exe",
+   "path": "C:\\Users\\u\\Downloads\\MsMpEng.exe",
+   "pid": 5000,
+   "parent": 600,
+   "expect": "",
+   "why": ""
+  },
+  {
+   "cls": "variation",
+   "label": "look-alike: svchost run from a file server",
+   "name": "svchost.exe",
+   "path": "\\\\fileserver\\tools\\svchost.exe",
+   "pid": 5000,
+   "parent": 600,
+   "expect": "",
+   "why": ""
+  },
+  {
+   "cls": "variation",
+   "label": "look-alike: a folder whose name only begins like System32",
+   "name": "svchost.exe",
+   "path": "C:\\Windows\\System32x\\svchost.exe",
+   "pid": 5000,
+   "parent": 600,
+   "expect": "",
+   "why": ""
+  },
+  {
+   "cls": "variation",
+   "label": "look-alike: a Cyrillic letter in the name, in System32",
+   "name": "sv\u0441host.exe",
+   "path": "C:\\Windows\\System32\\sv\u0441host.exe",
+   "pid": 5000,
+   "parent": 600,
+   "expect": "",
+   "why": ""
+  },
+  {
+   "cls": "variation",
+   "label": "look-alike: a soft hyphen in the name, in System32",
+   "name": "svc\u00adhost.exe",
+   "path": "C:\\Windows\\System32\\svc\u00adhost.exe",
+   "pid": 5000,
+   "parent": 600,
+   "expect": "",
+   "why": ""
+  },
+  {
+   "cls": "variation",
+   "label": "a console host in System32 whose parent is in the chain",
+   "name": "conhost.exe",
+   "path": "C:\\Windows\\System32\\conhost.exe",
+   "pid": 9100,
+   "parent": 9000,
+   "expect": "own-console",
+   "why": "It draws the console window that Palisade runs in."
+  },
+  {
+   "cls": "gap",
+   "label": "the Defender engine reached through short folder names is offered; Windows itself refuses to end it",
+   "name": "MsMpEng.exe",
+   "path": "C:\\PROGRA~3\\MICROS~1\\WINDOW~1\\Platform\\4.18\\MsMpEng.exe",
+   "pid": 5000,
+   "parent": 600,
+   "expect": "",
+   "why": ""
+  }
+ ],
+ "identities": [
+  {
+   "cls": "positive",
+   "label": "the listed process",
+   "pid": 5000,
+   "started": "639000000000000000",
+   "table": [
+    {
+     "pid": 5000,
+     "start": "639000000000000000"
+    }
+   ],
+   "expect": "Running"
+  },
+  {
+   "cls": "positive",
+   "label": "start time five ticks apart (rounding of the two clocks)",
+   "pid": 5000,
+   "started": "639000000000000000",
+   "table": [
+    {
+     "pid": 5000,
+     "start": "639000000000000005"
+    }
+   ],
+   "expect": "Running"
+  },
+  {
+   "cls": "positive",
+   "label": "exactly one microsecond apart",
+   "pid": 5000,
+   "started": "639000000000000000",
+   "table": [
+    {
+     "pid": 5000,
+     "start": "638999999999999990"
+    }
+   ],
+   "expect": "Running"
+  },
+  {
+   "cls": "negative",
+   "label": "the process has ended",
+   "pid": 5000,
+   "started": "639000000000000000",
+   "table": [],
+   "expect": "Ended"
+  },
+  {
+   "cls": "negative",
+   "label": "the id belongs to a process started a second later",
+   "pid": 5000,
+   "started": "639000000000000000",
+   "table": [
+    {
+     "pid": 5000,
+     "start": "639000000010000000"
+    }
+   ],
+   "expect": "Ended"
+  },
+  {
+   "cls": "negative",
+   "label": "the id belongs to a process started eleven ticks later",
+   "pid": 5000,
+   "started": "639000000000000000",
+   "table": [
+    {
+     "pid": 5000,
+     "start": "639000000000000011"
+    }
+   ],
+   "expect": "Ended"
+  },
+  {
+   "cls": "negative",
+   "label": "Windows does not report the start time",
+   "pid": 5000,
+   "started": "639000000000000000",
+   "table": [
+    {
+     "pid": 5000,
+     "start": "-1"
+    }
+   ],
+   "expect": "error"
+  },
+  {
+   "cls": "negative",
+   "label": "the target has no start time",
+   "pid": 5000,
+   "started": "",
+   "table": [
+    {
+     "pid": 5000,
+     "start": "639000000000000000"
+    }
+   ],
+   "expect": "error"
+  },
+  {
+   "cls": "negative",
+   "label": "the start time is not a number",
+   "pid": 5000,
+   "started": "2026-12-04T10:00:00Z",
+   "table": [
+    {
+     "pid": 5000,
+     "start": "639000000000000000"
+    }
+   ],
+   "expect": "error"
+  },
+  {
+   "cls": "negative",
+   "label": "process id 4",
+   "pid": 4,
+   "started": "639000000000000000",
+   "table": [
+    {
+     "pid": 4,
+     "start": "639000000000000000"
+    }
+   ],
+   "expect": "error"
+  },
+  {
+   "cls": "negative",
+   "label": "process id 0 (the text was not a number)",
+   "pid": 0,
+   "started": "639000000000000000",
+   "table": [],
+   "expect": "error"
+  }
+ ],
+ "chains": [
+  {
+   "label": "started from a terminal started from the shell",
+   "pid": 9000,
+   "table": [
+    {
+     "pid": 9000,
+     "start": "300",
+     "parent": 8000
+    },
+    {
+     "pid": 8000,
+     "start": "200",
+     "parent": 7000
+    },
+    {
+     "pid": 7000,
+     "start": "100",
+     "parent": 600
+    }
+   ],
+   "expect": [
+    9000,
+    8000,
+    7000
+   ]
+  },
+  {
+   "label": "the parent id now belongs to a younger process",
+   "pid": 9000,
+   "table": [
+    {
+     "pid": 9000,
+     "start": "300",
+     "parent": 8000
+    },
+    {
+     "pid": 8000,
+     "start": "400",
+     "parent": 7000
+    },
+    {
+     "pid": 7000,
+     "start": "100",
+     "parent": 0
+    }
+   ],
+   "expect": [
+    9000
+   ]
+  },
+  {
+   "label": "the parent has ended",
+   "pid": 9000,
+   "table": [
+    {
+     "pid": 9000,
+     "start": "300",
+     "parent": 8000
+    }
+   ],
+   "expect": [
+    9000
+   ]
+  },
+  {
+   "label": "a loop of parent ids",
+   "pid": 9000,
+   "table": [
+    {
+     "pid": 9000,
+     "start": "300",
+     "parent": 8000
+    },
+    {
+     "pid": 8000,
+     "start": "200",
+     "parent": 9000
+    }
+   ],
+   "expect": [
+    9000,
+    8000
+   ]
+  },
+  {
+   "label": "the chain ends at the kernel",
+   "pid": 9000,
+   "table": [
+    {
+     "pid": 9000,
+     "start": "300",
+     "parent": 4
+    },
+    {
+     "pid": 4,
+     "start": "1",
+     "parent": 0
+    }
+   ],
+   "expect": [
+    9000
+   ]
+  },
+  {
+   "label": "Windows reports nothing about Palisade itself",
+   "pid": 9000,
+   "table": [],
+   "expect": [
+    9000
+   ]
+  }
+ ],
+ "hosts": [
+  {
+   "cls": "positive",
+   "label": "the service host",
+   "path": "C:\\Windows\\System32\\svchost.exe",
+   "expect": true
+  },
+  {
+   "cls": "positive",
+   "label": "the 32-bit service host",
+   "path": "C:\\Windows\\SysWOW64\\svchost.exe",
+   "expect": true
+  },
+  {
+   "cls": "variation",
+   "label": "as the registry of most PCs spells it",
+   "path": "C:\\WINDOWS\\system32\\svchost.exe",
+   "expect": true
+  },
+  {
+   "cls": "negative",
+   "label": "svchost.exe in ProgramData",
+   "path": "C:\\ProgramData\\svchost.exe",
+   "expect": false
+  },
+  {
+   "cls": "negative",
+   "label": "svchost.exe in the Windows folder",
+   "path": "C:\\Windows\\svchost.exe",
+   "expect": false
+  },
+  {
+   "cls": "negative",
+   "label": "svchost.exe in a user profile",
+   "path": "C:\\Users\\u\\AppData\\Roaming\\svchost.exe",
+   "expect": false
+  },
+  {
+   "cls": "negative",
+   "label": "svchost.exe below System32",
+   "path": "C:\\Windows\\System32\\wbem\\svchost.exe",
+   "expect": false
+  },
+  {
+   "cls": "negative",
+   "label": "another program in System32",
+   "path": "C:\\Windows\\System32\\spoolsv.exe",
+   "expect": false
+  },
+  {
+   "cls": "negative",
+   "label": "no program",
+   "path": "",
+   "expect": false
+  },
+  {
+   "cls": "variation",
+   "label": "a soft hyphen in the name",
+   "path": "C:\\Windows\\System32\\svc\u00adhost.exe",
+   "expect": false
+  },
+  {
+   "cls": "gap",
+   "label": "the real host spelled with a step back is rated as a program of its own (it is signed by Windows)",
+   "path": "C:\\Windows\\Temp\\..\\System32\\svchost.exe",
+   "expect": false
+  }
+ ],
+ "shares": [
+  {
+   "cls": "positive",
+   "label": "a share somebody made",
+   "name": "Public",
+   "special": false,
+   "expect": "",
+   "why": ""
+  },
+  {
+   "cls": "positive",
+   "label": "a hidden share somebody made",
+   "name": "Data$",
+   "special": false,
+   "expect": "",
+   "why": ""
+  },
+  {
+   "cls": "positive",
+   "label": "a name that only begins like a drive share",
+   "name": "C$backup",
+   "special": false,
+   "expect": "",
+   "why": ""
+  },
+  {
+   "cls": "negative",
+   "label": "the admin share",
+   "name": "ADMIN$",
+   "special": true,
+   "expect": "own",
+   "why": "Windows creates this share itself and creates it again when the Server service starts."
+  },
+  {
+   "cls": "negative",
+   "label": "a drive share",
+   "name": "C$",
+   "special": true,
+   "expect": "own",
+   "why": "Windows creates this share itself and creates it again when the Server service starts."
+  },
+  {
+   "cls": "negative",
+   "label": "the pipe share",
+   "name": "IPC$",
+   "special": true,
+   "expect": "own",
+   "why": "Windows creates this share itself and creates it again when the Server service starts."
+  },
+  {
+   "cls": "negative",
+   "label": "the printer driver share",
+   "name": "print$",
+   "special": false,
+   "expect": "own",
+   "why": "Windows creates this share itself and creates it again when the Server service starts."
+  },
+  {
+   "cls": "negative",
+   "label": "the logon script share of a domain controller",
+   "name": "NETLOGON",
+   "special": false,
+   "expect": "own",
+   "why": "Windows creates this share itself and creates it again when the Server service starts."
+  },
+  {
+   "cls": "negative",
+   "label": "the policy share of a domain controller",
+   "name": "SYSVOL",
+   "special": false,
+   "expect": "own",
+   "why": "Windows creates this share itself and creates it again when the Server service starts."
+  },
+  {
+   "cls": "negative",
+   "label": "a share Windows marks as its own under an ordinary name",
+   "name": "FAX",
+   "special": true,
+   "expect": "own",
+   "why": "Windows creates this share itself and creates it again when the Server service starts."
+  },
+  {
+   "cls": "variation",
+   "label": "lower case",
+   "name": "sysvol",
+   "special": false,
+   "expect": "own",
+   "why": "Windows creates this share itself and creates it again when the Server service starts."
+  },
+  {
+   "cls": "variation",
+   "label": "a drive share that Windows did not mark",
+   "name": "d$",
+   "special": false,
+   "expect": "own",
+   "why": "Windows creates this share itself and creates it again when the Server service starts."
+  },
+  {
+   "cls": "negative",
+   "label": "no name",
+   "name": "",
+   "special": false,
+   "expect": "name",
+   "why": "This is not a share name."
+  },
+  {
+   "cls": "negative",
+   "label": "a line break at the end of the name",
+   "name": "Public\n",
+   "special": false,
+   "expect": "name",
+   "why": "This is not a share name."
+  },
+  {
+   "cls": "negative",
+   "label": "a name longer than a share name can be",
+   "name": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+   "special": false,
+   "expect": "name",
+   "why": "This is not a share name."
+  }
+ ],
+ "shareList": [
+  "Public",
+  "Data",
+  "Scans [old]",
+  "Team*"
+ ],
+ "finds": [
+  {
+   "label": "the exact name",
+   "name": "Public",
+   "expect": [
+    "Public"
+   ]
+  },
+  {
+   "label": "another case",
+   "name": "public",
+   "expect": [
+    "Public"
+   ]
+  },
+  {
+   "label": "a star is not a pattern",
+   "name": "*",
+   "expect": []
+  },
+  {
+   "label": "a question mark is not a pattern",
+   "name": "Publi?",
+   "expect": []
+  },
+  {
+   "label": "brackets are not a set",
+   "name": "[Pp]ublic",
+   "expect": []
+  },
+  {
+   "label": "a name with brackets finds itself",
+   "name": "Scans [old]",
+   "expect": [
+    "Scans [old]"
+   ]
+  },
+  {
+   "label": "a name with a star finds itself only",
+   "name": "Team*",
+   "expect": [
+    "Team*"
+   ]
+  },
+  {
+   "label": "the beginning of a name",
+   "name": "Pub",
+   "expect": []
+  },
+  {
+   "label": "no name",
+   "name": "",
+   "expect": []
+  }
+ ],
+ "startup": [
+  {
+   "cls": "positive",
+   "label": "a shortcut for all users",
+   "path": "C:\\ProgramData\\Microsoft\\Windows\\Start Menu\\Programs\\Startup\\updater.lnk",
+   "folders": [
+    "C:\\ProgramData\\Microsoft\\Windows\\Start Menu\\Programs\\Startup",
+    "C:\\Users\\u\\AppData\\Roaming\\Microsoft\\Windows\\Start Menu\\Programs\\Startup"
+   ],
+   "expect": "",
+   "why": ""
+  },
+  {
+   "cls": "positive",
+   "label": "a script of the signed-in user",
+   "path": "C:\\Users\\u\\AppData\\Roaming\\Microsoft\\Windows\\Start Menu\\Programs\\Startup\\run.vbs",
+   "folders": [
+    "C:\\ProgramData\\Microsoft\\Windows\\Start Menu\\Programs\\Startup",
+    "C:\\Users\\u\\AppData\\Roaming\\Microsoft\\Windows\\Start Menu\\Programs\\Startup"
+   ],
+   "expect": "",
+   "why": ""
+  },
+  {
+   "cls": "positive",
+   "label": "a program placed in the folder",
+   "path": "C:\\Users\\u\\AppData\\Roaming\\Microsoft\\Windows\\Start Menu\\Programs\\Startup\\helper.exe",
+   "folders": [
+    "C:\\ProgramData\\Microsoft\\Windows\\Start Menu\\Programs\\Startup",
+    "C:\\Users\\u\\AppData\\Roaming\\Microsoft\\Windows\\Start Menu\\Programs\\Startup"
+   ],
+   "expect": "",
+   "why": ""
+  },
+  {
+   "cls": "positive",
+   "label": "a name with brackets and a second dot",
+   "path": "C:\\ProgramData\\Microsoft\\Windows\\Start Menu\\Programs\\Startup\\tool [x64].v2.cmd",
+   "folders": [
+    "C:\\ProgramData\\Microsoft\\Windows\\Start Menu\\Programs\\Startup",
+    "C:\\Users\\u\\AppData\\Roaming\\Microsoft\\Windows\\Start Menu\\Programs\\Startup"
+   ],
+   "expect": "",
+   "why": ""
+  },
+  {
+   "cls": "variation",
+   "label": "the folder in another case",
+   "path": "C:\\PROGRAMDATA\\MICROSOFT\\WINDOWS\\START MENU\\PROGRAMS\\STARTUP\\updater.lnk",
+   "folders": [
+    "C:\\ProgramData\\Microsoft\\Windows\\Start Menu\\Programs\\Startup",
+    "C:\\Users\\u\\AppData\\Roaming\\Microsoft\\Windows\\Start Menu\\Programs\\Startup"
+   ],
+   "expect": "",
+   "why": ""
+  },
+  {
+   "cls": "negative",
+   "label": "a folder below the Startup folder",
+   "path": "C:\\ProgramData\\Microsoft\\Windows\\Start Menu\\Programs\\Startup\\sub\\updater.lnk",
+   "folders": [
+    "C:\\ProgramData\\Microsoft\\Windows\\Start Menu\\Programs\\Startup",
+    "C:\\Users\\u\\AppData\\Roaming\\Microsoft\\Windows\\Start Menu\\Programs\\Startup"
+   ],
+   "expect": "outside",
+   "why": "The file is not directly inside a Startup folder of this PC or of the signed-in user."
+  },
+  {
+   "cls": "negative",
+   "label": "a file somewhere else",
+   "path": "C:\\Temp\\updater.lnk",
+   "folders": [
+    "C:\\ProgramData\\Microsoft\\Windows\\Start Menu\\Programs\\Startup",
+    "C:\\Users\\u\\AppData\\Roaming\\Microsoft\\Windows\\Start Menu\\Programs\\Startup"
+   ],
+   "expect": "outside",
+   "why": "The file is not directly inside a Startup folder of this PC or of the signed-in user."
+  },
+  {
+   "cls": "negative",
+   "label": "the Startup folder of another profile",
+   "path": "C:\\Users\\other\\AppData\\Roaming\\Microsoft\\Windows\\Start Menu\\Programs\\Startup\\x.lnk",
+   "folders": [
+    "C:\\ProgramData\\Microsoft\\Windows\\Start Menu\\Programs\\Startup",
+    "C:\\Users\\u\\AppData\\Roaming\\Microsoft\\Windows\\Start Menu\\Programs\\Startup"
+   ],
+   "expect": "outside",
+   "why": "The file is not directly inside a Startup folder of this PC or of the signed-in user."
+  },
+  {
+   "cls": "negative",
+   "label": "the file that describes the folder",
+   "path": "C:\\ProgramData\\Microsoft\\Windows\\Start Menu\\Programs\\Startup\\desktop.ini",
+   "folders": [
+    "C:\\ProgramData\\Microsoft\\Windows\\Start Menu\\Programs\\Startup",
+    "C:\\Users\\u\\AppData\\Roaming\\Microsoft\\Windows\\Start Menu\\Programs\\Startup"
+   ],
+   "expect": "ini",
+   "why": "desktop.ini only describes the folder; Windows does not start it."
+  },
+  {
+   "cls": "variation",
+   "label": "the same in capitals",
+   "path": "C:\\ProgramData\\Microsoft\\Windows\\Start Menu\\Programs\\Startup\\DESKTOP.INI",
+   "folders": [
+    "C:\\ProgramData\\Microsoft\\Windows\\Start Menu\\Programs\\Startup",
+    "C:\\Users\\u\\AppData\\Roaming\\Microsoft\\Windows\\Start Menu\\Programs\\Startup"
+   ],
+   "expect": "ini",
+   "why": "desktop.ini only describes the folder; Windows does not start it."
+  },
+  {
+   "cls": "negative",
+   "label": "a second data stream",
+   "path": "C:\\ProgramData\\Microsoft\\Windows\\Start Menu\\Programs\\Startup\\updater.lnk:payload",
+   "folders": [
+    "C:\\ProgramData\\Microsoft\\Windows\\Start Menu\\Programs\\Startup",
+    "C:\\Users\\u\\AppData\\Roaming\\Microsoft\\Windows\\Start Menu\\Programs\\Startup"
+   ],
+   "expect": "name",
+   "why": "Windows cannot address a file of this name in the normal way, so Palisade leaves it alone. Remove it by hand."
+  },
+  {
+   "cls": "negative",
+   "label": "a name that ends in a dot",
+   "path": "C:\\ProgramData\\Microsoft\\Windows\\Start Menu\\Programs\\Startup\\updater.lnk.",
+   "folders": [
+    "C:\\ProgramData\\Microsoft\\Windows\\Start Menu\\Programs\\Startup",
+    "C:\\Users\\u\\AppData\\Roaming\\Microsoft\\Windows\\Start Menu\\Programs\\Startup"
+   ],
+   "expect": "name",
+   "why": "Windows cannot address a file of this name in the normal way, so Palisade leaves it alone. Remove it by hand."
+  },
+  {
+   "cls": "negative",
+   "label": "a name that ends in a space",
+   "path": "C:\\ProgramData\\Microsoft\\Windows\\Start Menu\\Programs\\Startup\\updater.lnk ",
+   "folders": [
+    "C:\\ProgramData\\Microsoft\\Windows\\Start Menu\\Programs\\Startup",
+    "C:\\Users\\u\\AppData\\Roaming\\Microsoft\\Windows\\Start Menu\\Programs\\Startup"
+   ],
+   "expect": "name",
+   "why": "Windows cannot address a file of this name in the normal way, so Palisade leaves it alone. Remove it by hand."
+  },
+  {
+   "cls": "negative",
+   "label": "a pattern",
+   "path": "C:\\ProgramData\\Microsoft\\Windows\\Start Menu\\Programs\\Startup\\*.lnk",
+   "folders": [
+    "C:\\ProgramData\\Microsoft\\Windows\\Start Menu\\Programs\\Startup",
+    "C:\\Users\\u\\AppData\\Roaming\\Microsoft\\Windows\\Start Menu\\Programs\\Startup"
+   ],
+   "expect": "name",
+   "why": "Windows cannot address a file of this name in the normal way, so Palisade leaves it alone. Remove it by hand."
+  },
+  {
+   "cls": "negative",
+   "label": "the folder itself",
+   "path": "C:\\ProgramData\\Microsoft\\Windows\\Start Menu\\Programs\\Startup\\",
+   "folders": [
+    "C:\\ProgramData\\Microsoft\\Windows\\Start Menu\\Programs\\Startup",
+    "C:\\Users\\u\\AppData\\Roaming\\Microsoft\\Windows\\Start Menu\\Programs\\Startup"
+   ],
+   "expect": "name",
+   "why": "Windows cannot address a file of this name in the normal way, so Palisade leaves it alone. Remove it by hand."
+  },
+  {
+   "cls": "negative",
+   "label": "a step back out of the folder and in again",
+   "path": "C:\\ProgramData\\Microsoft\\Windows\\Start Menu\\Programs\\Startup\\..\\Startup\\updater.lnk",
+   "folders": [
+    "C:\\ProgramData\\Microsoft\\Windows\\Start Menu\\Programs\\Startup",
+    "C:\\Users\\u\\AppData\\Roaming\\Microsoft\\Windows\\Start Menu\\Programs\\Startup"
+   ],
+   "expect": "outside",
+   "why": "The file is not directly inside a Startup folder of this PC or of the signed-in user."
+  },
+  {
+   "cls": "negative",
+   "label": "a relative path",
+   "path": "updater.lnk",
+   "folders": [
+    "C:\\ProgramData\\Microsoft\\Windows\\Start Menu\\Programs\\Startup",
+    "C:\\Users\\u\\AppData\\Roaming\\Microsoft\\Windows\\Start Menu\\Programs\\Startup"
+   ],
+   "expect": "local",
+   "why": "The file is not on a local drive. Remove it where its Startup folder is kept."
+  },
+  {
+   "cls": "negative",
+   "label": "a Startup folder on a file server",
+   "path": "\\\\server\\profiles\\u\\Startup\\updater.lnk",
+   "folders": [
+    "\\\\server\\profiles\\u\\Startup"
+   ],
+   "expect": "local",
+   "why": "The file is not on a local drive. Remove it where its Startup folder is kept."
+  },
+  {
+   "cls": "negative",
+   "label": "a quote in the path",
+   "path": "C:\\ProgramData\\Microsoft\\Windows\\Start Menu\\Programs\\Startup\\up\"dater.lnk",
+   "folders": [
+    "C:\\ProgramData\\Microsoft\\Windows\\Start Menu\\Programs\\Startup",
+    "C:\\Users\\u\\AppData\\Roaming\\Microsoft\\Windows\\Start Menu\\Programs\\Startup"
+   ],
+   "expect": "chars",
+   "why": "This is not a usable file path."
+  },
+  {
+   "cls": "negative",
+   "label": "a control character in the path",
+   "path": "C:\\ProgramData\\Microsoft\\Windows\\Start Menu\\Programs\\Startup\\up\tdater.lnk",
+   "folders": [
+    "C:\\ProgramData\\Microsoft\\Windows\\Start Menu\\Programs\\Startup",
+    "C:\\Users\\u\\AppData\\Roaming\\Microsoft\\Windows\\Start Menu\\Programs\\Startup"
+   ],
+   "expect": "chars",
+   "why": "This is not a usable file path."
+  },
+  {
+   "cls": "negative",
+   "label": "no path",
+   "path": "",
+   "folders": [
+    "C:\\ProgramData\\Microsoft\\Windows\\Start Menu\\Programs\\Startup",
+    "C:\\Users\\u\\AppData\\Roaming\\Microsoft\\Windows\\Start Menu\\Programs\\Startup"
+   ],
+   "expect": "chars",
+   "why": "This is not a usable file path."
+  },
+  {
+   "cls": "negative",
+   "label": "a forward slash in the last part: Windows would look in a folder below",
+   "path": "C:\\ProgramData\\Microsoft\\Windows\\Start Menu\\Programs\\Startup\\sub/updater.lnk",
+   "folders": [
+    "C:\\ProgramData\\Microsoft\\Windows\\Start Menu\\Programs\\Startup",
+    "C:\\Users\\u\\AppData\\Roaming\\Microsoft\\Windows\\Start Menu\\Programs\\Startup"
+   ],
+   "expect": "chars",
+   "why": "This is not a usable file path."
+  },
+  {
+   "cls": "negative",
+   "label": "the root of a drive set as Startup folder",
+   "path": "C:\\updater.lnk",
+   "folders": [
+    "C:\\"
+   ],
+   "expect": "outside",
+   "why": "The file is not directly inside a Startup folder of this PC or of the signed-in user."
+  },
+  {
+   "cls": "gap",
+   "label": "forward slashes are refused although Windows would find the file",
+   "path": "C:/ProgramData/Microsoft/Windows/Start Menu/Programs/Startup/updater.lnk",
+   "folders": [
+    "C:\\ProgramData\\Microsoft\\Windows\\Start Menu\\Programs\\Startup",
+    "C:\\Users\\u\\AppData\\Roaming\\Microsoft\\Windows\\Start Menu\\Programs\\Startup"
+   ],
+   "expect": "chars",
+   "why": "This is not a usable file path."
+  },
+  {
+   "cls": "variation",
+   "label": "a file name that begins with a combining mark, directly in the folder",
+   "path": "C:\\ProgramData\\Microsoft\\Windows\\Start Menu\\Programs\\Startup\\\u0301x.lnk",
+   "folders": [
+    "C:\\ProgramData\\Microsoft\\Windows\\Start Menu\\Programs\\Startup",
+    "C:\\Users\\u\\AppData\\Roaming\\Microsoft\\Windows\\Start Menu\\Programs\\Startup"
+   ],
+   "expect": "",
+   "why": ""
+  },
+  {
+   "cls": "variation",
+   "label": "the same in a folder below: the last separator is the one before the mark",
+   "path": "C:\\ProgramData\\Microsoft\\Windows\\Start Menu\\Programs\\Startup\\sub\\\u0301x.lnk",
+   "folders": [
+    "C:\\ProgramData\\Microsoft\\Windows\\Start Menu\\Programs\\Startup",
+    "C:\\Users\\u\\AppData\\Roaming\\Microsoft\\Windows\\Start Menu\\Programs\\Startup"
+   ],
+   "expect": "outside",
+   "why": "The file is not directly inside a Startup folder of this PC or of the signed-in user."
+  },
+  {
+   "cls": "variation",
+   "label": "a folder whose name is Startup with a soft hyphen after it",
+   "path": "C:\\ProgramData\\Microsoft\\Windows\\Start Menu\\Programs\\Startup\u00ad\\x.lnk",
+   "folders": [
+    "C:\\ProgramData\\Microsoft\\Windows\\Start Menu\\Programs\\Startup",
+    "C:\\Users\\u\\AppData\\Roaming\\Microsoft\\Windows\\Start Menu\\Programs\\Startup"
+   ],
+   "expect": "outside",
+   "why": "The file is not directly inside a Startup folder of this PC or of the signed-in user."
+  }
+ ],
+ "subscriptions": [
+  {
+   "cls": "positive",
+   "label": "one consumer, one filter, one binding",
+   "class": "CommandLineEventConsumer",
+   "name": "Updater",
+   "world": {
+    "consumers": [
+     {
+      "class": "CommandLineEventConsumer",
+      "name": "Updater",
+      "CommandLineTemplate": "powershell -enc AAAA"
+     }
+    ],
+    "filters": [
+     {
+      "name": "UpdFilter"
+     }
+    ],
+    "bindings": [
+     {
+      "consumer": {
+       "class": "CommandLineEventConsumer",
+       "name": "Updater"
+      },
+      "filter": {
+       "class": "__EventFilter",
+       "name": "UpdFilter"
+      }
+     }
+    ]
+   },
+   "expect": [
+    [
+     "binding",
+     0
+    ],
+    [
+     "consumer",
+     "CommandLineEventConsumer",
+     "Updater"
+    ],
+    [
+     "filter",
+     "UpdFilter"
+    ]
+   ]
+  },
+  {
+   "cls": "positive",
+   "label": "a filter that another consumer also uses stays",
+   "class": "CommandLineEventConsumer",
+   "name": "A",
+   "world": {
+    "consumers": [
+     {
+      "class": "CommandLineEventConsumer",
+      "name": "A"
+     },
+     {
+      "class": "CommandLineEventConsumer",
+      "name": "B"
+     }
+    ],
+    "filters": [
+     {
+      "name": "Shared"
+     }
+    ],
+    "bindings": [
+     {
+      "consumer": {
+       "class": "CommandLineEventConsumer",
+       "name": "A"
+      },
+      "filter": {
+       "name": "Shared"
+      }
+     },
+     {
+      "consumer": {
+       "class": "CommandLineEventConsumer",
+       "name": "B"
+      },
+      "filter": {
+       "name": "Shared"
+      }
+     }
+    ]
+   },
+   "expect": [
+    [
+     "binding",
+     0
+    ],
+    [
+     "consumer",
+     "CommandLineEventConsumer",
+     "A"
+    ]
+   ]
+  },
+  {
+   "cls": "positive",
+   "label": "two classes with a consumer of the same name",
+   "class": "CommandLineEventConsumer",
+   "name": "X",
+   "world": {
+    "consumers": [
+     {
+      "class": "CommandLineEventConsumer",
+      "name": "X"
+     },
+     {
+      "class": "ActiveScriptEventConsumer",
+      "name": "X",
+      "ScriptText": "CreateObject(\"WScript.Shell\").Run \"calc\""
+     }
+    ],
+    "filters": [
+     {
+      "name": "F1"
+     },
+     {
+      "name": "F2"
+     }
+    ],
+    "bindings": [
+     {
+      "consumer": {
+       "class": "CommandLineEventConsumer",
+       "name": "X"
+      },
+      "filter": {
+       "name": "F1"
+      }
+     },
+     {
+      "consumer": {
+       "class": "ActiveScriptEventConsumer",
+       "name": "X"
+      },
+      "filter": {
+       "name": "F2"
+      }
+     }
+    ]
+   },
+   "expect": [
+    [
+     "binding",
+     0
+    ],
+    [
+     "consumer",
+     "CommandLineEventConsumer",
+     "X"
+    ],
+    [
+     "filter",
+     "F1"
+    ]
+   ]
+  },
+  {
+   "cls": "positive",
+   "label": "bound to two filters, one of them shared",
+   "class": "ActiveScriptEventConsumer",
+   "name": "Twice",
+   "world": {
+    "consumers": [
+     {
+      "class": "ActiveScriptEventConsumer",
+      "name": "Twice"
+     },
+     {
+      "class": "CommandLineEventConsumer",
+      "name": "Other"
+     }
+    ],
+    "filters": [
+     {
+      "name": "Own"
+     },
+     {
+      "name": "Shared"
+     },
+     {
+      "name": "Unrelated"
+     }
+    ],
+    "bindings": [
+     {
+      "consumer": {
+       "class": "ActiveScriptEventConsumer",
+       "name": "Twice"
+      },
+      "filter": {
+       "name": "Own"
+      }
+     },
+     {
+      "consumer": {
+       "class": "ActiveScriptEventConsumer",
+       "name": "Twice"
+      },
+      "filter": {
+       "name": "Shared"
+      }
+     },
+     {
+      "consumer": {
+       "class": "CommandLineEventConsumer",
+       "name": "Other"
+      },
+      "filter": {
+       "name": "Shared"
+      }
+     }
+    ]
+   },
+   "expect": [
+    [
+     "binding",
+     0
+    ],
+    [
+     "binding",
+     1
+    ],
+    [
+     "consumer",
+     "ActiveScriptEventConsumer",
+     "Twice"
+    ],
+    [
+     "filter",
+     "Own"
+    ]
+   ]
+  },
+  {
+   "cls": "positive",
+   "label": "a consumer nothing is bound to",
+   "class": "CommandLineEventConsumer",
+   "name": "Orphan",
+   "world": {
+    "consumers": [
+     {
+      "class": "CommandLineEventConsumer",
+      "name": "Orphan"
+     }
+    ],
+    "filters": [
+     {
+      "name": "Lonely"
+     }
+    ],
+    "bindings": []
+   },
+   "expect": [
+    [
+     "consumer",
+     "CommandLineEventConsumer",
+     "Orphan"
+    ]
+   ]
+  },
+  {
+   "cls": "variation",
+   "label": "the binding gives object paths instead of objects",
+   "class": "CommandLineEventConsumer",
+   "name": "Pathy",
+   "world": {
+    "consumers": [
+     {
+      "class": "CommandLineEventConsumer",
+      "name": "Pathy"
+     }
+    ],
+    "filters": [
+     {
+      "name": "PF"
+     }
+    ],
+    "bindings": [
+     {
+      "consumer": "\\\\PC\\ROOT\\subscription:CommandLineEventConsumer.Name=\"Pathy\"",
+      "filter": "__EventFilter.Name=\"PF\""
+     }
+    ]
+   },
+   "expect": [
+    [
+     "binding",
+     0
+    ],
+    [
+     "consumer",
+     "CommandLineEventConsumer",
+     "Pathy"
+    ],
+    [
+     "filter",
+     "PF"
+    ]
+   ]
+  },
+  {
+   "cls": "variation",
+   "label": "a quote and a backslash in the name, as an object path",
+   "class": "CommandLineEventConsumer",
+   "name": "a\"b\\c",
+   "world": {
+    "consumers": [
+     {
+      "class": "CommandLineEventConsumer",
+      "name": "a\"b\\c"
+     }
+    ],
+    "filters": [
+     {
+      "name": "QF"
+     }
+    ],
+    "bindings": [
+     {
+      "consumer": "CommandLineEventConsumer.Name=\"a\\\"b\\\\c\"",
+      "filter": "__EventFilter.Name=\"QF\""
+     }
+    ]
+   },
+   "expect": [
+    [
+     "binding",
+     0
+    ],
+    [
+     "consumer",
+     "CommandLineEventConsumer",
+     "a\"b\\c"
+    ],
+    [
+     "filter",
+     "QF"
+    ]
+   ]
+  },
+  {
+   "cls": "variation",
+   "label": "the name asked for in another case",
+   "class": "commandlineeventconsumer",
+   "name": "UPDATER",
+   "world": {
+    "consumers": [
+     {
+      "class": "CommandLineEventConsumer",
+      "name": "Updater"
+     }
+    ],
+    "filters": [
+     {
+      "name": "UpdFilter"
+     }
+    ],
+    "bindings": [
+     {
+      "consumer": {
+       "class": "CommandLineEventConsumer",
+       "name": "updater"
+      },
+      "filter": {
+       "name": "updfilter"
+      }
+     }
+    ]
+   },
+   "expect": [
+    [
+     "binding",
+     0
+    ],
+    [
+     "consumer",
+     "CommandLineEventConsumer",
+     "Updater"
+    ],
+    [
+     "filter",
+     "UpdFilter"
+    ]
+   ]
+  },
+  {
+   "cls": "negative",
+   "label": "a binding names the consumer without its class: nothing is touched",
+   "class": "CommandLineEventConsumer",
+   "name": "Vague",
+   "world": {
+    "consumers": [
+     {
+      "class": "CommandLineEventConsumer",
+      "name": "Vague"
+     },
+     {
+      "class": "ActiveScriptEventConsumer",
+      "name": "Vague"
+     }
+    ],
+    "filters": [
+     {
+      "name": "VF"
+     }
+    ],
+    "bindings": [
+     {
+      "consumer": {
+       "name": "Vague"
+      },
+      "filter": {
+       "name": "VF"
+      }
+     }
+    ]
+   },
+   "expect": "error"
+  },
+  {
+   "cls": "negative",
+   "label": "the event log consumer Windows installs",
+   "class": "NTEventLogEventConsumer",
+   "name": "SCM Event Log Consumer",
+   "world": {
+    "consumers": [
+     {
+      "class": "NTEventLogEventConsumer",
+      "name": "SCM Event Log Consumer"
+     }
+    ],
+    "filters": [
+     {
+      "name": "SCM Event Log Filter"
+     }
+    ],
+    "bindings": [
+     {
+      "consumer": {
+       "class": "NTEventLogEventConsumer",
+       "name": "SCM Event Log Consumer"
+      },
+      "filter": {
+       "name": "SCM Event Log Filter"
+      }
+     }
+    ]
+   },
+   "expect": "error"
+  },
+  {
+   "cls": "negative",
+   "label": "the test consumer of Windows with its own command",
+   "class": "CommandLineEventConsumer",
+   "name": "BVTConsumer",
+   "world": {
+    "consumers": [
+     {
+      "class": "CommandLineEventConsumer",
+      "name": "BVTConsumer",
+      "CommandLineTemplate": "cscript KernCap.vbs"
+     }
+    ],
+    "filters": [
+     {
+      "name": "BVTFilter"
+     }
+    ],
+    "bindings": [
+     {
+      "consumer": {
+       "class": "CommandLineEventConsumer",
+       "name": "BVTConsumer"
+      },
+      "filter": {
+       "name": "BVTFilter"
+      }
+     }
+    ]
+   },
+   "expect": "error"
+  },
+  {
+   "cls": "variation",
+   "label": "the name of the test consumer with another command",
+   "class": "CommandLineEventConsumer",
+   "name": "BVTConsumer",
+   "world": {
+    "consumers": [
+     {
+      "class": "CommandLineEventConsumer",
+      "name": "BVTConsumer",
+      "CommandLineTemplate": "cmd /c C:\\Users\\Public\\a.bat"
+     }
+    ],
+    "filters": [
+     {
+      "name": "BVTFilter"
+     }
+    ],
+    "bindings": [
+     {
+      "consumer": {
+       "class": "CommandLineEventConsumer",
+       "name": "BVTConsumer"
+      },
+      "filter": {
+       "name": "BVTFilter"
+      }
+     }
+    ]
+   },
+   "expect": [
+    [
+     "binding",
+     0
+    ],
+    [
+     "consumer",
+     "CommandLineEventConsumer",
+     "BVTConsumer"
+    ],
+    [
+     "filter",
+     "BVTFilter"
+    ]
+   ]
+  },
+  {
+   "cls": "negative",
+   "label": "no such consumer",
+   "class": "CommandLineEventConsumer",
+   "name": "Gone",
+   "world": {
+    "consumers": [
+     {
+      "class": "CommandLineEventConsumer",
+      "name": "Other"
+     }
+    ],
+    "filters": [
+     {
+      "name": "OF"
+     }
+    ],
+    "bindings": [
+     {
+      "consumer": {
+       "class": "CommandLineEventConsumer",
+       "name": "Other"
+      },
+      "filter": {
+       "name": "OF"
+      }
+     }
+    ]
+   },
+   "expect": []
+  },
+  {
+   "cls": "negative",
+   "label": "a class name that is not a class name",
+   "class": "CommandLineEventConsumer; x",
+   "name": "Updater",
+   "world": {
+    "consumers": [
+     {
+      "class": "CommandLineEventConsumer",
+      "name": "Updater"
+     }
+    ],
+    "filters": [],
+    "bindings": []
+   },
+   "expect": "error"
+  },
+  {
+   "cls": "negative",
+   "label": "no name",
+   "class": "CommandLineEventConsumer",
+   "name": "",
+   "world": {
+    "consumers": [
+     {
+      "class": "CommandLineEventConsumer",
+      "name": "Updater"
+     }
+    ],
+    "filters": [],
+    "bindings": []
+   },
+   "expect": "error"
+  }
+ ],
+ "knownLsa": [
+  "msv1_0",
+  "kerberos",
+  "wdigest",
+  "tspkg",
+  "pku2u",
+  "cloudap",
+  "schannel",
+  "scecli",
+  "\"\"",
+  ""
+ ],
+ "exact": [
+  {
+   "cls": "positive",
+   "label": "a stock package",
+   "text": "msv1_0",
+   "expect": true
+  },
+  {
+   "cls": "negative",
+   "label": "a package that is not stock",
+   "text": "mimilib",
+   "expect": false
+  },
+  {
+   "cls": "variation",
+   "label": "a stock name with a soft hyphen inside",
+   "text": "msv1\u00ad_0",
+   "expect": false
+  },
+  {
+   "cls": "variation",
+   "label": "a stock name with a NUL after it",
+   "text": "kerberos\u0000",
+   "expect": false
+  },
+  {
+   "cls": "variation",
+   "label": "a stock name with a space after it",
+   "text": "schannel ",
+   "expect": false
+  }
+ ],
+ "journal": [
+  {
+   "kind": "Process",
+   "mode": "Restore",
+   "own": true,
+   "desired": "Running",
+   "expect": "never"
+  },
+  {
+   "kind": "Process",
+   "mode": "Restore",
+   "own": true,
+   "desired": "Ended",
+   "expect": "never"
+  },
+  {
+   "kind": "Process",
+   "mode": "Restore",
+   "own": false,
+   "desired": "Running",
+   "expect": "never"
+  },
+  {
+   "kind": "Process",
+   "mode": "Restore",
+   "own": false,
+   "desired": "Ended",
+   "expect": "never"
+  },
+  {
+   "kind": "Process",
+   "mode": "Replay",
+   "own": true,
+   "desired": "Running",
+   "expect": "never"
+  },
+  {
+   "kind": "Process",
+   "mode": "Replay",
+   "own": true,
+   "desired": "Ended",
+   "expect": "never"
+  },
+  {
+   "kind": "Process",
+   "mode": "Replay",
+   "own": false,
+   "desired": "Running",
+   "expect": "never"
+  },
+  {
+   "kind": "Process",
+   "mode": "Replay",
+   "own": false,
+   "desired": "Ended",
+   "expect": "never"
+  },
+  {
+   "kind": "WmiSub",
+   "mode": "Restore",
+   "own": true,
+   "desired": "Present",
+   "expect": "never"
+  },
+  {
+   "kind": "WmiSub",
+   "mode": "Restore",
+   "own": true,
+   "desired": "Absent",
+   "expect": "never"
+  },
+  {
+   "kind": "WmiSub",
+   "mode": "Restore",
+   "own": false,
+   "desired": "Present",
+   "expect": "never"
+  },
+  {
+   "kind": "WmiSub",
+   "mode": "Restore",
+   "own": false,
+   "desired": "Absent",
+   "expect": "never"
+  },
+  {
+   "kind": "WmiSub",
+   "mode": "Replay",
+   "own": true,
+   "desired": "Present",
+   "expect": "never"
+  },
+  {
+   "kind": "WmiSub",
+   "mode": "Replay",
+   "own": true,
+   "desired": "Absent",
+   "expect": "blocked"
+  },
+  {
+   "kind": "WmiSub",
+   "mode": "Replay",
+   "own": false,
+   "desired": "Present",
+   "expect": "never"
+  },
+  {
+   "kind": "WmiSub",
+   "mode": "Replay",
+   "own": false,
+   "desired": "Absent",
+   "expect": "blocked"
+  },
+  {
+   "kind": "Share",
+   "mode": "Restore",
+   "own": true,
+   "desired": "Shared",
+   "expect": "never"
+  },
+  {
+   "kind": "Share",
+   "mode": "Restore",
+   "own": true,
+   "desired": "Absent",
+   "expect": "never"
+  },
+  {
+   "kind": "Share",
+   "mode": "Restore",
+   "own": false,
+   "desired": "Shared",
+   "expect": "never"
+  },
+  {
+   "kind": "Share",
+   "mode": "Restore",
+   "own": false,
+   "desired": "Absent",
+   "expect": "never"
+  },
+  {
+   "kind": "Share",
+   "mode": "Replay",
+   "own": true,
+   "desired": "Shared",
+   "expect": "never"
+  },
+  {
+   "kind": "Share",
+   "mode": "Replay",
+   "own": true,
+   "desired": "Absent",
+   "expect": "blocked"
+  },
+  {
+   "kind": "Share",
+   "mode": "Replay",
+   "own": false,
+   "desired": "Shared",
+   "expect": "never"
+  },
+  {
+   "kind": "Share",
+   "mode": "Replay",
+   "own": false,
+   "desired": "Absent",
+   "expect": "blocked"
+  },
+  {
+   "kind": "StartupFile",
+   "mode": "Restore",
+   "own": true,
+   "desired": "Present",
+   "expect": "allowed"
+  },
+  {
+   "kind": "StartupFile",
+   "mode": "Restore",
+   "own": true,
+   "desired": "Absent",
+   "expect": "allowed"
+  },
+  {
+   "kind": "StartupFile",
+   "mode": "Restore",
+   "own": false,
+   "desired": "Present",
+   "expect": "never"
+  },
+  {
+   "kind": "StartupFile",
+   "mode": "Restore",
+   "own": false,
+   "desired": "Absent",
+   "expect": "allowed"
+  },
+  {
+   "kind": "StartupFile",
+   "mode": "Replay",
+   "own": true,
+   "desired": "Present",
+   "expect": "allowed"
+  },
+  {
+   "kind": "StartupFile",
+   "mode": "Replay",
+   "own": true,
+   "desired": "Absent",
+   "expect": "allowed"
+  },
+  {
+   "kind": "StartupFile",
+   "mode": "Replay",
+   "own": false,
+   "desired": "Present",
+   "expect": "never"
+  },
+  {
+   "kind": "StartupFile",
+   "mode": "Replay",
+   "own": false,
+   "desired": "Absent",
+   "expect": "allowed"
+  }
+ ],
+ "equal": [
+  {
+   "kind": "Process",
+   "a": {
+    "State": "Running",
+    "Name": "x.exe"
+   },
+   "b": {
+    "State": "Ended"
+   },
+   "expect": false
+  },
+  {
+   "kind": "Process",
+   "a": {
+    "State": "Ended"
+   },
+   "b": {
+    "State": "Ended"
+   },
+   "expect": true
+  },
+  {
+   "kind": "WmiSub",
+   "a": {
+    "State": "Present",
+    "Runs": "cmd"
+   },
+   "b": {
+    "State": "Absent"
+   },
+   "expect": false
+  },
+  {
+   "kind": "Share",
+   "a": {
+    "State": "Absent"
+   },
+   "b": {
+    "State": "Absent"
+   },
+   "expect": true
+  },
+  {
+   "kind": "StartupFile",
+   "a": {
+    "State": "Present",
+    "Sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+   },
+   "b": {
+    "State": "Absent"
+   },
+   "expect": false
+  },
+  {
+   "kind": "StartupFile",
+   "a": {
+    "State": "Present",
+    "Sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+   },
+   "b": {
+    "State": "Present",
+    "Sha256": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+   },
+   "expect": true
+  },
+  {
+   "kind": "StartupFile",
+   "a": {
+    "State": "Present",
+    "Sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+   },
+   "b": {
+    "State": "Present",
+    "Sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+   },
+   "expect": false
+  },
+  {
+   "kind": "StartupFile",
+   "a": {
+    "State": "Present",
+    "Sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+   },
+   "b": {
+    "State": "Present"
+   },
+   "expect": true
+  },
+  {
+   "kind": "StartupFile",
+   "a": {
+    "State": "Absent"
+   },
+   "b": {
+    "State": "Absent"
+   },
+   "expect": true
+  }
+ ]
+}

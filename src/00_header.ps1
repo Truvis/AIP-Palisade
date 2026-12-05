@@ -1,0 +1,322 @@
+<#
+.SYNOPSIS
+    Palisade - Windows 10/11 security posture scanner, hardening console and change journal.
+
+.DESCRIPTION
+    Palisade scans a Windows 10/11 workstation against 565 checks: 227 curated checks (Defender,
+    ASR, firewall, network protocols, remote access, credential protection, UAC, script execution,
+    logging, platform integrity, data protection, service integrity, opt-in lockdown switches)
+    and 338 generated from the Microsoft Security Baseline. It also inventories what is running
+    and persisting (services, drivers, scheduled tasks, autostart locations, WMI subscriptions,
+    listeners, software, accounts,
+    shares, firewall rules, root certificates, policy values). Every item is classified as Windows
+    default, Microsoft, third-party, unsigned or suspicious.
+
+    Every check says what it does and which side effects people may notice once it is applied,
+    and whether that was verified against Microsoft documentation or inferred. The text appears in
+    the detail pane, as a tooltip on each row, and in the review dialog before anything changes.
+
+    Every change goes through: plan -> before/after preview -> apply -> verify (re-read) ->
+    append to a hash-chained JSONL change journal. Journal files can be used to roll back
+    (restore BEFORE values) or replay (apply AFTER values) on this or another machine.
+
+    The inventory also reads the places where Windows starts a program or loads a DLL by itself, by
+    the autostart categories of Sysinternals Autoruns (logon, Explorer, boot execute, image hijacks,
+    known DLLs, Winlogon, services, Winsock, print, LSA, codecs, Office), and lists what is there beyond
+    the content of a default Windows. It reads scheduled tasks hidden from Task Scheduler, Store apps
+    with how each was signed, and installed software that no longer gets security updates.
+
+    In the window, a setting is switched from its list: every row of the Security settings, Quick
+    hardening and Top findings lists has a Hardened tick box, and a double-click or Enter does the same as
+    the box. A review shows the one change first; after Apply the row is read again in place. A box that
+    cannot be clicked says why when the pointer is on it. Alt+Enter or a right-click opens a row of any
+    list: what it is, its current state, and every way to change it, each with the value it would write or
+    the reason it is not available now. A row Palisade only reads says where it is changed and opens that
+    Windows page. A double-click on a finding goes to the items its check flagged, and every command that
+    shows items elsewhere in the window selects them there.
+
+    The window comes in two themes, Light and Graphite, and takes the one that fits the Windows app mode
+    (-Theme chooses). A Windows contrast theme is followed with the system colours.
+
+    Every kind of listed item has a way to change it from Palisade: a running process can be ended, a WMI
+    event subscription removed, a folder unshared, and a file taken out of a Startup folder into a
+    quarantine folder (and put back). The first three cannot be undone from the journal; the journal
+    entry keeps what was there. A check for a setting that only newer Windows releases have is shown as
+    not applicable on an older release, with the release it needs.
+
+    Profiles are JSON files (format palisade.profile/1) that pick catalog checks and a mode for each.
+    Nine are built in (Essential, Strict, Microsoft Security Baseline, Home PC, Gaming PC, Developer
+    workstation, Small office, Travel laptop, High security); *.json files in the profiles folder next
+    to the script and in the data folder's Profiles folder are loaded too.
+
+    Modes (everything the window does has a command-line form; see README "Command line"):
+      (default)       WPF GUI. Relaunches as STA / 64-bit / elevated when needed.
+      -NoGui          Headless scan (alias -Scan); writes JSON, CSV and HTML reports. Never changes settings.
+      -Profile, -Check, -Toggle, -ToggleOff, -InventoryAction, -Restore, -Replay
+                      Plan changes and print the preview. Nothing changes without -Apply, which asks for
+                      confirmation (-Confirm:$false skips it, -WhatIf only previews).
+      -ListProfiles, -ListToggles, -ListInventory, -Journal, -ExportJournal, -SaveProfile
+                      List or save without changing settings.
+      -ListChecks     Exports the check catalog (works on any OS with PowerShell).
+      -About          Says what this copy is: version, build, the file and its SHA-256, PowerShell, Windows
+                      and where the data is kept. Reads only; the About button of the window shows the same.
+
+    Exit codes: 0 done (or preview only, or nothing to apply), 1 usage or input error, 2 a change failed,
+    did not take effect, was skipped or could not be written to the journal, 3 -Apply without
+    administrator rights (also when nothing would change).
+
+.PARAMETER NoGui
+    Run a headless scan and write reports to -OutputPath. Alias: -Scan. With -Check, scan only those checks.
+
+.PARAMETER OutputPath
+    Folder (for -NoGui) or file (for -ListChecks) to write to.
+
+.PARAMETER ListChecks
+    Export the check catalog. Use -Format to pick Markdown (default), Csv or Json.
+
+.PARAMETER Format
+    Catalog export format for -ListChecks.
+
+.PARAMETER SkipInventory
+    Headless mode: skip the running/persistence inventory (faster).
+
+.PARAMETER NoElevate
+    GUI mode: do not offer to relaunch elevated.
+
+.PARAMETER Theme
+    GUI mode: the look of the window. Auto (the default) follows Windows: Graphite when the Windows app mode
+    is dark, Light when it is light or not set, and the system colours with the Windows controls when a
+    Windows contrast theme is on. Light and Graphite ask for that theme whatever Windows says; Classic is the
+    look of version 1.7 with the Windows controls. The window can switch between Light and Graphite while it
+    is open; that choice lasts until Palisade closes.
+
+.PARAMETER Snapshot
+    Save a reference snapshot (every setting Palisade can read) to this JSON file and exit. Run it on a
+    freshly installed Windows of the same build and edition to get an exact "Windows default" reference.
+    The snapshot also holds the content of every startup and load location, and the program and signer
+    behind every service, driver, scheduled task, WMI subscription and Startup folder file.
+
+.PARAMETER CompareTo
+    Compare this computer with a reference snapshot and write the differences (CSV and HTML) to
+    -OutputPath (or the Reports folder), then exit. Against the snapshot of a clean installation, the
+    rows of the areas StartupKey and StartupItem are what was added to, removed from or changed in the
+    places that start code.
+
+.PARAMETER Profile
+    Plan a profile: a built-in or listed profile name or id (see -ListProfiles), or the path of a .json
+    profile file. Prints the preview; add -Apply to make the changes.
+
+.PARAMETER Check
+    Check ids. With -Mode: plan those checks (Harden selected / Revert to defaults in the window). With
+    -NoGui: scan only those checks. With -SaveProfile: the checks to save.
+
+.PARAMETER Mode
+    Recommended (default), Default (the Windows default) or Off, for -Check and -SaveProfile.
+
+.PARAMETER Toggle
+    Plan a quick toggle switched on, by its label (see -ListToggles).
+
+.PARAMETER ToggleOff
+    Plan a quick toggle switched off, by its label: its off value where it has one, otherwise the Windows
+    default. Where Windows passes the check by default, the check still passes afterwards.
+
+.PARAMETER InventoryAction
+    Plan Running & persistence actions as 'key=action' (keys and actions from -ListInventory). The
+    action may be left out when the item has only one. A key is accepted the way lists show it, with
+    hidden characters written out (<U+202E>), as long as it names one item only. A disabled service or
+    task lists an enabling action ('Enable service (Manual start)', 'Enable task'); it is planned with
+    the note LOWERS PROTECTION and counted in the confirmation. A Store app lists 'Remove app', which
+    removes it for every user and cannot be undone from the journal. Three more actions cannot be
+    undone either: 'End process' (the key holds the process id and the start time, so it is only good
+    for the process that was listed), 'Remove WMI subscription' and 'Stop sharing'; the journal entry
+    keeps what was removed. 'Move to quarantine' takes a file out of a Startup folder into the
+    Quarantine folder of Palisade's data folder, and -Restore puts it back.
+
+.PARAMETER Restore
+    Plan a restore of journal entries to their BEFORE values (select them with -Batch). Rows from this
+    computer's own journal start ticked, including the ones that lower protection (undoing hardening does);
+    they are marked LOWERS PROTECTION and counted in the confirmation. Rows from a change file
+    (-JournalPath), from another computer or from an untrusted line that would lower protection start
+    unticked; name them in -Include.
+
+.PARAMETER Replay
+    Plan a replay of journal entries' AFTER values, here or on another PC (select them with -Batch). Rows
+    start ticked or unticked by the same rule as for -Restore.
+
+.PARAMETER Batch
+    Journal batch ids or entry ids (a unique prefix of 8 or more characters is enough), 'last' for the
+    newest batch (default for -Restore and -Replay), or 'all'.
+
+.PARAMETER JournalPath
+    A change file (.jsonl) to use instead of this PC's journal, for -Journal, -ExportJournal, -Restore
+    and -Replay.
+
+.PARAMETER AllowUntrusted
+    Let journal entries that fail the allowlist, integrity or owner check be applied: they still start
+    unticked, and only -Include with their check id or key ticks them. Like "Allow entries that fail the
+    allowlist or integrity check" in the window. Without it such entries cannot be ticked.
+
+.PARAMETER Include
+    Tick plan items: check ids or plan keys tick those items, like ticking them in the review (also the
+    ones that start unticked for safety: already configured, lockout risk, a change file that lowers
+    protection, unreadable). '*' ticks what Select all ticks, which leaves those alone. Items the plan
+    ruled out ([-] in the preview, such as a redacted value) cannot be ticked; they are reported.
+
+.PARAMETER Exclude
+    Untick plan items: check ids, plan keys or '*' for all. -Include and -Exclude are applied from the
+    general to the specific: -Exclude * first, then -Include *, then the names in -Include, then the names
+    in -Exclude. A named exclude always wins, and '-Exclude * -Include A,B' selects exactly A and B.
+
+.PARAMETER Apply
+    Make the planned changes after the preview. Needs an elevated session; asks for confirmation.
+
+.PARAMETER RestorePoint
+    With -Apply: create a System Restore point first.
+
+.PARAMETER ListProfiles
+    List the profiles (built-in and files) with their sources, check counts and any errors.
+
+.PARAMETER ListToggles
+    List the quick toggle labels for -Toggle and -ToggleOff.
+
+.PARAMETER ListInventory
+    Collect the Running & persistence inventory and list every item that has actions, with the
+    'key=action' strings -InventoryAction accepts. -OutputPath saves the list as CSV.
+
+.PARAMETER Journal
+    List the change journal's batches (or those of -JournalPath) with integrity status.
+
+.PARAMETER ExportJournal
+    Write the journal entries selected with -Batch (default all) to a new change file, with HTML and CSV
+    reports next to it.
+
+.PARAMETER SaveProfile
+    Save the checks given with -Check (in -Mode) as a profile file at this path.
+
+.PARAMETER ProfileName
+    Name for -SaveProfile (default: the file name).
+
+.PARAMETER ProfileDescription
+    Description for -SaveProfile.
+
+.PARAMETER About
+    Print what this copy of Palisade is and where it runs, as one object: version, build (commented source
+    or production), the script file and its SHA-256, the PowerShell version, the Windows release and
+    build, whether the session is elevated, how many checks, quick toggles and profiles are inside, and
+    the data folder, journal and log. Nothing is created or changed, and it works on any OS with PowerShell.
+    Every other parameter given with it is ignored. Compare Sha256 with the hash published with a release
+    to know the file is the one that was released.
+
+.PARAMETER EngineOnly
+    Internal: load engine functions only (used by background runspaces and Pester tests).
+
+.EXAMPLE
+    powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Palisade.ps1
+
+.EXAMPLE
+    powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Palisade.ps1 -NoGui -OutputPath C:\Reports
+
+.EXAMPLE
+    powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Palisade.ps1 -Snapshot C:\Ref\win11-25h2-pro-clean.json
+
+.EXAMPLE
+    powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Palisade.ps1 -CompareTo C:\Ref\win11-25h2-pro-clean.json -OutputPath C:\Reports
+
+.EXAMPLE
+    pwsh -NoProfile -File ./Palisade.ps1 -ListChecks -Format Markdown -OutputPath ./Palisade-RiskCatalog.md
+
+.EXAMPLE
+    powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Palisade.ps1 -Profile home
+    Preview the Home PC profile: every change with its before and after values and side effects.
+
+.EXAMPLE
+    powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Palisade.ps1 -Profile .\profiles\travel.json -Apply -RestorePoint
+    Apply a profile file after a restore point, asking for confirmation first.
+
+.EXAMPLE
+    powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Palisade.ps1 -Restore -Batch last -Apply -Confirm:$false
+    Put back the values the most recent batch of changes replaced, without a prompt.
+
+.EXAMPLE
+    powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Palisade.ps1 -About
+    Show the version, the build, the SHA-256 of the file and where the journal and the reports are kept.
+
+.NOTES
+    Version : 1.10.0
+    Builds  : Palisade.Source.ps1 is the commented build (every function documented). Palisade.ps1 is
+              the production build: the same code with comments and blank lines removed, checked
+              syntax node by syntax node at build time. Nothing is encoded in either.
+    Requires: Windows PowerShell 5.1 or PowerShell 7.x on Windows 10/11 (x64/ARM64).
+    Data    : %ProgramData%\Palisade (admin-only ACL): changes.jsonl, Reports, Logs, Temp.
+#>
+[CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
+param(
+    [Alias('Scan')]
+    [switch]$NoGui,
+    [string]$OutputPath,
+    [switch]$ListChecks,
+    [ValidateSet('Markdown', 'Csv', 'Json')]
+    [string]$Format = 'Markdown',
+    [switch]$SkipInventory,
+    [switch]$NoElevate,
+    [ValidateSet('Auto', 'Light', 'Graphite', 'Classic')]
+    [string]$Theme = 'Auto',
+    [string]$Snapshot,
+    [string]$CompareTo,
+    [string]$Profile,
+    [string[]]$Check,
+    [ValidateSet('Recommended', 'Default', 'Off')]
+    [string]$Mode = 'Recommended',
+    [string]$Toggle,
+    [string]$ToggleOff,
+    [string[]]$InventoryAction,
+    [switch]$Restore,
+    [switch]$Replay,
+    [string[]]$Batch,
+    [string]$JournalPath,
+    [switch]$AllowUntrusted,
+    [string[]]$Include,
+    [string[]]$Exclude,
+    [switch]$Apply,
+    [switch]$RestorePoint,
+    [switch]$ListProfiles,
+    [switch]$ListToggles,
+    [switch]$ListInventory,
+    [switch]$Journal,
+    [string]$ExportJournal,
+    [string]$SaveProfile,
+    [string]$ProfileName,
+    [string]$ProfileDescription,
+    [switch]$About,
+    [switch]$EngineOnly
+)
+
+function Get-PlLanguageModeRefusal {
+    <#
+    .SYNOPSIS
+        Returns the reason Palisade cannot run in a PowerShell language mode, or an empty text for the full
+        language.
+    .DESCRIPTION
+        Pure. An application control policy (App Control for Business, AppLocker script rules) makes PowerShell
+        run a script the policy does not trust in ConstrainedLanguage mode. There the .NET calls Palisade is
+        made of are refused one at a time, each with an error that names a type and not the cause. This says
+        the cause once, before anything else runs. The window loads the engine a second time for its
+        background tasks, from text; a policy that allows the file still does not trust that text, and the
+        reason then says so and points to the command line.
+    .PARAMETER Mode
+        The language mode of the session ($ExecutionContext.SessionState.LanguageMode).
+    .PARAMETER Engine
+        The engine is being loaded on its own (-EngineOnly), as the window does for its background tasks.
+    #>
+    param([string]$Mode, [switch]$Engine)
+    if ($Mode -eq 'FullLanguage') { return '' }
+    $why = 'An application control policy (App Control for Business or AppLocker script rules) does that to a script it does not trust. Have the script allowed by the policy (a rule for the file or its signature), then start it again.'
+    if ($Engine) { $why = 'The window loads its engine a second time for background tasks, from text and not from the file, and an application control policy (App Control for Business or AppLocker script rules) does not trust that text even when it allows the file. Try the command line on this PC (-NoGui, -Profile and the other parameters): it runs in the session of the script itself.' }
+    return ('Palisade cannot run here: PowerShell runs this script in {0} mode, where the .NET calls Palisade is made of are not allowed. {1} Nothing was read or changed.' -f $Mode, $why)
+}
+# Checked first, with nothing but language elements a constrained session allows.
+$plRefusal = Get-PlLanguageModeRefusal -Mode ([string]$ExecutionContext.SessionState.LanguageMode) -Engine:$EngineOnly
+if ($plRefusal) { throw $plRefusal }
+
+$script:PlVersion = '1.10.0'
+$script:PlToolName = 'Palisade'

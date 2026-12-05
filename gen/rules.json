@@ -1,0 +1,3253 @@
+{
+ "schema": 1,
+ "argRules": [
+  {
+   "id": "enc",
+   "w": 40,
+   "ctx": "(?i)\\b(?:powershell|pwsh)(?:_ise)?(?:\\.exe)?\\b",
+   "why": "Encoded PowerShell command",
+   "re": "(?i)(?:^|\\s)[-/]e(?:c|n|nc|nco|ncod|ncode|ncoded|ncodedc|ncodedco|ncodedcom|ncodedcomm|ncodedcomma|ncodedcomman|ncodedcommand)?\\s+[\"\\']?[a-z0-9+/]{16,}={0,2}"
+  },
+  {
+   "id": "hidden",
+   "w": 15,
+   "ctx": "(?i)\\b(?:powershell|pwsh)(?:_ise)?(?:\\.exe)?\\b",
+   "why": "Hidden PowerShell window",
+   "re": "(?i)(?:^|\\s)[-/]w(?:i|in|ind|indo|indow|indows|indowst|indowsty|indowstyl|indowstyle)?\\s+[\"\\']?(?:h|hi|hid|hidd|hidde|hidden|1)\\b"
+  },
+  {
+   "id": "bypass",
+   "w": 10,
+   "ctx": "(?i)\\b(?:powershell|pwsh)(?:_ise)?(?:\\.exe)?\\b",
+   "why": "Execution policy bypass",
+   "re": "(?i)(?:^|\\s)[-/](?:ep|ex|exe|exec|execu|execut|executi|executio|execution|executionp|executionpo|executionpol|executionpoli|executionpolic|executionpolicy)\\s+[\"\\']?(?:bypass|unrestricted)\\b"
+  },
+  {
+   "id": "cradle",
+   "w": 30,
+   "why": "Download cradle",
+   "re": "(?i)(?:downloadstring|downloadfile|downloaddata|net\\.webclient|invoke-webrequest|invoke-restmethod|start-bitstransfer|\\biwr\\s|\\birm\\s|bitsadmin(?:\\.exe)?\\s+/transfer|certutil(?:\\.exe)?\\s.*-urlcache|certutil(?:\\.exe)?\\s.*-verifyctl|curl(?:\\.exe)?\\s.*https?://|wget(?:\\.exe)?\\s.*https?://)"
+  },
+  {
+   "id": "iex",
+   "w": 25,
+   "why": "Invoke-Expression of dynamic content",
+   "re": "(?i)(?:\\biex\\b|invoke-expression)"
+  },
+  {
+   "id": "proxyexec",
+   "w": 40,
+   "why": "Signed-binary proxy execution (mshta / regsvr32 / rundll32)",
+   "re": "(?i)(?:\\bmshta(?:\\.exe)?\\s+[\"\\']?(?:https?|ftp|javascript|vbscript):|\\bregsvr32(?:\\.exe)?\\s.*/i:\\s*[\"\\']?(?:https?|ftp)|scrobj\\.dll|\\brundll32(?:\\.exe)?\\s.*javascript:|mshtml(?:\\.dll)?\\s*,\\s*runhtmlapplication)"
+  },
+  {
+   "id": "b64",
+   "w": 20,
+   "why": "Base64 decoding in command",
+   "re": "(?i)frombase64string"
+  },
+  {
+   "id": "memload",
+   "w": 15,
+   "why": "In-memory assembly load or decompression",
+   "re": "(?i)(?:reflection\\.assembly\\]::load|\\[system\\.reflection\\.assembly\\]|io\\.compression\\.(?:gzipstream|deflatestream)|\\s-bxor\\s)"
+  },
+  {
+   "id": "deftamper",
+   "w": 35,
+   "why": "Changes Microsoft Defender settings",
+   "re": "(?i)(?:set|add)-mppreference\\s.*-(?:exclusion|disable)"
+  },
+  {
+   "id": "recovery",
+   "w": 45,
+   "why": "Recovery inhibition (shadow copy / backup deletion)",
+   "re": "(?i)(?:vssadmin(?:\\.exe)?\\s+(?:delete\\s+shadows|resize\\s+shadowstorage)|wbadmin(?:\\.exe)?\\s+delete|bcdedit(?:\\.exe)?\\s.*(?:recoveryenabled\\s+no|bootstatuspolicy\\s+ignoreallfailures)|wmic(?:\\.exe)?\\s+shadowcopy\\s+delete|win32_shadowcopy)"
+  },
+  {
+   "id": "envsub",
+   "w": 20,
+   "why": "Environment-variable substring obfuscation",
+   "re": "%\\w+:~-?\\d+(?:,-?\\d+)?%"
+  },
+  {
+   "id": "longb64",
+   "w": 10,
+   "why": "Long base64 blob in arguments",
+   "re": "(?i)[a-z0-9+/]{150,}={0,2}"
+  },
+  {
+   "id": "headless",
+   "w": 25,
+   "why": "conhost --headless (windowless child process)",
+   "re": "(?i)\\bconhost(?:\\.exe)?\\s+-{1,2}headless"
+  },
+  {
+   "id": "wmicexec",
+   "w": 25,
+   "why": "WMIC process creation",
+   "re": "(?i)\\bwmic(?:\\.exe)?\\s.*process\\s+call\\s+create"
+  },
+  {
+   "id": "tunnel",
+   "w": 30,
+   "why": "Tunneling / reverse port-forward tool",
+   "re": "(?i)(?:\\bngrok\\b|\\bcloudflared\\b|\\bchisel\\b|\\bfrpc\\b|\\bplink(?:\\.exe)?\\s.*\\s-r\\s|\\bssh(?:\\.exe)?\\s.*\\s-r\\s|\\bcode(?:\\.exe)?\\s+tunnel\\b)"
+  },
+  {
+   "id": "userscript",
+   "w": 25,
+   "why": "Script host runs a script from a user-writable folder",
+   "re": "(?i)\\b(?:wscript|cscript|mshta|powershell|pwsh)(?:\\.exe)?[\"\\']?\\s.*\\\\(?:users\\\\[^\\\\]+\\\\appdata|users\\\\public|programdata|windows\\\\temp|appdata\\\\(?:local|roaming))\\\\[^\"\\']*?\\.(?:vbs|vbe|js|jse|wsf|wsh|hta|ps1|bat|cmd)\\b"
+  },
+  {
+   "id": "schtask",
+   "w": 15,
+   "why": "Creates a scheduled task",
+   "re": "(?i)\\bschtasks(?:\\.exe)?\\s+/create"
+  },
+  {
+   "id": "runkey",
+   "w": 20,
+   "why": "Writes a Run key",
+   "re": "(?i)\\breg(?:\\.exe)?\\s+add\\s.*\\\\currentversion\\\\run"
+  },
+  {
+   "id": "netuser",
+   "w": 30,
+   "why": "Creates an account or adds one to Administrators",
+   "re": "(?i)\\bnet1?(?:\\.exe)?\\s+(?:user\\s+\\S+\\s+\\S+\\s+/add|localgroup\\s+administrators\\s+\\S+\\s+/add)"
+  },
+  {
+   "id": "rawip",
+   "w": 15,
+   "why": "URL pointing at a raw IP address",
+   "re": "(?i)https?://\\d{1,3}(?:\\.\\d{1,3}){3}"
+  },
+  {
+   "id": "ordinal",
+   "w": 15,
+   "why": "rundll32 export called by ordinal",
+   "re": "(?i)\\brundll32(?:\\.exe)?\\s.*,\\s*#\\d+"
+  },
+  {
+   "id": "msiurl",
+   "w": 30,
+   "why": "msiexec installs a package from a URL",
+   "re": "(?i)\\bmsiexec(?:\\.exe)?\\s.*(?:/i|/package)\\s+[\"\\']?https?://"
+  },
+  {
+   "id": "certdecode",
+   "w": 25,
+   "why": "certutil decode",
+   "re": "(?i)\\bcertutil(?:\\.exe)?\\s.*-decode"
+  },
+  {
+   "id": "charcode",
+   "w": 15,
+   "why": "Char-code string building",
+   "re": "(?i)\\[char\\]\\s*\\d+\\s*\\+\\s*\\[char\\]"
+  }
+ ],
+ "countRules": [
+  {
+   "id": "caret",
+   "char": "^",
+   "min": 3,
+   "w": 15,
+   "why": "cmd caret obfuscation"
+  }
+ ],
+ "pathRules": [
+  {
+   "cls": "RecycleBin",
+   "w": 40,
+   "re": "(?i)\\\\\\$recycle\\.bin\\\\"
+  },
+  {
+   "cls": "Network",
+   "w": 20,
+   "re": "(?i)^\\\\\\\\[^?.]"
+  },
+  {
+   "cls": "UserTemp",
+   "w": 30,
+   "re": "(?i)^[a-z]:\\\\users\\\\[^\\\\]+\\\\appdata\\\\local\\\\temp\\\\"
+  },
+  {
+   "cls": "WindowsWritable",
+   "w": 30,
+   "re": "(?i)^[a-z]:\\\\windows\\\\(?:temp|tasks|tracing|debug|registration\\\\crmlog|system32\\\\spool\\\\drivers\\\\color|system32\\\\tasks|syswow64\\\\tasks|system32\\\\com\\\\dmp|syswow64\\\\com\\\\dmp|system32\\\\fxstmp|syswow64\\\\fxstmp)\\\\"
+  },
+  {
+   "cls": "UserPublic",
+   "w": 25,
+   "re": "(?i)^[a-z]:\\\\users\\\\public\\\\"
+  },
+  {
+   "cls": "UserDownloads",
+   "w": 25,
+   "re": "(?i)^[a-z]:\\\\users\\\\[^\\\\]+\\\\downloads\\\\"
+  },
+  {
+   "cls": "UserAppData",
+   "w": 15,
+   "re": "(?i)^[a-z]:\\\\users\\\\[^\\\\]+\\\\appdata\\\\"
+  },
+  {
+   "cls": "UserProfile",
+   "w": 20,
+   "re": "(?i)^[a-z]:\\\\users\\\\[^\\\\]+\\\\"
+  },
+  {
+   "cls": "ProgramData",
+   "w": 10,
+   "re": "(?i)^[a-z]:\\\\programdata\\\\"
+  },
+  {
+   "cls": "System",
+   "w": 0,
+   "re": "(?i)^[a-z]:\\\\windows\\\\(?:system32|syswow64|sysnative|winsxs|servicing|systemapps|immersivecontrolpanel|microsoft\\.net)\\\\"
+  },
+  {
+   "cls": "Windows",
+   "w": 0,
+   "re": "(?i)^[a-z]:\\\\windows\\\\"
+  },
+  {
+   "cls": "ProgramFiles",
+   "w": 0,
+   "re": "(?i)^[a-z]:\\\\program files(?: \\(x86\\))?\\\\"
+  },
+  {
+   "cls": "DriveRoot",
+   "w": 20,
+   "re": "(?i)^[a-z]:\\\\[^\\\\]+$"
+  },
+  {
+   "cls": "Other",
+   "w": 5,
+   "re": "(?i)^."
+  }
+ ],
+ "bidi": {
+  "re": "[\\u202a-\\u202e\\u2066-\\u2069]",
+  "w": 35,
+  "why": "Text direction control character in the name, path or command line: it is not what it reads as"
+ },
+ "userWritableClasses": [
+  "RecycleBin",
+  "UserTemp",
+  "WindowsWritable",
+  "UserPublic",
+  "UserDownloads",
+  "UserAppData",
+  "UserProfile",
+  "ProgramData",
+  "DriveRoot"
+ ],
+ "sigWeights": {
+  "Unsigned": 25,
+  "Invalid": 50,
+  "Missing": 10,
+  "ThirdParty": 0,
+  "ThirdParty-WHQL": 0,
+  "Microsoft": 0,
+  "Windows": 0,
+  "Unknown": 10
+ },
+ "lolbins": [
+  "powershell.exe",
+  "pwsh.exe",
+  "powershell_ise.exe",
+  "cmd.exe",
+  "wscript.exe",
+  "cscript.exe",
+  "mshta.exe",
+  "rundll32.exe",
+  "regsvr32.exe",
+  "certutil.exe",
+  "bitsadmin.exe",
+  "msiexec.exe",
+  "installutil.exe",
+  "regasm.exe",
+  "regsvcs.exe",
+  "msbuild.exe",
+  "cmstp.exe",
+  "wmic.exe",
+  "forfiles.exe",
+  "conhost.exe",
+  "schtasks.exe",
+  "curl.exe",
+  "hh.exe",
+  "odbcconf.exe",
+  "pcalua.exe",
+  "scriptrunner.exe",
+  "msxsl.exe",
+  "ieexec.exe",
+  "presentationhost.exe",
+  "esentutl.exe",
+  "expand.exe",
+  "extrac32.exe",
+  "finger.exe",
+  "ftp.exe",
+  "msdt.exe",
+  "bash.exe",
+  "wsl.exe",
+  "mavinject.exe",
+  "syncappvpublishingserver.exe",
+  "control.exe",
+  "infdefaultinstall.exe",
+  "msconfig.exe",
+  "xwizard.exe"
+ ],
+ "rmm": [
+  {
+   "name": "AnyDesk",
+   "cat": "rmm",
+   "re": "(?i)anydesk"
+  },
+  {
+   "name": "TeamViewer",
+   "cat": "rmm",
+   "re": "(?i)teamviewer"
+  },
+  {
+   "name": "ConnectWise ScreenConnect",
+   "cat": "rmm",
+   "re": "(?i)screenconnect|connectwise\\s*control"
+  },
+  {
+   "name": "Splashtop",
+   "cat": "rmm",
+   "re": "(?i)splashtop"
+  },
+  {
+   "name": "RustDesk",
+   "cat": "rmm",
+   "re": "(?i)rustdesk"
+  },
+  {
+   "name": "Atera",
+   "cat": "rmm",
+   "re": "(?i)\\batera\\b|ateraagent"
+  },
+  {
+   "name": "NinjaOne",
+   "cat": "rmm",
+   "re": "(?i)ninjarmm|ninjaone"
+  },
+  {
+   "name": "N-able / SolarWinds MSP",
+   "cat": "rmm",
+   "re": "(?i)\\bn-able\\b|n-central|solarwinds\\s*msp"
+  },
+  {
+   "name": "Kaseya VSA",
+   "cat": "rmm",
+   "re": "(?i)kaseya|agentmon\\.exe"
+  },
+  {
+   "name": "LogMeIn / GoTo",
+   "cat": "rmm",
+   "re": "(?i)logmein|gotoassist|goto\\s*resolve|gotomypc"
+  },
+  {
+   "name": "Ammyy Admin",
+   "cat": "rmm",
+   "re": "(?i)ammyy"
+  },
+  {
+   "name": "UltraViewer",
+   "cat": "rmm",
+   "re": "(?i)ultraviewer"
+  },
+  {
+   "name": "NetSupport Manager",
+   "cat": "rmm",
+   "re": "(?i)netsupport|\\\\client32\\.exe"
+  },
+  {
+   "name": "Remote Utilities",
+   "cat": "rmm",
+   "re": "(?i)remote\\s*utilities|rutserv"
+  },
+  {
+   "name": "VNC",
+   "cat": "rmm",
+   "re": "(?i)\\b(?:realvnc|tightvnc|ultravnc|tigervnc|winvnc|tvnserver|vncserver)\\b"
+  },
+  {
+   "name": "Chrome Remote Desktop",
+   "cat": "rmm",
+   "re": "(?i)chrome\\s*remote\\s*desktop|remoting_host"
+  },
+  {
+   "name": "Zoho Assist",
+   "cat": "rmm",
+   "re": "(?i)zoho\\s*assist|zohomeeting"
+  },
+  {
+   "name": "ManageEngine Endpoint Central",
+   "cat": "rmm",
+   "re": "(?i)manageengine|desktop\\s*central|endpoint\\s*central"
+  },
+  {
+   "name": "SimpleHelp",
+   "cat": "rmm",
+   "re": "(?i)simplehelp|simple-help"
+  },
+  {
+   "name": "MeshCentral",
+   "cat": "rmm",
+   "re": "(?i)meshagent|meshcentral"
+  },
+  {
+   "name": "Action1",
+   "cat": "rmm",
+   "re": "(?i)\\baction1\\b"
+  },
+  {
+   "name": "Level",
+   "cat": "rmm",
+   "re": "(?i)level\\.io|levelrmm"
+  },
+  {
+   "name": "Pulseway",
+   "cat": "rmm",
+   "re": "(?i)pulseway"
+  },
+  {
+   "name": "Syncro",
+   "cat": "rmm",
+   "re": "(?i)\\bsyncro\\b"
+  },
+  {
+   "name": "Datto RMM",
+   "cat": "rmm",
+   "re": "(?i)datto\\s*rmm|centrastage|aemagent"
+  },
+  {
+   "name": "Tactical RMM",
+   "cat": "rmm",
+   "re": "(?i)tacticalrmm|tactical\\s*rmm"
+  },
+  {
+   "name": "DWService",
+   "cat": "rmm",
+   "re": "(?i)dwservice|dwagent"
+  },
+  {
+   "name": "Parsec",
+   "cat": "rmm",
+   "re": "(?i)\\bparsec\\b"
+  },
+  {
+   "name": "Supremo",
+   "cat": "rmm",
+   "re": "(?i)\\bsupremo\\b"
+  },
+  {
+   "name": "AeroAdmin",
+   "cat": "rmm",
+   "re": "(?i)aeroadmin"
+  },
+  {
+   "name": "BeyondTrust / Bomgar",
+   "cat": "rmm",
+   "re": "(?i)bomgar|beyondtrust\\s*remote"
+  },
+  {
+   "name": "DameWare",
+   "cat": "rmm",
+   "re": "(?i)dameware"
+  },
+  {
+   "name": "Radmin",
+   "cat": "rmm",
+   "re": "(?i)\\bradmin\\b|rserver3"
+  },
+  {
+   "name": "ISL Online",
+   "cat": "rmm",
+   "re": "(?i)isl\\s*light|islalwayson|isl\\s*online"
+  },
+  {
+   "name": "Iperius Remote",
+   "cat": "rmm",
+   "re": "(?i)iperius\\s*remote"
+  },
+  {
+   "name": "FleetDeck",
+   "cat": "rmm",
+   "re": "(?i)fleetdeck"
+  },
+  {
+   "name": "Getscreen",
+   "cat": "rmm",
+   "re": "(?i)getscreen"
+  },
+  {
+   "name": "Tailscale",
+   "cat": "tunnel",
+   "re": "(?i)tailscale"
+  },
+  {
+   "name": "ZeroTier",
+   "cat": "tunnel",
+   "re": "(?i)zerotier"
+  },
+  {
+   "name": "ngrok",
+   "cat": "tunnel",
+   "re": "(?i)\\bngrok\\b"
+  },
+  {
+   "name": "cloudflared",
+   "cat": "tunnel",
+   "re": "(?i)cloudflared"
+  },
+  {
+   "name": "VS Code tunnel",
+   "cat": "tunnel",
+   "re": "(?i)\\bcode(?:\\.exe)?\\s+tunnel\\b|code-tunnel"
+  }
+ ],
+ "policyWeak": [
+  {
+   "keyRe": "(?i)\\\\policies\\\\microsoft\\\\windows defender$",
+   "name": "DisableAntiSpyware",
+   "bad": [
+    1
+   ],
+   "sev": "Critical",
+   "why": "Defender disabled by policy"
+  },
+  {
+   "keyRe": "(?i)\\\\policies\\\\microsoft\\\\windows defender$",
+   "name": "DisableAntiVirus",
+   "bad": [
+    1
+   ],
+   "sev": "Critical",
+   "why": "Defender AV disabled by policy"
+  },
+  {
+   "keyRe": "(?i)\\\\policies\\\\microsoft\\\\windows defender\\\\real-time protection$",
+   "name": "*",
+   "bad": [
+    1
+   ],
+   "nameRe": "(?i)^disable",
+   "sev": "Critical",
+   "why": "Defender real-time component disabled by policy"
+  },
+  {
+   "keyRe": "(?i)\\\\policies\\\\microsoft\\\\windows defender\\\\exclusions\\\\",
+   "name": "*",
+   "bad": "any",
+   "sev": "High",
+   "why": "Defender exclusion set by policy"
+  },
+  {
+   "keyRe": "(?i)\\\\policies\\\\microsoft\\\\windows defender\\\\spynet$",
+   "name": "SpynetReporting",
+   "bad": [
+    0
+   ],
+   "sev": "High",
+   "why": "Cloud protection (MAPS) disabled by policy"
+  },
+  {
+   "keyRe": "(?i)\\\\policies\\\\microsoft\\\\windows defender\\\\spynet$",
+   "name": "SubmitSamplesConsent",
+   "bad": [
+    2
+   ],
+   "sev": "Medium",
+   "why": "Sample submission disabled by policy"
+  },
+  {
+   "keyRe": "(?i)\\\\policies\\\\microsoft\\\\windowsfirewall\\\\(?:domainprofile|privateprofile|publicprofile|standardprofile)$",
+   "name": "EnableFirewall",
+   "bad": [
+    0
+   ],
+   "sev": "Critical",
+   "why": "Firewall profile disabled by policy"
+  },
+  {
+   "keyRe": "(?i)\\\\policies\\\\microsoft\\\\windows\\\\windowsupdate\\\\au$",
+   "name": "NoAutoUpdate",
+   "bad": [
+    1
+   ],
+   "sev": "High",
+   "why": "Automatic updates disabled by policy"
+  },
+  {
+   "keyRe": "(?i)\\\\policies\\\\microsoft\\\\windows\\\\windowsupdate$",
+   "name": "DisableWindowsUpdateAccess",
+   "bad": [
+    1
+   ],
+   "sev": "High",
+   "why": "Windows Update access blocked by policy"
+  },
+  {
+   "keyRe": "(?i)\\\\policies\\\\microsoft\\\\windows\\\\system$",
+   "name": "EnableSmartScreen",
+   "bad": [
+    0
+   ],
+   "sev": "High",
+   "why": "SmartScreen disabled by policy"
+  },
+  {
+   "keyRe": "(?i)\\\\policies\\\\microsoft\\\\edge$",
+   "name": "SmartScreenEnabled",
+   "bad": [
+    0
+   ],
+   "sev": "Medium",
+   "why": "Edge SmartScreen disabled by policy"
+  },
+  {
+   "keyRe": "(?i)\\\\policies\\\\microsoft\\\\windows\\\\powershell\\\\scriptblocklogging$",
+   "name": "EnableScriptBlockLogging",
+   "bad": [
+    0
+   ],
+   "sev": "Medium",
+   "why": "Script block logging explicitly disabled"
+  },
+  {
+   "keyRe": "(?i)\\\\policies\\\\microsoft\\\\windows\\\\installer$",
+   "name": "AlwaysInstallElevated",
+   "bad": [
+    1
+   ],
+   "sev": "Critical",
+   "why": "MSI packages install as SYSTEM for everyone"
+  },
+  {
+   "keyRe": "(?i)\\\\policies\\\\microsoft\\\\windows\\\\lanmanworkstation$",
+   "name": "AllowInsecureGuestAuth",
+   "bad": [
+    1
+   ],
+   "sev": "Medium",
+   "why": "Insecure SMB guest logons allowed"
+  },
+  {
+   "keyRe": "(?i)\\\\policies\\\\microsoft\\\\windows\\\\winrm\\\\(?:client|service)$",
+   "name": "AllowBasic",
+   "bad": [
+    1
+   ],
+   "sev": "Medium",
+   "why": "WinRM Basic authentication allowed"
+  },
+  {
+   "keyRe": "(?i)\\\\policies\\\\microsoft\\\\windows\\\\winrm\\\\(?:client|service)$",
+   "name": "AllowUnencryptedTraffic",
+   "bad": [
+    1
+   ],
+   "sev": "Medium",
+   "why": "Unencrypted WinRM allowed"
+  },
+  {
+   "keyRe": "(?i)\\\\policies\\\\microsoft\\\\windows nt\\\\terminal services$",
+   "name": "fAllowUnsolicited",
+   "bad": [
+    1
+   ],
+   "sev": "Medium",
+   "why": "Unsolicited Remote Assistance allowed"
+  },
+  {
+   "keyRe": "(?i)\\\\policies\\\\microsoft\\\\windows nt\\\\printers\\\\pointandprint$",
+   "name": "RestrictDriverInstallationToAdministrators",
+   "bad": [
+    0
+   ],
+   "sev": "High",
+   "why": "Non-admins may install print drivers (PrintNightmare exposure)"
+  },
+  {
+   "keyRe": "(?i)\\\\policies\\\\microsoft\\\\windows nt\\\\printers\\\\pointandprint$",
+   "name": "NoWarningNoElevationOnInstall",
+   "bad": [
+    1
+   ],
+   "sev": "High",
+   "why": "Point and Print installs without elevation prompt"
+  }
+ ],
+ "wmiBenign": [
+  {
+   "name": "SCM Event Log Consumer",
+   "class": "NTEventLogEventConsumer"
+  },
+  {
+   "name": "BVTConsumer",
+   "class": "CommandLineEventConsumer",
+   "cmdRe": "(?i)^cscript\\s+kerncap\\.vbs$"
+  }
+ ],
+ "lsaDefaults": {
+  "Authentication Packages": [
+   "msv1_0"
+  ],
+  "Notification Packages": [
+   "scecli",
+   "rassfm"
+  ],
+  "Security Packages": [
+   "",
+   "\"\"",
+   "kerberos",
+   "msv1_0",
+   "schannel",
+   "wdigest",
+   "tspkg",
+   "pku2u",
+   "cloudap",
+   "negoexts",
+   "livessp",
+   "msoidssp",
+   "credssp"
+  ]
+ },
+ "invAllow": [
+  {
+   "pathRe": "(?i)^HK(?:LM|CU)\\\\SOFTWARE\\\\(?:WOW6432Node\\\\)?Microsoft\\\\Windows\\\\CurrentVersion\\\\(?:Run|RunOnce|RunOnceEx|Policies\\\\Explorer\\\\Run)$",
+   "nameRe": "(?i)^.*$"
+  },
+  {
+   "pathRe": "(?i)^HKLM\\\\SOFTWARE\\\\(?:WOW6432Node\\\\)?Microsoft\\\\Windows NT\\\\CurrentVersion\\\\Image File Execution Options\\\\[^\\\\]+$",
+   "nameRe": "(?i)^debugger$"
+  },
+  {
+   "pathRe": "(?i)^HKLM\\\\SOFTWARE\\\\(?:WOW6432Node\\\\)?Microsoft\\\\Windows NT\\\\CurrentVersion\\\\SilentProcessExit\\\\[^\\\\]+$",
+   "nameRe": "(?i)^(?:monitorprocess|reportingmode)$"
+  },
+  {
+   "pathRe": "(?i)^HK(?:LM|CU)\\\\SOFTWARE\\\\Microsoft\\\\Windows NT\\\\CurrentVersion\\\\Winlogon$",
+   "nameRe": "(?i)^(?:shell|userinit)$"
+  },
+  {
+   "pathRe": "(?i)^HKLM\\\\SOFTWARE\\\\(?:WOW6432Node\\\\)?Microsoft\\\\Windows NT\\\\CurrentVersion\\\\Windows$",
+   "nameRe": "(?i)^(?:appinit_dlls|loadappinit_dlls)$"
+  },
+  {
+   "pathRe": "(?i)^HKLM\\\\SYSTEM\\\\CurrentControlSet\\\\Control\\\\Session Manager\\\\AppCertDlls$",
+   "nameRe": "(?i)^.*$"
+  },
+  {
+   "pathRe": "(?i)^HKLM\\\\SOFTWARE\\\\(?:WOW6432Node\\\\)?Microsoft\\\\NetSh$",
+   "nameRe": "(?i)^.*$"
+  },
+  {
+   "pathRe": "(?i)^HKCU\\\\Software\\\\Classes\\\\CLSID\\\\\\{[0-9A-Fa-f-]{36}\\}\\\\InprocServer32$",
+   "nameRe": "(?i)^$"
+  },
+  {
+   "pathRe": "(?i)^HKCU\\\\Environment$",
+   "nameRe": "(?i)^(?:UserInitMprLogonScript|windir|SystemRoot|COR_PROFILER|CORECLR_PROFILER|DOTNET_PROFILER|COR_PROFILER_PATH(?:_32|_64)?|(?:CORECLR|DOTNET)_PROFILER_PATH(?:_32|_64|_ARM32|_ARM64)?|APPDOMAIN_MANAGER_ASM|DOTNET_STARTUP_HOOKS)$"
+  },
+  {
+   "pathRe": "(?i)^HKLM\\\\SYSTEM\\\\CurrentControlSet\\\\Control\\\\Session Manager\\\\Environment$",
+   "nameRe": "(?i)^(?:COR_PROFILER|CORECLR_PROFILER|DOTNET_PROFILER|COR_PROFILER_PATH(?:_32|_64)?|(?:CORECLR|DOTNET)_PROFILER_PATH(?:_32|_64|_ARM32|_ARM64)?|APPDOMAIN_MANAGER_ASM|DOTNET_STARTUP_HOOKS)$"
+  },
+  {
+   "pathRe": "(?i)^HK(?:LM|CU)\\\\SOFTWARE\\\\(?:WOW6432Node\\\\)?Microsoft\\\\Windows\\\\CurrentVersion\\\\(?:RunServices|RunServicesOnce)$",
+   "nameRe": "(?i)^.*$"
+  },
+  {
+   "pathRe": "(?i)^HK(?:LM|CU)\\\\SOFTWARE\\\\(?:WOW6432Node\\\\)?Microsoft\\\\Windows\\\\CurrentVersion\\\\RunOnceEx\\\\[^\\\\]+(?:\\\\Depend)?$",
+   "nameRe": "(?i)^.*$"
+  },
+  {
+   "pathRe": "(?i)^HKCU\\\\Software\\\\Microsoft\\\\Windows NT\\\\CurrentVersion\\\\Windows$",
+   "nameRe": "(?i)^(?:load|run)$"
+  },
+  {
+   "pathRe": "(?i)^HKCU\\\\(?:Software\\\\Policies\\\\Microsoft\\\\Windows\\\\)?Control Panel\\\\Desktop$",
+   "nameRe": "(?i)^SCRNSAVE\\.EXE$"
+  },
+  {
+   "pathRe": "(?i)^HK(?:LM|CU)\\\\SOFTWARE\\\\(?:WOW6432Node\\\\)?Microsoft\\\\Office test\\\\Special\\\\Perf$",
+   "nameRe": "(?i)^$"
+  },
+  {
+   "pathRe": "(?i)^HKCU\\\\Software\\\\Classes\\\\(?:exefile|batfile|cmdfile|comfile|scrfile|piffile)\\\\shell\\\\open\\\\command$",
+   "nameRe": "(?i)^$"
+  },
+  {
+   "pathRe": "(?i)^HK(?:LM|CU)\\\\SOFTWARE\\\\(?:WOW6432Node\\\\)?Microsoft\\\\Command Processor$",
+   "nameRe": "(?i)^AutoRun$"
+  },
+  {
+   "pathRe": "(?i)^HKLM\\\\SOFTWARE\\\\(?:WOW6432Node\\\\)?Microsoft\\\\Active Setup\\\\Installed Components\\\\[^\\\\]+$",
+   "nameRe": "(?i)^StubPath$"
+  },
+  {
+   "pathRe": "(?i)^HKCU\\\\SOFTWARE\\\\Microsoft\\\\Windows\\\\CurrentVersion\\\\Explorer\\\\User Shell Folders$",
+   "nameRe": "(?i)^Startup$"
+  },
+  {
+   "pathRe": "(?i)^HKLM\\\\SOFTWARE\\\\Microsoft\\\\Windows\\\\CurrentVersion\\\\Explorer\\\\User Shell Folders$",
+   "nameRe": "(?i)^Common Startup$"
+  },
+  {
+   "pathRe": "(?i)^HK(?:LM|CU)\\\\SOFTWARE\\\\Microsoft\\\\Windows\\\\CurrentVersion\\\\Policies\\\\System$",
+   "nameRe": "(?i)^Shell$"
+  },
+  {
+   "pathRe": "(?i)^HKLM\\\\SOFTWARE\\\\Microsoft\\\\Windows NT\\\\CurrentVersion\\\\Winlogon$",
+   "nameRe": "(?i)^(?:taskman|appsetup|mpnotify|ginadll|system)$"
+  },
+  {
+   "pathRe": "(?i)^HKLM\\\\SOFTWARE\\\\Microsoft\\\\Windows NT\\\\CurrentVersion\\\\Terminal Server\\\\Install\\\\Software\\\\Microsoft\\\\Windows\\\\CurrentVersion\\\\(?:Run|RunOnce|RunOnceEx)$",
+   "nameRe": "(?i)^.*$"
+  },
+  {
+   "pathRe": "(?i)^HKLM\\\\SYSTEM\\\\CurrentControlSet\\\\Control\\\\Terminal Server\\\\WinStations\\\\RDP-Tcp$",
+   "nameRe": "(?i)^InitialProgram$"
+  },
+  {
+   "pathRe": "(?i)^HKLM\\\\SOFTWARE\\\\Policies\\\\Microsoft\\\\Windows NT\\\\Terminal Services$",
+   "nameRe": "(?i)^InitialProgram$"
+  },
+  {
+   "pathRe": "(?i)^HKLM\\\\SOFTWARE\\\\(?:WOW6432Node\\\\)?Microsoft\\\\Windows CE Services$",
+   "nameRe": "(?i)^AutoStartOn(?:Connect|Disconnect)$"
+  },
+  {
+   "pathRe": "(?i)^HKLM\\\\SYSTEM\\\\CurrentControlSet\\\\Control\\\\BootVerificationProgram$",
+   "nameRe": "(?i)^ImagePath$"
+  },
+  {
+   "pathRe": "(?i)^HKLM\\\\SOFTWARE\\\\(?:WOW6432Node\\\\)?Microsoft\\\\Windows NT\\\\CurrentVersion\\\\AeDebug$",
+   "nameRe": "(?i)^Debugger$"
+  },
+  {
+   "pathRe": "(?i)^HKLM\\\\SOFTWARE\\\\Microsoft\\\\Windows\\\\Windows Error Reporting\\\\Hangs$",
+   "nameRe": "(?i)^(?:Debugger|ReflectDebugger)$"
+  },
+  {
+   "pathRe": "(?i)^HKLM\\\\SOFTWARE\\\\(?:WOW6432Node\\\\)?Microsoft\\\\\\.NETFramework$",
+   "nameRe": "(?i)^DbgManagedDebugger$"
+  },
+  {
+   "pathRe": "(?i)^HKCU\\\\Software\\\\Classes\\\\(?:mscfile|ms-settings|htafile|jsfile|jsefile|vbsfile|vbefile|wsffile|wshfile|regfile)\\\\shell\\\\open\\\\command$",
+   "nameRe": "(?i)^$"
+  },
+  {
+   "pathRe": "(?i)^HKCU\\\\Software\\\\Classes\\\\\\.(?:exe|com|bat|cmd|scr|pif)$",
+   "nameRe": "(?i)^$"
+  },
+  {
+   "pathRe": "(?i)^HKCU\\\\Software\\\\(?:Policies\\\\)?Microsoft\\\\Office\\\\1[456]\\.0\\\\Outlook\\\\WebView\\\\[^\\\\]+$",
+   "nameRe": "(?i)^URL$"
+  }
+ ],
+ "asep": [
+  {
+   "id": "logonscript",
+   "label": "Logon script",
+   "keys": [
+    "HKCU\\Environment"
+   ],
+   "mode": "value",
+   "names": [
+    "UserInitMprLogonScript"
+   ],
+   "kind": "cmd",
+   "trust": "none",
+   "sev": "High",
+   "act": "remove",
+   "attack": "T1037.001",
+   "check": "PERS-ASEP",
+   "why": "A logon script is set for this user (UserInitMprLogonScript); Windows sets none",
+   "ref": "https://attack.mitre.org/techniques/T1037/001/"
+  },
+  {
+   "id": "activesetup",
+   "label": "Active Setup",
+   "mode": "subkeys",
+   "names": [
+    "StubPath"
+   ],
+   "keys": [
+    "HKLM\\SOFTWARE\\Microsoft\\Active Setup\\Installed Components",
+    "HKLM\\SOFTWARE\\WOW6432Node\\Microsoft\\Active Setup\\Installed Components"
+   ],
+   "kind": "cmd",
+   "trust": "signed",
+   "sev": "Medium",
+   "sevWritable": "High",
+   "act": "remove",
+   "attack": "T1547.014",
+   "check": "PERS-ASEP",
+   "why": "Active Setup runs this command once for each user at sign-in, and it is not a plainly signed program",
+   "ref": "https://attack.mitre.org/techniques/T1547/014/"
+  },
+  {
+   "id": "runonceex",
+   "label": "RunOnceEx",
+   "mode": "subvalues",
+   "names": [],
+   "deep": "Depend",
+   "split": "|",
+   "keys": [
+    "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\RunOnceEx",
+    "HKCU\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\RunOnceEx",
+    "HKLM\\SOFTWARE\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\RunOnceEx"
+   ],
+   "kind": "cmd",
+   "trust": "none",
+   "sev": "Medium",
+   "act": "remove",
+   "attack": "T1547.001",
+   "check": "PERS-ASEP",
+   "why": "An entry in RunOnceEx, a key Windows has not created by default since Vista; it runs at the next sign-in",
+   "ref": "https://attack.mitre.org/techniques/T1547/001/"
+  },
+  {
+   "id": "runservices",
+   "label": "RunServices",
+   "mode": "values",
+   "names": [],
+   "keys": [
+    "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\RunServices",
+    "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\RunServicesOnce",
+    "HKCU\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\RunServices",
+    "HKCU\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\RunServicesOnce"
+   ],
+   "kind": "cmd",
+   "trust": "none",
+   "sev": "Medium",
+   "act": "remove",
+   "attack": "T1547.001",
+   "check": "PERS-ASEP",
+   "why": "An entry in a RunServices key, which current Windows does not use",
+   "ref": "https://attack.mitre.org/techniques/T1547/001/"
+  },
+  {
+   "id": "winini",
+   "label": "Legacy start value",
+   "keys": [
+    "HKCU\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Windows"
+   ],
+   "mode": "value",
+   "names": [
+    "Load",
+    "Run"
+   ],
+   "kind": "cmd",
+   "trust": "none",
+   "sev": "High",
+   "act": "remove",
+   "attack": "T1547.001",
+   "check": "PERS-ASEP",
+   "why": "The legacy \"load\" and \"run\" values start programs at sign-in; both are empty on a stock Windows",
+   "ref": "https://attack.mitre.org/techniques/T1547/001/"
+  },
+  {
+   "id": "userstartup",
+   "label": "Startup folder location",
+   "keys": [
+    "HKCU\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Explorer\\User Shell Folders"
+   ],
+   "mode": "value",
+   "names": [
+    "Startup"
+   ],
+   "kind": "path",
+   "trust": "none",
+   "sev": "Medium",
+   "act": "reset",
+   "attack": "T1547.001",
+   "check": "PERS-ASEP",
+   "reset": {
+    "type": "ExpandString",
+    "data": "%USERPROFILE%\\AppData\\Roaming\\Microsoft\\Windows\\Start Menu\\Programs\\Startup"
+   },
+   "normalRe": "(?i)^[a-z]:\\\\Users\\\\(?!\\.{1,2}\\\\)[^\\\\]+\\\\AppData\\\\Roaming\\\\Microsoft\\\\Windows\\\\Start Menu\\\\Programs\\\\Startup\\\\?$",
+   "normalRawRe": "(?i)^(?:%USERPROFILE%\\\\AppData\\\\Roaming|%APPDATA%)\\\\Microsoft\\\\Windows\\\\Start Menu\\\\Programs\\\\Startup\\\\?$",
+   "why": "The Startup folder of this user points somewhere other than the Start Menu (expected only with folder redirection)",
+   "ref": "https://attack.mitre.org/techniques/T1547/001/"
+  },
+  {
+   "id": "userstartuplegacy",
+   "label": "Startup folder location (legacy value)",
+   "keys": [
+    "HKCU\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Shell Folders"
+   ],
+   "mode": "value",
+   "names": [
+    "Startup"
+   ],
+   "kind": "path",
+   "trust": "none",
+   "sev": "Medium",
+   "act": "none",
+   "attack": "T1547.001",
+   "check": "PERS-ASEP",
+   "normalRe": "(?i)^[a-z]:\\\\Users\\\\(?!\\.{1,2}\\\\)[^\\\\]+\\\\AppData\\\\Roaming\\\\Microsoft\\\\Windows\\\\Start Menu\\\\Programs\\\\Startup\\\\?$",
+   "why": "The Startup folder of this user points somewhere other than the Start Menu (expected only with folder redirection)",
+   "note": "Windows writes this value again from \"User Shell Folders\" at sign-in, so that is the value to put right.",
+   "ref": "https://attack.mitre.org/techniques/T1547/001/"
+  },
+  {
+   "id": "commonstartup",
+   "label": "Startup folder location (all users)",
+   "keys": [
+    "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Explorer\\User Shell Folders"
+   ],
+   "mode": "value",
+   "names": [
+    "Common Startup"
+   ],
+   "kind": "path",
+   "trust": "none",
+   "sev": "High",
+   "act": "reset",
+   "attack": "T1547.001",
+   "check": "PERS-ASEP",
+   "reset": {
+    "type": "ExpandString",
+    "data": "%ProgramData%\\Microsoft\\Windows\\Start Menu\\Programs\\Startup"
+   },
+   "normalRe": "(?i)^[a-z]:\\\\ProgramData\\\\Microsoft\\\\Windows\\\\Start Menu\\\\Programs\\\\Startup\\\\?$",
+   "normalRawRe": "(?i)^(?:%ProgramData%|%ALLUSERSPROFILE%)\\\\Microsoft\\\\Windows\\\\Start Menu\\\\Programs\\\\Startup\\\\?$",
+   "why": "The Startup folder for all users points somewhere other than the Start Menu",
+   "ref": "https://attack.mitre.org/techniques/T1547/001/"
+  },
+  {
+   "id": "commonstartuplegacy",
+   "label": "Startup folder location (all users, legacy value)",
+   "keys": [
+    "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Shell Folders"
+   ],
+   "mode": "value",
+   "names": [
+    "Common Startup"
+   ],
+   "kind": "path",
+   "trust": "none",
+   "sev": "High",
+   "act": "none",
+   "attack": "T1547.001",
+   "check": "PERS-ASEP",
+   "normalRe": "(?i)^[a-z]:\\\\ProgramData\\\\Microsoft\\\\Windows\\\\Start Menu\\\\Programs\\\\Startup\\\\?$",
+   "why": "The Startup folder for all users points somewhere other than the Start Menu",
+   "note": "Windows writes this value again from \"User Shell Folders\" at sign-in, so that is the value to put right.",
+   "ref": "https://attack.mitre.org/techniques/T1547/001/"
+  },
+  {
+   "id": "screensaver",
+   "label": "Screen saver",
+   "mode": "value",
+   "names": [
+    "SCRNSAVE.EXE"
+   ],
+   "keys": [
+    "HKCU\\Control Panel\\Desktop",
+    "HKCU\\Software\\Policies\\Microsoft\\Windows\\Control Panel\\Desktop"
+   ],
+   "kind": "cmd",
+   "trust": "windows",
+   "sev": "Medium",
+   "sevWritable": "High",
+   "act": "remove",
+   "attack": "T1546.002",
+   "check": "PERS-ASEP",
+   "why": "The screen saver is a program that is not a Windows component; it runs whenever this user is idle",
+   "ref": "https://attack.mitre.org/techniques/T1546/002/"
+  },
+  {
+   "id": "officetest",
+   "label": "Office test DLL",
+   "mode": "value",
+   "names": [
+    ""
+   ],
+   "keys": [
+    "HKCU\\Software\\Microsoft\\Office test\\Special\\Perf",
+    "HKLM\\SOFTWARE\\Microsoft\\Office test\\Special\\Perf",
+    "HKLM\\SOFTWARE\\WOW6432Node\\Microsoft\\Office test\\Special\\Perf"
+   ],
+   "kind": "dll",
+   "trust": "none",
+   "sev": "High",
+   "act": "remove",
+   "attack": "T1137.002",
+   "check": "PERS-ASEP",
+   "why": "A DLL is registered under the \"Office test\" key, which no Office installation creates; every Office program loads it at start",
+   "ref": "https://attack.mitre.org/techniques/T1137/002/"
+  },
+  {
+   "id": "dotnetprofiler",
+   "label": ".NET profiler",
+   "keys": [
+    "HKCU\\Environment",
+    "HKLM\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Environment"
+   ],
+   "mode": "value",
+   "names": [
+    "COR_PROFILER_PATH",
+    "COR_PROFILER_PATH_32",
+    "COR_PROFILER_PATH_64",
+    "CORECLR_PROFILER_PATH",
+    "CORECLR_PROFILER_PATH_32",
+    "CORECLR_PROFILER_PATH_64",
+    "CORECLR_PROFILER_PATH_ARM32",
+    "CORECLR_PROFILER_PATH_ARM64",
+    "DOTNET_PROFILER_PATH",
+    "DOTNET_PROFILER_PATH_32",
+    "DOTNET_PROFILER_PATH_64",
+    "DOTNET_PROFILER_PATH_ARM32",
+    "DOTNET_PROFILER_PATH_ARM64"
+   ],
+   "kind": "dll",
+   "trust": "signed",
+   "sev": "High",
+   "sevSigned": "Low",
+   "act": "remove",
+   "attack": "T1574.012",
+   "check": "PERS-ASEP",
+   "why": "A profiler DLL is set for every .NET process of this scope (expected only with monitoring or profiling software)",
+   "ref": "https://attack.mitre.org/techniques/T1574/012/"
+  },
+  {
+   "id": "dotnetprofilerclass",
+   "label": ".NET profiler class",
+   "keys": [
+    "HKCU\\Environment",
+    "HKLM\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Environment"
+   ],
+   "mode": "value",
+   "names": [
+    "COR_PROFILER",
+    "CORECLR_PROFILER",
+    "DOTNET_PROFILER"
+   ],
+   "kind": "clsid",
+   "trust": "signed",
+   "sev": "High",
+   "sevSigned": "Low",
+   "act": "remove",
+   "attack": "T1574.012",
+   "check": "PERS-ASEP",
+   "why": "A profiler class is set for every .NET process of this scope (expected only with monitoring or profiling software)",
+   "ref": "https://attack.mitre.org/techniques/T1574/012/"
+  },
+  {
+   "id": "appdomainmanager",
+   "label": ".NET application domain manager",
+   "keys": [
+    "HKCU\\Environment",
+    "HKLM\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Environment"
+   ],
+   "mode": "value",
+   "names": [
+    "APPDOMAIN_MANAGER_ASM"
+   ],
+   "kind": "text",
+   "trust": "none",
+   "sev": "High",
+   "act": "remove",
+   "attack": "T1574.014",
+   "check": "PERS-ASEP",
+   "why": "An assembly is named as application domain manager for every .NET Framework process of this scope, which loads it at start",
+   "ref": "https://learn.microsoft.com/en-us/dotnet/api/system.appdomainmanager"
+  },
+  {
+   "id": "fileassoc-exefile",
+   "label": "Per-user command for .exe programs",
+   "keys": [
+    "HKCU\\Software\\Classes\\exefile\\shell\\open\\command"
+   ],
+   "mode": "value",
+   "names": [
+    ""
+   ],
+   "kind": "cmd",
+   "trust": "none",
+   "sev": "High",
+   "act": "remove",
+   "attack": "T1546.001",
+   "check": "PERS-ASEP",
+   "normalRe": "(?i)^\"%1\"\\s+%\\*$",
+   "why": "This user has a command of their own for opening .exe programs, so it runs in place of, or before, every one of them",
+   "ref": "https://attack.mitre.org/techniques/T1546/001/"
+  },
+  {
+   "id": "fileassoc-batfile",
+   "label": "Per-user command for .bat scripts",
+   "keys": [
+    "HKCU\\Software\\Classes\\batfile\\shell\\open\\command"
+   ],
+   "mode": "value",
+   "names": [
+    ""
+   ],
+   "kind": "cmd",
+   "trust": "none",
+   "sev": "High",
+   "act": "remove",
+   "attack": "T1546.001",
+   "check": "PERS-ASEP",
+   "normalRe": "(?i)^\"%1\"\\s+%\\*$",
+   "why": "This user has a command of their own for opening .bat scripts, so it runs in place of, or before, every one of them",
+   "ref": "https://attack.mitre.org/techniques/T1546/001/"
+  },
+  {
+   "id": "fileassoc-cmdfile",
+   "label": "Per-user command for .cmd scripts",
+   "keys": [
+    "HKCU\\Software\\Classes\\cmdfile\\shell\\open\\command"
+   ],
+   "mode": "value",
+   "names": [
+    ""
+   ],
+   "kind": "cmd",
+   "trust": "none",
+   "sev": "High",
+   "act": "remove",
+   "attack": "T1546.001",
+   "check": "PERS-ASEP",
+   "normalRe": "(?i)^\"%1\"\\s+%\\*$",
+   "why": "This user has a command of their own for opening .cmd scripts, so it runs in place of, or before, every one of them",
+   "ref": "https://attack.mitre.org/techniques/T1546/001/"
+  },
+  {
+   "id": "fileassoc-comfile",
+   "label": "Per-user command for .com programs",
+   "keys": [
+    "HKCU\\Software\\Classes\\comfile\\shell\\open\\command"
+   ],
+   "mode": "value",
+   "names": [
+    ""
+   ],
+   "kind": "cmd",
+   "trust": "none",
+   "sev": "High",
+   "act": "remove",
+   "attack": "T1546.001",
+   "check": "PERS-ASEP",
+   "normalRe": "(?i)^\"%1\"\\s+%\\*$",
+   "why": "This user has a command of their own for opening .com programs, so it runs in place of, or before, every one of them",
+   "ref": "https://attack.mitre.org/techniques/T1546/001/"
+  },
+  {
+   "id": "fileassoc-scrfile",
+   "label": "Per-user command for .scr screen savers",
+   "keys": [
+    "HKCU\\Software\\Classes\\scrfile\\shell\\open\\command"
+   ],
+   "mode": "value",
+   "names": [
+    ""
+   ],
+   "kind": "cmd",
+   "trust": "none",
+   "sev": "High",
+   "act": "remove",
+   "attack": "T1546.001",
+   "check": "PERS-ASEP",
+   "normalRe": "(?i)^\"%1\"\\s+%\\*$",
+   "why": "This user has a command of their own for opening .scr screen savers, so it runs in place of, or before, every one of them",
+   "ref": "https://attack.mitre.org/techniques/T1546/001/"
+  },
+  {
+   "id": "fileassoc-piffile",
+   "label": "Per-user command for .pif shortcuts",
+   "keys": [
+    "HKCU\\Software\\Classes\\piffile\\shell\\open\\command"
+   ],
+   "mode": "value",
+   "names": [
+    ""
+   ],
+   "kind": "cmd",
+   "trust": "none",
+   "sev": "High",
+   "act": "remove",
+   "attack": "T1546.001",
+   "check": "PERS-ASEP",
+   "normalRe": "(?i)^\"%1\"\\s+%\\*$",
+   "why": "This user has a command of their own for opening .pif shortcuts, so it runs in place of, or before, every one of them",
+   "ref": "https://attack.mitre.org/techniques/T1546/001/"
+  },
+  {
+   "id": "winlogonnotify",
+   "label": "Winlogon notification package",
+   "mode": "subkeys",
+   "names": [
+    "DllName"
+   ],
+   "keys": [
+    "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Winlogon\\Notify",
+    "HKLM\\SOFTWARE\\WOW6432Node\\Microsoft\\Windows NT\\CurrentVersion\\Winlogon\\Notify"
+   ],
+   "kind": "dll",
+   "trust": "windows",
+   "sev": "Medium",
+   "act": "none",
+   "attack": "T1547.004",
+   "check": "PERS-WINLOGON",
+   "why": "A Winlogon notification package is registered; Windows has not loaded these since Vista, so it is left over from old software or from an attempt",
+   "note": "Windows 10 and 11 do not load this DLL. Delete its key in Registry Editor once you know where it came from.",
+   "ref": "https://attack.mitre.org/techniques/T1547/004/"
+  },
+  {
+   "id": "userinituser",
+   "label": "Per-user Winlogon Userinit",
+   "keys": [
+    "HKCU\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Winlogon"
+   ],
+   "mode": "value",
+   "names": [
+    "Userinit"
+   ],
+   "kind": "cmd",
+   "trust": "none",
+   "sev": "High",
+   "act": "remove",
+   "attack": "T1547.004",
+   "check": "PERS-WINLOGON",
+   "why": "This user has a Winlogon Userinit value of their own; Windows sets it for the computer only",
+   "ref": "https://attack.mitre.org/techniques/T1547/004/"
+  },
+  {
+   "id": "cmdautorun",
+   "label": "Command Processor AutoRun",
+   "mode": "value",
+   "names": [
+    "AutoRun"
+   ],
+   "keys": [
+    "HKLM\\SOFTWARE\\Microsoft\\Command Processor",
+    "HKCU\\Software\\Microsoft\\Command Processor",
+    "HKLM\\SOFTWARE\\WOW6432Node\\Microsoft\\Command Processor"
+   ],
+   "kind": "cmd",
+   "trust": "none",
+   "sev": "Medium",
+   "act": "remove",
+   "attack": "T1546",
+   "check": "PERS-ASEP",
+   "why": "A command runs every time cmd.exe starts (expected only with shell add-ons such as clink or conda)",
+   "ref": ""
+  },
+  {
+   "id": "appshim",
+   "label": "Application compatibility database",
+   "keys": [
+    "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\AppCompatFlags\\InstalledSDB"
+   ],
+   "mode": "subkeys",
+   "names": [
+    "DatabasePath"
+   ],
+   "kind": "path",
+   "trust": "none",
+   "sev": "Low",
+   "act": "none",
+   "attack": "T1546.011",
+   "check": "PERS-ASEP",
+   "skipSubRe": "(?i)^\\{22221111-1111-1111-1111-111111111111\\}$",
+   "why": "A custom compatibility (shim) database is installed; it can change how the programs it names start, including patching code into them",
+   "note": "Some business software and IT departments install compatibility fixes this way, and so did the FIN7 group. Check what installed it. It is removed under Installed apps in Settings when it is listed there, or by an administrator with sdbinst.exe -u and the path shown.",
+   "ref": "https://attack.mitre.org/techniques/T1546/011/"
+  },
+  {
+   "id": "netprovider",
+   "label": "Network provider",
+   "keys": [
+    "HKLM\\SYSTEM\\CurrentControlSet\\Control\\NetworkProvider\\Order"
+   ],
+   "mode": "special",
+   "names": [
+    "ProviderOrder"
+   ],
+   "kind": "dll",
+   "trust": "signed",
+   "sev": "High",
+   "sevSigned": "Low",
+   "act": "none",
+   "attack": "T1556.008",
+   "check": "PERS-ASEP",
+   "why": "A network provider that is not part of Windows is registered; Windows hands every provider the name and password of each user who signs in",
+   "note": "Expected for some VPN, single sign-on and virtual machine software. It is removed by uninstalling that product; by hand, its name is taken out of ProviderOrder and its service key deleted.",
+   "ref": "https://attack.mitre.org/techniques/T1556/008/"
+  },
+  {
+   "id": "policyshell",
+   "label": "Shell set by policy",
+   "keys": [
+    "HKCU\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\System",
+    "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\System"
+   ],
+   "mode": "value",
+   "names": [
+    "Shell"
+   ],
+   "kind": "cmd",
+   "trust": "none",
+   "sev": "High",
+   "act": "remove",
+   "attack": "T1547.004",
+   "check": "PERS-WINLOGON",
+   "why": "A program is set as the shell by policy (\"Custom user interface\"), so it starts at sign-in in place of Explorer; a default Windows sets none",
+   "ref": ""
+  },
+  {
+   "id": "winlogonextra",
+   "label": "Winlogon start value",
+   "keys": [
+    "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Winlogon"
+   ],
+   "mode": "value",
+   "names": [
+    "Taskman",
+    "AppSetup",
+    "mpnotify",
+    "GinaDLL",
+    "System"
+   ],
+   "kind": "cmd",
+   "trust": "none",
+   "sev": "High",
+   "act": "remove",
+   "attack": "T1547.004",
+   "check": "PERS-WINLOGON",
+   "why": "A Winlogon value that a default Windows does not have names a program or DLL for the sign-in sequence",
+   "ref": ""
+  },
+  {
+   "id": "winlogonvmapplet",
+   "label": "Winlogon page file helper",
+   "keys": [
+    "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Winlogon"
+   ],
+   "mode": "value",
+   "names": [
+    "VmApplet"
+   ],
+   "kind": "cmd",
+   "trust": "none",
+   "sev": "High",
+   "act": "none",
+   "attack": "T1547.004",
+   "check": "PERS-WINLOGON",
+   "normalRe": "(?i)^SystemPropertiesPerformance\\.exe\\s+/pagefile$",
+   "why": "The program Winlogon starts to set up the page file is not the one Windows sets",
+   "note": "The default is \"SystemPropertiesPerformance.exe /pagefile\". Write it back in Registry Editor once you know what changed it.",
+   "ref": ""
+  },
+  {
+   "id": "tsrunkeys",
+   "label": "Terminal Server install-mode Run entry",
+   "keys": [
+    "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Terminal Server\\Install\\Software\\Microsoft\\Windows\\CurrentVersion\\Run",
+    "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Terminal Server\\Install\\Software\\Microsoft\\Windows\\CurrentVersion\\RunOnce",
+    "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Terminal Server\\Install\\Software\\Microsoft\\Windows\\CurrentVersion\\RunOnceEx"
+   ],
+   "mode": "values",
+   "names": [],
+   "kind": "cmd",
+   "trust": "none",
+   "sev": "Medium",
+   "act": "remove",
+   "attack": "T1547.001",
+   "check": "PERS-ASEP",
+   "why": "An entry in a Run key under \"Terminal Server\\Install\", which a default Windows leaves empty",
+   "ref": ""
+  },
+  {
+   "id": "rdpinitial",
+   "label": "Remote Desktop start program",
+   "mode": "value",
+   "names": [
+    "InitialProgram"
+   ],
+   "keys": [
+    "HKLM\\SYSTEM\\CurrentControlSet\\Control\\Terminal Server\\WinStations\\RDP-Tcp",
+    "HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows NT\\Terminal Services"
+   ],
+   "kind": "cmd",
+   "trust": "none",
+   "sev": "High",
+   "act": "remove",
+   "attack": "T1547",
+   "check": "PERS-ASEP",
+   "why": "A program is set to start in every Remote Desktop session; the default is none",
+   "ref": ""
+  },
+  {
+   "id": "rdpstartup",
+   "label": "Remote Desktop session program",
+   "keys": [
+    "HKLM\\SYSTEM\\CurrentControlSet\\Control\\Terminal Server\\Wds\\rdpwd"
+   ],
+   "mode": "value",
+   "names": [
+    "StartupPrograms"
+   ],
+   "kind": "cmd",
+   "trust": "none",
+   "sev": "High",
+   "act": "none",
+   "attack": "T1547.001",
+   "check": "PERS-ASEP",
+   "each": ",",
+   "normalRe": "(?i)^rdpclip(?:\\.exe)?$",
+   "why": "A program other than the clipboard helper is started in every Remote Desktop session",
+   "note": "The default is \"rdpclip\". Write it back in Registry Editor once you know what changed it.",
+   "ref": ""
+  },
+  {
+   "id": "wincestart",
+   "label": "Device connection program",
+   "mode": "value",
+   "names": [
+    "AutoStartOnConnect",
+    "AutoStartOnDisconnect"
+   ],
+   "keys": [
+    "HKLM\\SOFTWARE\\Microsoft\\Windows CE Services",
+    "HKLM\\SOFTWARE\\WOW6432Node\\Microsoft\\Windows CE Services"
+   ],
+   "kind": "cmd",
+   "trust": "none",
+   "sev": "Medium",
+   "act": "remove",
+   "attack": "T1546",
+   "check": "PERS-ASEP",
+   "why": "A program is set to start when a mobile device connects or disconnects; a default Windows has no such value",
+   "ref": ""
+  },
+  {
+   "id": "gpscripts",
+   "label": "Group Policy script",
+   "mode": "subsubkeys",
+   "names": [
+    "Script"
+   ],
+   "keys": [
+    "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Group Policy\\Scripts\\Startup",
+    "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Group Policy\\Scripts\\Shutdown",
+    "HKCU\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Group Policy\\Scripts\\Logon",
+    "HKCU\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Group Policy\\Scripts\\Logoff",
+    "HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows\\System\\Scripts\\Startup",
+    "HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows\\System\\Scripts\\Shutdown",
+    "HKCU\\Software\\Policies\\Microsoft\\Windows\\System\\Scripts\\Logon",
+    "HKCU\\Software\\Policies\\Microsoft\\Windows\\System\\Scripts\\Logoff"
+   ],
+   "kind": "cmd",
+   "trust": "none",
+   "sev": "Medium",
+   "sevWritable": "High",
+   "act": "none",
+   "attack": "T1037.001",
+   "check": "PERS-ASEP",
+   "why": "Group Policy runs this script at startup, shutdown, sign-in or sign-out (expected on a PC whose organisation deploys scripts)",
+   "note": "Scripts are assigned in the Local Group Policy Editor (Windows Settings, Scripts) or by the policy of a domain. Remove the script there.",
+   "ref": ""
+  },
+  {
+   "id": "bootverify",
+   "label": "Boot verification program",
+   "keys": [
+    "HKLM\\SYSTEM\\CurrentControlSet\\Control\\BootVerificationProgram"
+   ],
+   "mode": "value",
+   "names": [
+    "ImagePath"
+   ],
+   "kind": "cmd",
+   "trust": "none",
+   "sev": "High",
+   "act": "remove",
+   "attack": "T1547.001",
+   "check": "PERS-ASEP",
+   "why": "A boot verification program is set; the service manager starts it at every boot, and a default Windows has none",
+   "ref": "https://github.com/redcanaryco/atomic-red-team/blob/master/atomics/T1547.001/T1547.001.md"
+  },
+  {
+   "id": "scmextension",
+   "label": "Service manager extension",
+   "keys": [
+    "HKLM\\SYSTEM\\CurrentControlSet\\Control"
+   ],
+   "mode": "value",
+   "names": [
+    "ServiceControlManagerExtension"
+   ],
+   "kind": "dll",
+   "trust": "windows",
+   "sev": "High",
+   "act": "none",
+   "attack": "T1547",
+   "check": "PERS-ASEP",
+   "bare": "system",
+   "hideStock": true,
+   "why": "A DLL that is not a Windows component is named as an extension of the service manager, which loads it at boot",
+   "note": "Windows names its own extension here on some versions. Remove an added one in Registry Editor once you know what set it.",
+   "ref": ""
+  },
+  {
+   "id": "setupcmdline",
+   "label": "Setup phase command",
+   "keys": [
+    "HKLM\\SYSTEM\\Setup"
+   ],
+   "mode": "value",
+   "names": [
+    "CmdLine"
+   ],
+   "kind": "cmd",
+   "trust": "windows",
+   "sev": "High",
+   "act": "none",
+   "attack": "T1547",
+   "check": "PERS-ASEP",
+   "why": "A command that is not a Windows program is set to run in the setup phase of the next boot, before anyone signs in",
+   "note": "The value is empty except while Windows is being installed, upgraded or reset. Outside of that, clear it in Registry Editor and set SetupType to 0.",
+   "ref": ""
+  },
+  {
+   "id": "safebootshell",
+   "label": "Safe Mode command prompt",
+   "keys": [
+    "HKLM\\SYSTEM\\CurrentControlSet\\Control\\SafeBoot"
+   ],
+   "mode": "value",
+   "names": [
+    "AlternateShell"
+   ],
+   "kind": "cmd",
+   "trust": "none",
+   "sev": "High",
+   "act": "none",
+   "attack": "T1547",
+   "check": "PERS-ASEP",
+   "normalRe": "(?i)^cmd\\.exe$",
+   "why": "The program that \"Safe Mode with Command Prompt\" starts is not the Windows command prompt",
+   "note": "The default is \"cmd.exe\". Write it back in Registry Editor once you know what changed it.",
+   "ref": ""
+  },
+  {
+   "id": "aedebug",
+   "label": "Crash debugger",
+   "keys": [
+    "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\AeDebug",
+    "HKLM\\SOFTWARE\\WOW6432Node\\Microsoft\\Windows NT\\CurrentVersion\\AeDebug"
+   ],
+   "mode": "value",
+   "names": [
+    "Debugger"
+   ],
+   "kind": "cmd",
+   "trust": "signed",
+   "sev": "Medium",
+   "sevWritable": "High",
+   "act": "remove",
+   "attack": "T1546",
+   "check": "PERS-ASEP",
+   "why": "A program that is not validly signed is registered to start whenever a program crashes",
+   "ref": "https://learn.microsoft.com/en-us/windows/win32/debug/configuring-automatic-debugging"
+  },
+  {
+   "id": "werdebugger",
+   "label": "Error Reporting debugger",
+   "keys": [
+    "HKLM\\SOFTWARE\\Microsoft\\Windows\\Windows Error Reporting\\Hangs"
+   ],
+   "mode": "value",
+   "names": [
+    "Debugger",
+    "ReflectDebugger"
+   ],
+   "kind": "cmd",
+   "trust": "none",
+   "sev": "High",
+   "act": "remove",
+   "attack": "T1546",
+   "check": "PERS-ASEP",
+   "why": "A debugger is set for Windows Error Reporting, which starts it when asked to debug a process; a default Windows has none",
+   "ref": ""
+  },
+  {
+   "id": "dbgmanaged",
+   "label": ".NET crash debugger",
+   "keys": [
+    "HKLM\\SOFTWARE\\Microsoft\\.NETFramework",
+    "HKLM\\SOFTWARE\\WOW6432Node\\Microsoft\\.NETFramework"
+   ],
+   "mode": "value",
+   "names": [
+    "DbgManagedDebugger"
+   ],
+   "kind": "cmd",
+   "trust": "signed",
+   "sev": "Medium",
+   "sevWritable": "High",
+   "act": "remove",
+   "attack": "T1546",
+   "check": "PERS-ASEP",
+   "why": "A program that is not validly signed is registered to start whenever a .NET program fails",
+   "ref": ""
+  },
+  {
+   "id": "ifeoverifier",
+   "label": "Verifier DLL",
+   "keys": [
+    "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Image File Execution Options",
+    "HKLM\\SOFTWARE\\WOW6432Node\\Microsoft\\Windows NT\\CurrentVersion\\Image File Execution Options"
+   ],
+   "mode": "subkeys",
+   "names": [
+    "VerifierDlls"
+   ],
+   "kind": "text",
+   "trust": "none",
+   "sev": "Medium",
+   "act": "none",
+   "attack": "T1546.012",
+   "check": "PERS-ASEP",
+   "why": "A verifier DLL is set for this program, so Windows loads the DLL into it at every start (expected only where Application Verifier is used to test it)",
+   "note": "Application Verifier sets this value for a program under test and removes it again. By hand, delete the value in Registry Editor at the location shown.",
+   "ref": ""
+  },
+  {
+   "id": "classcmd-user",
+   "label": "Per-user command for a Windows file type",
+   "mode": "value",
+   "names": [
+    ""
+   ],
+   "keys": [
+    "HKCU\\Software\\Classes\\mscfile\\shell\\open\\command",
+    "HKCU\\Software\\Classes\\ms-settings\\shell\\open\\command",
+    "HKCU\\Software\\Classes\\htafile\\shell\\open\\command",
+    "HKCU\\Software\\Classes\\jsfile\\shell\\open\\command",
+    "HKCU\\Software\\Classes\\jsefile\\shell\\open\\command",
+    "HKCU\\Software\\Classes\\vbsfile\\shell\\open\\command",
+    "HKCU\\Software\\Classes\\vbefile\\shell\\open\\command",
+    "HKCU\\Software\\Classes\\wsffile\\shell\\open\\command",
+    "HKCU\\Software\\Classes\\wshfile\\shell\\open\\command",
+    "HKCU\\Software\\Classes\\regfile\\shell\\open\\command"
+   ],
+   "kind": "cmd",
+   "trust": "none",
+   "sev": "High",
+   "act": "remove",
+   "attack": "T1546.001",
+   "check": "PERS-ASEP",
+   "why": "This user has a command of their own for a file or link type that Windows handles itself, so it runs in place of the Windows program",
+   "ref": ""
+  },
+  {
+   "id": "classcmd-machine",
+   "label": "Command for program files",
+   "mode": "value",
+   "names": [
+    ""
+   ],
+   "keys": [
+    "HKLM\\SOFTWARE\\Classes\\exefile\\shell\\open\\command",
+    "HKLM\\SOFTWARE\\Classes\\batfile\\shell\\open\\command",
+    "HKLM\\SOFTWARE\\Classes\\cmdfile\\shell\\open\\command",
+    "HKLM\\SOFTWARE\\Classes\\comfile\\shell\\open\\command",
+    "HKLM\\SOFTWARE\\Classes\\piffile\\shell\\open\\command",
+    "HKLM\\SOFTWARE\\Classes\\scrfile\\shell\\open\\command"
+   ],
+   "kind": "cmd",
+   "trust": "none",
+   "sev": "High",
+   "act": "none",
+   "attack": "T1546.001",
+   "check": "PERS-ASEP",
+   "normalRe": "(?i)^\"%1\"\\s+(?:%\\*|/S)$",
+   "why": "The command Windows uses to start this kind of program was changed for all users, so another program runs in place of, or before, every one of them",
+   "note": "The default is \"%1\" %* (for scrfile it is \"%1\" /S). Write it back in Registry Editor once you know what changed it.",
+   "ref": ""
+  },
+  {
+   "id": "extclass-user",
+   "label": "Per-user class for a program file type",
+   "mode": "value",
+   "names": [
+    ""
+   ],
+   "keys": [
+    "HKCU\\Software\\Classes\\.exe",
+    "HKCU\\Software\\Classes\\.com",
+    "HKCU\\Software\\Classes\\.bat",
+    "HKCU\\Software\\Classes\\.cmd",
+    "HKCU\\Software\\Classes\\.scr",
+    "HKCU\\Software\\Classes\\.pif"
+   ],
+   "kind": "text",
+   "trust": "none",
+   "sev": "High",
+   "act": "remove",
+   "attack": "T1546.001",
+   "check": "PERS-ASEP",
+   "why": "This user maps a program file type to a class of their own, so opening such a file runs whatever that class says",
+   "ref": ""
+  },
+  {
+   "id": "extclass-machine",
+   "label": "Class of a program file type",
+   "mode": "value",
+   "names": [
+    ""
+   ],
+   "keys": [
+    "HKLM\\SOFTWARE\\Classes\\.exe",
+    "HKLM\\SOFTWARE\\Classes\\.com",
+    "HKLM\\SOFTWARE\\Classes\\.bat",
+    "HKLM\\SOFTWARE\\Classes\\.cmd",
+    "HKLM\\SOFTWARE\\Classes\\.scr",
+    "HKLM\\SOFTWARE\\Classes\\.pif"
+   ],
+   "kind": "text",
+   "trust": "none",
+   "sev": "High",
+   "act": "none",
+   "attack": "T1546.001",
+   "check": "PERS-ASEP",
+   "normalRe": "(?i)^(?:exe|com|bat|cmd|scr|pif)file$",
+   "why": "A program file type is mapped to a class other than the Windows one for all users",
+   "note": "The defaults are exefile, comfile, batfile, cmdfile, scrfile and piffile. Write the right one back in Registry Editor once you know what changed it.",
+   "ref": ""
+  },
+  {
+   "id": "userenvhijack",
+   "label": "Per-user system folder variable",
+   "keys": [
+    "HKCU\\Environment"
+   ],
+   "mode": "value",
+   "names": [
+    "windir",
+    "SystemRoot"
+   ],
+   "kind": "path",
+   "trust": "none",
+   "sev": "High",
+   "act": "remove",
+   "attack": "T1574.007",
+   "check": "PERS-ASEP",
+   "why": "This user has a windir or SystemRoot variable of their own, which redirects every task and program started through that variable; Windows sets neither for a user",
+   "ref": ""
+  },
+  {
+   "id": "dotnetstartuphook",
+   "label": ".NET start-up hook",
+   "keys": [
+    "HKCU\\Environment",
+    "HKLM\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Environment"
+   ],
+   "mode": "value",
+   "names": [
+    "DOTNET_STARTUP_HOOKS"
+   ],
+   "kind": "text",
+   "trust": "none",
+   "sev": "Medium",
+   "act": "remove",
+   "attack": "T1574.012",
+   "check": "PERS-ASEP",
+   "why": "An assembly is set to load first in every .NET process of this scope (expected only with monitoring software)",
+   "ref": ""
+  },
+  {
+   "id": "knowndlls",
+   "label": "Known DLL",
+   "keys": [
+    "HKLM\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\KnownDLLs"
+   ],
+   "mode": "values",
+   "names": [],
+   "kind": "dll",
+   "trust": "windows",
+   "sev": "High",
+   "act": "none",
+   "attack": "T1574.001",
+   "check": "PERS-ASEP",
+   "skipNameRe": "(?i)^DllDirectory(?:32)?$",
+   "hideStock": true,
+   "bare": "system",
+   "why": "An entry of the known DLL list names a file that is not a Windows component; every program loads known DLLs from the system folder",
+   "note": "The list is part of Windows. Remove an added entry in Registry Editor once you know what set it; changes apply after a restart.",
+   "ref": ""
+  },
+  {
+   "id": "excludeknown",
+   "label": "Known DLL exclusion",
+   "keys": [
+    "HKLM\\SYSTEM\\CurrentControlSet\\Control\\Session Manager"
+   ],
+   "mode": "value",
+   "names": [
+    "ExcludeFromKnownDlls"
+   ],
+   "kind": "text",
+   "trust": "none",
+   "sev": "High",
+   "act": "none",
+   "attack": "T1574.001",
+   "check": "PERS-ASEP",
+   "why": "System DLLs are taken out of the known list, so each program looks for them in its own folder first",
+   "note": "A default Windows has no such value. Delete it in Registry Editor at the location shown once you know what set it.",
+   "ref": ""
+  },
+  {
+   "id": "credprovider",
+   "label": "Credential provider",
+   "mode": "subkeys",
+   "names": [
+    ""
+   ],
+   "datum": "key",
+   "keys": [
+    "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Authentication\\Credential Providers",
+    "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Authentication\\Credential Provider Filters",
+    "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Authentication\\PLAP Providers"
+   ],
+   "kind": "clsid",
+   "trust": "signed",
+   "sev": "High",
+   "sevSigned": "Low",
+   "act": "none",
+   "attack": "T1556",
+   "check": "PERS-WINLOGON",
+   "hideStock": true,
+   "why": "A credential provider that is not part of Windows is registered; the sign-in screen loads it and hands it what users type",
+   "note": "It is removed by uninstalling the product that registered it. By hand, its entry is deleted in Registry Editor at the location shown.",
+   "ref": ""
+  },
+  {
+   "id": "gpextension",
+   "label": "Group Policy extension",
+   "keys": [
+    "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Winlogon\\GPExtensions"
+   ],
+   "mode": "subkeys",
+   "names": [
+    "DllName"
+   ],
+   "kind": "dll",
+   "trust": "signed",
+   "sev": "High",
+   "sevSigned": "Low",
+   "act": "none",
+   "attack": "T1547",
+   "check": "PERS-WINLOGON",
+   "hideStock": true,
+   "bare": "system",
+   "why": "A Group Policy extension that is not part of Windows is registered; the policy service loads it at every policy refresh",
+   "note": "It is removed by uninstalling the product that registered it. By hand, its entry is deleted in Registry Editor at the location shown.",
+   "ref": ""
+  },
+  {
+   "id": "securityproviders",
+   "label": "Security provider",
+   "keys": [
+    "HKLM\\SYSTEM\\CurrentControlSet\\Control\\SecurityProviders"
+   ],
+   "mode": "value",
+   "names": [
+    "SecurityProviders"
+   ],
+   "kind": "dll",
+   "trust": "windows",
+   "sev": "High",
+   "act": "none",
+   "attack": "T1547.005",
+   "check": "PERS-ASEP",
+   "each": ", ",
+   "hideStock": true,
+   "bare": "system",
+   "why": "The list of security providers names a DLL that is not a Windows component",
+   "note": "The default is \"credssp.dll\". Take the added name out of the list in Registry Editor once you know what set it.",
+   "ref": ""
+  },
+  {
+   "id": "lsaextension",
+   "label": "LSA extension",
+   "keys": [
+    "HKLM\\SYSTEM\\CurrentControlSet\\Control\\LsaExtensionConfig\\LsaSrv"
+   ],
+   "mode": "value",
+   "names": [
+    "Extensions"
+   ],
+   "kind": "dll",
+   "trust": "windows",
+   "sev": "High",
+   "act": "none",
+   "attack": "T1547.008",
+   "check": "PERS-ASEP",
+   "each": ",",
+   "hideStock": true,
+   "bare": "system",
+   "why": "An LSA extension that is not a Windows component is registered; the Local Security Authority loads it at boot",
+   "note": "The list is part of Windows. Take the added name out of it in Registry Editor once you know what set it.",
+   "ref": ""
+  },
+  {
+   "id": "ntdsext",
+   "label": "Directory service extension",
+   "keys": [
+    "HKLM\\SYSTEM\\CurrentControlSet\\Services\\NTDS"
+   ],
+   "mode": "value",
+   "names": [
+    "LsaDbExtPt",
+    "DirectoryServiceExtPt"
+   ],
+   "kind": "dll",
+   "trust": "windows",
+   "sev": "High",
+   "act": "none",
+   "attack": "T1547.008",
+   "check": "PERS-ASEP",
+   "bare": "system",
+   "why": "An extension DLL that is not a Windows component is set for the directory service inside the Local Security Authority",
+   "note": "A default Windows has no such value. Delete it in Registry Editor at the location shown once you know what set it.",
+   "ref": ""
+  },
+  {
+   "id": "shelldelayload",
+   "label": "Shell object loaded at sign-in",
+   "mode": "values",
+   "names": [],
+   "keys": [
+    "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\ShellServiceObjectDelayLoad",
+    "HKCU\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\ShellServiceObjectDelayLoad",
+    "HKLM\\SOFTWARE\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\ShellServiceObjectDelayLoad"
+   ],
+   "kind": "clsid",
+   "trust": "signed",
+   "sev": "High",
+   "sevSigned": "Low",
+   "act": "none",
+   "attack": "T1546.015",
+   "check": "PERS-ASEP",
+   "hideStock": true,
+   "signedAnywhere": true,
+   "why": "A class that is not part of Windows is set to load into Explorer at every sign-in",
+   "note": "It is removed by uninstalling the product that registered it. By hand, its entry is deleted in Registry Editor at the location shown.",
+   "ref": ""
+  },
+  {
+   "id": "shellserviceobjects",
+   "label": "Shell service object",
+   "keys": [
+    "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Explorer\\ShellServiceObjects"
+   ],
+   "mode": "subkeys",
+   "names": [
+    ""
+   ],
+   "datum": "key",
+   "kind": "clsid",
+   "trust": "signed",
+   "sev": "High",
+   "act": "none",
+   "attack": "T1546.015",
+   "check": "PERS-ASEP",
+   "hideStock": true,
+   "signedAnywhere": true,
+   "why": "A shell service object that is not validly signed is registered; Explorer loads it at every sign-in",
+   "note": "It is removed by uninstalling the product that registered it. By hand, its entry is deleted in Registry Editor at the location shown.",
+   "ref": ""
+  },
+  {
+   "id": "shellexecutehooks",
+   "label": "Shell execute hook",
+   "keys": [
+    "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Explorer\\ShellExecuteHooks",
+    "HKLM\\SOFTWARE\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Explorer\\ShellExecuteHooks"
+   ],
+   "mode": "values",
+   "names": [],
+   "datum": "name",
+   "kind": "clsid",
+   "trust": "signed",
+   "sev": "High",
+   "sevSigned": "Low",
+   "act": "none",
+   "attack": "T1546.015",
+   "check": "PERS-ASEP",
+   "hideStock": true,
+   "why": "A hook that is not part of Windows is registered for the programs and documents started through Explorer",
+   "note": "It is removed by uninstalling the product that registered it. By hand, its entry is deleted in Registry Editor at the location shown.",
+   "ref": ""
+  },
+  {
+   "id": "sharedtaskscheduler",
+   "label": "Shared task scheduler object",
+   "keys": [
+    "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Explorer\\SharedTaskScheduler",
+    "HKLM\\SOFTWARE\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Explorer\\SharedTaskScheduler"
+   ],
+   "mode": "values",
+   "names": [],
+   "datum": "name",
+   "kind": "clsid",
+   "trust": "signed",
+   "sev": "High",
+   "sevSigned": "Low",
+   "act": "none",
+   "attack": "T1546.015",
+   "check": "PERS-ASEP",
+   "hideStock": true,
+   "why": "A class that is not part of Windows is set to load into Explorer through the shared task scheduler list, which a default Windows leaves empty",
+   "note": "It is removed by uninstalling the product that registered it. By hand, its entry is deleted in Registry Editor at the location shown.",
+   "ref": ""
+  },
+  {
+   "id": "bho",
+   "label": "Browser helper object",
+   "keys": [
+    "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Browser Helper Objects",
+    "HKLM\\SOFTWARE\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Browser Helper Objects"
+   ],
+   "mode": "subkeys",
+   "names": [
+    ""
+   ],
+   "datum": "key",
+   "kind": "clsid",
+   "trust": "signed",
+   "sev": "Medium",
+   "sevWritable": "High",
+   "act": "none",
+   "attack": "T1176",
+   "check": "PERS-ASEP",
+   "hideStock": true,
+   "signedAnywhere": true,
+   "why": "A browser helper object that is not validly signed is registered; Internet Explorer mode loads it into every page",
+   "note": "It is removed by uninstalling the product that registered it. By hand, its entry is deleted in Registry Editor at the location shown.",
+   "ref": ""
+  },
+  {
+   "id": "iconoverlay",
+   "label": "Icon overlay handler",
+   "keys": [
+    "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Explorer\\ShellIconOverlayIdentifiers"
+   ],
+   "mode": "subkeys",
+   "names": [
+    ""
+   ],
+   "datum": "keyor",
+   "kind": "clsid",
+   "trust": "signed",
+   "sev": "Low",
+   "sevWritable": "High",
+   "act": "none",
+   "attack": "T1546.015",
+   "check": "PERS-ASEP",
+   "hideStock": true,
+   "signedAnywhere": true,
+   "why": "An icon overlay handler that is not validly signed is registered; Explorer loads it at every sign-in",
+   "note": "It is removed by uninstalling the product that registered it. By hand, its entry is deleted in Registry Editor at the location shown.",
+   "ref": ""
+  },
+  {
+   "id": "shellhandlers",
+   "label": "Shell extension",
+   "mode": "subkeys",
+   "names": [
+    ""
+   ],
+   "datum": "keyor",
+   "keys": [
+    "HKLM\\SOFTWARE\\Classes\\*\\shellex\\ContextMenuHandlers",
+    "HKLM\\SOFTWARE\\Classes\\*\\shellex\\PropertySheetHandlers",
+    "HKLM\\SOFTWARE\\Classes\\AllFilesystemObjects\\shellex\\ContextMenuHandlers",
+    "HKLM\\SOFTWARE\\Classes\\AllFilesystemObjects\\shellex\\PropertySheetHandlers",
+    "HKLM\\SOFTWARE\\Classes\\AllFilesystemObjects\\shellex\\DragDropHandlers",
+    "HKLM\\SOFTWARE\\Classes\\Directory\\shellex\\ContextMenuHandlers",
+    "HKLM\\SOFTWARE\\Classes\\Directory\\shellex\\PropertySheetHandlers",
+    "HKLM\\SOFTWARE\\Classes\\Directory\\shellex\\DragDropHandlers",
+    "HKLM\\SOFTWARE\\Classes\\Directory\\shellex\\CopyHookHandlers",
+    "HKLM\\SOFTWARE\\Classes\\Directory\\Background\\shellex\\ContextMenuHandlers",
+    "HKLM\\SOFTWARE\\Classes\\Folder\\shellex\\ContextMenuHandlers",
+    "HKLM\\SOFTWARE\\Classes\\Folder\\shellex\\PropertySheetHandlers",
+    "HKLM\\SOFTWARE\\Classes\\Folder\\shellex\\DragDropHandlers",
+    "HKLM\\SOFTWARE\\Classes\\Folder\\shellex\\ColumnHandlers",
+    "HKLM\\SOFTWARE\\Classes\\Drive\\shellex\\ContextMenuHandlers",
+    "HKLM\\SOFTWARE\\Classes\\Drive\\shellex\\PropertySheetHandlers",
+    "HKLM\\SOFTWARE\\Classes\\Drive\\shellex\\DragDropHandlers",
+    "HKLM\\SOFTWARE\\Classes\\lnkfile\\shellex\\ContextMenuHandlers",
+    "HKCU\\Software\\Classes\\*\\shellex\\ContextMenuHandlers",
+    "HKCU\\Software\\Classes\\*\\shellex\\PropertySheetHandlers",
+    "HKCU\\Software\\Classes\\AllFilesystemObjects\\shellex\\ContextMenuHandlers",
+    "HKCU\\Software\\Classes\\AllFilesystemObjects\\shellex\\PropertySheetHandlers",
+    "HKCU\\Software\\Classes\\AllFilesystemObjects\\shellex\\DragDropHandlers",
+    "HKCU\\Software\\Classes\\Directory\\shellex\\ContextMenuHandlers",
+    "HKCU\\Software\\Classes\\Directory\\shellex\\PropertySheetHandlers",
+    "HKCU\\Software\\Classes\\Directory\\shellex\\DragDropHandlers",
+    "HKCU\\Software\\Classes\\Directory\\shellex\\CopyHookHandlers",
+    "HKCU\\Software\\Classes\\Directory\\Background\\shellex\\ContextMenuHandlers",
+    "HKCU\\Software\\Classes\\Folder\\shellex\\ContextMenuHandlers",
+    "HKCU\\Software\\Classes\\Folder\\shellex\\PropertySheetHandlers",
+    "HKCU\\Software\\Classes\\Folder\\shellex\\DragDropHandlers",
+    "HKCU\\Software\\Classes\\Folder\\shellex\\ColumnHandlers",
+    "HKCU\\Software\\Classes\\Drive\\shellex\\ContextMenuHandlers",
+    "HKCU\\Software\\Classes\\Drive\\shellex\\PropertySheetHandlers",
+    "HKCU\\Software\\Classes\\Drive\\shellex\\DragDropHandlers",
+    "HKCU\\Software\\Classes\\lnkfile\\shellex\\ContextMenuHandlers"
+   ],
+   "kind": "clsid",
+   "trust": "signed",
+   "sev": "Low",
+   "sevWritable": "High",
+   "act": "none",
+   "attack": "T1546.015",
+   "check": "PERS-ASEP",
+   "hideStock": true,
+   "signedAnywhere": true,
+   "why": "A shell extension that is not validly signed is registered; Explorer loads it when a menu or property sheet of a file, folder or drive opens",
+   "note": "It is removed by uninstalling the product that registered it. By hand, its entry is deleted in Registry Editor at the location shown.",
+   "ref": "https://learn.microsoft.com/en-us/windows/win32/shell/reg-shell-exts"
+  },
+  {
+   "id": "mycomputer",
+   "label": "Drive tool command",
+   "mode": "value",
+   "names": [
+    ""
+   ],
+   "keys": [
+    "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Explorer\\MyComputer\\BackupPath",
+    "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Explorer\\MyComputer\\cleanuppath",
+    "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Explorer\\MyComputer\\DefragPath"
+   ],
+   "kind": "cmd",
+   "trust": "windows",
+   "sev": "Medium",
+   "act": "none",
+   "attack": "T1546",
+   "check": "PERS-ASEP",
+   "hideStock": true,
+   "why": "A tool button on the properties of a drive (clean up, defragment, back up) starts a program that is not a Windows component",
+   "note": "The defaults are cleanmgr.exe, dfrgui.exe and sdclt.exe in the system folder. Write the right one back in Registry Editor.",
+   "ref": ""
+  },
+  {
+   "id": "protocolhandler",
+   "label": "URL protocol handler or filter",
+   "mode": "subkeys",
+   "names": [
+    "CLSID"
+   ],
+   "keys": [
+    "HKLM\\SOFTWARE\\Classes\\PROTOCOLS\\Handler",
+    "HKLM\\SOFTWARE\\Classes\\PROTOCOLS\\Filter",
+    "HKCU\\Software\\Classes\\PROTOCOLS\\Handler",
+    "HKCU\\Software\\Classes\\PROTOCOLS\\Filter"
+   ],
+   "kind": "clsid",
+   "trust": "signed",
+   "sev": "Medium",
+   "sevWritable": "High",
+   "act": "none",
+   "attack": "T1546.015",
+   "check": "PERS-ASEP",
+   "hideStock": true,
+   "signedAnywhere": true,
+   "why": "A handler that is not validly signed is registered for a URL scheme or content type; programs that open such links through Windows load it",
+   "note": "It is removed by uninstalling the product that registered it. By hand, its entry is deleted in Registry Editor at the location shown.",
+   "ref": ""
+  },
+  {
+   "id": "langbaraddin",
+   "label": "Language bar add-in",
+   "mode": "subkeys",
+   "names": [
+    "FilePath"
+   ],
+   "keys": [
+    "HKLM\\SOFTWARE\\Microsoft\\CTF\\LangBarAddin",
+    "HKCU\\Software\\Microsoft\\CTF\\LangBarAddin"
+   ],
+   "kind": "dll",
+   "trust": "signed",
+   "sev": "Medium",
+   "sevWritable": "High",
+   "act": "none",
+   "attack": "T1546",
+   "check": "PERS-ASEP",
+   "hideStock": true,
+   "signedAnywhere": true,
+   "why": "A language bar add-in that is not validly signed is registered; the text input service loads it into the programs of a session",
+   "note": "It is removed by uninstalling the product that registered it. By hand, its entry is deleted in Registry Editor at the location shown.",
+   "ref": ""
+  },
+  {
+   "id": "servicefailure",
+   "label": "Service failure command",
+   "keys": [
+    "HKLM\\SYSTEM\\CurrentControlSet\\Services"
+   ],
+   "mode": "subkeys",
+   "names": [
+    "FailureCommand"
+   ],
+   "kind": "cmd",
+   "trust": "windows",
+   "sev": "High",
+   "act": "none",
+   "attack": "T1574.011",
+   "check": "PERS-ASEP",
+   "hideStock": true,
+   "why": "A program that is not a Windows component is set to run whenever this service fails",
+   "note": "The command is part of the recovery settings of the service. Clear it on the Recovery tab of the service, or with sc.exe failure.",
+   "ref": "https://attack.mitre.org/techniques/T1574/011/"
+  },
+  {
+   "id": "perflibrary",
+   "label": "Performance counter DLL",
+   "keys": [
+    "HKLM\\SYSTEM\\CurrentControlSet\\Services"
+   ],
+   "mode": "subkeys",
+   "names": [
+    "Library"
+   ],
+   "deep": "Performance",
+   "kind": "dll",
+   "trust": "signed",
+   "sev": "Medium",
+   "sevWritable": "High",
+   "act": "none",
+   "attack": "T1574.011",
+   "check": "PERS-ASEP",
+   "hideStock": true,
+   "bare": "system",
+   "why": "A performance counter DLL that is not validly signed is registered; Windows loads it wherever counters are read",
+   "note": "It is removed by uninstalling the product that registered it. By hand, its entry is deleted in Registry Editor at the location shown.",
+   "ref": "https://attack.mitre.org/techniques/T1574/011/"
+  },
+  {
+   "id": "telemetrycmd",
+   "label": "Compatibility telemetry command",
+   "keys": [
+    "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\AppCompatFlags\\TelemetryController"
+   ],
+   "mode": "subkeys",
+   "names": [
+    "Command"
+   ],
+   "kind": "cmd",
+   "trust": "windows",
+   "sev": "High",
+   "act": "none",
+   "attack": "T1053.005",
+   "check": "PERS-ASEP",
+   "hideStock": true,
+   "why": "The compatibility telemetry task is set to run a program that is not a Windows component",
+   "note": "A default Windows has no such value. Delete it in Registry Editor at the location shown once you know what set it.",
+   "ref": ""
+  },
+  {
+   "id": "winsocknsp",
+   "label": "Winsock namespace provider",
+   "mode": "subkeys",
+   "names": [
+    "LibraryPath"
+   ],
+   "keys": [
+    "HKLM\\SYSTEM\\CurrentControlSet\\Services\\WinSock2\\Parameters\\NameSpace_Catalog5\\Catalog_Entries",
+    "HKLM\\SYSTEM\\CurrentControlSet\\Services\\WinSock2\\Parameters\\NameSpace_Catalog5\\Catalog_Entries64"
+   ],
+   "kind": "dll",
+   "trust": "signed",
+   "sev": "High",
+   "sevSigned": "Low",
+   "act": "none",
+   "attack": "T1546",
+   "check": "PERS-ASEP",
+   "hideStock": true,
+   "why": "A name resolution provider that is not part of Windows is registered; every program that resolves names loads it",
+   "note": "It is removed by uninstalling the product that registered it. By hand, its entry is deleted in Registry Editor at the location shown.",
+   "ref": ""
+  },
+  {
+   "id": "winsocklsp",
+   "label": "Winsock protocol provider",
+   "mode": "subkeys",
+   "names": [
+    "PackedCatalogItem"
+   ],
+   "packed": true,
+   "keys": [
+    "HKLM\\SYSTEM\\CurrentControlSet\\Services\\WinSock2\\Parameters\\Protocol_Catalog9\\Catalog_Entries",
+    "HKLM\\SYSTEM\\CurrentControlSet\\Services\\WinSock2\\Parameters\\Protocol_Catalog9\\Catalog_Entries64"
+   ],
+   "kind": "dll",
+   "trust": "signed",
+   "sev": "High",
+   "sevSigned": "Low",
+   "act": "none",
+   "attack": "T1546",
+   "check": "PERS-ASEP",
+   "hideStock": true,
+   "why": "A network protocol provider that is not part of Windows is registered; every program that opens a socket loads it",
+   "note": "A layered provider is removed by uninstalling its product. By hand, \"netsh winsock reset\" puts the Windows catalog back; the PC must restart after it.",
+   "ref": ""
+  },
+  {
+   "id": "autodial",
+   "label": "Winsock autodial DLL",
+   "keys": [
+    "HKLM\\SYSTEM\\CurrentControlSet\\Services\\WinSock2\\Parameters"
+   ],
+   "mode": "value",
+   "names": [
+    "AutodialDLL"
+   ],
+   "kind": "dll",
+   "trust": "windows",
+   "sev": "High",
+   "act": "none",
+   "attack": "T1574.011",
+   "check": "PERS-ASEP",
+   "hideStock": true,
+   "why": "The autodial helper that Winsock loads into programs was changed to a DLL that is not a Windows component",
+   "note": "The default is %SystemRoot%\\System32\\rasadhlp.dll. Write it back in Registry Editor once you know what changed it.",
+   "ref": "https://attack.mitre.org/techniques/T1574/011/"
+  },
+  {
+   "id": "printprovider",
+   "label": "Print provider",
+   "keys": [
+    "HKLM\\SYSTEM\\CurrentControlSet\\Control\\Print\\Providers"
+   ],
+   "mode": "subkeys",
+   "names": [
+    "Name"
+   ],
+   "kind": "dll",
+   "trust": "signed",
+   "sev": "High",
+   "sevSigned": "Low",
+   "act": "none",
+   "attack": "T1547.012",
+   "check": "PERS-ASEP",
+   "hideStock": true,
+   "bare": "system",
+   "why": "A print provider that is not part of Windows is registered; the print spooler loads it at start",
+   "note": "It is removed by uninstalling the product that registered it. By hand, its entry is deleted in Registry Editor at the location shown.",
+   "ref": ""
+  },
+  {
+   "id": "faxprovider",
+   "label": "Fax device provider",
+   "keys": [
+    "HKLM\\SOFTWARE\\Microsoft\\Fax\\Device Providers"
+   ],
+   "mode": "subkeys",
+   "names": [
+    "ImageName"
+   ],
+   "kind": "dll",
+   "trust": "windows",
+   "sev": "High",
+   "act": "none",
+   "attack": "T1546",
+   "check": "PERS-ASEP",
+   "hideStock": true,
+   "why": "A fax device provider that is not a Windows component is registered; the fax service loads it",
+   "note": "It is removed by uninstalling the product that registered it. By hand, its entry is deleted in Registry Editor at the location shown.",
+   "ref": ""
+  },
+  {
+   "id": "drivers32",
+   "label": "Codec or media driver",
+   "mode": "values",
+   "names": [],
+   "keys": [
+    "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Drivers32",
+    "HKLM\\SOFTWARE\\WOW6432Node\\Microsoft\\Windows NT\\CurrentVersion\\Drivers32",
+    "HKCU\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Drivers32"
+   ],
+   "kind": "dll",
+   "trust": "signed",
+   "sev": "Low",
+   "sevWritable": "High",
+   "act": "none",
+   "attack": "T1546",
+   "check": "PERS-ASEP",
+   "hideStock": true,
+   "bare": "system",
+   "why": "A codec or media driver that is not validly signed is registered; programs that play or record media load it",
+   "note": "It is removed by uninstalling the product that registered it. By hand, its entry is deleted in Registry Editor at the location shown.",
+   "ref": ""
+  },
+  {
+   "id": "fontdrivers",
+   "label": "Font driver",
+   "keys": [
+    "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Font Drivers"
+   ],
+   "mode": "values",
+   "names": [],
+   "kind": "dll",
+   "trust": "windows",
+   "sev": "High",
+   "act": "none",
+   "attack": "T1547",
+   "check": "PERS-ASEP",
+   "hideStock": true,
+   "bare": "system",
+   "why": "A font driver that is not a Windows component is registered",
+   "note": "A default Windows has no such value. Delete it in Registry Editor at the location shown once you know what set it.",
+   "ref": ""
+  },
+  {
+   "id": "iconservicelib",
+   "label": "Icon service library",
+   "keys": [
+    "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Windows"
+   ],
+   "mode": "value",
+   "names": [
+    "IconServiceLib"
+   ],
+   "kind": "dll",
+   "trust": "windows",
+   "sev": "High",
+   "act": "none",
+   "attack": "T1547",
+   "check": "PERS-ASEP",
+   "hideStock": true,
+   "bare": "system",
+   "why": "The icon library that Windows loads at sign-in was changed to a DLL that is not a Windows component",
+   "note": "The default is IconCodecService.dll. Write it back in Registry Editor once you know what changed it.",
+   "ref": ""
+  },
+  {
+   "id": "nlsoverride",
+   "label": "Word breaker override",
+   "keys": [
+    "HKLM\\SYSTEM\\CurrentControlSet\\Control\\ContentIndex\\Language"
+   ],
+   "mode": "subkeys",
+   "names": [
+    "StemmerDLLPathOverride",
+    "WBDLLPathOverride"
+   ],
+   "kind": "dll",
+   "trust": "windows",
+   "sev": "High",
+   "act": "none",
+   "attack": "T1546",
+   "check": "PERS-ASEP",
+   "hideStock": true,
+   "bare": "system",
+   "why": "A word breaker or stemmer DLL that is not a Windows component is set for a language; the search indexer loads it",
+   "note": "A default Windows has no such value. Delete it in Registry Editor at the location shown once you know what set it.",
+   "ref": ""
+  },
+  {
+   "id": "sipdll",
+   "label": "Signature format handler",
+   "mode": "subkeys",
+   "names": [
+    "Dll"
+   ],
+   "keys": [
+    "HKLM\\SOFTWARE\\Microsoft\\Cryptography\\OID\\EncodingType 0\\CryptSIPDllCreateIndirectData",
+    "HKLM\\SOFTWARE\\Microsoft\\Cryptography\\OID\\EncodingType 0\\CryptSIPDllGetSignedDataMsg",
+    "HKLM\\SOFTWARE\\Microsoft\\Cryptography\\OID\\EncodingType 0\\CryptSIPDllIsMyFileType",
+    "HKLM\\SOFTWARE\\Microsoft\\Cryptography\\OID\\EncodingType 0\\CryptSIPDllIsMyFileType2",
+    "HKLM\\SOFTWARE\\Microsoft\\Cryptography\\OID\\EncodingType 0\\CryptSIPDllPutSignedDataMsg",
+    "HKLM\\SOFTWARE\\Microsoft\\Cryptography\\OID\\EncodingType 0\\CryptSIPDllRemoveSignedDataMsg",
+    "HKLM\\SOFTWARE\\Microsoft\\Cryptography\\OID\\EncodingType 0\\CryptSIPDllVerifyIndirectData",
+    "HKLM\\SOFTWARE\\WOW6432Node\\Microsoft\\Cryptography\\OID\\EncodingType 0\\CryptSIPDllCreateIndirectData",
+    "HKLM\\SOFTWARE\\WOW6432Node\\Microsoft\\Cryptography\\OID\\EncodingType 0\\CryptSIPDllGetSignedDataMsg",
+    "HKLM\\SOFTWARE\\WOW6432Node\\Microsoft\\Cryptography\\OID\\EncodingType 0\\CryptSIPDllIsMyFileType",
+    "HKLM\\SOFTWARE\\WOW6432Node\\Microsoft\\Cryptography\\OID\\EncodingType 0\\CryptSIPDllIsMyFileType2",
+    "HKLM\\SOFTWARE\\WOW6432Node\\Microsoft\\Cryptography\\OID\\EncodingType 0\\CryptSIPDllPutSignedDataMsg",
+    "HKLM\\SOFTWARE\\WOW6432Node\\Microsoft\\Cryptography\\OID\\EncodingType 0\\CryptSIPDllRemoveSignedDataMsg",
+    "HKLM\\SOFTWARE\\WOW6432Node\\Microsoft\\Cryptography\\OID\\EncodingType 0\\CryptSIPDllVerifyIndirectData"
+   ],
+   "kind": "dll",
+   "trust": "signed",
+   "sev": "High",
+   "sevWritable": "Critical",
+   "act": "none",
+   "attack": "T1553.003",
+   "check": "PERS-ASEP",
+   "hideStock": true,
+   "bare": "system",
+   "why": "A DLL that is not validly signed is registered to read or verify the signatures of a file format; with it in place a signature check, including the ones Palisade makes, can be made to say whatever the DLL returns",
+   "note": "It is removed by uninstalling the product that registered it. By hand, its entry is deleted in Registry Editor at the location shown.",
+   "ref": "https://attack.mitre.org/techniques/T1553/003/"
+  },
+  {
+   "id": "trustprovider",
+   "label": "Trust provider",
+   "mode": "subkeys",
+   "names": [
+    "$DLL"
+   ],
+   "keys": [
+    "HKLM\\SOFTWARE\\Microsoft\\Cryptography\\Providers\\Trust\\Certificate",
+    "HKLM\\SOFTWARE\\Microsoft\\Cryptography\\Providers\\Trust\\CertCheck",
+    "HKLM\\SOFTWARE\\Microsoft\\Cryptography\\Providers\\Trust\\Cleanup",
+    "HKLM\\SOFTWARE\\Microsoft\\Cryptography\\Providers\\Trust\\DiagnosticPolicy",
+    "HKLM\\SOFTWARE\\Microsoft\\Cryptography\\Providers\\Trust\\FinalPolicy",
+    "HKLM\\SOFTWARE\\Microsoft\\Cryptography\\Providers\\Trust\\Initialization",
+    "HKLM\\SOFTWARE\\Microsoft\\Cryptography\\Providers\\Trust\\Message",
+    "HKLM\\SOFTWARE\\Microsoft\\Cryptography\\Providers\\Trust\\Signature",
+    "HKLM\\SOFTWARE\\WOW6432Node\\Microsoft\\Cryptography\\Providers\\Trust\\Certificate",
+    "HKLM\\SOFTWARE\\WOW6432Node\\Microsoft\\Cryptography\\Providers\\Trust\\CertCheck",
+    "HKLM\\SOFTWARE\\WOW6432Node\\Microsoft\\Cryptography\\Providers\\Trust\\Cleanup",
+    "HKLM\\SOFTWARE\\WOW6432Node\\Microsoft\\Cryptography\\Providers\\Trust\\DiagnosticPolicy",
+    "HKLM\\SOFTWARE\\WOW6432Node\\Microsoft\\Cryptography\\Providers\\Trust\\FinalPolicy",
+    "HKLM\\SOFTWARE\\WOW6432Node\\Microsoft\\Cryptography\\Providers\\Trust\\Initialization",
+    "HKLM\\SOFTWARE\\WOW6432Node\\Microsoft\\Cryptography\\Providers\\Trust\\Message",
+    "HKLM\\SOFTWARE\\WOW6432Node\\Microsoft\\Cryptography\\Providers\\Trust\\Signature"
+   ],
+   "kind": "dll",
+   "trust": "signed",
+   "sev": "High",
+   "sevWritable": "Critical",
+   "act": "none",
+   "attack": "T1553.003",
+   "check": "PERS-ASEP",
+   "hideStock": true,
+   "bare": "system",
+   "why": "A DLL that is not validly signed is registered as a step of signature verification, so it decides what counts as trusted",
+   "note": "It is removed by uninstalling the product that registered it. By hand, its entry is deleted in Registry Editor at the location shown.",
+   "ref": "https://attack.mitre.org/techniques/T1553/003/"
+  },
+  {
+   "id": "outlookhome",
+   "label": "Outlook folder home page",
+   "mode": "subkeys",
+   "names": [
+    "URL"
+   ],
+   "keys": [
+    "HKCU\\Software\\Microsoft\\Office\\16.0\\Outlook\\WebView",
+    "HKCU\\Software\\Policies\\Microsoft\\Office\\16.0\\Outlook\\WebView",
+    "HKCU\\Software\\Microsoft\\Office\\15.0\\Outlook\\WebView",
+    "HKCU\\Software\\Policies\\Microsoft\\Office\\15.0\\Outlook\\WebView",
+    "HKCU\\Software\\Microsoft\\Office\\14.0\\Outlook\\WebView",
+    "HKCU\\Software\\Policies\\Microsoft\\Office\\14.0\\Outlook\\WebView"
+   ],
+   "kind": "text",
+   "trust": "none",
+   "sev": "High",
+   "act": "remove",
+   "attack": "T1137.004",
+   "check": "PERS-ASEP",
+   "why": "A home page is set for an Outlook folder; Outlook loads that page, and the script in it, when the folder opens, and current Outlook sets none",
+   "ref": "https://attack.mitre.org/techniques/T1137/004/"
+  },
+  {
+   "id": "officeaddins",
+   "label": "Office add-in",
+   "mode": "subkeys",
+   "names": [
+    ""
+   ],
+   "datum": "key",
+   "keys": [
+    "HKCU\\Software\\Microsoft\\Office\\Word\\Addins",
+    "HKCU\\Software\\Microsoft\\Office\\Excel\\Addins",
+    "HKCU\\Software\\Microsoft\\Office\\PowerPoint\\Addins",
+    "HKCU\\Software\\Microsoft\\Office\\Outlook\\Addins",
+    "HKCU\\Software\\Microsoft\\Office\\Access\\Addins",
+    "HKCU\\Software\\Microsoft\\Office\\OneNote\\Addins",
+    "HKCU\\Software\\Microsoft\\Office\\Visio\\Addins",
+    "HKCU\\Software\\Microsoft\\Office\\MS Project\\Addins",
+    "HKCU\\Software\\Microsoft\\Office\\Publisher\\Addins",
+    "HKLM\\SOFTWARE\\Microsoft\\Office\\Word\\Addins",
+    "HKLM\\SOFTWARE\\Microsoft\\Office\\Excel\\Addins",
+    "HKLM\\SOFTWARE\\Microsoft\\Office\\PowerPoint\\Addins",
+    "HKLM\\SOFTWARE\\Microsoft\\Office\\Outlook\\Addins",
+    "HKLM\\SOFTWARE\\Microsoft\\Office\\Access\\Addins",
+    "HKLM\\SOFTWARE\\Microsoft\\Office\\OneNote\\Addins",
+    "HKLM\\SOFTWARE\\Microsoft\\Office\\Visio\\Addins",
+    "HKLM\\SOFTWARE\\Microsoft\\Office\\MS Project\\Addins",
+    "HKLM\\SOFTWARE\\Microsoft\\Office\\Publisher\\Addins",
+    "HKLM\\SOFTWARE\\WOW6432Node\\Microsoft\\Office\\Word\\Addins",
+    "HKLM\\SOFTWARE\\WOW6432Node\\Microsoft\\Office\\Excel\\Addins",
+    "HKLM\\SOFTWARE\\WOW6432Node\\Microsoft\\Office\\PowerPoint\\Addins",
+    "HKLM\\SOFTWARE\\WOW6432Node\\Microsoft\\Office\\Outlook\\Addins",
+    "HKLM\\SOFTWARE\\WOW6432Node\\Microsoft\\Office\\Access\\Addins",
+    "HKLM\\SOFTWARE\\WOW6432Node\\Microsoft\\Office\\OneNote\\Addins",
+    "HKLM\\SOFTWARE\\WOW6432Node\\Microsoft\\Office\\Visio\\Addins",
+    "HKLM\\SOFTWARE\\WOW6432Node\\Microsoft\\Office\\MS Project\\Addins",
+    "HKLM\\SOFTWARE\\WOW6432Node\\Microsoft\\Office\\Publisher\\Addins"
+   ],
+   "kind": "clsid",
+   "trust": "signed",
+   "sev": "Medium",
+   "sevWritable": "High",
+   "act": "none",
+   "attack": "T1137.006",
+   "check": "PERS-ASEP",
+   "hideStock": true,
+   "signedAnywhere": true,
+   "why": "An Office add-in that is not validly signed is registered; the Office program loads it at every start",
+   "note": "Add-ins are turned off and removed in the Office program under File, Options, Add-ins, or by uninstalling the product that registered them.",
+   "ref": "https://attack.mitre.org/techniques/T1137/006/"
+  },
+  {
+   "id": "mstscaddin",
+   "label": "Remote Desktop client add-in",
+   "mode": "subkeys",
+   "names": [
+    "Name"
+   ],
+   "keys": [
+    "HKCU\\Software\\Microsoft\\Terminal Server Client\\Default\\AddIns",
+    "HKLM\\SOFTWARE\\Microsoft\\Terminal Server Client\\Default\\AddIns"
+   ],
+   "kind": "dll",
+   "trust": "signed",
+   "sev": "Medium",
+   "sevWritable": "High",
+   "act": "none",
+   "attack": "T1546",
+   "check": "PERS-ASEP",
+   "hideStock": true,
+   "signedAnywhere": true,
+   "why": "An add-in that is not validly signed is registered for the Remote Desktop client, which loads it in every connection",
+   "note": "It is removed by uninstalling the product that registered it. By hand, its entry is deleted in Registry Editor at the location shown.",
+   "ref": ""
+  }
+ ],
+ "asepExtra": [
+  {
+   "id": "x-run",
+   "label": "Run key",
+   "mode": "values",
+   "names": [],
+   "keys": [
+    "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Run",
+    "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\RunOnce",
+    "HKLM\\SOFTWARE\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Run",
+    "HKLM\\SOFTWARE\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\RunOnce",
+    "HKCU\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Run",
+    "HKCU\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\RunOnce",
+    "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\Explorer\\Run",
+    "HKCU\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\Explorer\\Run"
+   ]
+  },
+  {
+   "id": "x-winlogon",
+   "label": "Winlogon",
+   "mode": "value",
+   "names": [
+    "Shell",
+    "Userinit"
+   ],
+   "keys": [
+    "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Winlogon"
+   ]
+  },
+  {
+   "id": "x-winlogon-user",
+   "label": "Winlogon (user)",
+   "mode": "value",
+   "names": [
+    "Shell"
+   ],
+   "keys": [
+    "HKCU\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Winlogon"
+   ]
+  },
+  {
+   "id": "x-ifeo",
+   "label": "Image file execution option",
+   "mode": "subkeys",
+   "names": [
+    "Debugger"
+   ],
+   "keys": [
+    "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Image File Execution Options",
+    "HKLM\\SOFTWARE\\WOW6432Node\\Microsoft\\Windows NT\\CurrentVersion\\Image File Execution Options"
+   ]
+  },
+  {
+   "id": "x-exit",
+   "label": "Process exit monitor",
+   "mode": "subkeys",
+   "names": [
+    "MonitorProcess",
+    "ReportingMode"
+   ],
+   "keys": [
+    "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\SilentProcessExit",
+    "HKLM\\SOFTWARE\\WOW6432Node\\Microsoft\\Windows NT\\CurrentVersion\\SilentProcessExit"
+   ]
+  },
+  {
+   "id": "x-appinit",
+   "label": "AppInit",
+   "mode": "value",
+   "names": [
+    "AppInit_DLLs",
+    "LoadAppInit_DLLs",
+    "RequireSignedAppInit_DLLs"
+   ],
+   "keys": [
+    "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Windows",
+    "HKLM\\SOFTWARE\\WOW6432Node\\Microsoft\\Windows NT\\CurrentVersion\\Windows"
+   ]
+  },
+  {
+   "id": "x-appcert",
+   "label": "AppCertDlls",
+   "mode": "values",
+   "names": [],
+   "keys": [
+    "HKLM\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\AppCertDlls"
+   ]
+  },
+  {
+   "id": "x-lsa",
+   "label": "LSA packages",
+   "mode": "value",
+   "names": [
+    "Authentication Packages",
+    "Notification Packages",
+    "Security Packages"
+   ],
+   "keys": [
+    "HKLM\\SYSTEM\\CurrentControlSet\\Control\\Lsa"
+   ]
+  },
+  {
+   "id": "x-lsa-os",
+   "label": "LSA packages (OSConfig)",
+   "mode": "value",
+   "names": [
+    "Security Packages"
+   ],
+   "keys": [
+    "HKLM\\SYSTEM\\CurrentControlSet\\Control\\Lsa\\OSConfig"
+   ]
+  },
+  {
+   "id": "x-netsh",
+   "label": "Netsh helper",
+   "mode": "values",
+   "names": [],
+   "keys": [
+    "HKLM\\SOFTWARE\\Microsoft\\NetSh",
+    "HKLM\\SOFTWARE\\WOW6432Node\\Microsoft\\NetSh"
+   ]
+  },
+  {
+   "id": "x-print",
+   "label": "Print monitor or processor",
+   "mode": "subkeys",
+   "names": [
+    "Driver"
+   ],
+   "keys": [
+    "HKLM\\SYSTEM\\CurrentControlSet\\Control\\Print\\Monitors",
+    "HKLM\\SYSTEM\\CurrentControlSet\\Control\\Print\\Environments\\Windows x64\\Print Processors"
+   ]
+  },
+  {
+   "id": "x-time",
+   "label": "Time provider",
+   "mode": "subkeys",
+   "names": [
+    "DllName"
+   ],
+   "keys": [
+    "HKLM\\SYSTEM\\CurrentControlSet\\Services\\W32Time\\TimeProviders"
+   ]
+  },
+  {
+   "id": "x-bootexec",
+   "label": "Boot execute",
+   "mode": "value",
+   "names": [
+    "BootExecute",
+    "SetupExecute",
+    "Execute",
+    "S0InitialCommand"
+   ],
+   "keys": [
+    "HKLM\\SYSTEM\\CurrentControlSet\\Control\\Session Manager"
+   ]
+  },
+  {
+   "id": "x-netprovider",
+   "label": "Network provider order (hardware)",
+   "mode": "value",
+   "names": [
+    "ProviderOrder"
+   ],
+   "keys": [
+    "HKLM\\SYSTEM\\CurrentControlSet\\Control\\NetworkProvider\\HwOrder"
+   ]
+  },
+  {
+   "id": "x-usercom",
+   "label": "Per-user COM class",
+   "mode": "subsubkeys",
+   "names": [
+    ""
+   ],
+   "keys": [
+    "HKCU\\Software\\Classes\\CLSID"
+   ]
+  }
+ ],
+ "eol": [
+  {
+   "id": "dotnet",
+   "kind": "program",
+   "product": ".NET",
+   "re": "(?i)^Microsoft (?:\\.NET (?!Framework)(?:Core )?(?:Runtime|SDK|Host(?: FX Resolver)?|AppHost Pack|Targeting Pack)?|Windows Desktop Runtime|ASP\\.NET Core)[^0-9]{0,40}(\\d+)\\.(\\d+)\\.\\d",
+   "ends": {
+    "1.0": "2019-06-27",
+    "1.1": "2019-06-27",
+    "2.0": "2018-10-01",
+    "2.1": "2021-08-21",
+    "2.2": "2019-12-23",
+    "3.0": "2020-03-03",
+    "3.1": "2022-12-13",
+    "5.0": "2022-05-10",
+    "6.0": "2024-11-12",
+    "7.0": "2024-05-14",
+    "8.0": "2026-11-10",
+    "9.0": "2026-11-10",
+    "10.0": "2028-11-14",
+    "11.0": "2028-11-14"
+   },
+   "ref": "https://dotnet.microsoft.com/en-us/platform/support/policy/dotnet-core"
+  },
+  {
+   "id": "office",
+   "kind": "program",
+   "product": "Microsoft Office",
+   "re": "(?i)^Microsoft (?:Office|Visio|Project)\\b.{0,60}\\b(2010|2013|2016|2019|2021)\\b",
+   "ends": {
+    "2010": "2020-10-13",
+    "2013": "2023-04-11",
+    "2016": "2025-10-14",
+    "2019": "2025-10-14",
+    "2021": "2026-10-13"
+   },
+   "ref": "https://support.microsoft.com/KB/5002369"
+  },
+  {
+   "id": "flash",
+   "kind": "program",
+   "product": "Adobe Flash Player",
+   "re": "(?i)^Adobe Flash Player\\b",
+   "end": "2020-12-31",
+   "ref": "https://www.adobe.com/uk/products/flashplayer/enterprise-end-of-life.html"
+  },
+  {
+   "id": "shockwave",
+   "kind": "program",
+   "product": "Adobe Shockwave Player",
+   "re": "(?i)^Adobe Shockwave Player\\b",
+   "end": "2019-04-09",
+   "ref": ""
+  },
+  {
+   "id": "silverlight",
+   "kind": "program",
+   "product": "Microsoft Silverlight",
+   "re": "(?i)^Microsoft Silverlight\\b",
+   "end": "2021-10-12",
+   "ref": "https://support.microsoft.com/en-us/kb/4513807"
+  },
+  {
+   "id": "quicktime",
+   "kind": "program",
+   "product": "QuickTime for Windows",
+   "re": "(?i)^QuickTime(?: \\d+)?$",
+   "end": "2016-04-14",
+   "ref": "https://us-cert.cisa.gov/ncas/alerts/TA16-105A"
+  },
+  {
+   "id": "python2",
+   "kind": "program",
+   "product": "Python 2",
+   "re": "(?i)^Python 2\\.\\d",
+   "end": "2020-01-01",
+   "ref": ""
+  },
+  {
+   "id": "paint3d",
+   "kind": "appx",
+   "product": "Paint 3D",
+   "re": "(?i)^Microsoft\\.MSPaint$",
+   "end": "2024-11-04",
+   "ref": "https://learn.microsoft.com/en-us/windows/whats-new/deprecated-features"
+  },
+  {
+   "id": "cortana",
+   "kind": "appx",
+   "product": "Cortana",
+   "re": "(?i)^Microsoft\\.549981C3F5F10$",
+   "end": "2023-06-30",
+   "approx": true,
+   "ref": "https://learn.microsoft.com/en-us/windows/whats-new/deprecated-features"
+  },
+  {
+   "id": "mixedreality",
+   "kind": "appx",
+   "product": "Mixed Reality Portal",
+   "re": "(?i)^Microsoft\\.MixedReality\\.Portal$",
+   "end": "2023-12-31",
+   "approx": true,
+   "ref": "https://learn.microsoft.com/en-us/windows/whats-new/deprecated-features"
+  },
+  {
+   "id": "maps",
+   "kind": "appx",
+   "product": "Maps",
+   "re": "(?i)^Microsoft\\.WindowsMaps$",
+   "end": "2025-07-31",
+   "approx": true,
+   "ref": "https://learn.microsoft.com/en-us/windows/whats-new/deprecated-features"
+  },
+  {
+   "id": "3dviewer",
+   "kind": "appx",
+   "product": "3D Viewer",
+   "re": "(?i)^Microsoft\\.Microsoft3DViewer$",
+   "end": "2026-07-01",
+   "ref": "https://learn.microsoft.com/en-us/windows/whats-new/deprecated-features"
+  },
+  {
+   "id": "3dbuilder",
+   "kind": "appx",
+   "product": "3D Builder",
+   "re": "(?i)^Microsoft\\.3DBuilder$",
+   "end": "2024-07-31",
+   "approx": true,
+   "ref": "https://learn.microsoft.com/en-us/windows/whats-new/deprecated-features"
+  },
+  {
+   "id": "skype",
+   "kind": "appx",
+   "product": "Skype",
+   "re": "(?i)^Microsoft\\.SkypeApp$",
+   "end": "2025-05-05",
+   "ref": ""
+  },
+  {
+   "id": "mail",
+   "kind": "appx",
+   "product": "Mail and Calendar",
+   "re": "(?i)^microsoft\\.windowscommunicationsapps$",
+   "end": "2024-12-31",
+   "ref": ""
+  }
+ ],
+ "eolOldDays": 365,
+ "hostsVendorRe": "(?i)(?:microsoft|windowsupdate|windows\\.com|msftncsi|msftconnecttest|defender|smartscreen|crowdstrike|sentinelone|sophos|eset|kaspersky|mcafee|symantec|norton|avast|\\bavg\\b|malwarebytes|bitdefender|trendmicro|webroot|cylance|carbonblack|virustotal|huntress|blackberry)",
+ "rootCaBadRe": "(?i)(?:superfish|edellroot|komodia|privdog|do_not_trust|fiddler|mitmproxy|portswigger|burp|charles proxy|sennheiser)",
+ "rootCaInspectRe": "(?i)(?:zscaler|netskope|palo alto|fortinet|fortigate|cisco umbrella|blue coat|forcepoint|websense|iboss|menlo security|lightspeed|securly|goguardian|sophos ssl|cato networks)",
+ "accessibility": [
+  "sethc.exe",
+  "utilman.exe",
+  "osk.exe",
+  "magnify.exe",
+  "narrator.exe",
+  "displayswitch.exe",
+  "atbroker.exe"
+ ],
+ "unattendPaths": [
+  "%SystemRoot%\\Panther\\Unattend.xml",
+  "%SystemRoot%\\Panther\\Unattended.xml",
+  "%SystemRoot%\\Panther\\Unattend\\Unattend.xml",
+  "%SystemRoot%\\Panther\\Unattend\\Unattended.xml",
+  "%SystemRoot%\\System32\\Sysprep\\unattend.xml",
+  "%SystemRoot%\\System32\\Sysprep\\sysprep.xml",
+  "%SystemRoot%\\System32\\Sysprep\\Panther\\unattend.xml",
+  "%SystemDrive%\\unattend.xml",
+  "%SystemDrive%\\autounattend.xml"
+ ],
+ "privExpected": {
+  "SeDebugPrivilege": [
+   "S-1-5-32-544"
+  ],
+  "SeTcbPrivilege": [],
+  "SeCreateTokenPrivilege": [],
+  "SeLoadDriverPrivilege": [
+   "S-1-5-32-544"
+  ],
+  "SeBackupPrivilege": [
+   "S-1-5-32-544",
+   "S-1-5-32-551"
+  ],
+  "SeRestorePrivilege": [
+   "S-1-5-32-544",
+   "S-1-5-32-551"
+  ],
+  "SeTakeOwnershipPrivilege": [
+   "S-1-5-32-544"
+  ],
+  "SeImpersonatePrivilege": [
+   "S-1-5-32-544",
+   "S-1-5-6",
+   "S-1-5-19",
+   "S-1-5-20",
+   "S-1-5-32-568"
+  ],
+  "SeAssignPrimaryTokenPrivilege": [
+   "S-1-5-19",
+   "S-1-5-20"
+  ],
+  "SeManageVolumePrivilege": [
+   "S-1-5-32-544"
+  ],
+  "SeSecurityPrivilege": [
+   "S-1-5-32-544"
+  ],
+  "SeSystemEnvironmentPrivilege": [
+   "S-1-5-32-544"
+  ],
+  "SeRelabelPrivilege": [],
+  "SeEnableDelegationPrivilege": []
+ },
+ "privServiceSidPrefixes": [
+  "S-1-5-80-",
+  "S-1-5-82-",
+  "S-1-5-90-",
+  "S-1-5-83-"
+ ],
+ "defaultSharesRe": "(?i)^(?:admin\\$|ipc\\$|print\\$|[a-z]\\$)$",
+ "keepSharesRe": "(?i)^(?:admin\\$|ipc\\$|print\\$|[a-z]\\$|netlogon|sysvol)$",
+ "listenRisk": {
+  "3389": "RDP",
+  "5985": "WinRM HTTP",
+  "5986": "WinRM HTTPS",
+  "22": "SSH",
+  "23": "Telnet",
+  "21": "FTP",
+  "5900": "VNC",
+  "5938": "TeamViewer",
+  "7070": "AnyDesk",
+  "1801": "MSMQ",
+  "4444": "common RAT/Metasploit",
+  "8080": "HTTP alt",
+  "3306": "MySQL",
+  "1433": "SQL Server",
+  "5555": "ADB/RAT"
+ },
+ "procProtected": [
+  {
+   "id": "kernel",
+   "where": "nopath",
+   "names": [
+    "system",
+    "system idle process",
+    "idle",
+    "registry",
+    "memory compression",
+    "memcompression",
+    "secure system",
+    "vmmem",
+    "vmmemwsl"
+   ],
+   "why": "It is part of the Windows kernel, not a program, and cannot be ended."
+  },
+  {
+   "id": "critical",
+   "where": "system",
+   "names": [
+    "smss.exe",
+    "csrss.exe",
+    "wininit.exe",
+    "winlogon.exe",
+    "logonui.exe",
+    "services.exe",
+    "lsass.exe",
+    "lsaiso.exe"
+   ],
+   "why": "Windows stops with a blue screen, restarts or signs everyone out when this process ends.",
+   "ref": "https://learn.microsoft.com/en-us/windows-hardware/drivers/debugger/bug-check-0xef--critical-process-died"
+  },
+  {
+   "id": "svchost",
+   "where": "system",
+   "names": [
+    "svchost.exe"
+   ],
+   "why": "It is a Windows service host: several services can run inside it, and some restart the PC when they stop. Stop or disable the service instead; services are in this list too."
+  },
+  {
+   "id": "console",
+   "where": "system",
+   "names": [
+    "conhost.exe"
+   ],
+   "why": "It draws the window of a console program and takes that program down with it. End the program itself instead.",
+   "ref": "https://learn.microsoft.com/en-us/windows-hardware/drivers/debugger/bug-check-0xef--critical-process-died"
+  },
+  {
+   "id": "desktop",
+   "where": "system",
+   "names": [
+    "dwm.exe",
+    "fontdrvhost.exe"
+   ],
+   "why": "Windows draws the desktop with it and starts it again at once; ending it can sign you out."
+  },
+  {
+   "id": "defender",
+   "where": "defender",
+   "names": [
+    "msmpeng.exe",
+    "nissrv.exe",
+    "mpdefendercoreservice.exe",
+    "securityhealthservice.exe",
+    "mssense.exe",
+    "sensendr.exe",
+    "sensecncproxy.exe",
+    "senseir.exe"
+   ],
+   "why": "It is part of Microsoft Defender. Palisade does not stop protection software."
+  }
+ ],
+ "procDefenderRe": "(?i)^[a-z]:\\\\(?:programdata\\\\microsoft|program files)\\\\windows defender(?: advanced threat protection)?\\\\",
+ "severityBands": [
+  {
+   "min": 60,
+   "sev": "High"
+  },
+  {
+   "min": 35,
+   "sev": "Medium"
+  },
+  {
+   "min": 15,
+   "sev": "Low"
+  }
+ ]
+}

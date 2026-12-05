@@ -1,0 +1,981 @@
+{
+ "about": "Written by tests/soft_harness.py --corpus. The verdict of every case was labelled by hand; the Python port agrees with the labels. tests/Software.Tests.ps1 replays the cases against Get-PlEolFinding and New-PlStoreAppItem, judged by the day given here.",
+ "today": "2026-12-03",
+ "programs": [
+  {
+   "name": "Adobe Flash Player 32 NPAPI",
+   "cls": "positive",
+   "severity": "Medium",
+   "why": "Adobe Flash Player has had no security updates since 2020-12-31"
+  },
+  {
+   "name": "Adobe Flash Player 32 PPAPI",
+   "cls": "positive",
+   "severity": "Medium",
+   "why": "Adobe Flash Player has had no security updates since 2020-12-31"
+  },
+  {
+   "name": "ADOBE FLASH PLAYER 32 ACTIVEX",
+   "cls": "variation",
+   "severity": "Medium",
+   "why": "Adobe Flash Player has had no security updates since 2020-12-31"
+  },
+  {
+   "name": "Adobe Shockwave Player 12.3",
+   "cls": "positive",
+   "severity": "Medium",
+   "why": "Adobe Shockwave Player has had no security updates since 2019-04-09"
+  },
+  {
+   "name": "Microsoft Silverlight",
+   "cls": "positive",
+   "severity": "Medium",
+   "why": "Microsoft Silverlight has had no security updates since 2021-10-12"
+  },
+  {
+   "name": "QuickTime 7",
+   "cls": "positive",
+   "severity": "Medium",
+   "why": "QuickTime for Windows has had no security updates since 2016-04-14"
+  },
+  {
+   "name": "QuickTime",
+   "cls": "variation",
+   "severity": "Medium",
+   "why": "QuickTime for Windows has had no security updates since 2016-04-14"
+  },
+  {
+   "name": "Python 2.7.18 (64-bit)",
+   "cls": "positive",
+   "severity": "Medium",
+   "why": "Python 2 has had no security updates since 2020-01-01"
+  },
+  {
+   "name": "Microsoft Office Professional Plus 2016",
+   "cls": "positive",
+   "severity": "Medium",
+   "why": "Microsoft Office has had no security updates since 2025-10-14"
+  },
+  {
+   "name": "Microsoft Office Professional Plus 2019 - en-us",
+   "cls": "positive",
+   "severity": "Medium",
+   "why": "Microsoft Office has had no security updates since 2025-10-14"
+  },
+  {
+   "name": "Microsoft Office LTSC Professional Plus 2021 - en-us",
+   "cls": "positive",
+   "severity": "Low",
+   "why": "Microsoft Office has had no security updates since 2026-10-13"
+  },
+  {
+   "name": "Microsoft Office Standard 2010",
+   "cls": "positive",
+   "severity": "Medium",
+   "why": "Microsoft Office has had no security updates since 2020-10-13"
+  },
+  {
+   "name": "Microsoft Visio Professional 2013",
+   "cls": "positive",
+   "severity": "Medium",
+   "why": "Microsoft Office has had no security updates since 2023-04-11"
+  },
+  {
+   "name": "Microsoft .NET Runtime - 6.0.36 (x64)",
+   "cls": "positive",
+   "severity": "Medium",
+   "why": ".NET has had no security updates since 2024-11-12"
+  },
+  {
+   "name": "Microsoft Windows Desktop Runtime - 8.0.11 (x64)",
+   "cls": "positive",
+   "severity": "Low",
+   "why": ".NET has had no security updates since 2026-11-10"
+  },
+  {
+   "name": "Microsoft ASP.NET Core 7.0.20 - Shared Framework (x64)",
+   "cls": "positive",
+   "severity": "Medium",
+   "why": ".NET has had no security updates since 2024-05-14"
+  },
+  {
+   "name": "Microsoft .NET Core Runtime - 3.1.32 (x64)",
+   "cls": "positive",
+   "severity": "Medium",
+   "why": ".NET has had no security updates since 2022-12-13"
+  },
+  {
+   "name": "Microsoft .NET Core 2.1.30 - Runtime (x64)",
+   "cls": "variation",
+   "severity": "Medium",
+   "why": ".NET has had no security updates since 2021-08-21"
+  },
+  {
+   "name": "Microsoft .NET SDK 9.0.101 (x64)",
+   "cls": "positive",
+   "severity": "Low",
+   "why": ".NET has had no security updates since 2026-11-10"
+  },
+  {
+   "name": "Microsoft .NET Host FX Resolver - 5.0.17 (x86)",
+   "cls": "variation",
+   "severity": "Medium",
+   "why": ".NET has had no security updates since 2022-05-10"
+  },
+  {
+   "name": "Microsoft .NET Runtime - 10.0.1 (x64)",
+   "cls": "negative",
+   "severity": "",
+   "why": ""
+  },
+  {
+   "name": "Microsoft Windows Desktop Runtime - 11.0.0 (x64)",
+   "cls": "negative",
+   "severity": "",
+   "why": ""
+  },
+  {
+   "name": "Microsoft .NET Runtime - 12.0.0 (x64)",
+   "cls": "negative",
+   "severity": "",
+   "why": ""
+  },
+  {
+   "name": "Microsoft .NET Framework 4.8.1 SDK",
+   "cls": "negative",
+   "severity": "",
+   "why": ""
+  },
+  {
+   "name": "Microsoft .NET Framework 4.8 Targeting Pack",
+   "cls": "negative",
+   "severity": "",
+   "why": ""
+  },
+  {
+   "name": "Microsoft 365 Apps for enterprise - en-us",
+   "cls": "negative",
+   "severity": "",
+   "why": ""
+  },
+  {
+   "name": "Microsoft Office LTSC Professional Plus 2024 - en-us",
+   "cls": "negative",
+   "severity": "",
+   "why": ""
+  },
+  {
+   "name": "Microsoft Visual C++ 2013 Redistributable (x64) - 12.0.40664",
+   "cls": "negative",
+   "severity": "",
+   "why": ""
+  },
+  {
+   "name": "Microsoft SQL Server 2019 (64-bit)",
+   "cls": "negative",
+   "severity": "",
+   "why": ""
+  },
+  {
+   "name": "Python 3.12.4 (64-bit)",
+   "cls": "negative",
+   "severity": "",
+   "why": ""
+  },
+  {
+   "name": "Python Launcher",
+   "cls": "negative",
+   "severity": "",
+   "why": ""
+  },
+  {
+   "name": "QuickTime Alternative 3.2.2",
+   "cls": "negative",
+   "severity": "",
+   "why": ""
+  },
+  {
+   "name": "Adobe Acrobat (64-bit)",
+   "cls": "negative",
+   "severity": "",
+   "why": ""
+  },
+  {
+   "name": "Silverlight Toolkit for Designers",
+   "cls": "negative",
+   "severity": "",
+   "why": ""
+  },
+  {
+   "name": "Flash Player Projector",
+   "cls": "gap",
+   "severity": "",
+   "why": ""
+  }
+ ],
+ "packages": [
+  {
+   "label": "sideloaded, signed by another publisher",
+   "cls": "positive",
+   "pkg": {
+    "Name": "RandoSoftware.PdfTools",
+    "PackageFullName": "RandoSoftware.PdfTools_1.0.0.0_x64__8wekyb3d8bbwe",
+    "Publisher": "CN=Rando Software LLC, O=Rando Software LLC, L=Austin, S=Texas, C=US",
+    "Version": "1.0.0.0",
+    "SignatureKind": "Developer",
+    "IsFramework": false,
+    "IsResourcePackage": false,
+    "NonRemovable": false,
+    "IsDevelopmentMode": false,
+    "InstallLocation": ""
+   },
+   "listed": true,
+   "item": {
+    "Kind": "StoreApp",
+    "Name": "RandoSoftware.PdfTools",
+    "Location": "RandoSoftware.PdfTools_1.0.0.0_x64__8wekyb3d8bbwe",
+    "State": "Developer",
+    "Publisher": "Rando Software LLC",
+    "Severity": "Low",
+    "FindingText": "EXEC-STOREAPPS",
+    "ActionText": "Remove app",
+    "NonDefault": true,
+    "Reasons": [
+     "Installed from outside the Microsoft Store (sideloaded); signed by Rando Software LLC"
+    ]
+   }
+  },
+  {
+   "label": "not signed",
+   "cls": "positive",
+   "pkg": {
+    "Name": "Unsigned.Sample",
+    "PackageFullName": "Unsigned.Sample_1.0.0.0_x64__8wekyb3d8bbwe",
+    "Publisher": "CN=Someone, OID.2.25.311729368913984317654407730594956997722=1",
+    "Version": "1.0.0.0",
+    "SignatureKind": "None",
+    "IsFramework": false,
+    "IsResourcePackage": false,
+    "NonRemovable": false,
+    "IsDevelopmentMode": false,
+    "InstallLocation": ""
+   },
+   "listed": true,
+   "item": {
+    "Kind": "StoreApp",
+    "Name": "Unsigned.Sample",
+    "Location": "Unsigned.Sample_1.0.0.0_x64__8wekyb3d8bbwe",
+    "State": "None",
+    "Publisher": "Someone",
+    "Severity": "Medium",
+    "FindingText": "EXEC-STOREAPPS",
+    "ActionText": "Remove app",
+    "NonDefault": true,
+    "Reasons": [
+     "The package is not signed"
+    ]
+   }
+  },
+  {
+   "label": "registered from a folder in developer mode",
+   "cls": "positive",
+   "pkg": {
+    "Name": "DevMode.LooseApp",
+    "PackageFullName": "DevMode.LooseApp_1.0.0.0_x64__8wekyb3d8bbwe",
+    "Publisher": "CN=dev",
+    "Version": "1.0.0.0",
+    "SignatureKind": "None",
+    "IsFramework": false,
+    "IsResourcePackage": false,
+    "NonRemovable": false,
+    "IsDevelopmentMode": true,
+    "InstallLocation": "C:\\Users\\alice\\source\\app\\bin\\AppX"
+   },
+   "listed": true,
+   "item": {
+    "Kind": "StoreApp",
+    "Name": "DevMode.LooseApp",
+    "Location": "DevMode.LooseApp_1.0.0.0_x64__8wekyb3d8bbwe",
+    "State": "None",
+    "Publisher": "dev",
+    "Severity": "Medium",
+    "FindingText": "EXEC-STOREAPPS",
+    "ActionText": "Remove app",
+    "NonDefault": true,
+    "Reasons": [
+     "Registered from a folder in developer mode, not installed as a signed package: whoever can write to that folder changes what the app runs"
+    ]
+   }
+  },
+  {
+   "label": "retired app: Paint 3D",
+   "cls": "positive",
+   "pkg": {
+    "Name": "Microsoft.MSPaint",
+    "PackageFullName": "Microsoft.MSPaint_1.0.0.0_x64__8wekyb3d8bbwe",
+    "Publisher": "CN=Microsoft Corporation, O=Microsoft Corporation, L=Redmond, S=Washington, C=US",
+    "Version": "1.0.0.0",
+    "SignatureKind": "Store",
+    "IsFramework": false,
+    "IsResourcePackage": false,
+    "NonRemovable": false,
+    "IsDevelopmentMode": false,
+    "InstallLocation": ""
+   },
+   "listed": true,
+   "item": {
+    "Kind": "StoreApp",
+    "Name": "Microsoft.MSPaint",
+    "Location": "Microsoft.MSPaint_1.0.0.0_x64__8wekyb3d8bbwe",
+    "State": "Store",
+    "Publisher": "Microsoft Corporation",
+    "Severity": "Medium",
+    "FindingText": "UPD-EOLSOFT",
+    "ActionText": "Remove app",
+    "NonDefault": false,
+    "Reasons": [
+     "Paint 3D has had no security updates since 2024-11-04"
+    ]
+   }
+  },
+  {
+   "label": "retired app: 3D Viewer",
+   "cls": "positive",
+   "pkg": {
+    "Name": "Microsoft.Microsoft3DViewer",
+    "PackageFullName": "Microsoft.Microsoft3DViewer_1.0.0.0_x64__8wekyb3d8bbwe",
+    "Publisher": "CN=Microsoft Corporation, O=Microsoft Corporation, L=Redmond, S=Washington, C=US",
+    "Version": "1.0.0.0",
+    "SignatureKind": "Store",
+    "IsFramework": false,
+    "IsResourcePackage": false,
+    "NonRemovable": false,
+    "IsDevelopmentMode": false,
+    "InstallLocation": ""
+   },
+   "listed": true,
+   "item": {
+    "Kind": "StoreApp",
+    "Name": "Microsoft.Microsoft3DViewer",
+    "Location": "Microsoft.Microsoft3DViewer_1.0.0.0_x64__8wekyb3d8bbwe",
+    "State": "Store",
+    "Publisher": "Microsoft Corporation",
+    "Severity": "Low",
+    "FindingText": "UPD-EOLSOFT",
+    "ActionText": "Remove app",
+    "NonDefault": false,
+    "Reasons": [
+     "3D Viewer has had no security updates since 2026-07-01"
+    ]
+   }
+  },
+  {
+   "label": "retired app: Skype",
+   "cls": "positive",
+   "pkg": {
+    "Name": "Microsoft.SkypeApp",
+    "PackageFullName": "Microsoft.SkypeApp_1.0.0.0_x64__8wekyb3d8bbwe",
+    "Publisher": "CN=Microsoft Corporation, O=Microsoft Corporation, L=Redmond, S=Washington, C=US",
+    "Version": "1.0.0.0",
+    "SignatureKind": "Store",
+    "IsFramework": false,
+    "IsResourcePackage": false,
+    "NonRemovable": false,
+    "IsDevelopmentMode": false,
+    "InstallLocation": ""
+   },
+   "listed": true,
+   "item": {
+    "Kind": "StoreApp",
+    "Name": "Microsoft.SkypeApp",
+    "Location": "Microsoft.SkypeApp_1.0.0.0_x64__8wekyb3d8bbwe",
+    "State": "Store",
+    "Publisher": "Microsoft Corporation",
+    "Severity": "Medium",
+    "FindingText": "UPD-EOLSOFT",
+    "ActionText": "Remove app",
+    "NonDefault": false,
+    "Reasons": [
+     "Skype has had no security updates since 2025-05-05"
+    ]
+   }
+  },
+  {
+   "label": "retired app: Cortana",
+   "cls": "positive",
+   "pkg": {
+    "Name": "Microsoft.549981C3F5F10",
+    "PackageFullName": "Microsoft.549981C3F5F10_1.0.0.0_x64__8wekyb3d8bbwe",
+    "Publisher": "CN=Microsoft Corporation, O=Microsoft Corporation, L=Redmond, S=Washington, C=US",
+    "Version": "1.0.0.0",
+    "SignatureKind": "Store",
+    "IsFramework": false,
+    "IsResourcePackage": false,
+    "NonRemovable": false,
+    "IsDevelopmentMode": false,
+    "InstallLocation": ""
+   },
+   "listed": true,
+   "item": {
+    "Kind": "StoreApp",
+    "Name": "Microsoft.549981C3F5F10",
+    "Location": "Microsoft.549981C3F5F10_1.0.0.0_x64__8wekyb3d8bbwe",
+    "State": "Store",
+    "Publisher": "Microsoft Corporation",
+    "Severity": "Medium",
+    "FindingText": "UPD-EOLSOFT",
+    "ActionText": "Remove app",
+    "NonDefault": false,
+    "Reasons": [
+     "Cortana has had no security updates since June 2023"
+    ]
+   }
+  },
+  {
+   "label": "retired app: Mail and Calendar, name in its real lower case",
+   "cls": "positive",
+   "pkg": {
+    "Name": "microsoft.windowscommunicationsapps",
+    "PackageFullName": "microsoft.windowscommunicationsapps_1.0.0.0_x64__8wekyb3d8bbwe",
+    "Publisher": "CN=Microsoft Corporation, O=Microsoft Corporation, L=Redmond, S=Washington, C=US",
+    "Version": "1.0.0.0",
+    "SignatureKind": "Store",
+    "IsFramework": false,
+    "IsResourcePackage": false,
+    "NonRemovable": false,
+    "IsDevelopmentMode": false,
+    "InstallLocation": ""
+   },
+   "listed": true,
+   "item": {
+    "Kind": "StoreApp",
+    "Name": "microsoft.windowscommunicationsapps",
+    "Location": "microsoft.windowscommunicationsapps_1.0.0.0_x64__8wekyb3d8bbwe",
+    "State": "Store",
+    "Publisher": "Microsoft Corporation",
+    "Severity": "Medium",
+    "FindingText": "UPD-EOLSOFT",
+    "ActionText": "Remove app",
+    "NonDefault": false,
+    "Reasons": [
+     "Mail and Calendar has had no security updates since 2024-12-31"
+    ]
+   }
+  },
+  {
+   "label": "retired app: Maps, 3D Builder, Mixed Reality Portal",
+   "cls": "positive",
+   "pkg": {
+    "Name": "Microsoft.WindowsMaps",
+    "PackageFullName": "Microsoft.WindowsMaps_1.0.0.0_x64__8wekyb3d8bbwe",
+    "Publisher": "CN=Microsoft Corporation, O=Microsoft Corporation, L=Redmond, S=Washington, C=US",
+    "Version": "1.0.0.0",
+    "SignatureKind": "Store",
+    "IsFramework": false,
+    "IsResourcePackage": false,
+    "NonRemovable": false,
+    "IsDevelopmentMode": false,
+    "InstallLocation": ""
+   },
+   "listed": true,
+   "item": {
+    "Kind": "StoreApp",
+    "Name": "Microsoft.WindowsMaps",
+    "Location": "Microsoft.WindowsMaps_1.0.0.0_x64__8wekyb3d8bbwe",
+    "State": "Store",
+    "Publisher": "Microsoft Corporation",
+    "Severity": "Medium",
+    "FindingText": "UPD-EOLSOFT",
+    "ActionText": "Remove app",
+    "NonDefault": false,
+    "Reasons": [
+     "Maps has had no security updates since July 2025"
+    ]
+   }
+  },
+  {
+   "label": "retired app: 3D Builder",
+   "cls": "positive",
+   "pkg": {
+    "Name": "Microsoft.3DBuilder",
+    "PackageFullName": "Microsoft.3DBuilder_1.0.0.0_x64__8wekyb3d8bbwe",
+    "Publisher": "CN=Microsoft Corporation, O=Microsoft Corporation, L=Redmond, S=Washington, C=US",
+    "Version": "1.0.0.0",
+    "SignatureKind": "Store",
+    "IsFramework": false,
+    "IsResourcePackage": false,
+    "NonRemovable": false,
+    "IsDevelopmentMode": false,
+    "InstallLocation": ""
+   },
+   "listed": true,
+   "item": {
+    "Kind": "StoreApp",
+    "Name": "Microsoft.3DBuilder",
+    "Location": "Microsoft.3DBuilder_1.0.0.0_x64__8wekyb3d8bbwe",
+    "State": "Store",
+    "Publisher": "Microsoft Corporation",
+    "Severity": "Medium",
+    "FindingText": "UPD-EOLSOFT",
+    "ActionText": "Remove app",
+    "NonDefault": false,
+    "Reasons": [
+     "3D Builder has had no security updates since July 2024"
+    ]
+   }
+  },
+  {
+   "label": "retired app: Mixed Reality Portal",
+   "cls": "positive",
+   "pkg": {
+    "Name": "Microsoft.MixedReality.Portal",
+    "PackageFullName": "Microsoft.MixedReality.Portal_1.0.0.0_x64__8wekyb3d8bbwe",
+    "Publisher": "CN=Microsoft Corporation, O=Microsoft Corporation, L=Redmond, S=Washington, C=US",
+    "Version": "1.0.0.0",
+    "SignatureKind": "Store",
+    "IsFramework": false,
+    "IsResourcePackage": false,
+    "NonRemovable": false,
+    "IsDevelopmentMode": false,
+    "InstallLocation": ""
+   },
+   "listed": true,
+   "item": {
+    "Kind": "StoreApp",
+    "Name": "Microsoft.MixedReality.Portal",
+    "Location": "Microsoft.MixedReality.Portal_1.0.0.0_x64__8wekyb3d8bbwe",
+    "State": "Store",
+    "Publisher": "Microsoft Corporation",
+    "Severity": "Medium",
+    "FindingText": "UPD-EOLSOFT",
+    "ActionText": "Remove app",
+    "NonDefault": false,
+    "Reasons": [
+     "Mixed Reality Portal has had no security updates since December 2023"
+    ]
+   }
+  },
+  {
+   "label": "remote access tool from the Store",
+   "cls": "positive",
+   "pkg": {
+    "Name": "AnyDeskSoftwareGmbH.AnyDesk",
+    "PackageFullName": "AnyDeskSoftwareGmbH.AnyDesk_1.0.0.0_x64__8wekyb3d8bbwe",
+    "Publisher": "CN=AnyDesk Software GmbH, O=AnyDesk Software GmbH, C=DE",
+    "Version": "1.0.0.0",
+    "SignatureKind": "Store",
+    "IsFramework": false,
+    "IsResourcePackage": false,
+    "NonRemovable": false,
+    "IsDevelopmentMode": false,
+    "InstallLocation": ""
+   },
+   "listed": true,
+   "item": {
+    "Kind": "StoreApp",
+    "Name": "AnyDeskSoftwareGmbH.AnyDesk",
+    "Location": "AnyDeskSoftwareGmbH.AnyDesk_1.0.0.0_x64__8wekyb3d8bbwe",
+    "State": "Store",
+    "Publisher": "AnyDesk Software GmbH",
+    "Severity": "Medium",
+    "FindingText": "RA-RMM",
+    "ActionText": "Remove app",
+    "NonDefault": false,
+    "Reasons": [
+     "Remote access tool installed"
+    ]
+   }
+  },
+  {
+   "label": "sideloaded and retired at once",
+   "cls": "variation",
+   "pkg": {
+    "Name": "Microsoft.SkypeApp",
+    "PackageFullName": "Microsoft.SkypeApp_1.0.0.0_x64__8wekyb3d8bbwe",
+    "Publisher": "CN=Rando Software LLC, O=Rando Software LLC, L=Austin, S=Texas, C=US",
+    "Version": "1.0.0.0",
+    "SignatureKind": "Developer",
+    "IsFramework": false,
+    "IsResourcePackage": false,
+    "NonRemovable": false,
+    "IsDevelopmentMode": false,
+    "InstallLocation": ""
+   },
+   "listed": true,
+   "item": {
+    "Kind": "StoreApp",
+    "Name": "Microsoft.SkypeApp",
+    "Location": "Microsoft.SkypeApp_1.0.0.0_x64__8wekyb3d8bbwe",
+    "State": "Developer",
+    "Publisher": "Rando Software LLC",
+    "Severity": "Medium",
+    "FindingText": "EXEC-STOREAPPS, UPD-EOLSOFT",
+    "ActionText": "Remove app",
+    "NonDefault": true,
+    "Reasons": [
+     "Installed from outside the Microsoft Store (sideloaded); signed by Rando Software LLC",
+     "Skype has had no security updates since 2025-05-05"
+    ]
+   }
+  },
+  {
+   "label": "sideloaded, publisher name with a comma in quotes",
+   "cls": "variation",
+   "pkg": {
+    "Name": "Rando.Tools",
+    "PackageFullName": "Rando.Tools_1.0.0.0_x64__8wekyb3d8bbwe",
+    "Publisher": "CN=\"Rando, Inc.\", O=\"Rando, Inc.\", C=US",
+    "Version": "1.0.0.0",
+    "SignatureKind": "Developer",
+    "IsFramework": false,
+    "IsResourcePackage": false,
+    "NonRemovable": false,
+    "IsDevelopmentMode": false,
+    "InstallLocation": ""
+   },
+   "listed": true,
+   "item": {
+    "Kind": "StoreApp",
+    "Name": "Rando.Tools",
+    "Location": "Rando.Tools_1.0.0.0_x64__8wekyb3d8bbwe",
+    "State": "Developer",
+    "Publisher": "Rando, Inc.",
+    "Severity": "Low",
+    "FindingText": "EXEC-STOREAPPS",
+    "ActionText": "Remove app",
+    "NonDefault": true,
+    "Reasons": [
+     "Installed from outside the Microsoft Store (sideloaded); signed by Rando, Inc."
+    ]
+   }
+  },
+  {
+   "label": "a Store app",
+   "cls": "negative",
+   "pkg": {
+    "Name": "Microsoft.WindowsCalculator",
+    "PackageFullName": "Microsoft.WindowsCalculator_1.0.0.0_x64__8wekyb3d8bbwe",
+    "Publisher": "CN=Microsoft Corporation, O=Microsoft Corporation, L=Redmond, S=Washington, C=US",
+    "Version": "1.0.0.0",
+    "SignatureKind": "Store",
+    "IsFramework": false,
+    "IsResourcePackage": false,
+    "NonRemovable": false,
+    "IsDevelopmentMode": false,
+    "InstallLocation": ""
+   },
+   "listed": true,
+   "item": {
+    "Kind": "StoreApp",
+    "Name": "Microsoft.WindowsCalculator",
+    "Location": "Microsoft.WindowsCalculator_1.0.0.0_x64__8wekyb3d8bbwe",
+    "State": "Store",
+    "Publisher": "Microsoft Corporation",
+    "Severity": "Info",
+    "FindingText": "",
+    "ActionText": "Remove app",
+    "NonDefault": false,
+    "Reasons": []
+   }
+  },
+  {
+   "label": "a part of Windows",
+   "cls": "negative",
+   "pkg": {
+    "Name": "Microsoft.Windows.ShellExperienceHost",
+    "PackageFullName": "Microsoft.Windows.ShellExperienceHost_1.0.0.0_x64__8wekyb3d8bbwe",
+    "Publisher": "CN=Microsoft Corporation, O=Microsoft Corporation, L=Redmond, S=Washington, C=US",
+    "Version": "1.0.0.0",
+    "SignatureKind": "System",
+    "IsFramework": false,
+    "IsResourcePackage": false,
+    "NonRemovable": true,
+    "IsDevelopmentMode": false,
+    "InstallLocation": ""
+   },
+   "listed": true,
+   "item": {
+    "Kind": "StoreApp",
+    "Name": "Microsoft.Windows.ShellExperienceHost",
+    "Location": "Microsoft.Windows.ShellExperienceHost_1.0.0.0_x64__8wekyb3d8bbwe",
+    "State": "System",
+    "Publisher": "Microsoft Corporation",
+    "Severity": "Info",
+    "FindingText": "",
+    "ActionText": "",
+    "NonDefault": false,
+    "Reasons": []
+   }
+  },
+  {
+   "label": "a system app Windows does not mark as fixed",
+   "cls": "negative",
+   "pkg": {
+    "Name": "Microsoft.Windows.Search",
+    "PackageFullName": "Microsoft.Windows.Search_1.0.0.0_x64__8wekyb3d8bbwe",
+    "Publisher": "CN=Microsoft Corporation, O=Microsoft Corporation, L=Redmond, S=Washington, C=US",
+    "Version": "1.0.0.0",
+    "SignatureKind": "System",
+    "IsFramework": false,
+    "IsResourcePackage": false,
+    "NonRemovable": false,
+    "IsDevelopmentMode": false,
+    "InstallLocation": ""
+   },
+   "listed": true,
+   "item": {
+    "Kind": "StoreApp",
+    "Name": "Microsoft.Windows.Search",
+    "Location": "Microsoft.Windows.Search_1.0.0.0_x64__8wekyb3d8bbwe",
+    "State": "System",
+    "Publisher": "Microsoft Corporation",
+    "Severity": "Info",
+    "FindingText": "",
+    "ActionText": "",
+    "NonDefault": false,
+    "Reasons": []
+   }
+  },
+  {
+   "label": "a Store app marked as not removable",
+   "cls": "negative",
+   "pkg": {
+    "Name": "Microsoft.WindowsStore",
+    "PackageFullName": "Microsoft.WindowsStore_1.0.0.0_x64__8wekyb3d8bbwe",
+    "Publisher": "CN=Microsoft Corporation, O=Microsoft Corporation, L=Redmond, S=Washington, C=US",
+    "Version": "1.0.0.0",
+    "SignatureKind": "Store",
+    "IsFramework": false,
+    "IsResourcePackage": false,
+    "NonRemovable": true,
+    "IsDevelopmentMode": false,
+    "InstallLocation": ""
+   },
+   "listed": true,
+   "item": {
+    "Kind": "StoreApp",
+    "Name": "Microsoft.WindowsStore",
+    "Location": "Microsoft.WindowsStore_1.0.0.0_x64__8wekyb3d8bbwe",
+    "State": "Store",
+    "Publisher": "Microsoft Corporation",
+    "Severity": "Info",
+    "FindingText": "",
+    "ActionText": "",
+    "NonDefault": false,
+    "Reasons": []
+   }
+  },
+  {
+   "label": "sideloaded by Microsoft (the Teams installer)",
+   "cls": "negative",
+   "pkg": {
+    "Name": "MSTeams",
+    "PackageFullName": "MSTeams_1.0.0.0_x64__8wekyb3d8bbwe",
+    "Publisher": "CN=Microsoft Corporation, O=Microsoft Corporation, L=Redmond, S=Washington, C=US",
+    "Version": "1.0.0.0",
+    "SignatureKind": "Developer",
+    "IsFramework": false,
+    "IsResourcePackage": false,
+    "NonRemovable": false,
+    "IsDevelopmentMode": false,
+    "InstallLocation": ""
+   },
+   "listed": true,
+   "item": {
+    "Kind": "StoreApp",
+    "Name": "MSTeams",
+    "Location": "MSTeams_1.0.0.0_x64__8wekyb3d8bbwe",
+    "State": "Developer",
+    "Publisher": "Microsoft Corporation",
+    "Severity": "Info",
+    "FindingText": "",
+    "ActionText": "Remove app",
+    "NonDefault": true,
+    "Reasons": []
+   }
+  },
+  {
+   "label": "an app of the organisation",
+   "cls": "negative",
+   "pkg": {
+    "Name": "Contoso.LineOfBusiness",
+    "PackageFullName": "Contoso.LineOfBusiness_1.0.0.0_x64__8wekyb3d8bbwe",
+    "Publisher": "CN=Contoso Ltd, O=Contoso Ltd, C=GB",
+    "Version": "1.0.0.0",
+    "SignatureKind": "Enterprise",
+    "IsFramework": false,
+    "IsResourcePackage": false,
+    "NonRemovable": false,
+    "IsDevelopmentMode": false,
+    "InstallLocation": ""
+   },
+   "listed": true,
+   "item": {
+    "Kind": "StoreApp",
+    "Name": "Contoso.LineOfBusiness",
+    "Location": "Contoso.LineOfBusiness_1.0.0.0_x64__8wekyb3d8bbwe",
+    "State": "Enterprise",
+    "Publisher": "Contoso Ltd",
+    "Severity": "Info",
+    "FindingText": "",
+    "ActionText": "Remove app",
+    "NonDefault": true,
+    "Reasons": []
+   }
+  },
+  {
+   "label": "the current Paint, whose name is close to Paint 3D",
+   "cls": "negative",
+   "pkg": {
+    "Name": "Microsoft.Paint",
+    "PackageFullName": "Microsoft.Paint_1.0.0.0_x64__8wekyb3d8bbwe",
+    "Publisher": "CN=Microsoft Corporation, O=Microsoft Corporation, L=Redmond, S=Washington, C=US",
+    "Version": "1.0.0.0",
+    "SignatureKind": "Store",
+    "IsFramework": false,
+    "IsResourcePackage": false,
+    "NonRemovable": false,
+    "IsDevelopmentMode": false,
+    "InstallLocation": ""
+   },
+   "listed": true,
+   "item": {
+    "Kind": "StoreApp",
+    "Name": "Microsoft.Paint",
+    "Location": "Microsoft.Paint_1.0.0.0_x64__8wekyb3d8bbwe",
+    "State": "Store",
+    "Publisher": "Microsoft Corporation",
+    "Severity": "Info",
+    "FindingText": "",
+    "ActionText": "Remove app",
+    "NonDefault": false,
+    "Reasons": []
+   }
+  },
+  {
+   "label": "a framework package",
+   "cls": "negative",
+   "pkg": {
+    "Name": "Microsoft.VCLibs.140.00",
+    "PackageFullName": "Microsoft.VCLibs.140.00_1.0.0.0_x64__8wekyb3d8bbwe",
+    "Publisher": "CN=Microsoft Corporation, O=Microsoft Corporation, L=Redmond, S=Washington, C=US",
+    "Version": "1.0.0.0",
+    "SignatureKind": "Store",
+    "IsFramework": true,
+    "IsResourcePackage": false,
+    "NonRemovable": false,
+    "IsDevelopmentMode": false,
+    "InstallLocation": ""
+   },
+   "listed": false,
+   "item": null
+  },
+  {
+   "label": "a resource package",
+   "cls": "negative",
+   "pkg": {
+    "Name": "Microsoft.LanguageExperiencePackde-DE",
+    "PackageFullName": "Microsoft.LanguageExperiencePackde-DE_1.0.0.0_x64__8wekyb3d8bbwe",
+    "Publisher": "CN=Microsoft Corporation, O=Microsoft Corporation, L=Redmond, S=Washington, C=US",
+    "Version": "1.0.0.0",
+    "SignatureKind": "Store",
+    "IsFramework": false,
+    "IsResourcePackage": true,
+    "NonRemovable": false,
+    "IsDevelopmentMode": false,
+    "InstallLocation": ""
+   },
+   "listed": false,
+   "item": null
+  },
+  {
+   "label": "booleans that arrive as text",
+   "cls": "variation",
+   "pkg": {
+    "Name": "Microsoft.Windows.ShellExperienceHost",
+    "PackageFullName": "Microsoft.Windows.ShellExperienceHost_1.0.0.0_x64__8wekyb3d8bbwe",
+    "Publisher": "CN=Microsoft Corporation, O=Microsoft Corporation, L=Redmond, S=Washington, C=US",
+    "Version": "1.0.0.0",
+    "SignatureKind": "System",
+    "IsFramework": "False",
+    "IsResourcePackage": false,
+    "NonRemovable": "True",
+    "IsDevelopmentMode": false,
+    "InstallLocation": ""
+   },
+   "listed": true,
+   "item": {
+    "Kind": "StoreApp",
+    "Name": "Microsoft.Windows.ShellExperienceHost",
+    "Location": "Microsoft.Windows.ShellExperienceHost_1.0.0.0_x64__8wekyb3d8bbwe",
+    "State": "System",
+    "Publisher": "Microsoft Corporation",
+    "Severity": "Info",
+    "FindingText": "",
+    "ActionText": "",
+    "NonDefault": false,
+    "Reasons": []
+   }
+  },
+  {
+   "label": "organisation text inside another field of the publisher",
+   "cls": "variation",
+   "pkg": {
+    "Name": "Evil.App",
+    "PackageFullName": "Evil.App_1.0.0.0_x64__8wekyb3d8bbwe",
+    "Publisher": "CN=O=Microsoft Corporation, O=Evil Ltd, C=US",
+    "Version": "1.0.0.0",
+    "SignatureKind": "Developer",
+    "IsFramework": false,
+    "IsResourcePackage": false,
+    "NonRemovable": false,
+    "IsDevelopmentMode": false,
+    "InstallLocation": ""
+   },
+   "listed": true,
+   "item": {
+    "Kind": "StoreApp",
+    "Name": "Evil.App",
+    "Location": "Evil.App_1.0.0.0_x64__8wekyb3d8bbwe",
+    "State": "Developer",
+    "Publisher": "O=Microsoft Corporation",
+    "Severity": "Low",
+    "FindingText": "EXEC-STOREAPPS",
+    "ActionText": "Remove app",
+    "NonDefault": true,
+    "Reasons": [
+     "Installed from outside the Microsoft Store (sideloaded); signed by O=Microsoft Corporation"
+    ]
+   }
+  },
+  {
+   "label": "sideloaded with a certificate that names Microsoft",
+   "cls": "gap",
+   "pkg": {
+    "Name": "Evil.App2",
+    "PackageFullName": "Evil.App2_1.0.0.0_x64__8wekyb3d8bbwe",
+    "Publisher": "CN=Microsoft Corporation, O=Microsoft Corporation, C=US",
+    "Version": "1.0.0.0",
+    "SignatureKind": "Developer",
+    "IsFramework": false,
+    "IsResourcePackage": false,
+    "NonRemovable": false,
+    "IsDevelopmentMode": false,
+    "InstallLocation": ""
+   },
+   "listed": true,
+   "item": {
+    "Kind": "StoreApp",
+    "Name": "Evil.App2",
+    "Location": "Evil.App2_1.0.0.0_x64__8wekyb3d8bbwe",
+    "State": "Developer",
+    "Publisher": "Microsoft Corporation",
+    "Severity": "Info",
+    "FindingText": "",
+    "ActionText": "Remove app",
+    "NonDefault": true,
+    "Reasons": []
+   }
+  }
+ ]
+}

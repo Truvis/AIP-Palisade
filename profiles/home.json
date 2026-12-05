@@ -1,0 +1,17 @@
+{
+  "format": "palisade.profile/1",
+  "name": "Home PC",
+  "description": "Essential plus low-impact protection against malicious email attachments, scripts and USB drives for a personal PC. Remote help, file sharing and Office macros are left alone.",
+  "basedOn": [
+    "Essential"
+  ],
+  "checks": [
+    "AV-CLOUDTIMEOUT",
+    "ASR-EMAILEXE",
+    "ASR-JSVBSDL",
+    "ASR-OFFICEEXE",
+    "ASR-ADOBECHILD",
+    "ASR-USB",
+    "EXEC-SCRIPTASSOC"
+  ]
+}

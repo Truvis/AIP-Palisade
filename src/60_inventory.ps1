@@ -1,0 +1,2596 @@
+#region ---------------------------------------------------------------- Inventory & heuristics
+# "What is running and what is not default Windows": processes, services, drivers, tasks, autoruns,
+# persistence locations, listeners, shares, firewall rules, software, root CAs and policy values.
+# Every item gets a signature origin (Windows / Microsoft / ThirdParty / Unsigned ...), a path class,
+# command-line heuristics and a score. Items that matter for a catalog check carry its id in Findings.
+
+#region ---- Pure heuristics (mirrored by tests/test_rules.py and tests/Palisade.Tests.ps1)
+# Windows cannot start a command line longer than 32,767 characters, so nothing past that length can run and the
+# rules only look at that much. Registry values, task arguments and file version strings can be far longer, and
+# rule matching on megabytes of text written for the purpose would stall a scan.
+$script:PlMaxCommandText = 32767
+# One command line may keep the rules busy this long in total; the match timeout bounds one rule, and without
+# this a text that keeps every rule just under it would cost that timeout once per rule.
+$script:PlArgRuleBudgetMs = 1000
+# Once slow command lines have cost this much in one inventory, the rules look at the first
+# $script:PlShortCommandText characters only: many crafted values must not turn a scan into an hour.
+$script:PlSlowScanBudgetMs = 20000
+$script:PlShortCommandText = 2048
+
+function Limit-PlText {
+    <#
+    .SYNOPSIS
+        Returns text cut to a maximum length, with a note saying how much was left out.
+    .PARAMETER Text
+        Text to limit.
+    .PARAMETER Max
+        Maximum number of characters to keep.
+    #>
+    param([string]$Text, [int]$Max)
+    if ($null -eq $Text -or $Text.Length -le $Max) { return $Text }
+    return ($Text.Substring(0, $Max) + (' ... [{0:N0} more characters]' -f ($Text.Length - $Max)))
+}
+
+function Test-PlSecretName {
+    <#
+    .SYNOPSIS
+        Returns $true when a value name says its data is a secret (password, token, key), so reports and
+        snapshots show that it is set but not what it holds.
+    .DESCRIPTION
+        Only text and binary data can be a secret. A number named like one is a switch (fPromptForPassword,
+        DisablePasswordReveal, LocalAccountTokenFilterPolicy), and hiding it would hide a security setting.
+    .PARAMETER Name
+        Registry value name.
+    .PARAMETER Type
+        Registry value type as Palisade names it (String, ExpandString, MultiString, Binary, DWord, QWord).
+    #>
+    param([string]$Name, [string]$Type = 'String')
+    if ($Type -in @('DWord', 'QWord')) { return $false }
+    return ([string]$Name -match '(?i)passw|pwd|secret|token|api_?key|private_?key|credential|connectionstring|sharedkey|psk')
+}
+
+function ConvertTo-PlNormalizedCommand {
+    <#
+    .SYNOPSIS
+        Normalizes a command line for rule matching (case, quotes, carets, repeated spaces).
+    .PARAMETER Text
+        Command line.
+    #>
+    param([string]$Text)
+    $t = [string]$Text
+    foreach ($d in @([char]0x2013, [char]0x2014, [char]0x2015)) { $t = $t.Replace([string]$d, '-') }
+    $t = $t.Replace('^', '').Replace('""', '')
+    return ([regex]::Replace($t, '\s+', ' ')).Trim()
+}
+
+function Get-PlArgHits {
+    <#
+    .SYNOPSIS
+        Returns the command-line rules that fire for a command.
+    .DESCRIPTION
+        Emits the argRules / countRules that fire for a command line.
+    .PARAMETER Command
+        Command line.
+    #>
+    param([string]$Command)
+    if (-not $Command) { return }
+    $rules = Get-PlRules
+    $text = $Command
+    if ([long]$script:Pl.SlowMatchMs -gt $script:PlSlowScanBudgetMs -and $text.Length -gt $script:PlShortCommandText) {
+        $text = $text.Substring(0, $script:PlShortCommandText)
+        [pscustomobject]@{ id = 'cutshort'; w = 25; why = ('Only the first {0:N0} of {1:N0} characters were checked: this scan had already lost {2:N0} s to command lines built to slow it down' -f $script:PlShortCommandText, $Command.Length, ([long]$script:Pl.SlowMatchMs / 1000)) }
+    }
+    elseif ($text.Length -gt $script:PlMaxCommandText) {
+        $text = $text.Substring(0, $script:PlMaxCommandText)
+        [pscustomobject]@{ id = 'toolong'; w = 25; why = ('Command text of {0:N0} characters, more than Windows can start ({1:N0}); the rules looked at that much' -f $Command.Length, $script:PlMaxCommandText) }
+    }
+    $norm = ConvertTo-PlNormalizedCommand -Text $text
+    $before = [int]$script:Pl.RegexTimeouts
+    $sw = [System.Diagnostics.Stopwatch]::StartNew()
+    foreach ($r in @($rules.argRules)) {
+        $ctx = [string](Get-PlField $r 'ctx' '')
+        if (-not $ctx -or (Test-PlRegex -Text $norm -Pattern $ctx)) {
+            if (Test-PlRegex -Text $norm -Pattern ([string]$r.re)) { $r }
+        }
+        if ([int]$script:Pl.RegexTimeouts -gt $before -or $sw.ElapsedMilliseconds -gt $script:PlArgRuleBudgetMs) {
+            # A rule ran into the match timeout, or the rules together used up the budget for one command line:
+            # ordinary command lines do neither. The remaining rules are skipped and the item is flagged
+            # instead of passing.
+            [pscustomobject]@{ id = 'slowmatch'; w = 35; why = 'Command text built so that pattern matching takes very long; not every rule was applied' }
+            break
+        }
+    }
+    if ($sw.ElapsedMilliseconds -gt 100) { $script:Pl.SlowMatchMs = [long]$script:Pl.SlowMatchMs + $sw.ElapsedMilliseconds }
+    foreach ($c in @($rules.countRules)) {
+        $ch = [string]$c.char
+        $n = 0
+        if ($ch.Length -gt 0) { $n = ($text.Length - $text.Replace($ch, '').Length) / $ch.Length }
+        if ($n -ge [int]$c.min) { $c }
+    }
+}
+
+function Get-PlPathClass {
+    <#
+    .SYNOPSIS
+        Classifies a file path (Windows, Program Files, user-writable, temp, network and so on).
+    .PARAMETER Path
+        File path to classify.
+    #>
+    param([string]$Path)
+    if (-not $Path) { return 'Unknown' }
+    foreach ($r in @((Get-PlRules).pathRules)) { if (Test-PlRegex -Text $Path -Pattern ([string]$r.re)) { return [string]$r.cls } }
+    return 'Other'
+}
+
+function Get-PlPathWeight {
+    <#
+    .SYNOPSIS
+        Returns the suspicion weight of a path class.
+    .PARAMETER Class
+        Path class.
+    #>
+    param([string]$Class)
+    foreach ($r in @((Get-PlRules).pathRules)) { if ([string]$r.cls -eq $Class) { return [int]$r.w } }
+    return 0
+}
+
+function Get-PlPathClassLabel {
+    <#
+    .SYNOPSIS
+        Returns the readable label of a path class.
+    .PARAMETER Class
+        Path class.
+    #>
+    param([string]$Class)
+    $m = @{
+        RecycleBin = 'the Recycle Bin'; Network = 'a network path'; UserTemp = 'a user Temp folder'; WindowsWritable = 'a user-writable Windows folder'
+        UserPublic = 'C:\Users\Public'; UserDownloads = 'a Downloads folder'; UserAppData = 'a user AppData folder'; UserProfile = 'a user profile folder'
+        ProgramData = 'ProgramData'; DriveRoot = 'the root of a drive'; Other = 'a non-standard folder'
+    }
+    if ($m.ContainsKey($Class)) { return $m[$Class] }
+    return $Class
+}
+
+function Get-PlRmmMatch {
+    <#
+    .SYNOPSIS
+        Returns the remote-access or tunneling tool rule that matches a name or path, or $null.
+    .PARAMETER Text
+        Name, path and publisher text of the item.
+    #>
+    param([string]$Text)
+    if (-not $Text) { return $null }
+    foreach ($r in @((Get-PlRules).rmm)) { if (Test-PlRegex -Text $Text -Pattern ([string]$r.re)) { return $r } }
+    return $null
+}
+
+function Test-PlPolicyWeak {
+    <#
+    .SYNOPSIS
+        Returns the weakening-policy rule that matches a registry value, or $null.
+    .DESCRIPTION
+        Returns the matching policyWeak rule for a registry value, or $null.
+    .PARAMETER Key
+        Registry key path.
+    .PARAMETER Name
+        Registry value name.
+    .PARAMETER Value
+        Registry value data.
+    #>
+    param([string]$Key, [string]$Name, $Value)
+    foreach ($p in @((Get-PlRules).policyWeak)) {
+        if (-not (Test-PlRegex -Text $Key -Pattern ([string]$p.keyRe))) { continue }
+        $pn = [string]$p.name
+        if ($pn -ne '*' -and -not [string]::Equals($pn, $Name, [StringComparison]::OrdinalIgnoreCase)) { continue }
+        $nre = [string](Get-PlField $p 'nameRe' '')
+        if ($nre -and -not (Test-PlRegex -Text $Name -Pattern $nre)) { continue }
+        $bad = Get-PlField $p 'bad'
+        if ($bad -is [string] -and $bad -eq 'any') { return $p }
+        foreach ($b in @($bad)) { if (Test-PlValueEqual $Value $b) { return $p } }
+    }
+    return $null
+}
+
+function Test-PlInvAllowed {
+    <#
+    .SYNOPSIS
+        Returns $true when an inventory item is on the allowlist of expected entries.
+    .PARAMETER Path
+        Path of the inventory item.
+    .PARAMETER Name
+        Name of the inventory item.
+    #>
+    param([string]$Path, [string]$Name)
+    foreach ($a in @((Get-PlRules).invAllow)) {
+        if ((Test-PlRegex -Text $Path -Pattern ([string]$a.pathRe)) -and (Test-PlRegex -Text $Name -Pattern ([string]$a.nameRe))) { return $true }
+    }
+    return $false
+}
+
+function Get-PlSeverityFromScore {
+    <#
+    .SYNOPSIS
+        Maps an inventory suspicion score to a severity band.
+    .PARAMETER Score
+        Suspicion score of an inventory item.
+    #>
+    param([int]$Score)
+    foreach ($b in @((Get-PlRules).severityBands)) { if ($Score -ge [int]$b.min) { return [string]$b.sev } }
+    return 'Info'
+}
+
+function Get-PlExecutablePath {
+    <#
+    .SYNOPSIS
+        Extracts the executable path from a command line or service image path.
+    .DESCRIPTION
+        Executable part of a command line or image path: handles quotes, \??\, \SystemRoot\, system32\...
+        relative driver paths, environment variables and unquoted paths with spaces.
+    .PARAMETER Command
+        Command line or image path.
+    #>
+    param([string]$Command)
+    $c = ([string]$Command)
+    if ($c.Length -gt $script:PlMaxCommandText) { $c = $c.Substring(0, $script:PlMaxCommandText) }
+    $c = $c.Trim()
+    if (-not $c) { return '' }
+    $c = Expand-PlEnv $c
+    if ($c.StartsWith('\??\', [StringComparison]::Ordinal)) { $c = $c.Substring(4) }
+    if ($c -match '^(?i)\\SystemRoot\\') { $c = $env:SystemRoot + $c.Substring(11) }
+    elseif ($c -match '^(?i)(?:system32|syswow64)\\') { $c = Join-Path $env:SystemRoot $c }
+    if ($c.StartsWith('"', [StringComparison]::Ordinal)) {
+        $end = $c.IndexOf('"', 1, [StringComparison]::Ordinal)
+        if ($end -gt 1) { return $c.Substring(1, $end - 1) }
+        return $c.Trim('"')
+    }
+    $m = [regex]::Match($c, '^(.*?\.(?:exe|com|dll|sys|bat|cmd|ps1|vbs|js|scr|cpl|ocx|msc|hta))(?=[\s,]|$)', [System.Text.RegularExpressions.RegexOptions]::IgnoreCase)
+    if ($m.Success) { return $m.Groups[1].Value }
+    $sp = $c.IndexOf(' ', [StringComparison]::Ordinal)
+    if ($sp -gt 0) { return $c.Substring(0, $sp) }
+    return $c
+}
+
+function Resolve-PlBarePath {
+    <#
+    .SYNOPSIS
+        Resolves a bare file name against System32 and the Windows folder, never PATH.
+    .DESCRIPTION
+        Bare file names (no folder) resolve against System32, then the Windows folder; never PATH.
+    .PARAMETER Path
+        File name or path from a command line.
+    .PARAMETER Wow
+        Resolve against SysWOW64 instead of System32 (32-bit registrations).
+    #>
+    param([string]$Path, [switch]$Wow)
+    if (-not $Path -or $Path.Contains('\') -or -not (Test-PlPathChars -Path $Path)) { return $Path }
+    $sys = [Environment]::GetFolderPath('System')
+    if ($Wow) { $sys = Join-Path $env:SystemRoot 'SysWOW64' }
+    $name = $Path
+    if ($name -notmatch '\.[A-Za-z0-9]{2,4}$') { $name += '.exe' }
+    foreach ($d in @($sys, $env:SystemRoot)) {
+        $p = Join-Path $d $name
+        if (Test-PlOnDisk -Path $p) { return $p }
+    }
+    return $Path
+}
+
+function Get-PlPayloadPath {
+    <#
+    .SYNOPSIS
+        Finds the script, DLL or program a LOLBin command line actually runs.
+    .DESCRIPTION
+        For LOLBin command lines: the first script/DLL/EXE argument that is not itself a LOLBin.
+    .PARAMETER Command
+        Command line.
+    #>
+    param([string]$Command)
+    if (-not $Command) { return '' }
+    $ext = 'dll|exe|cpl|ocx|scr|sys|js|jse|vbs|vbe|wsf|wsh|hta|ps1|psm1|bat|cmd|sct|xsl|inf|msi'
+    # A path is at most 1,024 characters here. With an unbounded [^...]+ every "c:\" or "\\" in a long run
+    # without spaces started a scan to the end of the text, so the time grew with the square of its length.
+    $pattern = '(?i)"([^"]{1,1024}\.(?:' + $ext + '))"|((?:[a-z]:\\|\\\\)[^\s,"]{1,1024}\.(?:' + $ext + '))(?=[\s,"]|$)'
+    $lol = @((Get-PlRules).lolbins)
+    $text = Expand-PlEnv $Command
+    if ($text.Length -gt $script:PlMaxCommandText) { $text = $text.Substring(0, $script:PlMaxCommandText) }
+    # Matched with the rule timeout and a budget for the whole text: the bounds above keep ordinary text fast,
+    # but a text of nothing but "\\" still costs a path length per character, and one made of LOLBin paths
+    # would be searched match after match. Running out of time counts in $script:Pl.RegexTimeouts, which
+    # Measure-PlInvItem turns into a reason on the item.
+    $sw = [System.Diagnostics.Stopwatch]::StartNew()
+    try {
+        foreach ($x in (Get-PlRegex -Pattern $pattern).Matches($text)) {
+            $v = $x.Groups[2].Value
+            if ($x.Groups[1].Success) { $v = $x.Groups[1].Value }
+            if ($lol -notcontains (Get-PlLeafName -Path $v).ToLowerInvariant()) { return $v }
+            if ($sw.ElapsedMilliseconds -gt $script:PlArgRuleBudgetMs) {
+                $script:Pl.RegexTimeouts = 1 + [int]$script:Pl.RegexTimeouts
+                return ''
+            }
+        }
+    }
+    catch {
+        if ($_.Exception.GetBaseException() -isnot [System.Text.RegularExpressions.RegexMatchTimeoutException]) { throw }
+        $script:Pl.RegexTimeouts = 1 + [int]$script:Pl.RegexTimeouts
+    }
+    return ''
+}
+
+function Test-PlUnquotedPath {
+    <#
+    .SYNOPSIS
+        Returns $true for an unquoted image path whose program path contains a space.
+    .DESCRIPTION
+        True for unquoted image paths whose executable path contains a space (classic service-path hijack).
+    .PARAMETER ImagePath
+        Service ImagePath value.
+    #>
+    param([string]$ImagePath)
+    $p = ([string]$ImagePath).Trim()
+    if (-not $p -or $p.StartsWith('"', [StringComparison]::Ordinal)) { return $false }
+    $exe = Get-PlExecutablePath -Command $p
+    return ($exe.Contains(' ') -and $exe -match '^[A-Za-z]:\\')
+}
+#endregion
+
+#region ---- Signatures
+function ConvertTo-PlSignatureInfo {
+    <#
+    .SYNOPSIS
+        Classifies an Authenticode result as Windows, Microsoft, third party, unsigned or invalid.
+    .DESCRIPTION
+        Pure classification of one Authenticode result. Origin: Windows, Microsoft, ThirdParty,
+        ThirdParty-WHQL, Unsigned, Invalid, Unknown.
+    .PARAMETER Status
+        Authenticode status.
+    .PARAMETER Subject
+        Subject of the signing certificate.
+    .PARAMETER IsOs
+        Whether Windows reports the file as part of the operating system.
+    .PARAMETER Company
+        CompanyName from the file version information.
+    .PARAMETER Failed
+        Whether signature verification threw an error.
+    #>
+    param([string]$Status, [string]$Subject, [bool]$IsOs, [string]$Company, [bool]$Failed)
+    $info = [pscustomobject]@{ Origin = 'Unknown'; Signer = ''; Status = $Status; Company = $Company }
+    if ($Failed) { $info.Status = 'Error'; return $info }
+    $cn = ''
+    $m = [regex]::Match([string]$Subject, '(?:^|,\s*)CN=("[^"]+"|[^,]+)')
+    if ($m.Success) { $cn = $m.Groups[1].Value.Trim('"') }
+    $info.Signer = $cn
+    switch ($Status) {
+        'Valid' {
+            if ($cn -match '^Microsoft Windows Hardware Compatibility') { $info.Origin = 'ThirdParty-WHQL' }
+            elseif ($IsOs -or $cn -match '^Microsoft Windows\b') { $info.Origin = 'Windows' }
+            elseif ([string]$Subject -match 'O=Microsoft Corporation') { $info.Origin = 'Microsoft' }
+            else { $info.Origin = 'ThirdParty' }
+        }
+        'NotSigned' { $info.Origin = 'Unsigned' }
+        'HashMismatch' { $info.Origin = 'Invalid' }
+        'NotTrusted' { $info.Origin = 'Invalid' }
+        default { $info.Origin = 'Unknown' }
+    }
+    return $info
+}
+
+# Runs inside a runspace pool: plain data in, plain data out (no engine functions are available there).
+$script:PlSigWorker = @'
+param([string[]]$Paths)
+foreach ($p in $Paths) {
+    $o = [ordered]@{ Path = $p; Status = ''; Subject = ''; IsOs = $false; Company = ''; Failed = $false }
+    try {
+        $s = Get-AuthenticodeSignature -LiteralPath $p -ErrorAction Stop
+        $o.Status = [string]$s.Status
+        if ($null -ne $s.SignerCertificate) { $o.Subject = [string]$s.SignerCertificate.Subject }
+        try { $o.IsOs = [bool]$s.IsOSBinary } catch { }
+    }
+    catch { $o.Failed = $true }
+    try { $o.Company = [string](Get-Item -LiteralPath $p -ErrorAction Stop).VersionInfo.CompanyName } catch { }
+    [pscustomobject]$o
+}
+'@
+
+function Get-PlSigKey {
+    <#
+    .SYNOPSIS
+        Builds the signature cache key of a file (path, size and write time).
+    .DESCRIPTION
+        Signature cache key: path plus size and last-write time, so a file replaced during a GUI session is
+        verified again. $null when the file does not exist.
+    .PARAMETER Path
+        File path.
+    #>
+    param([string]$Path)
+    if (-not (Test-PlPathChars -Path $Path) -or $Path -notmatch '^(?:[A-Za-z]:|[\\/])') { return $null }
+    try { $fi = New-Object System.IO.FileInfo($Path) } catch { return $null }
+    if (-not $fi.Exists) { return $null }
+    return ('{0}|{1}|{2}' -f $Path.ToLowerInvariant(), $fi.Length, $fi.LastWriteTimeUtc.Ticks)
+}
+
+function Get-PlSignatureInfo {
+    <#
+    .SYNOPSIS
+        Returns the cached signature information of a file, verifying it on first use.
+    .DESCRIPTION
+        Cached per file version (see Get-PlSigKey). Missing files get Origin 'Missing'.
+    .PARAMETER Path
+        File path.
+    #>
+    param([string]$Path)
+    if (-not $Path) { return [pscustomobject]@{ Origin = 'Unknown'; Signer = ''; Status = 'NoPath'; Company = '' } }
+    $key = Get-PlSigKey -Path $Path
+    $cache = $script:Pl.SigCache
+    if ($null -ne $key -and $cache.ContainsKey($key)) { return $cache[$key] }
+    if ($null -eq $key) {
+        return [pscustomobject]@{ Origin = 'Missing'; Signer = ''; Status = 'Missing'; Company = '' }
+    }
+    else {
+        $st = ''; $subject = ''; $isOs = $false; $company = ''; $failed = $false
+        try {
+            $s = Get-AuthenticodeSignature -LiteralPath $Path -ErrorAction Stop
+            $st = [string]$s.Status
+            if ($null -ne $s.SignerCertificate) { $subject = [string]$s.SignerCertificate.Subject }
+            try { $isOs = [bool]$s.IsOSBinary } catch { }
+        }
+        catch { $failed = $true }
+        try { $company = [string](Get-Item -LiteralPath $Path -ErrorAction Stop).VersionInfo.CompanyName } catch { }
+        $info = ConvertTo-PlSignatureInfo -Status $st -Subject $subject -IsOs $isOs -Company $company -Failed $failed
+    }
+    $cache[$key] = $info
+    return $info
+}
+
+function Invoke-PlSignaturePrefetch {
+    <#
+    .SYNOPSIS
+        Verifies many files in parallel and fills the signature cache before the collectors run.
+    .DESCRIPTION
+        Verifies many files in parallel (runspace pool) and fills the signature cache, so the collectors
+        that follow hit the cache. Any failure falls back to the serial, on-demand path.
+    .PARAMETER Paths
+        File paths to verify.
+    #>
+    param([string[]]$Paths)
+    $cache = $script:Pl.SigCache
+    $keyOf = (New-PlMap)
+    $seen = (New-PlMap)
+    $todo = New-Object System.Collections.Generic.List[string]
+    foreach ($p in @($Paths)) {
+        if (-not $p) { continue }
+        $k = Get-PlSigKey -Path $p
+        if ($null -eq $k -or $seen.ContainsKey($k) -or $cache.ContainsKey($k)) { continue }
+        $seen[$k] = $true
+        $keyOf[$p] = $k
+        $todo.Add($p)
+    }
+    if ($todo.Count -lt 24) { return }
+    $threads = [Math]::Max(2, [Math]::Min(8, [Environment]::ProcessorCount))
+    $pool = $null
+    $jobs = New-Object System.Collections.Generic.List[object]
+    try {
+        $pool = [runspacefactory]::CreateRunspacePool(1, $threads)
+        $pool.Open()
+        $chunk = [int][Math]::Ceiling($todo.Count / [double]($threads * 3))
+        for ($i = 0; $i -lt $todo.Count; $i += $chunk) {
+            $slice = $todo.GetRange($i, [Math]::Min($chunk, $todo.Count - $i)).ToArray()
+            $ps = [powershell]::Create()
+            $ps.RunspacePool = $pool
+            [void]$ps.AddScript($script:PlSigWorker).AddArgument($slice)
+            $jobs.Add(@{ PS = $ps; Handle = $ps.BeginInvoke() })
+        }
+        foreach ($j in $jobs) {
+            foreach ($o in @($j.PS.EndInvoke($j.Handle))) {
+                $cache[$keyOf[[string]$o.Path]] = ConvertTo-PlSignatureInfo -Status ([string]$o.Status) -Subject ([string]$o.Subject) -IsOs ([bool]$o.IsOs) -Company ([string]$o.Company) -Failed ([bool]$o.Failed)
+            }
+        }
+    }
+    catch { Write-PlLog ('Parallel signature check unavailable, continuing serially: ' + $_.Exception.Message) 'Warn' }
+    finally {
+        foreach ($j in $jobs) { try { $j.PS.Dispose() } catch { } }
+        if ($null -ne $pool) { try { $pool.Close(); $pool.Dispose() } catch { } }
+    }
+}
+
+function Get-PlOriginReason {
+    <#
+    .SYNOPSIS
+        Returns the reason text for a signature origin (unsigned, invalid and so on).
+    .PARAMETER Origin
+        Signature origin from ConvertTo-PlSignatureInfo.
+    #>
+    param([string]$Origin)
+    $m = @{ Unsigned = 'Not digitally signed'; Invalid = 'Signature invalid, tampered or untrusted'; Missing = 'File not found on disk'; Unknown = 'Signature could not be verified' }
+    if ($m.ContainsKey($Origin)) { return $m[$Origin] }
+    return $Origin
+}
+#endregion
+
+#region ---- Item model
+function New-PlInvItem {
+    <#
+    .SYNOPSIS
+        Creates one inventory item with empty scoring fields.
+    .PARAMETER Kind
+        Item kind, for example Service or Task.
+    .PARAMETER Name
+        Display name of the item.
+    .PARAMETER Path
+        Path of the file behind the item.
+    .PARAMETER Command
+        Command line of the item.
+    .PARAMETER Location
+        Where the item was found (registry key, folder, task path).
+    .PARAMETER Detail
+        Detail text of the item.
+    #>
+    param([string]$Kind, [string]$Name, [string]$Path = '', [string]$Command = '', [string]$Location = '', [string]$Detail = '')
+    return [pscustomobject]@{
+        Id         = [guid]::NewGuid().ToString('N')
+        Kind       = $Kind
+        Collector  = ''
+        Name       = (Limit-PlText -Text $Name -Max 2048)
+        Path       = $Path
+        Command    = (Limit-PlText -Text $Command -Max $script:PlMaxCommandText)
+        Location   = (Limit-PlText -Text $Location -Max 2048)
+        Detail     = (Limit-PlText -Text $Detail -Max 8192)
+        State      = ''
+        User       = ''
+        ProcessId  = $null
+        Origin     = ''
+        Publisher  = ''
+        Company    = ''
+        PathClass  = ''
+        Payload    = ''
+        Score      = 0
+        MinSevRank = 0
+        Severity   = 'Info'
+        SevRank    = 1
+        Reasons    = ''
+        ReasonList = (New-Object System.Collections.Generic.List[string])
+        Findings   = (New-Object System.Collections.Generic.List[string])
+        FindingText = ''
+        Related    = ''
+        NonDefault = $false
+        Actions    = @()
+        ActionText = ''
+        Raw        = $null
+    }
+}
+
+function Add-PlReason {
+    <#
+    .SYNOPSIS
+        Adds a weighted reason to an inventory item's suspicion score.
+    .PARAMETER Item
+        The inventory item to update.
+    .PARAMETER Weight
+        Score points this reason adds.
+    .PARAMETER Why
+        Reason text.
+    #>
+    param($Item, [int]$Weight, [string]$Why)
+    $Item.Score += $Weight
+    if ($Weight -gt 0) { $Item.ReasonList.Add(('{0} [+{1}]' -f $Why, $Weight)) } else { $Item.ReasonList.Add($Why) }
+}
+
+function Set-PlInvMinSeverity {
+    <#
+    .SYNOPSIS
+        Raises an inventory item's severity to at least a given level, with a reason.
+    .PARAMETER Item
+        The inventory item to update.
+    .PARAMETER Severity
+        Minimum severity.
+    .PARAMETER Why
+        Reason text.
+    #>
+    param($Item, [string]$Severity, [string]$Why = '')
+    $r = Get-PlSeverityRank $Severity
+    if ($r -gt $Item.MinSevRank) { $Item.MinSevRank = $r }
+    if ($Why) { $Item.ReasonList.Add($Why) }
+}
+
+function Add-PlFinding {
+    <#
+    .SYNOPSIS
+        Tags an inventory item with a check id so that check reports it.
+    .PARAMETER Item
+        The inventory item to tag.
+    .PARAMETER CheckId
+        Id of the catalog check this belongs to.
+    #>
+    param($Item, [string]$CheckId)
+    if (-not $Item.Findings.Contains($CheckId)) { $Item.Findings.Add($CheckId) }
+}
+
+function Complete-PlInvItem {
+    <#
+    .SYNOPSIS
+        Finalizes an inventory item's severity from its score.
+    .PARAMETER Item
+        The inventory item to finalize.
+    #>
+    param($Item)
+    $band = Get-PlSeverityRank (Get-PlSeverityFromScore -Score $Item.Score)
+    if ($band -lt 1) { $band = 1 }
+    $rank = [Math]::Max($band, [int]$Item.MinSevRank)
+    $names = @{ 5 = 'Critical'; 4 = 'High'; 3 = 'Medium'; 2 = 'Low'; 1 = 'Info' }
+    $Item.SevRank = $rank
+    $Item.Severity = $names[$rank]
+    $Item.Reasons = ($Item.ReasonList -join '; ')
+    $Item.FindingText = ($Item.Findings -join ', ')
+    $Item.ActionText = ((@($Item.Actions) | ForEach-Object { $_.Label }) -join ' | ')
+    return $Item
+}
+
+function Measure-PlInvItem {
+    <#
+    .SYNOPSIS
+        Scores an executable-backed item: signature, path, command line, payload and remote-access matches.
+    .DESCRIPTION
+        Signature, path, command-line, payload and RMM scoring shared by all executable-backed items.
+    .PARAMETER Item
+        The inventory item to score.
+    .PARAMETER Persistence
+        Whether the item starts automatically, which raises its weight.
+    #>
+    param($Item, [switch]$Persistence)
+    $rules = Get-PlRules
+    $path = [string]$Item.Path
+    # A text direction control in a name, a path or a command line (ATT&CK T1036.002): what a grid or Explorer
+    # shows then differs from what runs. Scored once, wherever it sits.
+    $bidi = Get-PlField $rules 'bidi'
+    if ($null -ne $bidi -and (Test-PlRegex -Text (([string]$Item.Name) + "`n" + $path + "`n" + ([string]$Item.Command)) -Pattern ([string]$bidi.re))) {
+        Add-PlReason $Item ([int]$bidi.w) ([string]$bidi.why)
+    }
+    if ($path -and $path.Contains('\')) {
+        $sig = Get-PlSignatureInfo -Path $path
+        $Item.Origin = $sig.Origin
+        $Item.Publisher = $sig.Signer
+        $Item.Company = $sig.Company
+        $w = [int](Get-PlField $rules.sigWeights $sig.Origin 0)
+        if ($w -gt 0) { Add-PlReason $Item $w (Get-PlOriginReason $sig.Origin) }
+        $cls = Get-PlPathClass -Path $path
+        $Item.PathClass = $cls
+        $pw = Get-PlPathWeight -Class $cls
+        if ($pw -gt 0) { Add-PlReason $Item $pw ('Runs from ' + (Get-PlPathClassLabel $cls)) }
+    }
+    elseif ($path) { $Item.Origin = 'Unknown'; $Item.PathClass = 'Unknown' }
+    $cmd = [string]$Item.Command
+    if ($cmd) {
+        $hits = @(Get-PlArgHits -Command $cmd)
+        foreach ($h in $hits) { Add-PlReason $Item ([int]$h.w) ([string]$h.why) }
+        $exeName = ''
+        if ($path) { $exeName = (Get-PlLeafName -Path $path).ToLowerInvariant() }
+        if (@($rules.lolbins) -contains $exeName) {
+            $slow = [int]$script:Pl.RegexTimeouts
+            $payload = Get-PlPayloadPath -Command $cmd
+            if ([int]$script:Pl.RegexTimeouts -gt $slow) { Add-PlReason $Item 35 'Command text built so that pattern matching takes very long; what it runs was not worked out' }
+            if ($payload) {
+                $Item.Payload = $payload
+                $pc = Get-PlPathClass -Path $payload
+                $pw2 = Get-PlPathWeight -Class $pc
+                if ($pw2 -gt 0) { Add-PlReason $Item $pw2 ('Payload in ' + (Get-PlPathClassLabel $pc) + ': ' + $payload) }
+                if ($payload -match '(?i)\.(?:dll|exe|cpl|ocx|scr|sys)$') {
+                    $ps = Get-PlSignatureInfo -Path $payload
+                    $w3 = [int](Get-PlField $rules.sigWeights $ps.Origin 0)
+                    if ($w3 -gt 0) { Add-PlReason $Item $w3 ('Payload: ' + (Get-PlOriginReason $ps.Origin)) }
+                }
+            }
+            if ($Persistence) {
+                Add-PlReason $Item 10 ('Persistence entry launches ' + $exeName)
+                if ($hits.Count -gt 0) { Add-PlReason $Item 15 'Suspicious arguments in a persistence entry' }
+            }
+        }
+    }
+    $rmm = Get-PlRmmMatch -Text (@($Item.Name, $path, $Item.Publisher, $Item.Company) -join ' ')
+    if ($null -ne $rmm) {
+        $label = 'Remote access tool'
+        if ([string]$rmm.cat -eq 'tunnel') { $label = 'Tunnel / overlay network tool' }
+        Set-PlInvMinSeverity $Item 'Medium' ('{0}: {1}' -f $label, $rmm.name)
+        Add-PlFinding $Item 'RA-RMM'
+    }
+}
+
+function Test-PlStockUserProgram {
+    <#
+    .SYNOPSIS
+        Returns $true when the only thing counted against an item is that a Microsoft-signed program lies in
+        the user's own AppData folder.
+    .DESCRIPTION
+        That is how software installed for one user is laid out, and how Windows 10 and 11 set up OneDrive for
+        a new user (its Run entry and its update task). Where the program lies stays on the item as a reason;
+        it does not flag the item by itself. Anything else counted against it (a script host, arguments that
+        score, a second reason) keeps it flagged.
+    .PARAMETER Item
+        The scored inventory item.
+    #>
+    param($Item)
+    if ([string]$Item.PathClass -ne 'UserAppData') { return $false }
+    if (@('Windows', 'Microsoft') -notcontains [string]$Item.Origin) { return $false }
+    return ([int]$Item.Score -eq (Get-PlPathWeight -Class 'UserAppData'))
+}
+
+function New-PlRegAction {
+    <#
+    .SYNOPSIS
+        Creates an inventory action that sets or removes one registry value.
+    .PARAMETER Label
+        Label of the action in the inventory action list.
+    .PARAMETER Path
+        Registry key path.
+    .PARAMETER Name
+        Registry value name.
+    .PARAMETER Type
+        Registry value type name.
+    .PARAMETER Desired
+        The state to apply: Exists plus the fields of the target kind (Data, Start, Enabled and so on).
+    .PARAMETER CheckId
+        Id of the catalog check this belongs to.
+    .PARAMETER Title
+        Title shown in the review dialog.
+    .PARAMETER Note
+        Review note shown next to the change.
+    #>
+    param([string]$Label, [string]$Path, [string]$Name, [string]$Type, $Desired, [string]$CheckId, [string]$Title, [string]$Note = '')
+    $t = [pscustomobject]@{ kind = 'Registry'; path = $Path; name = $Name; type = $Type }
+    return [pscustomobject]@{ Label = $Label; Target = $t; Desired = $Desired; CheckId = $CheckId; Title = $Title; Note = $Note }
+}
+
+function New-PlRemoveValueAction {
+    <#
+    .SYNOPSIS
+        Creates an inventory action that removes one registry value (an autostart entry, for example).
+    .PARAMETER Path
+        Registry key path.
+    .PARAMETER Name
+        Registry value name.
+    .PARAMETER Type
+        Registry value type of the value removed.
+    .PARAMETER CheckId
+        Id of the catalog check this belongs to.
+    .PARAMETER Title
+        Title shown in the review dialog.
+    #>
+    param([string]$Path, [string]$Name, [string]$Type, [string]$CheckId, [string]$Title)
+    return (New-PlRegAction -Label 'Remove value' -Path $Path -Name $Name -Type $Type -Desired ([pscustomobject]@{ Exists = $false; Type = $null; Data = $null }) -CheckId $CheckId -Title $Title -Note 'The current value is saved in the journal and can be restored.')
+}
+
+function New-PlEndProcessAction {
+    <#
+    .SYNOPSIS
+        Creates the inventory action that ends one running process, or $null when Palisade does not end it.
+    .DESCRIPTION
+        The target names the process by its id and its start time (Get-PlProcessTarget), so the action cannot
+        reach a process that got the same id later. Why holds the reason when there is no action.
+    .PARAMETER Row
+        The process as Windows reports it (Win32_Process).
+    .PARAMETER SelfIds
+        Palisade's own process id first, then those it was started from (Get-PlSelfProcessIds).
+    .PARAMETER CheckId
+        Id of the catalog check this belongs to.
+    #>
+    param($Row, [int[]]$SelfIds = @(), [string]$CheckId = '')
+    $id = [int](Get-PlField $Row 'ProcessId' 0)
+    $name = [string](Get-PlField $Row 'Name' '')
+    $why = Get-PlProcessRefusal -ProcessId $id -Name $name -Path ([string](Get-PlField $Row 'ExecutablePath' '')) -ParentId ([int](Get-PlField $Row 'ParentProcessId' 0)) -SelfIds $SelfIds
+    $target = $null
+    if (-not $why) {
+        $target = Get-PlProcessTarget -Row $Row
+        if ($null -eq $target) { $why = 'Windows does not report when it started, so Palisade could not tell it from a later process with the same id.' }
+    }
+    if ($why) { return [pscustomobject]@{ Action = $null; Why = $why } }
+    $act = [pscustomobject]@{
+        Label = 'End process'; Target = $target; Desired = [pscustomobject]@{ Exists = $true; State = 'Ended' }; CheckId = $CheckId
+        Title = ('End the process {0} (PID {1})' -f $name, $id); Note = 'The journal entry keeps its command line, its program file and its parent'
+    }
+    return [pscustomobject]@{ Action = $act; Why = '' }
+}
+
+function New-PlRemovalAction {
+    <#
+    .SYNOPSIS
+        Creates an inventory action that takes one thing away: a WMI subscription, a file share or a file in a
+        Startup folder.
+    .PARAMETER Label
+        Label of the action in the inventory action list.
+    .PARAMETER Target
+        The target definition: its kind plus the location fields of that kind.
+    .PARAMETER CheckId
+        Id of the catalog check this belongs to.
+    .PARAMETER Title
+        Title shown in the review dialog.
+    .PARAMETER Note
+        Review note shown next to the change.
+    #>
+    param([string]$Label, $Target, [string]$CheckId, [string]$Title, [string]$Note = '')
+    return [pscustomobject]@{ Label = $Label; Target = $Target; Desired = [pscustomobject]@{ Exists = $true; State = 'Absent' }; CheckId = $CheckId; Title = $Title; Note = $Note }
+}
+#endregion
+
+#region ---- Collectors
+function Get-PlInvProcesses {
+    <#
+    .SYNOPSIS
+        Lists running processes with their owners and signatures.
+    #>
+    $owners = (New-PlMap)
+    if ($script:Pl.IsAdmin) {
+        try { foreach ($p in @(Get-Process -IncludeUserName -ErrorAction Stop)) { $owners[[int]$p.Id] = [string]$p.UserName } } catch { }
+    }
+    $procs = @(Get-CimInstance -ClassName Win32_Process -ErrorAction Stop)
+    Invoke-PlSignaturePrefetch -Paths @($procs | ForEach-Object { [string]$_.ExecutablePath })
+    $byPid = (New-PlMap)
+    foreach ($p in $procs) { $byPid[[int]$p.ProcessId] = $p }
+    $script:Pl.Cache['ProcByPid'] = $byPid
+    $selfIds = @(Get-PlSelfProcessIds)
+    $officeRe = '^(?i)(?:winword|excel|powerpnt|outlook|onenote|mspub|msaccess|visio)\.exe$'
+    $shellRe = '^(?i)(?:cmd|powershell|pwsh|wscript|cscript|mshta|rundll32|regsvr32|certutil|bitsadmin|msbuild|installutil|curl)\.exe$'
+    $i = 0
+    foreach ($p in $procs) {
+        $i++
+        $procId = [int]$p.ProcessId
+        if ($procId -le 4) { continue }
+        if (($i % 40) -eq 0) { Send-PlMessage -Type 'Progress' -Data @{ Text = ('Processes: {0} of {1}' -f $i, $procs.Count) } }
+        $path = [string]$p.ExecutablePath
+        $it = New-PlInvItem -Kind 'Process' -Name ([string]$p.Name) -Path $path -Command ([string]$p.CommandLine) -Location ('PID ' + $procId)
+        $it.ProcessId = $procId
+        if ($owners.ContainsKey($procId)) { $it.User = $owners[$procId] }
+        $parent = $byPid[[int]$p.ParentProcessId]
+        $pname = ''
+        if ($null -ne $parent) { $pname = [string]$parent.Name }
+        $it.Detail = ('Parent: {0} (PID {1}); started {2}' -f $pname, $p.ParentProcessId, $p.CreationDate)
+        $it.State = 'Running'
+        Measure-PlInvItem -Item $it
+        if ($path -and $it.Origin -eq 'Missing') { Add-PlReason $it 20 'Running image was deleted from disk' }
+        if ($pname -match $officeRe -and $it.Name -match $shellRe) { Add-PlReason $it 40 ('Office application ' + $pname + ' started ' + $it.Name) }
+        $it.NonDefault = ($it.Origin -ne 'Windows')
+        $end = New-PlEndProcessAction -Row $p -SelfIds $selfIds
+        if ($null -ne $end.Action) { $it.Actions = @($end.Action) }
+        else { $it.Detail += '. Palisade does not end it: ' + $end.Why }
+        [void](Complete-PlInvItem $it)
+        $it
+    }
+}
+
+function Get-PlServiceDll {
+    <#
+    .SYNOPSIS
+        Returns the ServiceDll of an svchost service.
+    .PARAMETER Name
+        Service name.
+    #>
+    param([string]$Name)
+    foreach ($k in @("HKLM\SYSTEM\CurrentControlSet\Services\$Name\Parameters", "HKLM\SYSTEM\CurrentControlSet\Services\$Name")) {
+        $v = Get-PlRegValue -Path $k -Name 'ServiceDll'
+        if ($v) { return (Expand-PlEnv ([string]$v)) }
+    }
+    return ''
+}
+
+function Test-PlPrivilegedAccount {
+    <#
+    .SYNOPSIS
+        Returns $true for accounts that run with high privileges (LocalSystem and similar).
+    .PARAMETER Account
+        Account name the service or task runs as.
+    #>
+    param([string]$Account)
+    $a = ([string]$Account).Trim()
+    if (-not $a) { return $true }
+    return ($a -match '^(?i)(?:LocalSystem|NT AUTHORITY\\SYSTEM|SYSTEM|S-1-5-18|NT AUTHORITY\\LocalService|NT AUTHORITY\\NetworkService|LOCAL SERVICE|NETWORK SERVICE|S-1-5-19|S-1-5-20)$')
+}
+
+function Add-PlWritableChecks {
+    <#
+    .SYNOPSIS
+        Flags executables run by privileged services or tasks that standard users can modify.
+    .DESCRIPTION
+        Binary / folder writability for executables run by privileged services and tasks.
+    .PARAMETER Item
+        The inventory item to update.
+    .PARAMETER Exe
+        Path of the executable to check.
+    .PARAMETER CheckId
+        Id of the catalog check this belongs to.
+    .PARAMETER What
+        Short description of the item for the finding text.
+    #>
+    param($Item, [string]$Exe, [string]$CheckId, [string]$What)
+    if (-not $Exe -or -not $Exe.Contains('\') -or -not (Test-PlPathChars -Path $Exe)) { return }
+    $cls = Get-PlPathClass -Path $Exe
+    if ($cls -eq 'System') { return }
+    if (Test-PlOnDisk -Path $Exe) {
+        if (Test-PlUserWritable -Path $Exe) {
+            Set-PlInvMinSeverity $Item 'High' ($What + ' binary is writable by standard users (privilege escalation)')
+            Add-PlFinding $Item $CheckId
+            return
+        }
+    }
+    $dir = Split-Path -Path $Exe -Parent
+    if ($dir -and (Test-PlOnDisk -Path $dir -Container) -and (Test-PlUserWritable -Path $dir -Directory)) {
+        $sev = 'Medium'
+        if (-not (Test-PlOnDisk -Path $Exe)) { $sev = 'High' }
+        Set-PlInvMinSeverity $Item $sev ($What + ' folder is writable by standard users (binary replacement / DLL planting): ' + $dir)
+        Add-PlFinding $Item $CheckId
+    }
+}
+
+function Test-PlServiceHostImage {
+    <#
+    .SYNOPSIS
+        Returns $true when a program file is the Windows service host: svchost.exe directly in System32 or
+        SysWOW64 of this Windows.
+    .DESCRIPTION
+        Only that file loads a service from the ServiceDll value. A program of the same name anywhere else is a
+        program of its own, however its service is registered, and is rated as one.
+    .PARAMETER Path
+        Program file of the service, as Get-PlExecutablePath returns it.
+    #>
+    param([string]$Path)
+    $p = ([string]$Path).Trim().ToLowerInvariant()
+    if (-not $p) { return $false }
+    $root = ([string]$env:SystemRoot).TrimEnd('\').ToLowerInvariant()
+    if (-not $root) { $root = 'c:\windows' }
+    return (Test-PlExactIn -Text $p -List @(($root + '\system32\svchost.exe'), ($root + '\syswow64\svchost.exe')))
+}
+
+function Get-PlInvServices {
+    <#
+    .SYNOPSIS
+        Lists services with scoring, signatures and disable actions.
+    #>
+    $svc = @((Get-PlServiceTable).Values)
+    Invoke-PlSignaturePrefetch -Paths @(foreach ($s in $svc) {
+            $e = Resolve-PlBarePath (Get-PlExecutablePath -Command ([string]$s.PathName))
+            if (Test-PlServiceHostImage -Path $e) { Get-PlServiceDll -Name ([string]$s.Name) } else { $e }
+        })
+    $i = 0
+    foreach ($s in $svc) {
+        $i++
+        if (($i % 40) -eq 0) { Send-PlMessage -Type 'Progress' -Data @{ Text = ('Services: {0} of {1}' -f $i, $svc.Count) } }
+        $name = [string]$s.Name
+        $image = [string]$s.PathName
+        $exe = Resolve-PlBarePath (Get-PlExecutablePath -Command $image)
+        $path = $exe
+        $hosted = ''
+        # The DLL is what runs only inside the real service host. A program that merely has its name is rated
+        # itself: with the name alone deciding, a ServiceDll value pointing at any Windows DLL would have made a
+        # program in another folder read as a Windows component.
+        $lookalike = $false
+        if (Test-PlServiceHostImage -Path $exe) {
+            $dll = Get-PlServiceDll -Name $name
+            if ($dll) { $path = $dll; $hosted = ' (svchost-hosted ' + $dll + ')' }
+        }
+        elseif ([string]::Equals((Get-PlLeafName -Path $exe), 'svchost.exe', [StringComparison]::OrdinalIgnoreCase)) { $lookalike = $true }
+        $it = New-PlInvItem -Kind 'Service' -Name ('{0} ({1})' -f $s.DisplayName, $name) -Path $path -Command $image -Location ('HKLM\SYSTEM\CurrentControlSet\Services\' + $name)
+        $it.State = ('{0} / {1}' -f (ConvertTo-PlStartType -Service $s), $s.State)
+        $it.User = [string]$s.StartName
+        $it.Detail = 'Image: ' + $image + $hosted
+        if ($s.ProcessId) { $it.ProcessId = [int]$s.ProcessId }
+        Measure-PlInvItem -Item $it -Persistence
+        if ($lookalike) { Add-PlReason $it 40 'Service program is called svchost.exe but is not the Windows service host' }
+        $active = ([string]$s.StartMode -ne 'Disabled')
+        if ($active -and (Test-PlUnquotedPath -ImagePath $image)) {
+            $parts = $exe.Split('\')
+            $writable = ''
+            for ($k = 1; $k -lt $parts.Count - 1; $k++) {
+                $prefix = ($parts[0..($k - 1)] -join '\') + '\'
+                if ($parts[$k].Contains(' ') -and (Test-PlOnDisk -Path $prefix -Container) -and (Test-PlUserWritable -Path $prefix -Directory)) { $writable = $prefix; break }
+            }
+            if ($writable) { Set-PlInvMinSeverity $it 'High' ('Unquoted service path; standard users can write to ' + $writable) }
+            else { Set-PlInvMinSeverity $it 'Low' 'Unquoted service path containing spaces' }
+            Add-PlFinding $it 'PRIV-UNQUOTED'
+        }
+        if ($active -and (Test-PlPrivilegedAccount -Account $s.StartName)) { Add-PlWritableChecks -Item $it -Exe $exe -CheckId 'PRIV-SVCACL' -What 'Service' }
+        if ($it.Origin -eq 'Missing' -and $active) { $it.ReasonList.Add('Service binary is missing') }
+        $it.NonDefault = ($it.Origin -ne 'Windows')
+        if ($it.NonDefault -and $it.Score -ge 15) { Add-PlFinding $it 'PERS-SERVICES' }
+        $note = ''
+        if (-not $it.NonDefault) { $note = 'This is a Windows component; disabling it can break features.' }
+        $acts = New-Object System.Collections.Generic.List[object]
+        $t = [pscustomobject]@{ kind = 'Service'; name = $name }
+        if ([string]$s.StartMode -ne 'Disabled') {
+            $acts.Add([pscustomobject]@{ Label = 'Stop and disable service'; Target = $t; Desired = [pscustomobject]@{ Exists = $true; Start = 'Disabled'; Status = 'Stopped' }; CheckId = 'PERS-SERVICES'; Title = 'Disable service ' + $name; Note = $note })
+        }
+        if ([string]$s.StartMode -eq 'Auto') {
+            $acts.Add([pscustomobject]@{ Label = 'Set service to Manual'; Target = $t; Desired = [pscustomobject]@{ Exists = $true; Start = 'Manual'; Status = $null }; CheckId = 'PERS-SERVICES'; Title = 'Set service ' + $name + ' to Manual'; Note = $note })
+        }
+        if ([string]$s.StartMode -eq 'Disabled') {
+            # A listed item can be changed in both directions. Enabling is reviewed as lowering protection, in the
+            # words Get-PlWeakeningNote uses for a restore that does the same. Manual: nothing starts now.
+            $acts.Add([pscustomobject]@{ Label = 'Enable service (Manual start)'; Target = $t; Desired = [pscustomobject]@{ Exists = $true; Start = 'Manual'; Status = $null }; CheckId = 'PERS-SERVICES'; Title = 'Enable service ' + $name + ' (Manual start)'; Note = 'LOWERS PROTECTION: Re-enables a service that was disabled.' })
+        }
+        $it.Actions = $acts.ToArray()
+        [void](Complete-PlInvItem $it)
+        $it
+    }
+}
+
+function Get-PlInvDrivers {
+    <#
+    .SYNOPSIS
+        Lists kernel drivers with signature and path checks.
+    #>
+    $drv = @(Get-CimInstance -ClassName Win32_SystemDriver -ErrorAction Stop)
+    Invoke-PlSignaturePrefetch -Paths @($drv | ForEach-Object { Get-PlExecutablePath -Command ([string]$_.PathName) })
+    $i = 0
+    foreach ($d in $drv) {
+        $i++
+        if (($i % 60) -eq 0) { Send-PlMessage -Type 'Progress' -Data @{ Text = ('Drivers: {0} of {1}' -f $i, $drv.Count) } }
+        $mode = [string]$d.StartMode
+        $running = ([string]$d.State -eq 'Running')
+        $path = Get-PlExecutablePath -Command ([string]$d.PathName)
+        if (-not ($running -or $mode -in @('Boot', 'System', 'Auto'))) {
+            $sig = Get-PlSignatureInfo -Path $path
+            if ($sig.Origin -notin @('Unsigned', 'Invalid')) { continue }
+        }
+        $it = New-PlInvItem -Kind 'Driver' -Name ('{0} ({1})' -f $d.DisplayName, $d.Name) -Path $path -Location ('HKLM\SYSTEM\CurrentControlSet\Services\' + $d.Name)
+        $it.State = ('{0} / {1}' -f $mode, $d.State)
+        Measure-PlInvItem -Item $it
+        if ($it.Origin -in @('Unsigned', 'Invalid')) { Set-PlInvMinSeverity $it 'High' 'Kernel driver without a valid signature'; Add-PlFinding $it 'PERS-DRIVERS' }
+        elseif ($it.PathClass -notin @('System', 'Windows', 'ProgramFiles') -and $it.Origin -ne 'Missing') { Set-PlInvMinSeverity $it 'Medium' 'Driver loaded from an unusual location'; Add-PlFinding $it 'PERS-DRIVERS' }
+        $it.NonDefault = ($it.Origin -ne 'Windows')
+        [void](Complete-PlInvItem $it)
+        $it
+    }
+}
+
+function Get-PlComServerPath {
+    <#
+    .SYNOPSIS
+        Returns the server DLL or program registered for a COM class id.
+    .DESCRIPTION
+        The user's registration is read before the computer's, the order in which Windows merges them. For a
+        class whose server is the .NET runtime (mscoree.dll), the assembly named by CodeBase is returned when
+        there is one: that file holds the code. An assembly in the global cache has no CodeBase and stays
+        the runtime.
+    .PARAMETER ClassId
+        COM class id (CLSID) in braces.
+    .PARAMETER Wow
+        Look among the 32-bit classes first: a class id read from a WOW6432Node key names a 32-bit server.
+    #>
+    param([string]$ClassId, [switch]$Wow)
+    $id = $ClassId.Trim()
+    if (-not $id.StartsWith('{', [StringComparison]::Ordinal)) { $id = '{' + $id + '}' }
+    $roots = @('HKCU\Software\Classes\CLSID\', 'HKLM\SOFTWARE\Classes\CLSID\')
+    if ($Wow) { $roots = @('HKCU\Software\Classes\WOW6432Node\CLSID\', 'HKLM\SOFTWARE\Classes\WOW6432Node\CLSID\') + $roots }
+    foreach ($root in $roots) {
+        foreach ($sub in @('\InprocServer32', '\LocalServer32')) {
+            $v = Get-PlRegValue -Path ($root + $id + $sub) -Name ''
+            if (-not $v) { continue }
+            $exe = Get-PlExecutablePath -Command ([string]$v)
+            # A class written in .NET names the runtime as its server; the code is the assembly in CodeBase.
+            if ([string]::Equals((Get-PlLeafName -Path $exe), 'mscoree.dll', [StringComparison]::OrdinalIgnoreCase)) {
+                $cb = ([string](Get-PlRegValue -Path ($root + $id + $sub) -Name 'CodeBase' -Default '')).Trim()
+                if ($cb -match '^(?i)file:///?([A-Za-z]:[\\/].{1,1024})$') { return $Matches[1].Replace('/', '\') }
+            }
+            return $exe
+        }
+    }
+    return ''
+}
+
+function Get-PlTaskActionCommand {
+    <#
+    .SYNOPSIS
+        Returns the program and command line of one scheduled task action.
+    .DESCRIPTION
+        Program and command line of one scheduled task action (exec or COM handler).
+    .PARAMETER Action
+        One action of a scheduled task.
+    #>
+    param($Action)
+    $cls = ''
+    try { $cls = [string]$Action.CimClass.CimClassName } catch { }
+    if ($cls -eq 'MSFT_TaskComHandlerAction') {
+        return @{ Exe = (Get-PlComServerPath -ClassId ([string]$Action.ClassId)); Cmd = ('COM handler {0} {1}' -f $Action.ClassId, $Action.Data).Trim() }
+    }
+    $raw = Expand-PlEnv ([string]$Action.Execute)
+    return @{ Exe = (Resolve-PlBarePath (Get-PlExecutablePath -Command ('"' + $raw.Trim('"') + '"'))); Cmd = ($raw + ' ' + [string]$Action.Arguments).Trim() }
+}
+
+function Get-PlTaskFileCommand {
+    <#
+    .SYNOPSIS
+        Returns the first program and arguments in a task definition file, or '' when there is none to read.
+    .DESCRIPTION
+        Used for a task that Task Scheduler does not list, so its definition cannot be asked for. The file is
+        searched as text, not loaded as XML: it is written by whoever registered the task.
+    .PARAMETER TaskPath
+        Path of the task below the task folder, starting with a backslash.
+    .PARAMETER Root
+        Folder of the task definitions; System32\Tasks when empty.
+    #>
+    param([string]$TaskPath, [string]$Root = '')
+    foreach ($seg in @(([string]$TaskPath).Split('\'))) {
+        if ($seg -eq '.' -or $seg -eq '..' -or $seg -match '[\x00-\x1F:*?"<>|/]') { return '' }
+    }
+    if (-not $Root) { $Root = Join-Path $env:SystemRoot 'System32\Tasks' }
+    $rel = ([string]$TaskPath).TrimStart('\')
+    $file = Join-Path $Root $rel
+    try {
+        $fi = New-Object System.IO.FileInfo($file)
+        if (-not $fi.Exists -or $fi.Length -gt 1048576) { return '' }
+        $xml = [System.IO.File]::ReadAllText($file)
+    }
+    catch { return '' }
+    # A match that runs out of time is no command, not an error that stops the tasks collector.
+    $m = $null
+    try { $m = [regex]::Match($xml, '(?is)<Command>\s*(.{1,2048}?)\s*</Command>(?:\s*<Arguments>\s*(.{0,8192}?)\s*</Arguments>)?', [System.Text.RegularExpressions.RegexOptions]::None, [TimeSpan]::FromSeconds(2)) }
+    catch { return '' }
+    if ($null -eq $m -or -not $m.Success) { return '' }
+    $cmd = [System.Net.WebUtility]::HtmlDecode($m.Groups[1].Value)
+    $arg = ''
+    if ($m.Groups[2].Success) { $arg = [System.Net.WebUtility]::HtmlDecode($m.Groups[2].Value) }
+    return ('"' + $cmd.Trim('"') + '" ' + $arg).Trim()
+}
+
+function Get-PlHiddenTaskItems {
+    <#
+    .SYNOPSIS
+        Lists scheduled tasks that are registered but hidden from Task Scheduler: no security descriptor.
+    .DESCRIPTION
+        Every task has a key under TaskCache\Tree with the values Id, Index and SD. A task whose SD value was
+        deleted is no longer listed by Task Scheduler or schtasks; Microsoft described this for the Tarrask
+        malware of HAFNIUM (April 2022) and advises looking for tasks without SD. A key without Id is a folder.
+        When the tree cannot be read as administrator, the tasks check is marked as not fully evaluated.
+    #>
+    $tree = 'HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Schedule\TaskCache\Tree'
+    if (-not (Test-PlRegKey $tree)) {
+        if ($script:Pl.IsAdmin) { Add-PlInvError -CheckIds @('PERS-TASKS') -Message 'The task registrations in the registry could not be opened, so tasks hidden from Task Scheduler were not looked for.' }
+        return
+    }
+    $stack = New-Object System.Collections.Generic.Stack[string]
+    $stack.Push('')
+    $count = 0
+    $unread = 0
+    while ($stack.Count -gt 0) {
+        $rel = $stack.Pop()
+        foreach ($sub in @(Get-PlRegSubKeyNames -Path ($tree + $rel))) {
+            $count++
+            if ($count -gt 20000) {
+                Add-PlInvError -CheckIds @('PERS-TASKS') -Message 'More than 20,000 task registrations; the rest was not searched for hidden tasks.'
+                return
+            }
+            $child = $rel + '\' + $sub
+            $stack.Push($child)
+            $key = $tree + $child
+            $hidden = $false
+            try { $hidden = ((Get-PlRegState -Path $key -Name 'Id').Exists -and -not (Get-PlRegState -Path $key -Name 'SD').Exists) }
+            catch { $unread++ }
+            if (-not $hidden) { continue }
+            $cmd = Get-PlTaskFileCommand -TaskPath $child
+            $exe = ''
+            if ($cmd) { $exe = Resolve-PlBarePath (Get-PlExecutablePath -Command (Expand-PlEnv $cmd)) }
+            $it = New-PlInvItem -Kind 'Task' -Name $child -Path $exe -Command $cmd -Location $key
+            $it.State = 'Hidden'
+            Measure-PlInvItem -Item $it -Persistence
+            Set-PlInvMinSeverity $it 'High' 'Registered without a security descriptor, so Task Scheduler and schtasks do not list this task (the hiding method of the Tarrask malware)'
+            Add-PlFinding $it 'PERS-TASKS'
+            $it.Detail = 'Treat this as a sign of compromise until it is explained. Task Scheduler cannot show or disable the task; its registration is the key under Location and its definition, when it still exists, is the file of the same name under System32\Tasks.'
+            $it.NonDefault = $true
+            Complete-PlInvItem $it
+        }
+    }
+    if ($unread -gt 0 -and $script:Pl.IsAdmin) {
+        Add-PlInvError -CheckIds @('PERS-TASKS') -Message ('{0} task registration(s) could not be read, so they were not checked for being hidden.' -f $unread)
+    }
+}
+
+function Get-PlInvTasks {
+    <#
+    .SYNOPSIS
+        Lists scheduled tasks with scoring, signatures and disable actions.
+    #>
+    $tasks = @(Get-ScheduledTask -ErrorAction Stop)
+    # Resolve every action first and verify the programs' signatures in parallel; the loop reads the cache.
+    $work = @(foreach ($t in $tasks) { [pscustomobject]@{ Task = $t; Acts = @(foreach ($a in @($t.Actions)) { Get-PlTaskActionCommand -Action $a }) } })
+    Invoke-PlSignaturePrefetch -Paths @(foreach ($w in $work) { foreach ($ac in $w.Acts) { [string]$ac.Exe } })
+    $i = 0
+    foreach ($w in $work) {
+        $t = $w.Task
+        $i++
+        if (($i % 40) -eq 0) { Send-PlMessage -Type 'Progress' -Data @{ Text = ('Scheduled tasks: {0} of {1}' -f $i, $tasks.Count) } }
+        $full = [string]$t.TaskPath + [string]$t.TaskName
+        $principal = [string]$t.Principal.UserId
+        if (-not $principal) { $principal = [string]$t.Principal.GroupId }
+        $privileged = ((Test-PlPrivilegedAccount -Account $principal) -or [string]$t.Principal.RunLevel -eq 'Highest')
+        $enabled = ([string]$t.State -ne 'Disabled')
+        $hidden = $false
+        try { $hidden = [bool]$t.Settings.Hidden } catch { }
+        foreach ($ac in $w.Acts) {
+            $exe = [string]$ac.Exe; $cmd = [string]$ac.Cmd
+            $it = New-PlInvItem -Kind 'Task' -Name $full -Path $exe -Command $cmd -Location $full
+            $it.State = [string]$t.State
+            $it.User = $principal
+            $it.Detail = ('Author: {0}; run level: {1}; hidden: {2}' -f $t.Author, $t.Principal.RunLevel, $hidden)
+            Measure-PlInvItem -Item $it -Persistence
+            $msFolder = ([string]$t.TaskPath -like '\Microsoft\*')
+            if ($msFolder -and $it.Origin -in @('ThirdParty', 'Unsigned', 'Invalid')) { Add-PlReason $it 30 'Task in a Microsoft folder runs a non-Microsoft binary' }
+            if ($hidden -and -not $msFolder) { Add-PlReason $it 5 'Hidden task' }
+            if ($enabled -and $privileged) { Add-PlWritableChecks -Item $it -Exe $exe -CheckId 'PRIV-TASKACL' -What 'Privileged task' }
+            $it.NonDefault = (-not $msFolder) -or ($it.Origin -notin @('Windows', 'Microsoft'))
+            if ($enabled -and $it.NonDefault -and $it.Score -ge 15 -and -not (Test-PlStockUserProgram -Item $it)) { Add-PlFinding $it 'PERS-TASKS' }
+            if (-not $enabled) { $it.ReasonList.Add('Task is disabled') }
+            if ($enabled) {
+                $tt = [pscustomobject]@{ kind = 'Task'; path = [string]$t.TaskPath; name = [string]$t.TaskName }
+                $note = ''
+                if ($msFolder) { $note = 'Task in the Microsoft folder; disabling it may affect Windows maintenance.' }
+                $it.Actions = @([pscustomobject]@{ Label = 'Disable task'; Target = $tt; Desired = [pscustomobject]@{ Exists = $true; Enabled = $false }; CheckId = 'PERS-TASKS'; Title = 'Disable task ' + $full; Note = $note })
+            }
+            else {
+                $tt = [pscustomobject]@{ kind = 'Task'; path = [string]$t.TaskPath; name = [string]$t.TaskName }
+                $it.Actions = @([pscustomobject]@{ Label = 'Enable task'; Target = $tt; Desired = [pscustomobject]@{ Exists = $true; Enabled = $true }; CheckId = 'PERS-TASKS'; Title = 'Enable task ' + $full; Note = 'LOWERS PROTECTION: Re-enables a scheduled task that was disabled.' })
+            }
+            [void](Complete-PlInvItem $it)
+            $it
+        }
+    }
+    Get-PlHiddenTaskItems
+}
+
+function Get-PlStartupApproved {
+    <#
+    .SYNOPSIS
+        Lists autostart entries disabled through Settings or Task Manager.
+    .DESCRIPTION
+        Value names disabled through Settings > Apps > Startup / Task Manager (first byte odd = disabled).
+    #>
+    $off = (New-PlMap)
+    foreach ($hive in @('HKLM', 'HKCU')) {
+        foreach ($sub in @('Run', 'Run32', 'StartupFolder')) {
+            foreach ($v in @(Get-PlRegValues -Path ($hive + '\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\' + $sub))) {
+                try {
+                    $b = [Convert]::FromBase64String([string]$v.Data)
+                    if ($b.Length -gt 0 -and ($b[0] -band 1) -eq 1) { $off[($hive + '|' + $sub + '|' + $v.Name).ToUpperInvariant()] = $true }
+                }
+                catch { }
+            }
+        }
+    }
+    return $off
+}
+
+function Get-PlInvAutoruns {
+    <#
+    .SYNOPSIS
+        Lists Run and RunOnce entries and Startup folder items.
+    #>
+    $off = Get-PlStartupApproved
+    $keys = @(
+        @{ P = 'HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Run'; A = 'HKLM|Run' },
+        @{ P = 'HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\RunOnce'; A = '' },
+        @{ P = 'HKLM\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Run'; A = 'HKLM|Run32' },
+        @{ P = 'HKLM\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\RunOnce'; A = '' },
+        @{ P = 'HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\Explorer\Run'; A = '' },
+        @{ P = 'HKCU\SOFTWARE\Microsoft\Windows\CurrentVersion\Run'; A = 'HKCU|Run' },
+        @{ P = 'HKCU\SOFTWARE\Microsoft\Windows\CurrentVersion\RunOnce'; A = '' },
+        @{ P = 'HKCU\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\Explorer\Run'; A = '' }
+    )
+    foreach ($k in $keys) {
+        foreach ($v in @(Get-PlRegValues -Path $k.P)) {
+            $cmd = [string]$v.Expanded
+            if ($v.Type -eq 'MultiString') { $cmd = (@($v.Expanded) -join ' ') }
+            $exe = Resolve-PlBarePath (Get-PlExecutablePath -Command $cmd)
+            $it = New-PlInvItem -Kind 'Autorun' -Name ([string]$v.Name) -Path $exe -Command $cmd -Location $k.P
+            $disabled = ($k.A -and $off.ContainsKey(($k.A + '|' + $v.Name).ToUpperInvariant()))
+            $it.State = 'Enabled'
+            if ($disabled) { $it.State = 'Disabled (Startup apps)' }
+            Measure-PlInvItem -Item $it -Persistence
+            $it.NonDefault = ($it.Origin -ne 'Windows')
+            if (-not $disabled -and $it.Score -ge 15 -and -not (Test-PlStockUserProgram -Item $it)) { Add-PlFinding $it 'PERS-RUNKEYS' }
+            if (Test-PlInvAllowed -Path $k.P -Name ([string]$v.Name)) {
+                $it.Actions = @(New-PlRemoveValueAction -Path $k.P -Name ([string]$v.Name) -Type ([string]$v.Type) -CheckId 'PERS-RUNKEYS' -Title ('Remove autorun ' + $v.Name))
+            }
+            [void](Complete-PlInvItem $it)
+            $it
+        }
+    }
+    # Startup folders: all users, and the console user (via that user's Shell Folders key)
+    $shell = $null
+    foreach ($f in @(Get-PlStartupFolders)) {
+        foreach ($file in @(Get-ChildItem -LiteralPath $f -File -Force -ErrorAction SilentlyContinue)) {
+            if ([string]::Equals([string]$file.Name, 'desktop.ini', [StringComparison]::OrdinalIgnoreCase)) { continue }
+            $exe = $file.FullName; $cmd = $file.FullName
+            $ext = ([string]$file.Extension).ToLowerInvariant()
+            if ([string]::Equals($ext, '.lnk', [StringComparison]::Ordinal)) {
+                try {
+                    if ($null -eq $shell) { $shell = New-Object -ComObject WScript.Shell }
+                    $lnk = $shell.CreateShortcut($file.FullName)
+                    if ($lnk.TargetPath) { $exe = [string]$lnk.TargetPath; $cmd = ('"' + $lnk.TargetPath + '" ' + $lnk.Arguments).Trim() }
+                }
+                catch { }
+            }
+            $it = New-PlInvItem -Kind 'Autorun' -Name $file.Name -Path $exe -Command $cmd -Location $f
+            $it.State = 'Startup folder'
+            Measure-PlInvItem -Item $it -Persistence
+            if (-not (Test-PlExactIn -Text $ext -List @('.lnk', '.url'))) { Add-PlReason $it 10 'File placed directly in a Startup folder' }
+            $it.NonDefault = $true
+            if ($it.Score -ge 15) { Add-PlFinding $it 'PERS-RUNKEYS' }
+            $why = Get-PlStartupFileRefusal -Path ([string]$file.FullName)
+            if (-not $why -and ([int]$file.Attributes -band 1024) -ne 0) { $why = 'It is a link to a file somewhere else, and Palisade moves only real files. Remove the link by hand.' }
+            if ($why) { $it.Detail = 'Palisade does not move this file. ' + $why }
+            else {
+                $st = [pscustomobject]@{ kind = 'StartupFile'; path = [string]$file.FullName }
+                $it.Actions = @(New-PlRemovalAction -Label 'Move to quarantine' -Target $st -CheckId 'PERS-RUNKEYS' -Title ('Move ' + $file.Name + ' out of the Startup folder') -Note 'Nothing is deleted: the file is kept in the Quarantine folder of Palisade and can be put back from the Change journal tab')
+            }
+            [void](Complete-PlInvItem $it)
+            $it
+        }
+    }
+}
+
+function Resolve-PlClassId {
+    <#
+    .SYNOPSIS
+        Returns the COM class id that a class id or ProgID stands for, or '' when it names none.
+    .DESCRIPTION
+        A .NET profiler is named by class id or by ProgID. A ProgID is looked up for the user first and then for
+        the computer, the order in which Windows merges the two.
+    .PARAMETER Text
+        Class id, with or without braces, or a ProgID.
+    #>
+    param([string]$Text)
+    $t = ([string]$Text).Trim().Trim('"')
+    $guid = '^\{?[0-9A-Fa-f]{8}(?:-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}\}?$'
+    if ($t -match $guid) { return $t }
+    if ($t -notmatch '^[A-Za-z0-9_.\-]{1,128}$') { return '' }
+    foreach ($root in @('HKCU\Software\Classes\', 'HKLM\SOFTWARE\Classes\')) {
+        $c = ([string](Get-PlRegValue -Path ($root + $t + '\CLSID') -Name '' -Default '')).Trim()
+        if ($c -match $guid) { return $c }
+    }
+    return ''
+}
+
+function Get-PlWatchedVerdict {
+    <#
+    .SYNOPSIS
+        Decides whether content found in a watched startup location is flagged, and at which severity.
+    .DESCRIPTION
+        Pure: the rule of one row of the "asep" rules table (tools/rules_src.py), applied to what is known about
+        the target. A location with trust "none" flags any content. With trust "windows" or "signed", a target
+        with the right signature that scores below 15 is expected; so is a target that is missing from a folder
+        only administrators can write to, because nothing runs and nobody without those rights can put a file
+        there. When the target is a script host or another LOLBin, the file it loads has to pass the same test:
+        a Windows program that runs an unsigned script is not expected content. A signed target that is not a
+        Windows component is still flagged, at the lower severity, when the row has one.
+        tests/asep_harness.py holds the same rule in Python and the corpus both are run on.
+    .PARAMETER Entry
+        The row of the "asep" rules table.
+    .PARAMETER Origin
+        Signature origin of the target, from ConvertTo-PlSignatureInfo ('' when there is no file to verify).
+    .PARAMETER Score
+        Suspicion score of the item.
+    .PARAMETER PathClass
+        Path class of the target.
+    .PARAMETER Writable
+        Whether the target, or the file a script host or LOLBin in the command loads, is in a folder that
+        standard users can write to.
+    .PARAMETER HasTarget
+        Whether the content named a file or folder.
+    .PARAMETER PayloadOrigin
+        Signature origin of the file that a script host or LOLBin in the command loads; '' when it names none.
+    .PARAMETER PayloadClass
+        Path class of that file.
+    #>
+    param($Entry, [string]$Origin = '', [int]$Score = 0, [string]$PathClass = '', [bool]$Writable = $false, [bool]$HasTarget = $true,
+        [string]$PayloadOrigin = '', [string]$PayloadClass = '')
+    $why = [string]$Entry.why
+    if ([string]$Entry.kind -eq 'clsid' -and -not $HasTarget) {
+        return [pscustomobject]@{ Flag = $false; Severity = ''; Why = 'The class is not registered, so nothing is loaded through this value alone' }
+    }
+    $sev = [string]$Entry.sev
+    $higher = [string](Get-PlField $Entry 'sevWritable' '')
+    if ($higher -and $Writable) { $sev = $higher }
+    $trust = [string]$Entry.trust
+    $trusted = $false
+    if ($trust -ne 'none' -and $Score -lt 15) {
+        $accepted = @('Windows')
+        if ($trust -eq 'signed') { $accepted = @('Windows', 'Microsoft', 'ThirdParty', 'ThirdParty-WHQL') }
+        $closed = @('System', 'Windows', 'ProgramFiles')
+        $trusted = (($accepted -contains $Origin) -or ($Origin -eq 'Missing' -and $closed -contains $PathClass))
+        if ($trusted -and $PayloadOrigin) {
+            $trusted = (($accepted -contains $PayloadOrigin) -or ($PayloadOrigin -eq 'Missing' -and $closed -contains $PayloadClass))
+        }
+    }
+    if (-not $trusted) { return [pscustomobject]@{ Flag = $true; Severity = $sev; Why = $why } }
+    $signed = [string](Get-PlField $Entry 'sevSigned' '')
+    if ($signed -and $Origin -ne 'Windows') { return [pscustomobject]@{ Flag = $true; Severity = $signed; Why = $why } }
+    return [pscustomobject]@{ Flag = $false; Severity = ''; Why = '' }
+}
+
+function New-PlWatchedItem {
+    <#
+    .SYNOPSIS
+        Builds, scores and judges the inventory item for one value found in a watched startup location.
+    .DESCRIPTION
+        Emits nothing when the value is empty or holds the Windows default, and for a row marked "hideStock"
+        nothing for content that is a Windows component and not flagged. Any other content is listed, and
+        flagged by the rule of its row (Get-PlWatchedVerdict). A value Palisade may change gets its action:
+        remove the value, or write the default back. Both are journaled and pass the journal allowlist.
+    .PARAMETER Entry
+        The row of the "asep" rules table.
+    .PARAMETER Key
+        Registry key the value was read from.
+    .PARAMETER Name
+        Name of the value ('' for the default value).
+    .PARAMETER Type
+        Registry type of the value.
+    .PARAMETER Data
+        Data of the value, not expanded.
+    .PARAMETER Suffix
+        The subkey or value name that tells this item from its siblings; added to the item name.
+    #>
+    param($Entry, [string]$Key, [string]$Name, [string]$Type, $Data, [string]$Suffix = '')
+    $text = ((@($Data) | ForEach-Object { [string]$_ }) -join ' ').Trim()
+    if (-not $text) { return }
+    $expanded = ([string](Expand-PlEnv $text)).Trim()
+    foreach ($pair in @(@('normalRe', $expanded), @('normalRawRe', $text))) {
+        $re = [string](Get-PlField $Entry $pair[0] '')
+        if ($re -and (Test-PlRegex -Text ([string]$pair[1]) -Pattern $re)) { return }
+    }
+    $kind = [string]$Entry.kind
+    $wow = ($Key -match '(?i)\\WOW6432Node\\')
+    $program = $text
+    $sep = [string](Get-PlField $Entry 'split' '')
+    if ($sep) {
+        foreach ($part in $text.Split($sep[0])) {
+            if ($part.Trim()) { $program = $part.Trim(); break }
+        }
+    }
+    $path = ''
+    if ($kind -eq 'cmd') { $path = Resolve-PlBarePath (Get-PlExecutablePath -Command $program) -Wow:$wow }
+    elseif ($kind -eq 'dll') { $path = Resolve-PlBarePath (([string](Expand-PlEnv $program)).Trim().Trim('"')) -Wow:$wow }
+    elseif ($kind -eq 'path') { $path = $expanded.Trim('"') }
+    elseif ($kind -eq 'clsid') {
+        $clsid = Resolve-PlClassId -Text $text
+        if ($clsid) { $path = Resolve-PlBarePath (Get-PlComServerPath -ClassId $clsid -Wow:$wow) -Wow:$wow }
+    }
+    if ($kind -eq 'dll' -and $path -and -not $path.Contains('\') -and [string](Get-PlField $Entry 'bare' '') -eq 'system' -and (Test-PlPathChars -Path $path) -and
+        $Key.StartsWith('HKLM\', [StringComparison]::OrdinalIgnoreCase)) {
+        # The list is one whose bare names Windows loads from the system folder. A name with no file there
+        # loads nothing; written out, it is judged as a file missing from a folder only administrators write to.
+        # Only for a key of the computer: whoever can write there can write the system folder too. In a key
+        # of the user, a bare name with no file in the system folder stays an unknown file and is flagged.
+        $sysDir = [Environment]::GetFolderPath('System')
+        if ($wow) { $sysDir = Join-Path $env:SystemRoot 'SysWOW64' }
+        if ($path -notmatch '\.[A-Za-z0-9]{2,4}$') { $path += '.dll' }
+        $path = Join-Path $sysDir $path
+    }
+    $label = [string]$Entry.label
+    if ($Suffix) { $label += ': ' + $Suffix }
+    $shown = $Name
+    if (-not $shown) { $shown = '(default)' }
+    $it = New-PlInvItem -Kind 'Persistence' -Name $label -Path $path -Command $text -Location ($Key + ' [' + $shown + ']')
+    if ($kind -eq 'path') {
+        # A folder or a data file has no signature; where it points is what counts.
+        $cls = Get-PlPathClass -Path $path
+        $it.PathClass = $cls
+        $pw = Get-PlPathWeight -Class $cls
+        if ($pw -gt 0) { Add-PlReason $it $pw ('Points to ' + (Get-PlPathClassLabel $cls)) }
+    }
+    else { Measure-PlInvItem -Item $it -Persistence }
+    if ($kind -eq 'clsid' -and [string]::Equals((Get-PlLeafName -Path $path), 'scrobj.dll', [StringComparison]::OrdinalIgnoreCase)) {
+        # A script component: the server is the Windows script runtime, the code is the script the class names.
+        Add-PlReason $it 40 'The class is a script component, so Windows runs the script it names'
+    }
+    $checkId = 'PERS-ASEP'
+    if ([string]$Entry.check -eq 'PERS-WINLOGON') { $checkId = 'PERS-WINLOGON' }
+    $open = @((Get-PlRules).userWritableClasses)
+    $writable = ($open -contains [string]$it.PathClass)
+    $payloadOrigin = ''
+    $payloadClass = ''
+    if ($it.Payload) {
+        $payloadClass = Get-PlPathClass -Path ([string]$it.Payload)
+        $payloadOrigin = [string](Get-PlSignatureInfo -Path ([string]$it.Payload)).Origin
+        if ($open -contains $payloadClass) { $writable = $true }
+    }
+    $score = [int]$it.Score
+    if ([bool](Get-PlField $Entry 'signedAnywhere' $false) -and @('Windows', 'Microsoft', 'ThirdParty', 'ThirdParty-WHQL') -contains [string]$it.Origin) {
+        # Software installed for one user registers here from the user's profile. For a validly signed target,
+        # where the file lies is a reason on the item and does not count against it in the verdict.
+        $score -= (Get-PlPathWeight -Class ([string]$it.PathClass))
+    }
+    $v = Get-PlWatchedVerdict -Entry $Entry -Origin ([string]$it.Origin) -Score $score -PathClass ([string]$it.PathClass) -Writable $writable -HasTarget ([bool]$path) -PayloadOrigin $payloadOrigin -PayloadClass $payloadClass
+    # A row with many entries that ship with Windows lists what is beyond them: content that is not flagged and
+    # is a Windows component, names no file at all, or names a file that is not there, is left out.
+    if (-not $v.Flag -and [bool](Get-PlField $Entry 'hideStock' $false) -and (-not $path -or @('Windows', 'Missing') -contains [string]$it.Origin)) { return }
+    if ($v.Flag) {
+        Set-PlInvMinSeverity $it ([string]$v.Severity) ([string]$v.Why)
+        Add-PlFinding $it $checkId
+    }
+    elseif ($v.Why) { $it.ReasonList.Add([string]$v.Why) }
+    $act = [string]$Entry.act
+    if ($act -eq 'remove' -and (Test-PlInvAllowed -Path $Key -Name $Name)) {
+        $it.Actions = @(New-PlRemoveValueAction -Path $Key -Name $Name -Type $Type -CheckId $checkId -Title ('Remove ' + $label))
+    }
+    elseif ($act -eq 'reset' -and (Test-PlInvAllowed -Path $Key -Name $Name)) {
+        $rt = [string]$Entry.reset.type
+        $it.Actions = @(New-PlRegAction -Label 'Reset to the default folder' -Path $Key -Name $Name -Type $rt -Desired ([pscustomobject]@{ Exists = $true; Type = $rt; Data = [string]$Entry.reset.data }) -CheckId $checkId -Title ('Reset ' + $label) -Note 'The current value is saved in the journal and can be restored.')
+    }
+    $note = [string](Get-PlField $Entry 'note' '')
+    if ($note) { $it.Detail = $note }
+    $it.NonDefault = ($it.Origin -ne 'Windows')
+    Complete-PlInvItem $it
+}
+
+function Get-PlWatchedPlaces {
+    <#
+    .SYNOPSIS
+        Lists the registry keys that one row of the "asep" rules reads under one of its keys.
+    .DESCRIPTION
+        Returns @{ Places; Over }. Each place is a key path and its tail, the part below the key of the row. For
+        the modes "value" and "values" the place is the key itself. For "subkeys" and "subvalues" it is every
+        subkey, and the subkey "deep" of each when the row names one. For "subsubkeys" it is every subkey of
+        every subkey. Over is true when a key holds more subkeys than the limit; the rest is then not listed.
+    .PARAMETER Entry
+        The row of the "asep" or "asepExtra" rules table.
+    .PARAMETER Key
+        One of the keys of the row.
+    .PARAMETER Limit
+        The most subkeys read at one level.
+    #>
+    param($Entry, [string]$Key, [int]$Limit = 2000)
+    $mode = [string]$Entry.mode
+    $places = New-Object System.Collections.Generic.List[object]
+    $over = $false
+    if ($mode -in @('value', 'values')) { $places.Add(@($Key, '')) }
+    else {
+        $deep = [string](Get-PlField $Entry 'deep' '')
+        $skip = [string](Get-PlField $Entry 'skipSubRe' '')
+        $subs = @(Get-PlRegSubKeyNames -Path $Key | Select-Object -First ($Limit + 1))
+        if ($subs.Length -gt $Limit) { $over = $true }
+        foreach ($sub in @($subs | Select-Object -First $Limit)) {
+            if ($skip -and (Test-PlRegex -Text ([string]$sub) -Pattern $skip)) { continue }
+            if ($mode -eq 'subsubkeys') {
+                $inner = @(Get-PlRegSubKeyNames -Path ($Key + '\' + $sub) | Select-Object -First ($Limit + 1))
+                if ($inner.Length -gt $Limit) { $over = $true }
+                foreach ($s2 in @($inner | Select-Object -First $Limit)) { $places.Add(@(($Key + '\' + $sub + '\' + $s2), ([string]$sub + '\' + $s2))) }
+                continue
+            }
+            $places.Add(@(($Key + '\' + $sub), [string]$sub))
+            if ($deep) { $places.Add(@(($Key + '\' + $sub + '\' + $deep), ([string]$sub + '\' + $deep))) }
+        }
+    }
+    return [pscustomobject]@{ Places = $places; Over = $over }
+}
+
+function ConvertFrom-PlPackedPath {
+    <#
+    .SYNOPSIS
+        Returns the DLL path at the start of a packed Winsock catalog entry, or '' when the data has none.
+    .DESCRIPTION
+        A protocol entry of the Winsock catalog is one binary value that begins with the path of the provider
+        DLL as single-byte text, ended by a zero byte. Data that does not begin with something shaped like a
+        DLL path gives '': the entry is then not listed, instead of being judged on a guess.
+    .PARAMETER Type
+        Registry type of the value.
+    .PARAMETER Data
+        Data of the value as Get-PlRegValues returns it (base64 for a binary value).
+    #>
+    param([string]$Type, $Data)
+    if ($Type -ne 'Binary' -or -not $Data) { return '' }
+    $bytes = $null
+    try { $bytes = [Convert]::FromBase64String([string]$Data) } catch { return '' }
+    $n = 0
+    while ($n -lt $bytes.Length -and $n -lt 520 -and $bytes[$n] -ne 0) { $n++ }
+    if ($n -lt 5 -or $n -ge 520) { return '' }
+    $text = [System.Text.Encoding]::ASCII.GetString($bytes, 0, $n)
+    if ($text -notmatch '^(?:%[A-Za-z]{1,32}%|[A-Za-z]:)\\[\x20-\x7e]{1,500}\.[Dd][Ll][Ll]$') { return '' }
+    return $text
+}
+
+function Split-PlWatchedList {
+    <#
+    .SYNOPSIS
+        Returns the elements of a registry value that holds a list, each one once, in their order.
+    .DESCRIPTION
+        The strings of a multi-string value are elements by themselves; every string is also split at the
+        separator characters of the row. At most 64 elements are returned. The names are written to the output
+        one by one: wrap the call in @( ).
+    .PARAMETER Data
+        Data of the value.
+    .PARAMETER Separators
+        The characters that separate elements.
+    #>
+    param($Data, [string]$Separators)
+    $out = New-Object System.Collections.Generic.List[string]
+    $seen = (New-PlMap)
+    foreach ($d in @($Data)) {
+        foreach ($part in ([string]$d).Split($Separators.ToCharArray())) {
+            $t = $part.Trim()
+            if (-not $t -or $out.Count -ge 64 -or $seen.ContainsKey($t.ToUpperInvariant())) { continue }
+            $seen[$t.ToUpperInvariant()] = $true
+            $out.Add($t)
+        }
+    }
+    return $out.ToArray()
+}
+
+function Get-PlWatchedContent {
+    <#
+    .SYNOPSIS
+        Emits what one row of the "asep" rules reads at one place: @{ Key; Name; Type; Data; Suffix }.
+    .DESCRIPTION
+        The content is the data of a value, unless the row says otherwise with "datum": "name" takes the name
+        of each value (a list of class ids written as value names), "key" the name of the subkey itself, and
+        "keyor" the default value of the subkey when that is a class id and the name of the subkey when not
+        (shell handlers are registered both ways). A row marked "packed" gets the DLL path out of a Winsock
+        catalog entry. The scan judges this content; a reference snapshot records it as it is.
+    .PARAMETER Entry
+        The row of the "asep" or "asepExtra" rules table.
+    .PARAMETER Path
+        Registry key to read, from Get-PlWatchedPlaces.
+    .PARAMETER Tail
+        The part of the path below the key of the row.
+    #>
+    param($Entry, [string]$Path, [string]$Tail)
+    $mode = [string]$Entry.mode
+    $datum = [string](Get-PlField $Entry 'datum' 'data')
+    if ($datum -in @('key', 'keyor')) {
+        $leaf = $Tail
+        $at = $Tail.LastIndexOf('\', [StringComparison]::Ordinal)
+        if ($at -ge 0) { $leaf = $Tail.Substring($at + 1) }
+        $text = $leaf
+        if ($datum -eq 'keyor') {
+            $dv = ([string](Get-PlRegValue -Path $Path -Name '' -Default '')).Trim()
+            if ($dv -match '^\{[0-9A-Fa-f]{8}(?:-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}\}$') { $text = $dv }
+        }
+        [pscustomobject]@{ Key = $Path; Name = ''; Type = 'String'; Data = $text; Suffix = $Tail }
+        return
+    }
+    $names = @($Entry.names | ForEach-Object { [string]$_ })
+    $skipName = [string](Get-PlField $Entry 'skipNameRe' '')
+    $packed = [bool](Get-PlField $Entry 'packed' $false)
+    foreach ($v in @(Get-PlRegValues -Path $Path)) {
+        $vn = [string]$v.Name
+        if ($mode -in @('value', 'subkeys', 'subsubkeys') -and -not ($names -contains $vn)) { continue }
+        if ($skipName -and (Test-PlRegex -Text $vn -Pattern $skipName)) { continue }
+        $suffix = $Tail
+        if ($mode -in @('values', 'subvalues') -or $names.Length -gt 1) {
+            if ($suffix) { $suffix += '\' }
+            if ($vn) { $suffix += $vn } else { $suffix += '(default)' }
+        }
+        $data = $v.Data
+        if ($datum -eq 'name') { $data = $vn }
+        elseif ($packed) { $data = ConvertFrom-PlPackedPath -Type ([string]$v.Type) -Data $v.Data }
+        [pscustomobject]@{ Key = $Path; Name = $vn; Type = [string]$v.Type; Data = $data; Suffix = $suffix }
+    }
+}
+
+function Get-PlWatchedItems {
+    <#
+    .SYNOPSIS
+        Lists what is found in the startup and load locations beyond what a default Windows holds there.
+    .DESCRIPTION
+        Reads every row of the "asep" rules table: one value, every value, or the values of every subkey. A
+        value that holds a list is judged element by element when the row says so. A location with more
+        entries than the limit is not read to the end, and the check that depends on it is marked as not fully
+        evaluated instead of passing.
+    #>
+    $limit = 2000
+    foreach ($e in @((Get-PlRules).asep)) {
+        if ([string]$e.mode -eq 'special') { continue }
+        $each = [string](Get-PlField $e 'each' '')
+        foreach ($key in @($e.keys)) {
+            $pl = Get-PlWatchedPlaces -Entry $e -Key ([string]$key) -Limit $limit
+            $over = [bool]$pl.Over
+            $seen = 0
+            foreach ($p in $pl.Places) {
+                foreach ($c in @(Get-PlWatchedContent -Entry $e -Path ([string]$p[0]) -Tail ([string]$p[1]))) {
+                    $seen++
+                    if ($seen -gt $limit) { $over = $true; break }
+                    if (-not $each) {
+                        New-PlWatchedItem -Entry $e -Key ([string]$c.Key) -Name ([string]$c.Name) -Type ([string]$c.Type) -Data $c.Data -Suffix ([string]$c.Suffix)
+                        continue
+                    }
+                    foreach ($part in @(Split-PlWatchedList -Data $c.Data -Separators $each)) {
+                        $sfx = [string]$c.Suffix
+                        if ($sfx) { $sfx += ': ' }
+                        New-PlWatchedItem -Entry $e -Key ([string]$c.Key) -Name ([string]$c.Name) -Type ([string]$c.Type) -Data $part -Suffix ($sfx + $part)
+                    }
+                }
+                if ($over) { break }
+            }
+            if ($over) {
+                Add-PlInvError -CheckIds @('PERS-ASEP', 'PERS-WINLOGON') -Message ('{0} holds more than {1:N0} entries; the rest was not read.' -f $key, $limit)
+            }
+        }
+    }
+}
+
+function Get-PlNetworkProviderItems {
+    <#
+    .SYNOPSIS
+        Lists the network providers Windows loads at sign-in, judged by the "netprovider" row of the rules.
+    .DESCRIPTION
+        Windows calls every provider named in ProviderOrder with the name and password of the user who signs
+        in (ATT&CK T1556.008). The DLL of each provider is the ProviderPath value under its service key. The
+        providers Windows ships are signed as Windows components and are listed without a flag.
+    #>
+    $entry = $null
+    foreach ($e in @((Get-PlRules).asep)) { if ([string]$e.id -eq 'netprovider') { $entry = $e } }
+    if ($null -eq $entry) { return }
+    $seen = (New-PlMap)
+    foreach ($order in @('HKLM\SYSTEM\CurrentControlSet\Control\NetworkProvider\Order', 'HKLM\SYSTEM\CurrentControlSet\Control\NetworkProvider\HwOrder')) {
+        $list = [string](Get-PlRegValue -Path $order -Name 'ProviderOrder' -Default '')
+        foreach ($part in @($list.Split(',') | Select-Object -First 64)) {
+            $name = $part.Trim()
+            if (-not $name -or $name.Length -gt 256 -or $seen.ContainsKey($name.ToUpperInvariant())) { continue }
+            $seen[$name.ToUpperInvariant()] = $true
+            $key = 'HKLM\SYSTEM\CurrentControlSet\Services\' + $name + '\NetworkProvider'
+            $st = $null
+            try { $st = Get-PlRegState -Path $key -Name 'ProviderPath' }
+            catch {
+                Add-PlInvError -CheckIds @('PERS-ASEP') -Message ('The network provider {0} could not be read: {1}' -f $name, $_.Exception.Message)
+                continue
+            }
+            if (-not $st.Exists) { continue }
+            New-PlWatchedItem -Entry $entry -Key $key -Name 'ProviderPath' -Type ([string]$st.Type) -Data $st.Data -Suffix $name
+        }
+    }
+}
+
+function Get-PlInvPersistence {
+    <#
+    .SYNOPSIS
+        Lists other persistence points: IFEO, Winlogon, AppInit, LSA packages, WMI, netsh, print, time
+        providers and more.
+    #>
+    $rules = Get-PlRules
+    $sys = [Environment]::GetFolderPath('System')
+    $nt = 'HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
+
+    # Winlogon shell / userinit
+    $wl = $nt + '\Winlogon'
+    $shellVal = [string](Get-PlRegValue -Path $wl -Name 'Shell' -Default '')
+    if ($shellVal -and $shellVal.Trim() -notmatch '^(?i)explorer(?:\.exe)?$') {
+        $it = New-PlInvItem -Kind 'Persistence' -Name 'Winlogon Shell' -Path (Resolve-PlBarePath (Get-PlExecutablePath -Command $shellVal)) -Command $shellVal -Location $wl
+        Measure-PlInvItem -Item $it -Persistence
+        Set-PlInvMinSeverity $it 'High' 'Winlogon Shell is not explorer.exe'
+        Add-PlFinding $it 'PERS-WINLOGON'
+        $it.Actions = @(New-PlRegAction -Label 'Reset to explorer.exe' -Path $wl -Name 'Shell' -Type 'String' -Desired ([pscustomobject]@{ Exists = $true; Type = 'String'; Data = 'explorer.exe' }) -CheckId 'PERS-WINLOGON' -Title 'Reset Winlogon Shell')
+        $it.NonDefault = $true
+        Complete-PlInvItem $it
+    }
+    $ui = [string](Get-PlRegValue -Path $wl -Name 'Userinit' -Default '')
+    $uiDefault = Join-Path $sys 'userinit.exe'
+    $uiParts = @($ui.Split(',') | ForEach-Object { (Expand-PlEnv $_.Trim()).Trim('"') } | Where-Object { $_ })
+    if ($ui -and ($uiParts.Count -ne 1 -or -not [string]::Equals($uiParts[0], $uiDefault, [StringComparison]::OrdinalIgnoreCase))) {
+        $it = New-PlInvItem -Kind 'Persistence' -Name 'Winlogon Userinit' -Command $ui -Location $wl
+        $other = @($uiParts | Where-Object { -not [string]::Equals($_, $uiDefault, [StringComparison]::OrdinalIgnoreCase) })
+        if ($other.Count -gt 0) { $it.Path = Resolve-PlBarePath (Get-PlExecutablePath -Command $other[0]) }
+        Measure-PlInvItem -Item $it -Persistence
+        Set-PlInvMinSeverity $it 'High' 'Winlogon Userinit launches more than userinit.exe'
+        Add-PlFinding $it 'PERS-WINLOGON'
+        $it.Actions = @(New-PlRegAction -Label 'Reset to userinit.exe' -Path $wl -Name 'Userinit' -Type 'String' -Desired ([pscustomobject]@{ Exists = $true; Type = 'String'; Data = ($uiDefault + ',') }) -CheckId 'PERS-WINLOGON' -Title 'Reset Winlogon Userinit')
+        $it.NonDefault = $true
+        Complete-PlInvItem $it
+    }
+    $hkcuWl = 'HKCU\Software\Microsoft\Windows NT\CurrentVersion\Winlogon'
+    $us = Get-PlRegState -Path $hkcuWl -Name 'Shell'
+    if ($us.Exists) {
+        $it = New-PlInvItem -Kind 'Persistence' -Name 'Per-user Winlogon Shell' -Path (Resolve-PlBarePath (Get-PlExecutablePath -Command ([string]$us.Data))) -Command ([string]$us.Data) -Location $hkcuWl
+        Measure-PlInvItem -Item $it -Persistence
+        Set-PlInvMinSeverity $it 'High' 'Per-user shell override'
+        Add-PlFinding $it 'PERS-WINLOGON'
+        $it.Actions = @(New-PlRemoveValueAction -Path $hkcuWl -Name 'Shell' -Type ([string]$us.Type) -CheckId 'PERS-WINLOGON' -Title 'Remove per-user Winlogon Shell')
+        $it.NonDefault = $true
+        Complete-PlInvItem $it
+    }
+
+    # Image File Execution Options debuggers and SilentProcessExit monitors
+    $access = @($rules.accessibility)
+    $seenIfeo = (New-PlMap)
+    foreach ($base in @($nt, 'HKLM\SOFTWARE\WOW6432Node\Microsoft\Windows NT\CurrentVersion')) {
+        $ifeo = $base + '\Image File Execution Options'
+        foreach ($sub in @(Get-PlRegSubKeyNames -Path $ifeo)) {
+            $kp = $ifeo + '\' + $sub
+            $dbg = Get-PlRegState -Path $kp -Name 'Debugger'
+            if (-not $dbg.Exists) { continue }
+            $data = [string]$dbg.Data
+            $dk = ('D|' + $sub + '|' + $data).ToUpperInvariant()
+            if ($seenIfeo.ContainsKey($dk)) { continue }
+            $seenIfeo[$dk] = $true
+            $it = New-PlInvItem -Kind 'Persistence' -Name ('IFEO debugger for ' + $sub) -Path (Resolve-PlBarePath (Get-PlExecutablePath -Command $data)) -Command $data -Location $kp
+            Measure-PlInvItem -Item $it -Persistence
+            if ($access -contains $sub.ToLowerInvariant()) {
+                Set-PlInvMinSeverity $it 'High' 'Debugger set on an accessibility binary (logon-screen backdoor)'
+                Add-PlFinding $it 'PERS-ACCESSIBILITY'
+            }
+            else { Set-PlInvMinSeverity $it 'Medium' 'Image File Execution Options debugger redirects this program' }
+            Add-PlFinding $it 'PERS-IFEO'
+            $it.Actions = @(New-PlRemoveValueAction -Path $kp -Name 'Debugger' -Type ([string]$dbg.Type) -CheckId 'PERS-IFEO' -Title ('Remove IFEO debugger for ' + $sub))
+            $it.NonDefault = $true
+            Complete-PlInvItem $it
+        }
+        $spe = $base + '\SilentProcessExit'
+        foreach ($sub in @(Get-PlRegSubKeyNames -Path $spe)) {
+            $kp = $spe + '\' + $sub
+            $mon = Get-PlRegState -Path $kp -Name 'MonitorProcess'
+            if (-not $mon.Exists) { continue }
+            $data = [string]$mon.Data
+            $dk = ('M|' + $sub + '|' + $data).ToUpperInvariant()
+            if ($seenIfeo.ContainsKey($dk)) { continue }
+            $seenIfeo[$dk] = $true
+            $it = New-PlInvItem -Kind 'Persistence' -Name ('SilentProcessExit monitor for ' + $sub) -Path (Resolve-PlBarePath (Get-PlExecutablePath -Command $data)) -Command $data -Location $kp
+            Measure-PlInvItem -Item $it -Persistence
+            Set-PlInvMinSeverity $it 'High' 'A program runs whenever this process exits'
+            Add-PlFinding $it 'PERS-IFEO'
+            $it.Actions = @(New-PlRemoveValueAction -Path $kp -Name 'MonitorProcess' -Type ([string]$mon.Type) -CheckId 'PERS-IFEO' -Title ('Remove SilentProcessExit monitor for ' + $sub))
+            $it.NonDefault = $true
+            Complete-PlInvItem $it
+        }
+    }
+
+    # Accessibility binaries replaced by shells (sethc/utilman backdoor)
+    $shellHashes = (New-PlMap)
+    foreach ($s in @((Join-Path $sys 'cmd.exe'), (Join-Path $sys 'WindowsPowerShell\v1.0\powershell.exe'), (Join-Path $env:SystemRoot 'explorer.exe'), (Join-Path $sys 'taskmgr.exe'))) {
+        if (Test-Path -LiteralPath $s -PathType Leaf) {
+            try { $shellHashes[(Get-FileHash -LiteralPath $s -Algorithm SHA256).Hash] = [System.IO.Path]::GetFileName($s) } catch { }
+        }
+    }
+    foreach ($name in $access) {
+        $p = Join-Path $sys $name
+        if (-not (Test-Path -LiteralPath $p -PathType Leaf)) { continue }
+        $it = New-PlInvItem -Kind 'Persistence' -Name ('Accessibility binary ' + $name) -Path $p -Location $sys
+        Measure-PlInvItem -Item $it
+        $h = ''
+        try { $h = (Get-FileHash -LiteralPath $p -Algorithm SHA256).Hash } catch { }
+        $orig = ''
+        try { $orig = [string](Get-Item -LiteralPath $p).VersionInfo.OriginalFilename } catch { }
+        if ($h -and $shellHashes.ContainsKey($h)) { Set-PlInvMinSeverity $it 'Critical' ('File is identical to ' + $shellHashes[$h]); Add-PlFinding $it 'PERS-ACCESSIBILITY' }
+        elseif ($orig -match '^(?i)(?:cmd|powershell|pwsh|explorer|taskmgr|mshta|wscript|cscript|rundll32|regsvr32|conhost)\.exe(?:\.mui)?$') { Set-PlInvMinSeverity $it 'Critical' ('Original file name is ' + $orig); Add-PlFinding $it 'PERS-ACCESSIBILITY' }
+        elseif ($it.Origin -ne 'Windows') { Set-PlInvMinSeverity $it 'High' 'Not signed as a Windows component'; Add-PlFinding $it 'PERS-ACCESSIBILITY' }
+        $it.Detail = 'SHA256 ' + $h + '; original file name ' + $orig
+        Complete-PlInvItem $it
+    }
+
+    # AppInit_DLLs / AppCertDlls
+    foreach ($base in @($nt, 'HKLM\SOFTWARE\WOW6432Node\Microsoft\Windows NT\CurrentVersion')) {
+        $wk = $base + '\Windows'
+        $ai = Get-PlRegState -Path $wk -Name 'AppInit_DLLs'
+        if ($ai.Exists -and ([string]$ai.Data).Trim()) {
+            $load = [int](Get-PlRegValue -Path $wk -Name 'LoadAppInit_DLLs' -Default 0)
+            $first = (([string]$ai.Data) -split '[,\s]+' | Where-Object { $_ } | Select-Object -First 1)
+            $it = New-PlInvItem -Kind 'Persistence' -Name 'AppInit_DLLs' -Path (Resolve-PlBarePath ([string]$first)) -Command ([string]$ai.Data) -Location $wk
+            Measure-PlInvItem -Item $it
+            if ($load -eq 1) { Set-PlInvMinSeverity $it 'High' 'DLLs injected into every process that loads user32.dll (ignored while Secure Boot is on)' }
+            else { Set-PlInvMinSeverity $it 'Low' 'AppInit_DLLs set but LoadAppInit_DLLs is 0' }
+            Add-PlFinding $it 'PERS-APPINIT'
+            $acts = @(New-PlRegAction -Label 'Clear AppInit_DLLs' -Path $wk -Name 'AppInit_DLLs' -Type ([string]$ai.Type) -Desired ([pscustomobject]@{ Exists = $true; Type = [string]$ai.Type; Data = '' }) -CheckId 'PERS-APPINIT' -Title 'Clear AppInit_DLLs')
+            if ($load -eq 1) { $acts += New-PlRegAction -Label 'Set LoadAppInit_DLLs to 0' -Path $wk -Name 'LoadAppInit_DLLs' -Type 'DWord' -Desired ([pscustomobject]@{ Exists = $true; Type = 'DWord'; Data = 0 }) -CheckId 'PERS-APPINIT' -Title 'Disable AppInit_DLLs loading' }
+            $it.Actions = $acts
+            $it.NonDefault = $true
+            Complete-PlInvItem $it
+        }
+    }
+    $acd = 'HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\AppCertDlls'
+    foreach ($v in @(Get-PlRegValues -Path $acd)) {
+        $it = New-PlInvItem -Kind 'Persistence' -Name ('AppCertDlls ' + $v.Name) -Path (Resolve-PlBarePath (Expand-PlEnv ([string]$v.Data))) -Command ([string]$v.Expanded) -Location $acd
+        Measure-PlInvItem -Item $it
+        Set-PlInvMinSeverity $it 'High' 'DLL loaded into every process that calls CreateProcess'
+        Add-PlFinding $it 'PERS-APPINIT'
+        $it.Actions = @(New-PlRemoveValueAction -Path $acd -Name ([string]$v.Name) -Type ([string]$v.Type) -CheckId 'PERS-APPINIT' -Title ('Remove AppCertDlls ' + $v.Name))
+        $it.NonDefault = $true
+        Complete-PlInvItem $it
+    }
+
+    # LSA packages (SSP / authentication / password filter DLLs)
+    $lsa = 'HKLM\SYSTEM\CurrentControlSet\Control\Lsa'
+    $defaults = $rules.lsaDefaults
+    foreach ($spec in @(@{ K = $lsa; N = 'Authentication Packages' }, @{ K = $lsa; N = 'Notification Packages' }, @{ K = $lsa; N = 'Security Packages' }, @{ K = ($lsa + '\OSConfig'); N = 'Security Packages' })) {
+        $known = @(Get-PlList (Get-PlField $defaults $spec.N) | ForEach-Object { ([string]$_).ToLowerInvariant() })
+        $val = Get-PlRegValue -Path $spec.K -Name $spec.N
+        foreach ($pkg in @(Get-PlList $val)) {
+            $p = ([string]$pkg).Trim()
+            # Character for character: by the rules of a language, a name with an invisible character in it would
+            # equal the stock name and be skipped (see Test-PlExactIn).
+            if (Test-PlExactIn -Text $p.ToLowerInvariant() -List $known) { continue }
+            $dll = $p
+            if ($dll -notmatch '\.dll$') { $dll += '.dll' }
+            $it = New-PlInvItem -Kind 'Persistence' -Name ('LSA ' + $spec.N + ': ' + $p) -Path (Resolve-PlBarePath $dll) -Location ($spec.K + ' [' + $spec.N + ']')
+            Measure-PlInvItem -Item $it
+            if ($it.Origin -eq 'Windows') { Set-PlInvMinSeverity $it 'Low' 'Windows-signed package not in the Palisade default list' }
+            elseif ($it.Origin -in @('Microsoft', 'ThirdParty', 'ThirdParty-WHQL')) { Set-PlInvMinSeverity $it 'Medium' 'Third-party package loaded into LSASS (password filter / SSP)' }
+            else { Set-PlInvMinSeverity $it 'High' 'Unsigned or missing package loaded into LSASS (credential theft technique)' }
+            Add-PlFinding $it 'PERS-LSA'
+            $it.Detail = 'Edit the multi-string value manually after confirming the package is not required.'
+            $it.NonDefault = $true
+            Complete-PlInvItem $it
+        }
+    }
+
+    # Netsh helper DLLs, print monitors/processors, time providers
+    foreach ($nk in @(@{ K = 'HKLM\SOFTWARE\Microsoft\NetSh'; W = $false }, @{ K = 'HKLM\SOFTWARE\WOW6432Node\Microsoft\NetSh'; W = $true })) {
+        foreach ($v in @(Get-PlRegValues -Path $nk.K)) {
+            $p = Resolve-PlBarePath -Path (Expand-PlEnv ([string]$v.Data)) -Wow:$nk.W
+            $sig = Get-PlSignatureInfo -Path $p
+            if ($sig.Origin -eq 'Windows') { continue }
+            $it = New-PlInvItem -Kind 'Persistence' -Name ('Netsh helper ' + $v.Name) -Path $p -Location $nk.K
+            Measure-PlInvItem -Item $it
+            if ($it.Origin -in @('Unsigned', 'Invalid', 'Missing')) { Set-PlInvMinSeverity $it 'High' 'Non-Windows netsh helper DLL (loads whenever netsh runs)' }
+            else { Set-PlInvMinSeverity $it 'Medium' 'Third-party netsh helper DLL' }
+            Add-PlFinding $it 'PERS-NETSH'
+            $it.Actions = @(New-PlRemoveValueAction -Path $nk.K -Name ([string]$v.Name) -Type ([string]$v.Type) -CheckId 'PERS-NETSH' -Title ('Remove netsh helper ' + $v.Name))
+            $it.NonDefault = $true
+            Complete-PlInvItem $it
+        }
+    }
+    $printSpecs = @(
+        @{ K = 'HKLM\SYSTEM\CurrentControlSet\Control\Print\Monitors'; N = 'Driver'; D = $sys; L = 'Print monitor' },
+        @{ K = 'HKLM\SYSTEM\CurrentControlSet\Control\Print\Environments\Windows x64\Print Processors'; N = 'Driver'; D = (Join-Path $sys 'spool\prtprocs\x64'); L = 'Print processor' }
+    )
+    foreach ($ps in $printSpecs) {
+        foreach ($sub in @(Get-PlRegSubKeyNames -Path $ps.K)) {
+            $dllName = [string](Get-PlRegValue -Path ($ps.K + '\' + $sub) -Name $ps.N -Default '')
+            if (-not $dllName) { continue }
+            $p = Expand-PlEnv $dllName
+            if (-not $p.Contains('\')) { $p = Join-Path $ps.D $p }
+            $sig = Get-PlSignatureInfo -Path $p
+            if ($sig.Origin -eq 'Windows') { continue }
+            $it = New-PlInvItem -Kind 'Persistence' -Name ($ps.L + ' ' + $sub) -Path $p -Location ($ps.K + '\' + $sub)
+            Measure-PlInvItem -Item $it
+            if ($it.Origin -in @('Unsigned', 'Invalid', 'Missing')) { Set-PlInvMinSeverity $it 'High' ('Unsigned or missing ' + $ps.L.ToLowerInvariant() + ' DLL loaded by the spooler (SYSTEM)') }
+            else { Set-PlInvMinSeverity $it 'Low' ('Third-party ' + $ps.L.ToLowerInvariant() + ' (common with printer software)') }
+            Add-PlFinding $it 'PERS-PRINT'
+            $it.NonDefault = $true
+            Complete-PlInvItem $it
+        }
+    }
+    $tp = 'HKLM\SYSTEM\CurrentControlSet\Services\W32Time\TimeProviders'
+    foreach ($sub in @(Get-PlRegSubKeyNames -Path $tp)) {
+        $dll = [string](Get-PlRegValue -Path ($tp + '\' + $sub) -Name 'DllName' -Default '')
+        if (-not $dll) { continue }
+        $p = Resolve-PlBarePath (Expand-PlEnv $dll)
+        $sig = Get-PlSignatureInfo -Path $p
+        if ($sig.Origin -eq 'Windows') { continue }
+        $it = New-PlInvItem -Kind 'Persistence' -Name ('Time provider ' + $sub) -Path $p -Location ($tp + '\' + $sub)
+        Measure-PlInvItem -Item $it
+        Set-PlInvMinSeverity $it 'High' 'Non-Windows time provider DLL loaded by the Windows Time service'
+        Add-PlFinding $it 'PERS-TIMEPROV'
+        $it.NonDefault = $true
+        Complete-PlInvItem $it
+    }
+
+    # Boot execute (native programs run by smss.exe before Windows starts)
+    $smk = 'HKLM\SYSTEM\CurrentControlSet\Control\Session Manager'
+    foreach ($vn in @('BootExecute', 'SetupExecute', 'Execute', 'S0InitialCommand')) {
+        foreach ($entry in @(Get-PlList (Get-PlRegValue -Path $smk -Name $vn))) {
+            $e = ([string]$entry).Trim()
+            if (-not $e) { continue }
+            if ($vn -eq 'BootExecute' -and $e -match '^(?i)autocheck\s+autochk\s+\*$') { continue }
+            $tok = @($e -split '\s+')
+            $prog = $tok[0]
+            if ([string]::Equals($prog, 'autocheck', [StringComparison]::OrdinalIgnoreCase) -and $tok.Count -gt 1) { $prog = $tok[1] }
+            $p = Resolve-PlBarePath $prog
+            $it = New-PlInvItem -Kind 'Persistence' -Name ($vn + ': ' + $e) -Path $p -Command $e -Location ($smk + ' [' + $vn + ']')
+            Measure-PlInvItem -Item $it
+            if ($it.Origin -eq 'Windows') { Set-PlInvMinSeverity $it 'Low' 'Non-default boot-time command (Windows program)' }
+            else { Set-PlInvMinSeverity $it 'High' 'Non-Windows program runs at boot before the OS starts' }
+            Add-PlFinding $it 'PERS-BOOTEXEC'
+            $it.NonDefault = $true
+            Complete-PlInvItem $it
+        }
+    }
+
+    # COM hijacking: per-user CLSIDs that override a machine-wide registration
+    $hk = 'HKCU\Software\Classes\CLSID'
+    foreach ($clsid in @(Get-PlRegSubKeyNames -Path $hk)) {
+        if ($clsid -notmatch '^\{[0-9A-Fa-f-]{36}\}$') { continue }
+        foreach ($srv in @('InprocServer32', 'LocalServer32')) {
+            $v = Get-PlRegValue -Path ($hk + '\' + $clsid + '\' + $srv) -Name ''
+            if (-not $v) { continue }
+            if (-not (Test-PlRegKey ('HKLM\SOFTWARE\Classes\CLSID\' + $clsid))) { continue }
+            $p = Get-PlExecutablePath -Command ([string]$v)
+            $it = New-PlInvItem -Kind 'Persistence' -Name ('Per-user COM override ' + $clsid) -Path $p -Command ([string]$v) -Location ($hk + '\' + $clsid + '\' + $srv)
+            Measure-PlInvItem -Item $it
+            if ($it.Origin -in @('Windows', 'Microsoft')) { Set-PlInvMinSeverity $it 'Low' 'Per-user registration overrides a machine COM class (Microsoft-signed target)' }
+            else { Set-PlInvMinSeverity $it 'High' 'Per-user registration hijacks a machine COM class' }
+            Add-PlFinding $it 'PERS-COM'
+            $it.Detail = 'If unexpected, delete the key ' + $hk + '\' + $clsid + ' for this user.'
+            $it.NonDefault = $true
+            Complete-PlInvItem $it
+        }
+    }
+
+    # WMI permanent event subscriptions
+    try {
+        $consumers = @(Get-CimInstance -Namespace 'root/subscription' -ClassName '__EventConsumer' -ErrorAction Stop)
+        $bindings = @(Get-CimInstance -Namespace 'root/subscription' -ClassName '__FilterToConsumerBinding' -ErrorAction SilentlyContinue)
+        $filters = (New-PlMap)
+        foreach ($f in @(Get-CimInstance -Namespace 'root/subscription' -ClassName '__EventFilter' -ErrorAction SilentlyContinue)) { $filters[[string]$f.Name] = [string]$f.Query }
+        foreach ($c in $consumers) {
+            $cls = [string]$c.CimClass.CimClassName
+            $name = [string]$c.Name
+            if (Test-PlWmiBenign -Class $cls -Name $name -Command ([string](Get-PlField $c 'CommandLineTemplate' ''))) { continue }
+            $cmd = ''
+            $path = ''
+            if ($cls -eq 'CommandLineEventConsumer') {
+                $cmd = [string]$c.CommandLineTemplate
+                $path = [string]$c.ExecutablePath
+                if (-not $path) { $path = Resolve-PlBarePath (Get-PlExecutablePath -Command $cmd) }
+            }
+            elseif ($cls -eq 'ActiveScriptEventConsumer') {
+                $txt = [string]$c.ScriptText
+                if ($txt.Length -gt 300) { $txt = $txt.Substring(0, 300) + '...' }
+                $cmd = ('{0} {1} {2}' -f $c.ScriptingEngine, $c.ScriptFileName, $txt).Trim()
+            }
+            # A binding belongs to this consumer by name and by class: two classes can each have a consumer of one name.
+            $bound = New-Object System.Collections.Generic.List[string]
+            foreach ($b in $bindings) {
+                $ref = Get-PlWmiRef -Ref (Get-PlField $b 'Consumer')
+                if (-not [string]::Equals([string]$ref.Name, $name, [StringComparison]::OrdinalIgnoreCase)) { continue }
+                if ($ref.Class -and -not [string]::Equals([string]$ref.Class, $cls, [StringComparison]::OrdinalIgnoreCase)) { continue }
+                $bound.Add([string](Get-PlWmiRef -Ref (Get-PlField $b 'Filter')).Name)
+            }
+            $q = @($bound | ForEach-Object { $filters[$_] }) -join ' | '
+            $it = New-PlInvItem -Kind 'WMI' -Name ($cls + ' ' + $name) -Path $path -Command $cmd -Location 'root\subscription' -Detail ('Bound filters: ' + ($bound -join ', ') + '; query: ' + $q)
+            Measure-PlInvItem -Item $it -Persistence
+            if ($cls -in @('CommandLineEventConsumer', 'ActiveScriptEventConsumer')) { Set-PlInvMinSeverity $it 'High' 'WMI subscription runs code (fileless persistence)' }
+            else { Set-PlInvMinSeverity $it 'Low' 'Non-default WMI event consumer' }
+            Add-PlFinding $it 'PERS-WMI'
+            $it.NonDefault = $true
+            if ($cls -match '^[A-Za-z_][A-Za-z0-9_]{0,127}$' -and $name) {
+                $wt = [pscustomobject]@{ kind = 'WmiSub'; class = $cls; name = $name }
+                $it.Actions = @(New-PlRemovalAction -Label 'Remove WMI subscription' -Target $wt -CheckId 'PERS-WMI' -Title ('Remove the WMI subscription ' + $name) -Note 'The consumer, its bindings and the filters nothing else uses are removed; the journal entry keeps the full definition')
+            }
+            Complete-PlInvItem $it
+        }
+    }
+    catch {
+        Write-PlLog ('WMI subscription check failed: ' + $_.Exception.Message) 'Warn'
+        Add-PlInvError -CheckIds @('PERS-WMI') -Message ('WMI event subscriptions could not be read: ' + $_.Exception.Message)
+    }
+
+    # Unattend / sysprep answer files left on disk
+    foreach ($raw in @($rules.unattendPaths)) {
+        $p = Expand-PlEnv ([string]$raw)
+        if (-not (Test-Path -LiteralPath $p -PathType Leaf)) { continue }
+        # An answer file that cannot be read (access denied without elevation, or far larger than any answer
+        # file) has not been searched: that is an unanswered check, not "no password found".
+        $txt = ''; $unread = ''
+        try {
+            $len = (New-Object System.IO.FileInfo($p)).Length
+            if ($len -gt 4194304) { $unread = ('it is {0:N0} bytes, more than is read of an answer file' -f $len) }
+            else { $txt = [System.IO.File]::ReadAllText($p) }
+        }
+        catch { $unread = $_.Exception.Message }
+        $it = New-PlInvItem -Kind 'Persistence' -Name ('Answer file ' + [System.IO.Path]::GetFileName($p)) -Path $p -Location (Split-Path $p -Parent)
+        $slow = [int]$script:Pl.RegexTimeouts
+        $hasPassword = ((-not $unread) -and (Test-PlRegex -Text $txt -Pattern '(?is)<(?:Password|AdministratorPassword|AutoLogon)\b.*?<Value>\s*[^<\s]'))
+        if (-not $unread -and [int]$script:Pl.RegexTimeouts -gt $slow) { $unread = 'its text could not be searched in the time allowed' }
+        if ($hasPassword) {
+            Set-PlInvMinSeverity $it 'High' 'Answer file contains a password (stored in clear text or base64, not encrypted)'
+            Add-PlFinding $it 'PERS-UNATTEND'
+        }
+        elseif ($unread) {
+            Set-PlInvMinSeverity $it 'Low' ('Answer file present but not searched: ' + $unread)
+            Add-PlInvError -CheckIds @('PERS-UNATTEND') -Message ('{0} was not searched for passwords: {1}' -f $p, $unread)
+        }
+        else { Set-PlInvMinSeverity $it 'Info' 'Answer file present; no password values found' }
+        $it.Origin = 'File'
+        $it.NonDefault = $true
+        Complete-PlInvItem $it
+    }
+
+    # Root certificates used for interception or known to be unsafe
+    foreach ($store in @('Cert:\LocalMachine\Root', 'Cert:\CurrentUser\Root')) {
+        foreach ($cert in @(Get-ChildItem -LiteralPath $store -ErrorAction SilentlyContinue)) {
+            $text = ('{0} {1} {2}' -f $cert.Subject, $cert.Issuer, $cert.FriendlyName)
+            $bad = Test-PlRegex -Text $text -Pattern ([string]$rules.rootCaBadRe)
+            $insp = Test-PlRegex -Text $text -Pattern ([string]$rules.rootCaInspectRe)
+            if (-not $bad -and -not $insp) { continue }
+            $it = New-PlInvItem -Kind 'Certificate' -Name ([string]$cert.Subject) -Location $store -Detail ('Thumbprint {0}; expires {1:yyyy-MM-dd}' -f $cert.Thumbprint, $cert.NotAfter)
+            $it.Origin = 'Certificate'
+            if ($bad) { Set-PlInvMinSeverity $it 'High' 'Trusted root associated with traffic interception or a known-compromised key' }
+            else { Set-PlInvMinSeverity $it 'Low' 'TLS-inspection root (expected only if your organization runs this product)' }
+            Add-PlFinding $it 'PERS-ROOTCA'
+            $it.NonDefault = $true
+            Complete-PlInvItem $it
+        }
+    }
+
+    # Startup locations a stock Windows leaves empty or with one known content, and network providers
+    Get-PlWatchedItems
+    Get-PlNetworkProviderItems
+}
+
+function Get-PlInvPolicies {
+    <#
+    .SYNOPSIS
+        Walks policy keys for values that weaken security.
+    .DESCRIPTION
+        Walks policy keys for values that weaken security (rules.policyWeak).
+    #>
+    $roots = @('HKLM\SOFTWARE\Policies', 'HKLM\SOFTWARE\WOW6432Node\Policies', 'HKCU\SOFTWARE\Policies')
+    $queue = New-Object System.Collections.Generic.Queue[object]
+    foreach ($r in $roots) { $queue.Enqueue(@($r, 0)) }
+    $seen = 0
+    while ($queue.Count -gt 0 -and $seen -lt 5000) {
+        $cur = $queue.Dequeue()
+        $path = [string]$cur[0]; $depth = [int]$cur[1]
+        $seen++
+        foreach ($v in @(Get-PlRegValues -Path $path)) {
+            $rule = Test-PlPolicyWeak -Key $path -Name ([string]$v.Name) -Value $v.Data
+            # Policy keys also hold enrollment tokens and passwords of management agents; reports and exports
+            # are passed around, so such a value is listed as set without its data.
+            $shown = Limit-PlText -Text (@($v.Data) -join ',') -Max 256
+            if (Test-PlSecretName -Name ([string]$v.Name) -Type ([string]$v.Type)) { $shown = '(set - value hidden)' }
+            # A value that a check writes is changed through that check (its recommended value, or the Windows
+            # default, which removes the value): the row names it, and the row's commands lead there.
+            $owner = ''
+            $own = (Get-PlCatalogTargetIndex)[(Get-PlTargetKey ([pscustomobject]@{ kind = 'Registry'; path = $path; name = [string]$v.Name }))]
+            if ($null -ne $own) { $owner = [string]$own.CheckId }
+            if ($null -eq $rule) {
+                # Every configured policy value is listed: Windows ships with these keys essentially empty, so a
+                # value here was set by Group Policy, MDM, a tool or malware. A reference snapshot confirms it.
+                $info = New-PlInvItem -Kind 'Policy' -Name ('{0} = {1}' -f $v.Name, $shown) -Location $path
+                $info.Origin = 'Policy'
+                $info.Detail = 'Configured policy value (not set on a stock install unless your image adds it). Compare with a reference snapshot to confirm.'
+                $info.NonDefault = $true
+                $info.Related = $owner
+                Complete-PlInvItem $info
+                continue
+            }
+            $it = New-PlInvItem -Kind 'Policy' -Name ('{0} = {1}' -f $v.Name, $shown) -Location $path
+            $it.Origin = 'Policy'
+            Set-PlInvMinSeverity $it ([string]$rule.sev) ([string]$rule.why)
+            Add-PlFinding $it 'PERS-POLICY'
+            $it.Detail = 'Fix through the matching check on the Security settings tab, or remove the policy at its source (GPO/Intune) and locally.'
+            $it.NonDefault = $true
+            $it.Related = $owner
+            Complete-PlInvItem $it
+        }
+        if ($depth -lt 8) { foreach ($s in @(Get-PlRegSubKeyNames -Path $path)) { $queue.Enqueue(@(($path + '\' + $s), ($depth + 1))) } }
+    }
+}
+
+function Get-PlInvNetwork {
+    <#
+    .SYNOPSIS
+        Lists listeners, shares, hosts entries, proxy settings and firewall rules.
+    #>
+    $rules = Get-PlRules
+    # Listening TCP ports
+    $byPid = $script:Pl.Cache['ProcByPid']
+    if ($null -eq $byPid) {
+        $byPid = (New-PlMap)
+        foreach ($p in @(Get-CimInstance -ClassName Win32_Process -ErrorAction SilentlyContinue)) { $byPid[[int]$p.ProcessId] = $p }
+    }
+    $selfIds = @(Get-PlSelfProcessIds)
+    try {
+        $listen = @(Get-NetTCPConnection -State Listen -ErrorAction Stop)
+        $groups = @($listen | Group-Object -Property LocalPort, OwningProcess)
+        foreach ($g in $groups) {
+            $addrs = @($g.Group | ForEach-Object { [string]$_.LocalAddress } | Select-Object -Unique)
+            $external = @($addrs | Where-Object { $_ -notin @('127.0.0.1', '::1') -and $_ -notlike '127.*' })
+            if ($external.Count -eq 0) { continue }
+            $port = [int]$g.Group[0].LocalPort
+            $owner = [int]$g.Group[0].OwningProcess
+            $proc = $byPid[$owner]
+            $pname = 'PID ' + $owner; $path = ''
+            if ($null -ne $proc) { $pname = [string]$proc.Name; $path = [string]$proc.ExecutablePath }
+            $it = New-PlInvItem -Kind 'Listener' -Name ('TCP {0} - {1}' -f $port, $pname) -Path $path -Location ($addrs -join ', ')
+            $it.ProcessId = $owner
+            $it.Detail = 'Reachability also depends on the firewall rules for this port and program.'
+            Measure-PlInvItem -Item $it
+            $risk = Get-PlField $rules.listenRisk ([string]$port)
+            if ($risk) { Set-PlInvMinSeverity $it 'Medium' ([string]$risk + ' listening on a network interface') }
+            if ($it.Origin -in @('Unsigned', 'Invalid')) { Set-PlInvMinSeverity $it 'High' 'Unsigned program accepting network connections' }
+            if ((@($rules.userWritableClasses) -contains $it.PathClass)) { Set-PlInvMinSeverity $it 'High' 'Program in a user-writable folder accepting network connections' }
+            $it.NonDefault = ($it.Origin -ne 'Windows')
+            if ($null -ne $proc) {
+                $end = New-PlEndProcessAction -Row $proc -SelfIds $selfIds -CheckId 'PERS-LISTENERS'
+                if ($null -ne $end.Action) { $it.Actions = @($end.Action) }
+                else { $it.Detail += ' Palisade does not end the process behind it: ' + $end.Why }
+            }
+            [void](Complete-PlInvItem $it)
+            if ($it.SevRank -ge 3) { Add-PlFinding $it 'PERS-LISTENERS'; [void](Complete-PlInvItem $it) }
+            $it
+        }
+    }
+    catch {
+        Write-PlLog ('Listener enumeration failed: ' + $_.Exception.Message) 'Warn'
+        Add-PlInvError -CheckIds @('PERS-LISTENERS') -Message ('Listening ports could not be read: ' + $_.Exception.Message)
+    }
+
+    # SMB shares
+    try {
+        $broad = @('S-1-1-0', 'S-1-5-11', 'S-1-5-32-545', 'S-1-5-32-546', 'S-1-5-7')
+        foreach ($s in @(Get-SmbShare -ErrorAction Stop)) {
+            $name = [string]$s.Name
+            if ([bool]$s.Special -or (Test-PlRegex -Text $name -Pattern ([string]$rules.defaultSharesRe))) { continue }
+            $it = New-PlInvItem -Kind 'Share' -Name $name -Path ([string]$s.Path) -Location ('\\' + $env:COMPUTERNAME + '\' + $name) -Detail ([string]$s.Description)
+            $it.Origin = 'Share'
+            $acc = @(Get-SmbShareAccess -Name $name -ErrorAction SilentlyContinue)
+            $txt = New-Object System.Collections.Generic.List[string]
+            $worst = 'Low'
+            foreach ($a in $acc) {
+                $txt.Add(('{0}: {1} {2}' -f $a.AccountName, $a.AccessControlType, $a.AccessRight))
+                if ([string]$a.AccessControlType -ne 'Allow') { continue }
+                $sid = ''
+                try { $sid = (New-Object System.Security.Principal.NTAccount([string]$a.AccountName)).Translate([System.Security.Principal.SecurityIdentifier]).Value } catch { }
+                if ($broad -contains $sid -and [string]$a.AccessRight -in @('Full', 'Change')) { $worst = 'Medium' }
+            }
+            $it.State = ($txt -join '; ')
+            if ($worst -eq 'Medium') { Set-PlInvMinSeverity $it 'Medium' 'Share grants write access to a broad group (Everyone / Users / Authenticated Users / Guests)' }
+            else { Set-PlInvMinSeverity $it 'Low' 'Non-default file share' }
+            Add-PlFinding $it 'NET-SHARES'
+            $it.NonDefault = $true
+            if (-not (Get-PlShareRefusal -Name $name -Special ([bool]$s.Special))) {
+                $sh = [pscustomobject]@{ kind = 'Share'; name = $name }
+                $it.Actions = @(New-PlRemovalAction -Label 'Stop sharing' -Target $sh -CheckId 'NET-SHARES' -Title ('Stop sharing ' + $name) -Note 'The journal entry keeps the folder, the description and the permissions')
+            }
+            Complete-PlInvItem $it
+        }
+    }
+    catch {
+        $why = $_.Exception.Message
+        Write-PlLog ('Share enumeration skipped: ' + $why) 'Info'
+        # Without a running Server service there are no shares: that is a clean result. With it running, or
+        # when its state cannot be told, a failed listing leaves the check unanswered.
+        $srv = $null
+        try { $srv = Get-PlServiceState -Name 'LanmanServer' } catch { }
+        if ($null -eq $srv -or ([bool]$srv.Exists -and [string]$srv.Status -eq 'Running')) { Add-PlInvError -CheckIds @('NET-SHARES') -Message ('File shares could not be listed: ' + $why) }
+    }
+
+    # Non-built-in inbound allow firewall rules
+    try {
+        $fw = @(Get-NetFirewallRule -Direction Inbound -Action Allow -Enabled True -ErrorAction Stop)
+        $apps = (New-PlMap); $ports = (New-PlMap); $addrs = (New-PlMap)
+        try { foreach ($f in @(Get-NetFirewallApplicationFilter -All -ErrorAction Stop)) { $apps[[string]$f.InstanceID] = $f } } catch { }
+        try { foreach ($f in @(Get-NetFirewallPortFilter -All -ErrorAction Stop)) { $ports[[string]$f.InstanceID] = $f } } catch { }
+        try { foreach ($f in @(Get-NetFirewallAddressFilter -All -ErrorAction Stop)) { $addrs[[string]$f.InstanceID] = $f } } catch { }
+        # Verify the programs of these rules in parallel before the loop scores each one.
+        Invoke-PlSignaturePrefetch -Paths @(foreach ($r in $fw) {
+                if (([string]$r.Group).StartsWith('@', [StringComparison]::Ordinal)) { continue }
+                $af = $apps[[string]$r.InstanceID]
+                if ($null -ne $af -and $af.Program) { Expand-PlEnv ([string]$af.Program) }
+            })
+        foreach ($r in $fw) {
+            if (([string]$r.Group).StartsWith('@', [StringComparison]::Ordinal)) { continue }
+            $id = [string]$r.InstanceID
+            $af = $apps[$id]; if ($null -eq $af) { $af = $r | Get-NetFirewallApplicationFilter -ErrorAction SilentlyContinue }
+            $pf = $ports[$id]; if ($null -eq $pf) { $pf = $r | Get-NetFirewallPortFilter -ErrorAction SilentlyContinue }
+            $xf = $addrs[$id]; if ($null -eq $xf) { $xf = $r | Get-NetFirewallAddressFilter -ErrorAction SilentlyContinue }
+            $prog = 'Any'; if ($null -ne $af -and $af.Program) { $prog = Expand-PlEnv ([string]$af.Program) }
+            $lport = 'Any'; $proto = 'Any'
+            if ($null -ne $pf) { $lport = (@($pf.LocalPort) -join ','); $proto = [string]$pf.Protocol }
+            $raddr = 'Any'; if ($null -ne $xf) { $raddr = (@($xf.RemoteAddress) -join ',') }
+            $path = ''; if ($prog -ne 'Any' -and $prog -ne 'System') { $path = $prog }
+            $it = New-PlInvItem -Kind 'FirewallRule' -Name ([string]$r.DisplayName) -Path $path -Location ('Profile: ' + $r.Profile) -Detail ('{0} port {1} from {2}; program {3}' -f $proto, $lport, $raddr, $prog)
+            $it.State = 'Inbound allow'
+            Measure-PlInvItem -Item $it
+            if ($prog -eq 'Any' -and $lport -eq 'Any' -and $raddr -eq 'Any') { Add-PlReason $it 35 'Allows any program on any port from any address' }
+            if ((@($rules.userWritableClasses) -contains $it.PathClass)) { Add-PlReason $it 25 'Allows inbound connections to a program in a user-writable folder' }
+            if ($it.Score -ge 15) { Add-PlFinding $it 'FW-RULES' }
+            $it.NonDefault = $true
+            $t = [pscustomobject]@{ kind = 'FwRule'; name = [string]$r.Name }
+            $it.Actions = @([pscustomobject]@{ Label = 'Disable firewall rule'; Target = $t; Desired = [pscustomobject]@{ Exists = $true; Enabled = $false }; CheckId = 'FW-RULES'; Title = 'Disable firewall rule ' + $r.DisplayName; Note = '' })
+            [void](Complete-PlInvItem $it)
+            $it
+        }
+    }
+    catch {
+        Write-PlLog ('Firewall rule enumeration failed: ' + $_.Exception.Message) 'Warn'
+        Add-PlInvError -CheckIds @('FW-RULES') -Message ('Firewall rules could not be read: ' + $_.Exception.Message)
+    }
+}
+
+function Get-PlEolFinding {
+    <#
+    .SYNOPSIS
+        Returns the finding for software that no longer gets security updates, or $null when it still does.
+    .DESCRIPTION
+        Pure: the "eol" rules (tools/rules_src.py) name products by a pattern and give the day their updates
+        ended, for some by version. Updates that ended more than a year ago are reported at Medium, a more
+        recent end at Low. A version the table does not hold (a newer one) gives nothing.
+    .PARAMETER Kind
+        program for an installed program, appx for a Store package.
+    .PARAMETER Name
+        Name of the program as Windows lists it, or name of the package.
+    .PARAMETER Today
+        The day to judge by; today when not given.
+    #>
+    param([string]$Kind, [string]$Name, [datetime]$Today = (Get-Date).Date)
+    $rules = Get-PlRules
+    foreach ($e in @($rules.eol)) {
+        if ([string]$e.kind -ne $Kind) { continue }
+        $m = $null
+        try { $m = (Get-PlRegex -Pattern ([string]$e.re)).Match($Name) } catch { continue }
+        if ($null -eq $m -or -not $m.Success) { continue }
+        $end = [string](Get-PlField $e 'end' '')
+        if (-not $end) {
+            $parts = New-Object System.Collections.Generic.List[string]
+            for ($g = 1; $g -lt $m.Groups.Count; $g++) { $parts.Add([string]$m.Groups[$g].Value) }
+            $end = [string](Get-PlField $e.ends ($parts -join '.') '')
+        }
+        if (-not $end) { return $null }
+        $day = [datetime]::ParseExact($end, 'yyyy-MM-dd', [Globalization.CultureInfo]::InvariantCulture)
+        $days = ($Today - $day).Days
+        if ($days -le 0) { return $null }
+        $sev = 'Low'
+        if ($days -gt [int]$rules.eolOldDays) { $sev = 'Medium' }
+        $when = $end
+        if ([bool](Get-PlField $e 'approx' $false)) { $when = $day.ToString('MMMM yyyy', [Globalization.CultureInfo]::InvariantCulture) }
+        return [pscustomobject]@{ Id = [string]$e.id; Product = [string]$e.product; End = $end; Severity = $sev; Why = ('{0} has had no security updates since {1}' -f [string]$e.product, $when) }
+    }
+    return $null
+}
+
+function New-PlStoreAppItem {
+    <#
+    .SYNOPSIS
+        Builds and judges the inventory item of one Store package; nothing for a framework or resource package.
+    .DESCRIPTION
+        Windows records how a package was signed: by the Store, as part of Windows, by an organisation, by
+        another publisher (sideloaded), or not at all. A package registered from a folder in developer mode
+        and an unsigned one are reported at Medium; one sideloaded with the signature of a publisher other
+        than Microsoft at Low, because signed packages offered outside the Store are how the campaigns
+        Microsoft described in December 2023 installed their loaders. A retired app is reported under the
+        end-of-support check. Any package that Windows allows to be removed gets the action to remove it.
+    .PARAMETER Package
+        Name, PackageFullName, Publisher, Version, SignatureKind, IsFramework, IsResourcePackage,
+        NonRemovable, IsDevelopmentMode and InstallLocation of the package.
+    .PARAMETER Today
+        The day to judge end of support by; today when not given.
+    #>
+    param($Package, [datetime]$Today = (Get-Date).Date)
+    $name = [string](Get-PlField $Package 'Name' '')
+    if (-not $name -or (ConvertTo-PlBool (Get-PlField $Package 'IsFramework' $false)) -or (ConvertTo-PlBool (Get-PlField $Package 'IsResourcePackage' $false))) { return }
+    $kind = [string](Get-PlField $Package 'SignatureKind' '')
+    $pub = [string](Get-PlField $Package 'Publisher' '')
+    $cn = $pub
+    $pm = [regex]::Match($pub, '(?i)(?:^|,\s*)CN=("[^"]*"|[^,]+)')
+    if ($pm.Success) { $cn = $pm.Groups[1].Value.Trim().Trim('"') }
+    $it = New-PlInvItem -Kind 'StoreApp' -Name $name -Path ([string](Get-PlField $Package 'InstallLocation' '')) -Location ([string](Get-PlField $Package 'PackageFullName' ''))
+    $it.Publisher = $cn
+    $it.State = $kind
+    $it.Origin = 'Store app'
+    $it.Detail = ('Version {0}; signed as: {1}; publisher: {2}' -f [string](Get-PlField $Package 'Version' ''), $kind, $pub)
+    if (ConvertTo-PlBool (Get-PlField $Package 'IsDevelopmentMode' $false)) {
+        Set-PlInvMinSeverity $it 'Medium' 'Registered from a folder in developer mode, not installed as a signed package: whoever can write to that folder changes what the app runs'
+        Add-PlFinding $it 'EXEC-STOREAPPS'
+    }
+    elseif ($kind -eq 'None') {
+        Set-PlInvMinSeverity $it 'Medium' 'The package is not signed'
+        Add-PlFinding $it 'EXEC-STOREAPPS'
+    }
+    elseif ($kind -eq 'Developer' -and $pub -notmatch '(?i)(?:^|,\s*)O=Microsoft Corporation(?:,|$)') {
+        Set-PlInvMinSeverity $it 'Low' ('Installed from outside the Microsoft Store (sideloaded); signed by ' + $cn)
+        Add-PlFinding $it 'EXEC-STOREAPPS'
+    }
+    $eol = Get-PlEolFinding -Kind 'appx' -Name $name -Today $Today
+    if ($null -ne $eol) {
+        Set-PlInvMinSeverity $it ([string]$eol.Severity) ([string]$eol.Why)
+        Add-PlFinding $it 'UPD-EOLSOFT'
+    }
+    $rmm = Get-PlRmmMatch -Text ($name + ' ' + $cn)
+    if ($null -ne $rmm) {
+        $label = 'Remote access tool'
+        if ([string]$rmm.cat -eq 'tunnel') { $label = 'Tunnel / overlay network tool' }
+        Set-PlInvMinSeverity $it 'Medium' ('{0} installed: {1}' -f $label, $rmm.name)
+        Add-PlFinding $it 'RA-RMM'
+    }
+    $it.NonDefault = ($kind -notin @('System', 'Store'))
+    if ($kind -ne 'System' -and -not (ConvertTo-PlBool (Get-PlField $Package 'NonRemovable' $false)) -and $name -match '^[A-Za-z0-9.\-]+$') {
+        $target = [pscustomobject]@{ kind = 'Appx'; name = $name }
+        $it.Actions = @([pscustomobject]@{ Label = 'Remove app'; Target = $target; Desired = [pscustomobject]@{ Exists = $true; State = 'Absent' }; CheckId = 'EXEC-STOREAPPS'; Title = ('Remove the app ' + $name); Note = 'Removes the app for every user of this PC and from the image for new users.' })
+    }
+    Complete-PlInvItem $it
+}
+
+function Get-PlInvStoreApps {
+    <#
+    .SYNOPSIS
+        Lists Store packages (MSIX and Appx) with how each was signed, and flags sideloaded, unsigned and
+        retired ones.
+    .DESCRIPTION
+        The package cmdlets exist only in Windows PowerShell, so one child process lists the packages as JSON
+        made of ASCII characters (a publisher name may hold others, and the console code page would garble
+        them). As administrator the packages of every user are listed, otherwise those of this user.
+    #>
+    $scope = '-AllUsers'
+    if (-not $script:Pl.IsAdmin) { $scope = '' }
+    $cmd = '$ErrorActionPreference = ''Stop''; $p = @(Get-AppxPackage __SCOPE__ | Select-Object Name, PackageFullName, Publisher, @{ n = ''Version''; e = { [string]$_.Version } }, @{ n = ''SignatureKind''; e = { [string]$_.SignatureKind } }, IsFramework, IsResourcePackage, NonRemovable, IsDevelopmentMode, InstallLocation); $j = ConvertTo-Json -InputObject $p -Compress -Depth 3; [regex]::Replace($j, ''[^\x20-\x7E]'', { param($m) ''\u{0:x4}'' -f [int][char]$m.Value })'
+    $r = Invoke-PlWinPS -Command ($cmd.Replace('__SCOPE__', $scope))
+    if ($r.ExitCode -ne 0) { throw ('Get-AppxPackage failed ({0}): {1}' -f $r.ExitCode, ((@($r.Output) | Where-Object { $_ } | Select-Object -First 3) -join ' ')) }
+    $json = ((@($r.Output) | Where-Object { $_ }) -join '').Trim()
+    if (-not $json) { return }
+    $seen = (New-PlMap)
+    foreach ($pkg in @(ConvertFrom-PlJson -Json $json)) {
+        if ($null -eq $pkg) { continue }
+        # One line per package: the same package installed for several users is one item.
+        $id = ([string](Get-PlField $pkg 'PackageFullName' '')).ToUpperInvariant()
+        if (-not $id -or $seen.ContainsKey($id)) { continue }
+        $seen[$id] = $true
+        New-PlStoreAppItem -Package $pkg
+    }
+}
+
+function Get-PlInvSoftware {
+    <#
+    .SYNOPSIS
+        Lists installed software from the uninstall keys.
+    #>
+    $roots = @('HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall', 'HKLM\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall', 'HKCU\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall')
+    $seen = (New-PlMap)
+    foreach ($root in $roots) {
+        foreach ($sub in @(Get-PlRegSubKeyNames -Path $root)) {
+            $k = $root + '\' + $sub
+            $vals = (New-PlMap)
+            foreach ($v in @(Get-PlRegValues -Path $k)) { $vals[$v.Name.ToUpperInvariant()] = $v.Expanded }
+            $get = { param($n, $d) if ($vals.ContainsKey($n)) { $vals[$n] } else { $d } }
+            $name = [string](& $get 'DISPLAYNAME' '')
+            if (-not $name) { continue }
+            $sc = 0; [void][int]::TryParse([string](& $get 'SYSTEMCOMPONENT' 0), [ref]$sc)
+            if ($sc -eq 1) { continue }
+            if ([string](& $get 'PARENTKEYNAME' '')) { continue }
+            $ver = [string](& $get 'DISPLAYVERSION' '')
+            $dedupe = ($name + '|' + $ver).ToUpperInvariant()
+            if ($seen.ContainsKey($dedupe)) { continue }
+            $seen[$dedupe] = $true
+            $pub = [string](& $get 'PUBLISHER' '')
+            $it = New-PlInvItem -Kind 'Software' -Name (($name + ' ' + $ver).Trim()) -Location $k
+            $it.Publisher = $pub
+            $it.Origin = 'Software'
+            $it.Path = [string](& $get 'INSTALLLOCATION' '')
+            $it.Detail = ('Installed {0}' -f (& $get 'INSTALLDATE' 'unknown'))
+            $rmm = Get-PlRmmMatch -Text ($name + ' ' + $pub)
+            if ($null -ne $rmm) {
+                $label = 'Remote access tool'; if ([string]$rmm.cat -eq 'tunnel') { $label = 'Tunnel / overlay network tool' }
+                Set-PlInvMinSeverity $it 'Medium' ('{0} installed: {1}' -f $label, $rmm.name)
+                Add-PlFinding $it 'RA-RMM'
+            }
+            $eol = Get-PlEolFinding -Kind 'program' -Name $name
+            if ($null -ne $eol) {
+                Set-PlInvMinSeverity $it ([string]$eol.Severity) ([string]$eol.Why)
+                Add-PlFinding $it 'UPD-EOLSOFT'
+            }
+            $it.NonDefault = ($pub -notmatch '^(?i)Microsoft')
+            Complete-PlInvItem $it
+        }
+    }
+}
+
+# Which checks each collector feeds: when a collector fails, these checks have no answer (they must not pass).
+# tools/pslint.py compares this table with the Add-PlFinding calls in the collectors.
+$script:PlInvFeeds = [ordered]@{
+    Processes   = @('RA-RMM')
+    Services    = @('PERS-SERVICES', 'PRIV-SVCACL', 'PRIV-UNQUOTED', 'RA-RMM')
+    Drivers     = @('PERS-DRIVERS', 'RA-RMM')
+    Tasks       = @('PERS-TASKS', 'PRIV-TASKACL', 'RA-RMM')
+    Autoruns    = @('PERS-RUNKEYS', 'RA-RMM')
+    Persistence = @('PERS-ACCESSIBILITY', 'PERS-APPINIT', 'PERS-ASEP', 'PERS-BOOTEXEC', 'PERS-COM', 'PERS-IFEO', 'PERS-LSA', 'PERS-NETSH', 'PERS-PRINT', 'PERS-ROOTCA', 'PERS-TIMEPROV', 'PERS-UNATTEND', 'PERS-WINLOGON', 'PERS-WMI', 'RA-RMM')
+    Policies    = @('PERS-POLICY')
+    Network     = @('FW-RULES', 'NET-SHARES', 'PERS-LISTENERS', 'RA-RMM')
+    Software    = @('RA-RMM', 'UPD-EOLSOFT')
+    StoreApps   = @('RA-RMM', 'UPD-EOLSOFT', 'EXEC-STOREAPPS')
+}
+
+function Add-PlInvError {
+    <#
+    .SYNOPSIS
+        Records that part of the inventory could not be read, for the checks that depend on it.
+    .DESCRIPTION
+        Test-PlInventoryFinding reports such a check as Error when it has no findings, instead of Pass: no
+        findings in data that could not be read says nothing.
+    .PARAMETER CheckIds
+        Ids of the checks that depend on the part that failed.
+    .PARAMETER Message
+        What could not be read, and why.
+    #>
+    param([string[]]$CheckIds, [string]$Message)
+    if ($null -eq $script:Pl.InvErrors) { $script:Pl.InvErrors = (New-PlMap) }
+    foreach ($id in @($CheckIds)) {
+        if (-not $script:Pl.InvErrors.ContainsKey($id)) { $script:Pl.InvErrors[$id] = New-Object System.Collections.Generic.List[string] }
+        if (-not $script:Pl.InvErrors[$id].Contains($Message)) { $script:Pl.InvErrors[$id].Add($Message) }
+    }
+}
+
+function Set-PlInvItemVisible {
+    <#
+    .SYNOPSIS
+        Rewrites the text fields of a finished inventory item so that hidden characters are written out, and
+        keeps what was read in Raw for the fields this changed.
+    .DESCRIPTION
+        Runs once per item, after scoring: the rules see the text as it is, people see it with nothing hidden.
+        Actions keep their own targets and are not touched. Items without such characters, nearly all of them,
+        cost one test of their joined text.
+    .PARAMETER Item
+        The inventory item to finish.
+    #>
+    param($Item)
+    $probe = [string]::Concat([string]$Item.Name, [string]$Item.Path, [string]$Item.Location, [string]$Item.State, [string]$Item.User, [string]$Item.Publisher, [string]$Item.Company, [string]$Item.Payload, [string]$Item.Reasons)
+    $long = [string]::Concat([string]$Item.Command, [string]$Item.Detail)
+    if (-not $script:PlHiddenLineRe.IsMatch($probe) -and -not $script:PlHiddenTextRe.IsMatch($long)) { return $Item }
+    $raw = (New-PlOrderedMap)
+    foreach ($f in @('Name', 'Path', 'Location', 'State', 'User', 'Publisher', 'Company', 'Payload', 'Reasons')) {
+        $v = [string]$Item.$f
+        if ($v -and $script:PlHiddenLineRe.IsMatch($v)) {
+            $raw[$f] = $v
+            $Item.$f = Limit-PlText -Text (ConvertTo-PlVisibleText -Text $v) -Max 4096
+        }
+    }
+    foreach ($f in @('Command', 'Detail')) {
+        $v = [string]$Item.$f
+        if ($v -and $script:PlHiddenTextRe.IsMatch($v)) {
+            $raw[$f] = $v
+            $Item.$f = Limit-PlText -Text (ConvertTo-PlVisibleText -Text $v -KeepLines) -Max $script:PlMaxCommandText
+        }
+    }
+    if ($raw.Count -gt 0) { $Item.Raw = [pscustomobject]$raw }
+    return $Item
+}
+
+function Get-PlInvCollectorsFor {
+    <#
+    .SYNOPSIS
+        Returns the names of the collectors that feed the given inventory checks, in collector order.
+    .DESCRIPTION
+        The names are written to the output one by one: wrap the call in @( ).
+    .PARAMETER CheckIds
+        Ids of inventory checks.
+    #>
+    param([string[]]$CheckIds)
+    $names = New-Object System.Collections.Generic.List[string]
+    foreach ($k in $script:PlInvFeeds.Keys) {
+        foreach ($id in @($CheckIds)) {
+            if (@($script:PlInvFeeds[$k]) -contains $id) { $names.Add([string]$k); break }
+        }
+    }
+    return $names.ToArray()
+}
+
+function Get-PlInventory {
+    <#
+    .SYNOPSIS
+        Runs every inventory collector; one that fails is logged, keeps the items it had produced, and marks
+        the checks it feeds as not evaluated.
+    .PARAMETER Only
+        Names of the collectors to run; all when empty.
+    #>
+    param([string[]]$Only)
+    $collectors = [ordered]@{
+        Processes   = 'Get-PlInvProcesses'
+        Services    = 'Get-PlInvServices'
+        Drivers     = 'Get-PlInvDrivers'
+        Tasks       = 'Get-PlInvTasks'
+        Autoruns    = 'Get-PlInvAutoruns'
+        Persistence = 'Get-PlInvPersistence'
+        Policies    = 'Get-PlInvPolicies'
+        Network     = 'Get-PlInvNetwork'
+        Software    = 'Get-PlInvSoftware'
+        StoreApps   = 'Get-PlInvStoreApps'
+    }
+    $script:Pl.InvErrors = (New-PlMap)
+    $script:Pl.SlowMatchMs = 0
+    $script:Pl.Cache.Remove('FindingIndex')
+    $items = New-Object System.Collections.Generic.List[object]
+    $n = 0
+    foreach ($k in $collectors.Keys) {
+        $n++
+        if ($Only -and $Only -notcontains $k) { continue }
+        Send-PlMessage -Type 'Progress' -Data @{ Phase = 'Inventory'; Done = $n; Total = $collectors.Count; Text = ('Inventory: ' + $k) }
+        $sw = [System.Diagnostics.Stopwatch]::StartNew()
+        try {
+            # Streamed into the list item by item: what a collector produced before it failed is kept.
+            & $collectors[$k] | ForEach-Object {
+                if ($null -ne $_ -and $null -ne $_.PSObject.Properties['Collector']) {
+                    $_.Collector = [string]$k
+                    $items.Add((Set-PlInvItemVisible -Item $_))
+                }
+            }
+        }
+        catch {
+            Write-PlLog ('Inventory collector {0} failed: {1}' -f $k, $_.Exception.Message) 'Warn'
+            Add-PlInvError -CheckIds @($script:PlInvFeeds[$k]) -Message ('The {0} part of the inventory stopped with an error: {1}' -f $k, $_.Exception.Message)
+        }
+        Write-PlLog ('Inventory {0}: done in {1:N1}s' -f $k, $sw.Elapsed.TotalSeconds)
+    }
+    return $items.ToArray()
+}
+#endregion
+#endregion
