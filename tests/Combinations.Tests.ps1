@@ -95,7 +95,12 @@ Describe 'Every catalog check through plan, apply, verify, journal, restore and 
         Mock Test-PlTrustedOwner { $true }
         Mock Get-PlThirdPartyAv { $null }
         Mock Get-PlThirdPartyFirewall { $null }
-        Mock Get-PlMpStatus { [pscustomobject]@{ AMRunningMode = 'Normal' } }
+        # Real-time protection runs when the stand-in preference allows it, as on a PC without tampering. Without
+        # RealTimeProtectionEnabled the runtime half of AV-RTP (Get-PlRtpRuntime) read it as off whatever was set.
+        Mock Get-PlMpStatus {
+            $off = Get-PlField (Read-TestState -Key 'MpPref|DisableRealtimeMonitoring' -Kind 'MpPref') 'Value'
+            [pscustomobject]@{ AMRunningMode = 'Normal'; RealTimeProtectionEnabled = (-not [bool]$off) }
+        }
         Mock Test-PlOfficeInstalled { $true }
         Mock Get-PlRunningDependents { @() }
         Mock Get-PlDeviceGuard { [pscustomobject]@{ SecurityServicesRunning = @(1, 2); VirtualizationBasedSecurityStatus = 2 } }
@@ -135,8 +140,15 @@ Describe 'Every catalog check through plan, apply, verify, journal, restore and 
         Mock Set-PlAuditState { Write-TestState ('Audit|' + $Guid) ([pscustomobject]@{ Exists = $true; Value = [int](Get-PlField $Desired 'Value') }) }
         Mock Get-PlSecPolState { Read-TestState -Key ('SecPol|' + $Key) -Kind 'SecPol' }
         Mock Set-PlSecPolState { Write-TestState ('SecPol|' + $Key) ([pscustomobject]@{ Exists = $true; Value = [int](Get-PlField $Desired 'Value') }) }
-        Mock Get-PlEventLogState { Read-TestState -Key ('EventLog|' + $Log) -Kind 'EventLog' }
-        Mock Set-PlEventLogState { Write-TestState ('EventLog|' + $Log) ([pscustomobject]@{ Exists = $true; Value = [long](Get-PlField $Desired 'Value') }) }
+        # Keyed like Get-PlTargetKey, the property included, so that the first read finds the catalog target and
+        # starts from a failing value; Enabled (LOG-TASKSCHED) is a switch, the size a number of bytes.
+        Mock Get-PlEventLogState { $k = 'EventLog|' + $Log; if ($Prop) { $k += '|' + $Prop }; Read-TestState -Key $k -Kind 'EventLog' }
+        Mock Set-PlEventLogState {
+            $k = 'EventLog|' + $Log; if ($Prop) { $k += '|' + $Prop }
+            $v = Get-PlField $Desired 'Value'
+            if ($Prop -eq 'Enabled') { $v = [bool]$v } else { $v = [long]$v }
+            Write-TestState $k ([pscustomobject]@{ Exists = $true; Value = $v })
+        }
         Mock Get-PlLocalUserState {
             $k = ('LocalUser|' + $Rid).ToUpperInvariant()
             if (-not $script:Store.ContainsKey($k)) { $script:Store[$k] = [pscustomobject]@{ Exists = $true; Enabled = $true; Name = ('user' + $Rid); Sid = ('S-1-5-21-11-22-33-' + $Rid) } }

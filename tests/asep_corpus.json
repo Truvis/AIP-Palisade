@@ -14620,7 +14620,13 @@
      ]
     }
    ],
-   "sigs": {},
+   "sigs": {
+    "calc.exe": [
+     "Windows",
+     "Microsoft Windows",
+     "Microsoft Corporation"
+    ]
+   },
    "tasks": [],
    "errors": [],
    "items": [
@@ -14634,9 +14640,9 @@
      "Severity": "High",
      "FindingText": "PERS-ASEP",
      "ActionText": "",
-     "Origin": "Unknown",
-     "PathClass": "Unknown",
-     "NonDefault": true,
+     "Origin": "Windows",
+     "PathClass": "System",
+     "NonDefault": false,
      "Action": null
     }
    ]

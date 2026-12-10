@@ -986,8 +986,10 @@ CRY = 'HKLM\\SOFTWARE\\Microsoft\\Cryptography'
 G1 = '{11111111-2222-3333-4444-555555555501}'
 G2 = '{11111111-2222-3333-4444-555555555502}'
 G3 = '{11111111-2222-3333-4444-555555555503}'
+# calc.exe is in System32 on Windows 10 and 11 (a stub that starts the Calculator app); Palisade looks a bare
+# name up on the real disk, so the world has it too.
 SYSTEM32.update({'rdpclip.exe', 'systempropertiesperformance.exe', 'cleanmgr.exe', 'compattelrunner.exe', 'kernel32.dll', 'user32.dll', 'credssp.dll',
-                 'iconcodecservice.dll', 'rasadhlp.dll', 'shell32.dll', 'mscoree.dll', 'scrobj.dll'})
+                 'iconcodecservice.dll', 'rasadhlp.dll', 'shell32.dll', 'mscoree.dll', 'scrobj.dll', 'calc.exe'})
 
 
 def com(clsid, server, root=CLS_M, typ='String', **more):
@@ -1027,7 +1029,7 @@ world('Remote Desktop: the stock session program', 'negative', [K(CCS + '\\Contr
 world('Remote Desktop: a second session program after the stock one', 'positive', [K(CCS + '\\Control\\Terminal Server\\Wds\\rdpwd', S('StartupPrograms', 'rdpclip,C:\\Users\\Public\\b.exe'))],
       sigs={'b.exe': UNSIGNED}, flag={'Remote Desktop session program: C:\\Users\\Public\\b.exe': 'High'}, src='Autoruns Logon; Sigma asep currentcontrolset')
 world('Remote Desktop: the session program replaced by a Windows program', 'positive', [K(CCS + '\\Control\\Terminal Server\\Wds\\rdpwd', S('StartupPrograms', 'calc'))],
-      flag={'Remote Desktop session program: calc': 'High'}, src='Atomic Red Team T1547.001 test 18 writes "calc" here; its cleanup writes "rdpclip" back')
+      sigs={'calc.exe': WIN}, flag={'Remote Desktop session program: calc': 'High'}, src='Atomic Red Team T1547.001 test 18 writes "calc" here; its cleanup writes "rdpclip" back')
 world('Remote Desktop: session programs with spaces around the comma', 'variation', [K(CCS + '\\Control\\Terminal Server\\Wds\\rdpwd', S('StartupPrograms', ' RDPCLIP , C:\\Users\\Public\\b.exe '))],
       sigs={'b.exe': UNSIGNED}, flag={'Remote Desktop session program: C:\\Users\\Public\\b.exe': 'High'}, of='Remote Desktop: a second session program after the stock one')
 world('device connection: a program on connect', 'positive', [K('HKLM\\SOFTWARE\\Microsoft\\Windows CE Services', S('AutoStartOnConnect', 'C:\\ProgramData\\sync.exe'))],
