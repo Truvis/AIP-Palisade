@@ -192,6 +192,25 @@ function Get-PlPlanGuard {
             return 'You are connected over Remote Desktop: this disconnects you and blocks reconnecting.'
         }
     }
+    # A firewall profile that ignores its allow rules (shields up, or a policy that drops the local rules) also
+    # drops the rule a remote session came in on, whenever the connection runs over a network of that profile.
+    if ($os.RemoteDesktop -or $os.RemotePS) {
+        $shield = ''
+        if ($kind -eq 'FwProfile' -and [string](Get-PlField $Target 'prop') -eq 'AllowInboundRules' -and [string](Get-PlField $Desired 'Local') -eq 'False') {
+            $shield = [string](Get-PlField $Target 'profile')
+        }
+        if ($kind -eq 'Registry' -and [string](Get-PlField $Target 'path') -match '(?i)\\Policies\\Microsoft\\WindowsFirewall\\(Domain|Private|Public|Standard)Profile$') {
+            $fwProfile = $Matches[1]
+            $name = [string](Get-PlField $Target 'name')
+            $data = ConvertTo-PlNumber (Get-PlField $Desired 'Data')
+            if (($name -eq 'AllowLocalPolicyMerge' -and $data -eq 0) -or ($name -eq 'DoNotAllowExceptions' -and $data -eq 1)) { $shield = $fwProfile }
+        }
+        if ($shield) {
+            $how = 'over Remote Desktop'
+            if (-not $os.RemoteDesktop) { $how = 'over PowerShell remoting' }
+            return ('You are connected {0}: on a network of the {1} profile Windows then ignores the rule that lets your connection in, which ends the session and blocks reconnecting.' -f $how, $shield)
+        }
+    }
     if ($kind -eq 'Service') {
         $n = [string](Get-PlField $Target 'name')
         $stopping = ([string](Get-PlField $Desired 'Status') -eq 'Stopped' -or [string](Get-PlField $Desired 'Start') -eq 'Disabled')

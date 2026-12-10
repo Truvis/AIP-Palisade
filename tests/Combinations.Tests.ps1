@@ -402,6 +402,19 @@ Describe 'Every catalog check through plan, apply, verify, journal, restore and 
         foreach ($it in $deny) { $it.Include | Should -BeFalse; $it.Note | Should -Match '^LOCKOUT RISK' }
     }
 
+    It 'keeps the operator connected: a firewall profile that ignores its allow rules starts unticked in a remote session' {
+        Reset-TestEnv -Name 'shield'
+        $script:Pl.Os.RemoteDesktop = $true
+        $p = @(New-PlPlan -CheckIds @('FW-PUBLICSHIELD', 'MSB-10537') -Mode Recommended)
+        $p.Count | Should -Be 2
+        foreach ($it in $p) { $it.Include | Should -BeFalse -Because $it.Location; $it.Note | Should -Match '^LOCKOUT RISK, not selected: You are connected over Remote Desktop: on a network of the Public profile' }
+        # The same plan at the console starts ticked.
+        Reset-TestEnv -Name 'shield-console'
+        $q = @(New-PlPlan -CheckIds @('FW-PUBLICSHIELD', 'MSB-10537') -Mode Recommended)
+        $q.Count | Should -Be 2
+        foreach ($it in $q) { $it.Include | Should -BeTrue -Because $it.Location }
+    }
+
     It 'keeps the operator signed in: disabling the account in use starts unticked' {
         Reset-TestEnv -Name 'rid500'
         $script:Pl.Os.CurrentUserSid = 'S-1-5-21-11-22-33-500'
