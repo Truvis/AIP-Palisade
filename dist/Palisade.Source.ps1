@@ -4343,8 +4343,9 @@ function Initialize-PlState {
     }
     if ($isWin) { $script:Pl.IsAdmin = Test-PlAdmin }
     # Windows PowerShell 5.1: the System.Array type data makes ConvertTo-Json emit {"value":[...],"Count":n}
-    # for wrapped arrays, which would corrupt journal entries. Removing it is session-local.
-    if ([string]$PSVersionTable.PSEdition -ne 'Core') { Remove-TypeData -TypeName System.Array -ErrorAction SilentlyContinue }
+    # for wrapped arrays, which would corrupt journal entries. Removing it is session-local, so it is done under
+    # -WhatIf too: otherwise -WhatIf only prints "What if: ... Remove TypeData" and the type data stays.
+    if ([string]$PSVersionTable.PSEdition -ne 'Core') { Remove-TypeData -TypeName System.Array -ErrorAction SilentlyContinue -WhatIf:$false -Confirm:$false }
     if ($null -ne $Sync -and $Sync.ContainsKey('SigCache')) { $script:Pl.SigCache = $Sync['SigCache'] }
     if ($null -ne $Shared) {
         foreach ($k in @('DataDir', 'TempDir', 'ReportDir', 'LogDir', 'LogPath', 'JournalPath', 'SessionId', 'TargetUserSid')) {
@@ -4459,6 +4460,30 @@ function Get-PlField {
     $p = $Object.PSObject.Properties[$Name]
     if ($null -eq $p) { return $Default }
     return $p.Value
+}
+
+function Get-PlJsonField {
+    <#
+    .SYNOPSIS
+        Reads a field of parsed JSON exactly as it was parsed: an array stays an array, whatever it holds.
+    .DESCRIPTION
+        Get-PlField hands its value to the pipeline, which unrolls an array: ["T"] arrives as "T", [null] as
+        $null and [["x"]] as ["x"], so a test for text passes a list. Validation of files from elsewhere reads
+        with this instead. Assign the result; wrapping the call in @( ) would unroll it again.
+    .PARAMETER Object
+        The object or hashtable to read from; $null is allowed.
+    .PARAMETER Name
+        Property or key name.
+    #>
+    param($Object, [string]$Name)
+    if ($null -eq $Object) { return $null }
+    if ($Object -is [System.Collections.IDictionary]) {
+        if ($Object.Contains($Name)) { return , $Object[$Name] }
+        return $null
+    }
+    $p = $Object.PSObject.Properties[$Name]
+    if ($null -eq $p) { return $null }
+    return , $p.Value
 }
 
 function Get-PlUniqueStrings {
@@ -4658,7 +4683,10 @@ function Export-PlCsv {
         $safe.Add([pscustomobject]$o)
     }
     if ($safe.Count -gt 0) {
-        $body = @($safe | ConvertTo-Csv -NoTypeInformation)
+        # PowerShell 6 and later write no type line anyway, and recent releases warn that -NoTypeInformation is obsolete.
+        $csvArgs = (New-PlMap)
+        if ($PSVersionTable.PSVersion.Major -lt 6) { $csvArgs['NoTypeInformation'] = $true }
+        $body = @($safe | ConvertTo-Csv @csvArgs)
         for ($i = 1; $i -lt $body.Count; $i++) { $lines.Add([string]$body[$i]) }
     }
     if (-not $Path) {
@@ -5767,6 +5795,11 @@ function Format-PlMpValue {
         $n = ConvertTo-PlNumber $Value
         if ($null -ne $n -and $enums[$Name].ContainsKey([int]$n)) { return ('{0} ({1})' -f $enums[$Name][[int]$n], [int]$n) }
     }
+    # A bare True for DisableRealtimeMonitoring reads as "protection: True": say what it means, then the value.
+    if ($Name -like 'Disable*' -and ($Value -is [bool] -or [string]$Value -eq 'True' -or [string]$Value -eq 'False')) {
+        if ([string]$Value -eq 'True') { return ('Off ({0} True)' -f $Name) }
+        return ('On ({0} False)' -f $Name)
+    }
     return [string]$Value
 }
 #endregion
@@ -6416,7 +6449,10 @@ function Set-PlSecPolState {
         $r = Invoke-PlNative -FilePath (Get-PlSystemTool 'secedit.exe') -Arguments @('/configure', '/db', $db, '/cfg', $inf, '/areas', 'SECURITYPOLICY', '/log', $log, '/quiet')
         if ($r.ExitCode -ne 0) { Write-PlLog -Level Warn -Message ('secedit /configure returned {0} for {1}; verification will confirm the result.' -f $r.ExitCode, $Key) }
     }
-    finally { foreach ($f in @($inf, $db, $log)) { Remove-Item -LiteralPath $f -Force -ErrorAction SilentlyContinue } }
+    finally {
+        # secedit also leaves the flush map of its database (.jfm, named after the .sdb) behind.
+        foreach ($f in @($inf, $db, $log, [System.IO.Path]::ChangeExtension($db, '.jfm'))) { Remove-Item -LiteralPath $f -Force -ErrorAction SilentlyContinue }
+    }
 }
 #endregion
 
@@ -7212,11 +7248,49 @@ function Remove-PlCimObject {
     <#
     .SYNOPSIS
         Deletes one WMI object; the object itself is passed on, never a query.
+    .DESCRIPTION
+        A filter-to-consumer binding goes through Remove-PlWmiBindingObject, because CIM cannot delete one.
     .PARAMETER Instance
         The WMI object.
     #>
     param($Instance)
+    if ((Get-PlCimClassName -Instance $Instance) -eq '__FilterToConsumerBinding') { Remove-PlWmiBindingObject -Binding $Instance; return }
     Remove-CimInstance -InputObject $Instance -ErrorAction Stop
+}
+
+function Remove-PlWmiBindingObject {
+    <#
+    .SYNOPSIS
+        Deletes one WMI filter-to-consumer binding through the WMI COM interface.
+    .DESCRIPTION
+        CIM does not find a binding again by its own keys: on Windows 10 22H2 Remove-CimInstance and
+        Get-CimInstance -InputObject answer "Not found" for every binding, the one Windows installs itself
+        included, so Remove-CimInstance never removed a subscription (the batch failed at its first step and
+        changed nothing). The WMI COM interface (System.Management) reads the same bindings with the paths WMI
+        stored. Its bindings are listed, the one whose filter and consumer (the two keys of a binding) are
+        those of this binding is found by exact comparison, and that object is deleted.
+    .PARAMETER Binding
+        The binding as Get-PlWmiSubParts read it.
+    #>
+    param($Binding)
+    $f = Get-PlWmiRef -Ref (Get-PlField $Binding 'Filter')
+    $c = Get-PlWmiRef -Ref (Get-PlField $Binding 'Consumer')
+    if (-not $f.Name -or -not $c.Name) { throw 'This binding does not name its event filter and consumer.' }
+    Add-Type -AssemblyName System.Management
+    $cls = New-Object System.Management.ManagementClass('\\.\root\subscription:__FilterToConsumerBinding')
+    $hits = New-Object System.Collections.Generic.List[object]
+    foreach ($o in $cls.GetInstances()) {
+        $of = Get-PlWmiRef -Ref ([string]$o['Filter'])
+        $oc = Get-PlWmiRef -Ref ([string]$o['Consumer'])
+        if (-not [string]::Equals([string]$of.Name, [string]$f.Name, [StringComparison]::OrdinalIgnoreCase)) { continue }
+        if (-not [string]::Equals([string]$oc.Name, [string]$c.Name, [StringComparison]::OrdinalIgnoreCase)) { continue }
+        if ($oc.Class -and $c.Class -and -not [string]::Equals([string]$oc.Class, [string]$c.Class, [StringComparison]::OrdinalIgnoreCase)) { continue }
+        $hits.Add($o)
+    }
+    # Gone already: there is nothing left to delete, and the read-back says what the subscription is now.
+    if ($hits.Count -eq 0) { return }
+    if ($hits.Count -gt 1) { throw ("WMI lists more than one binding of the filter '{0}' to the consumer '{1}'." -f $f.Name, $c.Name) }
+    $hits[0].Delete()
 }
 
 function Set-PlWmiSubState {
@@ -8793,13 +8867,19 @@ function Test-PlPwsh7Installed {
     .SYNOPSIS
         Returns $true when PowerShell 7 (pwsh.exe) is installed, or is the host running Palisade.
     .DESCRIPTION
-        Checks the running edition, the InstalledVersions key that the PowerShell 7 MSI writes, and the default
-        install folder. A Store or zip copy elsewhere is not detected, so LOG-PS7SBL then shows N/A.
+        Checks the running edition, the InstalledVersions key that the PowerShell 7 MSI writes, the default
+        install folder, and the package repository of Windows for the Microsoft Store package
+        (Microsoft.PowerShell_7.*), which is installed per user and writes neither. A zip copy elsewhere is not
+        detected, so LOG-PS7SBL then shows N/A.
     #>
     if ($PSVersionTable.PSEdition -eq 'Core') { return $true }
     if (Test-PlRegKey 'HKLM\SOFTWARE\Microsoft\PowerShellCore\InstalledVersions') { return $true }
     foreach ($root in @($env:ProgramFiles, ${env:ProgramW6432})) {
         if ($root -and (Test-Path -LiteralPath (Join-Path $root 'PowerShell\7\pwsh.exe'))) { return $true }
+    }
+    $repo = 'HKLM\SOFTWARE\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\PackageRepository\Packages'
+    foreach ($n in @(Get-PlRegSubKeyNames -Path $repo)) {
+        if ([string]$n -match '(?i)^Microsoft\.PowerShell_7\.') { return $true }
     }
     return $false
 }
@@ -9810,6 +9890,25 @@ function Get-PlPlanGuard {
             return 'You are connected over Remote Desktop: this disconnects you and blocks reconnecting.'
         }
     }
+    # A firewall profile that ignores its allow rules (shields up, or a policy that drops the local rules) also
+    # drops the rule a remote session came in on, whenever the connection runs over a network of that profile.
+    if ($os.RemoteDesktop -or $os.RemotePS) {
+        $shield = ''
+        if ($kind -eq 'FwProfile' -and [string](Get-PlField $Target 'prop') -eq 'AllowInboundRules' -and [string](Get-PlField $Desired 'Local') -eq 'False') {
+            $shield = [string](Get-PlField $Target 'profile')
+        }
+        if ($kind -eq 'Registry' -and [string](Get-PlField $Target 'path') -match '(?i)\\Policies\\Microsoft\\WindowsFirewall\\(Domain|Private|Public|Standard)Profile$') {
+            $fwProfile = $Matches[1]
+            $name = [string](Get-PlField $Target 'name')
+            $data = ConvertTo-PlNumber (Get-PlField $Desired 'Data')
+            if (($name -eq 'AllowLocalPolicyMerge' -and $data -eq 0) -or ($name -eq 'DoNotAllowExceptions' -and $data -eq 1)) { $shield = $fwProfile }
+        }
+        if ($shield) {
+            $how = 'over Remote Desktop'
+            if (-not $os.RemoteDesktop) { $how = 'over PowerShell remoting' }
+            return ('You are connected {0}: on a network of the {1} profile Windows then ignores the rule that lets your connection in, which ends the session and blocks reconnecting.' -f $how, $shield)
+        }
+    }
     if ($kind -eq 'Service') {
         $n = [string](Get-PlField $Target 'name')
         $stopping = ([string](Get-PlField $Desired 'Status') -eq 'Stopped' -or [string](Get-PlField $Desired 'Start') -eq 'Disabled')
@@ -10094,6 +10193,9 @@ function New-PlPlan {
             try { $before = Get-PlTargetState $t } catch { $err = $_.Exception.Message }
             # The baseline transcription does not record value types; an existing value's type wins.
             $desired = Resolve-PlDesiredType -Target $t -Before $before -Desired $desired
+            # A service that is not installed is left as it is in every mode: Palisade does not install services, so
+            # a plan to give it a start type (RA-SSHD at the Windows default without OpenSSH Server) could only fail.
+            if ([string](Get-PlField $t 'kind') -eq 'Service' -and $null -ne $before -and -not [bool](Get-PlField $before 'Exists' $true)) { continue }
             if ($null -ne $before) {
                 if ($Mode -eq 'Recommended') { if ((Test-PlTargetPass -Target $t -State $before) -eq 'Pass') { continue } }
                 elseif (Test-PlStateEqual -Target $t -A $before -B $desired) { continue }
@@ -10604,10 +10706,17 @@ function New-PlPlanFromJournal {
             if ($null -eq $desired) { $desired = [pscustomobject]@{ Exists = $false } }
             $jid = [string](Get-PlField $e 'checkId' $allowed.CheckId)
             $jchk = $null; if ($jid) { $jchk = Get-PlCheckById $jid }
+            # The effects of a check describe its hardened setting, so they are quoted as the effects of the change
+            # only for a change that hardened. Restoring a Default, Off, restore or replay entry lifts no protection,
+            # and replaying one does not bring those effects.
+            $protective = ([string](Get-PlField $e 'action' '') -notin @('Default', 'Off', 'Restore', 'Replay'))
             $jeff = 'Writes back the value recorded before the change, so whatever that change protected against applies again.'
+            if (-not $protective) { $jeff = 'Writes back the value recorded before the change, which undoes it.' }
             if ($Mode -eq 'Replay') { $jeff = 'Applies the recorded change again.' }
             if ($null -ne $jchk -and [string](Get-PlField $jchk 'effects' '')) {
-                if ($Mode -eq 'Replay') { $jeff += ' Its side effects: ' + [string]$jchk.effects } else { $jeff += ' The original change''s side effects go away: ' + [string]$jchk.effects }
+                if (-not $protective) { $jeff += ' Side effects of this setting when hardened: ' + [string]$jchk.effects }
+                elseif ($Mode -eq 'Replay') { $jeff += ' Its side effects: ' + [string]$jchk.effects }
+                else { $jeff += ' The original change''s side effects go away: ' + [string]$jchk.effects }
             }
             $item = New-PlPlanItem -Target $t -Before $before -Desired $desired -Action $Mode -CheckId $jid -Title ([string](Get-PlField $e 'title' '')) -Source $src -Does ([string](Get-PlField $jchk 'does' '')) -SideEffects $jeff
         }
@@ -10698,6 +10807,58 @@ function New-PlRestorePoint {
     return $false
 }
 
+function Get-PlLockoutMinutes {
+    <#
+    .SYNOPSIS
+        Returns an account lockout duration as a number that orders correctly, or $null when it is not a number.
+    .DESCRIPTION
+        0 (and the -1 some tools write) means the account stays locked until an administrator unlocks it, the
+        longest duration there is, so it is returned as 100000: Windows allows at most 99,999 minutes.
+    .PARAMETER Value
+        The LockoutDuration value of a security policy state.
+    #>
+    param($Value)
+    $n = [long]0
+    if ($null -eq $Value -or -not [long]::TryParse([string]$Value, [ref]$n)) { return $null }
+    if ($n -le 0) { return [long]100000 }
+    return $n
+}
+
+function Set-PlApplyOrder {
+    <#
+    .SYNOPSIS
+        Puts the plan items to apply in an order Windows accepts: as planned, except for the account lockout
+        duration and the lockout reset window.
+    .DESCRIPTION
+        Windows refuses a lockout duration shorter than the current "Reset account lockout counter after" window,
+        and a window longer than the current duration. So a lower duration is written after the window, and a
+        higher one before it. For any start and end where the window fits the duration, that order always works;
+        in catalog order a lower duration (Default mode after hardening, or hardening from 30 minutes to 15) was
+        refused and read back unchanged. The list is changed in place: the two items swap places, nothing else
+        moves.
+    .PARAMETER Items
+        The plan items to apply, in plan order.
+    #>
+    param([System.Collections.Generic.List[object]]$Items)
+    $dur = -1; $rst = -1
+    $n = @($Items).Count
+    for ($i = 0; $i -lt $n; $i++) {
+        if ([string]$Items[$i].Kind -ne 'SecPol') { continue }
+        $k = [string](Get-PlField $Items[$i].Target 'key' '')
+        if ([string]::Equals($k, 'LockoutDuration', [StringComparison]::OrdinalIgnoreCase)) { $dur = $i }
+        elseif ([string]::Equals($k, 'ResetLockoutCount', [StringComparison]::OrdinalIgnoreCase)) { $rst = $i }
+    }
+    if ($dur -lt 0 -or $rst -lt 0) { return }
+    $from = Get-PlLockoutMinutes -Value (Get-PlField $Items[$dur].Before 'Value')
+    $to = Get-PlLockoutMinutes -Value (Get-PlField $Items[$dur].After 'Value')
+    if ($null -eq $from -or $null -eq $to -or $from -eq $to) { return }
+    $windowFirst = ($to -lt $from)
+    if ($windowFirst -eq ($rst -lt $dur)) { return }
+    $swap = $Items[$dur]
+    $Items[$dur] = $Items[$rst]
+    $Items[$rst] = $swap
+}
+
 function Invoke-PlPlan {
     <#
     .SYNOPSIS
@@ -10733,6 +10894,7 @@ function Invoke-PlPlan {
         Send-PlMessage -Type 'ApplyResult' -Data $it
     }
     if ($todo.Count -eq 0) { return $summary }
+    Set-PlApplyOrder -Items $todo
     try { Test-PlJournalWritable }
     catch { throw ('The change journal cannot be written, so nothing was changed: ' + $_.Exception.Message) }
     if ($RestorePoint) {
@@ -11018,26 +11180,27 @@ function Test-PlProfileData {
     $errs = New-Object System.Collections.Generic.List[string]
     if (-not (Test-PlJsonObject $Data)) { $errs.Add('The profile is not a JSON object.'); return $errs.ToArray() }
     foreach ($n in @(Get-PlJsonFieldNames $Data)) { if ($script:PlProfileFields -cnotcontains $n) { $errs.Add("Unknown field '$n'.") } }
-    $fmt = Get-PlField $Data 'format'
+    # Get-PlJsonField, not Get-PlField: the pipeline would unroll ["T"] to "T" and [null] to nothing.
+    $fmt = Get-PlJsonField $Data 'format'
     if ($fmt -isnot [string] -or $fmt -cne $script:PlProfileFormat) { $errs.Add("format must be '$($script:PlProfileFormat)'.") }
-    $name = Get-PlField $Data 'name'
+    $name = Get-PlJsonField $Data 'name'
     if ($name -isnot [string] -or $name.Trim().Length -eq 0 -or $name.Length -gt 60) { $errs.Add('name must be text of 1 to 60 characters.') }
     foreach ($f in @('description', 'caution')) {
-        $v = Get-PlField $Data $f
+        $v = Get-PlJsonField $Data $f
         if ($null -ne $v -and ($v -isnot [string] -or $v.Length -gt 600)) { $errs.Add("$f must be text of at most 600 characters.") }
     }
     if ([string](Get-PlField $Data 'description' '') -eq '') { $errs.Add('description is required.') }
-    $tags = Get-PlJsonArray (Get-PlField $Data 'basedOn')
+    $tags = Get-PlJsonArray (Get-PlJsonField $Data 'basedOn')
     foreach ($tg in $tags) { if ($tg -isnot [string] -or $script:PlProfileTags -cnotcontains $tg) { $errs.Add("basedOn: '$tg' is not one of $($script:PlProfileTags -join ', ').") } }
     $seen = (New-PlMap)
-    $entries = Get-PlJsonArray (Get-PlField $Data 'checks')
+    $entries = Get-PlJsonArray (Get-PlJsonField $Data 'checks')
     foreach ($e in $entries) {
         $id = $null; $mode = 'Recommended'
         if ($e -is [string]) { $id = $e }
         elseif (Test-PlJsonObject $e) {
             foreach ($n in @(Get-PlJsonFieldNames $e)) { if (@('id', 'mode') -cnotcontains $n) { $errs.Add("checks: unknown field '$n'.") } }
-            $id = Get-PlField $e 'id'
-            $m = Get-PlField $e 'mode'
+            $id = Get-PlJsonField $e 'id'
+            $m = Get-PlJsonField $e 'mode'
             if ($null -ne $m) { $mode = $m }
         }
         if ($id -isnot [string] -or $id.Length -eq 0) { $errs.Add('checks: every entry needs a check id.'); continue }
@@ -11050,7 +11213,7 @@ function Test-PlProfileData {
         elseif (-not (Test-PlCheckSupportsMode -Check $chk -Mode $mode)) { $errs.Add("$($id): has no $mode state.") }
     }
     $xseen = (New-PlMap)
-    foreach ($x in (Get-PlJsonArray (Get-PlField $Data 'exclude'))) {
+    foreach ($x in (Get-PlJsonArray (Get-PlJsonField $Data 'exclude'))) {
         if ($x -isnot [string]) { $errs.Add('exclude: entries must be check ids.'); continue }
         $chk = Get-PlCheckById $x
         if ($null -eq $chk) { $errs.Add("exclude: $($x): no such check in this version of Palisade."); continue }
@@ -11081,7 +11244,12 @@ function Resolve-PlProfileChecks {
     }
     foreach ($e in @(Get-PlList (Get-PlField $Data 'checks'))) {
         if ($e -is [string]) { $id = $e; $mode = 'Recommended' }
-        else { $id = [string](Get-PlField $e 'id'); $mode = [string](Get-PlField $e 'mode' 'Recommended') }
+        else {
+            $id = [string](Get-PlField $e 'id')
+            # "mode": null is the default mode, as Test-PlProfileData reads it, not an empty one.
+            $mode = [string](Get-PlField $e 'mode')
+            if (-not $mode) { $mode = 'Recommended' }
+        }
         $chk = Get-PlCheckById $id
         if ($null -ne $chk) { $sel[[string]$chk.id] = $mode }
     }
@@ -11278,9 +11446,14 @@ function New-PlProfileData {
     #>
     param([string]$Name, [string]$Description, [string[]]$CheckIds, [ValidateSet('Recommended', 'Default', 'Off')][string]$Mode = 'Recommended')
     $checks = New-Object System.Collections.Generic.List[object]
+    # A check is listed once, as the catalog spells it: ids are matched without regard to case, so NET-LLMNR and
+    # net-llmnr are one check, and a profile that lists a check twice is refused.
+    $listed = (New-PlMap)
     foreach ($id in (Get-PlUniqueStrings $CheckIds)) {
         $chk = Get-PlCheckById $id
         $cid = [string]$id; if ($null -ne $chk) { $cid = [string]$chk.id }
+        if ($listed.ContainsKey($cid)) { continue }
+        $listed[$cid] = $true
         if ($Mode -eq 'Recommended') { $checks.Add($cid) } else { $checks.Add([ordered]@{ id = $cid; mode = $Mode }) }
     }
     return [ordered]@{ format = $script:PlProfileFormat; name = $Name; description = $Description; checks = $checks.ToArray() }
@@ -15589,7 +15762,10 @@ function Get-PlEntryCommands {
     $before = Limit-PlText -Text ([string](Get-PlField $Row 'Before' '')) -Max 160
     $after = Limit-PlText -Text ([string](Get-PlField $Row 'After' '')) -Max 160
     $loc = [string](Get-PlField $Row 'Location' '')
-    $list.Add((New-PlCommand -Id 'Restore' -Label 'Restore the value from before this change...' -Explain (('Writes back {0} to {1}. Whatever the change protected against applies again.' -f $before, $loc) + $tail) -Icon 'E7A7' -Tier 'Journal' -Why $why -Arg @{ Records = @($rec) }))
+    # Only a change that hardened protected against something; undoing a Default, Off, restore or replay lifts nothing.
+    $undo = 'Whatever the change protected against applies again.'
+    if ([string](Get-PlField $e 'action' '') -in @('Default', 'Off', 'Restore', 'Replay')) { $undo = 'That undoes the change.' }
+    $list.Add((New-PlCommand -Id 'Restore' -Label 'Restore the value from before this change...' -Explain (('Writes back {0} to {1}. {2}' -f $before, $loc, $undo) + $tail) -Icon 'E7A7' -Tier 'Journal' -Why $why -Arg @{ Records = @($rec) }))
     $why2 = ''
     if ([string](Get-PlField (Get-PlField $e 'after') 'Data' '') -eq '<redacted>') { $why2 = 'The value was hidden in the journal because its name looked like a secret, so it cannot be written again.' }
     elseif ($Busy) { $why2 = $script:PlBusyWhy }
@@ -20274,9 +20450,10 @@ if ($run.Mode -ne 'Gui') {
             $ids = @($Check | ForEach-Object { ([string]$_).Split(',') } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
             $name = $ProfileName
             if (-not $name) { $name = [System.IO.Path]::GetFileNameWithoutExtension($SaveProfile) }
-            $desc = $ProfileDescription
-            if (-not $desc) { $desc = ('{0} checks saved from {1} on {2}.' -f $ids.Count, $env:COMPUTERNAME, (Get-Date -Format 'yyyy-MM-dd')) }
-            $rec = Save-PlProfile -Data (New-PlProfileData -Name $name -Description $desc -CheckIds $ids -Mode $Mode) -Path $SaveProfile
+            $data = New-PlProfileData -Name $name -Description $ProfileDescription -CheckIds $ids -Mode $Mode
+            # Counted from the profile, not from -Check: one check given twice (NET-LLMNR,net-llmnr) is listed once.
+            if (-not $data.description) { $data.description = ('{0} checks saved from {1} on {2}.' -f @($data.checks).Count, $env:COMPUTERNAME, (Get-Date -Format 'yyyy-MM-dd')) }
+            $rec = Save-PlProfile -Data $data -Path $SaveProfile
             Write-Host ('Saved profile {0} ({1} checks) to {2}' -f $rec.Name, $rec.CheckCount, $rec.Source)
             exit 0
         }
