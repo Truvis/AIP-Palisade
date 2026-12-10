@@ -666,6 +666,14 @@ Describe 'Providers added in 1.3 (features on demand, event log enablement, TPM+
         Format-PlState -Target $e -State ([pscustomobject]@{ Exists = $true; Value = $false }) | Should -Be 'Disabled'
         Format-PlState -Target $z -State ([pscustomobject]@{ Exists = $true; Value = 20971520 }) | Should -Match 'KB$'
     }
+    It 'says whether a Defender switch named Disable... is on or off, not only True or False' {
+        $rtp = [pscustomobject]@{ kind = 'MpPref'; name = 'DisableRealtimeMonitoring' }
+        Format-PlState -Target $rtp -State ([pscustomobject]@{ Exists = $true; Value = $true }) | Should -BeExactly 'Off (DisableRealtimeMonitoring True)'
+        Format-PlState -Target $rtp -State ([pscustomobject]@{ Exists = $true; Value = $false }) | Should -BeExactly 'On (DisableRealtimeMonitoring False)'
+        Format-PlState -Target $rtp -State ([pscustomobject]@{ Exists = $true; Value = 'True' }) | Should -BeExactly 'Off (DisableRealtimeMonitoring True)'
+        Format-PlMpValue -Name 'MAPSReporting' -Value 2 | Should -BeExactly 'Advanced (2)'
+        Format-PlMpValue -Name 'DisableRealtimeMonitoring' -Value $null | Should -BeExactly '(not set)'
+    }
     It 'passes TPM+PIN only with a PIN protector, and is N/A without BitLocker' {
         Mock Get-CimInstance { @([pscustomobject]@{ ProtectionStatus = 1 }) }
         Mock Invoke-CimMethod { if ($Arguments.KeyProtectorType -eq 1) { [pscustomobject]@{ VolumeKeyProtectorID = @('{1}') } } else { [pscustomobject]@{ VolumeKeyProtectorID = $null } } } -RemoveParameterType 'InputObject'

@@ -97,8 +97,9 @@ function Initialize-PlState {
     }
     if ($isWin) { $script:Pl.IsAdmin = Test-PlAdmin }
     # Windows PowerShell 5.1: the System.Array type data makes ConvertTo-Json emit {"value":[...],"Count":n}
-    # for wrapped arrays, which would corrupt journal entries. Removing it is session-local.
-    if ([string]$PSVersionTable.PSEdition -ne 'Core') { Remove-TypeData -TypeName System.Array -ErrorAction SilentlyContinue }
+    # for wrapped arrays, which would corrupt journal entries. Removing it is session-local, so it is done under
+    # -WhatIf too: otherwise -WhatIf only prints "What if: ... Remove TypeData" and the type data stays.
+    if ([string]$PSVersionTable.PSEdition -ne 'Core') { Remove-TypeData -TypeName System.Array -ErrorAction SilentlyContinue -WhatIf:$false -Confirm:$false }
     if ($null -ne $Sync -and $Sync.ContainsKey('SigCache')) { $script:Pl.SigCache = $Sync['SigCache'] }
     if ($null -ne $Shared) {
         foreach ($k in @('DataDir', 'TempDir', 'ReportDir', 'LogDir', 'LogPath', 'JournalPath', 'SessionId', 'TargetUserSid')) {
@@ -436,7 +437,10 @@ function Export-PlCsv {
         $safe.Add([pscustomobject]$o)
     }
     if ($safe.Count -gt 0) {
-        $body = @($safe | ConvertTo-Csv -NoTypeInformation)
+        # PowerShell 6 and later write no type line anyway, and recent releases warn that -NoTypeInformation is obsolete.
+        $csvArgs = (New-PlMap)
+        if ($PSVersionTable.PSVersion.Major -lt 6) { $csvArgs['NoTypeInformation'] = $true }
+        $body = @($safe | ConvertTo-Csv @csvArgs)
         for ($i = 1; $i -lt $body.Count; $i++) { $lines.Add([string]$body[$i]) }
     }
     if (-not $Path) {

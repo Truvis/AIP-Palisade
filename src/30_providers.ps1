@@ -268,6 +268,11 @@ function Format-PlMpValue {
         $n = ConvertTo-PlNumber $Value
         if ($null -ne $n -and $enums[$Name].ContainsKey([int]$n)) { return ('{0} ({1})' -f $enums[$Name][[int]$n], [int]$n) }
     }
+    # A bare True for DisableRealtimeMonitoring reads as "protection: True": say what it means, then the value.
+    if ($Name -like 'Disable*' -and ($Value -is [bool] -or [string]$Value -eq 'True' -or [string]$Value -eq 'False')) {
+        if ([string]$Value -eq 'True') { return ('Off ({0} True)' -f $Name) }
+        return ('On ({0} False)' -f $Name)
+    }
     return [string]$Value
 }
 #endregion
@@ -917,7 +922,10 @@ function Set-PlSecPolState {
         $r = Invoke-PlNative -FilePath (Get-PlSystemTool 'secedit.exe') -Arguments @('/configure', '/db', $db, '/cfg', $inf, '/areas', 'SECURITYPOLICY', '/log', $log, '/quiet')
         if ($r.ExitCode -ne 0) { Write-PlLog -Level Warn -Message ('secedit /configure returned {0} for {1}; verification will confirm the result.' -f $r.ExitCode, $Key) }
     }
-    finally { foreach ($f in @($inf, $db, $log)) { Remove-Item -LiteralPath $f -Force -ErrorAction SilentlyContinue } }
+    finally {
+        # secedit also leaves the flush map of its database (.jfm, named after the .sdb) behind.
+        foreach ($f in @($inf, $db, $log, [System.IO.Path]::ChangeExtension($db, '.jfm'))) { Remove-Item -LiteralPath $f -Force -ErrorAction SilentlyContinue }
+    }
 }
 #endregion
 

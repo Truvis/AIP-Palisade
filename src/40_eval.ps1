@@ -774,13 +774,19 @@ function Test-PlPwsh7Installed {
     .SYNOPSIS
         Returns $true when PowerShell 7 (pwsh.exe) is installed, or is the host running Palisade.
     .DESCRIPTION
-        Checks the running edition, the InstalledVersions key that the PowerShell 7 MSI writes, and the default
-        install folder. A Store or zip copy elsewhere is not detected, so LOG-PS7SBL then shows N/A.
+        Checks the running edition, the InstalledVersions key that the PowerShell 7 MSI writes, the default
+        install folder, and the package repository of Windows for the Microsoft Store package
+        (Microsoft.PowerShell_7.*), which is installed per user and writes neither. A zip copy elsewhere is not
+        detected, so LOG-PS7SBL then shows N/A.
     #>
     if ($PSVersionTable.PSEdition -eq 'Core') { return $true }
     if (Test-PlRegKey 'HKLM\SOFTWARE\Microsoft\PowerShellCore\InstalledVersions') { return $true }
     foreach ($root in @($env:ProgramFiles, ${env:ProgramW6432})) {
         if ($root -and (Test-Path -LiteralPath (Join-Path $root 'PowerShell\7\pwsh.exe'))) { return $true }
+    }
+    $repo = 'HKLM\SOFTWARE\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\PackageRepository\Packages'
+    foreach ($n in @(Get-PlRegSubKeyNames -Path $repo)) {
+        if ([string]$n -match '(?i)^Microsoft\.PowerShell_7\.') { return $true }
     }
     return $false
 }
