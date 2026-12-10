@@ -1394,7 +1394,7 @@ def write_corpus(catalog, profile_cases):
         profs.append(entry)
     c['profiles'] = profs
     out = ROOT / 'tests' / 'cli_corpus.json'
-    out.write_text(json.dumps(c, separators=(',', ':')), encoding='ascii')
+    out.write_bytes(json.dumps(c, separators=(',', ':')).encode('ascii'))
     print('cli corpus: %d run-mode cases, %d tick cases, %d item flags, %d journal cases, %d specs, %d profiles (%d valid) -> %s (%d bytes)' % (
         len(runs), len(sels), len(c['itemFlags']), len(jcases), len(specs), len(profs), sum(1 for x in profs if x['valid']), out.name, out.stat().st_size))
 

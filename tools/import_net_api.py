@@ -79,7 +79,7 @@ def main():
         'sources': {'standard': 'https://github.com/dotnet/standard/tree/release/2.0.0/netstandard/ref', 'windows': 'https://github.com/dotnet/corefx/tree/release/3.1/src'},
         'types': kept,
     }
-    out.write_text(json.dumps(model, separators=(',', ':')), encoding='ascii')
+    out.write_bytes(json.dumps(model, separators=(',', ':')).encode('ascii'))
     print('%d types kept of %d, %d bytes -> %s' % (len(kept), len(types), out.stat().st_size, out))
 
 

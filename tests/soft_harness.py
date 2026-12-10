@@ -353,7 +353,7 @@ def main():
                'packages': [{'label': c['label'], 'cls': c['cls'], 'pkg': c['pkg'], 'listed': c['sev'] is not None,
                              'item': ({k: v for k, v in store_app_item(c['pkg']).items()} if c['sev'] is not None else None)} for c in PACKAGES]}
         text = json.dumps(doc, indent=1, ensure_ascii=True) + '\n'
-        (HERE / 'soft_corpus.json').write_text(text, encoding='ascii')
+        (HERE / 'soft_corpus.json').write_bytes(text.encode('ascii'))
         print('wrote soft_corpus.json: %d cases, %d bytes' % (len(PROGRAMS) + len(PACKAGES), len(text)))
     print('soft harness: 0 problems')
     return 0

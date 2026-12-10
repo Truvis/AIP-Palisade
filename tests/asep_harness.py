@@ -1561,7 +1561,7 @@ def main():
                         'with it. tests/Watched.Tests.ps1 replays the cases against the real collectors.',
                'limit': LIMIT, 'cases': records}
         text = json.dumps(doc, indent=1, ensure_ascii=True) + '\n'
-        path.write_text(text, encoding='ascii')
+        path.write_bytes(text.encode('ascii'))
         print('wrote %s: %d cases, %d bytes' % (path.name, len(records), len(text)))
     print('asep harness: 0 problems')
     return 0

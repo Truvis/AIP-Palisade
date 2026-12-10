@@ -1054,6 +1054,6 @@ if __name__ == '__main__':
     if errs:
         print('\n'.join(errs)); sys.exit(1)
     path = pathlib.Path(__file__).resolve().parent.parent / 'gen' / 'rules.json'
-    path.write_text(json.dumps(RULES, indent=1, ensure_ascii=True) + '\n', encoding='ascii')
+    path.write_bytes((json.dumps(RULES, indent=1, ensure_ascii=True) + '\n').encode('ascii'))
     print('argRules %d, pathRules %d, rmm %d, policyWeak %d -> %s (%d bytes)' % (
         len(ARG_RULES), len(PATH_RULES), len(RMM), len(POLICY_WEAK), path, path.stat().st_size))

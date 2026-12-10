@@ -15,7 +15,10 @@ the text of every leaf) with comment nodes left out. Any difference fails the bu
 """
 import sys
 
-from tree_sitter_language_pack import get_parser
+try:
+    from tree_sitter_language_pack import get_parser
+except ImportError:
+    sys.exit('compact: tree-sitter-language-pack 1.x is needed (2.x has no get_parser, 0.x does not parse every construct Palisade uses): pip install tree-sitter==0.27.0 tree-sitter-language-pack==1.29.0')
 
 NOTICE = ('# Production build: the commented source build (Palisade.Source.ps1) with comments and blank lines removed.'
           ' Same code, checked syntax node by syntax node at build time.')
@@ -46,7 +49,7 @@ def strip(text):
     """Returns text without comments (except the leading help block) and without blank lines."""
     tree = _parse(text)
     if tree.root_node.has_error:
-        raise SystemExit('compact: the source build does not parse cleanly')
+        raise SystemExit('compact: the source build does not parse cleanly. If the source is unchanged, check the parser version: ' + 'pip install tree-sitter==0.27.0 tree-sitter-language-pack==1.29.0')
     spans = [(n.start_byte, n.end_byte) for n in _walk(tree.root_node) if n.type == 'comment']
     spans.sort()
     # PowerShell starts a comment only at a token boundary. If tree-sitter ever reports a comment glued to

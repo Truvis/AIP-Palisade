@@ -79,7 +79,7 @@ def build(commands):
 def main():
     corpus = json.loads(PATH.read_text(encoding='ascii'))
     corpus['variants'] = build(corpus['commands'])
-    PATH.write_text(json.dumps(corpus, indent=1, ensure_ascii=True, sort_keys=False) + '\n', encoding='ascii')
+    PATH.write_bytes((json.dumps(corpus, indent=1, ensure_ascii=True, sort_keys=False) + '\n').encode('ascii'))
     print('wrote %d variants of %d command cases' % (len(corpus['variants']), len(corpus['commands'])))
 
 

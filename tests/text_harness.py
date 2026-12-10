@@ -558,7 +558,7 @@ def make_corpus(texts):
                        ([rlo], visible(rlo).lower()), ([rlo, plain], 'SERVICE|NOPE'), ([rlo, plain], rlo), ([rlo, plain], 'SERVICE|<U+0041>')]:
         doc['keyText'].append({'keys': keys, 'text': text, 'expect': find_by_key(keys, text)})
     out = ROOT / 'tests' / 'text_corpus.json'
-    out.write_text(json.dumps(doc, indent=1, ensure_ascii=True) + '\n', encoding='ascii')
+    out.write_bytes((json.dumps(doc, indent=1, ensure_ascii=True) + '\n').encode('ascii'))
     return out, sum(len(v) for v in doc.values() if isinstance(v, list))
 
 

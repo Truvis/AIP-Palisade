@@ -540,7 +540,7 @@ Six more tools check what otherwise only shows when a line runs on Windows, and 
 macOS (zsh/bash):
 ```bash
 python3 -m venv .venv && source .venv/bin/activate
-pip install tree-sitter tree-sitter-language-pack
+pip install tree-sitter==0.27.0 tree-sitter-language-pack==1.29.0
 python3 tools/build.py && python3 tests/combo_harness.py && python3 tools/export_catalog.py
 pwsh -NoProfile -Command 'Install-Module Pester -MinimumVersion 5.5.0 -MaximumVersion 5.999.999 -Scope CurrentUser -Force; Import-Module Pester -MinimumVersion 5.5.0 -MaximumVersion 5.999.999; Invoke-Pester -Path ./tests -Output Detailed'
 ```
@@ -548,7 +548,7 @@ pwsh -NoProfile -Command 'Install-Module Pester -MinimumVersion 5.5.0 -MaximumVe
 Windows (PowerShell 7):
 ```powershell
 py -3 -m venv .venv; .\.venv\Scripts\Activate.ps1
-pip install tree-sitter tree-sitter-language-pack
+pip install tree-sitter==0.27.0 tree-sitter-language-pack==1.29.0
 python tools\build.py; if ($LASTEXITCODE -eq 0) { python tests\combo_harness.py; python tools\export_catalog.py }
 Install-Module Pester -MinimumVersion 5.5.0 -MaximumVersion 5.999.999 -Scope CurrentUser -Force -SkipPublisherCheck
 Import-Module Pester -MinimumVersion 5.5.0 -MaximumVersion 5.999.999
@@ -558,7 +558,7 @@ Invoke-Pester -Path .\tests -Output Detailed
 Linux (bash):
 ```bash
 python3 -m venv .venv && source .venv/bin/activate
-pip install tree-sitter tree-sitter-language-pack
+pip install tree-sitter==0.27.0 tree-sitter-language-pack==1.29.0
 python3 tools/build.py && python3 tests/combo_harness.py && python3 tools/export_catalog.py
 pwsh -NoProfile -Command 'Install-Module Pester -MinimumVersion 5.5.0 -MaximumVersion 5.999.999 -Scope CurrentUser -Force; Import-Module Pester -MinimumVersion 5.5.0 -MaximumVersion 5.999.999; Invoke-Pester -Path ./tests -Output Detailed'
 ```
@@ -566,7 +566,7 @@ pwsh -NoProfile -Command 'Install-Module Pester -MinimumVersion 5.5.0 -MaximumVe
 Linux (fish):
 ```fish
 python3 -m venv .venv; and source .venv/bin/activate.fish
-pip install tree-sitter tree-sitter-language-pack
+pip install tree-sitter==0.27.0 tree-sitter-language-pack==1.29.0
 python3 tools/build.py; and python3 tests/combo_harness.py; and python3 tools/export_catalog.py
 pwsh -NoProfile -Command 'Install-Module Pester -MinimumVersion 5.5.0 -MaximumVersion 5.999.999 -Scope CurrentUser -Force; Import-Module Pester -MinimumVersion 5.5.0 -MaximumVersion 5.999.999; Invoke-Pester -Path ./tests -Output Detailed'
 ```

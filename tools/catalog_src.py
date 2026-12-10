@@ -1800,7 +1800,7 @@ if __name__ == '__main__':
                         'keys': sorted(BASELINE_KEYS), 'evalChecks': BASELINE_EVAL, 'notImplemented': [{'id': a, 'name': b, 'why': c} for a, b, c in BASELINE_SKIPPED]},
            'categories': CATEGORIES, 'checks': CHECKS}
     path = pathlib.Path(__file__).resolve().parent.parent / 'gen' / 'catalog.json'
-    path.write_text(json.dumps(out, indent=1, ensure_ascii=True) + '\n', encoding='ascii')
+    path.write_bytes((json.dumps(out, indent=1, ensure_ascii=True) + '\n').encode('ascii'))
     print('checks: %d  (targets: %d)  toggles: %d  essential: %d  strict-only: %d' % (
         len(CHECKS), sum(len(c.get('targets', [])) for c in CHECKS),
         sum(1 for c in CHECKS if c.get('toggle')),

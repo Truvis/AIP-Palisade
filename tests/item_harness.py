@@ -1217,7 +1217,7 @@ def write_corpus(check_cases, items, entries, batches, drifts):
     out = {'schema': 1, 'slots': SLOTS, 'cases': cases}
     path = ROOT / 'tests' / 'item_corpus.json'
     data = json.dumps(out, indent=None, separators=(',', ':'), ensure_ascii=True)
-    path.write_text(data + '\n', encoding='ascii')
+    path.write_bytes((data + '\n').encode('ascii'))
     return len(cases), len(data)
 
 

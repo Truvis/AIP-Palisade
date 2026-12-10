@@ -55,7 +55,7 @@ def main():
                 md += ['**ATT&CK:** ' + '; '.join('%s %s' % (a, cat['attackNames'].get(a, '')) for a in k['attack']), '']
             md.append('**Basis:** ' + k.get('basis', ''))
             md += ['- ' + u for u in k.get('refs', [])]
-    (out / 'Palisade-RiskCatalog.md').write_text('\n'.join(md) + '\n', encoding='utf-8')
+    (out / 'Palisade-RiskCatalog.md').write_bytes(('\n'.join(md) + '\n').encode('utf-8'))
 
     with open(out / 'Palisade-RiskCatalog.csv', 'w', newline='', encoding='utf-8-sig') as f:
         w = csv.writer(f)
