@@ -1713,11 +1713,49 @@ function Remove-PlCimObject {
     <#
     .SYNOPSIS
         Deletes one WMI object; the object itself is passed on, never a query.
+    .DESCRIPTION
+        A filter-to-consumer binding goes through Remove-PlWmiBindingObject, because CIM cannot delete one.
     .PARAMETER Instance
         The WMI object.
     #>
     param($Instance)
+    if ((Get-PlCimClassName -Instance $Instance) -eq '__FilterToConsumerBinding') { Remove-PlWmiBindingObject -Binding $Instance; return }
     Remove-CimInstance -InputObject $Instance -ErrorAction Stop
+}
+
+function Remove-PlWmiBindingObject {
+    <#
+    .SYNOPSIS
+        Deletes one WMI filter-to-consumer binding through the WMI COM interface.
+    .DESCRIPTION
+        CIM does not find a binding again by its own keys: on Windows 10 22H2 Remove-CimInstance and
+        Get-CimInstance -InputObject answer "Not found" for every binding, the one Windows installs itself
+        included, so Remove-CimInstance never removed a subscription (the batch failed at its first step and
+        changed nothing). The WMI COM interface (System.Management) reads the same bindings with the paths WMI
+        stored. Its bindings are listed, the one whose filter and consumer (the two keys of a binding) are
+        those of this binding is found by exact comparison, and that object is deleted.
+    .PARAMETER Binding
+        The binding as Get-PlWmiSubParts read it.
+    #>
+    param($Binding)
+    $f = Get-PlWmiRef -Ref (Get-PlField $Binding 'Filter')
+    $c = Get-PlWmiRef -Ref (Get-PlField $Binding 'Consumer')
+    if (-not $f.Name -or -not $c.Name) { throw 'This binding does not name its event filter and consumer.' }
+    Add-Type -AssemblyName System.Management
+    $cls = New-Object System.Management.ManagementClass('\\.\root\subscription:__FilterToConsumerBinding')
+    $hits = New-Object System.Collections.Generic.List[object]
+    foreach ($o in $cls.GetInstances()) {
+        $of = Get-PlWmiRef -Ref ([string]$o['Filter'])
+        $oc = Get-PlWmiRef -Ref ([string]$o['Consumer'])
+        if (-not [string]::Equals([string]$of.Name, [string]$f.Name, [StringComparison]::OrdinalIgnoreCase)) { continue }
+        if (-not [string]::Equals([string]$oc.Name, [string]$c.Name, [StringComparison]::OrdinalIgnoreCase)) { continue }
+        if ($oc.Class -and $c.Class -and -not [string]::Equals([string]$oc.Class, [string]$c.Class, [StringComparison]::OrdinalIgnoreCase)) { continue }
+        $hits.Add($o)
+    }
+    # Gone already: there is nothing left to delete, and the read-back says what the subscription is now.
+    if ($hits.Count -eq 0) { return }
+    if ($hits.Count -gt 1) { throw ("WMI lists more than one binding of the filter '{0}' to the consumer '{1}'." -f $f.Name, $c.Name) }
+    $hits[0].Delete()
 }
 
 function Set-PlWmiSubState {
