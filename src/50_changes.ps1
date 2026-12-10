@@ -1080,6 +1080,58 @@ function New-PlRestorePoint {
     return $false
 }
 
+function Get-PlLockoutMinutes {
+    <#
+    .SYNOPSIS
+        Returns an account lockout duration as a number that orders correctly, or $null when it is not a number.
+    .DESCRIPTION
+        0 (and the -1 some tools write) means the account stays locked until an administrator unlocks it, the
+        longest duration there is, so it is returned as 100000: Windows allows at most 99,999 minutes.
+    .PARAMETER Value
+        The LockoutDuration value of a security policy state.
+    #>
+    param($Value)
+    $n = [long]0
+    if ($null -eq $Value -or -not [long]::TryParse([string]$Value, [ref]$n)) { return $null }
+    if ($n -le 0) { return [long]100000 }
+    return $n
+}
+
+function Set-PlApplyOrder {
+    <#
+    .SYNOPSIS
+        Puts the plan items to apply in an order Windows accepts: as planned, except for the account lockout
+        duration and the lockout reset window.
+    .DESCRIPTION
+        Windows refuses a lockout duration shorter than the current "Reset account lockout counter after" window,
+        and a window longer than the current duration. So a lower duration is written after the window, and a
+        higher one before it. For any start and end where the window fits the duration, that order always works;
+        in catalog order a lower duration (Default mode after hardening, or hardening from 30 minutes to 15) was
+        refused and read back unchanged. The list is changed in place: the two items swap places, nothing else
+        moves.
+    .PARAMETER Items
+        The plan items to apply, in plan order.
+    #>
+    param([System.Collections.Generic.List[object]]$Items)
+    $dur = -1; $rst = -1
+    $n = @($Items).Count
+    for ($i = 0; $i -lt $n; $i++) {
+        if ([string]$Items[$i].Kind -ne 'SecPol') { continue }
+        $k = [string](Get-PlField $Items[$i].Target 'key' '')
+        if ([string]::Equals($k, 'LockoutDuration', [StringComparison]::OrdinalIgnoreCase)) { $dur = $i }
+        elseif ([string]::Equals($k, 'ResetLockoutCount', [StringComparison]::OrdinalIgnoreCase)) { $rst = $i }
+    }
+    if ($dur -lt 0 -or $rst -lt 0) { return }
+    $from = Get-PlLockoutMinutes -Value (Get-PlField $Items[$dur].Before 'Value')
+    $to = Get-PlLockoutMinutes -Value (Get-PlField $Items[$dur].After 'Value')
+    if ($null -eq $from -or $null -eq $to -or $from -eq $to) { return }
+    $windowFirst = ($to -lt $from)
+    if ($windowFirst -eq ($rst -lt $dur)) { return }
+    $swap = $Items[$dur]
+    $Items[$dur] = $Items[$rst]
+    $Items[$rst] = $swap
+}
+
 function Invoke-PlPlan {
     <#
     .SYNOPSIS
@@ -1115,6 +1167,7 @@ function Invoke-PlPlan {
         Send-PlMessage -Type 'ApplyResult' -Data $it
     }
     if ($todo.Count -eq 0) { return $summary }
+    Set-PlApplyOrder -Items $todo
     try { Test-PlJournalWritable }
     catch { throw ('The change journal cannot be written, so nothing was changed: ' + $_.Exception.Message) }
     if ($RestorePoint) {

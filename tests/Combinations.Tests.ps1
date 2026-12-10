@@ -411,6 +411,40 @@ Describe 'Every catalog check through plan, apply, verify, journal, restore and 
         $p[0].Note | Should -Match '^LOCKOUT RISK'
     }
 
+    It 'writes a lower lockout duration after the reset window and a higher one before it, as Windows requires (<Mode> from <From>)' -ForEach @(
+        @{ Mode = 'Default'; From = @(10, 15, 15); Want = @(10, 10, 10) }
+        @{ Mode = 'Default'; From = @(5, 30, 30); Want = @(10, 10, 10) }
+        @{ Mode = 'Recommended'; From = @(999, 1, 1); Want = @(10, 15, 15) }
+        @{ Mode = 'Recommended'; From = @(10, 10, 5); Want = @(10, 15, 15) }
+    ) {
+        Reset-TestEnv -Name 'lockout'
+        # Windows refuses a lockout duration shorter than the reset window and a window longer than the duration
+        # (0 is "until an administrator unlocks it"); secedit reports success and the value stays as it was.
+        Mock Set-PlSecPolState {
+            $v = [int](Get-PlField $Desired 'Value')
+            $d = [int](Read-TestState -Key 'SecPol|LockoutDuration' -Kind 'SecPol').Value
+            $r = [int](Read-TestState -Key 'SecPol|ResetLockoutCount' -Kind 'SecPol').Value
+            if ($Key -eq 'LockoutDuration' -and $v -gt 0 -and $v -lt $r) { return }
+            if ($Key -eq 'ResetLockoutCount' -and $d -gt 0 -and $v -gt $d) { return }
+            Write-TestState ('SecPol|' + $Key) ([pscustomobject]@{ Exists = $true; Value = $v })
+        }
+        $keys = @('LockoutBadCount', 'LockoutDuration', 'ResetLockoutCount')
+        for ($i = 0; $i -lt 3; $i++) { Write-TestState ('SecPol|' + $keys[$i]) ([pscustomobject]@{ Exists = $true; Value = $From[$i] }) }
+        $p = @(New-PlPlan -CheckIds @('ACCT-LOCKOUT') -Mode $Mode)
+        $s = Invoke-PlPlan -Items $p -Label 'lockout'
+        $s.Failed | Should -Be 0
+        $s.NotEffective | Should -Be 0
+        for ($i = 0; $i -lt 3; $i++) { [int](Read-TestState -Key ('SecPol|' + $keys[$i]) -Kind 'SecPol').Value | Should -Be $Want[$i] -Because $keys[$i] }
+        # The restore of that batch goes back the other way.
+        $j = Read-PlJournal -Path $script:Pl.JournalPath
+        $r = @(New-PlPlanFromJournal -Records $j.Records -Mode Restore)
+        foreach ($it in $r) { $it.Include = $true }
+        $rs = Invoke-PlPlan -Items $r -Label 'restore'
+        $rs.Failed | Should -Be 0
+        $rs.NotEffective | Should -Be 0
+        for ($i = 0; $i -lt 3; $i++) { [int](Read-TestState -Key ('SecPol|' + $keys[$i]) -Kind 'SecPol').Value | Should -Be $From[$i] -Because ('restored ' + $keys[$i]) }
+    }
+
     It 'refuses to start a batch when the journal cannot be written, and changes nothing' {
         Reset-TestEnv -Name 'nojournal'
         $script:Pl.JournalPath = Join-Path $TestDrive 'missing-folder/changes.jsonl'
