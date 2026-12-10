@@ -932,6 +932,7 @@ function Test-PlUserRightBaseline {
     $resolve = {
         param($list)
         foreach ($x in @($list)) {
+            if ($null -eq $x -or [string]$x -eq '') { continue }
             $s = ConvertTo-PlSidFromName ([string]$x)
             if ($s.StartsWith('?', [StringComparison]::Ordinal)) {
                 $hit = @($actual | Where-Object { [string]::Equals([string]$nameOf[$_], $s.Substring(1), [StringComparison]::OrdinalIgnoreCase) })
@@ -940,8 +941,11 @@ function Test-PlUserRightBaseline {
             $s
         }
     }
-    $expected = @(& $resolve (Get-PlList (Get-PlField $d 'expected')))
-    $default = @(& $resolve (Get-PlList (Get-PlField $d 'default')))
+    # @(...) around the lists: Get-PlList of an empty list writes nothing, which arrived as $null, and @($null)
+    # is one empty name, so every right the baseline gives to no one failed with "Missing: " (MSB-10301 and
+    # five more).
+    $expected = @(& $resolve @(Get-PlList (Get-PlField $d 'expected')))
+    $default = @(& $resolve @(Get-PlList (Get-PlField $d 'default')))
     $missing = @($expected | Where-Object { $actual -notcontains $_ })
     $extra = @($actual | Where-Object { $expected -notcontains $_ })
     $cur = 'No one'
