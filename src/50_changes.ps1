@@ -1008,10 +1008,17 @@ function New-PlPlanFromJournal {
             if ($null -eq $desired) { $desired = [pscustomobject]@{ Exists = $false } }
             $jid = [string](Get-PlField $e 'checkId' $allowed.CheckId)
             $jchk = $null; if ($jid) { $jchk = Get-PlCheckById $jid }
+            # The effects of a check describe its hardened setting, so they are quoted as the effects of the change
+            # only for a change that hardened. Restoring a Default, Off, restore or replay entry lifts no protection,
+            # and replaying one does not bring those effects.
+            $protective = ([string](Get-PlField $e 'action' '') -notin @('Default', 'Off', 'Restore', 'Replay'))
             $jeff = 'Writes back the value recorded before the change, so whatever that change protected against applies again.'
+            if (-not $protective) { $jeff = 'Writes back the value recorded before the change, which undoes it.' }
             if ($Mode -eq 'Replay') { $jeff = 'Applies the recorded change again.' }
             if ($null -ne $jchk -and [string](Get-PlField $jchk 'effects' '')) {
-                if ($Mode -eq 'Replay') { $jeff += ' Its side effects: ' + [string]$jchk.effects } else { $jeff += ' The original change''s side effects go away: ' + [string]$jchk.effects }
+                if (-not $protective) { $jeff += ' Side effects of this setting when hardened: ' + [string]$jchk.effects }
+                elseif ($Mode -eq 'Replay') { $jeff += ' Its side effects: ' + [string]$jchk.effects }
+                else { $jeff += ' The original change''s side effects go away: ' + [string]$jchk.effects }
             }
             $item = New-PlPlanItem -Target $t -Before $before -Desired $desired -Action $Mode -CheckId $jid -Title ([string](Get-PlField $e 'title' '')) -Source $src -Does ([string](Get-PlField $jchk 'does' '')) -SideEffects $jeff
         }

@@ -405,7 +405,11 @@ def entry_commands(row, is_admin=True, busy=False):
     before = limit_text(str(row.get('Before', '') or ''), 160)
     after = limit_text(str(row.get('After', '') or ''), 160)
     loc = str(row.get('Location', '') or '')
-    out.append(new_command('Restore', 'Restore the value from before this change...', 'Writes back {0} to {1}. Whatever the change protected against applies again.'.format(before, loc) + tail, 'E7A7', 'Journal', why=why, arg={'Records': [rec]}))
+    # Only a change that hardened protected against something (-in compares without regard to case).
+    undo = 'Whatever the change protected against applies again.'
+    if str(e.get('action', '') or '').casefold() in ('default', 'off', 'restore', 'replay'):
+        undo = 'That undoes the change.'
+    out.append(new_command('Restore', 'Restore the value from before this change...', 'Writes back {0} to {1}. {2}'.format(before, loc, undo) + tail, 'E7A7', 'Journal', why=why, arg={'Records': [rec]}))
     why2 = ''
     if str((e.get('after') or {}).get('Data', '') or '') == '<redacted>':
         why2 = 'The value was hidden in the journal because its name looked like a secret, so it cannot be written again.'

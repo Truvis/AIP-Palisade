@@ -309,8 +309,8 @@ Describe 'Restore / replay plans from journal files' {
     BeforeAll {
         $script:CatTarget = @((Get-PlCatalog).checks | ForEach-Object { @($_.targets) } | Where-Object { $_ -and $_.kind -eq 'Registry' -and -not $_.readonly -and -not $_.sensitive -and $_.path -like 'HKLM\*' }) | Select-Object -First 1
         function New-Rec {
-            param($Target, $Before, $After, [bool]$Trusted = $true, [bool]$Reversible = $true, [string]$Result = 'Applied')
-            $e = [ordered]@{ v = 1; id = [guid]::NewGuid().ToString(); batch = 'b'; time = '2026-01-01T00:00:00Z'; computer = 'PC1'; action = 'Harden'; kind = 'Registry'; key = (Get-PlTargetKey $Target); location = 'x'; target = $Target; before = $Before; after = $After; result = $Result; reversible = $Reversible; changed = $true }
+            param($Target, $Before, $After, [bool]$Trusted = $true, [bool]$Reversible = $true, [string]$Result = 'Applied', [string]$Action = 'Harden')
+            $e = [ordered]@{ v = 1; id = [guid]::NewGuid().ToString(); batch = 'b'; time = '2026-01-01T00:00:00Z'; computer = 'PC1'; action = $Action; kind = 'Registry'; key = (Get-PlTargetKey $Target); location = 'x'; target = $Target; before = $Before; after = $After; result = $Result; reversible = $Reversible; changed = $true }
             $json = ConvertTo-Json -InputObject $e -Depth 8 -Compress
             [pscustomobject]@{ Line = 1; Trusted = $Trusted; Entry = (ConvertFrom-Json -InputObject $json); Hash = '' }
         }
@@ -324,6 +324,21 @@ Describe 'Restore / replay plans from journal files' {
         $p.Count | Should -Be 1
         $p[0].Include | Should -BeTrue
         $p[0].After.Data | Should -Be 0
+    }
+    It 'says a restore lifts what a hardening protected against, and only undoes a change that hardened nothing' {
+        $b = @{ Exists = $true; Type = 'DWord'; Data = 0 }; $a = @{ Exists = $true; Type = 'DWord'; Data = 1 }
+        $h = @(New-PlPlanFromJournal -Records @((New-Rec -Target $script:CatTarget -Before $b -After $a)) -Mode Restore)[0]
+        $h.SideEffects | Should -BeLike 'Writes back the value recorded before the change, so whatever that change protected against applies again.*'
+        foreach ($act in @('Default', 'Off', 'Restore', 'Replay')) {
+            $rec = New-Rec -Target $script:CatTarget -Before $b -After $a -Action $act
+            $d = @(New-PlPlanFromJournal -Records @($rec) -Mode Restore)[0]
+            $d.SideEffects | Should -BeLike 'Writes back the value recorded before the change, which undoes it.*' -Because $act
+            $d.SideEffects | Should -Not -BeLike '*side effects go away*' -Because $act
+            $row = [pscustomobject]@{ Record = $rec; Trusted = $true; Before = '0'; After = '1'; Location = 'x' }
+            (@(Get-PlEntryCommands -Row $row) | Where-Object { $_.Id -eq 'Restore' }).Explain | Should -BeLike 'Writes back 0 to x. That undoes the change.*' -Because $act
+        }
+        $row = [pscustomobject]@{ Record = (New-Rec -Target $script:CatTarget -Before $b -After $a); Trusted = $true; Before = '0'; After = '1'; Location = 'x' }
+        (@(Get-PlEntryCommands -Row $row) | Where-Object { $_.Id -eq 'Restore' }).Explain | Should -BeLike 'Writes back 0 to x. Whatever the change protected against applies again.*'
     }
     It 'replays the AFTER value' {
         $rec = New-Rec -Target $script:CatTarget -Before @{ Exists = $true; Type = 'DWord'; Data = 0 } -After @{ Exists = $true; Type = 'DWord'; Data = 1 }
