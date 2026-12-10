@@ -296,10 +296,29 @@ function Get-PlWeakeningNote {
     $kind = [string](Get-PlField $Target 'kind')
     $idx = Get-PlCatalogTargetIndex
     $tk = Get-PlTargetKey $Target
+    $ref = $null
     if ($idx.ContainsKey($tk)) {
+        $ref = $Target
         if (-not $CheckId) { $CheckId = [string]$idx[$tk].CheckId }
-        $now = Test-PlTargetPass -Target $Target -State $Before
-        $then = Test-PlTargetPass -Target $Target -State (Get-PlStateForEval -Target $Target -Before $Before -Desired $Desired)
+    }
+    elseif ($kind -eq 'Registry') {
+        # A per-interface setting (NET-NETBT) is not in the static index: its check lists a target for each
+        # interface there is now, and the one with this key says what passes. The check is found by the path,
+        # and the target taken from the check, not from the entry, which a change file could have written.
+        $path = [string](Get-PlField $Target 'path'); $name = [string](Get-PlField $Target 'name')
+        foreach ($d in @(Get-PlDynAllowRules)) {
+            if (-not (Test-PlRegex -Text $path -Pattern $d.PathRe) -or -not [string]::Equals($name, $d.Name, [StringComparison]::OrdinalIgnoreCase)) { continue }
+            $chk = Get-PlCheckById $d.CheckId
+            if ($null -eq $chk) { continue }
+            foreach ($ct in @(Get-PlCheckTargets -Check $chk)) {
+                if ((Get-PlTargetKey $ct) -eq $tk) { $ref = $ct; $CheckId = [string]$d.CheckId; break }
+            }
+            if ($null -ne $ref) { break }
+        }
+    }
+    if ($null -ne $ref) {
+        $now = Test-PlTargetPass -Target $ref -State $Before
+        $then = Test-PlTargetPass -Target $ref -State (Get-PlStateForEval -Target $ref -Before $Before -Desired $Desired)
         if ($now -eq 'Pass' -and $then -ne 'Pass') { return ($CheckId + ' passes now and would not afterwards.') }
         return ''
     }
