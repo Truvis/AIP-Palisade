@@ -113,26 +113,27 @@ function Test-PlProfileData {
     $errs = New-Object System.Collections.Generic.List[string]
     if (-not (Test-PlJsonObject $Data)) { $errs.Add('The profile is not a JSON object.'); return $errs.ToArray() }
     foreach ($n in @(Get-PlJsonFieldNames $Data)) { if ($script:PlProfileFields -cnotcontains $n) { $errs.Add("Unknown field '$n'.") } }
-    $fmt = Get-PlField $Data 'format'
+    # Get-PlJsonField, not Get-PlField: the pipeline would unroll ["T"] to "T" and [null] to nothing.
+    $fmt = Get-PlJsonField $Data 'format'
     if ($fmt -isnot [string] -or $fmt -cne $script:PlProfileFormat) { $errs.Add("format must be '$($script:PlProfileFormat)'.") }
-    $name = Get-PlField $Data 'name'
+    $name = Get-PlJsonField $Data 'name'
     if ($name -isnot [string] -or $name.Trim().Length -eq 0 -or $name.Length -gt 60) { $errs.Add('name must be text of 1 to 60 characters.') }
     foreach ($f in @('description', 'caution')) {
-        $v = Get-PlField $Data $f
+        $v = Get-PlJsonField $Data $f
         if ($null -ne $v -and ($v -isnot [string] -or $v.Length -gt 600)) { $errs.Add("$f must be text of at most 600 characters.") }
     }
     if ([string](Get-PlField $Data 'description' '') -eq '') { $errs.Add('description is required.') }
-    $tags = Get-PlJsonArray (Get-PlField $Data 'basedOn')
+    $tags = Get-PlJsonArray (Get-PlJsonField $Data 'basedOn')
     foreach ($tg in $tags) { if ($tg -isnot [string] -or $script:PlProfileTags -cnotcontains $tg) { $errs.Add("basedOn: '$tg' is not one of $($script:PlProfileTags -join ', ').") } }
     $seen = (New-PlMap)
-    $entries = Get-PlJsonArray (Get-PlField $Data 'checks')
+    $entries = Get-PlJsonArray (Get-PlJsonField $Data 'checks')
     foreach ($e in $entries) {
         $id = $null; $mode = 'Recommended'
         if ($e -is [string]) { $id = $e }
         elseif (Test-PlJsonObject $e) {
             foreach ($n in @(Get-PlJsonFieldNames $e)) { if (@('id', 'mode') -cnotcontains $n) { $errs.Add("checks: unknown field '$n'.") } }
-            $id = Get-PlField $e 'id'
-            $m = Get-PlField $e 'mode'
+            $id = Get-PlJsonField $e 'id'
+            $m = Get-PlJsonField $e 'mode'
             if ($null -ne $m) { $mode = $m }
         }
         if ($id -isnot [string] -or $id.Length -eq 0) { $errs.Add('checks: every entry needs a check id.'); continue }
@@ -145,7 +146,7 @@ function Test-PlProfileData {
         elseif (-not (Test-PlCheckSupportsMode -Check $chk -Mode $mode)) { $errs.Add("$($id): has no $mode state.") }
     }
     $xseen = (New-PlMap)
-    foreach ($x in (Get-PlJsonArray (Get-PlField $Data 'exclude'))) {
+    foreach ($x in (Get-PlJsonArray (Get-PlJsonField $Data 'exclude'))) {
         if ($x -isnot [string]) { $errs.Add('exclude: entries must be check ids.'); continue }
         $chk = Get-PlCheckById $x
         if ($null -eq $chk) { $errs.Add("exclude: $($x): no such check in this version of Palisade."); continue }
@@ -176,7 +177,12 @@ function Resolve-PlProfileChecks {
     }
     foreach ($e in @(Get-PlList (Get-PlField $Data 'checks'))) {
         if ($e -is [string]) { $id = $e; $mode = 'Recommended' }
-        else { $id = [string](Get-PlField $e 'id'); $mode = [string](Get-PlField $e 'mode' 'Recommended') }
+        else {
+            $id = [string](Get-PlField $e 'id')
+            # "mode": null is the default mode, as Test-PlProfileData reads it, not an empty one.
+            $mode = [string](Get-PlField $e 'mode')
+            if (-not $mode) { $mode = 'Recommended' }
+        }
         $chk = Get-PlCheckById $id
         if ($null -ne $chk) { $sel[[string]$chk.id] = $mode }
     }
@@ -373,9 +379,14 @@ function New-PlProfileData {
     #>
     param([string]$Name, [string]$Description, [string[]]$CheckIds, [ValidateSet('Recommended', 'Default', 'Off')][string]$Mode = 'Recommended')
     $checks = New-Object System.Collections.Generic.List[object]
+    # A check is listed once, as the catalog spells it: ids are matched without regard to case, so NET-LLMNR and
+    # net-llmnr are one check, and a profile that lists a check twice is refused.
+    $listed = (New-PlMap)
     foreach ($id in (Get-PlUniqueStrings $CheckIds)) {
         $chk = Get-PlCheckById $id
         $cid = [string]$id; if ($null -ne $chk) { $cid = [string]$chk.id }
+        if ($listed.ContainsKey($cid)) { continue }
+        $listed[$cid] = $true
         if ($Mode -eq 'Recommended') { $checks.Add($cid) } else { $checks.Add([ordered]@{ id = $cid; mode = $Mode }) }
     }
     return [ordered]@{ format = $script:PlProfileFormat; name = $Name; description = $Description; checks = $checks.ToArray() }

@@ -215,6 +215,30 @@ function Get-PlField {
     return $p.Value
 }
 
+function Get-PlJsonField {
+    <#
+    .SYNOPSIS
+        Reads a field of parsed JSON exactly as it was parsed: an array stays an array, whatever it holds.
+    .DESCRIPTION
+        Get-PlField hands its value to the pipeline, which unrolls an array: ["T"] arrives as "T", [null] as
+        $null and [["x"]] as ["x"], so a test for text passes a list. Validation of files from elsewhere reads
+        with this instead. Assign the result; wrapping the call in @( ) would unroll it again.
+    .PARAMETER Object
+        The object or hashtable to read from; $null is allowed.
+    .PARAMETER Name
+        Property or key name.
+    #>
+    param($Object, [string]$Name)
+    if ($null -eq $Object) { return $null }
+    if ($Object -is [System.Collections.IDictionary]) {
+        if ($Object.Contains($Name)) { return , $Object[$Name] }
+        return $null
+    }
+    $p = $Object.PSObject.Properties[$Name]
+    if ($null -eq $p) { return $null }
+    return , $p.Value
+}
+
 function Get-PlUniqueStrings {
     <#
     .SYNOPSIS
