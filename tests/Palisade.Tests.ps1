@@ -1098,17 +1098,19 @@ Describe 'Window definitions' -Tag 'Windows' -Skip:($env:OS -ne 'Windows_NT') {
         $out = Invoke-ThemeSta -Body @'
 $defs = [ordered]@{ PlMainXaml = $script:PlMainXaml; PlReviewXaml = $script:PlReviewXaml; PlItemXaml = $script:PlItemXaml; PlAboutXaml = $script:PlAboutXaml }
 if ($defs.Count -ne 4) { 'expected the main window, the review dialog, the details window and the About window' }
-foreach ($theme in @($script:PlThemeNames)) {
-    $script:PlTheme = $theme
-    $own = ((Get-PlThemeVariant -Theme $theme) -eq 'Own')
-    $colors = Get-PlThemeColors -Theme $theme
+# Not $theme: names are not case-sensitive, and Palisade's -Theme parameter only takes the four names of the command line.
+foreach ($themeName in @($script:PlThemeNames)) {
+    $script:PlTheme = $themeName
+    $own = ((Get-PlThemeVariant -Theme $themeName) -eq 'Own')
+    $colors = Get-PlThemeColors -Theme $themeName
     foreach ($name in @($defs.Keys)) {
         $x = [string]$defs[$name]
-        $tag = $theme + ' ' + $name + ': '
+        $tag = $themeName + ' ' + $name + ': '
         $w = New-PlWindow -Xaml $x
         $win = $w.Window
         foreach ($m in [regex]::Matches($x, 'x:Name="([^"]+)"')) { if ($null -eq $w.C[$m.Groups[1].Value]) { $tag + 'missing ' + $m.Groups[1].Value } }
-        $n = [regex]::Matches($x, '<(?:Button|TabItem)\b').Count
+        # Not \b: it would also count each <TabItem.Header> property element as a tab.
+        $n = [regex]::Matches($x, '<(?:Button|TabItem)[\s/>]').Count
         $icons = [regex]::Matches($x, 'Style="\{StaticResource (?:Tab)?Icon\}"').Count
         if ($icons -lt $n) { $tag + "only $icons icons for $n buttons and tabs" }
         foreach ($m in [regex]::Matches($x, '<(?:Button|CheckBox|ComboBox) x:Name="([^"]+)"')) {
@@ -1117,14 +1119,14 @@ foreach ($theme in @($script:PlThemeNames)) {
         }
         foreach ($k in @($colors.Keys)) { if ($win.Resources[('Pl.' + [string]$k)] -isnot [System.Windows.Media.Brush]) { $tag + 'no brush for ' + $k } }
         if ($win.Background -isnot [System.Windows.Media.SolidColorBrush]) { $tag + 'the window has no background brush' }
-        elseif ($theme -ne 'Contrast' -and [string]$win.Background.Color -ne ('#FF' + ([string]$colors['Win']).Substring(1))) { $tag + 'the background is ' + [string]$win.Background.Color }
+        elseif ($themeName -ne 'Contrast' -and [string]$win.Background.Color -ne ('#FF' + ([string]$colors['Win']).Substring(1))) { $tag + 'the background is ' + [string]$win.Background.Color }
         if ($win.Foreground -isnot [System.Windows.Media.SolidColorBrush]) { $tag + 'the window has no text brush' }
         $bar = $win.FindName('PlChromeBar')
         $chrome = [System.Windows.Shell.WindowChrome]::GetWindowChrome($win)
         if ($own -ne ($null -ne $bar)) { $tag + 'title bar frame present: ' + ($null -ne $bar) }
-        if (($theme -eq 'Graphite') -ne ($null -ne $chrome)) { $tag + 'own title bar attached: ' + ($null -ne $chrome) }
+        if (($themeName -eq 'Graphite') -ne ($null -ne $chrome)) { $tag + 'own title bar attached: ' + ($null -ne $chrome) }
         if ($own) {
-            if (($bar.Visibility -eq [System.Windows.Visibility]::Visible) -ne ($theme -eq 'Graphite')) { $tag + 'title bar shown: ' + [string]$bar.Visibility }
+            if (($bar.Visibility -eq [System.Windows.Visibility]::Visible) -ne ($themeName -eq 'Graphite')) { $tag + 'title bar shown: ' + [string]$bar.Visibility }
             foreach ($b in @('BtnChromeMin', 'BtnChromeMax', 'BtnChromeClose', 'TxtChromeTitle', 'PlChromeFrame')) { if ($null -eq $win.FindName($b)) { $tag + 'missing ' + $b } }
         }
         $win.Close()

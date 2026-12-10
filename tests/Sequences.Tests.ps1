@@ -118,6 +118,7 @@ Describe 'Operations in every order, replayed from the sequence corpus' {
     }
 
     It 'the corpus was written for this catalog' {
+        Reset-SeqEnv
         foreach ($id in @($script:SeqCorpus.checks)) {
             $chk = Get-PlCheckById ([string]$id)
             $chk | Should -Not -BeNullOrEmpty -Because $id

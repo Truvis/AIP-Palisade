@@ -546,8 +546,9 @@ foreach ($case in @($corpus.cases)) {
         Invoke-PlItemCommand -Command $cmd -Kind $kind -Row $case.Row
         $tried++
         $met[($kind + '/' + [string]$cmd.Id + '/' + [string]$cmd.Enabled)] = $true
-        $seen = ($script:Seen.Count -gt 0 -or [int]$c.Tabs.SelectedIndex -ne 0 -or [string]$c.TxtStatus.Text -cne 'before')
-        if (-not $seen) { $name + ': ' + $cmd.Id + ' (enabled: ' + $cmd.Enabled + ') did nothing that can be seen' }
+        # Not $seen: names are not case-sensitive, and at the top of this runspace that is $script:Seen itself.
+        $visible = ($script:Seen.Count -gt 0 -or [int]$c.Tabs.SelectedIndex -ne 0 -or [string]$c.TxtStatus.Text -cne 'before')
+        if (-not $visible) { $name + ': ' + $cmd.Id + ' (enabled: ' + $cmd.Enabled + ') did nothing that can be seen' }
         if (@($script:Seen | Where-Object { $_ -like 'message `[Palisade error`]*' }).Count -gt 0) { $name + ': ' + $cmd.Id + ' ended in an error: ' + ($script:Seen -join '; ') }
         $jobs = @($script:Seen | Where-Object { $_ -like 'job *' })
         if ($cmd.Enabled -and $tasks -contains [string]$cmd.Id) {
