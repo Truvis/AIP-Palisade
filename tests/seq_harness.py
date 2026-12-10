@@ -110,6 +110,9 @@ class Engine:
                     continue
                 planned.add(k)
                 before = self.read(t)
+                # New-PlPlan leaves a service that is not installed as it is: Palisade does not install services.
+                if t['kind'] == 'Service' and before is not None and not bool(ch.f(before, 'Exists', True)):
+                    continue
                 if mode == 'Recommended':
                     if passes(t, before):
                         continue

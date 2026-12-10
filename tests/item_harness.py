@@ -563,6 +563,11 @@ def build_row(check, os, states, is_admin=True, runtime='Pass'):
     return res
 
 
+def not_installed(t, before):
+    """New-PlPlan leaves a service that is not installed as it is, in every mode: Palisade does not install services."""
+    return t['kind'] == 'Service' and before is not None and not bool(ch.f(before, 'Exists', True))
+
+
 def plan_count(check, os, states, mode):
     """How many settings New-PlPlan would put in a plan for one check."""
     if not ch.applies(check, os):
@@ -575,6 +580,8 @@ def plan_count(check, os, states, mode):
         if desired is None:
             continue
         desired = resolve_type(t, before, desired)
+        if not_installed(t, before):
+            continue
         if before is not None:
             if mode == 'Recommended':
                 if ch.target_pass(t, before, os, ch.FNS) == 'Pass':
@@ -708,6 +715,9 @@ def apply_mode(check, os, states, mode):
             out.append(before)
             continue
         desired = resolve_type(t, before, desired)
+        if not_installed(t, before):
+            out.append(before)
+            continue
         if before is not None:
             if mode == 'Recommended':
                 if ch.target_pass(t, before, os, ch.FNS) == 'Pass':

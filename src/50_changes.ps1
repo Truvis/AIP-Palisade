@@ -495,6 +495,9 @@ function New-PlPlan {
             try { $before = Get-PlTargetState $t } catch { $err = $_.Exception.Message }
             # The baseline transcription does not record value types; an existing value's type wins.
             $desired = Resolve-PlDesiredType -Target $t -Before $before -Desired $desired
+            # A service that is not installed is left as it is in every mode: Palisade does not install services, so
+            # a plan to give it a start type (RA-SSHD at the Windows default without OpenSSH Server) could only fail.
+            if ([string](Get-PlField $t 'kind') -eq 'Service' -and $null -ne $before -and -not [bool](Get-PlField $before 'Exists' $true)) { continue }
             if ($null -ne $before) {
                 if ($Mode -eq 'Recommended') { if ((Test-PlTargetPass -Target $t -State $before) -eq 'Pass') { continue } }
                 elseif (Test-PlStateEqual -Target $t -A $before -B $desired) { continue }
