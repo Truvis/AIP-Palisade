@@ -4,6 +4,27 @@ Scope: every feature of Palisade 1.0 (then called Bulwark) and every combination
 
 Tags follow the project convention: [VERIFIED: source], [INFERENCE: basis], [ASSUMPTION: basis], [SPECULATION].
 
+## 1.13.1: three playful themes, Cyberpunk, Starship and Phosphor
+
+One message: "lets also build more themes like cyberpunk and startrek".
+
+### What changed
+
+- Three dark themes with Palisade's own controls and title bar: Cyberpunk (night violet surfaces, cyan text and icons, a hot pink wordmark, a signal-yellow Scan button), Starship (a bridge console: black panels, orange and peach readouts, lavender buttons with black labels, pale blue icons) and Phosphor (a green-screen terminal: phosphor green on black-green). Each is a column of the colour table (`$script:PlThemeTable`) and a row of `$script:PlThemeInfo`; nothing else in the code knows a theme by name.
+- The status colours keep their meaning in every theme: red for Fail and High, amber for Warn, green for Pass, blue for Info, violet for NeedsAdmin. In Phosphor, where the text itself is green, Pass is a lighter green and the others stay what they are.
+- `-Theme` takes the three names, the Theme box lists them after Forest, and the help and README count nine themes.
+
+### Decided
+
+- "startrek" became Starship. Star Trek and the look of its consoles (LCARS) are trademarks of their owner, and Palisade is a public repository under the MIT License: the theme takes the colours of a starship console (orange, peach, lavender, pale blue on black) without the name or the shapes.
+- A theme is colours only, as the six before it. A font per theme (a monospaced one for Phosphor) would change the width of every column and button, and was left out.
+
+### Checked
+
+- `tools/themecheck.py`: 54 contrast pairs in each of the nine enforced themes, 0 findings. The three new columns were measured against the same pairs before they were written (a scratch script that imports the pairs of the tool).
+- Drawn off screen at 125 % with a real scan of the test PC (the script of 1.13.0's pictures): the Overview and Security settings tabs in each new theme. The three pictures in the README come from that run; the check for private names passed on each.
+- Tests: the theme tests list the three names (the parameter, the Theme box, the variant and the dark title bar of each, and the window switching to each while open). The full suite passed in Windows PowerShell 5.1 and in PowerShell 7: 6,077 of 6,078 tests in each, the one skipped being R-36, which needs a session without elevation.
+
 ## 1.13.0: reports of the parts you choose, in five formats, and reads that fail are said
 
 Four messages. "are there any performance improvements we could do or fall back checks? can we confirm everything is correct and right? do we have everything described right? Can we also build out the ability to generate audit reports and select category types or a full and also output in different formats.", "make sure we test all of this", and, after the first draft of this release was reviewed, "did we complete verything?" and "lets finish the rest". The second pass took the fallbacks the first had left as residual risks (R-148 to R-154). Two more came before the merge: "ok reconnected, take the pictures" and "About needs to have the same copyright style that the linux control panel has" and "add the contact email too" (R-155).
