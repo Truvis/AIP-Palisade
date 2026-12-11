@@ -882,6 +882,36 @@ Describe 'Event logs (1.11.0): every log listed, switched on or off, and restore
     }
 }
 
+Describe 'Snapshots read each shared policy key once (1.11.0)' {
+    It 'does not read the WOW6432Node paths of the shared policy keys' {
+        $script:ReadPaths = New-Object System.Collections.Generic.List[string]
+        Mock Get-PlCatalog { [pscustomobject]@{ checks = @() } }
+        Mock Get-PlRegValues { $script:ReadPaths.Add($Path); @() }
+        Mock Get-PlRegSubKeyNames { @() }
+        foreach ($c in @('Get-PlServiceTable', 'Get-PlAuditTable', 'Get-PlSecPolTable', 'Get-PlMpPreference', 'Get-NetFirewallProfile', 'Get-NetFirewallRule',
+                'Initialize-PlFeatureCache', 'Get-ScheduledTask', 'Get-PlStartupEntries', 'Get-PlStartupItemEntries', 'Get-PlEventLogTable')) {
+            Mock -CommandName $c -MockWith { throw 'not read in this test' }
+        }
+        $null = @(Get-PlSnapshotEntries)
+        @($script:ReadPaths | Where-Object { $_ -match 'WOW6432Node' }).Count | Should -Be 0
+        $script:ReadPaths | Should -Contain 'HKLM\SOFTWARE\Policies'
+        $script:ReadPaths | Should -Contain 'HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies'
+    }
+    It 'sets aside what an older reference recorded under them, and still compares the shared key' {
+        $e = [pscustomobject]@{ Area = 'Policy'; Key = 'REGISTRY|HKLM\SOFTWARE\POLICIES\MICROSOFT\WINDOWS\SYSTEM|ENABLESMARTSCREEN'; Label = 'x'; Value = 'REG_DWORD 0 (0x0)'; CheckId = '' }
+        $mk = { param($k, $v) [pscustomobject]@{ Area = 'Policy'; Key = $k; Label = 'x'; Value = $v; CheckId = '' } }
+        $ref = [pscustomobject]@{ format = 1; areas = @('Policy'); entries = @(
+            (& $mk 'REGISTRY|HKLM\SOFTWARE\POLICIES\MICROSOFT\WINDOWS\SYSTEM|ENABLESMARTSCREEN' 'REG_DWORD 1 (0x1)'),
+            (& $mk 'REGISTRY|HKLM\SOFTWARE\WOW6432NODE\POLICIES\MICROSOFT\WINDOWS\SYSTEM|ENABLESMARTSCREEN' 'REG_DWORD 1 (0x1)'),
+            (& $mk 'REGISTRY|HKLM\SOFTWARE\WOW6432NODE\POLICIES|TOPVALUE' 'REG_DWORD 1 (0x1)'),
+            (& $mk 'REGISTRY|HKLM\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Policies\System|EnableLUA' 'REG_DWORD 1 (0x1)'),
+            (& $mk 'REGISTRY|HKLM\SOFTWARE\WOW6432NODE\POLICYSTORE|X' 'REG_DWORD 1 (0x1)')) }
+        $rows = @(Compare-PlSnapshot -Reference $ref -Entries @($e) -Unread @())
+        ($rows | ForEach-Object { $_.Change + ' ' + $_.Key }) -join ' | ' | Should -Be ('Changed REGISTRY|HKLM\SOFTWARE\POLICIES\MICROSOFT\WINDOWS\SYSTEM|ENABLESMARTSCREEN | ' +
+            'Only in reference REGISTRY|HKLM\SOFTWARE\WOW6432NODE\POLICYSTORE|X')
+    }
+}
+
 Describe 'Engine caches' {
     It 'parses the catalog and rules once per runspace, across state resets' {
         $a = Get-PlCatalog; $ra = Get-PlRules

@@ -14514,6 +14514,10 @@ $script:PlSnapshotFormat = 1
 # its own areas (or none, before 1.10.0): an area it lacks is left out of a comparison, not read as "all removed".
 $script:PlSnapshotBaseAreas = @('Setting', 'Policy', 'Service', 'Audit', 'SecPol', 'Defender', 'Firewall', 'FirewallRule', 'Feature', 'Task')
 $script:PlSnapshotAreas = @($script:PlSnapshotBaseAreas) + @('StartupKey', 'StartupItem', 'EventLog')
+# Keys of the WOW6432Node paths of the two shared policy keys, which Palisade recorded up to 1.10.1. They hold
+# the very values of HKLM\SOFTWARE\Policies and CurrentVersion\Policies, which are still compared, so a reference
+# entry under them is set aside instead of being reported as only in the reference.
+$script:PlSnapshotMirrorRe = '(?i)^REGISTRY\|HKLM\\SOFTWARE\\WOW6432NODE\\(?:MICROSOFT\\WINDOWS\\CURRENTVERSION\\)?POLICIES[\\|]'
 # A snapshot of a busy computer is about 1 MB. A file somebody hands over is read into memory whole.
 $script:PlMaxSnapshotBytes = 67108864
 $script:PlMaxPolicyKeys = 5000
@@ -14743,9 +14747,11 @@ function Get-PlSnapshotEntries {
     $queue = New-Object System.Collections.Generic.Queue[object]
     # The CurrentVersion\Policies keys hold Windows defaults (UAC, Explorer), so the inventory does not list
     # them as configured; against a reference snapshot their defaults cancel out, so they are compared here.
-    $roots = @('HKLM\SOFTWARE\Policies', 'HKLM\SOFTWARE\WOW6432Node\Policies', 'HKCU\SOFTWARE\Policies',
-        'HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies', 'HKLM\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Policies',
-        'HKCU\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies')
+    # Their WOW6432Node paths are not read: both keys are shared between the 64-bit and 32-bit views ("one
+    # physical copy of the key is mapped into each logical view", Registry Keys Affected by WOW64, Microsoft
+    # Learn), so every value would be recorded twice. See $script:PlSnapshotMirrorRe for older references.
+    $roots = @('HKLM\SOFTWARE\Policies', 'HKCU\SOFTWARE\Policies',
+        'HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies', 'HKCU\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies')
     foreach ($r in $roots) { $queue.Enqueue(@($r, 0)) }
     $keysSeen = 0
     while ($queue.Count -gt 0 -and $keysSeen -lt $script:PlMaxPolicyKeys) {
@@ -14953,6 +14959,7 @@ function Compare-PlSnapshot {
     $ref = (New-PlMap)
     foreach ($e in @(Get-PlList (Get-PlField $Reference 'entries'))) {
         if ($null -eq $e -or $skip.ContainsKey([string](Get-PlField $e 'Area' ''))) { continue }
+        if ([string](Get-PlField $e 'Area' '') -eq 'Policy' -and (Test-PlRegex -Text ([string]$e.Key) -Pattern $script:PlSnapshotMirrorRe)) { continue }
         $ref[[string]$e.Key] = $e
     }
     $rows = New-Object System.Collections.Generic.List[object]

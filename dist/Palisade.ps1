@@ -10622,6 +10622,7 @@ function Get-PlInventory {
 $script:PlSnapshotFormat = 1
 $script:PlSnapshotBaseAreas = @('Setting', 'Policy', 'Service', 'Audit', 'SecPol', 'Defender', 'Firewall', 'FirewallRule', 'Feature', 'Task')
 $script:PlSnapshotAreas = @($script:PlSnapshotBaseAreas) + @('StartupKey', 'StartupItem', 'EventLog')
+$script:PlSnapshotMirrorRe = '(?i)^REGISTRY\|HKLM\\SOFTWARE\\WOW6432NODE\\(?:MICROSOFT\\WINDOWS\\CURRENTVERSION\\)?POLICIES[\\|]'
 $script:PlMaxSnapshotBytes = 67108864
 $script:PlMaxPolicyKeys = 5000
 function Add-PlSnapshotUnread {
@@ -10769,9 +10770,8 @@ function Get-PlSnapshotEntries {
     }
     Send-PlMessage -Type 'Progress' -Data @{ Text = 'Snapshot: policy values...' }
     $queue = New-Object System.Collections.Generic.Queue[object]
-    $roots = @('HKLM\SOFTWARE\Policies', 'HKLM\SOFTWARE\WOW6432Node\Policies', 'HKCU\SOFTWARE\Policies',
-        'HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies', 'HKLM\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Policies',
-        'HKCU\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies')
+    $roots = @('HKLM\SOFTWARE\Policies', 'HKCU\SOFTWARE\Policies',
+        'HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies', 'HKCU\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies')
     foreach ($r in $roots) { $queue.Enqueue(@($r, 0)) }
     $keysSeen = 0
     while ($queue.Count -gt 0 -and $keysSeen -lt $script:PlMaxPolicyKeys) {
@@ -10923,6 +10923,7 @@ function Compare-PlSnapshot {
     $ref = (New-PlMap)
     foreach ($e in @(Get-PlList (Get-PlField $Reference 'entries'))) {
         if ($null -eq $e -or $skip.ContainsKey([string](Get-PlField $e 'Area' ''))) { continue }
+        if ([string](Get-PlField $e 'Area' '') -eq 'Policy' -and (Test-PlRegex -Text ([string]$e.Key) -Pattern $script:PlSnapshotMirrorRe)) { continue }
         $ref[[string]$e.Key] = $e
     }
     $rows = New-Object System.Collections.Generic.List[object]
