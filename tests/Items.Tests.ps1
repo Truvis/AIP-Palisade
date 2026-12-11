@@ -254,6 +254,78 @@ $w.Window.Close()
         ($out -join "`n") | Should -Be 'done'
     }
 
+    It 'builds the Export report window: the full report as HTML, CSV and JSON first, parts of the scan that can be ticked, and the choice it reads' {
+        $out = Invoke-InSta -Body @'
+$script:Ui = @{ ReportLast = $null; ReportC = $null; ReportOpen = $false; ReportBase = ''; Window = $null; C = @{}; LastScan = $null }
+$script:HandlerErrors = New-Object System.Collections.Generic.List[string]
+function Show-PlError { param($ErrorRecord) $script:HandlerErrors.Add([string]$ErrorRecord) }
+$results = @(foreach ($id in @('CRED-LSAPPL', 'AV-RTP')) { $r = New-PlResult -Check (Get-PlCheckById $id); Set-PlResultStatus $r 'Pass'; $r })
+$it = New-PlInvItem -Kind 'Service' -Name 'x'; $it.Collector = 'Services'
+$scan = [pscustomobject]@{ Started = [datetime]'2026-12-01T10:00:00'; Results = $results; Inventory = @($it) }
+$w = New-PlReportWindow -Scan $scan
+$c = $w.C
+$click = { param($b) $b.RaiseEvent((New-Object System.Windows.RoutedEventArgs([System.Windows.Controls.Button]::ClickEvent))) }
+if (-not $c.ChkReportFull.IsChecked) { 'the full report is not the first choice' }
+$f = @(Get-PlReportFormatBoxes | Where-Object { $c[$_.Box].IsChecked } | ForEach-Object { $_.Format }) -join ','
+if ($f -ne 'Html,Csv,Json') { 'first formats ' + $f }
+if (-not $c.ChkReportOpen.IsChecked) { 'Open is not ticked at first' }
+if ($c.PnlReportChecks.Children.Count -ne @((Get-PlCatalog).categories).Count) { 'category boxes: ' + $c.PnlReportChecks.Children.Count }
+if ($c.PnlReportInv.Children.Count -ne $script:PlReportAreas.Count) { 'inventory boxes: ' + $c.PnlReportInv.Children.Count }
+$byId = @{}
+foreach ($b in @($c.PnlReportChecks.Children) + @($c.PnlReportInv.Children)) { $byId[[string]$b.Tag.Id] = $b }
+if (-not $byId['CRED'].IsEnabled -or -not $byId['AV'].IsEnabled) { 'a category of the scan cannot be ticked' }
+if ($byId['FW'].IsEnabled) { 'a category the scan did not check can be ticked' }
+if (-not $byId['Tasks'].IsEnabled) { 'a part of the inventory of a scan with the inventory cannot be ticked' }
+if ([string]$byId['CRED'].Content -cne 'CRED  Credential Protection (1 checks)') { 'label ' + $byId['CRED'].Content }
+if ([string]$byId['Services'].Content -cne 'Services (1 items)') { 'label ' + $byId['Services'].Content }
+if ([string]$byId['AuditPolicy'].Content -cne 'Audit policy (0 subcategories)') { 'label ' + $byId['AuditPolicy'].Content }
+if ($c.GrdReportParts.IsEnabled) { 'the parts can be ticked while the full report is' }
+if ([string]$c.TxtReportHint.Text -cne 'The full report, as Html, Csv, Json.') { 'hint ' + $c.TxtReportHint.Text }
+if (-not $c.BtnReportSave.IsDefault -or -not $c.BtnReportCancel.IsCancel) { 'Save is not the default button or Cancel not the cancel button' }
+$c.ChkReportFull.IsChecked = $false
+Update-PlReportWindowState -C $c
+if ($c.BtnReportSave.IsEnabled) { 'Save can be clicked with no part ticked' }
+if ([string]$c.TxtReportHint.Text -cne 'Tick at least one part, or the full report.') { 'hint ' + $c.TxtReportHint.Text }
+if (-not $c.GrdReportParts.IsEnabled) { 'the parts cannot be ticked without the full report' }
+& $click $c.BtnReportAll
+$ch = Get-PlReportWindowChoice -C $c
+$want = (@('AV', 'CRED') + @($script:PlReportAreas.Keys)) -join ','
+if ((@($ch.Names) -join ',') -cne $want) { 'Tick all ticked ' + (@($ch.Names) -join ',') }
+if ($byId['FW'].IsChecked) { 'Tick all ticked a part the scan does not hold' }
+& $click $c.BtnReportNone
+$byId['CRED'].IsChecked = $true
+$c.ChkReportMd.IsChecked = $true; $c.ChkReportHtml.IsChecked = $false; $c.ChkReportCsv.IsChecked = $false; $c.ChkReportJson.IsChecked = $false
+$c.ChkReportOpen.IsChecked = $false
+Update-PlReportWindowState -C $c
+$ch = Get-PlReportWindowChoice -C $c
+if ($ch.Error) { 'error ' + $ch.Error }
+if ((@($ch.Formats) -join ',') -cne 'Markdown') { 'formats ' + (@($ch.Formats) -join ',') }
+if ([string]$ch.Scope.Label -cne 'Parts: Credential Protection') { 'scope ' + $ch.Scope.Label }
+if ($ch.Open) { 'Open read as ticked' }
+if ([string]$c.TxtReportHint.Text -cne '1 part(s), as Markdown.') { 'hint ' + $c.TxtReportHint.Text }
+$c.ChkReportMd.IsChecked = $false
+if ((Get-PlReportWindowChoice -C $c).Error -cne 'Tick at least one format.') { 'no format is not refused' }
+$c.ChkReportMd.IsChecked = $true
+$script:Ui.ReportLast = Get-PlReportWindowChoice -C $c
+$w.Window.Close()
+$w2 = New-PlReportWindow -Scan $scan
+if ($w2.C.ChkReportFull.IsChecked) { 'the last choice of parts is not kept' }
+if (-not $w2.C.ChkReportMd.IsChecked -or $w2.C.ChkReportHtml.IsChecked) { 'the last formats are not kept' }
+$kept = @(@($w2.C.PnlReportChecks.Children) | Where-Object { $_.IsChecked } | ForEach-Object { $_.Tag.Id })
+if (($kept -join ',') -cne 'CRED') { 'kept parts ' + ($kept -join ',') }
+$w2.Window.Close()
+$noInv = [pscustomobject]@{ Started = [datetime]'2026-12-01T10:00:00'; Results = $results; Inventory = $null }
+$w3 = New-PlReportWindow -Scan $noInv
+$inv = @(@($w3.C.PnlReportInv.Children) | Where-Object { $_.IsEnabled })
+if ($inv.Count -ne 0) { 'a scan without the inventory offers its parts' }
+if ([string]$w3.C.TxtReportSub.Text -notlike '*The inventory was not part of this scan.') { 'sub ' + $w3.C.TxtReportSub.Text }
+$w3.Window.Close()
+foreach ($e in $script:HandlerErrors) { 'handler error ' + $e }
+'done'
+'@
+        ($out -join "`n") | Should -Be 'done'
+    }
+
     It 'fills the details window for rows of every kind: one visible slot per command, labelled and enabled as the command says' {
         $out = Invoke-InSta -Body @'
 $script:Ui = @{ Busy = $false; ItemText = ''; ItemChoice = $null; ItemOpen = $false; C = @{} }

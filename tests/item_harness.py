@@ -938,7 +938,7 @@ def sample_items(kinds, labels):
                   'Actions': [{'Label': 'Stop sharing', 'Note': 'The journal entry keeps the folder, the description and the permissions', 'Title': 'Stop sharing Public',
                                'CheckId': 'NET-SHARES', 'Target': {'kind': 'Share', 'name': 'Public'}, 'Desired': gone}]})
     items.append({'Kind': 'Autorun', 'Name': 'run.vbs', 'Path': 'C:\\ProgramData\\Microsoft\\Windows\\Start Menu\\Programs\\Startup\\run.vbs', 'FindingText': 'PERS-RUNKEYS', 'Related': '',
-                  'Actions': [{'Label': 'Move to quarantine', 'Note': 'Nothing is deleted: the file is kept in the Quarantine folder of Palisade and can be put back from the Change journal tab',
+                  'Actions': [{'Label': 'Move to quarantine', 'Note': 'Nothing is deleted: the file is kept in the Quarantine folder of Palisade and can be put back from the Changes tab',
                                'Title': 'Move run.vbs out of the Startup folder', 'CheckId': 'PERS-RUNKEYS',
                                'Target': {'kind': 'StartupFile', 'path': 'C:\\ProgramData\\Microsoft\\Windows\\Start Menu\\Programs\\Startup\\run.vbs'}, 'Desired': gone}]})
     items.append({'Kind': 'Service', 'Name': 'two actions', 'Path': 'C:\\x\\y.exe', 'Actions': [{'Label': 'Stop and disable service', 'Note': ''}, {'Label': 'Set service to Manual', 'Note': ''}],

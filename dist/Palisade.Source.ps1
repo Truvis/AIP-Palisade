@@ -7,9 +7,9 @@
     ASR, firewall, network protocols, remote access, credential protection, UAC, script execution,
     logging, platform integrity, data protection, service integrity, opt-in lockdown switches)
     and 338 generated from the Microsoft Security Baseline. It also inventories what is running
-    and persisting (services, drivers, scheduled tasks, autostart locations, WMI subscriptions,
-    listeners, software, accounts,
-    shares, firewall rules, root certificates, policy values). Every item is classified as Windows
+    and persisting (processes, services, drivers, scheduled tasks, autostart locations, WMI
+    subscriptions, listeners, software, accounts, shares, firewall rules, root certificates, policy
+    values, event logs and the audit policy). Every item is classified as Windows
     default, Microsoft, third-party, unsigned or suspicious.
 
     Every check says what it does and which side effects people may notice once it is applied,
@@ -62,15 +62,18 @@
       -About          Says what this copy is: version, build, the file and its SHA-256, PowerShell, Windows
                       and where the data is kept. Reads only; the About button of the window shows the same.
 
-    Exit codes: 0 done (or preview only, or nothing to apply), 1 usage or input error, 2 a change failed,
-    did not take effect, was skipped or could not be written to the journal, 3 -Apply without
-    administrator rights (also when nothing would change).
+    Exit codes: 0 done (or preview only, or nothing to apply, or -Apply -WhatIf), 1 usage or input
+    error, 2 a change failed, did not take effect, was skipped or could not be written to the journal,
+    3 -Apply without administrator rights (also when nothing would change). The window sets none.
 
 .PARAMETER NoGui
-    Run a headless scan and write reports to -OutputPath. Alias: -Scan. With -Check, scan only those checks.
+    Run a headless scan and write reports to -OutputPath (HTML, CSV and JSON unless -ReportFormat names
+    others). Alias: -Scan. With -Check, scan only those checks; with -ReportSection, only the parts named.
 
 .PARAMETER OutputPath
-    Folder (for -NoGui) or file (for -ListChecks) to write to.
+    Where to write. A folder for -NoGui (the reports) and -CompareTo (the comparison); both use the
+    Reports folder of the data folder when it is not given. A file for -ListChecks (the catalog),
+    -ListInventory (the actions, as CSV) and a change that is previewed or applied (the plan, as CSV).
 
 .PARAMETER ListChecks
     Export the check catalog. Use -Format to pick Markdown (default), Csv or Json.
@@ -80,6 +83,19 @@
 
 .PARAMETER SkipInventory
     Headless mode: skip the running/persistence inventory (faster).
+
+.PARAMETER ReportFormat
+    Headless mode: the formats of the report, one or more of Html, Markdown, Text, Csv and Json, separated by
+    commas (Html, Csv and Json when not given). Csv also writes the inventory and the audit policy to files
+    of their own.
+
+.PARAMETER ReportSection
+    Headless mode: write a report of these parts only, and scan only what they need. A part is a check
+    category by id or name (CRED, FW, "Credential protection"), a part of the inventory (Processes,
+    Services, Drivers, Tasks, Autoruns, Persistence, Policies, Network, Software, StoreApps, EventLogs,
+    AuditPolicy), Checks (every category), Inventory (every part of it) or All, the full report and the
+    default. Several are separated by commas. A check that reads the inventory brings the parts of the
+    inventory it reads into the scan, and the score is that of the checks in the report.
 
 .PARAMETER NoElevate
     GUI mode: do not offer to relaunch elevated.
@@ -146,7 +162,7 @@
 
 .PARAMETER Batch
     Journal batch ids or entry ids (a unique prefix of 8 or more characters is enough), 'last' for the
-    newest batch (default for -Restore and -Replay), or 'all'.
+    newest batch (default for -Restore and -Replay), or 'all' (default for -ExportJournal).
 
 .PARAMETER JournalPath
     A change file (.jsonl) to use instead of this PC's journal, for -Journal, -ExportJournal, -Restore
@@ -204,7 +220,8 @@
     Print what this copy of Palisade is and where it runs, as one object: version, build (commented source
     or production), the script file and its SHA-256, the PowerShell version, the Windows release and
     build, whether the session is elevated, how many checks, quick toggles and profiles are inside, and
-    the data folder, journal and log. Nothing is created or changed, and it works on any OS with PowerShell.
+    the data folder, journal and today's log (named even before they exist). Nothing is created or changed,
+    and it works on any OS with PowerShell.
     Every other parameter given with it is ignored. Compare Sha256 with the hash published with a release
     to know the file is the one that was released.
 
@@ -239,11 +256,16 @@
     Put back the values the most recent batch of changes replaced, without a prompt.
 
 .EXAMPLE
+    powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Palisade.ps1 -NoGui -ReportSection CRED,ACCT,AuditPolicy -ReportFormat Html,Markdown -OutputPath C:\Reports
+    Scan the credential protection and account checks and read the audit policy, and write an audit report of
+    those parts as HTML and Markdown.
+
+.EXAMPLE
     powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Palisade.ps1 -About
     Show the version, the build, the SHA-256 of the file and where the journal and the reports are kept.
 
 .NOTES
-    Version : 1.12.0
+    Version : 1.13.0
     Builds  : Palisade.Source.ps1 is the commented build (every function documented). Palisade.ps1 is
               the production build: the same code with comments and blank lines removed, checked
               syntax node by syntax node at build time. Nothing is encoded in either.
@@ -289,7 +311,9 @@ param(
     [string]$ProfileName,
     [string]$ProfileDescription,
     [switch]$About,
-    [switch]$EngineOnly
+    [switch]$EngineOnly,
+    [string[]]$ReportFormat,
+    [string[]]$ReportSection
 )
 
 function Get-PlLanguageModeRefusal {
@@ -361,7 +385,7 @@ if ($PSVersionTable.PSEdition -ne 'Core' -and $env:PSModulePath) {
     if ($plModulePath -ne $env:PSModulePath) { $script:PlModulePathWas = $env:PSModulePath; $env:PSModulePath = $plModulePath }
 }
 
-$script:PlVersion = '1.12.0'
+$script:PlVersion = '1.13.0'
 $script:PlToolName = 'Palisade'
 
 #region ---------------------------------------------------------------- Embedded data
@@ -4896,6 +4920,8 @@ function Initialize-PlState {
         Rules         = $null
         RegexCache    = (New-PlMap)
         RegexTimeouts = 0
+        RegUnreadCount = 0
+        RegUnread     = (New-Object System.Collections.Generic.List[object])
         SlowMatchMs   = 0
         InvErrors     = (New-PlMap)
         SnapshotUnread = (New-PlMap)
@@ -4976,11 +5002,12 @@ function Get-PlRunMode {
         if ($given['Restore'] -or $given['Replay']) { $uses += @('Batch', 'JournalPath', 'AllowUntrusted') }
         if ($sources.Count -gt 1) { $err = ('Give one change at a time: {0} were all given.' -f (@($sources | ForEach-Object { '-' + $_ }) -join ', ')) }
     }
-    elseif ($given['NoGui']) { $mode = 'Headless'; $uses = @('NoGui', 'OutputPath', 'SkipInventory', 'Check') }
+    elseif ($given['NoGui']) { $mode = 'Headless'; $uses = @('NoGui', 'OutputPath', 'SkipInventory', 'Check', 'ReportFormat', 'ReportSection') }
     else { $mode = 'Gui'; $uses = @('NoElevate', 'Theme') }
     $all = @('NoGui', 'OutputPath', 'ListChecks', 'Format', 'SkipInventory', 'NoElevate', 'Snapshot', 'CompareTo', 'Profile', 'Check', 'Mode',
         'Toggle', 'ToggleOff', 'InventoryAction', 'Restore', 'Replay', 'Batch', 'JournalPath', 'AllowUntrusted', 'Include', 'Exclude', 'Apply',
-        'RestorePoint', 'ListProfiles', 'ListToggles', 'ListInventory', 'Journal', 'ExportJournal', 'SaveProfile', 'ProfileName', 'ProfileDescription', 'About', 'Theme')
+        'RestorePoint', 'ListProfiles', 'ListToggles', 'ListInventory', 'Journal', 'ExportJournal', 'SaveProfile', 'ProfileName', 'ProfileDescription', 'About', 'Theme',
+        'ReportFormat', 'ReportSection')
     $ignored = @($all | Where-Object { $given[$_] -and $uses -notcontains $_ })
     return [pscustomobject]@{ Mode = $mode; Ignored = $ignored; Error = $err }
 }
@@ -5506,27 +5533,105 @@ function Get-PlSystemTool {
     return (Join-Path ([Environment]::GetFolderPath('System')) $Name)
 }
 
+function ConvertTo-PlNativeArgument {
+    <#
+    .SYNOPSIS
+        Quotes one argument for a Windows command line, so that the program reads it back unchanged.
+    .DESCRIPTION
+        Pure. The rules of CommandLineToArgvW, which the C runtime of the console tools follows: an argument
+        that is empty or holds a space, a tab, a line break or a double quote is put in double quotes; a double
+        quote in it is written as \", and the backslashes right before a double quote, or before the closing
+        quote, are doubled. Backslashes anywhere else stay as they are.
+    .PARAMETER Text
+        The argument.
+    #>
+    param([string]$Text)
+    if ($null -eq $Text) { $Text = '' }
+    if ($Text.Length -gt 0 -and $Text.IndexOfAny([char[]]@([char]' ', [char]9, [char]10, [char]11, [char]13, [char]'"')) -lt 0) { return $Text }
+    $sb = New-Object System.Text.StringBuilder
+    [void]$sb.Append([char]'"')
+    $slashes = 0
+    foreach ($ch in $Text.ToCharArray()) {
+        if ($ch -eq [char]'\') { $slashes++; continue }
+        if ($ch -eq [char]'"') { [void]$sb.Append([char]'\', 2 * $slashes + 1) }
+        elseif ($slashes -gt 0) { [void]$sb.Append([char]'\', $slashes) }
+        [void]$sb.Append($ch)
+        $slashes = 0
+    }
+    if ($slashes -gt 0) { [void]$sb.Append([char]'\', 2 * $slashes) }
+    [void]$sb.Append([char]'"')
+    return $sb.ToString()
+}
+
+function ConvertTo-PlOutputLines {
+    <#
+    .SYNOPSIS
+        Splits what a tool wrote into lines, as PowerShell splits the output of a tool it runs.
+    .DESCRIPTION
+        Pure. Lines end at CR LF or LF; the empty piece after the last line break is not a line, and empty
+        text gives no line.
+    .PARAMETER Text
+        What the tool wrote.
+    #>
+    param([string]$Text)
+    if ([string]::IsNullOrEmpty($Text)) { return }
+    $parts = $Text -split "\r?\n"
+    $n = $parts.Length
+    if ($parts[$n - 1] -eq '') { $n-- }
+    for ($i = 0; $i -lt $n; $i++) { $parts[$i] }
+}
+
 function Invoke-PlNative {
     <#
     .SYNOPSIS
-        Runs a console tool by absolute path and returns its exit code and output lines.
+        Runs a console tool by absolute path and returns its exit code and output lines; a tool that does not
+        finish in time is stopped and the call throws.
     .DESCRIPTION
-        Runs a console tool by absolute path; returns exit code and merged output lines. EAP is forced to
-        Continue locally: in Windows PowerShell 5.1, 2>&1 plus EAP=Stop turns any stderr line from a native
-        tool into a terminating NativeCommandError.
+        The tool runs without a window. What it writes to its output and to its errors is read while it runs
+        (a tool that fills one of the two pipes while the other is waited for would wait for ever), decoded
+        with the console's code page as PowerShell decodes a tool it runs, and returned as lines: the output
+        first, then the errors. Each argument is quoted by ConvertTo-PlNativeArgument, so a path with spaces
+        or a command text reaches the tool as one argument, unchanged.
+        A tool that has not ended after TimeoutSec seconds is stopped and the call throws. A check then shows
+        an error and a change fails, instead of a scan or an apply that never ends: a stuck WMI provider, a
+        component store locked by servicing or a hung service can hold a tool for ever.
     .PARAMETER FilePath
         Absolute path of the console tool.
     .PARAMETER Arguments
         Command-line arguments passed to the tool.
+    .PARAMETER TimeoutSec
+        Seconds to wait for the tool. Reads and quick changes keep the default; a change that can take long
+        (a Windows feature, the security policy) passes more.
     #>
-    param([string]$FilePath, [string[]]$Arguments)
-    # A missing tool would not stop here (the call operator's error is not terminating at this preference), and
-    # $LASTEXITCODE would still hold the previous tool's exit code, which could read as success.
+    param([string]$FilePath, [string[]]$Arguments, [int]$TimeoutSec = 120)
+    # A missing tool must stop here with a clear error, not fail to start further down.
     if (-not (Test-Path -LiteralPath $FilePath -PathType Leaf)) { throw "Tool not found: $FilePath" }
-    $ErrorActionPreference = 'Continue'
-    $out = & $FilePath @Arguments 2>&1
-    $code = $LASTEXITCODE
-    return [pscustomobject]@{ ExitCode = $code; Output = @($out | ForEach-Object { "$_" }) }
+    $psi = New-Object System.Diagnostics.ProcessStartInfo
+    $psi.FileName = $FilePath
+    $quoted = New-Object System.Collections.Generic.List[string]
+    foreach ($a in @($Arguments)) { $quoted.Add((ConvertTo-PlNativeArgument -Text ([string]$a))) }
+    $psi.Arguments = ($quoted -join ' ')
+    $psi.UseShellExecute = $false
+    $psi.CreateNoWindow = $true
+    $psi.RedirectStandardOutput = $true
+    $psi.RedirectStandardError = $true
+    $psi.StandardOutputEncoding = [Console]::OutputEncoding
+    $psi.StandardErrorEncoding = [Console]::OutputEncoding
+    $p = [System.Diagnostics.Process]::Start($psi)
+    try {
+        $out = $p.StandardOutput.ReadToEndAsync()
+        $err = $p.StandardError.ReadToEndAsync()
+        if (-not $p.WaitForExit($TimeoutSec * 1000)) {
+            try { $p.Kill() } catch { }
+            [void]$p.WaitForExit(5000)
+            throw ('{0} did not finish within {1} s and was stopped.' -f [System.IO.Path]::GetFileName($FilePath), $TimeoutSec)
+        }
+        # Without a time limit, this also waits until both pipes have been read to the end.
+        $p.WaitForExit()
+        $lines = @(ConvertTo-PlOutputLines -Text $out.Result) + @(ConvertTo-PlOutputLines -Text $err.Result)
+        return [pscustomobject]@{ ExitCode = $p.ExitCode; Output = [string[]]$lines }
+    }
+    finally { $p.Dispose() }
 }
 
 function Get-PlTrustedOwnerSids {
@@ -5738,6 +5843,7 @@ function Get-PlOsInfo {
         ProductType    = 1
         Arch           = $env:PROCESSOR_ARCHITECTURE
         DomainJoined   = $false
+        FactErrors     = ''
         Domain         = ''
         EntraJoined    = $false
         MdmEnrolled    = $false
@@ -5765,7 +5871,15 @@ function Get-PlOsInfo {
         $info.Domain = [string]$cs.Domain
         $info.ConsoleUser = [string]$cs.UserName
     }
-    catch { }
+    catch {
+        # Not "not in a domain": the checks for domain members then say why they were not evaluated.
+        $info.DomainJoined = $null
+        $info.FactErrors = 'Win32_ComputerSystem could not be read: ' + $_.Exception.Message
+        Write-PlLog $info.FactErrors 'Warn'
+    }
+    # Win32_ComputerSystem names the user of the console session only; in a Remote Desktop session it is empty.
+    # The user of the session Palisade runs in is then the owner of Explorer in that session.
+    if (-not $info.ConsoleUser) { $info.ConsoleUser = Get-PlSessionUser }
     try { $info.EntraJoined = (@(Get-PlRegSubKeyNames -Path 'HKLM\SYSTEM\CurrentControlSet\Control\CloudDomainJoin\JoinInfo').Count -gt 0) } catch { }
     try {
         foreach ($sub in @(Get-PlRegSubKeyNames -Path 'HKLM\SOFTWARE\Microsoft\Enrollments')) {
@@ -5780,6 +5894,26 @@ function Get-PlOsInfo {
     $info.Release = Get-PlReleaseInfo -Build $build
     $script:Pl.Os = [pscustomobject]$info
     return $script:Pl.Os
+}
+
+function Get-PlSessionUser {
+    <#
+    .SYNOPSIS
+        Returns DOMAIN\user of the owner of Explorer in the session Palisade runs in, or '' when there is none.
+    .DESCRIPTION
+        For a Remote Desktop session, where Win32_ComputerSystem names no user. Explorer runs as the user who
+        signed in to the session, also when Palisade itself was started elevated as another account.
+    #>
+    try {
+        $sid = [System.Diagnostics.Process]::GetCurrentProcess().SessionId
+        foreach ($p in @(Get-CimInstance -ClassName Win32_Process -Filter "Name = 'explorer.exe'" -ErrorAction Stop)) {
+            if ([int]$p.SessionId -ne $sid) { continue }
+            $o = Invoke-CimMethod -InputObject $p -MethodName GetOwner -ErrorAction Stop
+            if ([int]$o.ReturnValue -eq 0 -and $o.User) { return ('{0}\{1}' -f $o.Domain, $o.User) }
+        }
+    }
+    catch { Write-PlLog ('The user of this session could not be read: ' + $_.Exception.Message) 'Warn' }
+    return ''
 }
 
 function Get-PlConsoleUserSid {
@@ -6004,6 +6138,48 @@ function Set-PlRegState {
     finally { Close-PlRegKey -Handle $h }
 }
 
+function Add-PlRegUnread {
+    <#
+    .SYNOPSIS
+        Notes a registry key that is there but could not be read (access denied, for example).
+    .DESCRIPTION
+        The read helpers below answer such a key as a missing one, which is what their callers expect. The
+        note lets the check or the inventory collector that read it say that it was not fully read, instead of
+        passing on what a key that denies reading hid (Invoke-PlCheck, Get-PlInventory). A key that does not
+        exist is not noted: opening it gives nothing and no error. The last 200 notes are kept, each with its
+        number and the reason.
+    .PARAMETER Path
+        Registry key path.
+    .PARAMETER ErrorRecord
+        The error of the read.
+    #>
+    param([string]$Path, $ErrorRecord)
+    if ($null -eq $script:Pl) { return }
+    $script:Pl.RegUnreadCount = 1 + [int]$script:Pl.RegUnreadCount
+    $why = 'error'
+    if ($null -ne $ErrorRecord) { $why = $ErrorRecord.Exception.GetBaseException().Message }
+    $script:Pl.RegUnread.Add([pscustomobject]@{ N = [int]$script:Pl.RegUnreadCount; Text = ('{0}: {1}' -f $Path, $why) })
+    if ($script:Pl.RegUnread.Count -gt 200) { $script:Pl.RegUnread.RemoveAt(0) }
+}
+
+function Get-PlRegUnreadSince {
+    <#
+    .SYNOPSIS
+        Returns the keys noted as unreadable since a count taken with $script:Pl.RegUnreadCount, as one text, or
+        '' when there are none.
+    .PARAMETER Since
+        The count taken before the reads.
+    #>
+    param([int]$Since)
+    $n = [int]$script:Pl.RegUnreadCount - $Since
+    if ($n -le 0) { return '' }
+    $shown = New-Object System.Collections.Generic.List[string]
+    foreach ($e in $script:Pl.RegUnread) { if ([int]$e.N -gt $Since -and $shown.Count -lt 3) { $shown.Add([string]$e.Text) } }
+    $text = ('{0} registry key(s) could not be read' -f $n)
+    if ($shown.Count -gt 0) { $text += ', for example ' + ($shown -join '; ') }
+    return $text
+}
+
 function Get-PlRegValue {
     <#
     .SYNOPSIS
@@ -6032,7 +6208,7 @@ function Get-PlRegValue {
         }
         finally { Close-PlRegKey -Handle $h }
     }
-    catch { return $Default }
+    catch { Add-PlRegUnread -Path $Path -ErrorRecord $_; return $Default }
 }
 
 function Get-PlRegSubKeyNames {
@@ -6051,7 +6227,7 @@ function Get-PlRegSubKeyNames {
         }
         finally { Close-PlRegKey -Handle $h }
     }
-    catch { return }
+    catch { Add-PlRegUnread -Path $Path -ErrorRecord $_; return }
 }
 
 function Get-PlRegValues {
@@ -6077,7 +6253,7 @@ function Get-PlRegValues {
         }
         finally { Close-PlRegKey -Handle $h }
     }
-    catch { return }
+    catch { Add-PlRegUnread -Path $Path -ErrorRecord $_; return }
 }
 
 function Test-PlRegKey {
@@ -6092,7 +6268,7 @@ function Test-PlRegKey {
         $h = Open-PlRegKey -Path $Path
         try { return ($null -ne $h.Key) } finally { Close-PlRegKey -Handle $h }
     }
-    catch { return $false }
+    catch { Add-PlRegUnread -Path $Path -ErrorRecord $_; return $false }
 }
 
 function Format-PlRegState {
@@ -6769,7 +6945,7 @@ function Get-PlDismList {
         Features or Capabilities.
     #>
     param([ValidateSet('Features', 'Capabilities')][string]$Kind)
-    $r = Invoke-PlNative -FilePath (Get-PlSystemTool 'dism.exe') -Arguments @('/English', '/Online', ('/Get-' + $Kind), '/Format:Table')
+    $r = Invoke-PlNative -FilePath (Get-PlSystemTool 'dism.exe') -Arguments @('/English', '/Online', ('/Get-' + $Kind), '/Format:Table') -TimeoutSec 600
     if ($r.ExitCode -ne 0) { throw ('dism.exe /Get-{0} failed with exit code {1}: {2}' -f $Kind, $r.ExitCode, ((@($r.Output) | Where-Object { $_ }) -join ' ')) }
     $n = 0
     foreach ($line in @($r.Output)) {
@@ -6793,7 +6969,8 @@ function Invoke-PlDismChange {
         The command and its options after /Online, for example /Disable-Feature /FeatureName:TFTP.
     #>
     param([string[]]$Arguments)
-    $r = Invoke-PlNative -FilePath (Get-PlSystemTool 'dism.exe') -Arguments (@('/English', '/Online') + $Arguments + @('/NoRestart'))
+    # Adding or removing a feature can take many minutes on a slow disk or with servicing pending.
+    $r = Invoke-PlNative -FilePath (Get-PlSystemTool 'dism.exe') -Arguments (@('/English', '/Online') + $Arguments + @('/NoRestart')) -TimeoutSec 3600
     if ($r.ExitCode -ne 0 -and $r.ExitCode -ne 3010) { throw ('dism.exe {0} failed with exit code {1}: {2}' -f ($Arguments -join ' '), $r.ExitCode, ((@($r.Output) | Where-Object { $_ }) -join ' ')) }
 }
 
@@ -7116,7 +7293,14 @@ function Get-PlSecPolTable {
             try {
                 $r = Invoke-PlNative -FilePath (Get-PlSystemTool 'secedit.exe') -Arguments @('/export', '/cfg', $file, '/areas', 'SECURITYPOLICY', 'USER_RIGHTS', '/quiet')
                 if (-not (Test-Path -LiteralPath $file)) { throw ('secedit /export produced no output ({0}): {1}' -f $r.ExitCode, ($r.Output -join ' ')) }
-                ConvertFrom-PlInf -Lines @(Get-Content -LiteralPath $file -ErrorAction Stop)
+                # A file can be left behind by an export that failed half way. Every Windows has a password policy
+                # and rights given to someone, so a missing section is a failed export, never "no one holds this".
+                if ($r.ExitCode -ne 0) { throw ('secedit /export failed ({0}): {1}' -f $r.ExitCode, ($r.Output -join ' ')) }
+                $t = ConvertFrom-PlInf -Lines @(Get-Content -LiteralPath $file -ErrorAction Stop)
+                foreach ($sec in @('System Access', 'Privilege Rights')) {
+                    if ($null -eq $t[$sec]) { throw ('secedit /export wrote no [{0}] section: the security policy was not read.' -f $sec) }
+                }
+                $t
             }
             finally { Remove-Item -LiteralPath $file -Force -ErrorAction SilentlyContinue }
         })
@@ -7156,7 +7340,7 @@ function Set-PlSecPolState {
     $content = '[Unicode]' + "`r`n" + 'Unicode=yes' + "`r`n" + '[Version]' + "`r`n" + 'signature="$CHICAGO$"' + "`r`n" + 'Revision=1' + "`r`n" + '[System Access]' + "`r`n" + $Key + ' = ' + $v + "`r`n"
     [System.IO.File]::WriteAllText($inf, $content, [System.Text.Encoding]::Unicode)
     try {
-        $r = Invoke-PlNative -FilePath (Get-PlSystemTool 'secedit.exe') -Arguments @('/configure', '/db', $db, '/cfg', $inf, '/areas', 'SECURITYPOLICY', '/log', $log, '/quiet')
+        $r = Invoke-PlNative -FilePath (Get-PlSystemTool 'secedit.exe') -Arguments @('/configure', '/db', $db, '/cfg', $inf, '/areas', 'SECURITYPOLICY', '/log', $log, '/quiet') -TimeoutSec 600
         if ($r.ExitCode -ne 0) { Write-PlLog -Level Warn -Message ('secedit /configure returned {0} for {1}; verification will confirm the result.' -f $r.ExitCode, $Key) }
     }
     finally {
@@ -7346,7 +7530,8 @@ function Invoke-PlWinPS {
     #>
     param([string]$Command)
     $exe = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
-    return (Invoke-PlNative -FilePath $exe -Arguments @('-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', $Command))
+    # Listing the packages of every user, or removing one, can take minutes on a PC with many profiles.
+    return (Invoke-PlNative -FilePath $exe -Arguments @('-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', $Command) -TimeoutSec 900)
 }
 
 function Get-PlAppxState {
@@ -8903,6 +9088,38 @@ function Get-PlRules {
     return $script:Pl.Rules
 }
 
+function Test-PlRuleUnion {
+    <#
+    .SYNOPSIS
+        Returns $false only when no pattern of a list of rules can match the text, and $true when one may.
+    .DESCRIPTION
+        One pattern made of every pattern of the list, each in a group of its own, answers in one test what
+        the patterns answer one by one, because none of them refers back to a group (tests/test_rules.py
+        holds that). Nearly every name, path and command line matches no rule, and calling a function costs
+        far more than the match, so callers test the union first and the rules one by one only when it
+        matches. A union that runs into the match timeout, or that cannot be built, answers $true: the rules
+        are then tested one by one as before, each with its own timeout, and nothing is counted here.
+    .PARAMETER Name
+        The list of the rules (rmm, argRules).
+    .PARAMETER Text
+        Text to test.
+    #>
+    param([string]$Name, [string]$Text)
+    $key = 'RuleUnion|' + $Name
+    $u = $script:Pl.Cache[$key]
+    if ($null -eq $u) {
+        $parts = foreach ($r in @((Get-PlRules).$Name)) {
+            $re = [string](Get-PlField $r 're' '')
+            if ($re) { '(?:' + $re + ')' }
+        }
+        $u = (@($parts) -join '|')
+        $script:Pl.Cache[$key] = $u
+    }
+    if (-not $u) { return $false }
+    try { return (Get-PlRegex -Pattern $u).IsMatch($Text) }
+    catch { return $true }
+}
+
 function Get-PlCheckById {
     <#
     .SYNOPSIS
@@ -9016,7 +9233,10 @@ function Test-PlApplies {
     $nf = @(Get-PlList (Get-PlField $a 'notFamilies'))
     if ($nf -contains $os.Family) { return @{ Applies = $false; Reason = ('Not supported on ' + $os.Family + ' edition') } }
     $dj = Get-PlField $a 'domainJoined'
-    if ($null -ne $dj -and [bool]$dj -and -not $os.DomainJoined) { return @{ Applies = $false; Reason = 'Domain-joined devices only' } }
+    if ($null -ne $dj -and [bool]$dj) {
+        if ($null -eq $os.DomainJoined) { return @{ Applies = $false; Reason = ('For domain-joined devices; whether this one is could not be read (' + [string]$os.FactErrors + ')') } }
+        if (-not $os.DomainJoined) { return @{ Applies = $false; Reason = 'Domain-joined devices only' } }
+    }
     if ([bool](Get-PlField $a 'defender' $false)) {
         $av = Get-PlThirdPartyAv
         if ($av) { return @{ Applies = $false; Reason = "Third-party antivirus is primary ($av); Defender runs passive" } }
@@ -9185,11 +9405,20 @@ function Invoke-PlCheck {
         }
         $evalFn = [string](Get-PlField $Check 'eval' '')
         if ($evalFn) {
+            $unread = [int]$script:Pl.RegUnreadCount
             $r = & $evalFn -Check $Check -Inventory $Inventory
             Set-PlResultStatus $res ([string](Get-PlField $r 'Status' 'Error'))
             $res.Current = [string](Get-PlField $r 'Current' '')
             $res.Detail = [string](Get-PlField $r 'Detail' '')
             $res.DefaultState = [string](Get-PlField $r 'DefaultState' 'Unknown')
+            # The registry helpers answer a key that denies reading as a missing one. A pass built on that is no
+            # pass: what the key holds was not seen (Add-PlRegUnread).
+            $miss = Get-PlRegUnreadSince -Since $unread
+            if ($miss -and [string]$res.Status -eq 'Pass') {
+                Set-PlResultStatus $res 'Error'
+                $res.Detail = ('It would pass on what was read: {0}. {1}' -f $res.Current, $res.Detail).Trim()
+                $res.Current = 'Not evaluated: ' + $miss
+            }
         }
         else {
             $targets = @(Get-PlCheckTargets -Check $Check)
@@ -9910,13 +10139,21 @@ function Test-PlUserWritable {
     .PARAMETER Directory
         Test the folder rather than the file.
     #>
-    param([string]$Path, [switch]$Directory)
+    param([string]$Path, [switch]$Directory, [string[]]$CheckIds)
     if (-not $script:Pl.Cache.ContainsKey('UserWritable')) { $script:Pl.Cache['UserWritable'] = (New-PlMap) }
     $memo = $script:Pl.Cache['UserWritable']
     $mk = ([string]$Directory.IsPresent) + '|' + $Path.ToLowerInvariant()
-    if ($memo.ContainsKey($mk)) { return $memo[$mk] }
-    $memo[$mk] = Test-PlUserWritableCore -Path $Path -Directory:$Directory
-    return $memo[$mk]
+    if (-not $memo.ContainsKey($mk)) {
+        try { $memo[$mk] = [bool](Test-PlUserWritableCore -Path $Path -Directory:$Directory) }
+        catch { $memo[$mk] = [string]$_.Exception.Message }
+    }
+    $v = $memo[$mk]
+    if ($v -is [bool]) { return $v }
+    # Permissions that could not be read are not "standard users cannot write here": the checks that asked are
+    # not evaluated (an inventory check), or the check stops with the reason (a check of its own).
+    $ids = @($CheckIds | Where-Object { $_ })
+    if ($ids.Count -gt 0) { Add-PlInvError -CheckIds $ids -Message $v; return $false }
+    throw $v
 }
 
 function Test-PlUserWritableCore {
@@ -9930,7 +10167,13 @@ function Test-PlUserWritableCore {
         Test the folder rather than the file.
     #>
     param([string]$Path, [switch]$Directory)
-    try { $acl = Get-Acl -LiteralPath $Path -ErrorAction Stop } catch { return $false }
+    try { $acl = Get-Acl -LiteralPath $Path -ErrorAction Stop }
+    catch {
+        # A path that is not there has no permissions to read and nobody writes it as a file; a path that is
+        # there and whose permissions cannot be read is unknown, never safe.
+        if ([System.IO.Directory]::Exists($Path) -or [System.IO.File]::Exists($Path)) { throw ('The permissions of {0} could not be read: {1}' -f $Path, $_.Exception.Message) }
+        return $false
+    }
     $low = @('S-1-1-0', 'S-1-5-11', 'S-1-5-32-545', 'S-1-5-4', 'S-1-5-7')
     if ($Directory) { $mask = 0x2 -bor 0x40000 -bor 0x80000 -bor 0x10000000 -bor 0x40000000 }
     else { $mask = 0x2 -bor 0x4 -bor 0x40000 -bor 0x80000 -bor 0x10000000 -bor 0x40000000 }
@@ -10113,30 +10356,80 @@ function Test-PlSmartAppControl {
     return (New-PlEval 'Info' $n)
 }
 
+function Get-PlBcdElements {
+    <#
+    .SYNOPSIS
+        Reads the boot options Test-PlBcd judges from the boot store by their numbers, or returns $null when the
+        store cannot be read that way.
+    .DESCRIPTION
+        Windows keeps the boot store loaded as HKLM\BCD00000000. Each boot entry is a key under Objects named by
+        its GUID, and each option it sets a subkey of Elements named by the option's number, holding the value
+        in Element: one byte, 0 or 1, for an option that is on or off, eight bytes for a number. bcdedit prints
+        the same options by name, with Yes and No in the language of Windows; the numbers are the same in every
+        language. The entry is the one bcdedit /enum {current} /v names by its GUID. Options the entry does not
+        set are left out of the table, as bcdedit leaves them out.
+    .PARAMETER Lines
+        What bcdedit /enum {current} /v wrote.
+    #>
+    param([string[]]$Lines)
+    $m = [regex]::Match((@($Lines) -join "`n"), '\{[0-9A-Fa-f]{8}(?:-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}\}')
+    if (-not $m.Success) { return $null }
+    $base = 'HKLM\BCD00000000\Objects\' + $m.Value + '\Elements'
+    if (-not (Test-PlRegKey -Path $base)) { return $null }
+    $ids = [ordered]@{ '16000049' = 'testsigning'; '16000048' = 'nointegritychecks'; '26000010' = 'debug'; '16000010' = 'bootdebug'; '16000009' = 'recoveryenabled'; '250000e0' = 'bootstatuspolicy' }
+    $out = (New-PlMap)
+    foreach ($id in $ids.Keys) {
+        $v = Get-PlRegValue -Path ($base + '\' + $id) -Name 'Element'
+        if ($null -eq $v) { continue }
+        $bytes = [byte[]]@($v)
+        if ($bytes.Length -eq 0) { continue }
+        if ($id.StartsWith('25', [StringComparison]::Ordinal)) {
+            if ($bytes.Length -ge 8) { $out[$ids[$id]] = [long][BitConverter]::ToInt64($bytes, 0) } else { $out[$ids[$id]] = [long]$bytes[0] }
+        }
+        else { $out[$ids[$id]] = ($bytes[0] -ne 0) }
+    }
+    return $out
+}
+
 function Test-PlBcd {
     <#
     .SYNOPSIS
         Evaluates the boot configuration for weakened settings (test signing, debugging, integrity checks).
+    .DESCRIPTION
+        The options are read by number from the boot store (Get-PlBcdElements), the same in every language of
+        Windows. Only when that cannot be done are they read from the text bcdedit writes, whose Yes and No
+        are translated: the words of the languages listed below are known there.
     .PARAMETER Check
         The catalog check, as parsed from the embedded catalog JSON.
     .PARAMETER Inventory
         The inventory collected by this scan, or $null when the scan skipped it.
     #>
     param($Check, $Inventory)
-    $r = Invoke-PlNative -FilePath (Get-PlSystemTool 'bcdedit.exe') -Arguments @('/enum', '{current}')
+    $r = Invoke-PlNative -FilePath (Get-PlSystemTool 'bcdedit.exe') -Arguments @('/enum', '{current}', '/v')
     if ($r.ExitCode -ne 0) { return (New-PlEval 'Error' ('bcdedit failed: ' + ($r.Output -join ' '))) }
     $bad = New-Object System.Collections.Generic.List[string]
-    $noWord = '^(?i:no|nein|non|nee|nej|ei|nie|n.o|hayir)$'
-    foreach ($line in $r.Output) {
-        $m = [regex]::Match($line, '^\s*(testsigning|nointegritychecks|debug|bootdebug)\s+(\S+)', 'IgnoreCase')
-        if ($m.Success -and $m.Groups[2].Value -notmatch $noWord) { $bad.Add(($m.Groups[1].Value + ' = ' + $m.Groups[2].Value)) }
-        $m = [regex]::Match($line, '^\s*recoveryenabled\s+(\S+)', 'IgnoreCase')
-        if ($m.Success -and $m.Groups[1].Value -match $noWord) { $bad.Add('recoveryenabled = ' + $m.Groups[1].Value + ' (T1490)') }
-        $m = [regex]::Match($line, '^\s*bootstatuspolicy\s+(\S+)', 'IgnoreCase')
-        if ($m.Success -and $m.Groups[1].Value -match '(?i)^IgnoreAll') { $bad.Add('bootstatuspolicy = ' + $m.Groups[1].Value + ' (T1490)') }
+    $el = Get-PlBcdElements -Lines $r.Output
+    if ($null -ne $el) {
+        $how = 'Read by number from the boot store (HKLM\BCD00000000), the same in every language of Windows.'
+        foreach ($n in @('testsigning', 'nointegritychecks', 'debug', 'bootdebug')) { if ($el.ContainsKey($n) -and $el[$n] -eq $true) { $bad.Add($n + ' = Yes') } }
+        if ($el.ContainsKey('recoveryenabled') -and $el['recoveryenabled'] -eq $false) { $bad.Add('recoveryenabled = No (T1490)') }
+        # BootStatusPolicy 1 is IgnoreAllFailures.
+        if ($el.ContainsKey('bootstatuspolicy') -and [long]$el['bootstatuspolicy'] -eq 1) { $bad.Add('bootstatuspolicy = IgnoreAllFailures (T1490)') }
     }
-    if ($bad.Count -eq 0) { return (New-PlEval 'Pass' 'No weakening boot options' '' 'Default') }
-    return (New-PlEval 'Fail' ($bad -join '; ') 'Fix with bcdedit /set {current} <option> off (recoveryenabled yes, bootstatuspolicy displayallfailures), then restart. Yes/No values are localized on non-English systems; verify manually if flagged unexpectedly.' 'Changed')
+    else {
+        $how = 'Read from the text of bcdedit: the boot store could not be read by number.'
+        $noWord = '^(?i:no|nein|non|nee|nej|ei|nie|n.o|hay[i' + [char]0x0131 + ']r)$'
+        foreach ($line in $r.Output) {
+            $m = [regex]::Match($line, '^\s*(testsigning|nointegritychecks|debug|bootdebug)\s+(\S+)', 'IgnoreCase')
+            if ($m.Success -and $m.Groups[2].Value -notmatch $noWord) { $bad.Add(($m.Groups[1].Value + ' = ' + $m.Groups[2].Value)) }
+            $m = [regex]::Match($line, '^\s*recoveryenabled\s+(\S+)', 'IgnoreCase')
+            if ($m.Success -and $m.Groups[1].Value -match $noWord) { $bad.Add('recoveryenabled = ' + $m.Groups[1].Value + ' (T1490)') }
+            $m = [regex]::Match($line, '^\s*bootstatuspolicy\s+(\S+)', 'IgnoreCase')
+            if ($m.Success -and $m.Groups[1].Value -match '(?i)^IgnoreAll') { $bad.Add('bootstatuspolicy = ' + $m.Groups[1].Value + ' (T1490)') }
+        }
+    }
+    if ($bad.Count -eq 0) { return (New-PlEval 'Pass' 'No weakening boot options' $how 'Default') }
+    return (New-PlEval 'Fail' ($bad -join '; ') ('Fix with bcdedit /set {current} <option> off (recoveryenabled yes, bootstatuspolicy displayallfailures), then restart. ' + $how) 'Changed')
 }
 
 function Test-PlSystemMitigations {
@@ -11396,7 +11689,7 @@ function Export-PlJournalSlice {
 function Get-PlJournalBatches {
     <#
     .SYNOPSIS
-        Groups journal records by batch for the Change journal tab.
+        Groups journal records by batch for the Changes tab.
     .DESCRIPTION
         Groups journal records by batch for the Changes tab.
     .PARAMETER Records
@@ -12451,7 +12744,10 @@ function Get-PlArgHits {
     $norm = ConvertTo-PlNormalizedCommand -Text $text
     $before = [int]$script:Pl.RegexTimeouts
     $sw = [System.Diagnostics.Stopwatch]::StartNew()
-    foreach ($r in @($rules.argRules)) {
+    # One test of all the patterns first: a command line no rule fits skips the 24 tests (Test-PlRuleUnion).
+    $tryRules = @()
+    if (Test-PlRuleUnion -Name 'argRules' -Text $norm) { $tryRules = @($rules.argRules) }
+    foreach ($r in $tryRules) {
         $ctx = [string](Get-PlField $r 'ctx' '')
         if (-not $ctx -or (Test-PlRegex -Text $norm -Pattern $ctx)) {
             if (Test-PlRegex -Text $norm -Pattern ([string]$r.re)) { $r }
@@ -12482,7 +12778,23 @@ function Get-PlPathClass {
     #>
     param([string]$Path)
     if (-not $Path) { return 'Unknown' }
-    foreach ($r in @((Get-PlRules).pathRules)) { if (Test-PlRegex -Text $Path -Pattern ([string]$r.re)) { return [string]$r.cls } }
+    # The first rule that matches, in their order, as Test-PlRegex would answer each (a timeout is counted and is
+    # no match), but with the patterns built once per scan: this runs for every file the inventory meets, and
+    # two function calls per rule cost more than the matches.
+    $list = $script:Pl.Cache['PathRuleRegex']
+    if ($null -eq $list) {
+        $list = @(foreach ($r in @((Get-PlRules).pathRules)) { [pscustomobject]@{ Re = (Get-PlRegex -Pattern ([string]$r.re)); Cls = [string]$r.cls } })
+        $script:Pl.Cache['PathRuleRegex'] = $list
+    }
+    foreach ($e in $list) {
+        $hit = $false
+        try { $hit = $e.Re.IsMatch($Path) }
+        catch {
+            if ($_.Exception.GetBaseException() -isnot [System.Text.RegularExpressions.RegexMatchTimeoutException]) { throw }
+            $script:Pl.RegexTimeouts = 1 + [int]$script:Pl.RegexTimeouts
+        }
+        if ($hit) { return $e.Cls }
+    }
     return 'Other'
 }
 
@@ -12524,6 +12836,8 @@ function Get-PlRmmMatch {
     #>
     param([string]$Text)
     if (-not $Text) { return $null }
+    # One test of all the tools first; the tool that matched is then found one by one (Test-PlRuleUnion).
+    if (-not (Test-PlRuleUnion -Name 'rmm' -Text $Text)) { return $null }
     foreach ($r in @((Get-PlRules).rmm)) { if (Test-PlRegex -Text $Text -Pattern ([string]$r.re)) { return $r } }
     return $null
 }
@@ -13375,14 +13689,14 @@ function Add-PlWritableChecks {
     $cls = Get-PlPathClass -Path $Exe
     if ($cls -eq 'System') { return }
     if (Test-PlOnDisk -Path $Exe) {
-        if (Test-PlUserWritable -Path $Exe) {
+        if (Test-PlUserWritable -Path $Exe -CheckIds @($CheckId)) {
             Set-PlInvMinSeverity $Item 'High' ($What + ' binary is writable by standard users (privilege escalation)')
             Add-PlFinding $Item $CheckId
             return
         }
     }
     $dir = Split-Path -Path $Exe -Parent
-    if ($dir -and (Test-PlOnDisk -Path $dir -Container) -and (Test-PlUserWritable -Path $dir -Directory)) {
+    if ($dir -and (Test-PlOnDisk -Path $dir -Container) -and (Test-PlUserWritable -Path $dir -Directory -CheckIds @($CheckId))) {
         $sev = 'Medium'
         if (-not (Test-PlOnDisk -Path $Exe)) { $sev = 'High' }
         Set-PlInvMinSeverity $Item $sev ($What + ' folder is writable by standard users (binary replacement / DLL planting): ' + $dir)
@@ -13450,7 +13764,7 @@ function Get-PlInvServices {
             $writable = ''
             for ($k = 1; $k -lt $parts.Count - 1; $k++) {
                 $prefix = ($parts[0..($k - 1)] -join '\') + '\'
-                if ($parts[$k].Contains(' ') -and (Test-PlOnDisk -Path $prefix -Container) -and (Test-PlUserWritable -Path $prefix -Directory)) { $writable = $prefix; break }
+                if ($parts[$k].Contains(' ') -and (Test-PlOnDisk -Path $prefix -Container) -and (Test-PlUserWritable -Path $prefix -Directory -CheckIds @('PRIV-UNQUOTED'))) { $writable = $prefix; break }
             }
             if ($writable) { Set-PlInvMinSeverity $it 'High' ('Unquoted service path; standard users can write to ' + $writable) }
             else { Set-PlInvMinSeverity $it 'Low' 'Unquoted service path containing spaces' }
@@ -13787,7 +14101,7 @@ function Get-PlInvAutoruns {
             if ($why) { $it.Detail = 'Palisade does not move this file. ' + $why }
             else {
                 $st = [pscustomobject]@{ kind = 'StartupFile'; path = [string]$file.FullName }
-                $it.Actions = @(New-PlRemovalAction -Label 'Move to quarantine' -Target $st -CheckId 'PERS-RUNKEYS' -Title ('Move ' + $file.Name + ' out of the Startup folder') -Note 'Nothing is deleted: the file is kept in the Quarantine folder of Palisade and can be put back from the Change journal tab')
+                $it.Actions = @(New-PlRemovalAction -Label 'Move to quarantine' -Target $st -CheckId 'PERS-RUNKEYS' -Title ('Move ' + $file.Name + ' out of the Startup folder') -Note 'Nothing is deleted: the file is kept in the Quarantine folder of Palisade and can be put back from the Changes tab')
             }
             [void](Complete-PlInvItem $it)
             $it
@@ -14559,7 +14873,11 @@ function Get-PlInvPersistence {
 
     # Root certificates used for interception or known to be unsafe
     foreach ($store in @('Cert:\LocalMachine\Root', 'Cert:\CurrentUser\Root')) {
-        foreach ($cert in @(Get-ChildItem -LiteralPath $store -ErrorAction SilentlyContinue)) {
+        # A store that cannot be listed has not been searched: PERS-ROOTCA is then not evaluated.
+        $certs = @()
+        try { $certs = @(Get-ChildItem -LiteralPath $store -ErrorAction Stop) }
+        catch { Add-PlInvError -CheckIds @('PERS-ROOTCA') -Message ('The certificate store {0} could not be read: {1}' -f $store, $_.Exception.Message) }
+        foreach ($cert in $certs) {
             $text = ('{0} {1} {2}' -f $cert.Subject, $cert.Issuer, $cert.FriendlyName)
             $bad = Test-PlRegex -Text $text -Pattern ([string]$rules.rootCaBadRe)
             $insp = Test-PlRegex -Text $text -Pattern ([string]$rules.rootCaInspectRe)
@@ -14722,9 +15040,11 @@ function Get-PlInvNetwork {
     try {
         $fw = @(Get-NetFirewallRule -Direction Inbound -Action Allow -Enabled True -ErrorAction Stop)
         $apps = (New-PlMap); $ports = (New-PlMap); $addrs = (New-PlMap)
-        try { foreach ($f in @(Get-NetFirewallApplicationFilter -All -ErrorAction Stop)) { $apps[[string]$f.InstanceID] = $f } } catch { }
-        try { foreach ($f in @(Get-NetFirewallPortFilter -All -ErrorAction Stop)) { $ports[[string]$f.InstanceID] = $f } } catch { }
-        try { foreach ($f in @(Get-NetFirewallAddressFilter -All -ErrorAction Stop)) { $addrs[[string]$f.InstanceID] = $f } } catch { }
+        # The filters of all rules in three reads; a read that fails is made rule by rule below.
+        try { foreach ($f in @(Get-NetFirewallApplicationFilter -All -ErrorAction Stop)) { $apps[[string]$f.InstanceID] = $f } } catch { Write-PlLog ('Firewall program filters not read at once: ' + $_.Exception.Message) 'Warn' }
+        try { foreach ($f in @(Get-NetFirewallPortFilter -All -ErrorAction Stop)) { $ports[[string]$f.InstanceID] = $f } } catch { Write-PlLog ('Firewall port filters not read at once: ' + $_.Exception.Message) 'Warn' }
+        try { foreach ($f in @(Get-NetFirewallAddressFilter -All -ErrorAction Stop)) { $addrs[[string]$f.InstanceID] = $f } } catch { Write-PlLog ('Firewall address filters not read at once: ' + $_.Exception.Message) 'Warn' }
+        $unreadRules = 0
         # Verify the programs of these rules in parallel before the loop scores each one.
         Invoke-PlSignaturePrefetch -Paths @(foreach ($r in $fw) {
                 if (([string]$r.Group).StartsWith('@', [StringComparison]::Ordinal)) { continue }
@@ -14737,11 +15057,14 @@ function Get-PlInvNetwork {
             $af = $apps[$id]; if ($null -eq $af) { $af = $r | Get-NetFirewallApplicationFilter -ErrorAction SilentlyContinue }
             $pf = $ports[$id]; if ($null -eq $pf) { $pf = $r | Get-NetFirewallPortFilter -ErrorAction SilentlyContinue }
             $xf = $addrs[$id]; if ($null -eq $xf) { $xf = $r | Get-NetFirewallAddressFilter -ErrorAction SilentlyContinue }
-            $prog = 'Any'; if ($null -ne $af -and $af.Program) { $prog = Expand-PlEnv ([string]$af.Program) }
-            $lport = 'Any'; $proto = 'Any'
+            # Every rule has its three filters; one that could not be read is Unknown, never Any, which would
+            # count the rule as open to any program on any port.
+            if ($null -eq $af -or $null -eq $pf -or $null -eq $xf) { $unreadRules++ }
+            $prog = 'Unknown'; if ($null -ne $af) { $prog = 'Any'; if ($af.Program) { $prog = Expand-PlEnv ([string]$af.Program) } }
+            $lport = 'Unknown'; $proto = 'Unknown'
             if ($null -ne $pf) { $lport = (@($pf.LocalPort) -join ','); $proto = [string]$pf.Protocol }
-            $raddr = 'Any'; if ($null -ne $xf) { $raddr = (@($xf.RemoteAddress) -join ',') }
-            $path = ''; if ($prog -ne 'Any' -and $prog -ne 'System') { $path = $prog }
+            $raddr = 'Unknown'; if ($null -ne $xf) { $raddr = (@($xf.RemoteAddress) -join ',') }
+            $path = ''; if ($prog -notin @('Any', 'System', 'Unknown')) { $path = $prog }
             $it = New-PlInvItem -Kind 'FirewallRule' -Name ([string]$r.DisplayName) -Path $path -Location ('Profile: ' + $r.Profile) -Detail ('{0} port {1} from {2}; program {3}' -f $proto, $lport, $raddr, $prog)
             $it.State = 'Inbound allow'
             Measure-PlInvItem -Item $it
@@ -14754,6 +15077,7 @@ function Get-PlInvNetwork {
             [void](Complete-PlInvItem $it)
             $it
         }
+        if ($unreadRules -gt 0) { Add-PlInvError -CheckIds @('FW-RULES') -Message ('The program, port or address of {0} firewall rule(s) could not be read; they were not judged on those.' -f $unreadRules) }
     }
     catch {
         Write-PlLog ('Firewall rule enumeration failed: ' + $_.Exception.Message) 'Warn'
@@ -15016,6 +15340,8 @@ function Get-PlInvEventLogs {
             $it.State = 'Unreadable'
             $it.Detail = 'Its settings could not be read: ' + [string]$l.Error
             $it.ReasonList.Add('Settings could not be read')
+            # A log LOG-CHANNELS watches and could not read is not a log that records: the check is not evaluated.
+            if ($watched.ContainsKey($name)) { Add-PlInvError -CheckIds @('LOG-CHANNELS') -Message ('The log {0} could not be read: {1}' -f $name, [string]$l.Error) }
             Complete-PlInvItem $it
             continue
         }
@@ -15187,6 +15513,7 @@ function Add-PlInvError {
     param([string[]]$CheckIds, [string]$Message)
     if ($null -eq $script:Pl.InvErrors) { $script:Pl.InvErrors = (New-PlMap) }
     foreach ($id in @($CheckIds)) {
+        if (-not $id) { continue }
         if (-not $script:Pl.InvErrors.ContainsKey($id)) { $script:Pl.InvErrors[$id] = New-Object System.Collections.Generic.List[string] }
         if (-not $script:Pl.InvErrors[$id].Contains($Message)) { $script:Pl.InvErrors[$id].Add($Message) }
     }
@@ -15279,6 +15606,7 @@ function Get-PlInventory {
         if ($Only -and $Only -notcontains $k) { continue }
         Send-PlMessage -Type 'Progress' -Data @{ Phase = 'Inventory'; Done = $n; Total = $collectors.Count; Text = ('Inventory: ' + $k) }
         $sw = [System.Diagnostics.Stopwatch]::StartNew()
+        $unread = [int]$script:Pl.RegUnreadCount
         try {
             # Streamed into the list item by item: what a collector produced before it failed is kept.
             & $collectors[$k] | ForEach-Object {
@@ -15291,6 +15619,13 @@ function Get-PlInventory {
         catch {
             Write-PlLog ('Inventory collector {0} failed: {1}' -f $k, $_.Exception.Message) 'Warn'
             Add-PlInvError -CheckIds @($script:PlInvFeeds[$k]) -Message ('The {0} part of the inventory stopped with an error: {1}' -f $k, $_.Exception.Message)
+        }
+        # A key that denied reading looks empty to the registry helpers (Add-PlRegUnread): what it holds was not
+        # listed, so the checks this part feeds are not evaluated, or say that their list may be incomplete.
+        $miss = Get-PlRegUnreadSince -Since $unread
+        if ($miss) {
+            Write-PlLog ('Inventory {0}: {1}' -f $k, $miss) 'Warn'
+            if (@($script:PlInvFeeds[$k]).Count -gt 0) { Add-PlInvError -CheckIds @($script:PlInvFeeds[$k]) -Message ('The {0} part of the inventory: {1}.' -f $k, $miss) }
         }
         Write-PlLog ('Inventory {0}: done in {1:N1}s' -f $k, $sw.Elapsed.TotalSeconds)
     }
@@ -15995,20 +16330,581 @@ function Get-PlBaselineCompliance {
     return [pscustomobject]@{ Name = [string](Get-PlField $b 'name'); Pass = $pass; Total = $total; Percent = $pct; Settings = [int](Get-PlField $b 'items' 0) }
 }
 
+# The parts a report can hold besides the check categories of the catalog: the areas of the running and
+# persistence inventory, named by the collector that reads each (Get-PlInventory). The audit policy is one.
+$script:PlReportAreas = [ordered]@{
+    Processes   = 'Running processes'
+    Services    = 'Services'
+    Drivers     = 'Drivers'
+    Tasks       = 'Scheduled tasks'
+    Autoruns    = 'Run keys and Startup folders'
+    Persistence = 'Other persistence points'
+    Policies    = 'Policy values'
+    Network     = 'Network exposure and firewall rules'
+    Software    = 'Installed programs'
+    StoreApps   = 'Store apps'
+    EventLogs   = 'Event logs'
+    AuditPolicy = 'Audit policy'
+}
+# The formats of a report, each with the extension of its file, and the ones written when none is named.
+$script:PlReportFormats = [ordered]@{ Html = '.html'; Markdown = '.md'; Text = '.txt'; Csv = '.csv'; Json = '.json' }
+$script:PlReportDefaultFormats = @('Html', 'Csv', 'Json')
+
+function Get-PlReportParts {
+    <#
+    .SYNOPSIS
+        Lists what a report can hold: each check category of the catalog and each area of the inventory.
+    .DESCRIPTION
+        Pure. Each part has Id (the category id, or the collector's name), Name and Group: Checks or Inventory.
+    #>
+    $out = New-Object System.Collections.Generic.List[object]
+    foreach ($c in @((Get-PlCatalog).categories)) { $out.Add([pscustomobject]@{ Id = [string]$c.id; Name = [string]$c.name; Group = 'Checks' }) }
+    foreach ($k in $script:PlReportAreas.Keys) { $out.Add([pscustomobject]@{ Id = [string]$k; Name = [string]$script:PlReportAreas[$k]; Group = 'Inventory' }) }
+    return $out.ToArray()
+}
+
+function ConvertTo-PlReportKey {
+    <#
+    .SYNOPSIS
+        Returns a name of a report part as it is compared: letters and digits only, in capitals.
+    .PARAMETER Text
+        The name.
+    #>
+    param([string]$Text)
+    return ([regex]::Replace([string]$Text, '[^A-Za-z0-9]', '')).ToUpperInvariant()
+}
+
+function Resolve-PlReportScope {
+    <#
+    .SYNOPSIS
+        Works out which parts a report holds from the names given on the command line or picked in the window.
+    .DESCRIPTION
+        Pure. No name, All or Full gives the full report. Checks (or Settings) stands for every check category,
+        Inventory for every area of the inventory; any other name is the id or the name of one part of
+        Get-PlReportParts, compared on letters and digits without regard to case (CRED, "Credential
+        Protection", AuditPolicy, "audit policy"). A name may hold several, separated by commas (powershell.exe
+        -File passes CRED,FW as one text); a name that is a part as a whole is taken as it is. Names that fit no
+        part are returned in Unknown, for the caller to refuse. The parts keep the order of Get-PlReportParts.
+    .PARAMETER Names
+        The names.
+    #>
+    param([string[]]$Names)
+    $parts = @(Get-PlReportParts)
+    $keys = (New-PlMap)
+    foreach ($p in $parts) { $keys[(ConvertTo-PlReportKey -Text $p.Id)] = $true; $keys[(ConvertTo-PlReportKey -Text $p.Name)] = $true }
+    $flat = New-Object System.Collections.Generic.List[string]
+    foreach ($n in @($Names)) {
+        $whole = ([string]$n).Trim()
+        if (-not $whole) { continue }
+        if ($keys.ContainsKey((ConvertTo-PlReportKey -Text $whole))) { $flat.Add($whole); continue }
+        foreach ($piece in $whole.Split(',')) { if ($piece.Trim()) { $flat.Add($piece.Trim()) } }
+    }
+    $want = (New-PlMap)
+    $unknown = New-Object System.Collections.Generic.List[string]
+    $full = ($flat.Count -eq 0)
+    foreach ($n in $flat) {
+        $k = ConvertTo-PlReportKey -Text $n
+        if ($k -in @('ALL', 'FULL')) { $full = $true; continue }
+        $group = ''
+        if ($k -in @('CHECKS', 'SETTINGS', 'SECURITYSETTINGS')) { $group = 'Checks' }
+        if ($k -in @('INVENTORY', 'RUNNINGPERSISTENCE', 'RUNNINGANDPERSISTENCE')) { $group = 'Inventory' }
+        if ($group) {
+            foreach ($p in $parts) { if ($p.Group -eq $group) { $want[$p.Group + '|' + $p.Id] = $true } }
+            continue
+        }
+        $hit = $null
+        foreach ($p in $parts) {
+            if ((ConvertTo-PlReportKey -Text $p.Id) -eq $k -or (ConvertTo-PlReportKey -Text $p.Name) -eq $k) { $hit = $p; break }
+        }
+        if ($null -eq $hit) { $unknown.Add($n); continue }
+        $want[$hit.Group + '|' + $hit.Id] = $true
+    }
+    $cats = New-Object System.Collections.Generic.List[string]
+    $areas = New-Object System.Collections.Generic.List[string]
+    $shown = New-Object System.Collections.Generic.List[string]
+    foreach ($p in $parts) {
+        if (-not $full -and -not $want.ContainsKey($p.Group + '|' + $p.Id)) { continue }
+        if ($p.Group -eq 'Checks') { $cats.Add($p.Id) } else { $areas.Add($p.Id) }
+        $shown.Add($p.Name)
+    }
+    $label = 'Full report'
+    if (-not $full) { $label = 'Parts: ' + ($shown -join ', ') }
+    return [pscustomobject]@{ Full = $full; Categories = $cats.ToArray(); Areas = $areas.ToArray(); Unknown = $unknown.ToArray(); Label = $label }
+}
+
+function Resolve-PlReportFormats {
+    <#
+    .SYNOPSIS
+        Works out the report formats from the names given on the command line.
+    .DESCRIPTION
+        Pure. Each name is a format of $script:PlReportFormats, without regard to case, or Htm, Md or Txt; a
+        name may hold several, separated by commas (powershell.exe -File passes Html,Csv as one text). No name
+        gives Html, Csv and Json. Formats keeps the order of $script:PlReportFormats; names that are no format
+        are returned in Unknown, for the caller to refuse.
+    .PARAMETER Names
+        The names.
+    #>
+    param([string[]]$Names)
+    $alias = @{ HTM = 'Html'; MD = 'Markdown'; TXT = 'Text' }
+    $want = (New-PlMap)
+    $unknown = New-Object System.Collections.Generic.List[string]
+    $any = $false
+    foreach ($n in @($Names)) {
+        foreach ($piece in ([string]$n).Split(',')) {
+            $t = $piece.Trim()
+            if (-not $t) { continue }
+            $any = $true
+            $k = $t.ToUpperInvariant()
+            $hit = ''
+            foreach ($f in $script:PlReportFormats.Keys) { if ([string]$f -eq $t) { $hit = [string]$f } }
+            if (-not $hit -and $alias.ContainsKey($k)) { $hit = $alias[$k] }
+            if ($hit) { $want[$hit] = $true } else { $unknown.Add($t) }
+        }
+    }
+    $out = New-Object System.Collections.Generic.List[string]
+    if (-not $any) { foreach ($f in $script:PlReportDefaultFormats) { $out.Add([string]$f) } }
+    else { foreach ($f in $script:PlReportFormats.Keys) { if ($want.ContainsKey([string]$f)) { $out.Add([string]$f) } } }
+    return [pscustomobject]@{ Formats = $out.ToArray(); Unknown = $unknown.ToArray() }
+}
+
+function Get-PlReportScanPlan {
+    <#
+    .SYNOPSIS
+        Returns the checks and inventory collectors a scan needs for a report of some parts only.
+    .DESCRIPTION
+        Pure. For the full report: the checks named (all when none) and every collector ($null). For some
+        parts: the checks of the chosen categories (of those named, when checks are named), and the chosen
+        areas together with every collector that feeds one of those checks ($script:PlInvFeeds), so that a
+        check fed by the inventory is judged on all it reads.
+    .PARAMETER Scope
+        From Resolve-PlReportScope.
+    .PARAMETER CheckIds
+        The checks named on the command line; all when empty.
+    #>
+    param($Scope, [string[]]$CheckIds)
+    $named = @($CheckIds | Where-Object { $_ })
+    if ($Scope.Full) { return [pscustomobject]@{ CheckIds = $named; Collectors = $null } }
+    $ids = New-Object System.Collections.Generic.List[string]
+    foreach ($c in @((Get-PlCatalog).checks)) {
+        if (@($Scope.Categories) -notcontains [string]$c.cat) { continue }
+        if ($named.Count -gt 0 -and $named -notcontains [string]$c.id) { continue }
+        $ids.Add([string]$c.id)
+    }
+    $cols = New-Object System.Collections.Generic.List[string]
+    foreach ($k in $script:PlInvFeeds.Keys) {
+        $feeds = $false
+        foreach ($id in @($script:PlInvFeeds[$k])) { if ($ids.Contains([string]$id)) { $feeds = $true; break } }
+        if ($feeds -or @($Scope.Areas) -contains [string]$k) { $cols.Add([string]$k) }
+    }
+    return [pscustomobject]@{ CheckIds = $ids.ToArray(); Collectors = $cols.ToArray() }
+}
+
+function Select-PlReportScan {
+    <#
+    .SYNOPSIS
+        Returns a copy of a scan that holds only the parts of a report: the results of the chosen categories,
+        the inventory items of the chosen areas and the score of those results.
+    .DESCRIPTION
+        Pure. The scan itself is not changed. The copy carries the scope in Scope.
+    .PARAMETER Scan
+        The scan.
+    .PARAMETER Scope
+        From Resolve-PlReportScope.
+    #>
+    param($Scan, $Scope)
+    # A copy of the object holds the same results and items; only the properties set here differ.
+    $copy = $Scan.PSObject.Copy()
+    Add-Member -InputObject $copy -NotePropertyName 'Scope' -NotePropertyValue $Scope -Force
+    if (-not $Scope.Full) {
+        $res = @(foreach ($r in @($Scan.Results)) { if ($null -ne $r -and @($Scope.Categories) -contains [string]$r.Category) { $r } })
+        Add-Member -InputObject $copy -NotePropertyName 'Results' -NotePropertyValue $res -Force
+        Add-Member -InputObject $copy -NotePropertyName 'Score' -NotePropertyValue (Get-PlPostureScore -Results $res) -Force
+        if ($null -ne $Scan.Inventory) {
+            $inv = @(foreach ($i in @($Scan.Inventory)) { if ($null -ne $i -and @($Scope.Areas) -contains [string](Get-PlField $i 'Collector' '')) { $i } })
+            Add-Member -InputObject $copy -NotePropertyName 'Inventory' -NotePropertyValue $inv -Force
+        }
+    }
+    return $copy
+}
+
+function Get-PlReportAuditRows {
+    <#
+    .SYNOPSIS
+        Returns the audit policy rows of an inventory as a report lists them: category, subcategory, what it
+        records, its GUID, its event ids and the check that judges it.
+    .PARAMETER Inventory
+        Inventory items; the audit policy rows among them are used.
+    #>
+    param($Inventory)
+    $byName = (New-PlMap)
+    foreach ($s in @(Get-PlAuditCatalog)) { $byName[[string]$s.Name] = $s }
+    foreach ($i in @($Inventory)) {
+        if ($null -eq $i -or [string]$i.Kind -ne 'Audit') { continue }
+        $s = $byName[[string]$i.Name]
+        $cat = ([string]$i.Location) -replace '^Audit policy\\', ''
+        $guid = ''; $events = @()
+        if ($null -ne $s) { $cat = [string]$s.Category; $guid = [string]$s.Guid; $events = @($s.Events) }
+        $ids = New-Object System.Collections.Generic.List[string]
+        foreach ($e in $events) { $ids.Add([string]$e.Id) }
+        [pscustomobject]@{
+            Category    = $cat
+            Subcategory = [string]$i.Name
+            Setting     = [string]$i.State
+            Guid        = $guid
+            EventIds    = ($ids -join ', ')
+            Events      = $events
+            Check       = [string](Get-PlField $i 'Related' '')
+        }
+    }
+}
+
+function Get-PlReportBaseline {
+    <#
+    .SYNOPSIS
+        Returns the baseline compliance a report shows: of the whole scan for the full report, and named as the
+        settings of those parts only for a report of some parts.
+    .PARAMETER Full
+        The report is the full report.
+    .PARAMETER Results
+        The results in the report.
+    #>
+    param([bool]$Full, [object[]]$Results)
+    $bl = Get-PlBaselineCompliance -Results $Results
+    if ($Full -or $null -eq $bl) { return $bl }
+    return [pscustomobject]@{ Name = ([string]$bl.Name + ', the settings of these parts only'); Pass = $bl.Pass; Total = $bl.Total; Percent = $bl.Percent; Settings = $bl.Settings }
+}
+
+function Get-PlReportFacts {
+    <#
+    .SYNOPSIS
+        Returns the facts every report starts with: computer, Windows, when it was scanned, elevation, version,
+        what the report holds and its score.
+    .PARAMETER Scan
+        The scan, as Select-PlReportScan returns it.
+    #>
+    param($Scan)
+    $os = $Scan.Os
+    $scope = Get-PlField $Scan 'Scope'
+    $full = ($null -eq $scope -or [bool]$scope.Full)
+    $label = 'Full report'; if (-not $full) { $label = [string]$scope.Label }
+    $cats = @(); $areas = @()
+    if ($null -ne $scope) { $cats = @($scope.Categories); $areas = @($scope.Areas) }
+    $scoreName = 'Posture score'; if (-not $full) { $scoreName = 'Posture score of these parts' }
+    $score = 'n/a'; if ($null -ne $Scan.Score) { $score = [string]$Scan.Score }
+    $rc = Get-PlField $Scan 'Rechecked'
+    $rcText = ''; if ($null -ne $rc) { $rcText = '{0:yyyy-MM-dd HH:mm}' -f [datetime]$rc }
+    return [pscustomobject]@{
+        Computer   = [string]$os.ComputerName
+        Windows    = ('{0} {1} build {2}.{3}' -f $os.Caption, $os.DisplayVersion, $os.Build, $os.Ubr)
+        Scanned    = ('{0:yyyy-MM-dd HH:mm}' -f [datetime]$Scan.Started)
+        Rechecked  = $rcText
+        Elevated   = [bool]$Scan.IsAdmin
+        Version    = [string]$script:PlVersion
+        Full       = $full
+        Scope      = $label
+        Categories = $cats
+        Areas      = $areas
+        ScoreName  = $scoreName
+        Score      = $score
+    }
+}
+
+function ConvertTo-PlMdText {
+    <#
+    .SYNOPSIS
+        Escapes text for Markdown, in a table cell or a line.
+    .DESCRIPTION
+        Names and command lines come from the PC, and anyone who can create a task or a file chooses them. Here
+        they cannot become a link, an image, HTML, a table column or emphasis: < > & are written as entities,
+        the characters Markdown acts on are escaped with a backslash, characters that cannot be seen are
+        written out (ConvertTo-PlVisibleText), and a line break becomes <br>.
+    .PARAMETER Text
+        Text to escape.
+    #>
+    param($Text)
+    if ($null -eq $Text) { return '' }
+    $t = ConvertTo-PlVisibleText -Text ([string]$Text) -KeepLines
+    $t = $t.Replace('&', '&amp;').Replace('<', '&lt;').Replace('>', '&gt;')
+    $t = [regex]::Replace($t, '([\\`*_\[\]|#!~])', '\$1')
+    return ($t -replace "\r?\n", '<br>')
+}
+
+function Get-PlReportItemPlace {
+    <#
+    .SYNOPSIS
+        Returns what a report shows of where an inventory item runs from: its command line, or its path.
+    .PARAMETER Item
+        The inventory item.
+    #>
+    param($Item)
+    if ($Item.Command) { return [string]$Item.Command }
+    return [string]$Item.Path
+}
+
+function ConvertTo-PlReportMarkdown {
+    <#
+    .SYNOPSIS
+        Writes a scan as a Markdown report: the facts, the findings, every check by category, flagged and
+        non-default inventory items or every item of the chosen areas, and the audit policy.
+    .PARAMETER Scan
+        The scan, as Select-PlReportScan returns it.
+    #>
+    param($Scan)
+    $f = Get-PlReportFacts -Scan $Scan
+    $results = @($Scan.Results | Sort-Object -Property 'StatusRank', @{ Expression = 'SevRank'; Descending = $true }, 'Id')
+    $inv = @($Scan.Inventory | Where-Object { $null -ne $_ })
+    $L = New-Object System.Collections.Generic.List[string]
+    $L.Add('# Palisade security report: ' + (ConvertTo-PlMdText $f.Computer)); $L.Add('')
+    $L.Add('| | |'); $L.Add('|---|---|')
+    $L.Add('| Computer | ' + (ConvertTo-PlMdText $f.Computer) + ' |')
+    $L.Add('| Windows | ' + (ConvertTo-PlMdText $f.Windows) + ' |')
+    $how = ' (elevated)'; if (-not $f.Elevated) { $how = ' (not elevated: checks that need it were not evaluated)' }
+    $L.Add('| Scanned | ' + $f.Scanned + $how + ' |')
+    if ($f.Rechecked) { $L.Add('| Read again | ' + $f.Rechecked + ' (some rows show that later state) |') }
+    $L.Add('| Palisade | ' + $f.Version + ' |')
+    $L.Add('| Holds | ' + (ConvertTo-PlMdText $f.Scope) + ' |'); $L.Add('')
+    $c = Get-PlScanCounts -Results $results
+    $L.Add('## Summary'); $L.Add('')
+    if ($results.Count -gt 0) {
+        $L.Add('| ' + (ConvertTo-PlMdText $f.ScoreName) + ' | ' + (@($c.Keys) -join ' | ') + ' |')
+        $L.Add('|---' + ('|---' * @($c.Keys).Count) + '|')
+        $vals = New-Object System.Collections.Generic.List[string]
+        foreach ($k in $c.Keys) { $vals.Add([string]$c[$k]) }
+        $L.Add('| ' + $f.Score + ' | ' + ($vals -join ' | ') + ' |'); $L.Add('')
+    }
+    else { $L.Add(('No check is in this report. It lists {0} inventory items.' -f $inv.Count)); $L.Add('') }
+    $bl = Get-PlReportBaseline -Full $f.Full -Results $results
+    if ($null -ne $bl -and $null -ne $bl.Percent) { $L.Add(('{0}: {1}% ({2} of {3} evaluated settings compliant).' -f (ConvertTo-PlMdText $bl.Name), $bl.Percent, $bl.Pass, $bl.Total)); $L.Add('') }
+    if ($results.Count -gt 0) {
+        $fails = @($results | Where-Object { $_.Status -in @('Fail', 'Warn', 'Error') -and [string]$_.Category -ne 'MSB' })
+        $L.Add(('## Findings to act on ({0})' -f $fails.Count)); $L.Add('')
+        if ($fails.Count -gt 0) {
+            $L.Add('| Status | Severity | Check | Current | Recommended | Why it matters |'); $L.Add('|---|---|---|---|---|---|')
+            foreach ($r in $fails) {
+                $L.Add('| ' + $r.Status + ' | ' + $r.Severity + ' | **' + (ConvertTo-PlMdText $r.Id) + '** ' + (ConvertTo-PlMdText $r.Title) + ' | ' + (ConvertTo-PlMdText $r.Current) + ' | ' + (ConvertTo-PlMdText $r.Recommended) + ' | ' + (ConvertTo-PlMdText $r.Risk) + ' |')
+            }
+            $L.Add('')
+        }
+        $L.Add(('## All checks ({0})' -f $results.Count)); $L.Add('')
+        foreach ($g in @($results | Group-Object -Property CategoryName)) {
+            $L.Add(('### {0} ({1})' -f (ConvertTo-PlMdText $g.Name), $g.Count)); $L.Add('')
+            $L.Add('| Status | Severity | ID | Check | Current | Recommended | Windows default |'); $L.Add('|---|---|---|---|---|---|---|')
+            foreach ($r in $g.Group) {
+                $L.Add('| ' + $r.Status + ' | ' + $r.Severity + ' | ' + (ConvertTo-PlMdText $r.Id) + ' | ' + (ConvertTo-PlMdText $r.Title) + ' | ' + (ConvertTo-PlMdText $r.Current) + ' | ' + (ConvertTo-PlMdText $r.Recommended) + ' | ' + (ConvertTo-PlMdText $r.Default) + ' |')
+            }
+            $L.Add('')
+        }
+    }
+    $flagged = @($inv | Where-Object { $_.SevRank -ge 3 } | Sort-Object -Property @{ Expression = 'SevRank'; Descending = $true }, 'Kind', 'Name')
+    if ($flagged.Count -gt 0) {
+        $L.Add(('## Running and persistence items flagged Medium or higher ({0})' -f $flagged.Count)); $L.Add('')
+        $L.Add('| Severity | Kind | Name | Origin | Path or command | Reasons |'); $L.Add('|---|---|---|---|---|---|')
+        foreach ($i in $flagged) {
+            $L.Add('| ' + $i.Severity + ' | ' + (ConvertTo-PlMdText $i.Kind) + ' | ' + (ConvertTo-PlMdText $i.Name) + ' | ' + (ConvertTo-PlMdText $i.Origin) + ' | ' + (ConvertTo-PlMdText (Get-PlReportItemPlace -Item $i)) + ' | ' + (ConvertTo-PlMdText $i.Reasons) + ' |')
+        }
+        $L.Add('')
+    }
+    if ($f.Full) {
+        $nd = @($inv | Where-Object { $_.NonDefault })
+        if ($nd.Count -gt 0) {
+            $L.Add(('## Not default Windows ({0} items)' -f $nd.Count)); $L.Add('')
+            foreach ($g in @($nd | Group-Object -Property Kind | Sort-Object -Property Name)) {
+                $L.Add(('### {0} ({1})' -f (ConvertTo-PlMdText $g.Name), $g.Count)); $L.Add('')
+                $L.Add('| Severity | Name | Origin | Publisher | State | Path |'); $L.Add('|---|---|---|---|---|---|')
+                foreach ($i in @($g.Group | Sort-Object -Property @{ Expression = 'SevRank'; Descending = $true }, 'Name')) {
+                    $L.Add('| ' + $i.Severity + ' | ' + (ConvertTo-PlMdText $i.Name) + ' | ' + (ConvertTo-PlMdText $i.Origin) + ' | ' + (ConvertTo-PlMdText (([string]$i.Publisher + ' ' + [string]$i.Company).Trim())) + ' | ' + (ConvertTo-PlMdText $i.State) + ' | ' + (ConvertTo-PlMdText $i.Path) + ' |')
+                }
+                $L.Add('')
+            }
+        }
+    }
+    else {
+        foreach ($area in @($f.Areas)) {
+            if ($area -eq 'AuditPolicy') { continue }
+            $items = @($inv | Where-Object { [string](Get-PlField $_ 'Collector' '') -eq $area } | Sort-Object -Property @{ Expression = 'SevRank'; Descending = $true }, 'Kind', 'Name')
+            $L.Add(('## {0} ({1} items)' -f (ConvertTo-PlMdText $script:PlReportAreas[$area]), $items.Count)); $L.Add('')
+            if ($items.Count -eq 0) { $L.Add('Nothing was listed.'); $L.Add(''); continue }
+            $L.Add('| Severity | Kind | Name | State | Origin | Path or command | Reasons |'); $L.Add('|---|---|---|---|---|---|---|')
+            foreach ($i in $items) {
+                $L.Add('| ' + $i.Severity + ' | ' + (ConvertTo-PlMdText $i.Kind) + ' | ' + (ConvertTo-PlMdText $i.Name) + ' | ' + (ConvertTo-PlMdText $i.State) + ' | ' + (ConvertTo-PlMdText $i.Origin) + ' | ' + (ConvertTo-PlMdText (Get-PlReportItemPlace -Item $i)) + ' | ' + (ConvertTo-PlMdText $i.Reasons) + ' |')
+            }
+            $L.Add('')
+        }
+    }
+    $audit = @(Get-PlReportAuditRows -Inventory $inv)
+    if ($audit.Count -gt 0) {
+        $L.Add(('## Audit policy ({0} subcategories)' -f $audit.Count)); $L.Add('')
+        foreach ($g in @($audit | Group-Object -Property Category)) {
+            $L.Add('### ' + (ConvertTo-PlMdText $g.Name)); $L.Add('')
+            $L.Add('| Subcategory | Records | Security log events | Check |'); $L.Add('|---|---|---|---|')
+            foreach ($a in $g.Group) { $L.Add('| ' + (ConvertTo-PlMdText $a.Subcategory) + ' | ' + (ConvertTo-PlMdText $a.Setting) + ' | ' + (ConvertTo-PlMdText $a.EventIds) + ' | ' + (ConvertTo-PlMdText $a.Check) + ' |') }
+            $L.Add('')
+        }
+    }
+    $L.Add(('Generated by Palisade {0}. Results reflect local configuration at scan time; domain or MDM policy may change effective settings later.' -f $f.Version))
+    return (($L -join "`n") + "`n")
+}
+
+function ConvertTo-PlReportText {
+    <#
+    .SYNOPSIS
+        Writes a scan as a plain-text report, for an e-mail or a ticket: the facts, the findings with what to
+        set, every check by category, flagged inventory items, every item of the chosen areas and the audit
+        policy.
+    .DESCRIPTION
+        Characters that cannot be seen, line breaks inside a name and the control characters a terminal acts
+        on are written out (ConvertTo-PlVisibleText), so the text shows what the PC holds and cannot rewrite a
+        terminal it is printed in.
+    .PARAMETER Scan
+        The scan, as Select-PlReportScan returns it.
+    #>
+    param($Scan)
+    $f = Get-PlReportFacts -Scan $Scan
+    $results = @($Scan.Results | Sort-Object -Property 'StatusRank', @{ Expression = 'SevRank'; Descending = $true }, 'Id')
+    $inv = @($Scan.Inventory | Where-Object { $null -ne $_ })
+    $L = New-Object System.Collections.Generic.List[string]
+    $title = 'PALISADE SECURITY REPORT'
+    $L.Add($title); $L.Add(('=' * $title.Length))
+    $L.Add('Computer:   ' + (ConvertTo-PlVisibleText -Text $f.Computer))
+    $L.Add('Windows:    ' + (ConvertTo-PlVisibleText -Text $f.Windows))
+    $how = ' (elevated)'; if (-not $f.Elevated) { $how = ' (not elevated: checks that need it were not evaluated)' }
+    $L.Add('Scanned:    ' + $f.Scanned + $how)
+    if ($f.Rechecked) { $L.Add('Read again: ' + $f.Rechecked + ' (some rows show that later state)') }
+    $L.Add('Palisade:   ' + $f.Version)
+    $L.Add('Holds:      ' + $f.Scope)
+    $L.Add('')
+    $c = Get-PlScanCounts -Results $results
+    $L.Add('SUMMARY'); $L.Add('-------')
+    if ($results.Count -gt 0) {
+        $L.Add(('{0}: {1}' -f $f.ScoreName, $f.Score))
+        $vals = New-Object System.Collections.Generic.List[string]
+        foreach ($k in $c.Keys) { $vals.Add(('{0} {1}' -f $k, $c[$k])) }
+        $L.Add(($vals -join ' | '))
+    }
+    else { $L.Add(('No check is in this report. It lists {0} inventory items.' -f $inv.Count)) }
+    $bl = Get-PlReportBaseline -Full $f.Full -Results $results
+    if ($null -ne $bl -and $null -ne $bl.Percent) { $L.Add(('{0}: {1}% ({2} of {3} evaluated settings compliant)' -f $bl.Name, $bl.Percent, $bl.Pass, $bl.Total)) }
+    $L.Add('')
+    if ($results.Count -gt 0) {
+        $fails = @($results | Where-Object { $_.Status -in @('Fail', 'Warn', 'Error') -and [string]$_.Category -ne 'MSB' })
+        $h = ('FINDINGS TO ACT ON ({0})' -f $fails.Count); $L.Add($h); $L.Add(('-' * $h.Length))
+        foreach ($r in $fails) {
+            $L.Add(('[{0}] [{1}] {2}  {3}' -f $r.Status, $r.Severity, $r.Id, (ConvertTo-PlVisibleText -Text ([string]$r.Title))))
+            $L.Add('    Current:     ' + (ConvertTo-PlVisibleText -Text ([string]$r.Current)))
+            if ($r.Recommended) { $L.Add('    Recommended: ' + (ConvertTo-PlVisibleText -Text ([string]$r.Recommended))) }
+            if ($r.Risk) { $L.Add('    Why:         ' + (ConvertTo-PlVisibleText -Text ([string]$r.Risk))) }
+        }
+        if ($fails.Count -eq 0) { $L.Add('None.') }
+        $L.Add('')
+        $h = ('ALL CHECKS ({0})' -f $results.Count); $L.Add($h); $L.Add(('-' * $h.Length))
+        foreach ($g in @($results | Group-Object -Property CategoryName)) {
+            $L.Add(('{0} ({1})' -f $g.Name, $g.Count))
+            foreach ($r in $g.Group) {
+                $L.Add(('  {0,-10} {1,-9} {2,-16} {3}: {4}' -f $r.Status, $r.Severity, $r.Id, (ConvertTo-PlVisibleText -Text ([string]$r.Title)), (ConvertTo-PlVisibleText -Text ([string]$r.Current))))
+            }
+            $L.Add('')
+        }
+    }
+    $flagged = @($inv | Where-Object { $_.SevRank -ge 3 } | Sort-Object -Property @{ Expression = 'SevRank'; Descending = $true }, 'Kind', 'Name')
+    if ($flagged.Count -gt 0) {
+        $h = ('RUNNING AND PERSISTENCE ITEMS FLAGGED MEDIUM OR HIGHER ({0})' -f $flagged.Count); $L.Add($h); $L.Add(('-' * $h.Length))
+        foreach ($i in $flagged) {
+            $L.Add(('[{0}] {1}: {2}' -f $i.Severity, $i.Kind, (ConvertTo-PlVisibleText -Text ([string]$i.Name))))
+            $pc = Get-PlReportItemPlace -Item $i
+            if ($pc) { $L.Add('    ' + (ConvertTo-PlVisibleText -Text $pc)) }
+            if ($i.Reasons) { $L.Add('    Why: ' + (ConvertTo-PlVisibleText -Text ([string]$i.Reasons))) }
+        }
+        $L.Add('')
+    }
+    if (-not $f.Full) {
+        foreach ($area in @($f.Areas)) {
+            if ($area -eq 'AuditPolicy') { continue }
+            $items = @($inv | Where-Object { [string](Get-PlField $_ 'Collector' '') -eq $area } | Sort-Object -Property @{ Expression = 'SevRank'; Descending = $true }, 'Kind', 'Name')
+            $h = ('{0} ({1} ITEMS)' -f ([string]$script:PlReportAreas[$area]).ToUpperInvariant(), $items.Count); $L.Add($h); $L.Add(('-' * $h.Length))
+            foreach ($i in $items) {
+                $line = ('  {0,-8} {1}: {2}' -f $i.Severity, $i.Kind, (ConvertTo-PlVisibleText -Text ([string]$i.Name)))
+                if ($i.State) { $line += ' [' + (ConvertTo-PlVisibleText -Text ([string]$i.State)) + ']' }
+                $L.Add($line)
+                $pc = Get-PlReportItemPlace -Item $i
+                if ($pc) { $L.Add('           ' + (ConvertTo-PlVisibleText -Text $pc)) }
+            }
+            if ($items.Count -eq 0) { $L.Add('Nothing was listed.') }
+            $L.Add('')
+        }
+    }
+    $audit = @(Get-PlReportAuditRows -Inventory $inv)
+    if ($audit.Count -gt 0) {
+        $h = ('AUDIT POLICY ({0} SUBCATEGORIES)' -f $audit.Count); $L.Add($h); $L.Add(('-' * $h.Length))
+        foreach ($g in @($audit | Group-Object -Property Category)) {
+            $L.Add($g.Name)
+            foreach ($a in $g.Group) {
+                $ev = $a.EventIds; if (-not $ev) { $ev = '(no events listed by Microsoft)' }
+                $L.Add(('  {0,-42} {1,-20} {2}' -f $a.Subcategory, $a.Setting, $ev))
+            }
+            $L.Add('')
+        }
+    }
+    $L.Add(('Generated by Palisade {0}. Results reflect local configuration at scan time; domain or MDM policy may change effective settings later.' -f $f.Version))
+    return (($L -join "`r`n") + "`r`n")
+}
+
+function Export-PlReport {
+    <#
+    .SYNOPSIS
+        Writes a report of a scan in one or more formats and returns the paths of the files written.
+    .DESCRIPTION
+        One file per format, named BasePath plus the extension of the format ($script:PlReportFormats). CSV
+        also writes the inventory (-inventory.csv) and the audit policy (-auditpolicy.csv) when the report
+        holds them. Only the parts of Scope go in (Select-PlReportScan): the full report when it is not given.
+    .PARAMETER Scan
+        The scan.
+    .PARAMETER BasePath
+        Path of the files without the extension.
+    .PARAMETER Formats
+        Names of $script:PlReportFormats; Html, Csv and Json when none is given.
+    .PARAMETER Scope
+        From Resolve-PlReportScope.
+    #>
+    param($Scan, [string]$BasePath, [string[]]$Formats, $Scope)
+    if ($null -eq $Scope) { $Scope = Resolve-PlReportScope -Names @() }
+    $fmts = @($Formats | Where-Object { $_ })
+    if ($fmts.Count -eq 0) { $fmts = $script:PlReportDefaultFormats }
+    $sel = Select-PlReportScan -Scan $Scan -Scope $Scope
+    $written = New-Object System.Collections.Generic.List[string]
+    foreach ($k in $script:PlReportFormats.Keys) {
+        $asked = $false
+        foreach ($x in $fmts) { if ([string]::Equals([string]$x, [string]$k, [StringComparison]::OrdinalIgnoreCase)) { $asked = $true } }
+        if (-not $asked) { continue }
+        foreach ($w in @(Export-PlScanReport -Scan $sel -Path ($BasePath + $script:PlReportFormats[$k]) -Format $k)) { $written.Add([string]$w) }
+    }
+    return $written.ToArray()
+}
+
 function Export-PlScanReport {
     <#
     .SYNOPSIS
-        Writes a scan as an HTML, CSV or JSON report.
+        Writes a scan as an HTML, Markdown, text, CSV or JSON report and returns the paths of the files written.
     .PARAMETER Scan
         The scan to report.
     .PARAMETER Path
         Report file to write.
     .PARAMETER Format
-        Html, Csv or Json.
+        Html, Markdown, Text, Csv or Json. Csv writes the inventory and the audit policy to files of their own.
     #>
-    param($Scan, [string]$Path, [ValidateSet('Html', 'Csv', 'Json')][string]$Format = 'Html')
+    param($Scan, [string]$Path, [ValidateSet('Html', 'Markdown', 'Text', 'Csv', 'Json')][string]$Format = 'Html')
     $results = @($Scan.Results | Sort-Object -Property 'StatusRank', @{ Expression = 'SevRank'; Descending = $true }, 'Id')
+    $audit = @(Get-PlReportAuditRows -Inventory @($Scan.Inventory))
+    if ($Format -eq 'Markdown') {
+        [System.IO.File]::WriteAllText($Path, (ConvertTo-PlReportMarkdown -Scan $Scan), $script:Pl.Utf8NoBom)
+        return $Path
+    }
+    if ($Format -eq 'Text') {
+        # With a byte order mark, so Notepad and a mail program read the names of the PC as UTF-8.
+        [System.IO.File]::WriteAllText($Path, (ConvertTo-PlReportText -Scan $Scan), (New-Object System.Text.UTF8Encoding($true)))
+        return $Path
+    }
     if ($Format -eq 'Csv') {
+        $Path
         $cols = @('Status', 'Severity', 'Id', 'CategoryName', 'Title', 'Current', 'Recommended', 'Default', 'DefaultState', 'Impact', 'Reboot', 'Profiles', 'Toggle', 'Attack', 'Risk', 'Does', 'SideEffects', 'EffBasis', 'Detail', 'Basis', 'References')
         $rows = @($results | Select-Object -Property Status, Severity, Id, CategoryName, Title, Current, Recommended, Default, DefaultState, Impact, Reboot, Profiles, Toggle, Attack, Risk, Does, SideEffects, EffBasis, Detail, Basis, @{ n = 'References'; e = { @($_.Refs) -join ' ' } })
         Export-PlCsv -Rows $rows -Columns $cols -Path $Path
@@ -16017,9 +16913,17 @@ function Export-PlScanReport {
             $invPath = [System.IO.Path]::ChangeExtension($Path, $null).TrimEnd('.') + '-inventory.csv'
             $invCols = @('Severity', 'Score', 'Kind', 'Name', 'Origin', 'Publisher', 'Company', 'PathClass', 'NonDefault', 'State', 'User', 'Path', 'Command', 'Payload', 'Location', 'Reasons', 'FindingText', 'Detail')
             Export-PlCsv -Rows @($inv | Sort-Object -Property @{ Expression = 'SevRank'; Descending = $true }, 'Kind', 'Name') -Columns $invCols -Path $invPath
+            $invPath
+        }
+        if ($audit.Count -gt 0) {
+            $audPath = [System.IO.Path]::ChangeExtension($Path, $null).TrimEnd('.') + '-auditpolicy.csv'
+            Export-PlCsv -Rows $audit -Columns @('Category', 'Subcategory', 'Setting', 'EventIds', 'Guid', 'Check') -Path $audPath
+            $audPath
         }
         return
     }
+    $facts = Get-PlReportFacts -Scan $Scan
+    $showChecks = ($results.Count -gt 0 -or $facts.Full)
     if ($Format -eq 'Json') {
         # Copy the OS record with LastBoot as an ISO-8601 UTC string (5.1 would emit \/Date(...)\/).
         $osDoc = (New-PlOrderedMap)
@@ -16039,12 +16943,14 @@ function Export-PlScanReport {
             score     = $Scan.Score
             attack    = ('Enterprise ATT&CK v' + [string](Get-PlCatalog).attackVersion)
             counts    = (Get-PlScanCounts -Results $results)
-            baseline  = (Get-PlBaselineCompliance -Results $results)
+            baseline  = (Get-PlReportBaseline -Full $facts.Full -Results $results)
+            scope     = [ordered]@{ full = [bool]$facts.Full; label = [string]$facts.Scope; categories = @($facts.Categories); areas = @($facts.Areas) }
+            auditPolicy = @(foreach ($a in $audit) { [ordered]@{ category = $a.Category; subcategory = $a.Subcategory; setting = $a.Setting; guid = $a.Guid; check = $a.Check; events = @(foreach ($e in @($a.Events)) { [ordered]@{ id = [int]$e.Id; type = [string]$e.Type; title = [string]$e.Title } }) } })
             results   = @($results | Select-Object Id, Category, Title, Severity, Status, Current, Recommended, Default, DefaultState, Impact, Reboot, Profiles, Toggle, AttackIds, Risk, Does, SideEffects, EffBasis, EffRefs, Detail, Basis, Refs, Targets)
             inventory = @(@($Scan.Inventory) | Select-Object Kind, Name, Severity, Score, Origin, Publisher, Company, PathClass, NonDefault, State, User, ProcessId, Path, Command, Payload, Location, Detail, ReasonList, Findings, Collector, Raw)
         }
         [System.IO.File]::WriteAllText($Path, (ConvertTo-PlJson -InputObject $doc), $script:Pl.Utf8NoBom)
-        return
+        return $Path
     }
     $os = $Scan.Os
     $counts = Get-PlScanCounts -Results $results
@@ -16052,20 +16958,23 @@ function Export-PlScanReport {
     [void]$sb.Append('<!DOCTYPE html><html><head><meta charset="utf-8"><title>Palisade report - ' + (ConvertTo-PlHtml $os.ComputerName) + '</title><style>' + (Get-PlReportCss) + '</style></head><body>')
     [void]$sb.Append('<header><h1>Palisade security posture report</h1><div>' + (ConvertTo-PlHtml ('{0} | {1} {2} build {3}.{4} | {5} | scanned {6:yyyy-MM-dd HH:mm} | Palisade {7}' -f $os.ComputerName, $os.Caption, $os.DisplayVersion, $os.Build, $os.Ubr, $os.CurrentUser, $Scan.Started, $script:PlVersion)) + '</div></header><main>')
     if (-not $Scan.IsAdmin) { [void]$sb.Append('<p><b>Note:</b> this scan ran without elevation; checks marked NeedsAdmin were not evaluated and the inventory is partial.</p>') }
+    if (-not $facts.Full) { [void]$sb.Append('<p><b>This report holds some parts of the scan only:</b> ' + (ConvertTo-PlHtml ($facts.Scope -replace '^Parts: ', '')) + '. The score and the counts are those of these parts.</p>') }
     $rc = Get-PlField $Scan 'Rechecked'
     if ($null -ne $rc) { [void]$sb.Append('<p><b>Note:</b> some checks were read again after the scan, last at ' + (ConvertTo-PlHtml ('{0:yyyy-MM-dd HH:mm}' -f [datetime]$rc)) + '; their rows show that later state.</p>') }
     [void]$sb.Append('<div class="cards">')
     $scoreText = 'n/a'; if ($null -ne $Scan.Score) { $scoreText = [string]$Scan.Score }
-    [void]$sb.Append('<div class="card"><b>' + $scoreText + '</b>Posture score</div>')
-    $bl = Get-PlBaselineCompliance -Results $results
-    if ($null -ne $bl -and $null -ne $bl.Percent) { [void]$sb.Append('<div class="card"><b>' + $bl.Percent + '%</b>MS baseline (' + $bl.Pass + ' of ' + $bl.Total + ')</div>') }
-    foreach ($k in $counts.Keys) { [void]$sb.Append('<div class="card"><b>' + $counts[$k] + '</b>' + (ConvertTo-PlHtml $k) + '</div>') }
+    if ($showChecks) { [void]$sb.Append('<div class="card"><b>' + $scoreText + '</b>' + (ConvertTo-PlHtml $facts.ScoreName) + '</div>') }
+    $bl = Get-PlReportBaseline -Full $facts.Full -Results $results
+    $blName = 'MS baseline'; if (-not $facts.Full) { $blName = 'MS baseline, these parts' }
+    if ($null -ne $bl -and $null -ne $bl.Percent) { [void]$sb.Append('<div class="card"><b>' + $bl.Percent + '%</b>' + $blName + ' (' + $bl.Pass + ' of ' + $bl.Total + ')</div>') }
+    if ($showChecks) { foreach ($k in $counts.Keys) { [void]$sb.Append('<div class="card"><b>' + $counts[$k] + '</b>' + (ConvertTo-PlHtml $k) + '</div>') } }
+    if (-not $facts.Full -and @($facts.Areas).Count -gt 0) { [void]$sb.Append('<div class="card"><b>' + @(@($Scan.Inventory) | Where-Object { $null -ne $_ }).Count + '</b>Inventory items in these parts</div>') }
     $flagged = @(@($Scan.Inventory) | Where-Object { $_.SevRank -ge 3 })
     [void]$sb.Append('<div class="card"><b>' + $flagged.Count + '</b>Flagged items (Medium+)</div></div>')
-    [void]$sb.Append('<p class="muted">Posture score = severity-weighted share of evaluated checks that pass (Warn counts half; Info, N/A and unevaluated checks are excluded). It is a prioritization aid, not a compliance measurement.</p>')
+    if ($showChecks) { [void]$sb.Append('<p class="muted">Posture score = severity-weighted share of evaluated checks that pass (Warn counts half; Info, N/A and unevaluated checks are excluded). It is a prioritization aid, not a compliance measurement.</p>') }
 
     $fails = @($results | Where-Object { $_.Status -in @('Fail', 'Warn', 'Error') -and [string]$_.Category -ne 'MSB' })
-    [void]$sb.Append('<h2>Findings to act on (' + $fails.Count + ')</h2><table><tr><th>Status</th><th>Severity</th><th>Check</th><th>Current</th><th>Recommended</th><th>Why it matters</th><th>ATT&amp;CK</th></tr>')
+    if ($showChecks) { [void]$sb.Append('<h2>Findings to act on (' + $fails.Count + ')</h2><table><tr><th>Status</th><th>Severity</th><th>Check</th><th>Current</th><th>Recommended</th><th>Why it matters</th><th>ATT&amp;CK</th></tr>') }
     foreach ($r in $fails) {
         [void]$sb.Append('<tr><td>' + (Get-PlPill $r.Status) + '</td><td>' + (Get-PlPill $r.Severity) + '</td><td><b>' + (ConvertTo-PlHtml $r.Id) + '</b><br>' + (ConvertTo-PlHtml $r.Title) + '</td><td>' + (ConvertTo-PlHtml $r.Current))
         if ($r.Detail) { [void]$sb.Append('<details><summary>Detail</summary><div class="mono">' + (ConvertTo-PlHtml $r.Detail) + '</div></details>') }
@@ -16074,7 +16983,7 @@ function Export-PlScanReport {
         if ($r.SideEffects) { [void]$sb.Append('<br><span class="muted">Side effects of fixing: ' + (ConvertTo-PlHtml $r.SideEffects) + '</span>') }
         [void]$sb.Append('</td><td>' + (ConvertTo-PlHtml $r.Attack) + '</td></tr>')
     }
-    [void]$sb.Append('</table>')
+    if ($showChecks) { [void]$sb.Append('</table>') }
 
     if ($flagged.Count -gt 0) {
         [void]$sb.Append('<h2>Running and persistence items flagged Medium or higher (' + $flagged.Count + ')</h2><table><tr><th>Severity</th><th>Kind</th><th>Name</th><th>Origin</th><th>Path / command</th><th>Reasons</th></tr>')
@@ -16085,7 +16994,7 @@ function Export-PlScanReport {
         [void]$sb.Append('</table>')
     }
 
-    [void]$sb.Append('<h2>All checks (' + $results.Count + ')</h2>')
+    if ($showChecks) { [void]$sb.Append('<h2>All checks (' + $results.Count + ')</h2>') }
     foreach ($g in @($results | Group-Object -Property CategoryName)) {
         [void]$sb.Append('<details><summary>' + (ConvertTo-PlHtml $g.Name) + ' (' + $g.Count + ')</summary><table><tr><th>Status</th><th>Sev</th><th>ID</th><th>Title</th><th>Current</th><th>Recommended</th><th>Windows default</th><th>Vs default</th></tr>')
         foreach ($r in $g.Group) {
@@ -16094,7 +17003,31 @@ function Export-PlScanReport {
         [void]$sb.Append('</table></details>')
     }
 
-    $nd = @(@($Scan.Inventory) | Where-Object { $_.NonDefault })
+    $nd = @(@($Scan.Inventory) | Where-Object { $null -ne $_ -and $_.NonDefault })
+    if (-not $facts.Full) {
+        # A report of some areas lists every item of each, not only those that are not default Windows.
+        $nd = @()
+        foreach ($area in @($facts.Areas)) {
+            if ($area -eq 'AuditPolicy') { continue }
+            $items = @(@($Scan.Inventory) | Where-Object { $null -ne $_ -and [string](Get-PlField $_ 'Collector' '') -eq $area } | Sort-Object -Property @{ Expression = 'SevRank'; Descending = $true }, 'Kind', 'Name')
+            [void]$sb.Append('<h2>' + (ConvertTo-PlHtml $script:PlReportAreas[$area]) + ' (' + $items.Count + ' items)</h2>')
+            if ($items.Count -eq 0) { [void]$sb.Append('<p class="muted">Nothing was listed.</p>'); continue }
+            [void]$sb.Append('<table><tr><th>Severity</th><th>Kind</th><th>Name</th><th>State</th><th>Origin</th><th>Path / command</th><th>Reasons</th></tr>')
+            foreach ($i in $items) {
+                $pc = $i.Path; if ($i.Command) { $pc = $i.Command }
+                [void]$sb.Append('<tr><td>' + (Get-PlPill $i.Severity) + '</td><td>' + (ConvertTo-PlHtml $i.Kind) + '</td><td>' + (ConvertTo-PlHtml $i.Name) + '<br><span class="muted">' + (ConvertTo-PlHtml $i.Location) + '</span></td><td>' + (ConvertTo-PlHtml $i.State) + '</td><td>' + (ConvertTo-PlHtml $i.Origin) + '</td><td class="mono">' + (ConvertTo-PlHtml $pc) + '</td><td>' + (ConvertTo-PlHtml $i.Reasons) + '</td></tr>')
+            }
+            [void]$sb.Append('</table>')
+        }
+    }
+    if ($audit.Count -gt 0) {
+        [void]$sb.Append('<h2>Audit policy (' + $audit.Count + ' subcategories)</h2><p class="muted">What each subcategory records now, and the events it writes to the Security log.</p>')
+        foreach ($g in @($audit | Group-Object -Property Category)) {
+            [void]$sb.Append('<details open><summary>' + (ConvertTo-PlHtml $g.Name) + '</summary><table><tr><th>Subcategory</th><th>Records</th><th>Security log events</th><th>Check</th></tr>')
+            foreach ($a in $g.Group) { [void]$sb.Append('<tr><td>' + (ConvertTo-PlHtml $a.Subcategory) + '</td><td>' + (ConvertTo-PlHtml $a.Setting) + '</td><td>' + (ConvertTo-PlHtml $a.EventIds) + '</td><td>' + (ConvertTo-PlHtml $a.Check) + '</td></tr>') }
+            [void]$sb.Append('</table></details>')
+        }
+    }
     if ($nd.Count -gt 0) {
         [void]$sb.Append('<h2>Not default Windows (' + $nd.Count + ' items)</h2>')
         foreach ($g in @($nd | Group-Object -Property Kind | Sort-Object -Property Name)) {
@@ -16107,6 +17040,7 @@ function Export-PlScanReport {
     }
     [void]$sb.Append('<p class="muted">Generated by Palisade ' + $script:PlVersion + '. Results reflect local configuration at scan time; domain or MDM policy may change effective settings later.</p></main></body></html>')
     [System.IO.File]::WriteAllText($Path, $sb.ToString(), $script:Pl.Utf8NoBom)
+    return $Path
 }
 
 function New-PlChangeReport {
@@ -16335,12 +17269,15 @@ function Get-PlAboutInfo {
     $root = [string]$script:Pl.DataDir
     $journal = [string]$script:Pl.JournalPath
     $reports = [string]$script:Pl.ReportDir
+    $log = [string]$script:Pl.LogPath
     if (-not $root) {
-        # No data folder was prepared (-About prepares none): name the one this session would use.
+        # No data folder was prepared (-About prepares none): name the one this session would use, and the log
+        # a session started today writes (Initialize-PlDataDir), even when neither exists yet.
         $root = [string](Get-PlDataRoot)
         if ($root) {
             $journal = Join-Path $root 'changes.jsonl'
             $reports = Join-Path $root 'Reports'
+            $log = Join-Path (Join-Path $root 'Logs') ('palisade-' + (Get-Date -Format 'yyyyMMdd') + '.log')
         }
     }
     return [pscustomobject]@{
@@ -16365,7 +17302,7 @@ function Get-PlAboutInfo {
         DataFolder   = (ConvertTo-PlVisibleText -Text $root)
         Journal      = (ConvertTo-PlVisibleText -Text $journal)
         Reports      = (ConvertTo-PlVisibleText -Text $reports)
-        Log          = (ConvertTo-PlVisibleText -Text ([string]$script:Pl.LogPath))
+        Log          = (ConvertTo-PlVisibleText -Text $log)
         Notices      = @($script:PlAboutNotices)
     }
 }
@@ -16440,14 +17377,20 @@ function Invoke-PlScan {
         Skip the running and persistence inventory.
     .PARAMETER CheckIds
         Ids of the checks to run; all when empty.
+    .PARAMETER Collectors
+        When given, the inventory collectors to run (Get-PlInventory -Only), whether or not a check reads the
+        inventory; none when empty. Without it the whole inventory runs when a check reads it.
+    .PARAMETER NoChecks
+        Runs no check: for a report of inventory areas only.
     #>
-    param([switch]$SkipInventory, [string[]]$CheckIds)
+    param([switch]$SkipInventory, [string[]]$CheckIds, [string[]]$Collectors, [switch]$NoChecks)
     $started = Get-Date
     Clear-PlCache
     $script:Pl.Os = $null
     $os = Get-PlOsInfo
     $checks = @((Get-PlCatalog).checks)
-    if ($CheckIds) { $checks = @($checks | Where-Object { $CheckIds -contains [string]$_.id }) }
+    if ($NoChecks) { $checks = @() }
+    elseif ($CheckIds) { $checks = @($checks | Where-Object { $CheckIds -contains [string]$_.id }) }
     $pre = @($checks | Where-Object { [string](Get-PlField $_ 'stage' '') -ne 'Post' })
     $post = @($checks | Where-Object { [string](Get-PlField $_ 'stage' '') -eq 'Post' })
     $results = New-Object System.Collections.Generic.List[object]
@@ -16467,8 +17410,12 @@ function Invoke-PlScan {
         Send-PlMessage -Type 'CheckResult' -Data $r
     }
     $inv = $null
-    if (-not $SkipInventory -and $post.Count -gt 0) {
-        $inv = @(Get-PlInventory)
+    $some = $PSBoundParameters.ContainsKey('Collectors')
+    $runInv = ($post.Count -gt 0)
+    if ($some) { $runInv = (@($Collectors | Where-Object { $_ }).Count -gt 0) }
+    if (-not $SkipInventory -and $runInv) {
+        if ($some) { $inv = @(Get-PlInventory -Only @($Collectors | Where-Object { $_ })) }
+        else { $inv = @(Get-PlInventory) }
         Send-PlMessage -Type 'Inventory' -Data $inv
     }
     foreach ($c in $post) {
@@ -16489,7 +17436,9 @@ function Invoke-PlScan {
         Score     = (Get-PlPostureScore -Results $arr)
     }
     $counts = Get-PlScanCounts -Results $arr
-    Write-PlLog ('Scan finished in {0:N0}s: {1} fail, {2} warn, {3} pass, score {4}' -f ($scan.Finished - $started).TotalSeconds, $counts['Fail'], $counts['Warn'], $counts['Pass'], $scan.Score)
+    $secs = ($scan.Finished - $started).TotalSeconds
+    if (@($scan.Results).Count -eq 0) { Write-PlLog ('Scan finished in {0:N0}s: no checks, {1} inventory items' -f $secs, @($scan.Inventory).Count) }
+    else { Write-PlLog ('Scan finished in {0:N0}s: {1} fail, {2} warn, {3} pass, score {4}' -f $secs, $counts['Fail'], $counts['Warn'], $counts['Pass'], $scan.Score) }
     return $scan
 }
 
@@ -16503,25 +17452,48 @@ function Invoke-PlHeadless {
         Skip the running and persistence inventory.
     .PARAMETER CheckIds
         Scan only these checks (all when empty).
+    .PARAMETER Formats
+        Report formats ($script:PlReportFormats); Html, Csv and Json when none is given.
+    .PARAMETER Scope
+        The parts of the report, from Resolve-PlReportScope; the full report when not given. For some parts only
+        the checks of those parts run, and only the inventory collectors they need (Get-PlReportScanPlan).
     #>
-    param([string]$OutputPath, [switch]$SkipInventory, [string[]]$CheckIds)
-    if (-not $script:Pl.IsAdmin) { Write-Warning 'Not elevated: admin-only checks will show NeedsAdmin and the inventory will be partial.' }
+    param([string]$OutputPath, [switch]$SkipInventory, [string[]]$CheckIds, [string[]]$Formats, $Scope)
+    if ($null -eq $Scope) { $Scope = Resolve-PlReportScope -Names @() }
     $ids = @($CheckIds | Where-Object { $_ } | ForEach-Object { [string](Get-PlCheckById $_).id })
-    if ($ids.Count -gt 0) { $scan = Invoke-PlScan -SkipInventory:$SkipInventory -CheckIds $ids }
-    else { $scan = Invoke-PlScan -SkipInventory:$SkipInventory }
+    $plan = Get-PlReportScanPlan -Scope $Scope -CheckIds $ids
+    $scanArgs = @{ SkipInventory = [bool]$SkipInventory }
+    if ($Scope.Full) {
+        if ($ids.Count -gt 0) { $scanArgs['CheckIds'] = $ids }
+    }
+    else {
+        $cols = @($plan.Collectors)
+        if ($SkipInventory) {
+            $cols = @()
+            if (@($Scope.Areas).Count -gt 0) { Write-Warning ('-SkipInventory leaves these parts out of the report: ' + (@($Scope.Areas | ForEach-Object { $script:PlReportAreas[$_] }) -join ', ') + '.') }
+        }
+        if (@($plan.CheckIds).Count -eq 0 -and $cols.Count -eq 0) {
+            if ($ids.Count -gt 0 -and @($Scope.Categories).Count -gt 0) { throw 'None of the checks given with -Check is in the parts given with -ReportSection, so there is nothing to scan.' }
+            throw 'There is nothing to scan: -SkipInventory leaves out every part given with -ReportSection.'
+        }
+        $scanArgs['Collectors'] = $cols
+        if (@($plan.CheckIds).Count -gt 0) { $scanArgs['CheckIds'] = @($plan.CheckIds) } else { $scanArgs['NoChecks'] = $true }
+    }
+    if (-not $script:Pl.IsAdmin) { Write-Warning 'Not elevated: admin-only checks will show NeedsAdmin and the inventory will be partial.' }
+    $scan = Invoke-PlScan @scanArgs
     $dir = $OutputPath
     if (-not $dir) { $dir = $script:Pl.ReportDir }
     if (-not $dir) { $dir = (Get-Location).Path }
     if (-not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
     $base = Join-Path $dir ('Palisade-{0}-{1}' -f $env:COMPUTERNAME, (Get-Date -Format 'yyyyMMdd-HHmmss'))
-    Export-PlScanReport -Scan $scan -Path ($base + '.html') -Format Html
-    Export-PlScanReport -Scan $scan -Path ($base + '.csv') -Format Csv
-    Export-PlScanReport -Scan $scan -Path ($base + '.json') -Format Json
+    $written = @(Export-PlReport -Scan $scan -BasePath $base -Formats $Formats -Scope $Scope)
     $c = Get-PlScanCounts -Results $scan.Results
-    Write-Host ('Palisade {0}: score {1}; {2} fail, {3} warn, {4} pass, {5} need admin.' -f $script:PlVersion, $scan.Score, $c['Fail'], $c['Warn'], $c['Pass'], $c['NeedsAdmin'])
-    $bl = Get-PlBaselineCompliance -Results $scan.Results
+    if (@($scan.Results).Count -eq 0) { Write-Host ('Palisade {0}: {1} inventory items read; no check is in this report.' -f $script:PlVersion, @($scan.Inventory | Where-Object { $null -ne $_ }).Count) }
+    else { Write-Host ('Palisade {0}: score {1}; {2} fail, {3} warn, {4} pass, {5} need admin.' -f $script:PlVersion, $scan.Score, $c['Fail'], $c['Warn'], $c['Pass'], $c['NeedsAdmin']) }
+    $bl = Get-PlReportBaseline -Full ([bool]$Scope.Full) -Results $scan.Results
     if ($null -ne $bl -and $null -ne $bl.Percent) { Write-Host ('{0}: {1}% ({2} of {3} evaluated settings compliant).' -f $bl.Name, $bl.Percent, $bl.Pass, $bl.Total) }
-    Write-Host ('Reports: {0}.html / .csv / .json' -f $base)
+    if (-not $Scope.Full) { Write-Host ('The report holds ' + ($Scope.Label -replace '^Parts: ', '') + '.') }
+    Write-Host ('Reports in {0}: {1}' -f $dir, (@($written | ForEach-Object { [System.IO.Path]::GetFileName($_) }) -join ', '))
     $top = @($scan.Results | Where-Object { $_.Status -eq 'Fail' -and [string]$_.Category -ne 'MSB' } | Sort-Object -Property @{ Expression = 'SevRank'; Descending = $true } | Select-Object -First 15)
     foreach ($r in $top) { Write-Host ('  [{0}] {1} {2}: {3}' -f $r.Severity, $r.Id, $r.Title, $r.Current) }
     return $scan
@@ -18374,7 +19346,7 @@ $script:PlMainXaml = @'
         <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" VerticalAlignment="Center">
           <CheckBox x:Name="ChkSkipInv" ToolTip="Scan security settings only and skip the running and persistence inventory. Faster; the Running &amp; persistence tab stays empty." Content="Settings only (skip inventory)" Foreground="{DynamicResource Pl.HeaderFg}" VerticalAlignment="Center" Margin="0,0,10,0"/>
           <Button x:Name="BtnScan" ToolTip="Read every check and list what is running and persisting. Read-only: nothing on this PC is changed." AutomationProperties.Name="Scan" Style="{StaticResource Primary}"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE721;"/><TextBlock Text="Scan" VerticalAlignment="Center"/></StackPanel></Button>
-          <Button x:Name="BtnExport" ToolTip="Save the last scan as HTML, CSV and JSON reports in a folder you choose. Read-only." AutomationProperties.Name="Export report..."><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE74E;"/><TextBlock Text="Export report..." VerticalAlignment="Center"/></StackPanel></Button>
+          <Button x:Name="BtnExport" ToolTip="Save a report of the last scan: the full report or the parts you choose, as HTML, Markdown, text, CSV or JSON. Read-only." AutomationProperties.Name="Export report..."><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE74E;"/><TextBlock Text="Export report..." VerticalAlignment="Center"/></StackPanel></Button>
           <Button x:Name="BtnDataDir" ToolTip="Open the data folder that holds the change journal, reports, snapshots and the log." AutomationProperties.Name="Data folder"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE838;"/><TextBlock Text="Data folder" VerticalAlignment="Center"/></StackPanel></Button>
           <Button x:Name="BtnElevate" ToolTip="Restart Palisade as administrator. Needed to read some settings and to apply any change." AutomationProperties.Name="Restart as administrator" Visibility="Collapsed"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE7EF;"/><TextBlock Text="Restart as administrator" VerticalAlignment="Center"/></StackPanel></Button>
           <Button x:Name="BtnAbout" ToolTip="Show the version, the build, the SHA-256 of this file, where the data is kept and the everyday command lines." AutomationProperties.Name="About"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE946;"/><TextBlock Text="About" VerticalAlignment="Center"/></StackPanel></Button>
@@ -18828,6 +19800,83 @@ $script:PlAboutXaml = @'
       <TextBlock x:Name="TxtAboutHint" VerticalAlignment="Center" Foreground="{DynamicResource Pl.Muted}" TextWrapping="Wrap" Text="The text can be selected. Compare SHA-256 with the hash published with a release to know this file is the released one."/>
     </DockPanel>
     <TextBox x:Name="TxtAbout" IsReadOnly="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" FontFamily="Consolas" AutomationProperties.Name="About Palisade"/>
+  </DockPanel>
+  <!--PL-FRAME-TAIL-->
+</Window>
+'@
+
+# The Export report window: the full report or the parts ticked (each check category and each part of the
+# inventory, with how many rows the last scan holds of it), and the formats. Export-PlReport writes it; the
+# command line has the same choices (-ReportSection and -ReportFormat).
+$script:PlReportXaml = @'
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Export report" Width="820" Height="700" MinWidth="600" MinHeight="480" WindowStartupLocation="CenterOwner" ShowInTaskbar="False" FontFamily="Segoe UI" FontSize="12" Background="{DynamicResource Pl.Win}" Foreground="{DynamicResource Pl.Text}">
+  <Window.Resources>
+    <!--PL-BASE-STYLES-->
+    <Style TargetType="Button" BasedOn="{StaticResource PlButton}"><Setter Property="Padding" Value="12,7"/><Setter Property="MinWidth" Value="80"/></Style>
+    <Style x:Key="Icon" TargetType="TextBlock">
+      <Setter Property="FontFamily" Value="Segoe Fluent Icons, Segoe MDL2 Assets"/>
+      <Setter Property="FontSize" Value="14"/>
+      <Setter Property="Margin" Value="0,0,7,0"/>
+      <Setter Property="VerticalAlignment" Value="Center"/>
+    </Style>
+    <Style TargetType="ToolTip" BasedOn="{StaticResource PlToolTip}">
+      <Setter Property="MaxWidth" Value="520"/>
+      <Setter Property="ContentTemplate">
+        <Setter.Value>
+          <DataTemplate><TextBlock Text="{Binding}" TextWrapping="Wrap"/></DataTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+  </Window.Resources>
+  <!--PL-FRAME-HEAD-->
+  <DockPanel Margin="12">
+    <StackPanel DockPanel.Dock="Top" Margin="0,0,0,10">
+      <TextBlock Text="Export report" FontSize="16" FontWeight="SemiBold"/>
+      <TextBlock x:Name="TxtReportSub" Foreground="{DynamicResource Pl.Muted}" TextWrapping="Wrap" Margin="0,2,0,0"/>
+    </StackPanel>
+    <DockPanel DockPanel.Dock="Bottom" Margin="0,10,0,0">
+      <StackPanel Orientation="Horizontal" DockPanel.Dock="Right">
+        <Button x:Name="BtnReportSave" Margin="6,0,0,0" IsDefault="True" ToolTip="Choose where to save the report, then write it in the formats ticked. Read-only: nothing on this PC changes." AutomationProperties.Name="Save report"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE74E;"/><TextBlock Text="Save..." VerticalAlignment="Center"/></StackPanel></Button>
+        <Button x:Name="BtnReportCancel" Margin="6,0,0,0" IsCancel="True" ToolTip="Close this window without writing a report." AutomationProperties.Name="Cancel"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE711;"/><TextBlock Text="Cancel" VerticalAlignment="Center"/></StackPanel></Button>
+      </StackPanel>
+      <TextBlock x:Name="TxtReportHint" VerticalAlignment="Center" Foreground="{DynamicResource Pl.Muted}" TextWrapping="Wrap"/>
+    </DockPanel>
+    <GroupBox DockPanel.Dock="Bottom" Header="Formats" Margin="0,8,0,0">
+      <StackPanel Margin="4">
+        <WrapPanel>
+          <CheckBox x:Name="ChkReportHtml" Content="HTML" Margin="0,3,18,3" ToolTip="A page to read in a browser, with the details of each finding." AutomationProperties.Name="HTML"/>
+          <CheckBox x:Name="ChkReportMd" Content="Markdown" Margin="0,3,18,3" ToolTip="Tables for a wiki, a ticket or a pull request." AutomationProperties.Name="Markdown"/>
+          <CheckBox x:Name="ChkReportTxt" Content="Text" Margin="0,3,18,3" ToolTip="Plain text, for an e-mail or a ticket." AutomationProperties.Name="Text"/>
+          <CheckBox x:Name="ChkReportCsv" Content="CSV" Margin="0,3,18,3" ToolTip="For a spreadsheet: the checks, the inventory and the audit policy each in a file of their own." AutomationProperties.Name="CSV"/>
+          <CheckBox x:Name="ChkReportJson" Content="JSON" Margin="0,3,18,3" ToolTip="Everything the scan read, for a script or another tool." AutomationProperties.Name="JSON"/>
+        </WrapPanel>
+        <CheckBox x:Name="ChkReportOpen" Content="Open the report when it is written" Margin="0,6,0,3" ToolTip="Opens the HTML report in the browser, or the text report, or else the folder with the files." AutomationProperties.Name="Open the report when it is written"/>
+      </StackPanel>
+    </GroupBox>
+    <GroupBox Header="What the report holds">
+      <DockPanel Margin="4">
+        <DockPanel DockPanel.Dock="Top" Margin="0,0,0,6">
+          <StackPanel Orientation="Horizontal" DockPanel.Dock="Right">
+            <Button x:Name="BtnReportAll" Margin="6,0,0,0" ToolTip="Tick every part." AutomationProperties.Name="Tick all parts"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE8B3;"/><TextBlock Text="Tick all" VerticalAlignment="Center"/></StackPanel></Button>
+            <Button x:Name="BtnReportNone" Margin="6,0,0,0" ToolTip="Untick every part." AutomationProperties.Name="Untick all parts"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE8E6;"/><TextBlock Text="Untick all" VerticalAlignment="Center"/></StackPanel></Button>
+          </StackPanel>
+          <CheckBox x:Name="ChkReportFull" Content="Full report: every check, the inventory and the audit policy" VerticalAlignment="Center" ToolTip="Untick to choose the parts below. A report of some parts holds their checks and the score of those checks, and lists each part of the inventory item by item." AutomationProperties.Name="Full report"/>
+        </DockPanel>
+        <Grid x:Name="GrdReportParts">
+          <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+          <DockPanel Grid.Column="0" Margin="0,0,10,0">
+            <TextBlock DockPanel.Dock="Top" Text="Security settings (check categories)" FontWeight="SemiBold" Margin="0,0,0,4"/>
+            <ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel x:Name="PnlReportChecks"/></ScrollViewer>
+          </DockPanel>
+          <DockPanel Grid.Column="1">
+            <TextBlock DockPanel.Dock="Top" Text="Running and persistence" FontWeight="SemiBold" Margin="0,0,0,4"/>
+            <ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel x:Name="PnlReportInv"/></ScrollViewer>
+          </DockPanel>
+        </Grid>
+      </DockPanel>
+    </GroupBox>
   </DockPanel>
   <!--PL-FRAME-TAIL-->
 </Window>
@@ -19592,7 +20641,7 @@ function Get-PlUndoText {
     if ($rows.Count -eq 0) { return 'Nothing to undo: Palisade only reads this check.' }
     $kinds = @($rows | ForEach-Object { [string](Get-PlField $_ 'Kind' '') } | Where-Object { $_ } | Sort-Object -Unique)
     if ($kinds -contains 'Appx') { return 'Not reversible from Palisade: a removed app has to be reinstalled from the Microsoft Store.' }
-    $t = 'Every change is recorded with its before value; restore it from the Change journal tab.'
+    $t = 'Every change is recorded with its before value; restore it from the Changes tab.'
     if ($kinds -contains 'Feature') { $t += ' Turning a Windows feature back on can need the installation source.' }
     if ($R.Reboot) { $t += ' Restart after restoring.' }
     return $t
@@ -20501,6 +21550,201 @@ function Show-PlAboutWindow {
     finally { $script:Ui.AboutOpen = $false }
 }
 
+function Get-PlReportFormatBoxes {
+    <#
+    .SYNOPSIS
+        Returns the format tick boxes of the Export report window with the format each stands for.
+    #>
+    return @(
+        [pscustomobject]@{ Box = 'ChkReportHtml'; Format = 'Html' }
+        [pscustomobject]@{ Box = 'ChkReportMd'; Format = 'Markdown' }
+        [pscustomobject]@{ Box = 'ChkReportTxt'; Format = 'Text' }
+        [pscustomobject]@{ Box = 'ChkReportCsv'; Format = 'Csv' }
+        [pscustomobject]@{ Box = 'ChkReportJson'; Format = 'Json' }
+    )
+}
+
+function Get-PlReportWindowChoice {
+    <#
+    .SYNOPSIS
+        Reads the choices of the Export report window: the formats, and the parts or the full report.
+    .DESCRIPTION
+        Error says what is missing (no format, or no part when the full report is unticked); Scope is from
+        Resolve-PlReportScope when there is no error.
+    .PARAMETER C
+        The named controls of the window.
+    #>
+    param($C)
+    $fmts = New-Object System.Collections.Generic.List[string]
+    foreach ($f in @(Get-PlReportFormatBoxes)) { if ([bool]$C[$f.Box].IsChecked) { $fmts.Add($f.Format) } }
+    $full = [bool]$C.ChkReportFull.IsChecked
+    $names = New-Object System.Collections.Generic.List[string]
+    if (-not $full) {
+        foreach ($panel in @($C.PnlReportChecks, $C.PnlReportInv)) {
+            foreach ($b in @($panel.Children)) { if ([bool]$b.IsChecked -and [bool]$b.IsEnabled -and $null -ne $b.Tag) { $names.Add([string]$b.Tag.Id) } }
+        }
+    }
+    $err = ''
+    if ($fmts.Count -eq 0) { $err = 'Tick at least one format.' }
+    elseif (-not $full -and $names.Count -eq 0) { $err = 'Tick at least one part, or the full report.' }
+    $scope = $null
+    if (-not $err) { $scope = Resolve-PlReportScope -Names $names.ToArray() }
+    return [pscustomobject]@{ Formats = $fmts.ToArray(); Full = $full; Names = $names.ToArray(); Open = [bool]$C.ChkReportOpen.IsChecked; Scope = $scope; Error = $err }
+}
+
+function Update-PlReportWindowState {
+    <#
+    .SYNOPSIS
+        Enables the part boxes only when the full report is unticked, and says in the hint line what Save
+        would write.
+    .PARAMETER C
+        The named controls of the window.
+    #>
+    param($C)
+    $full = [bool]$C.ChkReportFull.IsChecked
+    $C.GrdReportParts.IsEnabled = (-not $full)
+    $C.BtnReportAll.IsEnabled = (-not $full)
+    $C.BtnReportNone.IsEnabled = (-not $full)
+    $ch = Get-PlReportWindowChoice -C $C
+    if ($ch.Error) { $C.TxtReportHint.Text = $ch.Error; $C.BtnReportSave.IsEnabled = $false; return }
+    $C.BtnReportSave.IsEnabled = $true
+    $what = 'The full report'
+    if (-not $ch.Full) { $what = ('{0} part(s)' -f @($ch.Names).Count) }
+    $C.TxtReportHint.Text = ('{0}, as {1}.' -f $what, (@($ch.Formats) -join ', '))
+}
+
+function New-PlReportWindow {
+    <#
+    .SYNOPSIS
+        Builds the Export report window for a scan, filled and wired but not shown.
+    .DESCRIPTION
+        Separate from showing it, so a test can build it, tick boxes and read the choice. A part the scan does
+        not hold (a category it did not check, the inventory of a scan without it) is shown but cannot be
+        ticked. The choices start as they were left the last time in this session: the full report, as HTML,
+        CSV and JSON, opened when written, the first time.
+    .PARAMETER Scan
+        The scan to report.
+    #>
+    param($Scan)
+    $w = New-PlWindow -Xaml $script:PlReportXaml -Dialog
+    $win = $w.Window; $rc = $w.C
+    $results = @($Scan.Results | Where-Object { $null -ne $_ })
+    $inv = @($Scan.Inventory | Where-Object { $null -ne $_ })
+    $invNote = ''
+    if ($null -eq $Scan.Inventory) { $invNote = ' The inventory was not part of this scan.' }
+    $rc.TxtReportSub.Text = ('The scan of {0:yyyy-MM-dd HH:mm}: {1} checks and {2} inventory items.{3}' -f [datetime]$Scan.Started, $results.Count, $inv.Count, $invNote)
+    $last = $script:Ui.ReportLast
+    $counts = (New-PlMap)
+    foreach ($r in $results) { $k = 'Checks|' + [string]$r.Category; $counts[$k] = 1 + [int]$counts[$k] }
+    foreach ($i in $inv) { $k = 'Inventory|' + [string](Get-PlField $i 'Collector' ''); $counts[$k] = 1 + [int]$counts[$k] }
+    foreach ($p in @(Get-PlReportParts)) {
+        $n = [int]$counts[$p.Group + '|' + $p.Id]
+        $cb = New-Object System.Windows.Controls.CheckBox
+        $cb.Tag = $p
+        $cb.Margin = (New-Object System.Windows.Thickness(0, 2, 0, 2))
+        $unit = 'checks'; if ($p.Group -eq 'Inventory') { $unit = 'items'; if ($p.Id -eq 'AuditPolicy') { $unit = 'subcategories' } }
+        if ($p.Group -eq 'Checks') { $label = ('{0}  {1} ({2} {3})' -f $p.Id, $p.Name, $n, $unit) }
+        else { $label = ('{0} ({1} {2})' -f $p.Name, $n, $unit) }
+        $cb.Content = $label
+        [System.Windows.Automation.AutomationProperties]::SetName($cb, $label)
+        $held = ($n -gt 0 -or ($p.Group -eq 'Inventory' -and $null -ne $Scan.Inventory))
+        if (-not $held) { $cb.IsEnabled = $false; $cb.ToolTip = 'The last scan did not read this part.' }
+        if ($null -ne $last -and $held) { $cb.IsChecked = (@($last.Names) -contains [string]$p.Id) }
+        if ($p.Group -eq 'Checks') { [void]$rc.PnlReportChecks.Children.Add($cb) } else { [void]$rc.PnlReportInv.Children.Add($cb) }
+        $cb.Add_Click({ try { Update-PlReportWindowState -C $script:Ui.ReportC } catch { Show-PlError $_ } })
+    }
+    if ($null -eq $last) {
+        $rc.ChkReportFull.IsChecked = $true
+        $rc.ChkReportOpen.IsChecked = $true
+        foreach ($f in @(Get-PlReportFormatBoxes)) { $rc[$f.Box].IsChecked = ($script:PlReportDefaultFormats -contains $f.Format) }
+    }
+    else {
+        $rc.ChkReportFull.IsChecked = [bool]$last.Full
+        $rc.ChkReportOpen.IsChecked = [bool]$last.Open
+        foreach ($f in @(Get-PlReportFormatBoxes)) { $rc[$f.Box].IsChecked = (@($last.Formats) -contains $f.Format) }
+    }
+    $script:Ui.ReportC = $rc
+    foreach ($n in @('ChkReportFull', 'ChkReportHtml', 'ChkReportMd', 'ChkReportTxt', 'ChkReportCsv', 'ChkReportJson', 'ChkReportOpen')) {
+        $rc[$n].Add_Click({ try { Update-PlReportWindowState -C $script:Ui.ReportC } catch { Show-PlError $_ } })
+    }
+    $rc.BtnReportAll.Add_Click({
+            try {
+                foreach ($panel in @($script:Ui.ReportC.PnlReportChecks, $script:Ui.ReportC.PnlReportInv)) { foreach ($b in @($panel.Children)) { if ($b.IsEnabled) { $b.IsChecked = $true } } }
+                Update-PlReportWindowState -C $script:Ui.ReportC
+            }
+            catch { Show-PlError $_ }
+        })
+    $rc.BtnReportNone.Add_Click({
+            try {
+                foreach ($panel in @($script:Ui.ReportC.PnlReportChecks, $script:Ui.ReportC.PnlReportInv)) { foreach ($b in @($panel.Children)) { $b.IsChecked = $false } }
+                Update-PlReportWindowState -C $script:Ui.ReportC
+            }
+            catch { Show-PlError $_ }
+        })
+    $rc.BtnReportSave.Add_Click({
+            try {
+                $ch = Get-PlReportWindowChoice -C $script:Ui.ReportC
+                if ($ch.Error) { $script:Ui.ReportC.TxtReportHint.Text = $ch.Error; return }
+                $script:Ui.ReportLast = $ch
+                $ext = $script:PlReportFormats[[string]$ch.Formats[0]]
+                $dlg = New-Object Microsoft.Win32.SaveFileDialog
+                $dlg.Title = 'Save the report as'
+                $dlg.Filter = ('Palisade report (*{0})|*{0}' -f $ext)
+                $dlg.FileName = ('Palisade-{0}-{1}{2}' -f $env:COMPUTERNAME, (Get-Date -Format 'yyyyMMdd-HHmm'), $ext)
+                $dlg.InitialDirectory = $script:Pl.ReportDir
+                $win = [System.Windows.Window]::GetWindow($this)
+                if (-not $dlg.ShowDialog($win)) { return }
+                $script:Ui.ReportBase = [System.IO.Path]::ChangeExtension($dlg.FileName, $null).TrimEnd('.')
+                $win.DialogResult = $true
+            }
+            catch { Show-PlError $_ }
+        })
+    Update-PlReportWindowState -C $rc
+    $win.Add_ContentRendered({ try { [void]$this.FindName('BtnReportSave').Focus() } catch { } })
+    return @{ Window = $win; C = $rc }
+}
+
+function Get-PlReportToOpen {
+    <#
+    .SYNOPSIS
+        Returns which file of a written report to open: the HTML report, else the text report, else the
+        Markdown report, else the first file written.
+    .PARAMETER Paths
+        The files written, from Export-PlReport.
+    #>
+    param([string[]]$Paths)
+    foreach ($ext in @('.html', '.txt', '.md')) {
+        foreach ($p in @($Paths)) { if ([string]$p -and [System.IO.Path]::GetExtension([string]$p) -eq $ext) { return [string]$p } }
+    }
+    foreach ($p in @($Paths)) { if ([string]$p) { return [string]$p } }
+    return ''
+}
+
+function Show-PlReportWindow {
+    <#
+    .SYNOPSIS
+        Asks for the parts and formats of a report of the last scan, then writes it and opens it when asked.
+    #>
+    if ($script:Ui.ReportOpen -or $null -eq $script:Ui.LastScan) { return }
+    $w = New-PlReportWindow -Scan $script:Ui.LastScan
+    $w.Window.Owner = $script:Ui.Window
+    $script:Ui.ReportBase = ''
+    $script:Ui.ReportOpen = $true
+    $ok = $false
+    try { $ok = [bool]$w.Window.ShowDialog() }
+    finally { $script:Ui.ReportOpen = $false; $script:Ui.ReportC = $null }
+    $ch = $script:Ui.ReportLast
+    if (-not $ok -or -not $script:Ui.ReportBase -or $null -eq $ch) { return }
+    $written = @(Export-PlReport -Scan $script:Ui.LastScan -BasePath $script:Ui.ReportBase -Formats $ch.Formats -Scope $ch.Scope)
+    Write-PlLog ('Report exported ({0}): {1}' -f $ch.Scope.Label, ($written -join ', '))
+    $script:Ui.C.TxtStatus.Text = ('Report written: ' + (@($written | ForEach-Object { [System.IO.Path]::GetFileName($_) }) -join ', '))
+    if ($ch.Open) {
+        $open = Get-PlReportToOpen -Paths $written
+        if ([System.IO.Path]::GetExtension($open) -in @('.html', '.txt')) { Start-Process -FilePath $open }
+        elseif ($open) { Start-Process -FilePath (Join-Path $env:SystemRoot 'explorer.exe') -ArgumentList ('/select,"' + $open + '"') }
+    }
+}
+
 function Invoke-PlItemCommand {
     <#
     .SYNOPSIS
@@ -20779,17 +22023,7 @@ function Register-PlUiActions {
     }
     $A['BtnExport'] = {
         if ($null -eq $script:Ui.LastScan) { [void](Show-PlMessage 'Run a scan first.'); return }
-        $dlg = New-Object Microsoft.Win32.SaveFileDialog
-        $dlg.Filter = 'HTML report (*.html)|*.html'
-        $dlg.FileName = ('Palisade-{0}-{1}.html' -f $env:COMPUTERNAME, (Get-Date -Format 'yyyyMMdd-HHmm'))
-        $dlg.InitialDirectory = $script:Pl.ReportDir
-        if (-not $dlg.ShowDialog()) { return }
-        $base = [System.IO.Path]::ChangeExtension($dlg.FileName, $null).TrimEnd('.')
-        Export-PlScanReport -Scan $script:Ui.LastScan -Path ($base + '.html') -Format Html
-        Export-PlScanReport -Scan $script:Ui.LastScan -Path ($base + '.csv') -Format Csv
-        Export-PlScanReport -Scan $script:Ui.LastScan -Path ($base + '.json') -Format Json
-        Write-PlLog ('Report exported: ' + $base + '.html/.csv/.json')
-        Start-Process -FilePath ($base + '.html')
+        Show-PlReportWindow
     }
     $A['BtnDataDir'] = { Start-Process -FilePath (Join-Path $env:SystemRoot 'explorer.exe') -ArgumentList ('"' + $script:Pl.DataDir + '"') }
     $A['BtnAbout'] = { Show-PlAboutWindow }
@@ -21151,6 +22385,7 @@ function New-PlMainWindow {
         WorkerRs = $null; CheckSearchTimer = $null; InvSearchTimer = $null; LogBuffer = (New-Object System.Text.StringBuilder); LogLines = 0
         Drift = @(); DriftView = $null; DriftSummary = ''; DriftSearchTimer = $null; ExtraProfiles = $null
         ItemOpen = $false; ItemChoice = $null; ItemText = ''; MenuRow = $null; MenuMouse = $false; AboutOpen = $false; AboutText = ''; QuickNote = ''
+        ReportOpen = $false; ReportLast = $null; ReportC = $null; ReportBase = ''
     }
     $c = $script:Ui.C
     Set-PlResultsView -Items @()
@@ -21208,6 +22443,7 @@ function Start-PlGui {
 #
 #   Window                                   Command line
 #   Scan / Export report                     -NoGui (alias -Scan) [-OutputPath] [-SkipInventory] [-Check ids]
+#                                            [-ReportFormat formats] [-ReportSection parts]
 #   Profile list, Preview changes            -ListProfiles, -Profile <name | id | file.json> [-Apply]
 #   Load profile file                        -Profile C:\path\file.json
 #   Harden selected / Revert to defaults     -Check <ids> [-Mode Recommended | Default | Off] [-Apply]
@@ -21791,7 +23027,15 @@ if ($run.Mode -ne 'Gui') {
             $ids = @($Check | ForEach-Object { ([string]$_).Split(',') } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
             $bad = @($ids | Where-Object { $null -eq (Get-PlCheckById $_) })
             if ($bad.Count) { Write-PlCliError ('Unknown check id(s): ' + ($bad -join ', ')); exit 1 }
-            $null = Invoke-PlHeadless -OutputPath $OutputPath -SkipInventory:$SkipInventory -CheckIds $ids
+            $fmt = Resolve-PlReportFormats -Names $ReportFormat
+            if (@($fmt.Unknown).Count) { Write-PlCliError ('Unknown report format(s): {0}. Give one or more of {1}.' -f (@($fmt.Unknown) -join ', '), (@($script:PlReportFormats.Keys) -join ', ')); exit 1 }
+            $scope = Resolve-PlReportScope -Names $ReportSection
+            if (@($scope.Unknown).Count) {
+                $parts = @(Get-PlReportParts)
+                Write-PlCliError ('Unknown report section(s): {0}. Give All, Checks, Inventory, a check category ({1}) or a part of the inventory ({2}).' -f (@($scope.Unknown) -join ', '), (@($parts | Where-Object { $_.Group -eq 'Checks' } | ForEach-Object { $_.Id }) -join ', '), (@($parts | Where-Object { $_.Group -eq 'Inventory' } | ForEach-Object { $_.Id }) -join ', '))
+                exit 1
+            }
+            $null = Invoke-PlHeadless -OutputPath $OutputPath -SkipInventory:$SkipInventory -CheckIds $ids -Formats $fmt.Formats -Scope $scope
             exit 0
         }
         if ($run.Mode -eq 'Journal') {

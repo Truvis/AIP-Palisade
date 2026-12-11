@@ -89,6 +89,8 @@ function Initialize-PlState {
         Rules         = $null
         RegexCache    = (New-PlMap)
         RegexTimeouts = 0
+        RegUnreadCount = 0
+        RegUnread     = (New-Object System.Collections.Generic.List[object])
         SlowMatchMs   = 0
         InvErrors     = (New-PlMap)
         SnapshotUnread = (New-PlMap)
@@ -169,11 +171,12 @@ function Get-PlRunMode {
         if ($given['Restore'] -or $given['Replay']) { $uses += @('Batch', 'JournalPath', 'AllowUntrusted') }
         if ($sources.Count -gt 1) { $err = ('Give one change at a time: {0} were all given.' -f (@($sources | ForEach-Object { '-' + $_ }) -join ', ')) }
     }
-    elseif ($given['NoGui']) { $mode = 'Headless'; $uses = @('NoGui', 'OutputPath', 'SkipInventory', 'Check') }
+    elseif ($given['NoGui']) { $mode = 'Headless'; $uses = @('NoGui', 'OutputPath', 'SkipInventory', 'Check', 'ReportFormat', 'ReportSection') }
     else { $mode = 'Gui'; $uses = @('NoElevate', 'Theme') }
     $all = @('NoGui', 'OutputPath', 'ListChecks', 'Format', 'SkipInventory', 'NoElevate', 'Snapshot', 'CompareTo', 'Profile', 'Check', 'Mode',
         'Toggle', 'ToggleOff', 'InventoryAction', 'Restore', 'Replay', 'Batch', 'JournalPath', 'AllowUntrusted', 'Include', 'Exclude', 'Apply',
-        'RestorePoint', 'ListProfiles', 'ListToggles', 'ListInventory', 'Journal', 'ExportJournal', 'SaveProfile', 'ProfileName', 'ProfileDescription', 'About', 'Theme')
+        'RestorePoint', 'ListProfiles', 'ListToggles', 'ListInventory', 'Journal', 'ExportJournal', 'SaveProfile', 'ProfileName', 'ProfileDescription', 'About', 'Theme',
+        'ReportFormat', 'ReportSection')
     $ignored = @($all | Where-Object { $given[$_] -and $uses -notcontains $_ })
     return [pscustomobject]@{ Mode = $mode; Ignored = $ignored; Error = $err }
 }
@@ -699,27 +702,105 @@ function Get-PlSystemTool {
     return (Join-Path ([Environment]::GetFolderPath('System')) $Name)
 }
 
+function ConvertTo-PlNativeArgument {
+    <#
+    .SYNOPSIS
+        Quotes one argument for a Windows command line, so that the program reads it back unchanged.
+    .DESCRIPTION
+        Pure. The rules of CommandLineToArgvW, which the C runtime of the console tools follows: an argument
+        that is empty or holds a space, a tab, a line break or a double quote is put in double quotes; a double
+        quote in it is written as \", and the backslashes right before a double quote, or before the closing
+        quote, are doubled. Backslashes anywhere else stay as they are.
+    .PARAMETER Text
+        The argument.
+    #>
+    param([string]$Text)
+    if ($null -eq $Text) { $Text = '' }
+    if ($Text.Length -gt 0 -and $Text.IndexOfAny([char[]]@([char]' ', [char]9, [char]10, [char]11, [char]13, [char]'"')) -lt 0) { return $Text }
+    $sb = New-Object System.Text.StringBuilder
+    [void]$sb.Append([char]'"')
+    $slashes = 0
+    foreach ($ch in $Text.ToCharArray()) {
+        if ($ch -eq [char]'\') { $slashes++; continue }
+        if ($ch -eq [char]'"') { [void]$sb.Append([char]'\', 2 * $slashes + 1) }
+        elseif ($slashes -gt 0) { [void]$sb.Append([char]'\', $slashes) }
+        [void]$sb.Append($ch)
+        $slashes = 0
+    }
+    if ($slashes -gt 0) { [void]$sb.Append([char]'\', 2 * $slashes) }
+    [void]$sb.Append([char]'"')
+    return $sb.ToString()
+}
+
+function ConvertTo-PlOutputLines {
+    <#
+    .SYNOPSIS
+        Splits what a tool wrote into lines, as PowerShell splits the output of a tool it runs.
+    .DESCRIPTION
+        Pure. Lines end at CR LF or LF; the empty piece after the last line break is not a line, and empty
+        text gives no line.
+    .PARAMETER Text
+        What the tool wrote.
+    #>
+    param([string]$Text)
+    if ([string]::IsNullOrEmpty($Text)) { return }
+    $parts = $Text -split "\r?\n"
+    $n = $parts.Length
+    if ($parts[$n - 1] -eq '') { $n-- }
+    for ($i = 0; $i -lt $n; $i++) { $parts[$i] }
+}
+
 function Invoke-PlNative {
     <#
     .SYNOPSIS
-        Runs a console tool by absolute path and returns its exit code and output lines.
+        Runs a console tool by absolute path and returns its exit code and output lines; a tool that does not
+        finish in time is stopped and the call throws.
     .DESCRIPTION
-        Runs a console tool by absolute path; returns exit code and merged output lines. EAP is forced to
-        Continue locally: in Windows PowerShell 5.1, 2>&1 plus EAP=Stop turns any stderr line from a native
-        tool into a terminating NativeCommandError.
+        The tool runs without a window. What it writes to its output and to its errors is read while it runs
+        (a tool that fills one of the two pipes while the other is waited for would wait for ever), decoded
+        with the console's code page as PowerShell decodes a tool it runs, and returned as lines: the output
+        first, then the errors. Each argument is quoted by ConvertTo-PlNativeArgument, so a path with spaces
+        or a command text reaches the tool as one argument, unchanged.
+        A tool that has not ended after TimeoutSec seconds is stopped and the call throws. A check then shows
+        an error and a change fails, instead of a scan or an apply that never ends: a stuck WMI provider, a
+        component store locked by servicing or a hung service can hold a tool for ever.
     .PARAMETER FilePath
         Absolute path of the console tool.
     .PARAMETER Arguments
         Command-line arguments passed to the tool.
+    .PARAMETER TimeoutSec
+        Seconds to wait for the tool. Reads and quick changes keep the default; a change that can take long
+        (a Windows feature, the security policy) passes more.
     #>
-    param([string]$FilePath, [string[]]$Arguments)
-    # A missing tool would not stop here (the call operator's error is not terminating at this preference), and
-    # $LASTEXITCODE would still hold the previous tool's exit code, which could read as success.
+    param([string]$FilePath, [string[]]$Arguments, [int]$TimeoutSec = 120)
+    # A missing tool must stop here with a clear error, not fail to start further down.
     if (-not (Test-Path -LiteralPath $FilePath -PathType Leaf)) { throw "Tool not found: $FilePath" }
-    $ErrorActionPreference = 'Continue'
-    $out = & $FilePath @Arguments 2>&1
-    $code = $LASTEXITCODE
-    return [pscustomobject]@{ ExitCode = $code; Output = @($out | ForEach-Object { "$_" }) }
+    $psi = New-Object System.Diagnostics.ProcessStartInfo
+    $psi.FileName = $FilePath
+    $quoted = New-Object System.Collections.Generic.List[string]
+    foreach ($a in @($Arguments)) { $quoted.Add((ConvertTo-PlNativeArgument -Text ([string]$a))) }
+    $psi.Arguments = ($quoted -join ' ')
+    $psi.UseShellExecute = $false
+    $psi.CreateNoWindow = $true
+    $psi.RedirectStandardOutput = $true
+    $psi.RedirectStandardError = $true
+    $psi.StandardOutputEncoding = [Console]::OutputEncoding
+    $psi.StandardErrorEncoding = [Console]::OutputEncoding
+    $p = [System.Diagnostics.Process]::Start($psi)
+    try {
+        $out = $p.StandardOutput.ReadToEndAsync()
+        $err = $p.StandardError.ReadToEndAsync()
+        if (-not $p.WaitForExit($TimeoutSec * 1000)) {
+            try { $p.Kill() } catch { }
+            [void]$p.WaitForExit(5000)
+            throw ('{0} did not finish within {1} s and was stopped.' -f [System.IO.Path]::GetFileName($FilePath), $TimeoutSec)
+        }
+        # Without a time limit, this also waits until both pipes have been read to the end.
+        $p.WaitForExit()
+        $lines = @(ConvertTo-PlOutputLines -Text $out.Result) + @(ConvertTo-PlOutputLines -Text $err.Result)
+        return [pscustomobject]@{ ExitCode = $p.ExitCode; Output = [string[]]$lines }
+    }
+    finally { $p.Dispose() }
 }
 
 function Get-PlTrustedOwnerSids {
@@ -931,6 +1012,7 @@ function Get-PlOsInfo {
         ProductType    = 1
         Arch           = $env:PROCESSOR_ARCHITECTURE
         DomainJoined   = $false
+        FactErrors     = ''
         Domain         = ''
         EntraJoined    = $false
         MdmEnrolled    = $false
@@ -958,7 +1040,15 @@ function Get-PlOsInfo {
         $info.Domain = [string]$cs.Domain
         $info.ConsoleUser = [string]$cs.UserName
     }
-    catch { }
+    catch {
+        # Not "not in a domain": the checks for domain members then say why they were not evaluated.
+        $info.DomainJoined = $null
+        $info.FactErrors = 'Win32_ComputerSystem could not be read: ' + $_.Exception.Message
+        Write-PlLog $info.FactErrors 'Warn'
+    }
+    # Win32_ComputerSystem names the user of the console session only; in a Remote Desktop session it is empty.
+    # The user of the session Palisade runs in is then the owner of Explorer in that session.
+    if (-not $info.ConsoleUser) { $info.ConsoleUser = Get-PlSessionUser }
     try { $info.EntraJoined = (@(Get-PlRegSubKeyNames -Path 'HKLM\SYSTEM\CurrentControlSet\Control\CloudDomainJoin\JoinInfo').Count -gt 0) } catch { }
     try {
         foreach ($sub in @(Get-PlRegSubKeyNames -Path 'HKLM\SOFTWARE\Microsoft\Enrollments')) {
@@ -973,6 +1063,26 @@ function Get-PlOsInfo {
     $info.Release = Get-PlReleaseInfo -Build $build
     $script:Pl.Os = [pscustomobject]$info
     return $script:Pl.Os
+}
+
+function Get-PlSessionUser {
+    <#
+    .SYNOPSIS
+        Returns DOMAIN\user of the owner of Explorer in the session Palisade runs in, or '' when there is none.
+    .DESCRIPTION
+        For a Remote Desktop session, where Win32_ComputerSystem names no user. Explorer runs as the user who
+        signed in to the session, also when Palisade itself was started elevated as another account.
+    #>
+    try {
+        $sid = [System.Diagnostics.Process]::GetCurrentProcess().SessionId
+        foreach ($p in @(Get-CimInstance -ClassName Win32_Process -Filter "Name = 'explorer.exe'" -ErrorAction Stop)) {
+            if ([int]$p.SessionId -ne $sid) { continue }
+            $o = Invoke-CimMethod -InputObject $p -MethodName GetOwner -ErrorAction Stop
+            if ([int]$o.ReturnValue -eq 0 -and $o.User) { return ('{0}\{1}' -f $o.Domain, $o.User) }
+        }
+    }
+    catch { Write-PlLog ('The user of this session could not be read: ' + $_.Exception.Message) 'Warn' }
+    return ''
 }
 
 function Get-PlConsoleUserSid {

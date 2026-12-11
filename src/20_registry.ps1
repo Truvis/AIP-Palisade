@@ -198,6 +198,48 @@ function Set-PlRegState {
     finally { Close-PlRegKey -Handle $h }
 }
 
+function Add-PlRegUnread {
+    <#
+    .SYNOPSIS
+        Notes a registry key that is there but could not be read (access denied, for example).
+    .DESCRIPTION
+        The read helpers below answer such a key as a missing one, which is what their callers expect. The
+        note lets the check or the inventory collector that read it say that it was not fully read, instead of
+        passing on what a key that denies reading hid (Invoke-PlCheck, Get-PlInventory). A key that does not
+        exist is not noted: opening it gives nothing and no error. The last 200 notes are kept, each with its
+        number and the reason.
+    .PARAMETER Path
+        Registry key path.
+    .PARAMETER ErrorRecord
+        The error of the read.
+    #>
+    param([string]$Path, $ErrorRecord)
+    if ($null -eq $script:Pl) { return }
+    $script:Pl.RegUnreadCount = 1 + [int]$script:Pl.RegUnreadCount
+    $why = 'error'
+    if ($null -ne $ErrorRecord) { $why = $ErrorRecord.Exception.GetBaseException().Message }
+    $script:Pl.RegUnread.Add([pscustomobject]@{ N = [int]$script:Pl.RegUnreadCount; Text = ('{0}: {1}' -f $Path, $why) })
+    if ($script:Pl.RegUnread.Count -gt 200) { $script:Pl.RegUnread.RemoveAt(0) }
+}
+
+function Get-PlRegUnreadSince {
+    <#
+    .SYNOPSIS
+        Returns the keys noted as unreadable since a count taken with $script:Pl.RegUnreadCount, as one text, or
+        '' when there are none.
+    .PARAMETER Since
+        The count taken before the reads.
+    #>
+    param([int]$Since)
+    $n = [int]$script:Pl.RegUnreadCount - $Since
+    if ($n -le 0) { return '' }
+    $shown = New-Object System.Collections.Generic.List[string]
+    foreach ($e in $script:Pl.RegUnread) { if ([int]$e.N -gt $Since -and $shown.Count -lt 3) { $shown.Add([string]$e.Text) } }
+    $text = ('{0} registry key(s) could not be read' -f $n)
+    if ($shown.Count -gt 0) { $text += ', for example ' + ($shown -join '; ') }
+    return $text
+}
+
 function Get-PlRegValue {
     <#
     .SYNOPSIS
@@ -226,7 +268,7 @@ function Get-PlRegValue {
         }
         finally { Close-PlRegKey -Handle $h }
     }
-    catch { return $Default }
+    catch { Add-PlRegUnread -Path $Path -ErrorRecord $_; return $Default }
 }
 
 function Get-PlRegSubKeyNames {
@@ -245,7 +287,7 @@ function Get-PlRegSubKeyNames {
         }
         finally { Close-PlRegKey -Handle $h }
     }
-    catch { return }
+    catch { Add-PlRegUnread -Path $Path -ErrorRecord $_; return }
 }
 
 function Get-PlRegValues {
@@ -271,7 +313,7 @@ function Get-PlRegValues {
         }
         finally { Close-PlRegKey -Handle $h }
     }
-    catch { return }
+    catch { Add-PlRegUnread -Path $Path -ErrorRecord $_; return }
 }
 
 function Test-PlRegKey {
@@ -286,7 +328,7 @@ function Test-PlRegKey {
         $h = Open-PlRegKey -Path $Path
         try { return ($null -ne $h.Key) } finally { Close-PlRegKey -Handle $h }
     }
-    catch { return $false }
+    catch { Add-PlRegUnread -Path $Path -ErrorRecord $_; return $false }
 }
 
 function Format-PlRegState {

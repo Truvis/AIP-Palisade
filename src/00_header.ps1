@@ -7,9 +7,9 @@
     ASR, firewall, network protocols, remote access, credential protection, UAC, script execution,
     logging, platform integrity, data protection, service integrity, opt-in lockdown switches)
     and 338 generated from the Microsoft Security Baseline. It also inventories what is running
-    and persisting (services, drivers, scheduled tasks, autostart locations, WMI subscriptions,
-    listeners, software, accounts,
-    shares, firewall rules, root certificates, policy values). Every item is classified as Windows
+    and persisting (processes, services, drivers, scheduled tasks, autostart locations, WMI
+    subscriptions, listeners, software, accounts, shares, firewall rules, root certificates, policy
+    values, event logs and the audit policy). Every item is classified as Windows
     default, Microsoft, third-party, unsigned or suspicious.
 
     Every check says what it does and which side effects people may notice once it is applied,
@@ -62,15 +62,18 @@
       -About          Says what this copy is: version, build, the file and its SHA-256, PowerShell, Windows
                       and where the data is kept. Reads only; the About button of the window shows the same.
 
-    Exit codes: 0 done (or preview only, or nothing to apply), 1 usage or input error, 2 a change failed,
-    did not take effect, was skipped or could not be written to the journal, 3 -Apply without
-    administrator rights (also when nothing would change).
+    Exit codes: 0 done (or preview only, or nothing to apply, or -Apply -WhatIf), 1 usage or input
+    error, 2 a change failed, did not take effect, was skipped or could not be written to the journal,
+    3 -Apply without administrator rights (also when nothing would change). The window sets none.
 
 .PARAMETER NoGui
-    Run a headless scan and write reports to -OutputPath. Alias: -Scan. With -Check, scan only those checks.
+    Run a headless scan and write reports to -OutputPath (HTML, CSV and JSON unless -ReportFormat names
+    others). Alias: -Scan. With -Check, scan only those checks; with -ReportSection, only the parts named.
 
 .PARAMETER OutputPath
-    Folder (for -NoGui) or file (for -ListChecks) to write to.
+    Where to write. A folder for -NoGui (the reports) and -CompareTo (the comparison); both use the
+    Reports folder of the data folder when it is not given. A file for -ListChecks (the catalog),
+    -ListInventory (the actions, as CSV) and a change that is previewed or applied (the plan, as CSV).
 
 .PARAMETER ListChecks
     Export the check catalog. Use -Format to pick Markdown (default), Csv or Json.
@@ -80,6 +83,19 @@
 
 .PARAMETER SkipInventory
     Headless mode: skip the running/persistence inventory (faster).
+
+.PARAMETER ReportFormat
+    Headless mode: the formats of the report, one or more of Html, Markdown, Text, Csv and Json, separated by
+    commas (Html, Csv and Json when not given). Csv also writes the inventory and the audit policy to files
+    of their own.
+
+.PARAMETER ReportSection
+    Headless mode: write a report of these parts only, and scan only what they need. A part is a check
+    category by id or name (CRED, FW, "Credential protection"), a part of the inventory (Processes,
+    Services, Drivers, Tasks, Autoruns, Persistence, Policies, Network, Software, StoreApps, EventLogs,
+    AuditPolicy), Checks (every category), Inventory (every part of it) or All, the full report and the
+    default. Several are separated by commas. A check that reads the inventory brings the parts of the
+    inventory it reads into the scan, and the score is that of the checks in the report.
 
 .PARAMETER NoElevate
     GUI mode: do not offer to relaunch elevated.
@@ -146,7 +162,7 @@
 
 .PARAMETER Batch
     Journal batch ids or entry ids (a unique prefix of 8 or more characters is enough), 'last' for the
-    newest batch (default for -Restore and -Replay), or 'all'.
+    newest batch (default for -Restore and -Replay), or 'all' (default for -ExportJournal).
 
 .PARAMETER JournalPath
     A change file (.jsonl) to use instead of this PC's journal, for -Journal, -ExportJournal, -Restore
@@ -204,7 +220,8 @@
     Print what this copy of Palisade is and where it runs, as one object: version, build (commented source
     or production), the script file and its SHA-256, the PowerShell version, the Windows release and
     build, whether the session is elevated, how many checks, quick toggles and profiles are inside, and
-    the data folder, journal and log. Nothing is created or changed, and it works on any OS with PowerShell.
+    the data folder, journal and today's log (named even before they exist). Nothing is created or changed,
+    and it works on any OS with PowerShell.
     Every other parameter given with it is ignored. Compare Sha256 with the hash published with a release
     to know the file is the one that was released.
 
@@ -239,11 +256,16 @@
     Put back the values the most recent batch of changes replaced, without a prompt.
 
 .EXAMPLE
+    powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Palisade.ps1 -NoGui -ReportSection CRED,ACCT,AuditPolicy -ReportFormat Html,Markdown -OutputPath C:\Reports
+    Scan the credential protection and account checks and read the audit policy, and write an audit report of
+    those parts as HTML and Markdown.
+
+.EXAMPLE
     powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Palisade.ps1 -About
     Show the version, the build, the SHA-256 of the file and where the journal and the reports are kept.
 
 .NOTES
-    Version : 1.12.0
+    Version : 1.13.0
     Builds  : Palisade.Source.ps1 is the commented build (every function documented). Palisade.ps1 is
               the production build: the same code with comments and blank lines removed, checked
               syntax node by syntax node at build time. Nothing is encoded in either.
@@ -289,7 +311,9 @@ param(
     [string]$ProfileName,
     [string]$ProfileDescription,
     [switch]$About,
-    [switch]$EngineOnly
+    [switch]$EngineOnly,
+    [string[]]$ReportFormat,
+    [string[]]$ReportSection
 )
 
 function Get-PlLanguageModeRefusal {
@@ -361,5 +385,5 @@ if ($PSVersionTable.PSEdition -ne 'Core' -and $env:PSModulePath) {
     if ($plModulePath -ne $env:PSModulePath) { $script:PlModulePathWas = $env:PSModulePath; $env:PSModulePath = $plModulePath }
 }
 
-$script:PlVersion = '1.12.0'
+$script:PlVersion = '1.13.0'
 $script:PlToolName = 'Palisade'

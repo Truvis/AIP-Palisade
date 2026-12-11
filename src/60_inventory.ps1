@@ -87,7 +87,10 @@ function Get-PlArgHits {
     $norm = ConvertTo-PlNormalizedCommand -Text $text
     $before = [int]$script:Pl.RegexTimeouts
     $sw = [System.Diagnostics.Stopwatch]::StartNew()
-    foreach ($r in @($rules.argRules)) {
+    # One test of all the patterns first: a command line no rule fits skips the 24 tests (Test-PlRuleUnion).
+    $tryRules = @()
+    if (Test-PlRuleUnion -Name 'argRules' -Text $norm) { $tryRules = @($rules.argRules) }
+    foreach ($r in $tryRules) {
         $ctx = [string](Get-PlField $r 'ctx' '')
         if (-not $ctx -or (Test-PlRegex -Text $norm -Pattern $ctx)) {
             if (Test-PlRegex -Text $norm -Pattern ([string]$r.re)) { $r }
@@ -118,7 +121,23 @@ function Get-PlPathClass {
     #>
     param([string]$Path)
     if (-not $Path) { return 'Unknown' }
-    foreach ($r in @((Get-PlRules).pathRules)) { if (Test-PlRegex -Text $Path -Pattern ([string]$r.re)) { return [string]$r.cls } }
+    # The first rule that matches, in their order, as Test-PlRegex would answer each (a timeout is counted and is
+    # no match), but with the patterns built once per scan: this runs for every file the inventory meets, and
+    # two function calls per rule cost more than the matches.
+    $list = $script:Pl.Cache['PathRuleRegex']
+    if ($null -eq $list) {
+        $list = @(foreach ($r in @((Get-PlRules).pathRules)) { [pscustomobject]@{ Re = (Get-PlRegex -Pattern ([string]$r.re)); Cls = [string]$r.cls } })
+        $script:Pl.Cache['PathRuleRegex'] = $list
+    }
+    foreach ($e in $list) {
+        $hit = $false
+        try { $hit = $e.Re.IsMatch($Path) }
+        catch {
+            if ($_.Exception.GetBaseException() -isnot [System.Text.RegularExpressions.RegexMatchTimeoutException]) { throw }
+            $script:Pl.RegexTimeouts = 1 + [int]$script:Pl.RegexTimeouts
+        }
+        if ($hit) { return $e.Cls }
+    }
     return 'Other'
 }
 
@@ -160,6 +179,8 @@ function Get-PlRmmMatch {
     #>
     param([string]$Text)
     if (-not $Text) { return $null }
+    # One test of all the tools first; the tool that matched is then found one by one (Test-PlRuleUnion).
+    if (-not (Test-PlRuleUnion -Name 'rmm' -Text $Text)) { return $null }
     foreach ($r in @((Get-PlRules).rmm)) { if (Test-PlRegex -Text $Text -Pattern ([string]$r.re)) { return $r } }
     return $null
 }
@@ -1011,14 +1032,14 @@ function Add-PlWritableChecks {
     $cls = Get-PlPathClass -Path $Exe
     if ($cls -eq 'System') { return }
     if (Test-PlOnDisk -Path $Exe) {
-        if (Test-PlUserWritable -Path $Exe) {
+        if (Test-PlUserWritable -Path $Exe -CheckIds @($CheckId)) {
             Set-PlInvMinSeverity $Item 'High' ($What + ' binary is writable by standard users (privilege escalation)')
             Add-PlFinding $Item $CheckId
             return
         }
     }
     $dir = Split-Path -Path $Exe -Parent
-    if ($dir -and (Test-PlOnDisk -Path $dir -Container) -and (Test-PlUserWritable -Path $dir -Directory)) {
+    if ($dir -and (Test-PlOnDisk -Path $dir -Container) -and (Test-PlUserWritable -Path $dir -Directory -CheckIds @($CheckId))) {
         $sev = 'Medium'
         if (-not (Test-PlOnDisk -Path $Exe)) { $sev = 'High' }
         Set-PlInvMinSeverity $Item $sev ($What + ' folder is writable by standard users (binary replacement / DLL planting): ' + $dir)
@@ -1086,7 +1107,7 @@ function Get-PlInvServices {
             $writable = ''
             for ($k = 1; $k -lt $parts.Count - 1; $k++) {
                 $prefix = ($parts[0..($k - 1)] -join '\') + '\'
-                if ($parts[$k].Contains(' ') -and (Test-PlOnDisk -Path $prefix -Container) -and (Test-PlUserWritable -Path $prefix -Directory)) { $writable = $prefix; break }
+                if ($parts[$k].Contains(' ') -and (Test-PlOnDisk -Path $prefix -Container) -and (Test-PlUserWritable -Path $prefix -Directory -CheckIds @('PRIV-UNQUOTED'))) { $writable = $prefix; break }
             }
             if ($writable) { Set-PlInvMinSeverity $it 'High' ('Unquoted service path; standard users can write to ' + $writable) }
             else { Set-PlInvMinSeverity $it 'Low' 'Unquoted service path containing spaces' }
@@ -1423,7 +1444,7 @@ function Get-PlInvAutoruns {
             if ($why) { $it.Detail = 'Palisade does not move this file. ' + $why }
             else {
                 $st = [pscustomobject]@{ kind = 'StartupFile'; path = [string]$file.FullName }
-                $it.Actions = @(New-PlRemovalAction -Label 'Move to quarantine' -Target $st -CheckId 'PERS-RUNKEYS' -Title ('Move ' + $file.Name + ' out of the Startup folder') -Note 'Nothing is deleted: the file is kept in the Quarantine folder of Palisade and can be put back from the Change journal tab')
+                $it.Actions = @(New-PlRemovalAction -Label 'Move to quarantine' -Target $st -CheckId 'PERS-RUNKEYS' -Title ('Move ' + $file.Name + ' out of the Startup folder') -Note 'Nothing is deleted: the file is kept in the Quarantine folder of Palisade and can be put back from the Changes tab')
             }
             [void](Complete-PlInvItem $it)
             $it
@@ -2195,7 +2216,11 @@ function Get-PlInvPersistence {
 
     # Root certificates used for interception or known to be unsafe
     foreach ($store in @('Cert:\LocalMachine\Root', 'Cert:\CurrentUser\Root')) {
-        foreach ($cert in @(Get-ChildItem -LiteralPath $store -ErrorAction SilentlyContinue)) {
+        # A store that cannot be listed has not been searched: PERS-ROOTCA is then not evaluated.
+        $certs = @()
+        try { $certs = @(Get-ChildItem -LiteralPath $store -ErrorAction Stop) }
+        catch { Add-PlInvError -CheckIds @('PERS-ROOTCA') -Message ('The certificate store {0} could not be read: {1}' -f $store, $_.Exception.Message) }
+        foreach ($cert in $certs) {
             $text = ('{0} {1} {2}' -f $cert.Subject, $cert.Issuer, $cert.FriendlyName)
             $bad = Test-PlRegex -Text $text -Pattern ([string]$rules.rootCaBadRe)
             $insp = Test-PlRegex -Text $text -Pattern ([string]$rules.rootCaInspectRe)
@@ -2358,9 +2383,11 @@ function Get-PlInvNetwork {
     try {
         $fw = @(Get-NetFirewallRule -Direction Inbound -Action Allow -Enabled True -ErrorAction Stop)
         $apps = (New-PlMap); $ports = (New-PlMap); $addrs = (New-PlMap)
-        try { foreach ($f in @(Get-NetFirewallApplicationFilter -All -ErrorAction Stop)) { $apps[[string]$f.InstanceID] = $f } } catch { }
-        try { foreach ($f in @(Get-NetFirewallPortFilter -All -ErrorAction Stop)) { $ports[[string]$f.InstanceID] = $f } } catch { }
-        try { foreach ($f in @(Get-NetFirewallAddressFilter -All -ErrorAction Stop)) { $addrs[[string]$f.InstanceID] = $f } } catch { }
+        # The filters of all rules in three reads; a read that fails is made rule by rule below.
+        try { foreach ($f in @(Get-NetFirewallApplicationFilter -All -ErrorAction Stop)) { $apps[[string]$f.InstanceID] = $f } } catch { Write-PlLog ('Firewall program filters not read at once: ' + $_.Exception.Message) 'Warn' }
+        try { foreach ($f in @(Get-NetFirewallPortFilter -All -ErrorAction Stop)) { $ports[[string]$f.InstanceID] = $f } } catch { Write-PlLog ('Firewall port filters not read at once: ' + $_.Exception.Message) 'Warn' }
+        try { foreach ($f in @(Get-NetFirewallAddressFilter -All -ErrorAction Stop)) { $addrs[[string]$f.InstanceID] = $f } } catch { Write-PlLog ('Firewall address filters not read at once: ' + $_.Exception.Message) 'Warn' }
+        $unreadRules = 0
         # Verify the programs of these rules in parallel before the loop scores each one.
         Invoke-PlSignaturePrefetch -Paths @(foreach ($r in $fw) {
                 if (([string]$r.Group).StartsWith('@', [StringComparison]::Ordinal)) { continue }
@@ -2373,11 +2400,14 @@ function Get-PlInvNetwork {
             $af = $apps[$id]; if ($null -eq $af) { $af = $r | Get-NetFirewallApplicationFilter -ErrorAction SilentlyContinue }
             $pf = $ports[$id]; if ($null -eq $pf) { $pf = $r | Get-NetFirewallPortFilter -ErrorAction SilentlyContinue }
             $xf = $addrs[$id]; if ($null -eq $xf) { $xf = $r | Get-NetFirewallAddressFilter -ErrorAction SilentlyContinue }
-            $prog = 'Any'; if ($null -ne $af -and $af.Program) { $prog = Expand-PlEnv ([string]$af.Program) }
-            $lport = 'Any'; $proto = 'Any'
+            # Every rule has its three filters; one that could not be read is Unknown, never Any, which would
+            # count the rule as open to any program on any port.
+            if ($null -eq $af -or $null -eq $pf -or $null -eq $xf) { $unreadRules++ }
+            $prog = 'Unknown'; if ($null -ne $af) { $prog = 'Any'; if ($af.Program) { $prog = Expand-PlEnv ([string]$af.Program) } }
+            $lport = 'Unknown'; $proto = 'Unknown'
             if ($null -ne $pf) { $lport = (@($pf.LocalPort) -join ','); $proto = [string]$pf.Protocol }
-            $raddr = 'Any'; if ($null -ne $xf) { $raddr = (@($xf.RemoteAddress) -join ',') }
-            $path = ''; if ($prog -ne 'Any' -and $prog -ne 'System') { $path = $prog }
+            $raddr = 'Unknown'; if ($null -ne $xf) { $raddr = (@($xf.RemoteAddress) -join ',') }
+            $path = ''; if ($prog -notin @('Any', 'System', 'Unknown')) { $path = $prog }
             $it = New-PlInvItem -Kind 'FirewallRule' -Name ([string]$r.DisplayName) -Path $path -Location ('Profile: ' + $r.Profile) -Detail ('{0} port {1} from {2}; program {3}' -f $proto, $lport, $raddr, $prog)
             $it.State = 'Inbound allow'
             Measure-PlInvItem -Item $it
@@ -2390,6 +2420,7 @@ function Get-PlInvNetwork {
             [void](Complete-PlInvItem $it)
             $it
         }
+        if ($unreadRules -gt 0) { Add-PlInvError -CheckIds @('FW-RULES') -Message ('The program, port or address of {0} firewall rule(s) could not be read; they were not judged on those.' -f $unreadRules) }
     }
     catch {
         Write-PlLog ('Firewall rule enumeration failed: ' + $_.Exception.Message) 'Warn'
@@ -2652,6 +2683,8 @@ function Get-PlInvEventLogs {
             $it.State = 'Unreadable'
             $it.Detail = 'Its settings could not be read: ' + [string]$l.Error
             $it.ReasonList.Add('Settings could not be read')
+            # A log LOG-CHANNELS watches and could not read is not a log that records: the check is not evaluated.
+            if ($watched.ContainsKey($name)) { Add-PlInvError -CheckIds @('LOG-CHANNELS') -Message ('The log {0} could not be read: {1}' -f $name, [string]$l.Error) }
             Complete-PlInvItem $it
             continue
         }
@@ -2823,6 +2856,7 @@ function Add-PlInvError {
     param([string[]]$CheckIds, [string]$Message)
     if ($null -eq $script:Pl.InvErrors) { $script:Pl.InvErrors = (New-PlMap) }
     foreach ($id in @($CheckIds)) {
+        if (-not $id) { continue }
         if (-not $script:Pl.InvErrors.ContainsKey($id)) { $script:Pl.InvErrors[$id] = New-Object System.Collections.Generic.List[string] }
         if (-not $script:Pl.InvErrors[$id].Contains($Message)) { $script:Pl.InvErrors[$id].Add($Message) }
     }
@@ -2915,6 +2949,7 @@ function Get-PlInventory {
         if ($Only -and $Only -notcontains $k) { continue }
         Send-PlMessage -Type 'Progress' -Data @{ Phase = 'Inventory'; Done = $n; Total = $collectors.Count; Text = ('Inventory: ' + $k) }
         $sw = [System.Diagnostics.Stopwatch]::StartNew()
+        $unread = [int]$script:Pl.RegUnreadCount
         try {
             # Streamed into the list item by item: what a collector produced before it failed is kept.
             & $collectors[$k] | ForEach-Object {
@@ -2927,6 +2962,13 @@ function Get-PlInventory {
         catch {
             Write-PlLog ('Inventory collector {0} failed: {1}' -f $k, $_.Exception.Message) 'Warn'
             Add-PlInvError -CheckIds @($script:PlInvFeeds[$k]) -Message ('The {0} part of the inventory stopped with an error: {1}' -f $k, $_.Exception.Message)
+        }
+        # A key that denied reading looks empty to the registry helpers (Add-PlRegUnread): what it holds was not
+        # listed, so the checks this part feeds are not evaluated, or say that their list may be incomplete.
+        $miss = Get-PlRegUnreadSince -Since $unread
+        if ($miss) {
+            Write-PlLog ('Inventory {0}: {1}' -f $k, $miss) 'Warn'
+            if (@($script:PlInvFeeds[$k]).Count -gt 0) { Add-PlInvError -CheckIds @($script:PlInvFeeds[$k]) -Message ('The {0} part of the inventory: {1}.' -f $k, $miss) }
         }
         Write-PlLog ('Inventory {0}: done in {1:N1}s' -f $k, $sw.Elapsed.TotalSeconds)
     }

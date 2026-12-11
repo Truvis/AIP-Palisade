@@ -83,7 +83,7 @@ ICON_GLYPHS = {
 # Rule 18: what each control of the window does from the command line. Keep in step with the table in
 # src/85_cli.ps1 and README "Command line".
 GUI_CLI = {
-    'BtnScan': ['NoGui'], 'ChkSkipInv': ['SkipInventory'], 'BtnExport': ['NoGui', 'OutputPath'], 'BtnRecheck': ['NoGui', 'Check'],
+    'BtnScan': ['NoGui'], 'ChkSkipInv': ['SkipInventory'], 'BtnExport': ['NoGui', 'OutputPath', 'ReportFormat', 'ReportSection'], 'BtnRecheck': ['NoGui', 'Check'],
     'GridProfiles': ['ListProfiles'], 'BtnProfilePreview': ['Profile'], 'BtnProfileOpen': ['Profile'], 'BtnProfileReload': ['ListProfiles'],
     'BtnSaveProfile': ['SaveProfile', 'Check', 'ProfileName', 'ProfileDescription'],
     'BtnHarden': ['Check', 'Mode'], 'BtnDefault': ['Check', 'Mode'], 'GridToggles': ['ListToggles', 'Toggle', 'ToggleOff'],
@@ -93,6 +93,10 @@ GUI_CLI = {
     'BtnSnapSave': ['Snapshot'], 'BtnSnapCompare': ['CompareTo'], 'BtnSnapExport': ['CompareTo', 'OutputPath'],
     'BtnSelAll': ['Include'], 'BtnSelNone': ['Exclude'], 'GridPlan': ['Include', 'Exclude'], 'ChkRestorePoint': ['RestorePoint'],
     'BtnApply': ['Apply', 'Confirm', 'WhatIf'], 'BtnAbout': ['About'], 'CmbTheme': ['Theme'],
+    'BtnReportSave': ['NoGui', 'OutputPath', 'ReportFormat', 'ReportSection'], 'ChkReportFull': ['ReportSection'],
+    'BtnReportAll': ['ReportSection'], 'BtnReportNone': ['ReportSection'],
+    'ChkReportHtml': ['ReportFormat'], 'ChkReportMd': ['ReportFormat'], 'ChkReportTxt': ['ReportFormat'], 'ChkReportCsv': ['ReportFormat'],
+    'ChkReportJson': ['ReportFormat'],
 }
 # The six command slots of the details window run whatever the row offers; each such command is in ITEM_CLI or
 # ITEM_ONLY below, so the slots as a whole map to the parameters those commands use.
@@ -107,6 +111,7 @@ GUI_ONLY = {
     'BtnEntryItem': 'opens the details window of the selected change or batch; what it offers is in ITEM_CLI',
     'BtnItemCopy': 'copies the text of the details window', 'BtnItemClose': 'closes the details window without changes',
     'BtnAboutCopy': 'copies the text of the About window', 'BtnAboutClose': 'closes the About window',
+    'BtnReportCancel': 'closes the Export report window without writing', 'ChkReportOpen': 'opens the report when it is written',
 }
 # Rule 18, per command of a row (the Id given to New-PlCommand in src/77_commands.ps1).
 ITEM_CLI = {
@@ -659,7 +664,7 @@ def main():
         add(1, 'parity: the script param block was not found')
     controls = set()
     for m in re.finditer(r"\$script:(Pl\w*Xaml)\s*=\s*@'\n(.*?)\n'@", code, re.S):
-        if m.group(1) not in ('PlMainXaml', 'PlReviewXaml', 'PlItemXaml', 'PlAboutXaml'):
+        if m.group(1) not in ('PlMainXaml', 'PlReviewXaml', 'PlItemXaml', 'PlAboutXaml', 'PlReportXaml'):
             continue
         for el in re.finditer(r'<(Button|CheckBox|DataGrid|ComboBox)\b[^>]*x:Name="(\w+)"', m.group(2)):
             if el.group(1) == 'Button' or el.group(2) in GUI_CLI:

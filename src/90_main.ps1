@@ -146,7 +146,15 @@ if ($run.Mode -ne 'Gui') {
             $ids = @($Check | ForEach-Object { ([string]$_).Split(',') } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
             $bad = @($ids | Where-Object { $null -eq (Get-PlCheckById $_) })
             if ($bad.Count) { Write-PlCliError ('Unknown check id(s): ' + ($bad -join ', ')); exit 1 }
-            $null = Invoke-PlHeadless -OutputPath $OutputPath -SkipInventory:$SkipInventory -CheckIds $ids
+            $fmt = Resolve-PlReportFormats -Names $ReportFormat
+            if (@($fmt.Unknown).Count) { Write-PlCliError ('Unknown report format(s): {0}. Give one or more of {1}.' -f (@($fmt.Unknown) -join ', '), (@($script:PlReportFormats.Keys) -join ', ')); exit 1 }
+            $scope = Resolve-PlReportScope -Names $ReportSection
+            if (@($scope.Unknown).Count) {
+                $parts = @(Get-PlReportParts)
+                Write-PlCliError ('Unknown report section(s): {0}. Give All, Checks, Inventory, a check category ({1}) or a part of the inventory ({2}).' -f (@($scope.Unknown) -join ', '), (@($parts | Where-Object { $_.Group -eq 'Checks' } | ForEach-Object { $_.Id }) -join ', '), (@($parts | Where-Object { $_.Group -eq 'Inventory' } | ForEach-Object { $_.Id }) -join ', '))
+                exit 1
+            }
+            $null = Invoke-PlHeadless -OutputPath $OutputPath -SkipInventory:$SkipInventory -CheckIds $ids -Formats $fmt.Formats -Scope $scope
             exit 0
         }
         if ($run.Mode -eq 'Journal') {

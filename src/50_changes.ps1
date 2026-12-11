@@ -924,7 +924,7 @@ function Export-PlJournalSlice {
 function Get-PlJournalBatches {
     <#
     .SYNOPSIS
-        Groups journal records by batch for the Change journal tab.
+        Groups journal records by batch for the Changes tab.
     .DESCRIPTION
         Groups journal records by batch for the Changes tab.
     .PARAMETER Records
