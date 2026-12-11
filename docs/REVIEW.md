@@ -1,8 +1,54 @@
-# Palisade review: bugs, safety and performance (1.1), side effects and builds (1.2), profiles and command line (1.3), combinations and plan safety (1.3.1), sequences, outside text and model fidelity (1.3.2), changing one listed item and how actions are found (1.4.0), startup locations, apps and Windows versions (1.5.0), every listed kind changeable, what counts as part of Windows, and which release has which setting (1.6.0), an About button, checks against the published API, and what a theme would cost (1.7.0), Light and Graphite themes that follow Windows, and motion (1.8.0), switching a setting from its list, and commands that arrive where they point (1.9.0), every place that starts code against a default Windows, the snapshot of those places, and six locks (1.10.0)
+# Palisade review: bugs, safety and performance (1.1), side effects and builds (1.2), profiles and command line (1.3), combinations and plan safety (1.3.1), sequences, outside text and model fidelity (1.3.2), changing one listed item and how actions are found (1.4.0), startup locations, apps and Windows versions (1.5.0), every listed kind changeable, what counts as part of Windows, and which release has which setting (1.6.0), an About button, checks against the published API, and what a theme would cost (1.7.0), Light and Graphite themes that follow Windows, and motion (1.8.0), switching a setting from its list, and commands that arrive where they point (1.9.0), every place that starts code against a default Windows, the snapshot of those places, and six locks (1.10.0), and the first run on Windows (1.10.1)
 
 Scope: every feature of Palisade 1.0 (then called Bulwark) and every combination the engine can produce: each catalog check and target, each mode (Recommended, Default, Off), each quick toggle in both directions, restore and replay of each journaled change, and the Windows variants that change behaviour (build, edition, domain join, Defender active or passive, Windows Firewall or a third-party firewall). The 1.1 features (Microsoft baseline pack, reference snapshots) were reviewed the same way, and the baseline pack was cross-checked against the CIS and DISA STIG lists.
 
 Tags follow the project convention: [VERIFIED: source], [INFERENCE: basis], [ASSUMPTION: basis], [SPECULATION].
+
+## 1.10.1: the first run on Windows
+
+Three messages. "can we run this application on this machine and then test all the features by running them, checking them, then unsetting them?", then "lets make sure we fix push the fixes to the repo as we test", then "update the read me with new images and changes. no more warnings. make sure we have the about window as well".
+
+The PC: a Windows 10 Pro 22H2 VM (build 19045.6456) in a workgroup, run elevated over Remote Desktop, with Windows PowerShell 5.1, PowerShell 7.7.1 from the Microsoft Store and Pester 5.9.2. The VM had a snapshot to fall back on. Every change that the journal can undo was made, checked and put back; the changes that end the Remote Desktop session (turning Remote Desktop off, `FW-PUBLICSHIELD`, `MSB-10537`, `MSB-10538`) and those the journal cannot undo (removing Quick Assist or a Store app) were reviewed, not applied.
+
+### What changed
+
+- The defects in the PowerShell below (R-116 to R-128), each seen on Windows and checked there after its fix.
+- Twelve defects in the tests and their models, and a build that wrote different bytes on Windows (CRLF from `write_text`). The README pins the parser versions that reproduce `dist/` byte for byte.
+- Features are read and changed with `dism.exe` where the DISM cmdlets do not work.
+- A startup rule can name the exact stock data of one subkey (the `stock` field of `tools/rules_src.py`).
+- The README shows the window as it is: real captures of this build on that PC, the About window among them, instead of the illustrations drawn for 1.3.
+
+### Findings
+
+- R-116 (fixed). `ACCT-LOCKOUT` at Default ended with LockoutDuration NotEffective. Windows refuses a lockout duration shorter than the reset window, and the two were written in catalog order. A lower duration is now written after the reset window and a higher one before it.
+- R-117 (fixed). Over Remote Desktop, `FW-PUBLICSHIELD`, and `MSB-10537` in the baseline, started ticked, although a firewall profile that ignores its allow rules drops the session and blocks reconnecting. The guard also covers the policy `DoNotAllowExceptions` 1. They now start unticked with a LOCKOUT RISK note, like the Remote Desktop switch.
+- R-118 (fixed). `RA-SSHD` at Default planned sshd -> Manual on a PC without OpenSSH Server, and the apply failed (sc.exe 1060). A service that is not installed is left alone in every mode.
+- R-119 (fixed). "Remove WMI subscription" always failed with "Not found": CIM cannot delete a `__FilterToConsumerBinding`. The binding is now found and deleted through System.Management; the filter and the consumer still go through CIM.
+- R-120 (fixed). Restoring a Default, Off, restore or replay change said "Whatever the change protected against applies again", the opposite of what happens. Such an entry now says that it undoes the change.
+- R-121 (fixed). Profile validation accepted `["T"]` for a text field, `[null]` entries and nested lists (12 of the 300 fuzzed profiles), because the pipeline unrolled them; `Get-PlJsonField` reads a field as parsed. `-SaveProfile` with one check in two spellings wrote a file it then refused.
+- R-122 (fixed). Five small ones: `-WhatIf` kept the System.Array type data on 5.1; every PowerShell 7 report warned about an obsolete parameter; each security-policy write left a secedit .jfm file; `AV-RTP` showed "Current: True" for protection off; `LOG-PS7SBL` read N/A with the Store build of PowerShell 7.
+- R-123 (fixed). Six baseline rights that no one should hold (`MSB-10301`, -10303, -10307, -10309, -10313, -10317) failed on every PC with "Missing: ": the empty expected list arrived as one empty name.
+- R-124 (fixed). Restoring `NET-NETBT` on an interface from 2 to 0 got no LOWERS PROTECTION note: its targets are made per interface at run time, outside the index the note used.
+- R-125 (fixed). A snapshot with an empty `entries` list was refused; a restore plan dropped a redacted journal entry instead of showing it as not applicable (R-37); `Get-Help ConvertTo-PlRegData` was empty, because a help line starting with ".NET" voids the block.
+- R-126 (fixed). On a stock Windows 10, `PERS-ASEP` failed on four values Windows itself ships: Themes Setup `/UserInstall`, Windows Desktop Update `U`, MSiSCSI `customScript.cmd` and WEPHOSTSVC `not used`. Each is now accepted under its own subkey only; the same text anywhere else is still flagged.
+- R-127 (fixed). Under PowerShell 7.7.1 from the Microsoft Store every DISM cmdlet failed with "Class not registered" after about 133 s. Elevated, the feature checks then read "not present" and passed without reading anything (`EXEC-PSV2`, `NET-LEGACYFEAT`, `NET-LPRFEAT`, `NET-SMB1FEAT`), and a scan waited about 24 minutes. Packaged PowerShell reads and changes features with `dism.exe`, and elsewhere a cmdlet that fails elevated switches the process to it.
+- R-128 (my own, found by the final comparison, fixed). The clearer Defender wording of R-122 also changed what a reference snapshot records, so a snapshot saved by 1.10.0 showed six unchanged Defender settings as changed. A snapshot records the 1.10.0 text again (`-Plain`); the window and reports keep the new wording.
+- R-129 (fixed). The item-harness counts in the README (18,086 and 14,512) were stale in 1.10.0 already; the harness gives 18,482 and 14,908.
+
+### How it is checked
+
+- On the PC above, under Windows PowerShell 5.1 and PowerShell 7.7.1: the nine Pester suites, 5,971 tests each, 5,970 passing, one skipped (a command-line test that runs only without elevation), none failing. Before R-127 they could not finish under 7.7.1.
+- `tools/build.py` on Windows: exit 0, every check 0 findings, `dist/` rebuilt from these sources and `gen/` unchanged.
+- A settings scan takes 12 s under 7.7.1 and 13 s under 5.1, with the same status for every check.
+- Compared with a snapshot saved after the toggle and profile tests, the PC shows no changed setting. The only rows, two Remote Desktop display drivers, came from the session being disconnected, and they went away when it reconnected.
+- `tests/asep_harness.py`: 237 cases, 22 of 22 wrong rules caught (five cases and two wrong variants new).
+
+### Residual risks for 1.10.1
+
+- One PC: Windows 11, Windows Server, a domain or Intune, another language and an application control policy are untried.
+- A feature change through `dism.exe` is tested with mocks only; no feature was switched on this PC.
+- The window was drawn, not used by a person: whether every click reaches Palisade in every theme is still to be seen at the PC.
+- The four stock values of R-126 are those of one Windows 10 build. Another build may store others.
 
 ## 1.10.0: every place that starts code, what a default Windows holds there, and six locks
 
