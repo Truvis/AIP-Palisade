@@ -45,7 +45,13 @@ BeforeAll {
         $items.Add((New-TestItem 'Service' ('Svc' + [char]0x202E + 'gnp.exe') 'Services' 'Info' '' ("first`nsecond") $true))
         $items.Add((New-TestItem 'Task' "=cmd|' /C calc'!A0" 'Tasks' 'Medium' 'C:\Tools\t.exe'))
         $items.Add((New-TestItem 'Autorun' ([string][char]0x1B + '[2Jcleared') 'Autoruns' 'Low' 'C:\x.exe'))
-        Mock Get-PlAuditTable { $t = New-PlMap; $t['{0CCE9215-69AE-11D9-BED3-505054503030}'] = 3; return $t }
+        # auditpol lists every subcategory, with 0 for no auditing.
+        Mock Get-PlAuditTable {
+            $t = New-PlMap
+            foreach ($s in @(Get-PlAuditCatalog)) { $t[$s.Guid] = 0 }
+            $t['{0CCE9215-69AE-11D9-BED3-505054503030}'] = 3
+            return $t
+        }
         foreach ($a in @(Get-PlInvAuditPolicy)) { $a.Collector = 'AuditPolicy'; $items.Add($a) }
         $arr = $results.ToArray()
         return [pscustomobject]@{

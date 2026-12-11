@@ -17,6 +17,10 @@ function Invoke-PlWorkerJob {
     if ($null -eq $a) { $a = (New-PlMap) }
     if ($Job -eq 'Scan') {
         $s = Invoke-PlScan -SkipInventory:([bool]$a['SkipInventory'])
+        if ($null -eq $s) {
+            Send-PlMessage -Type 'Stopped' -Data @{ Job = 'Scan'; Text = 'Scan stopped. Nothing was changed; the window shows the last complete scan, if there was one.' }
+            return
+        }
         Send-PlMessage -Type 'ScanDone' -Data $s
         return
     }
@@ -31,14 +35,23 @@ function Invoke-PlWorkerJob {
             # A check no collector is listed for would get an answer from nothing: read everything instead.
             if ($need.Count -eq 0) { $need = @($script:PlInvFeeds.Keys | ForEach-Object { [string]$_ }) }
             $fresh = @(Get-PlInventory -Only $need)
+            # Stopped while the inventory was read: what was read is only a part, so nothing is replaced.
+            if (Test-PlStopRequested) {
+                Send-PlMessage -Type 'Stopped' -Data @{ Job = 'Recheck'; Text = 'Re-check stopped while the inventory was read. Nothing was changed, and every check keeps its earlier answer.' }
+                return
+            }
             Send-PlMessage -Type 'InventoryPart' -Data @{ Collectors = $need; Items = $fresh }
         }
         $res = New-Object System.Collections.Generic.List[object]
         foreach ($c in $checks) {
+            if (Test-PlStopRequested) { break }
             if ([string](Get-PlField $c 'stage' '') -eq 'Post') { $res.Add((Invoke-PlCheck -Check $c -Inventory $fresh)) }
             else { $res.Add((Invoke-PlCheck -Check $c -Inventory $null)) }
         }
         Send-PlMessage -Type 'Rechecked' -Data $res.ToArray()
+        if ($res.Count -lt $checks.Count) {
+            Send-PlMessage -Type 'Stopped' -Data @{ Job = 'Recheck'; Text = ('Re-check stopped after {0} of {1} checks. Nothing was changed; the others keep their earlier answers.' -f $res.Count, $checks.Count) }
+        }
         return
     }
     if ($Job -eq 'Apply') {

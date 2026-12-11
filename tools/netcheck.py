@@ -71,6 +71,10 @@ EXTRA_INSTANCE = {}
 # Methods of libraries that are not in the tables, each called on a value the code has tested for that type first.
 EXTRA_METHODS = {
     'properties': 'Newtonsoft.Json.Linq.JObject.Properties(), called in ConvertFrom-PlJToken after "-is [Newtonsoft.Json.Linq.JObject]" [INFERENCE: Json.NET API]',
+    'readall': 'System.Management.Automation.PSDataCollection[psobject].ReadAll(), on the output buffer of a pooled signature check in '
+               'Invoke-PlSignaturePrefetch [VERIFIED by reflection in Windows PowerShell 5.1.19041 and PowerShell 7.7.1, 2026-12-11]',
+    'beginstop': 'System.Management.Automation.PowerShell.BeginStop(AsyncCallback, Object), on a signature check that ran out of time in '
+                 'Invoke-PlSignaturePrefetch [VERIFIED by reflection in Windows PowerShell 5.1.19041 and PowerShell 7.7.1, 2026-12-11]',
 }
 # Members PowerShell adds to every value, or to the kinds named.
 PS_MEMBERS = {'psobject', 'pstypenames', 'psbase', 'psadapted', 'psextended', 'count', 'length', 'where', 'foreach', 'gettype', 'tostring', 'equals', 'gethashcode',

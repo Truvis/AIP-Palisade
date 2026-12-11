@@ -392,6 +392,7 @@ Describe 'Only the real service host is rated by the DLL it loads' -Tag 'Windows
             }
         }
         Mock Get-PlServiceDll { 'C:\Windows\System32\appinfo.dll' }
+        Mock Get-PlUnlistedServices { return }
         Mock Invoke-PlSignaturePrefetch { return }
         Mock Add-PlWritableChecks { return }
         Mock Get-PlSignatureInfo {

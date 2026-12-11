@@ -33,14 +33,14 @@ BeforeAll {
     if (-not (Get-Command -Name 'Get-CimInstance' -ErrorAction SilentlyContinue)) {
         function script:Get-CimInstance {
             [CmdletBinding()]
-            param([string]$Namespace, [string]$ClassName, [string]$Filter)
+            param([string]$Namespace, [string]$ClassName, [string]$Filter, [uint32]$OperationTimeoutSec)
             throw 'CIM is Windows only.'
         }
     }
     if (-not (Get-Command -Name 'Invoke-CimMethod' -ErrorAction SilentlyContinue)) {
         function script:Invoke-CimMethod {
             [CmdletBinding()]
-            param($InputObject, [string]$MethodName, [hashtable]$Arguments)
+            param($InputObject, [string]$Namespace, [string]$ClassName, [string]$MethodName, [hashtable]$Arguments, [uint32]$OperationTimeoutSec)
             throw 'CIM is Windows only.'
         }
     }
@@ -946,10 +946,11 @@ Describe 'Audit policy: every subcategory, its events and its setting (1.12.0)' 
         $staging.State | Should -Be 'No auditing'
         $staging.Related | Should -Be ''
         @($staging.Actions | Where-Object { $_.Note }).Count | Should -Be 0
-        # A subcategory auditpol did not report is taken as no auditing, and says so.
+        # A subcategory auditpol did not report is not known: it says so and offers no change (1.13.0).
         $missing = $items | Where-Object Name -eq 'Security State Change'
-        $missing.State | Should -Be 'No auditing'
+        $missing.State | Should -Be 'Not reported'
         $missing.Reasons | Should -Match 'Not in what auditpol reported'
+        @($missing.Actions).Count | Should -Be 0
         ($items | Where-Object Name -eq 'Other Account Logon Events').Reasons | Should -Match 'Microsoft lists no events'
     }
     It 'lets a change file set any known subcategory, with the target rebuilt from the table, and no other' {
@@ -1284,6 +1285,13 @@ Describe 'About: what this copy is and where it runs' {
         $t = [string](Get-PlAboutText -Info $i)
         $lines = @($t -split "`r?`n")
         $lines[0] | Should -Be ('Palisade {0}, {1}' -f $script:PlVersion, $i.Build)
+        # Copyright, license, website, contact and GitHub, as the AIP Linux Control Panel says them.
+        $lines | Should -Contain 'Copyright    (c) 2026 TRUValue Information Security'
+        $lines | Should -Contain 'License      MIT License'
+        $lines | Should -Contain 'Website      https://truv.is'
+        $lines | Should -Contain 'Contact      truvis.thornton@truv.is'
+        $lines | Should -Contain 'GitHub       https://github.com/Truvis/AIP-Palisade'
+        [array]::IndexOf($lines, 'Copyright    (c) 2026 TRUValue Information Security') | Should -BeLessThan ([array]::IndexOf($lines, ($lines | Where-Object { $_ -clike 'SHA-256 *' } | Select-Object -First 1)))
         ($lines | Where-Object { $_ -clike 'SHA-256 *' }) | Should -BeLike ('*' + $script:AboutHash)
         $exe = 'powershell.exe'
         if ([string]$PSVersionTable.PSEdition -eq 'Core') { $exe = 'pwsh.exe' }
@@ -2079,5 +2087,257 @@ Describe 'Live read-only checks' -Tag 'Windows' -Skip:($env:OS -ne 'Windows_NT')
     It 'builds (but does not apply) the Essential plan' {
         $items = @(New-PlProfilePlan -Profile Essential)
         foreach ($i in $items) { $i.Status | Should -Be 'Pending' }
+    }
+}
+
+Describe 'Reads that hang have a limit, a read that failed is read once, and a scan can be stopped (1.13.0)' {
+    BeforeEach {
+        Initialize-PlState
+        Mock Write-PlLog { return }
+    }
+    It 'gives every WMI call of the script a time limit' {
+        $ast = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $script:RepoRoot 'dist/Palisade.ps1'), [ref]$null, [ref]$null)
+        $calls = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] -and @('Get-CimInstance', 'Invoke-CimMethod', 'Remove-CimInstance') -contains $n.GetCommandName() }, $true))
+        $calls.Count | Should -BeGreaterThan 20
+        foreach ($c in $calls) {
+            $named = @($c.CommandElements | Where-Object { $_ -is [System.Management.Automation.Language.CommandParameterAst] } | ForEach-Object { $_.ParameterName })
+            $named | Should -Contain 'OperationTimeoutSec' -Because $c.Extent.Text
+        }
+        $script:PlCimTimeoutSec | Should -Be 60
+        $script:PlRestorePointTimeoutSec | Should -BeGreaterThan $script:PlCimTimeoutSec
+    }
+    It 'reads the local accounts and Device Guard once per scan, also when the read fails, and with the time limit' {
+        Mock Get-CimInstance { throw 'WMI is not answering.' }
+        Clear-PlCache
+        foreach ($i in 1..3) {
+            { Get-PlLocalUserTable } | Should -Throw '*WMI is not answering.*'
+            { Get-PlDeviceGuard } | Should -Throw '*WMI is not answering.*'
+        }
+        Should -Invoke Get-CimInstance -Times 2 -Exactly -Because 'a failed read is kept for the scan, as one that worked is'
+        Should -Invoke Get-CimInstance -Times 2 -Exactly -ParameterFilter { $OperationTimeoutSec -eq 60 }
+        # A PC with one local account keeps a list of one.
+        Mock Get-CimInstance { [pscustomobject]@{ Name = 'alex' } }
+        Clear-PlCache
+        @(Get-PlLocalUserTable).Count | Should -Be 1
+        $script:Pl.Cache['LocalUsers'] -is [array] | Should -BeTrue
+        @(Get-PlLocalUserTable)[0].Name | Should -BeExactly 'alex'
+        Mock Get-CimInstance { return }
+        Clear-PlCache
+        @(Get-PlLocalUserTable).Count | Should -Be 0
+        $script:Pl.Cache.ContainsKey('LocalUsers') | Should -BeTrue -Because 'no accounts is an answer too'
+    }
+    It 'reads the firewall profiles and the SMB configuration once per scan, also when the read fails' -Skip:($env:OS -ne 'Windows_NT') {
+        Mock Get-NetFirewallProfile { throw 'The firewall service is not running.' }
+        Mock Get-SmbServerConfiguration { throw 'The Server service is not running.' }
+        Clear-PlCache
+        foreach ($i in 1..3) {
+            { Get-PlFwProfileTable -Store Active } | Should -Throw '*firewall service is not running*'
+            { Get-PlSmbConfig -Side Server } | Should -Throw '*Server service is not running*'
+        }
+        Should -Invoke Get-NetFirewallProfile -Times 1 -Exactly
+        Should -Invoke Get-SmbServerConfiguration -Times 1 -Exactly
+        # After a change to the firewall its profiles are read again, the failure included.
+        Clear-PlCache -Kind 'FwProfile'
+        { Get-PlFwProfileTable -Store Active } | Should -Throw
+        Should -Invoke Get-NetFirewallProfile -Times 2 -Exactly
+        Mock Get-NetFirewallProfile { [pscustomobject]@{ Name = 'Domain' }; [pscustomobject]@{ Name = 'Private' } }
+        Clear-PlCache
+        (((Get-PlFwProfileTable -Store Local).Keys | Sort-Object) -join ',') | Should -BeExactly 'Domain,Private'
+        Should -Invoke Get-NetFirewallProfile -Times 1 -Exactly -ParameterFilter { $PolicyStore -eq 'PersistentStore' }
+    }
+    It 'reads a subcategory auditpol did not report as not known: no change is offered, and its check says Error' {
+        $logon = '{0CCE9215-69AE-11D9-BED3-505054503030}'
+        $proc = '{0CCE922B-69AE-11D9-BED3-505054503030}'
+        Mock Get-PlAuditTable { $t = New-PlMap; $t['{0CCE9215-69AE-11D9-BED3-505054503030}'] = 3; return $t }
+        (Get-PlAuditState -Guid $logon).Value | Should -Be 3
+        { Get-PlAuditState -Guid $proc } | Should -Throw ('auditpol did not report the audit subcategory ' + $proc + ', so what it records is not known')
+        $row = @(Get-PlInvAuditPolicy) | Where-Object Name -eq 'Process Creation'
+        $row.State | Should -BeExactly 'Not reported'
+        @($row.Actions).Count | Should -Be 0
+        $row.Detail | Should -Match 'Records now: Not reported\.'
+        $row.Reasons | Should -Match 'Not in what auditpol reported: what it records is not known'
+        $script:Pl.IsAdmin = $true
+        $cid = [string](Get-PlCatalogTargetIndex)['Audit|' + $proc].CheckId
+        $cid | Should -Not -BeNullOrEmpty
+        $r = Invoke-PlCheck -Check (Get-PlCheckById $cid) -Inventory $null
+        $r.Status | Should -Be 'Error' -Because 'a value nobody read is not "no auditing"'
+    }
+    It 'says in the detail of a WMI subscription that its bindings could not be read, and still finds it' -Skip:($env:OS -ne 'Windows_NT') {
+        Mock Get-CimInstance { [pscustomobject]@{ Name = 'Updater'; CommandLineTemplate = 'C:\Users\Public\u.exe -q'; ExecutablePath = ''; CimClass = [pscustomobject]@{ CimClassName = 'CommandLineEventConsumer' } } } -ParameterFilter { $ClassName -eq '__EventConsumer' }
+        Mock Get-CimInstance { throw 'Access denied' } -ParameterFilter { $ClassName -in @('__FilterToConsumerBinding', '__EventFilter') }
+        $w = @(@(Get-PlInvPersistence) | Where-Object Kind -eq 'WMI')
+        $w.Count | Should -Be 1
+        $w[0].Detail | Should -BeExactly 'Bound filters: not read (Access denied)'
+        $w[0].FindingText | Should -Match 'PERS-WMI'
+        $script:Pl.InvErrors.ContainsKey('PERS-WMI') | Should -BeFalse -Because 'the consumer was read: which filter starts it is detail'
+        Should -Invoke Write-PlLog -ParameterFilter { $Message -eq 'WMI subscription bindings or filters could not be read: Access denied' }
+    }
+    It 'lists the services of programs the registry holds and the service manager does not list' {
+        Mock Get-PlRegSubKeyNames { @('Known', 'Hidden', 'Driver', 'UserTemplate', 'UserCopy_1a2b', 'NoImage', 'NoType', 'Shared') } -ParameterFilter { $Path -eq 'HKLM\SYSTEM\CurrentControlSet\Services' }
+        Mock Get-PlRegValue {
+            $svc = @{
+                Known         = @{ Type = 16; ImagePath = 'C:\k.exe'; Start = 2 }
+                Hidden        = @{ Type = 16; ImagePath = 'C:\ProgramData\h.exe -s'; Start = 2 }
+                Driver        = @{ Type = 1; ImagePath = 'system32\drivers\d.sys'; Start = 3 }
+                UserTemplate  = @{ Type = 96; ImagePath = 'C:\Windows\system32\svchost.exe -k UnistackSvcGroup'; Start = 3 }
+                UserCopy_1a2b = @{ Type = 224; ImagePath = 'C:\Windows\system32\svchost.exe -k UnistackSvcGroup'; Start = 3 }
+                NoImage       = @{ Type = 16; Start = 3 }
+                NoType        = @{ ImagePath = 'C:\n.exe' }
+                Shared        = @{ Type = 288; ImagePath = 'C:\Windows\system32\svchost.exe -k netsvcs'; Start = 4 }
+            }
+            $n = $Path.Substring($Path.LastIndexOf('\') + 1)
+            return $svc[$n][$Name]
+        }
+        $known = New-PlMap
+        $known['KNOWN'] = [pscustomobject]@{ Name = 'Known' }
+        $u = @(Get-PlUnlistedServices -Known $known)
+        (@($u.Name) -join ',') | Should -BeExactly 'Hidden,Shared'
+        (@($u.Start) -join ',') | Should -BeExactly 'Auto,Disabled'
+        $u[0].Key | Should -BeExactly 'HKLM\SYSTEM\CurrentControlSet\Services\Hidden'
+        $u[0].Image | Should -BeExactly 'C:\ProgramData\h.exe -s'
+    }
+    It 'rates a service the service manager does not list as High, under PERS-SERVICES, and says how to look at it' {
+        Mock Get-PlServiceTable { $t = New-PlMap; $t['KNOWN'] = [pscustomobject]@{ Name = 'Known'; DisplayName = 'Known'; PathName = 'C:\k.exe'; StartMode = 'Manual'; State = 'Stopped'; StartName = 'NT AUTHORITY\LocalService'; ProcessId = 0 }; return $t }
+        Mock Get-PlUnlistedServices { [pscustomobject]@{ Name = 'Hidden'; Key = 'HKLM\SYSTEM\CurrentControlSet\Services\Hidden'; Image = 'C:\ProgramData\h.exe -s'; Type = 16; Start = 'Auto' } }
+        Mock Invoke-PlSignaturePrefetch { return }
+        Mock Add-PlWritableChecks { return }
+        Mock Get-PlSignatureInfo { [pscustomobject]@{ Origin = 'Unsigned'; Signer = ''; Status = 'NotSigned'; Company = '' } }
+        $items = @(Get-PlInvServices)
+        $items.Count | Should -Be 2
+        $h = $items | Where-Object Name -eq 'Hidden (not listed by the service manager)'
+        $h.Severity | Should -Be 'High'
+        $h.State | Should -BeExactly 'Auto / not listed'
+        $h.Path | Should -BeExactly 'C:\ProgramData\h.exe'
+        $h.Location | Should -BeExactly 'HKLM\SYSTEM\CurrentControlSet\Services\Hidden'
+        $h.FindingText | Should -Match 'PERS-SERVICES'
+        $h.Detail | Should -Match 'sc\.exe sdshow Hidden'
+        $h.NonDefault | Should -BeTrue
+        @($h.Actions).Count | Should -Be 0 -Because 'the service manager that would change it does not list it'
+    }
+    It 'stops the parallel signature check at its time limit, keeps what was verified, and marks the rest as not verified until the next scan' {
+        $dir = Join-Path $TestDrive 'sig'
+        $null = New-Item -ItemType Directory -Path $dir
+        $paths = New-Object System.Collections.Generic.List[string]
+        foreach ($i in 1..29) { $p = Join-Path $dir ('f{0:D2}.bin' -f $i); [System.IO.File]::WriteAllText($p, 'x'); $paths.Add($p) }
+        $slow = Join-Path $dir 'slow.bin'
+        [System.IO.File]::WriteAllText($slow, 'x')
+        $paths.Insert(10, $slow)
+        $worker = $script:PlSigWorker
+        $limit = $script:PlSigTimeoutSec
+        try {
+            $script:PlSigWorker = @'
+param([string[]]$Paths)
+foreach ($p in $Paths) {
+    if ($p -like '*slow*') { Start-Sleep -Seconds 120 }
+    [pscustomobject]@{ Path = $p; Status = 'Valid'; Subject = 'CN=Test Signer'; IsOs = $false; Company = 'Test'; Failed = $false }
+}
+'@
+            $script:PlSigTimeoutSec = 2
+            $t = Measure-Command { Invoke-PlSignaturePrefetch -Paths $paths.ToArray() }
+            $t.TotalSeconds | Should -BeLessThan 30 -Because 'the file that hangs is waited for no longer than the limit'
+            foreach ($p in $paths) { $script:Pl.SigCache.ContainsKey((Get-PlSigKey -Path $p)) | Should -BeTrue -Because $p }
+            $s = $script:Pl.SigCache[(Get-PlSigKey -Path $slow)]
+            $s.Status | Should -BeExactly 'TimedOut'
+            $s.Origin | Should -BeExactly 'Unknown'
+            Get-PlOriginReason -Origin $s.Origin | Should -BeExactly 'Signature could not be verified'
+            @($script:Pl.SigCache.Values | Where-Object { $_.Status -eq 'Valid' }).Count | Should -BeGreaterOrEqual 20
+            Should -Invoke Write-PlLog -ParameterFilter { $Message -like 'Signatures: * file(s) were not verified within 2 s and are shown as not verified (*slow.bin*); the next scan tries them again' }
+            # The next scan tries the late file again, and keeps the files that were verified.
+            Mock Get-PlOsInfo { [pscustomobject]@{ ComputerName = 'TESTPC'; EditionId = 'Professional'; Build = 26100; Ubr = 1; PSEdition = 'Desktop' } }
+            $null = Invoke-PlScan -NoChecks -Collectors @()
+            $script:Pl.SigCache.ContainsKey((Get-PlSigKey -Path $slow)) | Should -BeFalse
+            $script:Pl.SigCache.ContainsKey((Get-PlSigKey -Path $paths[0])) | Should -BeTrue
+            # A stop asked for in the window ends the wait at once and marks nothing.
+            $script:Pl.SigCache.Clear()
+            $script:Pl.Sync = @{ Cancel = $true }
+            $t = Measure-Command { Invoke-PlSignaturePrefetch -Paths $paths.ToArray() }
+            $t.TotalSeconds | Should -BeLessThan 10
+            @($script:Pl.SigCache.Values | Where-Object { $_.Status -eq 'TimedOut' }).Count | Should -Be 0
+        }
+        finally {
+            $script:PlSigWorker = $worker
+            $script:PlSigTimeoutSec = $limit
+            $script:Pl.Sync = $null
+        }
+    }
+    It 'stops a scan between two checks when the window asks, and returns no scan' {
+        Mock Get-PlOsInfo { [pscustomobject]@{ ComputerName = 'TESTPC'; EditionId = 'Professional'; Build = 26100; Ubr = 1; PSEdition = 'Desktop' } }
+        $script:Pl.IsAdmin = $false
+        $script:Pl.Sync = [hashtable]::Synchronized(@{ Cancel = $false; Queue = (New-Object 'System.Collections.Concurrent.ConcurrentQueue[object]') })
+        $ids = @(@((Get-PlCatalog).checks | Where-Object { [string](Get-PlField $_ 'stage' '') -ne 'Post' }) | Select-Object -First 6 | ForEach-Object { [string]$_.id })
+        $script:N = 0
+        Mock Invoke-PlCheck {
+            $script:N++
+            if ($script:N -eq 3) { $script:Pl.Sync['Cancel'] = $true }
+            New-PlResult -Check $Check
+        }
+        try {
+            Invoke-PlScan -CheckIds $ids | Should -BeNullOrEmpty
+            Should -Invoke Invoke-PlCheck -Times 3 -Exactly
+            Should -Invoke Write-PlLog -ParameterFilter { $Message -eq 'Scan stopped in the window after 3 of 6 checks; nothing was changed' }
+            # Without a stop it runs to its end.
+            $script:Pl.Sync['Cancel'] = $false
+            $script:N = -100
+            @((Invoke-PlScan -CheckIds $ids).Results).Count | Should -Be 6
+            # Stopped while the inventory is read: no inventory is sent, and no check fed by it runs.
+            $post = [string]@((Get-PlCatalog).checks | Where-Object { [string](Get-PlField $_ 'stage' '') -eq 'Post' })[0].id
+            Mock Get-PlInventory {
+                $script:Pl.Sync['Cancel'] = $true
+                New-PlInvItem -Kind 'Service' -Name 'x'
+            }
+            $q = $script:Pl.Sync['Queue']
+            $m = $null
+            while ($q.TryDequeue([ref]$m)) { $m = $null }
+            Invoke-PlScan -CheckIds @($post) | Should -BeNullOrEmpty
+            Should -Invoke Get-PlInventory -Times 1 -Exactly
+            Should -Invoke Invoke-PlCheck -Times 9 -Exactly -Because 'the check fed by the inventory did not run'
+            $types = New-Object System.Collections.Generic.List[string]
+            while ($q.TryDequeue([ref]$m)) { $types.Add([string]$m.Type) }
+            $types | Should -Not -Contain 'Inventory'
+        }
+        finally { $script:Pl.Sync = $null }
+    }
+    It 'stops the inventory between two parts' {
+        $script:Pl.Sync = @{ Cancel = $false }
+        Mock Get-PlInvPolicies {
+            $script:Pl.Sync['Cancel'] = $true
+            New-PlInvItem -Kind 'Policy' -Name 'x = 1'
+        }
+        Mock Get-PlInvSoftware { New-PlInvItem -Kind 'Software' -Name 'Tool' }
+        try {
+            $items = @(Get-PlInventory -Only @('Policies', 'Software'))
+            $items.Count | Should -Be 1
+            Should -Invoke Get-PlInvSoftware -Times 0 -Exactly
+            Should -Invoke Write-PlLog -ParameterFilter { $Message -eq 'Inventory stopped in the window before Software' }
+        }
+        finally { $script:Pl.Sync = $null }
+    }
+    It 'tells the window that a scan or a re-check stopped, and keeps the re-checked answers it has' {
+        $script:Pl.Sync = [hashtable]::Synchronized(@{ Cancel = $false; Queue = (New-Object 'System.Collections.Concurrent.ConcurrentQueue[object]') })
+        $q = $script:Pl.Sync['Queue']
+        try {
+            Mock Invoke-PlScan { return $null }
+            Invoke-PlWorkerJob -Job 'Scan' -JobArgs @{ SkipInventory = $false }
+            $m = $null
+            $q.TryDequeue([ref]$m) | Should -BeTrue
+            $m.Type | Should -BeExactly 'Stopped'
+            $m.Data.Job | Should -BeExactly 'Scan'
+            $m.Data.Text | Should -BeExactly 'Scan stopped. Nothing was changed; the window shows the last complete scan, if there was one.'
+            $q.IsEmpty | Should -BeTrue -Because 'a stopped scan sends no ScanDone'
+            $script:N = 0
+            Mock Invoke-PlCheck {
+                $script:N++
+                $script:Pl.Sync['Cancel'] = $true
+                New-PlResult -Check $Check
+            }
+            $three = @(@((Get-PlCatalog).checks | Where-Object { [string](Get-PlField $_ 'stage' '') -ne 'Post' }) | Select-Object -First 3 | ForEach-Object { [string]$_.id })
+            Invoke-PlWorkerJob -Job 'Recheck' -JobArgs @{ CheckIds = $three }
+            $types = New-Object System.Collections.Generic.List[object]
+            while ($q.TryDequeue([ref]$m)) { $types.Add($m) }
+            (@($types | ForEach-Object { $_.Type }) -join ',') | Should -BeExactly 'Rechecked,Stopped'
+            @($types[0].Data).Count | Should -Be 1
+            $types[1].Data.Text | Should -BeExactly 'Re-check stopped after 1 of 3 checks. Nothing was changed; the others keep their earlier answers.'
+        }
+        finally { $script:Pl.Sync = $null }
     }
 }

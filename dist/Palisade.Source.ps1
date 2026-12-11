@@ -266,6 +266,11 @@
 
 .NOTES
     Version : 1.13.0
+    Copyright (c) 2026 TRUValue Information Security
+    License : MIT License
+    Website : https://truv.is
+    Contact : truvis.thornton@truv.is
+    GitHub  : https://github.com/Truvis/AIP-Palisade
     Builds  : Palisade.Source.ps1 is the commented build (every function documented). Palisade.ps1 is
               the production build: the same code with comments and blank lines removed, checked
               syntax node by syntax node at build time. Nothing is encoded in either.
@@ -387,6 +392,14 @@ if ($PSVersionTable.PSEdition -ne 'Core' -and $env:PSModulePath) {
 
 $script:PlVersion = '1.13.0'
 $script:PlToolName = 'Palisade'
+# Who holds the copyright and where to find the company and the project, written as the About box of the AIP
+# Linux Control Panel writes them: the About window, -About and the script help say the same.
+$script:PlCompany = 'TRUValue Information Security'
+$script:PlCopyrightYear = '2026'
+$script:PlLicense = 'MIT License'
+$script:PlWebsite = 'https://truv.is'
+$script:PlContact = 'truvis.thornton@truv.is'
+$script:PlRepository = 'https://github.com/Truvis/AIP-Palisade'
 
 #region ---------------------------------------------------------------- Embedded data
 # The check catalog and heuristics are data, not code: they are diffable, exportable with
@@ -5284,6 +5297,27 @@ function Export-PlCsv {
     [System.IO.File]::WriteAllText($Path, (($lines -join "`r`n") + "`r`n"), (New-Object System.Text.UTF8Encoding($true)))
 }
 
+# Every WMI (CIM) read and call has a time limit. Without one, a WMI provider that stops answering (a broken
+# antivirus product registered in SecurityCenter2, a stuck BitLocker or TPM provider) held the scan for good,
+# with no message. A read that runs out fails like any other read, so its check says Error and why. Creating a
+# restore point can take minutes, so it has a limit of its own.
+$script:PlCimTimeoutSec = 60
+$script:PlRestorePointTimeoutSec = 600
+
+function Test-PlStopRequested {
+    <#
+    .SYNOPSIS
+        Returns $true when the window asked the running scan or re-check to stop.
+    .DESCRIPTION
+        The window's Stop button sets Cancel in the table it shares with the background task. A scan or a
+        re-check asks between two checks, between two parts of the inventory and while it waits for signatures,
+        and stops there. Nothing sets it outside the window, so a scan from the command line runs to its end.
+    #>
+    $sync = $script:Pl.Sync
+    if ($null -eq $sync -or -not $sync.ContainsKey('Cancel')) { return $false }
+    return [bool]$sync['Cancel']
+}
+
 function Send-PlMessage {
     <#
     .SYNOPSIS
@@ -5859,14 +5893,14 @@ function Get-PlOsInfo {
         Release        = $null
     }
     try {
-        $os = Get-CimInstance -ClassName Win32_OperatingSystem -ErrorAction Stop
+        $os = Get-CimInstance -ClassName Win32_OperatingSystem -OperationTimeoutSec $script:PlCimTimeoutSec -ErrorAction Stop
         $info.Caption = [string]$os.Caption
         $info.ProductType = [int]$os.ProductType
         $info.LastBoot = $os.LastBootUpTime
     }
     catch { }
     try {
-        $cs = Get-CimInstance -ClassName Win32_ComputerSystem -ErrorAction Stop
+        $cs = Get-CimInstance -ClassName Win32_ComputerSystem -OperationTimeoutSec $script:PlCimTimeoutSec -ErrorAction Stop
         $info.DomainJoined = [bool]$cs.PartOfDomain
         $info.Domain = [string]$cs.Domain
         $info.ConsoleUser = [string]$cs.UserName
@@ -5906,9 +5940,9 @@ function Get-PlSessionUser {
     #>
     try {
         $sid = [System.Diagnostics.Process]::GetCurrentProcess().SessionId
-        foreach ($p in @(Get-CimInstance -ClassName Win32_Process -Filter "Name = 'explorer.exe'" -ErrorAction Stop)) {
+        foreach ($p in @(Get-CimInstance -ClassName Win32_Process -Filter "Name = 'explorer.exe'" -OperationTimeoutSec $script:PlCimTimeoutSec -ErrorAction Stop)) {
             if ([int]$p.SessionId -ne $sid) { continue }
-            $o = Invoke-CimMethod -InputObject $p -MethodName GetOwner -ErrorAction Stop
+            $o = Invoke-CimMethod -InputObject $p -MethodName GetOwner -OperationTimeoutSec $script:PlCimTimeoutSec -ErrorAction Stop
             if ([int]$o.ReturnValue -eq 0 -and $o.User) { return ('{0}\{1}' -f $o.Domain, $o.User) }
         }
     }
@@ -6590,7 +6624,7 @@ function Get-PlServiceTable {
     #>
     return (Get-PlCachedValue -Key 'Services' -Fetch {
             $t = (New-PlMap)
-            foreach ($s in @(Get-CimInstance -ClassName Win32_Service -ErrorAction Stop)) { $t[([string]$s.Name).ToUpperInvariant()] = $s }
+            foreach ($s in @(Get-CimInstance -ClassName Win32_Service -OperationTimeoutSec $script:PlCimTimeoutSec -ErrorAction Stop)) { $t[([string]$s.Name).ToUpperInvariant()] = $s }
             $t
         })
 }
@@ -6680,15 +6714,15 @@ function Get-PlFwProfileTable {
         Active (effective) or Local (local store) firewall settings.
     #>
     param([ValidateSet('Active', 'Local')][string]$Store)
-    $key = 'Fw' + $Store
-    if (-not $script:Pl.Cache.ContainsKey($key)) {
-        $ps = 'PersistentStore'
-        if ($Store -eq 'Active') { $ps = 'ActiveStore' }
-        $t = (New-PlMap)
-        foreach ($p in @(Get-NetFirewallProfile -PolicyStore $ps -ErrorAction Stop)) { $t[[string]$p.Name] = $p }
-        $script:Pl.Cache[$key] = $t
-    }
-    return $script:Pl.Cache[$key]
+    $ps = 'PersistentStore'
+    if ($Store -eq 'Active') { $ps = 'ActiveStore' }
+    # A read that failed is kept as a failure too (Get-PlCachedValue): before 1.13.0 each firewall check read
+    # the store again and waited for the same error.
+    return (Get-PlCachedValue -Key ('Fw' + $Store) -Fetch {
+            $t = (New-PlMap)
+            foreach ($p in @(Get-NetFirewallProfile -PolicyStore $ps -ErrorAction Stop)) { $t[[string]$p.Name] = $p }
+            $t
+        })
 }
 
 # The value Microsoft documents as the default "when managing a computer" for each firewall profile setting
@@ -6861,12 +6895,10 @@ function Get-PlSmbConfig {
         Server or Client.
     #>
     param([ValidateSet('Server', 'Client')][string]$Side)
-    $key = 'Smb' + $Side
-    if (-not $script:Pl.Cache.ContainsKey($key)) {
-        if ($Side -eq 'Server') { $script:Pl.Cache[$key] = Get-SmbServerConfiguration -ErrorAction Stop }
-        else { $script:Pl.Cache[$key] = Get-SmbClientConfiguration -ErrorAction Stop }
-    }
-    return $script:Pl.Cache[$key]
+    return (Get-PlCachedValue -Key ('Smb' + $Side) -Fetch {
+            if ($Side -eq 'Server') { Get-SmbServerConfiguration -ErrorAction Stop }
+            else { Get-SmbClientConfiguration -ErrorAction Stop }
+        })
 }
 
 function Get-PlSmbState {
@@ -7222,7 +7254,9 @@ function Get-PlAuditState {
     $t = Get-PlAuditTable
     $k = $Guid.ToUpperInvariant()
     if ($t.ContainsKey($k)) { return [pscustomobject]@{ Exists = $true; Value = [int]$t[$k] } }
-    return [pscustomobject]@{ Exists = $true; Value = 0 }
+    # auditpol /backup lists every subcategory, with 0 for no auditing. Before 1.13.0 one it left out was read as
+    # no auditing, so its check failed, and a change was planned, on a value nobody had read.
+    throw ('auditpol did not report the audit subcategory {0}, so what it records is not known' -f $k)
 }
 
 function Set-PlAuditState {
@@ -7477,10 +7511,8 @@ function Get-PlLocalUserTable {
     .SYNOPSIS
         Reads the local user accounts once per scan.
     #>
-    if (-not $script:Pl.Cache.ContainsKey('LocalUsers')) {
-        $script:Pl.Cache['LocalUsers'] = @(Get-CimInstance -ClassName Win32_UserAccount -Filter 'LocalAccount=True' -ErrorAction Stop)
-    }
-    return $script:Pl.Cache['LocalUsers']
+    # The comma keeps the list one value, so a PC with one local account caches a list of one.
+    return (Get-PlCachedValue -Key 'LocalUsers' -Fetch { , @(Get-CimInstance -ClassName Win32_UserAccount -Filter 'LocalAccount=True' -OperationTimeoutSec $script:PlCimTimeoutSec -ErrorAction Stop) })
 }
 
 function Get-PlLocalUserState {
@@ -7687,7 +7719,7 @@ function Get-PlProcessRow {
     #>
     param([int]$ProcessId)
     if ($ProcessId -le 0) { return $null }
-    $rows = @(Get-CimInstance -ClassName Win32_Process -Filter ('ProcessId = ' + $ProcessId) -ErrorAction Stop)
+    $rows = @(Get-CimInstance -ClassName Win32_Process -Filter ('ProcessId = ' + $ProcessId) -OperationTimeoutSec $script:PlCimTimeoutSec -ErrorAction Stop)
     if ($rows.Count -eq 0) { return $null }
     return $rows[0]
 }
@@ -8039,9 +8071,9 @@ function Get-PlWmiSubParts {
     #>
     $ns = 'root/subscription'
     return [pscustomobject]@{
-        Consumers = @(Get-CimInstance -Namespace $ns -ClassName '__EventConsumer' -ErrorAction Stop)
-        Bindings  = @(Get-CimInstance -Namespace $ns -ClassName '__FilterToConsumerBinding' -ErrorAction Stop)
-        Filters   = @(Get-CimInstance -Namespace $ns -ClassName '__EventFilter' -ErrorAction Stop)
+        Consumers = @(Get-CimInstance -Namespace $ns -ClassName '__EventConsumer' -OperationTimeoutSec $script:PlCimTimeoutSec -ErrorAction Stop)
+        Bindings  = @(Get-CimInstance -Namespace $ns -ClassName '__FilterToConsumerBinding' -OperationTimeoutSec $script:PlCimTimeoutSec -ErrorAction Stop)
+        Filters   = @(Get-CimInstance -Namespace $ns -ClassName '__EventFilter' -OperationTimeoutSec $script:PlCimTimeoutSec -ErrorAction Stop)
     }
 }
 
@@ -8207,7 +8239,7 @@ function Remove-PlCimObject {
     #>
     param($Instance)
     if ((Get-PlCimClassName -Instance $Instance) -eq '__FilterToConsumerBinding') { Remove-PlWmiBindingObject -Binding $Instance; return }
-    Remove-CimInstance -InputObject $Instance -ErrorAction Stop
+    Remove-CimInstance -InputObject $Instance -OperationTimeoutSec $script:PlCimTimeoutSec -ErrorAction Stop
 }
 
 function Remove-PlWmiBindingObject {
@@ -9169,7 +9201,7 @@ function Get-PlThirdPartyAv {
     if (-not $script:Pl.Cache.ContainsKey('ThirdPartyAv')) {
         $name = $null
         try {
-            foreach ($p in @(Get-CimInstance -Namespace 'root/SecurityCenter2' -ClassName 'AntiVirusProduct' -ErrorAction Stop)) {
+            foreach ($p in @(Get-CimInstance -Namespace 'root/SecurityCenter2' -ClassName 'AntiVirusProduct' -OperationTimeoutSec $script:PlCimTimeoutSec -ErrorAction Stop)) {
                 $dn = [string]$p.displayName
                 if ($dn -match '(?i)windows defender|microsoft defender') { continue }
                 $hex = '{0:X6}' -f [int]$p.productState
@@ -9193,7 +9225,7 @@ function Get-PlThirdPartyFirewall {
     if (-not $script:Pl.Cache.ContainsKey('ThirdPartyFw')) {
         $name = $null
         try {
-            foreach ($p in @(Get-CimInstance -Namespace 'root/SecurityCenter2' -ClassName 'FirewallProduct' -ErrorAction Stop)) {
+            foreach ($p in @(Get-CimInstance -Namespace 'root/SecurityCenter2' -ClassName 'FirewallProduct' -OperationTimeoutSec $script:PlCimTimeoutSec -ErrorAction Stop)) {
                 $dn = [string]$p.displayName
                 if ($dn -match '(?i)windows (defender )?firewall|microsoft defender') { continue }
                 $hex = '{0:X6}' -f [int]$p.productState
@@ -9631,7 +9663,7 @@ function Test-PlAvProducts {
         The inventory collected by this scan, or $null when the scan skipped it.
     #>
     param($Check, $Inventory)
-    try { $prods = @(Get-CimInstance -Namespace 'root/SecurityCenter2' -ClassName 'AntiVirusProduct' -ErrorAction Stop) }
+    try { $prods = @(Get-CimInstance -Namespace 'root/SecurityCenter2' -ClassName 'AntiVirusProduct' -OperationTimeoutSec $script:PlCimTimeoutSec -ErrorAction Stop) }
     catch { return (New-PlEval 'Info' 'Security Center is not available (server SKU or service stopped)') }
     if ($prods.Count -eq 0) { return (New-PlEval 'Fail' 'No antivirus product is registered with Security Center') }
     $lines = New-Object System.Collections.Generic.List[string]
@@ -10250,7 +10282,7 @@ function Test-PlTpm {
         The inventory collected by this scan, or $null when the scan skipped it.
     #>
     param($Check, $Inventory)
-    $t = @(Get-CimInstance -Namespace 'root/CIMV2/Security/MicrosoftTpm' -ClassName 'Win32_Tpm' -ErrorAction Stop)
+    $t = @(Get-CimInstance -Namespace 'root/CIMV2/Security/MicrosoftTpm' -ClassName 'Win32_Tpm' -OperationTimeoutSec $script:PlCimTimeoutSec -ErrorAction Stop)
     if ($t.Count -eq 0) { return (New-PlEval 'Fail' 'No TPM detected') }
     $x = $t[0]
     $spec = ([string]$x.SpecVersion).Split(',')[0].Trim()
@@ -10267,10 +10299,7 @@ function Get-PlDeviceGuard {
     .SYNOPSIS
         Reads the Win32_DeviceGuard status once per scan.
     #>
-    if (-not $script:Pl.Cache.ContainsKey('DeviceGuard')) {
-        $script:Pl.Cache['DeviceGuard'] = Get-CimInstance -Namespace 'root/Microsoft/Windows/DeviceGuard' -ClassName 'Win32_DeviceGuard' -ErrorAction Stop
-    }
-    return $script:Pl.Cache['DeviceGuard']
+    return (Get-PlCachedValue -Key 'DeviceGuard' -Fetch { Get-CimInstance -Namespace 'root/Microsoft/Windows/DeviceGuard' -ClassName 'Win32_DeviceGuard' -OperationTimeoutSec $script:PlCimTimeoutSec -ErrorAction Stop })
 }
 
 function Test-PlVbs {
@@ -10499,7 +10528,7 @@ function Test-PlBitLocker {
     #>
     param($Check, $Inventory)
     $drive = $env:SystemDrive
-    try { $v = @(Get-CimInstance -Namespace 'root/CIMV2/Security/MicrosoftVolumeEncryption' -ClassName 'Win32_EncryptableVolume' -Filter ("DriveLetter='" + $drive + "'") -ErrorAction Stop) }
+    try { $v = @(Get-CimInstance -Namespace 'root/CIMV2/Security/MicrosoftVolumeEncryption' -ClassName 'Win32_EncryptableVolume' -Filter ("DriveLetter='" + $drive + "'") -OperationTimeoutSec $script:PlCimTimeoutSec -ErrorAction Stop) }
     catch {
         $os = Get-PlOsInfo
         if ($os.Family -eq 'Home') { return (New-PlEval 'Fail' 'BitLocker interface not available' 'Home edition: only Device Encryption is offered, and only on supported hardware when signed in with a Microsoft or work account (Settings > Privacy & security > Device encryption).') }
@@ -10532,7 +10561,7 @@ function Test-PlBitLockerPin {
     #>
     param($Check, $Inventory)
     $drive = $env:SystemDrive
-    try { $v = @(Get-CimInstance -Namespace 'root/CIMV2/Security/MicrosoftVolumeEncryption' -ClassName 'Win32_EncryptableVolume' -Filter ("DriveLetter='" + $drive + "'") -ErrorAction Stop) }
+    try { $v = @(Get-CimInstance -Namespace 'root/CIMV2/Security/MicrosoftVolumeEncryption' -ClassName 'Win32_EncryptableVolume' -Filter ("DriveLetter='" + $drive + "'") -OperationTimeoutSec $script:PlCimTimeoutSec -ErrorAction Stop) }
     catch {
         if ((Get-PlOsInfo).Family -eq 'Home') { return (New-PlEval 'N/A' 'BitLocker interface not available (Home edition)') }
         throw
@@ -10542,7 +10571,7 @@ function Test-PlBitLockerPin {
     $found = New-Object System.Collections.Generic.List[string]
     $pin = $false
     foreach ($type in @(1, 4, 5, 6)) {
-        $r = Invoke-CimMethod -InputObject $v[0] -MethodName 'GetKeyProtectors' -Arguments @{ KeyProtectorType = [uint32]$type } -ErrorAction Stop
+        $r = Invoke-CimMethod -InputObject $v[0] -MethodName 'GetKeyProtectors' -Arguments @{ KeyProtectorType = [uint32]$type } -OperationTimeoutSec $script:PlCimTimeoutSec -ErrorAction Stop
         # A failed call returns no IDs; reading that as "no protector" would report a false Warn.
         if ($null -ne $r.ReturnValue -and [uint32]$r.ReturnValue -ne 0) { throw ('GetKeyProtectors failed with 0x{0:X8}.' -f [uint32]$r.ReturnValue) }
         if (@($r.VolumeKeyProtectorID | Where-Object { $_ }).Count -gt 0) {
@@ -10654,7 +10683,7 @@ function Test-PlHiveAcl {
         }
     }
     $shadows = $null
-    try { $shadows = @(Get-CimInstance -ClassName Win32_ShadowCopy -ErrorAction Stop).Count } catch { }
+    try { $shadows = @(Get-CimInstance -ClassName Win32_ShadowCopy -OperationTimeoutSec $script:PlCimTimeoutSec -ErrorAction Stop).Count } catch { }
     $sc = $(if ($null -ne $shadows) { '{0} volume shadow copy(ies) present.' -f $shadows } else { 'Shadow copies not queried.' })
     if ($hits.Count -gt 0) {
         return (New-PlEval 'Fail' ('Hive files readable by non-admins ({0} ACE(s))' -f $hits.Count) (($hits -join "`r`n") + "`r`n" + $sc + ' Shadow copies made while the ACL was open keep readable hives: delete them after fixing the ACL (KB5005357).') 'Changed')
@@ -11914,7 +11943,7 @@ function New-PlRestorePoint {
     param([string]$Description = 'Palisade change')
     try {
         $args2 = @{ Description = $Description; RestorePointType = [uint32]12; EventType = [uint32]100 }
-        $r = Invoke-CimMethod -Namespace 'root/default' -ClassName 'SystemRestore' -MethodName 'CreateRestorePoint' -Arguments $args2 -ErrorAction Stop
+        $r = Invoke-CimMethod -Namespace 'root/default' -ClassName 'SystemRestore' -MethodName 'CreateRestorePoint' -Arguments $args2 -OperationTimeoutSec $script:PlRestorePointTimeoutSec -ErrorAction Stop
         $rv = [int]$r.ReturnValue
         if ($rv -eq 0) {
             Write-PlLog ('System restore point requested: "' + $Description + '". Windows skips creation if one was made in the last 24 hours.')
@@ -13051,6 +13080,11 @@ function ConvertTo-PlSignatureInfo {
     return $info
 }
 
+# How long the parallel signature check of one inventory part waits in all. A file whose verification does not
+# return (on a network share that stopped answering, or while Windows waits to fetch a revocation list) held
+# the scan with no end before 1.13.0; now it, and the files queued behind it, are shown as not verified.
+$script:PlSigTimeoutSec = 120
+
 # Runs inside a runspace pool: plain data in, plain data out (no engine functions are available there).
 $script:PlSigWorker = @'
 param([string[]]$Paths)
@@ -13124,7 +13158,11 @@ function Invoke-PlSignaturePrefetch {
         Verifies many files in parallel and fills the signature cache before the collectors run.
     .DESCRIPTION
         Verifies many files in parallel (runspace pool) and fills the signature cache, so the collectors
-        that follow hit the cache. Any failure falls back to the serial, on-demand path.
+        that follow hit the cache. Any failure falls back to the serial, on-demand path. Results are read as
+        they come; what is not verified within $script:PlSigTimeoutSec seconds is cached as not verified
+        (Status TimedOut, Origin Unknown), so the collector does not verify it again one file at a time, and the
+        next scan tries again. A stop asked for in the window ends the wait at once and caches nothing for
+        the files left.
     .PARAMETER Paths
         File paths to verify.
     #>
@@ -13154,18 +13192,51 @@ function Invoke-PlSignaturePrefetch {
             $ps = [powershell]::Create()
             $ps.RunspacePool = $pool
             [void]$ps.AddScript($script:PlSigWorker).AddArgument($slice)
-            $jobs.Add(@{ PS = $ps; Handle = $ps.BeginInvoke() })
+            # The output buffer holds each result as soon as it is written, so the files verified before one
+            # that hangs keep their answer.
+            $in = New-Object 'System.Management.Automation.PSDataCollection[psobject]'
+            $in.Complete()
+            $out = New-Object 'System.Management.Automation.PSDataCollection[psobject]'
+            $jobs.Add(@{ PS = $ps; Out = $out; Handle = $ps.BeginInvoke($in, $out); Paths = $slice })
         }
+        $deadline = [DateTime]::UtcNow.AddSeconds($script:PlSigTimeoutSec)
         foreach ($j in $jobs) {
-            foreach ($o in @($j.PS.EndInvoke($j.Handle))) {
+            while (-not $j.Handle.IsCompleted -and [DateTime]::UtcNow -lt $deadline -and -not (Test-PlStopRequested)) { [void]$j.Handle.AsyncWaitHandle.WaitOne(200) }
+        }
+        $late = New-Object System.Collections.Generic.List[string]
+        foreach ($j in $jobs) {
+            foreach ($o in @($j.Out.ReadAll())) {
                 $cache[$keyOf[[string]$o.Path]] = ConvertTo-PlSignatureInfo -Status ([string]$o.Status) -Subject ([string]$o.Subject) -IsOs ([bool]$o.IsOs) -Company ([string]$o.Company) -Failed ([bool]$o.Failed)
             }
+            if ($j.Handle.IsCompleted) { [void]$j.PS.EndInvoke($j.Handle); continue }
+            if (Test-PlStopRequested) { continue }
+            foreach ($p in $j.Paths) {
+                $k = $keyOf[$p]
+                if ($cache.ContainsKey($k)) { continue }
+                $info = ConvertTo-PlSignatureInfo -Status '' -Subject '' -IsOs $false -Company '' -Failed $true
+                $info.Status = 'TimedOut'
+                $cache[$k] = $info
+                $late.Add($p)
+            }
+        }
+        if ($late.Count -gt 0) {
+            $names = @($late | Select-Object -First 5 | ForEach-Object { Get-PlLeafName -Path $_ }) -join ', '
+            Write-PlLog ('Signatures: {0} file(s) were not verified within {1} s and are shown as not verified ({2}{3}); the next scan tries them again' -f $late.Count, $script:PlSigTimeoutSec, $names, $(if ($late.Count -gt 5) { ', ...' } else { '' })) 'Warn'
         }
     }
     catch { Write-PlLog ('Parallel signature check unavailable, continuing serially: ' + $_.Exception.Message) 'Warn' }
     finally {
-        foreach ($j in $jobs) { try { $j.PS.Dispose() } catch { } }
-        if ($null -ne $pool) { try { $pool.Close(); $pool.Dispose() } catch { } }
+        $stuck = $false
+        foreach ($j in $jobs) {
+            if ($j.Handle.IsCompleted) { try { $j.PS.Dispose() } catch { } }
+            else { $stuck = $true; try { [void]$j.PS.BeginStop($null, $null) } catch { } }
+        }
+        if ($null -ne $pool) {
+            # Close would wait for a verification that does not return: the pool is closed without waiting, and
+            # its threads end when the call they are in returns.
+            if ($stuck) { try { [void]$pool.BeginClose($null, $null) } catch { } }
+            else { try { $pool.Close(); $pool.Dispose() } catch { } }
+        }
     }
 }
 
@@ -13496,7 +13567,7 @@ function Get-PlInvProcesses {
     if ($script:Pl.IsAdmin) {
         try { foreach ($p in @(Get-Process -IncludeUserName -ErrorAction Stop)) { $owners[[int]$p.Id] = [string]$p.UserName } } catch { }
     }
-    $procs = @(Get-CimInstance -ClassName Win32_Process -ErrorAction Stop)
+    $procs = @(Get-CimInstance -ClassName Win32_Process -OperationTimeoutSec $script:PlCimTimeoutSec -ErrorAction Stop)
     Invoke-PlSignaturePrefetch -Paths @($procs | ForEach-Object { [string]$_.ExecutablePath })
     $byPid = (New-PlMap)
     foreach ($p in $procs) { $byPid[[int]$p.ProcessId] = $p }
@@ -13793,6 +13864,54 @@ function Get-PlInvServices {
         [void](Complete-PlInvItem $it)
         $it
     }
+    foreach ($u in @(Get-PlUnlistedServices -Known (Get-PlServiceTable))) {
+        $exe = Resolve-PlBarePath (Get-PlExecutablePath -Command $u.Image)
+        $path = $exe
+        if (Test-PlServiceHostImage -Path $exe) {
+            $dll = Get-PlServiceDll -Name $u.Name
+            if ($dll) { $path = $dll }
+        }
+        $it = New-PlInvItem -Kind 'Service' -Name ($u.Name + ' (not listed by the service manager)') -Path $path -Command $u.Image -Location $u.Key
+        $it.State = ('{0} / not listed' -f $u.Start)
+        $it.Detail = ('Image: {0}. The registry holds this service and the service manager does not list it: its security descriptor may deny reading it (sc.exe sdshow {1} shows it to an administrator), or it was written into the registry directly and starts at the next restart.' -f $u.Image, $u.Name)
+        Measure-PlInvItem -Item $it -Persistence
+        Set-PlInvMinSeverity $it 'High' 'Service the service manager does not list: hidden by its permissions, or written into the registry directly'
+        Add-PlFinding $it 'PERS-SERVICES'
+        $it.NonDefault = $true
+        [void](Complete-PlInvItem $it)
+        $it
+    }
+}
+
+function Get-PlUnlistedServices {
+    <#
+    .SYNOPSIS
+        Lists the services of programs that the registry holds and the service manager does not list.
+    .DESCRIPTION
+        A service key of a program (type 0x10 or 0x20) that Win32_Service does not list (MITRE ATT&CK T1543.003
+        and T1564): the service manager leaves out a service whose security descriptor denies reading it, and
+        it loads a service written straight into the registry only at the next restart. Per-user service
+        templates (bit 0x40) and their copies (0x80) are left out: Windows lists the copy of each signed-in
+        user, under a name of its own. A key without an ImagePath starts nothing.
+    .PARAMETER Known
+        The service table (Get-PlServiceTable), keyed by the upper-case name.
+    #>
+    param($Known)
+    $starts = @{ 0 = 'Boot'; 1 = 'System'; 2 = 'Auto'; 3 = 'Manual'; 4 = 'Disabled' }
+    $root = 'HKLM\SYSTEM\CurrentControlSet\Services'
+    foreach ($name in @(Get-PlRegSubKeyNames -Path $root)) {
+        if ($Known.ContainsKey(([string]$name).ToUpperInvariant())) { continue }
+        $key = $root + '\' + $name
+        $type = Get-PlRegValue -Path $key -Name 'Type'
+        if ($type -isnot [int]) { continue }
+        if (($type -band 0x30) -eq 0 -or ($type -band 0xC0) -ne 0) { continue }
+        $image = [string](Get-PlRegValue -Path $key -Name 'ImagePath')
+        if (-not $image) { continue }
+        $start = Get-PlRegValue -Path $key -Name 'Start'
+        $startText = 'Start ' + [string]$start
+        if ($start -is [int] -and $starts.ContainsKey($start)) { $startText = $starts[$start] }
+        [pscustomobject]@{ Name = [string]$name; Key = $key; Image = $image; Type = $type; Start = $startText }
+    }
 }
 
 function Get-PlInvDrivers {
@@ -13800,7 +13919,7 @@ function Get-PlInvDrivers {
     .SYNOPSIS
         Lists kernel drivers with signature and path checks.
     #>
-    $drv = @(Get-CimInstance -ClassName Win32_SystemDriver -ErrorAction Stop)
+    $drv = @(Get-CimInstance -ClassName Win32_SystemDriver -OperationTimeoutSec $script:PlCimTimeoutSec -ErrorAction Stop)
     Invoke-PlSignaturePrefetch -Paths @($drv | ForEach-Object { Get-PlExecutablePath -Command ([string]$_.PathName) })
     $i = 0
     foreach ($d in $drv) {
@@ -14793,10 +14912,20 @@ function Get-PlInvPersistence {
 
     # WMI permanent event subscriptions
     try {
-        $consumers = @(Get-CimInstance -Namespace 'root/subscription' -ClassName '__EventConsumer' -ErrorAction Stop)
-        $bindings = @(Get-CimInstance -Namespace 'root/subscription' -ClassName '__FilterToConsumerBinding' -ErrorAction SilentlyContinue)
+        $consumers = @(Get-CimInstance -Namespace 'root/subscription' -ClassName '__EventConsumer' -OperationTimeoutSec $script:PlCimTimeoutSec -ErrorAction Stop)
+        # Which filter starts a consumer is detail: a consumer is a finding with or without it. Before 1.13.0 a
+        # list of bindings or filters that could not be read left an empty "Bound filters: ; query:".
+        $bindings = @()
         $filters = (New-PlMap)
-        foreach ($f in @(Get-CimInstance -Namespace 'root/subscription' -ClassName '__EventFilter' -ErrorAction SilentlyContinue)) { $filters[[string]$f.Name] = [string]$f.Query }
+        $wmiUnread = ''
+        try {
+            $bindings = @(Get-CimInstance -Namespace 'root/subscription' -ClassName '__FilterToConsumerBinding' -OperationTimeoutSec $script:PlCimTimeoutSec -ErrorAction Stop)
+            foreach ($f in @(Get-CimInstance -Namespace 'root/subscription' -ClassName '__EventFilter' -OperationTimeoutSec $script:PlCimTimeoutSec -ErrorAction Stop)) { $filters[[string]$f.Name] = [string]$f.Query }
+        }
+        catch {
+            $wmiUnread = $_.Exception.Message
+            Write-PlLog ('WMI subscription bindings or filters could not be read: ' + $wmiUnread) 'Warn'
+        }
         foreach ($c in $consumers) {
             $cls = [string]$c.CimClass.CimClassName
             $name = [string]$c.Name
@@ -14822,7 +14951,9 @@ function Get-PlInvPersistence {
                 $bound.Add([string](Get-PlWmiRef -Ref (Get-PlField $b 'Filter')).Name)
             }
             $q = @($bound | ForEach-Object { $filters[$_] }) -join ' | '
-            $it = New-PlInvItem -Kind 'WMI' -Name ($cls + ' ' + $name) -Path $path -Command $cmd -Location 'root\subscription' -Detail ('Bound filters: ' + ($bound -join ', ') + '; query: ' + $q)
+            $detail = 'Bound filters: ' + ($bound -join ', ') + '; query: ' + $q
+            if ($wmiUnread) { $detail = 'Bound filters: not read (' + $wmiUnread + ')' }
+            $it = New-PlInvItem -Kind 'WMI' -Name ($cls + ' ' + $name) -Path $path -Command $cmd -Location 'root\subscription' -Detail $detail
             Measure-PlInvItem -Item $it -Persistence
             if ($cls -in @('CommandLineEventConsumer', 'ActiveScriptEventConsumer')) { Set-PlInvMinSeverity $it 'High' 'WMI subscription runs code (fileless persistence)' }
             else { Set-PlInvMinSeverity $it 'Low' 'Non-default WMI event consumer' }
@@ -14957,7 +15088,7 @@ function Get-PlInvNetwork {
     $byPid = $script:Pl.Cache['ProcByPid']
     if ($null -eq $byPid) {
         $byPid = (New-PlMap)
-        foreach ($p in @(Get-CimInstance -ClassName Win32_Process -ErrorAction SilentlyContinue)) { $byPid[[int]$p.ProcessId] = $p }
+        foreach ($p in @(Get-CimInstance -ClassName Win32_Process -OperationTimeoutSec $script:PlCimTimeoutSec -ErrorAction SilentlyContinue)) { $byPid[[int]$p.ProcessId] = $p }
     }
     $selfIds = @(Get-PlSelfProcessIds)
     try {
@@ -15448,14 +15579,16 @@ function Get-PlInvAuditPolicy {
         $it = New-PlInvItem -Kind 'Audit' -Name $s.Name -Location ('Audit policy\' + $s.Category)
         $it.Origin = 'Windows'
         $v = 0
-        if ($table.ContainsKey($s.Guid)) { $v = ([int]$table[$s.Guid]) -band 3 }
-        else { $it.ReasonList.Add('Not in what auditpol reported, so taken as no auditing') }
-        $it.State = $states[$v]
+        $read = $table.ContainsKey($s.Guid)
+        $now = 'Not reported'
+        if ($read) { $v = ([int]$table[$s.Guid]) -band 3; $now = $states[$v] }
+        else { $it.ReasonList.Add('Not in what auditpol reported: what it records is not known, so it is not changed from here') }
+        $it.State = $now
         $ids = @($s.Events | ForEach-Object { [string]$_.Id })
         if ($ids.Count -gt 0) { $it.ReasonList.Add('Events ' + ($ids -join ', ')) }
         else { $it.ReasonList.Add('Microsoft lists no events for this subcategory') }
         $lines = New-Object System.Collections.Generic.List[string]
-        $lines.Add(('Category {0}, subcategory GUID {1}. Records now: {2}. The events it writes to the Security log:' -f $s.Category, $s.Guid, $states[$v]))
+        $lines.Add(('Category {0}, subcategory GUID {1}. Records now: {2}. The events it writes to the Security log:' -f $s.Category, $s.Guid, $now))
         foreach ($e in $s.Events) {
             $m = ''
             if ($marks.ContainsKey([string]$e.Type)) { $m = $marks[[string]$e.Type] }
@@ -15468,6 +15601,8 @@ function Get-PlInvAuditPolicy {
         if ($idx.ContainsKey($key)) { $cid = [string]$idx[$key].CheckId; $it.Related = $cid }
         $tg = [pscustomobject]@{ kind = 'Audit'; guid = $s.Guid; sub = $s.Name }
         $acts = foreach ($c in $choices) {
+            # A setting that was not read offers no change: what it would lower is not known.
+            if (-not $read) { break }
             $want = [int]$c.Value
             if ($want -eq $v) { continue }
             # What is recorded now and would not be afterwards.
@@ -15604,6 +15739,7 @@ function Get-PlInventory {
     foreach ($k in $collectors.Keys) {
         $n++
         if ($Only -and $Only -notcontains $k) { continue }
+        if (Test-PlStopRequested) { Write-PlLog ('Inventory stopped in the window before ' + $k); break }
         Send-PlMessage -Type 'Progress' -Data @{ Phase = 'Inventory'; Done = $n; Total = $collectors.Count; Text = ('Inventory: ' + $k) }
         $sw = [System.Diagnostics.Stopwatch]::StartNew()
         $unread = [int]$script:Pl.RegUnreadCount
@@ -17223,8 +17359,9 @@ $script:PlAboutCommands = @(
 function Get-PlAboutInfo {
     <#
     .SYNOPSIS
-        Returns what this copy of Palisade is and where it runs: version, build, the script file and its
-        SHA-256, PowerShell, Windows, elevation, what is inside, and where the data is kept.
+        Returns what this copy of Palisade is and where it runs: version, build, copyright, license, website,
+        contact and GitHub, the script file and its SHA-256, PowerShell, Windows, elevation, what is inside, and where
+        the data is kept.
     .DESCRIPTION
         Reads only and creates nothing. Sha256 is the hash of the script file taken when Palisade started
         (StartSha256) or, without one, taken now; FileNote says so when the file on disk no longer has that
@@ -17284,6 +17421,11 @@ function Get-PlAboutInfo {
         Name         = $script:PlToolName
         Version      = $script:PlVersion
         Build        = $build
+        Copyright    = ('(c) {0} {1}' -f $script:PlCopyrightYear, $script:PlCompany)
+        License      = $script:PlLicense
+        Website      = $script:PlWebsite
+        Contact      = $script:PlContact
+        GitHub       = $script:PlRepository
         File         = (ConvertTo-PlVisibleText -Text ([string]$ScriptPath))
         Sha256       = [string]$sha
         FileNote     = $note
@@ -17321,7 +17463,14 @@ function Get-PlAboutText {
     param($Info)
     $session = 'Not elevated: a partial, read-only scan; nothing can be applied'
     if ($Info.Elevated) { $session = 'Elevated (administrator)' }
+    # Copyright, license, and where to find the company, write to it and find the project come first, in the order and words of the
+    # About of the AIP Linux Control Panel.
     $facts = @(
+        [pscustomobject]@{ K = 'Copyright'; V = [string]$Info.Copyright }
+        [pscustomobject]@{ K = 'License'; V = [string]$Info.License }
+        [pscustomobject]@{ K = 'Website'; V = [string]$Info.Website }
+        [pscustomobject]@{ K = 'Contact'; V = [string]$Info.Contact }
+        [pscustomobject]@{ K = 'GitHub'; V = [string]$Info.GitHub }
         [pscustomobject]@{ K = 'File'; V = [string]$Info.File }
         [pscustomobject]@{ K = 'SHA-256'; V = [string]$Info.Sha256 }
         [pscustomobject]@{ K = 'Note'; V = [string]$Info.FileNote }
@@ -17386,6 +17535,9 @@ function Invoke-PlScan {
     param([switch]$SkipInventory, [string[]]$CheckIds, [string[]]$Collectors, [switch]$NoChecks)
     $started = Get-Date
     Clear-PlCache
+    # A file whose signature was not verified in time (Invoke-PlSignaturePrefetch) is tried again.
+    $sc = $script:Pl.SigCache
+    foreach ($k in @($sc.Keys)) { if ([string]$sc[$k].Status -eq 'TimedOut') { $sc.Remove($k) } }
     $script:Pl.Os = $null
     $os = Get-PlOsInfo
     $checks = @((Get-PlCatalog).checks)
@@ -17395,14 +17547,18 @@ function Invoke-PlScan {
     $post = @($checks | Where-Object { [string](Get-PlField $_ 'stage' '') -eq 'Post' })
     $results = New-Object System.Collections.Generic.List[object]
     $total = $checks.Count
-    if ($script:Pl.IsAdmin -and @($checks | Where-Object { @(Get-PlList (Get-PlField $_ 'targets')) | Where-Object { [string](Get-PlField $_ 'kind') -eq 'Feature' } }).Count -gt 0) {
+    if (-not (Test-PlStopRequested) -and $script:Pl.IsAdmin -and @($checks | Where-Object { @(Get-PlList (Get-PlField $_ 'targets')) | Where-Object { [string](Get-PlField $_ 'kind') -eq 'Feature' } }).Count -gt 0) {
         # One DISM enumeration instead of one Get-WindowsOptionalFeature call per feature target.
         Send-PlMessage -Type 'Progress' -Data @{ Phase = 'Checks'; Done = 0; Total = $total; Text = 'Reading optional features...' }
         try { Initialize-PlFeatureCache } catch { Write-PlLog ('Optional feature list unavailable, falling back to per-feature queries: ' + $_.Exception.Message) 'Warn' }
     }
     $done = 0
     Write-PlLog ('Scan started: {0} checks on {1} ({2} build {3}.{4}, {5}), elevated: {6}' -f $total, $os.ComputerName, $os.EditionId, $os.Build, $os.Ubr, $os.PSEdition, $script:Pl.IsAdmin)
+    # Stop in the window ends the scan between two checks or two parts of the inventory. A scan stopped part-way
+    # returns nothing: a part of a scan is not a scan, and the window keeps the last whole one.
+    $stopped = $false
     foreach ($c in $pre) {
+        if (Test-PlStopRequested) { $stopped = $true; break }
         $done++
         Send-PlMessage -Type 'Progress' -Data @{ Phase = 'Checks'; Done = $done; Total = $total; Text = ('Checking {0}: {1}' -f $c.id, $c.title) }
         $r = Invoke-PlCheck -Check $c -Inventory $null
@@ -17413,17 +17569,23 @@ function Invoke-PlScan {
     $some = $PSBoundParameters.ContainsKey('Collectors')
     $runInv = ($post.Count -gt 0)
     if ($some) { $runInv = (@($Collectors | Where-Object { $_ }).Count -gt 0) }
-    if (-not $SkipInventory -and $runInv) {
+    if (-not $stopped -and -not $SkipInventory -and $runInv) {
         if ($some) { $inv = @(Get-PlInventory -Only @($Collectors | Where-Object { $_ })) }
         else { $inv = @(Get-PlInventory) }
-        Send-PlMessage -Type 'Inventory' -Data $inv
+        if (Test-PlStopRequested) { $stopped = $true }
+        else { Send-PlMessage -Type 'Inventory' -Data $inv }
     }
     foreach ($c in $post) {
+        if ($stopped -or (Test-PlStopRequested)) { $stopped = $true; break }
         $done++
         Send-PlMessage -Type 'Progress' -Data @{ Phase = 'Checks'; Done = $done; Total = $total; Text = ('Checking {0}: {1}' -f $c.id, $c.title) }
         $r = Invoke-PlCheck -Check $c -Inventory $inv
         $results.Add($r)
         Send-PlMessage -Type 'CheckResult' -Data $r
+    }
+    if ($stopped) {
+        Write-PlLog ('Scan stopped in the window after {0} of {1} checks; nothing was changed' -f $results.Count, $total) 'Warn'
+        return $null
     }
     $arr = $results.ToArray()
     $scan = [pscustomobject]@{
@@ -17519,6 +17681,10 @@ function Invoke-PlWorkerJob {
     if ($null -eq $a) { $a = (New-PlMap) }
     if ($Job -eq 'Scan') {
         $s = Invoke-PlScan -SkipInventory:([bool]$a['SkipInventory'])
+        if ($null -eq $s) {
+            Send-PlMessage -Type 'Stopped' -Data @{ Job = 'Scan'; Text = 'Scan stopped. Nothing was changed; the window shows the last complete scan, if there was one.' }
+            return
+        }
         Send-PlMessage -Type 'ScanDone' -Data $s
         return
     }
@@ -17533,14 +17699,23 @@ function Invoke-PlWorkerJob {
             # A check no collector is listed for would get an answer from nothing: read everything instead.
             if ($need.Count -eq 0) { $need = @($script:PlInvFeeds.Keys | ForEach-Object { [string]$_ }) }
             $fresh = @(Get-PlInventory -Only $need)
+            # Stopped while the inventory was read: what was read is only a part, so nothing is replaced.
+            if (Test-PlStopRequested) {
+                Send-PlMessage -Type 'Stopped' -Data @{ Job = 'Recheck'; Text = 'Re-check stopped while the inventory was read. Nothing was changed, and every check keeps its earlier answer.' }
+                return
+            }
             Send-PlMessage -Type 'InventoryPart' -Data @{ Collectors = $need; Items = $fresh }
         }
         $res = New-Object System.Collections.Generic.List[object]
         foreach ($c in $checks) {
+            if (Test-PlStopRequested) { break }
             if ([string](Get-PlField $c 'stage' '') -eq 'Post') { $res.Add((Invoke-PlCheck -Check $c -Inventory $fresh)) }
             else { $res.Add((Invoke-PlCheck -Check $c -Inventory $null)) }
         }
         Send-PlMessage -Type 'Rechecked' -Data $res.ToArray()
+        if ($res.Count -lt $checks.Count) {
+            Send-PlMessage -Type 'Stopped' -Data @{ Job = 'Recheck'; Text = ('Re-check stopped after {0} of {1} checks. Nothing was changed; the others keep their earlier answers.' -f $res.Count, $checks.Count) }
+        }
         return
     }
     if ($Job -eq 'Apply') {
@@ -19365,6 +19540,7 @@ $script:PlMainXaml = @'
         <ComboBox x:Name="CmbTheme" DockPanel.Dock="Right" Width="136" Margin="6,0,0,0" ToolTip="Choose the look of the window: follow the Windows app mode (light or dark), or always one theme: Light, Sand and Ocean are light, Graphite, Midnight and Forest are dark. It applies at once and lasts until Palisade closes; -Theme sets it at start." AutomationProperties.Name="Theme"/>
         <TextBlock x:Name="TxtTheme" DockPanel.Dock="Right" Text="Theme" VerticalAlignment="Center" Margin="14,0,0,0"/>
         <ProgressBar x:Name="Prog" Width="280" Height="14" DockPanel.Dock="Right" VerticalAlignment="Center" Minimum="0" Maximum="100"/>
+        <Button x:Name="BtnStop" DockPanel.Dock="Right" Visibility="Collapsed" Margin="0,0,10,0" ToolTip="Stop the scan or re-check that is running, after the check it is reading now. Nothing on this PC is changed, and the window keeps the answers it had before." AutomationProperties.Name="Stop"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE711;"/><TextBlock Text="Stop" VerticalAlignment="Center"/></StackPanel></Button>
         <TextBlock x:Name="TxtStatus" Text="Ready." VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
       </DockPanel>
     </Border>
@@ -19790,6 +19966,8 @@ $script:PlAboutXaml = @'
       <StackPanel VerticalAlignment="Center">
         <TextBlock Text="PALISADE" Foreground="{DynamicResource Pl.Mark}" FontSize="20" FontWeight="Bold"/>
         <TextBlock x:Name="TxtAboutSub" Foreground="{DynamicResource Pl.Muted}" TextWrapping="Wrap"/>
+        <TextBlock x:Name="TxtAboutCopyright" FontWeight="Bold" Margin="0,6,0,0" TextWrapping="Wrap"/>
+        <TextBlock x:Name="TxtAboutLicense" Foreground="{DynamicResource Pl.Muted}" TextWrapping="Wrap"/>
       </StackPanel>
     </DockPanel>
     <DockPanel DockPanel.Dock="Bottom" Margin="0,10,0,0">
@@ -20042,6 +20220,9 @@ function Reset-PlWorkerRunspace {
     $script:Ui.WorkerRs = $null
 }
 
+# The tasks the Stop button can end part-way (Invoke-PlWorkerJob asks Test-PlStopRequested): they only read.
+$script:PlStoppableJobs = @('Scan', 'Recheck')
+
 function Start-PlJob {
     <#
     .SYNOPSIS
@@ -20069,8 +20250,13 @@ catch { Send-PlMessage -Type 'Error' -Data ($PlJob + ' failed: ' + $_.Exception.
 '@
     # useLocalScope = $false: the engine functions stay defined in the runspace for the next task.
     [void]$ps.AddScript($boot, $false).AddArgument($script:PlSelfSource).AddArgument((Get-PlSharedState)).AddArgument($script:Ui.Sync).AddArgument($Job).AddArgument($JobArgs)
+    $script:Ui.Sync['Cancel'] = $false
     $handle = $ps.BeginInvoke()
     $script:Ui.Job = @{ Name = $Job; PS = $ps; Handle = $handle; Runspace = $rs; Started = Get-Date }
+    # Only reads can be stopped part-way: a batch of changes stopped half-way would be half-applied.
+    $stop = $script:Ui.C.BtnStop
+    $stop.IsEnabled = $true
+    if ($script:PlStoppableJobs -contains $Job) { $stop.Visibility = 'Visible' } else { $stop.Visibility = 'Collapsed' }
     if (-not $Status) { $Status = 'Working...' }
     Set-PlBusy -Busy $true -Text $Status
 }
@@ -20086,6 +20272,7 @@ function Complete-PlJob {
     try { [void]$j.PS.EndInvoke($j.Handle) } catch { $broken = $true; Write-PlLog ('Background task ended with an error: ' + $_.Exception.Message) 'Error' }
     foreach ($e in @($j.PS.Streams.Error)) { $broken = $true; Write-PlLog ('Background task error: ' + $e) 'Error' }
     try { $j.PS.Dispose() } catch { }
+    $script:Ui.C.BtnStop.Visibility = 'Collapsed'
     # A task that died outside its own error handling may have left the runspace half-initialized.
     if ($broken) { Reset-PlWorkerRunspace }
     $script:Ui.Job = $null
@@ -20206,6 +20393,21 @@ function Invoke-PlUiMessage {
         }
         'ScanDone' { Complete-PlScanView -Scan $d }
         'Rechecked' { Update-PlResults -Results @($d) }
+        'Stopped' {
+            # A scan stopped part-way: the last complete scan is shown again, or nothing when there was none.
+            if ([string]$d.Job -eq 'Scan') {
+                if ($null -ne $script:Ui.LastScan) { Complete-PlScanView -Scan $script:Ui.LastScan }
+                else {
+                    Set-PlResultsView -Items @()
+                    Set-PlInventoryView -Items @()
+                    Update-PlOverview
+                    Update-PlToggles
+                }
+            }
+            # The note is what the status bar says when the task is done (Complete-PlJob).
+            $script:Ui.QuickNote = [string]$d.Text
+            $c.TxtStatus.Text = [string]$d.Text
+        }
         'PlanReady' { $script:Ui.PendingPlan = $d }
         'ApplyResult' { $c.TxtStatus.Text = ('{0}: {1}' -f $d.Status, $d.Location) }
         'ApplyDone' { Complete-PlApplyView -Data $d }
@@ -21521,6 +21723,9 @@ function New-PlAboutWindow {
     $w = New-PlWindow -Xaml $script:PlAboutXaml -Dialog
     $win = $w.Window; $ac = $w.C
     $ac.TxtAboutSub.Text = ('Version {0}, {1}' -f $info.Version, $info.Build)
+    # As the About box of the AIP Linux Control Panel: the copyright in bold, the license under it.
+    $ac.TxtAboutCopyright.Text = ('Copyright {0} {1} {2}' -f [char]0xA9, $script:PlCopyrightYear, $script:PlCompany)
+    $ac.TxtAboutLicense.Text = ('Released under the ' + $script:PlLicense)
     $script:Ui.AboutText = [string](Get-PlAboutText -Info $info)
     $ac.TxtAbout.Text = $script:Ui.AboutText
     $ac.BtnAboutCopy.Add_Click({
@@ -22021,6 +22226,16 @@ function Register-PlUiActions {
         $script:Ui.Results.Clear()
         Start-PlJob -Job 'Scan' -JobArgs @{ SkipInventory = [bool]$script:Ui.C.ChkSkipInv.IsChecked } -Status 'Scanning...'
     }
+    $A['BtnStop'] = {
+        $j = $script:Ui.Job
+        if ($null -eq $j -or $script:PlStoppableJobs -notcontains [string]$j.Name) {
+            $script:Ui.C.TxtStatus.Text = 'Nothing to stop: a scan or a re-check can be stopped part-way, and none is running.'
+            return
+        }
+        $script:Ui.Sync['Cancel'] = $true
+        $script:Ui.C.BtnStop.IsEnabled = $false
+        $script:Ui.C.TxtStatus.Text = 'Stopping after the check being read now...'
+    }
     $A['BtnExport'] = {
         if ($null -eq $script:Ui.LastScan) { [void](Show-PlMessage 'Run a scan first.'); return }
         Show-PlReportWindow
@@ -22196,7 +22411,7 @@ function Connect-PlUiEvents {
         Wires the GUI's buttons, grids and filters to their handlers.
     #>
     $c = $script:Ui.C
-    foreach ($n in @('BtnScan', 'BtnExport', 'BtnDataDir', 'BtnElevate', 'BtnAbout', 'BtnProfilePreview', 'BtnProfileOpen', 'BtnProfileFolder', 'BtnProfileReload', 'BtnSaveProfile', 'BtnSnapSave', 'BtnSnapCompare', 'BtnSnapExport', 'BtnCheckItem', 'BtnHarden', 'BtnDefault', 'BtnRecheck', 'BtnInvItem', 'BtnInvAction', 'BtnOpenLoc', 'BtnCopyInv', 'BtnJrnReload', 'BtnJrnOpen', 'BtnEntryItem', 'BtnRestore', 'BtnReplay', 'BtnJrnExport', 'BtnJrnReport', 'BtnOpenLog')) {
+    foreach ($n in @('BtnScan', 'BtnStop', 'BtnExport', 'BtnDataDir', 'BtnElevate', 'BtnAbout', 'BtnProfilePreview', 'BtnProfileOpen', 'BtnProfileFolder', 'BtnProfileReload', 'BtnSaveProfile', 'BtnSnapSave', 'BtnSnapCompare', 'BtnSnapExport', 'BtnCheckItem', 'BtnHarden', 'BtnDefault', 'BtnRecheck', 'BtnInvItem', 'BtnInvAction', 'BtnOpenLoc', 'BtnCopyInv', 'BtnJrnReload', 'BtnJrnOpen', 'BtnEntryItem', 'BtnRestore', 'BtnReplay', 'BtnJrnExport', 'BtnJrnReport', 'BtnOpenLog')) {
         $c[$n].Add_Click({ Invoke-PlUiAction -Name $this.Name -EventArgs $_ })
     }
     # The Hardened tick box of a setting row, in every list that shows settings. A click on a column header is a
@@ -22374,7 +22589,7 @@ function New-PlMainWindow {
         wiring names but the window lacks, or an event a control does not have, fails here.
     #>
     Initialize-PlWpf
-    $sync = [hashtable]::Synchronized(@{ Queue = (New-Object 'System.Collections.Concurrent.ConcurrentQueue[object]'); SigCache = [hashtable]::Synchronized((New-PlMap)) })
+    $sync = [hashtable]::Synchronized(@{ Cancel = $false; Queue = (New-Object 'System.Collections.Concurrent.ConcurrentQueue[object]'); SigCache = [hashtable]::Synchronized((New-PlMap)) })
     $script:Pl.Sync = $sync
     $script:Pl.SigCache = $sync['SigCache']
     $w = New-PlWindow -Xaml $script:PlMainXaml

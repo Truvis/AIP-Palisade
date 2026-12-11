@@ -453,6 +453,27 @@ function Export-PlCsv {
     [System.IO.File]::WriteAllText($Path, (($lines -join "`r`n") + "`r`n"), (New-Object System.Text.UTF8Encoding($true)))
 }
 
+# Every WMI (CIM) read and call has a time limit. Without one, a WMI provider that stops answering (a broken
+# antivirus product registered in SecurityCenter2, a stuck BitLocker or TPM provider) held the scan for good,
+# with no message. A read that runs out fails like any other read, so its check says Error and why. Creating a
+# restore point can take minutes, so it has a limit of its own.
+$script:PlCimTimeoutSec = 60
+$script:PlRestorePointTimeoutSec = 600
+
+function Test-PlStopRequested {
+    <#
+    .SYNOPSIS
+        Returns $true when the window asked the running scan or re-check to stop.
+    .DESCRIPTION
+        The window's Stop button sets Cancel in the table it shares with the background task. A scan or a
+        re-check asks between two checks, between two parts of the inventory and while it waits for signatures,
+        and stops there. Nothing sets it outside the window, so a scan from the command line runs to its end.
+    #>
+    $sync = $script:Pl.Sync
+    if ($null -eq $sync -or -not $sync.ContainsKey('Cancel')) { return $false }
+    return [bool]$sync['Cancel']
+}
+
 function Send-PlMessage {
     <#
     .SYNOPSIS
@@ -1028,14 +1049,14 @@ function Get-PlOsInfo {
         Release        = $null
     }
     try {
-        $os = Get-CimInstance -ClassName Win32_OperatingSystem -ErrorAction Stop
+        $os = Get-CimInstance -ClassName Win32_OperatingSystem -OperationTimeoutSec $script:PlCimTimeoutSec -ErrorAction Stop
         $info.Caption = [string]$os.Caption
         $info.ProductType = [int]$os.ProductType
         $info.LastBoot = $os.LastBootUpTime
     }
     catch { }
     try {
-        $cs = Get-CimInstance -ClassName Win32_ComputerSystem -ErrorAction Stop
+        $cs = Get-CimInstance -ClassName Win32_ComputerSystem -OperationTimeoutSec $script:PlCimTimeoutSec -ErrorAction Stop
         $info.DomainJoined = [bool]$cs.PartOfDomain
         $info.Domain = [string]$cs.Domain
         $info.ConsoleUser = [string]$cs.UserName
@@ -1075,9 +1096,9 @@ function Get-PlSessionUser {
     #>
     try {
         $sid = [System.Diagnostics.Process]::GetCurrentProcess().SessionId
-        foreach ($p in @(Get-CimInstance -ClassName Win32_Process -Filter "Name = 'explorer.exe'" -ErrorAction Stop)) {
+        foreach ($p in @(Get-CimInstance -ClassName Win32_Process -Filter "Name = 'explorer.exe'" -OperationTimeoutSec $script:PlCimTimeoutSec -ErrorAction Stop)) {
             if ([int]$p.SessionId -ne $sid) { continue }
-            $o = Invoke-CimMethod -InputObject $p -MethodName GetOwner -ErrorAction Stop
+            $o = Invoke-CimMethod -InputObject $p -MethodName GetOwner -OperationTimeoutSec $script:PlCimTimeoutSec -ErrorAction Stop
             if ([int]$o.ReturnValue -eq 0 -and $o.User) { return ('{0}\{1}' -f $o.Domain, $o.User) }
         }
     }

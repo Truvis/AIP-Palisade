@@ -288,7 +288,7 @@ function Get-PlServiceTable {
     #>
     return (Get-PlCachedValue -Key 'Services' -Fetch {
             $t = (New-PlMap)
-            foreach ($s in @(Get-CimInstance -ClassName Win32_Service -ErrorAction Stop)) { $t[([string]$s.Name).ToUpperInvariant()] = $s }
+            foreach ($s in @(Get-CimInstance -ClassName Win32_Service -OperationTimeoutSec $script:PlCimTimeoutSec -ErrorAction Stop)) { $t[([string]$s.Name).ToUpperInvariant()] = $s }
             $t
         })
 }
@@ -378,15 +378,15 @@ function Get-PlFwProfileTable {
         Active (effective) or Local (local store) firewall settings.
     #>
     param([ValidateSet('Active', 'Local')][string]$Store)
-    $key = 'Fw' + $Store
-    if (-not $script:Pl.Cache.ContainsKey($key)) {
-        $ps = 'PersistentStore'
-        if ($Store -eq 'Active') { $ps = 'ActiveStore' }
-        $t = (New-PlMap)
-        foreach ($p in @(Get-NetFirewallProfile -PolicyStore $ps -ErrorAction Stop)) { $t[[string]$p.Name] = $p }
-        $script:Pl.Cache[$key] = $t
-    }
-    return $script:Pl.Cache[$key]
+    $ps = 'PersistentStore'
+    if ($Store -eq 'Active') { $ps = 'ActiveStore' }
+    # A read that failed is kept as a failure too (Get-PlCachedValue): before 1.13.0 each firewall check read
+    # the store again and waited for the same error.
+    return (Get-PlCachedValue -Key ('Fw' + $Store) -Fetch {
+            $t = (New-PlMap)
+            foreach ($p in @(Get-NetFirewallProfile -PolicyStore $ps -ErrorAction Stop)) { $t[[string]$p.Name] = $p }
+            $t
+        })
 }
 
 # The value Microsoft documents as the default "when managing a computer" for each firewall profile setting
@@ -559,12 +559,10 @@ function Get-PlSmbConfig {
         Server or Client.
     #>
     param([ValidateSet('Server', 'Client')][string]$Side)
-    $key = 'Smb' + $Side
-    if (-not $script:Pl.Cache.ContainsKey($key)) {
-        if ($Side -eq 'Server') { $script:Pl.Cache[$key] = Get-SmbServerConfiguration -ErrorAction Stop }
-        else { $script:Pl.Cache[$key] = Get-SmbClientConfiguration -ErrorAction Stop }
-    }
-    return $script:Pl.Cache[$key]
+    return (Get-PlCachedValue -Key ('Smb' + $Side) -Fetch {
+            if ($Side -eq 'Server') { Get-SmbServerConfiguration -ErrorAction Stop }
+            else { Get-SmbClientConfiguration -ErrorAction Stop }
+        })
 }
 
 function Get-PlSmbState {
@@ -920,7 +918,9 @@ function Get-PlAuditState {
     $t = Get-PlAuditTable
     $k = $Guid.ToUpperInvariant()
     if ($t.ContainsKey($k)) { return [pscustomobject]@{ Exists = $true; Value = [int]$t[$k] } }
-    return [pscustomobject]@{ Exists = $true; Value = 0 }
+    # auditpol /backup lists every subcategory, with 0 for no auditing. Before 1.13.0 one it left out was read as
+    # no auditing, so its check failed, and a change was planned, on a value nobody had read.
+    throw ('auditpol did not report the audit subcategory {0}, so what it records is not known' -f $k)
 }
 
 function Set-PlAuditState {
@@ -1175,10 +1175,8 @@ function Get-PlLocalUserTable {
     .SYNOPSIS
         Reads the local user accounts once per scan.
     #>
-    if (-not $script:Pl.Cache.ContainsKey('LocalUsers')) {
-        $script:Pl.Cache['LocalUsers'] = @(Get-CimInstance -ClassName Win32_UserAccount -Filter 'LocalAccount=True' -ErrorAction Stop)
-    }
-    return $script:Pl.Cache['LocalUsers']
+    # The comma keeps the list one value, so a PC with one local account caches a list of one.
+    return (Get-PlCachedValue -Key 'LocalUsers' -Fetch { , @(Get-CimInstance -ClassName Win32_UserAccount -Filter 'LocalAccount=True' -OperationTimeoutSec $script:PlCimTimeoutSec -ErrorAction Stop) })
 }
 
 function Get-PlLocalUserState {
@@ -1385,7 +1383,7 @@ function Get-PlProcessRow {
     #>
     param([int]$ProcessId)
     if ($ProcessId -le 0) { return $null }
-    $rows = @(Get-CimInstance -ClassName Win32_Process -Filter ('ProcessId = ' + $ProcessId) -ErrorAction Stop)
+    $rows = @(Get-CimInstance -ClassName Win32_Process -Filter ('ProcessId = ' + $ProcessId) -OperationTimeoutSec $script:PlCimTimeoutSec -ErrorAction Stop)
     if ($rows.Count -eq 0) { return $null }
     return $rows[0]
 }
@@ -1737,9 +1735,9 @@ function Get-PlWmiSubParts {
     #>
     $ns = 'root/subscription'
     return [pscustomobject]@{
-        Consumers = @(Get-CimInstance -Namespace $ns -ClassName '__EventConsumer' -ErrorAction Stop)
-        Bindings  = @(Get-CimInstance -Namespace $ns -ClassName '__FilterToConsumerBinding' -ErrorAction Stop)
-        Filters   = @(Get-CimInstance -Namespace $ns -ClassName '__EventFilter' -ErrorAction Stop)
+        Consumers = @(Get-CimInstance -Namespace $ns -ClassName '__EventConsumer' -OperationTimeoutSec $script:PlCimTimeoutSec -ErrorAction Stop)
+        Bindings  = @(Get-CimInstance -Namespace $ns -ClassName '__FilterToConsumerBinding' -OperationTimeoutSec $script:PlCimTimeoutSec -ErrorAction Stop)
+        Filters   = @(Get-CimInstance -Namespace $ns -ClassName '__EventFilter' -OperationTimeoutSec $script:PlCimTimeoutSec -ErrorAction Stop)
     }
 }
 
@@ -1905,7 +1903,7 @@ function Remove-PlCimObject {
     #>
     param($Instance)
     if ((Get-PlCimClassName -Instance $Instance) -eq '__FilterToConsumerBinding') { Remove-PlWmiBindingObject -Binding $Instance; return }
-    Remove-CimInstance -InputObject $Instance -ErrorAction Stop
+    Remove-CimInstance -InputObject $Instance -OperationTimeoutSec $script:PlCimTimeoutSec -ErrorAction Stop
 }
 
 function Remove-PlWmiBindingObject {
