@@ -242,7 +242,7 @@
     Show the version, the build, the SHA-256 of the file and where the journal and the reports are kept.
 
 .NOTES
-    Version : 1.10.0
+    Version : 1.10.1
     Builds  : Palisade.Source.ps1 is the commented build (every function documented). Palisade.ps1 is
               the production build: the same code with comments and blank lines removed, checked
               syntax node by syntax node at build time. Nothing is encoded in either.
@@ -318,5 +318,5 @@ function Get-PlLanguageModeRefusal {
 $plRefusal = Get-PlLanguageModeRefusal -Mode ([string]$ExecutionContext.SessionState.LanguageMode) -Engine:$EngineOnly
 if ($plRefusal) { throw $plRefusal }
 
-$script:PlVersion = '1.10.0'
+$script:PlVersion = '1.10.1'
 $script:PlToolName = 'Palisade'
