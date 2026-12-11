@@ -117,6 +117,15 @@ function Test-PlTargetAllowed {
         if (Test-PlClassicEventLog -Log $log) { return @{ Allowed = $false; Reason = 'Palisade does not switch the classic logs (Application, System, Security and the like) on or off'; Target = $Target; CheckId = '' } }
         return @{ Allowed = $true; Reason = 'Existing event log (switched on or off only)'; Target = $clean; CheckId = '' }
     }
+    if ($kind -eq 'Audit') {
+        # Every subcategory of the audit policy can be set from its row (Get-PlInvAuditPolicy), so a restore or
+        # replay may do the same. The target is rebuilt from the table: only a subcategory Palisade knows is set,
+        # and nothing else an edited journal adds to it is used.
+        $g = ([string](Get-PlField $Target 'guid')).ToUpperInvariant()
+        $known = @(Get-PlAuditCatalog | Where-Object { $_.Guid -eq $g })
+        if ($known.Count -eq 0) { return @{ Allowed = $false; Reason = "'$g' is not an audit policy subcategory Palisade knows"; Target = $Target; CheckId = '' } }
+        return @{ Allowed = $true; Reason = 'Audit policy subcategory'; Target = [pscustomobject]@{ kind = 'Audit'; guid = $known[0].Guid; sub = $known[0].Name }; CheckId = '' }
+    }
     return @{ Allowed = $false; Reason = "$kind targets must match a catalog setting"; Target = $Target; CheckId = '' }
 }
 
@@ -573,6 +582,10 @@ $script:PlActionEffects = @{
     'Stop and disable service'  = 'The service stops now and no longer starts with Windows; programs and features that depend on it stop working until it is re-enabled.'
     'Set service to Manual'     = 'The service no longer starts with Windows, but Windows or an app can still start it on demand.'
     'Disable task'              = 'The task no longer runs on its schedule or triggers; updates or maintenance it performs stop until it is enabled again.'
+    'Set auditing to success and failure' = 'Windows writes the events of this audit subcategory to the Security log both when the action succeeds and when it fails. More events fill the Security log sooner, so it reaches less far back at the same size.'
+    'Set auditing to success only' = 'Windows writes the events of this audit subcategory to the Security log when the action succeeds, and not when it fails.'
+    'Set auditing to failure only' = 'Windows writes the events of this audit subcategory to the Security log when the action fails, and not when it succeeds.'
+    'Switch auditing off' = 'Windows stops writing the events of this audit subcategory to the Security log; whoever looks for them there finds nothing new. Group Policy from a domain can set the subcategory again at its next refresh.'
     'Enable service (Manual start)' = 'The service can run again: Windows or a program starts it when it is needed. Nothing starts now, and whatever disabling it had closed is open again.'
     'Enable task'               = 'The task runs again on its schedule and triggers, with the program and the account shown in its details.'
     'Disable firewall rule'     = 'Connections that this rule allowed are blocked unless another rule allows them, so the program may stop accepting network connections.'
@@ -603,6 +616,13 @@ function Get-PlActionEffects {
     param([string]$Label)
     $t = $script:PlActionEffects[$Label]
     if ($t) { return [string]$t }
+    # An action offered on a process row for what starts it names that after ': ' (Add-PlStarterActions):
+    # 'Stop and disable service: Spooler' has the effects of 'Stop and disable service'.
+    $cut = ([string]$Label).IndexOf(': ', [StringComparison]::Ordinal)
+    if ($cut -gt 0) {
+        $t = $script:PlActionEffects[$Label.Substring(0, $cut)]
+        if ($t) { return [string]$t }
+    }
     return 'Whatever this entry starts or allows stops; if it belongs to legitimate software, that software loses this function.'
 }
 

@@ -107,7 +107,8 @@ def flags_of(line, known, where, whole=False):
         if not m:
             return False
         part = line[m.end():]
-    part = part.split(' | ')[0] if not whole else part
+    # The command ends at a pipe or at the end of its statement: what follows '; ' is another command.
+    part = re.split(r' \| |;\s', part)[0] if not whole else part
     STATS['lines'] += 1
     for f in FLAG_RE.findall(part):
         STATS['flags'] += 1

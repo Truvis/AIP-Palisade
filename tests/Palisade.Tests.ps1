@@ -884,6 +884,160 @@ Describe 'Event logs (1.11.0): every log listed, switched on or off, and restore
     }
 }
 
+Describe 'Audit policy: every subcategory, its events and its setting (1.12.0)' {
+    BeforeAll {
+        $script:LogonGuid = '{0CCE9215-69AE-11D9-BED3-505054503030}'
+        $script:ProcGuid = '{0CCE922B-69AE-11D9-BED3-505054503030}'
+        $script:StagingGuid = '{0CCE9246-69AE-11D9-BED3-505054503030}'
+    }
+    It 'knows the 60 subcategories once each, with the events Microsoft lists for them' {
+        $cat = @(Get-PlAuditCatalog)
+        $cat.Count | Should -Be 60
+        @($cat.Guid | Sort-Object -Unique).Count | Should -Be 60
+        @($cat.Name | Sort-Object -Unique).Count | Should -Be 60
+        foreach ($s in $cat) { $s.Guid | Should -Match '^\{[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}\}$' }
+        @($cat | ForEach-Object { $_.Events.Count } | Measure-Object -Sum).Sum | Should -Be 405
+        (@(($cat | Where-Object Name -eq 'Logon').Events.Id) -join ',') | Should -BeExactly '4624,4625,4648,4675'
+        (@(($cat | Where-Object Name -eq 'Process Creation').Events.Id) -join ',') | Should -BeExactly '4688,4696'
+        @(($cat | Where-Object Name -eq 'Other Account Logon Events').Events).Count | Should -Be 0
+        foreach ($e in @($cat | ForEach-Object { $_.Events })) { $e.Type | Should -BeIn @('S', 'F', 'SF', '') }
+        # Every row of the event table names a subcategory of the other table (Get-PlAuditCatalog throws otherwise).
+        foreach ($row in $script:PlAuditEvents) {
+            $sub = ([string]$row).Split('|')[0]
+            @($cat.Name) | Should -Contain $sub
+        }
+    }
+    It 'shows each setting as auditpol reports it, the event ids to search for, and the other three settings as actions' {
+        Mock Get-PlAuditTable { $t = New-PlMap; $t[$script:LogonGuid] = 3; $t[$script:ProcGuid] = 1; $t[$script:StagingGuid] = 0; return $t }
+        $items = @(Get-PlInvAuditPolicy)
+        $items.Count | Should -Be 60
+        foreach ($i in $items) { $i.Kind | Should -Be 'Audit'; $i.Origin | Should -Be 'Windows'; $i.Severity | Should -Be 'Info'; @($i.Findings).Count | Should -Be 0 }
+        $logon = $items | Where-Object Name -eq 'Logon'
+        $logon.State | Should -Be 'Success and Failure'
+        $logon.Location | Should -Be 'Audit policy\Logon/Logoff'
+        $logon.Reasons | Should -Match 'Events 4624, 4625, 4648, 4675'
+        $logon.Detail | Should -Match '4625 \(failure\): '
+        $logon.Related | Should -Be ((Get-PlCatalogTargetIndex)['Audit|' + $script:LogonGuid].CheckId)
+        (@($logon.Actions.Label) -join '|') | Should -BeExactly 'Set auditing to success only|Set auditing to failure only|Switch auditing off'
+        foreach ($a in $logon.Actions) {
+            $a.Target.kind | Should -Be 'Audit'
+            $a.Target.guid | Should -Be $script:LogonGuid
+            $a.CheckId | Should -Be $logon.Related
+            $a.Note | Should -BeLike 'LOWERS PROTECTION: *'
+            Get-PlActionEffects -Label $a.Label | Should -Not -BeNullOrEmpty
+        }
+        (@($logon.Actions | ForEach-Object { $_.Desired.Value }) -join ',') | Should -BeExactly '1,2,0'
+        $proc = $items | Where-Object Name -eq 'Process Creation'
+        $proc.State | Should -Be 'Success'
+        # Adding failure loses nothing; failure only and off stop the success events.
+        ($proc.Actions | Where-Object Label -eq 'Set auditing to success and failure').Note | Should -Be ''
+        ($proc.Actions | Where-Object Label -eq 'Switch auditing off').Note | Should -Match 'stops writing the success events of Process Creation'
+        $staging = $items | Where-Object Name -eq 'Central Policy Staging'
+        $staging.State | Should -Be 'No auditing'
+        $staging.Related | Should -Be ''
+        @($staging.Actions | Where-Object { $_.Note }).Count | Should -Be 0
+        # A subcategory auditpol did not report is taken as no auditing, and says so.
+        $missing = $items | Where-Object Name -eq 'Security State Change'
+        $missing.State | Should -Be 'No auditing'
+        $missing.Reasons | Should -Match 'Not in what auditpol reported'
+        ($items | Where-Object Name -eq 'Other Account Logon Events').Reasons | Should -Match 'Microsoft lists no events'
+    }
+    It 'lets a change file set any known subcategory, with the target rebuilt from the table, and no other' {
+        $r = Test-PlTargetAllowed -Target ([pscustomobject]@{ kind = 'Audit'; guid = $script:StagingGuid.ToLowerInvariant(); sub = 'edited'; extra = 'x' })
+        $r.Allowed | Should -BeTrue
+        $r.Target.guid | Should -BeExactly $script:StagingGuid
+        $r.Target.sub | Should -BeExactly 'Central Policy Staging'
+        $r.Target.PSObject.Properties['extra'] | Should -BeNullOrEmpty
+        (Test-PlTargetAllowed -Target ([pscustomobject]@{ kind = 'Audit'; guid = '{00000000-0000-0000-0000-000000000000}' })).Allowed | Should -BeFalse
+        (Test-PlTargetAllowed -Target ([pscustomobject]@{ kind = 'Audit'; guid = 'not a guid' })).Allowed | Should -BeFalse
+        # A subcategory a catalog check sets keeps the catalog definition.
+        (Test-PlTargetAllowed -Target ([pscustomobject]@{ kind = 'Audit'; guid = $script:LogonGuid })).Reason | Should -Be 'Catalog setting'
+        Test-PlReversible -Target ([pscustomobject]@{ kind = 'Audit'; guid = $script:StagingGuid }) -Desired ([pscustomobject]@{ Exists = $true; Value = 1 }) | Should -BeTrue
+    }
+    It 'is read with the rest of the inventory, and its failure leaves no check without an answer' {
+        $script:PlInvFeeds.Contains('AuditPolicy') | Should -BeTrue
+        @($script:PlInvFeeds['AuditPolicy']).Count | Should -Be 0
+        $script:PlKindRoutes['Audit'].t | Should -Be 'secpol.msc'
+        $script:PlRouteTools | Should -Contain 'secpol.msc'
+    }
+}
+
+Describe 'What starts a process can be disabled from the process row (1.12.0)' {
+    BeforeAll {
+        # Items as the collectors make them, with the actions of each kind.
+        function script:New-TestProc([string]$Path, [string]$Command, [int]$ProcessId) {
+            $i = New-PlInvItem -Kind 'Process' -Name (Split-Path -Leaf $Path) -Path $Path -Command $Command
+            $i | Add-Member -NotePropertyName ProcessId -NotePropertyValue $ProcessId -Force
+            $i.Actions = @([pscustomobject]@{ Label = 'End process'; Target = [pscustomobject]@{ Type = 'Process'; Id = $ProcessId }; Desired = $null; CheckId = 'RA-RMM'; Title = 'End'; Note = '' })
+            return $i
+        }
+        function script:New-TestSvc([string]$Name, [int]$ProcessId) {
+            $i = New-PlInvItem -Kind 'Service' -Name $Name -Path 'C:\Windows\System32\svchost.exe' -Command 'C:\Windows\System32\svchost.exe -k netsvcs'
+            $i | Add-Member -NotePropertyName ProcessId -NotePropertyValue $ProcessId -Force
+            $t = [pscustomobject]@{ Type = 'Service'; name = $Name }
+            $i.Actions = @([pscustomobject]@{ Label = 'Stop and disable service'; Target = $t; Desired = [pscustomobject]@{ Exists = $true; Start = 'Disabled'; Status = 'Stopped' }; CheckId = 'PERS-SERVICES'; Title = 'Disable'; Note = 'own note' })
+            return $i
+        }
+        function script:New-TestEntry([string]$Kind, [string]$Name, [string]$Path, [string]$Command, [string]$Label) {
+            $i = New-PlInvItem -Kind $Kind -Name $Name -Path $Path -Command $Command -Location 'HKCU Run'
+            $i.Actions = @([pscustomobject]@{ Label = $Label; Target = [pscustomobject]@{ Type = 'Registry'; Path = 'HKCU\Run'; Name = $Name }; Desired = [pscustomobject]@{ Exists = $false }; CheckId = 'PERS-RUNKEYS'; Title = $Label; Note = '' })
+            return $i
+        }
+    }
+    It 'offers the service that runs in the process, named, with the same target and effect, and keeps End process' {
+        $p = New-TestProc 'C:\Windows\System32\svchost.exe' 'C:\Windows\System32\svchost.exe -k netsvcs' 812
+        $s = New-TestSvc 'Spooler' 812
+        $other = New-TestSvc 'BITS' 900
+        Add-PlStarterActions -Items @($p, $s, $other)
+        @($p.Actions.Label) -join '|' | Should -BeExactly 'End process|Stop and disable service: Spooler'
+        $a = $p.Actions[1]
+        $a.Starter | Should -BeTrue
+        $a.Target | Should -Be $s.Actions[0].Target
+        $a.Desired | Should -Be $s.Actions[0].Desired
+        $a.Note | Should -BeLike 'The service Spooler runs in this process.*own note'
+        # The row of the service keeps its own action as it was.
+        $s.Actions[0].Label | Should -BeExactly 'Stop and disable service'
+        @($s.Actions[0].PSObject.Properties.Name) | Should -Not -Contain 'Starter'
+        Get-PlActionEffects -Label $a.Label | Should -BeExactly (Get-PlActionEffects -Label 'Stop and disable service')
+    }
+    It 'offers a startup entry or task that runs the program of the process, and one only by its whole command for a shared program' {
+        $app = New-TestProc 'C:\Tools\agent.exe' '"C:\Tools\agent.exe" --tray' 1200
+        $run = New-TestEntry 'Autorun' 'Agent' 'C:\Tools\agent.exe' '"C:\Tools\agent.exe" --tray' 'Remove value'
+        $task = New-TestEntry 'Task' '\Agent update' 'C:\Tools\agent.exe' 'C:\Tools\agent.exe --update' 'Disable task'
+        $r32 = New-TestProc 'C:\Windows\System32\rundll32.exe' '"C:\Windows\System32\rundll32.exe"  shell32.dll,Control_RunDLL' 1300
+        $same = New-TestEntry 'Autorun' 'Panel' 'C:\Windows\System32\rundll32.exe' 'C:\Windows\System32\rundll32.exe shell32.dll,Control_RunDLL' 'Remove value'
+        $diff = New-TestEntry 'Autorun' 'Other' 'C:\Windows\System32\rundll32.exe' 'C:\Windows\System32\rundll32.exe other.dll,Start' 'Remove value'
+        Add-PlStarterActions -Items @($app, $run, $task, $r32, $same, $diff)
+        # The entry matches by program and by command; it is offered once.
+        @($app.Actions.Label) -join '|' | Should -BeExactly 'End process|Remove value: Agent|Disable task: \Agent update'
+        $app.Actions[1].Note | Should -BeLike 'The startup entry Agent in HKCU Run starts this program.*'
+        $app.Actions[2].Note | Should -BeLike 'The scheduled task \Agent update starts this program.*'
+        @($r32.Actions.Label) -join '|' | Should -BeExactly 'End process|Remove value: Panel'
+    }
+    It 'gives the same actions when it runs again, and follows a change of what starts the process' {
+        $p = New-TestProc 'C:\Windows\System32\svchost.exe' 'svchost.exe -k LocalService' 640
+        $s = New-TestSvc 'W32Time' 640
+        Add-PlStarterActions -Items @($p, $s)
+        $first = @($p.Actions.Label) -join '|'
+        Add-PlStarterActions -Items @($p, $s)
+        @($p.Actions.Label) -join '|' | Should -BeExactly $first
+        # Disabled since: the service row now offers to enable it, and so does the process row.
+        $s.Actions = @([pscustomobject]@{ Label = 'Enable service (Manual start)'; Target = $s.Actions[0].Target; Desired = [pscustomobject]@{ Exists = $true; Start = 'Manual'; Status = $null }; CheckId = 'PERS-SERVICES'; Title = 'Enable'; Note = '' })
+        Add-PlStarterActions -Items @($p, $s)
+        @($p.Actions.Label) -join '|' | Should -BeExactly 'End process|Enable service (Manual start): W32Time'
+        # Nothing starts it any more: only its own action is left.
+        Add-PlStarterActions -Items @($p)
+        @($p.Actions.Label) -join '|' | Should -BeExactly 'End process'
+    }
+    It 'changes nothing without processes, and reads a command the same way however it is spelled' {
+        { Add-PlStarterActions -Items @() } | Should -Not -Throw
+        { Add-PlStarterActions -Items @($null) } | Should -Not -Throw
+        ConvertTo-PlCommandKey -Command '"C:\Tools\A B.exe"   /run' | Should -BeExactly 'c:\tools\a b.exe /run'
+        ConvertTo-PlCommandKey -Command '%SystemRoot%\x.exe' | Should -BeExactly ((Expand-PlEnv '%SystemRoot%\x.exe').ToLowerInvariant())
+        ConvertTo-PlCommandKey -Command '' | Should -BeExactly ''
+    }
+}
+
 Describe 'Snapshots read each shared policy key once (1.11.0)' {
     It 'does not read the WOW6432Node paths of the shared policy keys' {
         $script:ReadPaths = New-Object System.Collections.Generic.List[string]
@@ -1204,46 +1358,47 @@ Describe 'Themes: named colours, the choice of theme and the window as assembled
     It 'takes the theme that was asked for, and otherwise follows Windows: contrast theme, then the app mode, then Light' {
         foreach ($hc in @($true, $false)) {
             foreach ($apps in @($null, $true, $false, 1, 0)) {
-                foreach ($req in @('Auto', 'auto', '', 'Follow Windows', 'Contrast', 'light ', 'Light', 'LIGHT', 'graphite', 'Graphite', 'classic', 'Classic')) {
+                foreach ($req in @('Auto', 'auto', '', 'Follow Windows', 'Contrast', 'light ', 'Light', 'LIGHT', 'graphite', 'Graphite', 'classic', 'Classic', 'sand', 'OCEAN', 'Midnight', 'forest', 'Neon')) {
                     $want = 'Light'
                     if ($hc) { $want = 'Contrast' }
                     elseif ($null -ne $apps -and -not $apps) { $want = 'Graphite' }
                     $low = $req.ToLowerInvariant()
-                    if ($low -eq 'light') { $want = 'Light' } elseif ($low -eq 'graphite') { $want = 'Graphite' } elseif ($low -eq 'classic') { $want = 'Classic' }
+                    foreach ($named in @('Light', 'Graphite', 'Classic', 'Sand', 'Ocean', 'Midnight', 'Forest')) { if ($low -eq $named.ToLowerInvariant()) { $want = $named } }
                     Resolve-PlTheme -Requested $req -HighContrast $hc -AppsUseLight $apps | Should -BeExactly $want -Because ("requested '{0}', contrast theme {1}, apps use light {2}" -f $req, $hc, $apps)
                 }
             }
         }
         Resolve-PlTheme | Should -BeExactly 'Light'
     }
-    It 'draws Light and Graphite with its own controls and leaves Classic and a contrast theme to the Windows controls' {
-        Get-PlThemeVariant -Theme 'Light' | Should -Be 'Own'
-        Get-PlThemeVariant -Theme 'Graphite' | Should -Be 'Own'
+    It 'draws its six themes with its own controls and leaves Classic and a contrast theme to the Windows controls' {
+        foreach ($t in @('Light', 'Graphite', 'Sand', 'Ocean', 'Midnight', 'Forest')) { Get-PlThemeVariant -Theme $t | Should -Be 'Own' -Because $t }
+        Get-PlThemeVariant -Theme 'Neon' | Should -Be 'Stock'
         Get-PlThemeVariant -Theme 'Classic' | Should -Be 'Stock'
         Get-PlThemeVariant -Theme 'Contrast' | Should -Be 'Stock'
         Get-PlThemeVariant -Theme '' | Should -Be 'Stock'
     }
-    It 'has every colour name once, with a colour in three themes and a Windows system colour' {
+    It 'has every colour name once, with a colour in every theme and a Windows system colour' {
         $names = @($script:PlThemeTable | ForEach-Object { ([string]$_).Split('|')[0] })
         $names.Count | Should -BeGreaterThan 30
         @($names | Sort-Object -Unique).Count | Should -Be $names.Count
-        foreach ($t in @('Classic', 'Light', 'Graphite')) {
+        @($script:PlThemeNames)[-1] | Should -Be 'Contrast'
+        foreach ($t in @($script:PlThemeNames | Where-Object { $_ -ne 'Contrast' })) {
             $c = Get-PlThemeColors -Theme $t
             (@($c.Keys) -join ',') | Should -BeExactly ($names -join ',')
             foreach ($k in @($c.Keys)) { [string]$c[$k] | Should -Match '^#(?:[0-9A-F]{6}|[0-9A-F]{8})$' -Because "$t $k" }
         }
         $sys = Get-PlThemeColors -Theme 'Contrast'
         foreach ($k in @($sys.Keys)) { [string]$sys[$k] | Should -BeIn @('Window', 'WindowText', 'Control', 'ControlText', 'Highlight', 'HighlightText', 'HotTrack', 'GrayText', 'Transparent') -Because $k }
-        { Get-PlThemeColors -Theme 'Midnight' } | Should -Throw '*Unknown theme*'
+        { Get-PlThemeColors -Theme 'Neon' } | Should -Throw '*Unknown theme*'
         { Get-PlThemeColors -Theme 'light' } | Should -Throw '*Unknown theme*'
     }
-    It 'keeps text readable in Light and Graphite: <Fg> on <Bg> reaches <Need> to 1' -ForEach @(
+    It 'keeps text readable in every theme but Classic: <Fg> on <Bg> reaches <Need> to 1' -ForEach @(
         @{ Fg = 'Text'; Bg = 'Surface'; Need = 4.5 }, @{ Fg = 'Text'; Bg = 'Alt'; Need = 4.5 }, @{ Fg = 'Muted'; Bg = 'Win'; Need = 4.5 }, @{ Fg = 'HeaderFg'; Bg = 'Header'; Need = 4.5 }
         @{ Fg = 'PrimaryFg'; Bg = 'PrimaryBg'; Need = 4.5 }, @{ Fg = 'BtnFg'; Bg = 'BtnBg'; Need = 4.5 }, @{ Fg = 'SelFg'; Bg = 'Sel'; Need = 4.5 }, @{ Fg = 'NA'; Bg = 'Alt'; Need = 4.5 }
         @{ Fg = 'Fail'; Bg = 'Alt'; Need = 4.5 }, @{ Fg = 'Warn'; Bg = 'Untrusted'; Need = 4.5 }, @{ Fg = 'Pass'; Bg = 'Alt'; Need = 4.5 }, @{ Fg = 'Accent'; Bg = 'Win'; Need = 3.0 }
         @{ Fg = 'Thumb'; Bg = 'Alt'; Need = 3.0 }, @{ Fg = 'BtnBorder'; Bg = 'Win'; Need = 3.0 }
     ) {
-        foreach ($t in @('Light', 'Graphite')) {
+        foreach ($t in @($script:PlThemeNames | Where-Object { $_ -ne 'Contrast' -and $_ -ne 'Classic' })) {
             $c = Get-PlThemeColors -Theme $t
             Get-TestContrast -A ([string]$c[$Fg]) -B ([string]$c[$Bg]) | Should -BeGreaterOrEqual $Need -Because ('{0}: {1} on {2}' -f $t, $c[$Fg], $c[$Bg])
         }
@@ -1266,11 +1421,13 @@ Describe 'Themes: named colours, the choice of theme and the window as assembled
         $script:ThemeReg = @{}
         Get-PlAppsUseLight | Should -Be $null
     }
-    It 'carries a theme to a restarted Palisade as one of three fixed words, and nothing else' {
+    It 'carries a theme to a restarted Palisade as one of the fixed theme names, and nothing else' {
         (@(Get-PlThemeArguments -Requested 'graphite') -join ' ') | Should -BeExactly '-Theme Graphite'
+        (@(Get-PlThemeArguments -Requested 'midnight') -join ' ') | Should -BeExactly '-Theme Midnight'
+        (@(Get-PlThemeArguments -Requested 'Sand') -join ' ') | Should -BeExactly '-Theme Sand'
         (@(Get-PlThemeArguments -Requested 'LIGHT') -join ' ') | Should -BeExactly '-Theme Light'
         (@(Get-PlThemeArguments -Requested 'Classic') -join ' ') | Should -BeExactly '-Theme Classic'
-        foreach ($bad in @('Auto', '', 'Light -Apply', 'Graphite"', 'Light;calc', '-Theme', 'Contrast')) { @(Get-PlThemeArguments -Requested $bad).Count | Should -Be 0 -Because $bad }
+        foreach ($bad in @('Auto', '', 'Light -Apply', 'Graphite"', 'Light;calc', '-Theme', 'Contrast', 'Neon', 'Ocean2')) { @(Get-PlThemeArguments -Requested $bad).Count | Should -Be 0 -Because $bad }
     }
     It 'gives -Theme to the window and reports it as ignored by every mode without one' {
         (Get-PlRunMode -Bound @{ Theme = 'Graphite' }).Mode | Should -Be 'Gui'
@@ -1283,10 +1440,15 @@ Describe 'Themes: named colours, the choice of theme and the window as assembled
             @($r.Ignored) | Should -Contain 'Theme'
         }
     }
-    It 'accepts only the four theme names on the command line' {
+    It 'accepts only Auto and the theme names on the command line' {
         $p = (Get-Command -Name (Join-Path $script:RepoRoot 'dist/Palisade.ps1')).Parameters['Theme']
         $set = @($p.Attributes | Where-Object { $_ -is [System.Management.Automation.ValidateSetAttribute] })[0]
-        (@($set.ValidValues) -join ',') | Should -BeExactly 'Auto,Light,Graphite,Classic'
+        (@($set.ValidValues) -join ',') | Should -BeExactly 'Auto,Light,Graphite,Sand,Ocean,Midnight,Forest,Classic'
+        # The command line takes exactly what can be asked for (Get-PlThemeChoices), and Auto.
+        (@($set.ValidValues | Where-Object { $_ -ne 'Auto' } | Sort-Object) -join ',') | Should -BeExactly (@(Get-PlThemeChoices | Sort-Object) -join ',')
+        (@(Get-PlThemeChoices -Picked) -join ',') | Should -BeExactly 'Light,Graphite,Sand,Ocean,Midnight,Forest'
+        foreach ($t in @('Graphite', 'Midnight', 'Forest')) { Test-PlThemeDark -Theme $t | Should -BeTrue -Because $t }
+        foreach ($t in @('Light', 'Sand', 'Ocean', 'Classic', 'Contrast', '', 'Neon')) { Test-PlThemeDark -Theme $t | Should -BeFalse -Because $t }
     }
     It 'assembles <_> with the own templates and the title bar, or with the stock styles and no frame, as well-formed XML' -ForEach @('PlMainXaml', 'PlReviewXaml', 'PlItemXaml', 'PlAboutXaml') {
         $x = [string]$script:WindowDefs[$_]
@@ -1302,7 +1464,10 @@ Describe 'Themes: named colours, the choice of theme and the window as assembled
         $own | Should -Match 'x:Name="PlChromeBar"'
         $own | Should -Match 'x:Name="PART_ContentHost"'
         $stock | Should -Not -Match 'PlChrome'
-        $stock | Should -Not -Match '<ControlTemplate TargetType='
+        # The stock styles keep the look of the Windows controls. Two templates there are not a control's look: the mark
+        # of a column that only reports (PlGridCheck, a CheckBox drawn as a check mark or nothing) and a grid cell with
+        # room around its text (the stock cell ignores Padding).
+        (@([regex]::Matches($stock, '<ControlTemplate TargetType="([^"]+)"') | ForEach-Object { $_.Groups[1].Value } | Sort-Object -Unique) -join ',') | Should -BeExactly 'CheckBox,DataGridCell'
         foreach ($key in @('PlButton', 'PlDataGrid', 'PlToolTip', 'PlGridCheck')) {
             $own | Should -Match ('<Style x:Key="{0}" ' -f $key)
             $stock | Should -Match ('<Style x:Key="{0}" ' -f $key)
@@ -1405,7 +1570,7 @@ Describe 'Window definitions' -Tag 'Windows' -Skip:($env:OS -ne 'Windows_NT') {
         $out = Invoke-ThemeSta -Body @'
 $defs = [ordered]@{ PlMainXaml = $script:PlMainXaml; PlReviewXaml = $script:PlReviewXaml; PlItemXaml = $script:PlItemXaml; PlAboutXaml = $script:PlAboutXaml }
 if ($defs.Count -ne 4) { 'expected the main window, the review dialog, the details window and the About window' }
-# Not $theme: names are not case-sensitive, and Palisade's -Theme parameter only takes the four names of the command line.
+# Not $theme: names are not case-sensitive, and Palisade's -Theme parameter only takes the names of the command line.
 foreach ($themeName in @($script:PlThemeNames)) {
     $script:PlTheme = $themeName
     $own = ((Get-PlThemeVariant -Theme $themeName) -eq 'Own')
@@ -1431,9 +1596,10 @@ foreach ($themeName in @($script:PlThemeNames)) {
         $bar = $win.FindName('PlChromeBar')
         $chrome = [System.Windows.Shell.WindowChrome]::GetWindowChrome($win)
         if ($own -ne ($null -ne $bar)) { $tag + 'title bar frame present: ' + ($null -ne $bar) }
-        if (($themeName -eq 'Graphite') -ne ($null -ne $chrome)) { $tag + 'own title bar attached: ' + ($null -ne $chrome) }
+        $dark = Test-PlThemeDark -Theme $themeName
+        if ($dark -ne ($null -ne $chrome)) { $tag + 'own title bar attached: ' + ($null -ne $chrome) }
         if ($own) {
-            if (($bar.Visibility -eq [System.Windows.Visibility]::Visible) -ne ($themeName -eq 'Graphite')) { $tag + 'title bar shown: ' + [string]$bar.Visibility }
+            if (($bar.Visibility -eq [System.Windows.Visibility]::Visible) -ne $dark) { $tag + 'title bar shown: ' + [string]$bar.Visibility }
             foreach ($b in @('BtnChromeMin', 'BtnChromeMax', 'BtnChromeClose', 'TxtChromeTitle', 'PlChromeFrame', 'ImgChromeLogo')) { if ($null -eq $win.FindName($b)) { $tag + 'missing ' + $b } }
         }
         # The icon comes from the icon file, which WPF uses as it is (see Get-PlLogoIcon), and each logo shape has the outline.
@@ -1447,6 +1613,43 @@ foreach ($themeName in @($script:PlThemeNames)) {
         $win.Close()
     }
 }
+'done'
+'@
+        ($out -join "`n") | Should -Be 'done'
+    }
+    It 'shows a column that only reports as a mark that cannot be clicked, with an explanation, in every theme' {
+        $out = Invoke-ThemeSta -Body @'
+$seen = 0
+foreach ($themeName in @('Classic', 'Light', 'Midnight')) {
+    $script:PlTheme = $themeName
+    foreach ($def in @($script:PlMainXaml, $script:PlReviewXaml)) {
+        $w = New-PlWindow -Xaml ([string]$def)
+        foreach ($m in [regex]::Matches([string]$def, '<DataGrid x:Name="([^"]+)"')) {
+            $g = $w.Window.FindName($m.Groups[1].Value)
+            foreach ($col in @($g.Columns | Where-Object { $_ -is [System.Windows.Controls.DataGridCheckBoxColumn] })) {
+                $seen++
+                $tag = $themeName + ' ' + $m.Groups[1].Value + ' ' + [string]$col.Header + ': '
+                if (-not $col.IsReadOnly) { $tag + 'can be edited' }
+                if ([string]::IsNullOrWhiteSpace([string][System.Windows.Controls.ToolTipService]::GetToolTip($col))) { $tag + 'no explanation' }
+                $hit = @($col.ElementStyle.Setters | Where-Object { $_.Property.Name -eq 'IsHitTestVisible' })
+                if ($hit.Count -ne 1 -or [bool]$hit[0].Value) { $tag + 'reacts to the pointer' }
+                if ($null -eq $col.CellStyle) { $tag + 'no cell style for the explanation' }
+                # The mark: the check mark glyph when true, nothing when false, never a box.
+                $cb = New-Object System.Windows.Controls.CheckBox
+                $cb.Style = $col.ElementStyle
+                foreach ($state in @($true, $false)) {
+                    $cb.IsChecked = $state
+                    [void]$cb.ApplyTemplate()
+                    $mark = $cb.Template.FindName('Mark', $cb)
+                    $want = if ($state) { [string][char]0xE73E } else { '' }
+                    if ($null -eq $mark) { $tag + 'no mark in the template' } elseif ([string]$mark.Text -ne $want) { $tag + 'shows ' + [string]$mark.Text + ' for ' + $state }
+                }
+            }
+        }
+        $w.Window.Close()
+    }
+}
+if ($seen -lt 18) { 'only ' + $seen + ' mark columns were found' }
 'done'
 '@
         ($out -join "`n") | Should -Be 'done'
@@ -1482,9 +1685,19 @@ $c = $script:Ui.C
 if ($script:PlTheme -ne 'Graphite') { 'the theme is ' + $script:PlTheme }
 if ($c.CmbTheme.Visibility -ne [System.Windows.Visibility]::Visible) { 'the theme choice is hidden' }
 if ([int]$c.CmbTheme.SelectedIndex -ne 2) { 'the choice shows ' + [string]$c.CmbTheme.SelectedItem }
+if ((@($c.CmbTheme.ItemsSource) -join ',') -ne 'Follow Windows,Light,Graphite,Sand,Ocean,Midnight,Forest') { 'the list is ' + (@($c.CmbTheme.ItemsSource) -join ',') }
 $c.CmbTheme.SelectedIndex = 1
 if ($script:PlTheme -ne 'Light' -or $script:PlThemeRequested -ne 'Light') { 'choosing Light gave ' + $script:PlTheme }
 if ($null -ne [System.Windows.Shell.WindowChrome]::GetWindowChrome($script:Ui.Window)) { 'the own title bar stayed after choosing Light' }
+# Each further theme: its colours at once, and the own title bar exactly for the dark ones.
+foreach ($pick in @('Sand', 'Ocean', 'Midnight', 'Forest')) {
+    $c.CmbTheme.SelectedIndex = [Array]::IndexOf([string[]]@($c.CmbTheme.ItemsSource), $pick)
+    if ($script:PlTheme -ne $pick) { 'choosing ' + $pick + ' gave ' + $script:PlTheme }
+    $want = '#FF' + ([string](Get-PlThemeColors -Theme $pick)['Win']).Substring(1)
+    if ([string]$script:Ui.Window.Background.Color -ne $want) { $pick + ': the background is ' + [string]$script:Ui.Window.Background.Color }
+    $hasBar = ($null -ne [System.Windows.Shell.WindowChrome]::GetWindowChrome($script:Ui.Window))
+    if ($hasBar -ne (Test-PlThemeDark -Theme $pick)) { $pick + ': own title bar ' + $hasBar }
+}
 $script:Ui.Window.Close()
 $script:PlTheme = ''
 $script:PlThemeRequested = 'Classic'

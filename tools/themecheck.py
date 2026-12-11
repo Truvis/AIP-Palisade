@@ -2,18 +2,19 @@
 """
 The named colours of Palisade's themes, checked before a window is ever drawn. No PowerShell needed.
 
-The colours live in one table, $script:PlThemeTable in src/05_data.ps1: a name, its colour in Classic, Light and
-Graphite, and the Windows system colour used for it under a Windows contrast theme. The windows refer to a colour by
+The colours live in one table, $script:PlThemeTable in src/05_data.ps1: a name, its colour in each theme of
+$script:PlThemeNames (Classic, Light, Graphite and the others, in that order), and the Windows system colour used for
+it under a Windows contrast theme. The windows refer to a colour by
 name ({DynamicResource Pl.<name>}). This tool holds the table to four rules.
 
 Rules:
-  T1  the table is well formed: every row has a name and four values, names are unique, a colour is #RRGGBB (or
+  T1  the table is well formed: every row has a name, a value per theme and a system colour, names are unique, a colour is #RRGGBB (or
       #AARRGGBB for the names listed as tints), and no row is there twice
   T2  the system colour of every row exists: SystemColors.<Name>Brush is a member of WPF (tools/wpf_api.json), or the
       value is Transparent
   T3  contrast, by the WCAG 2.2 formula and without rounding: every pair of names that carries text reaches 4.5 to 1,
-      every pair that carries large text, an icon or the outline of a control reaches 3 to 1. Light and Graphite
-      must meet every pair. Classic keeps the colours of 1.7.0 as the fallback and is reported, not enforced
+      every pair that carries large text, an icon or the outline of a control reaches 3 to 1. Every theme but
+      Classic must meet every pair. Classic keeps the colours of 1.7.0 as the fallback and is reported, not enforced
   T4  every name the script uses (Pl.<name> in the XAML and in code) is in the table, and every name in the table
       is used
 
@@ -26,6 +27,7 @@ import re
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
+# The themes of the self-test tables. The real ones are read from $script:PlThemeNames (read_themes).
 THEMES = ('Classic', 'Light', 'Graphite')
 ENFORCED = ('Light', 'Graphite')
 TINTS = {'Hover', 'Pressed'}
@@ -86,6 +88,17 @@ def ratio(a, b):
     return (max(la, lb) + 0.05) / (min(la, lb) + 0.05)
 
 
+def read_themes(data_src):
+    """The theme names of $script:PlThemeNames in order, without Contrast (its column holds system colours)."""
+    m = re.search(r"\$script:PlThemeNames = @\(([^)]*)\)", data_src)
+    if not m:
+        return None
+    names = re.findall(r"'([A-Za-z]+)'", m.group(1))
+    if not names or names[-1] != 'Contrast':
+        return None
+    return tuple(names[:-1])
+
+
 def read_table(data_src):
     m = re.search(r'\$script:PlThemeTable = @\((.*?)\n\)', data_src, re.S)
     if not m:
@@ -93,35 +106,37 @@ def read_table(data_src):
     return re.findall(r"^\s*'([^']*)'\s*$", m.group(1), re.M)
 
 
-def check(rows, system_names, used, pairs=PAIRS, enforced=ENFORCED):
-    """rows: the table lines; system_names: SystemColors members; used: Pl.<Name> names the script refers to (or None)."""
+def check(rows, system_names, used, pairs=PAIRS, enforced=ENFORCED, themes=THEMES):
+    """rows: the table lines; system_names: SystemColors members; used: Pl.<Name> names the script refers to (or None);
+    themes: the theme of each colour column, in order; enforced: those that must meet every pair."""
     table = {}
+    want_fields = len(themes) + 2
     for line in rows:
         parts = line.split('|')
-        if len(parts) != 5:
-            find('T1', 'the row %r has %d fields, not 5' % (line, len(parts)))
+        if len(parts) != want_fields:
+            find('T1', 'the row %r has %d fields, not %d' % (line, len(parts), want_fields))
             continue
         name = parts[0]
         if not re.match(r'^[A-Z][A-Za-z0-9]*$', name):
             find('T1', 'the name %r is not a plain name' % name)
         if name in table:
             find('T1', 'the name %s is in the table twice' % name)
-        for theme, value in zip(THEMES, parts[1:4]):
+        for theme, value in zip(themes, parts[1:1 + len(themes)]):
             want = r'^#[0-9A-Fa-f]{8}$' if name in TINTS else r'^#[0-9A-Fa-f]{6}$'
             if not re.match(want, value):
                 find('T1', '%s in %s is %r, which is not %s' % (name, theme, value, '#AARRGGBB' if name in TINTS else '#RRGGBB'))
-        sysname = parts[4]
+        sysname = parts[-1]
         if sysname != 'Transparent' and sysname + 'Brush' not in system_names:
             find('T2', '%s names the system colour %s, and WPF has no SystemColors.%sBrush' % (name, sysname, sysname))
-        table[name] = dict(zip(THEMES, parts[1:4]))
+        table[name] = dict(zip(themes, parts[1:1 + len(themes)]))
     counted = 0
-    for theme in THEMES:
+    for theme in themes:
         missed = []
         for what, fgs, bg, need in pairs:
             fgs = (fgs,) if isinstance(fgs, str) else tuple(fgs)
             lacking = [n for n in fgs + (bg,) if n not in table]
             if lacking:
-                if theme == THEMES[0]:
+                if theme == themes[0]:
                     find('T3', 'the pair "%s" names %s, which is not in the table' % (what, lacking[0]))
                 continue
             if theme not in enforced and OWN_ONLY & set(fgs + (bg,)):
@@ -153,7 +168,7 @@ def sources():
     used = set(USED_RE.findall(text))
     api = json.loads((ROOT / 'tools' / 'wpf_api.json').read_text(encoding='ascii'))['types']
     sc = api['System.Windows.SystemColors'].get('sp') or {}
-    return read_table(data), set(sc), used
+    return read_themes(data), read_table(data), set(sc), used
 
 
 # ---------------------------------------------------------------- seeded defects
@@ -175,13 +190,17 @@ SEEDS = [
                                                                               'Edge|#FFFFFF|#777777|#1A1A1A|Window'], pairs=[('a ring', ('Text', 'Edge'), 'Win', 3.0)], used={'Win', 'Text', 'Hover', 'Edge'})),
     ('T4', 'a name the script uses that is not in the table', dict(used={'Win', 'Text', 'Hover', 'Txet'})),
     ('T4', 'a name in the table that nothing uses', dict(used={'Win', 'Text'})),
+    ('T1', 'a theme in the list whose column a row lacks', dict(themes=('Classic', 'Light', 'Graphite', 'Sand'), enforced=('Light', 'Graphite', 'Sand'))),
+    ('T3', 'a fourth theme with text too pale', dict(rows=['Win|#F4F4F4|#F3F3F2|#1E1F22|#FFFFFF|Window', 'Text|#000000|#1A1A1A|#E8E9EB|#AAAAAA|WindowText',
+                                                            'Hover|#00000000|#14000000|#1FFFFFFF|#14000000|Transparent'],
+                                                      themes=('Classic', 'Light', 'Graphite', 'Sand'), enforced=('Light', 'Graphite', 'Sand'))),
 ]
 
 
-def run_seed(rows=GOOD, pairs=P1, used=None):
+def run_seed(rows=GOOD, pairs=P1, used=None, themes=THEMES, enforced=ENFORCED):
     del FINDINGS[:]
     del NOTES[:]
-    check(rows, SYS, {'Win', 'Text', 'Hover'} if used is None else used, pairs)
+    check(rows, SYS, {'Win', 'Text', 'Hover'} if used is None else used, pairs, enforced, themes)
     return list(FINDINGS)
 
 
@@ -218,17 +237,21 @@ def main():
         return 1
     if '--selftest' in sys.argv:
         return 0
-    rows, system_names, used = sources()
+    themes, rows, system_names, used = sources()
+    if themes is None:
+        print('T1 the list $script:PlThemeNames was not found in src/05_data.ps1, or Contrast is not its last name')
+        return 1
     if rows is None:
         print('T1 the table $script:PlThemeTable was not found in src/05_data.ps1')
         return 1
-    names, counted = check(rows, system_names, used)
+    enforced = tuple(t for t in themes if t != 'Classic')
+    names, counted = check(rows, system_names, used, PAIRS, enforced, themes)
     for rule, msg in FINDINGS:
         print('%s %s' % (rule, msg))
     for n in NOTES:
         print('note: ' + n)
     print('themecheck: %d named colours in %d themes and a system colour each, %d contrast pairs (%d measurements; %s must meet every one); %d finding(s)'
-          % (names, len(THEMES), len(PAIRS), counted, ' and '.join(ENFORCED), len(FINDINGS)))
+          % (names, len(themes), len(PAIRS), counted, ', '.join(enforced), len(FINDINGS)))
     return 1 if FINDINGS else 0
 
 

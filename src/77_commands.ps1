@@ -83,6 +83,7 @@ $script:PlKindRoutes = @{
     Share        = @{ l = 'Open Shared Folders'; t = 'fsmgmt.msc'; x = 'Change who may connect to a share, or see who is connected, under Shares and Sessions. Administrative shares such as C$ come back after a restart.' }
     FirewallRule = @{ l = 'Open Windows Defender Firewall'; t = 'wf.msc'; x = 'Edit the ports, programs and addresses of the rule, or delete it, under Inbound Rules.' }
     StoreApp     = @{ l = 'Open Installed apps in Settings'; t = 'ms-settings:appsfeatures'; x = 'Windows uninstalls an app for the signed-in user there, and Advanced options can reset it. An app that is part of Windows has no Uninstall entry.' }
+    Audit        = @{ l = 'Open Local Security Policy'; t = 'secpol.msc'; x = 'Every subcategory is under Advanced Audit Policy Configuration, System Audit Policies. A domain Group Policy that sets the audit policy wins over a local change at its next refresh. Event Viewer shows the events under Windows Logs, Security.' }
     EventLog     = @{ l = 'Open Event Viewer'; t = 'eventvwr.msc'; x = 'Event Viewer shows what the log holds and, under Properties, its maximum size and what happens when it is full. Most logs are under Applications and Services Logs. Palisade does not switch the classic logs (Application, System, Security and the like) off.' }
     Software     = @{ l = 'Open Installed apps in Settings'; t = 'ms-settings:appsfeatures'; x = 'Uninstall the program there. Palisade does not run uninstallers: an uninstall command is text from the registry that would run as administrator.' }
 }
