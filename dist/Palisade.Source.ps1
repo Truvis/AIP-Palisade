@@ -1789,6 +1789,16 @@ $script:PlRulesJson = @'
    "act": "remove",
    "attack": "T1547.014",
    "check": "PERS-ASEP",
+   "stock": [
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Active Setup\\Installed Components\\{2C7339CF-2B09-4501-B3F3-F3508C9228ED}",
+     "data": "/UserInstall"
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Active Setup\\Installed Components\\{89820200-ECBD-11cf-8B85-00AA005B4340}",
+     "data": "U"
+    }
+   ],
    "why": "Active Setup runs this command once for each user at sign-in, and it is not a plainly signed program",
    "ref": "https://attack.mitre.org/techniques/T1547/014/"
   },
@@ -3214,6 +3224,16 @@ $script:PlRulesJson = @'
    "attack": "T1574.011",
    "check": "PERS-ASEP",
    "hideStock": true,
+   "stock": [
+    {
+     "key": "HKLM\\SYSTEM\\CurrentControlSet\\Services\\MSiSCSI",
+     "data": "customScript.cmd"
+    },
+    {
+     "key": "HKLM\\SYSTEM\\CurrentControlSet\\Services\\WEPHOSTSVC",
+     "data": "not used"
+    }
+   ],
    "why": "A program that is not a Windows component is set to run whenever this service fails",
    "note": "The command is part of the recovery settings of the service. Clear it on the Recovery tab of the service, or with sc.exe failure.",
    "ref": "https://attack.mitre.org/techniques/T1574/011/"
@@ -5300,11 +5320,12 @@ function ConvertTo-PlRegData {
         Converts a .NET registry value into a JSON-safe value (numbers, strings, string arrays, hex for
         binary).
     .DESCRIPTION
-        .NET registry value -> JSON-safe value.
+        A .NET registry value -> a JSON-safe value. (No line of the help starts with ".NET": the help parser
+        takes it for a keyword it does not know and drops the whole block.)
     .PARAMETER Type
         Registry value type name.
     .PARAMETER Data
-        .NET value read from the registry.
+        The .NET value read from the registry.
     #>
     param([string]$Type, $Data)
     if ($Type -eq 'Binary' -or $Type -eq 'None' -or $Type -eq 'Unknown') {
@@ -5513,6 +5534,9 @@ function Format-PlRegState {
     if ($Sensitive) { return '(set - value hidden)' }
     $type = [string](Get-PlField $State 'Type')
     $data = Get-PlField $State 'Data'
+    # A sensitive value as the journal holds it: [long] would throw, and the restore plan then dropped the row
+    # that says why it cannot be applied (R-37).
+    if ($data -is [string] -and $data -eq '<redacted>') { return '(set - value hidden)' }
     if ($type -eq 'DWord') {
         $u = [long]$data; if ($u -lt 0) { $u += 4294967296 }
         return ('REG_DWORD {0} (0x{1:X})' -f $u, $u)
@@ -9025,6 +9049,7 @@ function Test-PlUserRightBaseline {
     $resolve = {
         param($list)
         foreach ($x in @($list)) {
+            if ($null -eq $x -or [string]$x -eq '') { continue }
             $s = ConvertTo-PlSidFromName ([string]$x)
             if ($s.StartsWith('?', [StringComparison]::Ordinal)) {
                 $hit = @($actual | Where-Object { [string]::Equals([string]$nameOf[$_], $s.Substring(1), [StringComparison]::OrdinalIgnoreCase) })
@@ -9033,8 +9058,11 @@ function Test-PlUserRightBaseline {
             $s
         }
     }
-    $expected = @(& $resolve (Get-PlList (Get-PlField $d 'expected')))
-    $default = @(& $resolve (Get-PlList (Get-PlField $d 'default')))
+    # @(...) around the lists: Get-PlList of an empty list writes nothing, which arrived as $null, and @($null)
+    # is one empty name, so every right the baseline gives to no one failed with "Missing: " (MSB-10301 and
+    # five more).
+    $expected = @(& $resolve @(Get-PlList (Get-PlField $d 'expected')))
+    $default = @(& $resolve @(Get-PlList (Get-PlField $d 'default')))
     $missing = @($expected | Where-Object { $actual -notcontains $_ })
     $extra = @($actual | Where-Object { $expected -notcontains $_ })
     $cur = 'No one'
@@ -9994,10 +10022,29 @@ function Get-PlWeakeningNote {
     $kind = [string](Get-PlField $Target 'kind')
     $idx = Get-PlCatalogTargetIndex
     $tk = Get-PlTargetKey $Target
+    $ref = $null
     if ($idx.ContainsKey($tk)) {
+        $ref = $Target
         if (-not $CheckId) { $CheckId = [string]$idx[$tk].CheckId }
-        $now = Test-PlTargetPass -Target $Target -State $Before
-        $then = Test-PlTargetPass -Target $Target -State (Get-PlStateForEval -Target $Target -Before $Before -Desired $Desired)
+    }
+    elseif ($kind -eq 'Registry') {
+        # A per-interface setting (NET-NETBT) is not in the static index: its check lists a target for each
+        # interface there is now, and the one with this key says what passes. The check is found by the path,
+        # and the target taken from the check, not from the entry, which a change file could have written.
+        $path = [string](Get-PlField $Target 'path'); $name = [string](Get-PlField $Target 'name')
+        foreach ($d in @(Get-PlDynAllowRules)) {
+            if (-not (Test-PlRegex -Text $path -Pattern $d.PathRe) -or -not [string]::Equals($name, $d.Name, [StringComparison]::OrdinalIgnoreCase)) { continue }
+            $chk = Get-PlCheckById $d.CheckId
+            if ($null -eq $chk) { continue }
+            foreach ($ct in @(Get-PlCheckTargets -Check $chk)) {
+                if ((Get-PlTargetKey $ct) -eq $tk) { $ref = $ct; $CheckId = [string]$d.CheckId; break }
+            }
+            if ($null -ne $ref) { break }
+        }
+    }
+    if ($null -ne $ref) {
+        $now = Test-PlTargetPass -Target $ref -State $Before
+        $then = Test-PlTargetPass -Target $ref -State (Get-PlStateForEval -Target $ref -Before $Before -Desired $Desired)
         if ($now -eq 'Pass' -and $then -ne 'Pass') { return ($CheckId + ' passes now and would not afterwards.') }
         return ''
     }
@@ -12943,8 +12990,9 @@ function New-PlWatchedItem {
     .SYNOPSIS
         Builds, scores and judges the inventory item for one value found in a watched startup location.
     .DESCRIPTION
-        Emits nothing when the value is empty or holds the Windows default, and for a row marked "hideStock"
-        nothing for content that is a Windows component and not flagged. Any other content is listed, and
+        Emits nothing when the value is empty or holds the Windows default, or holds in its own subkey what
+        Windows stores there (the "stock" pairs of the row), and for a row marked "hideStock" nothing for
+        content that is a Windows component and not flagged. Any other content is listed, and
         flagged by the rule of its row (Get-PlWatchedVerdict). A value Palisade may change gets its action:
         remove the value, or write the default back. Both are journaled and pass the journal allowlist.
     .PARAMETER Entry
@@ -12967,6 +13015,13 @@ function New-PlWatchedItem {
     foreach ($pair in @(@('normalRe', $expanded), @('normalRawRe', $text))) {
         $re = [string](Get-PlField $Entry $pair[0] '')
         if ($re -and (Test-PlRegex -Text ([string]$pair[1]) -Pattern $re)) { return }
+    }
+    # What Windows itself stores in this subkey without naming a program (MSiSCSI's failure command
+    # "customScript.cmd"), so no signature can vouch for it. Only in that subkey: the same text anywhere else
+    # is judged like any other.
+    foreach ($st in @(Get-PlField $Entry 'stock' @())) {
+        if ([string]::Equals([string](Get-PlField $st 'key' ''), $Key, [StringComparison]::OrdinalIgnoreCase) -and
+            [string]::Equals([string](Get-PlField $st 'data' ''), $text, [StringComparison]::OrdinalIgnoreCase)) { return }
     }
     $kind = [string]$Entry.kind
     $wow = ($Key -match '(?i)\\WOW6432Node\\')
@@ -14514,7 +14569,8 @@ function Read-PlSnapshot {
     $size = (New-Object System.IO.FileInfo($Path)).Length
     if ($size -gt $script:PlMaxSnapshotBytes) { throw ('{0} is {1:N0} bytes; a reference snapshot is at most {2:N0}.' -f $Path, $size, $script:PlMaxSnapshotBytes) }
     $o = ConvertFrom-PlJson -Json ([System.IO.File]::ReadAllText($Path))
-    if ([int](Get-PlField $o 'format' 0) -ne $script:PlSnapshotFormat -or $null -eq (Get-PlField $o 'entries')) {
+    # Get-PlJsonField: through Get-PlField's pipeline an empty "entries" list would arrive as $null.
+    if ([int](Get-PlField $o 'format' 0) -ne $script:PlSnapshotFormat -or $null -eq (Get-PlJsonField $o 'entries')) {
         throw ('{0} is not a Palisade reference snapshot (format {1}).' -f $Path, $script:PlSnapshotFormat)
     }
     return $o
