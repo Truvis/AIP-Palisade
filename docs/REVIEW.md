@@ -43,10 +43,36 @@ The PC: a Windows 10 Pro 22H2 VM (build 19045.6456) in a workgroup, run elevated
 - Compared with a snapshot saved after the toggle and profile tests, the PC shows no changed setting. The only rows, two Remote Desktop display drivers, came from the session being disconnected, and they went away when it reconnected.
 - `tests/asep_harness.py`: 237 cases, 22 of 22 wrong rules caught (five cases and two wrong variants new).
 
+### Feature by feature
+
+Each feature was run on the PC above, checked against what Windows itself reported, and put back. "Fixed" means it failed first, was fixed in this version, and passed when run again.
+
+| Feature | How it ran | Result |
+|---|---|---|
+| Scan, settings and inventory | `-NoGui`, with and without `-SkipInventory`, under both editions; the window's scan | Same status for every check under both editions; 12 s and 13 s for settings |
+| Reports | `-Format` Html, Csv and Json; change reports after every batch | Written and read |
+| Lists | `-ListChecks`, `-ListToggles`, `-ListProfiles`, `-ListInventory`, `-Journal`, `-About` | As documented |
+| Quick toggles (34) | Each switched, read again, restored from the journal and read again | 17 changed and came back exactly; 13 had nothing to change here in either direction (already hardened, Windows default equals hardened, or not for this build); RA-SSHD failed, fixed (R-118); turning Remote Desktop off, `FW-PUBLICSHIELD` and removing Quick Assist not applied |
+| One check in each mode | `-Check` with `-Mode` Recommended, Default and Off, including the 147 Strict checks but Remote Desktop at Windows default | First run: one item not effective and one failed, fixed (R-116, R-118). Run again on 1.10.1: 117 changes Applied, none not effective or failed, all 117 restored, and every check read as before (Security Center's antivirus summary after a delay of its own) |
+| Profiles (9) | Every profile previewed; Essential (3 changes), High security (4), Microsoft baseline (262) and the six Lockdown switches (7) applied and restored | Applied and restored, every check read as before; `FW-PUBLICSHIELD`, `MSB-10537` and `MSB-10538` not applied |
+| Saved profile | `-SaveProfile` with `-ProfileName` and `-ProfileDescription`, listed, applied, restored | Works; one spelling bug fixed (R-121) |
+| `-Include`, `-Exclude`, `-WhatIf`, `-RestorePoint` | With profile previews and real changes | `-WhatIf` wrote nothing (type data bug fixed, R-122); the restore point was created |
+| Restore and replay | Every change above restored by batch; a batch replayed and its replay restored; a change file exported and replayed | Each came back to the value recorded before |
+| Change files from elsewhere | An exported batch replayed as it was, then with one entry altered, without and with `-AllowUntrusted` (previews) | As it was: planned. Altered: blocked; with `-AllowUntrusted`: offered unticked with OVERRIDE and LOWERS PROTECTION |
+| Inventory actions (10 kinds) | On items made for the test: disable a firewall rule, remove two startup values, stop and disable a service, remove a WMI subscription, remove a Run value, quarantine a Startup file, disable a task, stop a share, end a process | All Applied; the WMI one failed first, fixed (R-119); the seven that the journal can undo were restored |
+| Optional features | Read under both editions; Telnet Client turned off under PowerShell 7 (dism.exe), restored on through the journal, turned off under 5.1 (DISM cmdlets) | Applied each time; feature reads fixed for PowerShell 7 from the Store (R-127) |
+| Snapshot and compare | `-Snapshot`, `-CompareTo`, the window's comparison | After every test, no setting differed from the snapshot; a 1.10.0 snapshot compared falsely, fixed (R-128) |
+| Window | Built with a real scan; every tab, the details window, two reviews and About drawn in Light and Graphite | Drawn as the Screenshots show; not clicked by anyone |
+| Lockout guard | Reviews over Remote Desktop | Remote Desktop off, `FW-PUBLICSHIELD` and `MSB-10537` start unticked with LOCKOUT RISK (R-117) |
+
+Combinations are not run by hand. The Python harnesses enumerate them, and the Pester suites replay their corpora against the real functions on Windows. Every one passed here: 4,194,304 command-line parameter combinations; 87,620 check and Windows-variant combinations with 64,284 harden, restore and replay round trips; 11,414 sequences of three operations; 61,224 check rows of the window; 237 startup-location cases.
+
+Not run: `-NoElevate`, which only matters when the window starts without elevation; the changes that end the session or that the journal cannot undo, as above; any click in the window.
+
 ### Residual risks for 1.10.1
 
 - One PC: Windows 11, Windows Server, a domain or Intune, another language and an application control policy are untried.
-- A feature change through `dism.exe` is tested with mocks only; no feature was switched on this PC.
+- Only one optional feature, Telnet Client, was switched on this PC; other features go through the same two commands.
 - The window was drawn, not used by a person: whether every click reaches Palisade in every theme is still to be seen at the PC.
 - The four stock values of R-126 are those of one Windows 10 build. Another build may store others.
 
