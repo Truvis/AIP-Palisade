@@ -121,7 +121,7 @@ function Get-PlThirdPartyAv {
     if (-not $script:Pl.Cache.ContainsKey('ThirdPartyAv')) {
         $name = $null
         try {
-            foreach ($p in @(Get-CimInstance -Namespace 'root/SecurityCenter2' -ClassName 'AntiVirusProduct' -ErrorAction Stop)) {
+            foreach ($p in @(Get-CimInstance -Namespace 'root/SecurityCenter2' -ClassName 'AntiVirusProduct' -OperationTimeoutSec $script:PlCimTimeoutSec -ErrorAction Stop)) {
                 $dn = [string]$p.displayName
                 if ($dn -match '(?i)windows defender|microsoft defender') { continue }
                 $hex = '{0:X6}' -f [int]$p.productState
@@ -145,7 +145,7 @@ function Get-PlThirdPartyFirewall {
     if (-not $script:Pl.Cache.ContainsKey('ThirdPartyFw')) {
         $name = $null
         try {
-            foreach ($p in @(Get-CimInstance -Namespace 'root/SecurityCenter2' -ClassName 'FirewallProduct' -ErrorAction Stop)) {
+            foreach ($p in @(Get-CimInstance -Namespace 'root/SecurityCenter2' -ClassName 'FirewallProduct' -OperationTimeoutSec $script:PlCimTimeoutSec -ErrorAction Stop)) {
                 $dn = [string]$p.displayName
                 if ($dn -match '(?i)windows (defender )?firewall|microsoft defender') { continue }
                 $hex = '{0:X6}' -f [int]$p.productState
@@ -583,7 +583,7 @@ function Test-PlAvProducts {
         The inventory collected by this scan, or $null when the scan skipped it.
     #>
     param($Check, $Inventory)
-    try { $prods = @(Get-CimInstance -Namespace 'root/SecurityCenter2' -ClassName 'AntiVirusProduct' -ErrorAction Stop) }
+    try { $prods = @(Get-CimInstance -Namespace 'root/SecurityCenter2' -ClassName 'AntiVirusProduct' -OperationTimeoutSec $script:PlCimTimeoutSec -ErrorAction Stop) }
     catch { return (New-PlEval 'Info' 'Security Center is not available (server SKU or service stopped)') }
     if ($prods.Count -eq 0) { return (New-PlEval 'Fail' 'No antivirus product is registered with Security Center') }
     $lines = New-Object System.Collections.Generic.List[string]
@@ -1202,7 +1202,7 @@ function Test-PlTpm {
         The inventory collected by this scan, or $null when the scan skipped it.
     #>
     param($Check, $Inventory)
-    $t = @(Get-CimInstance -Namespace 'root/CIMV2/Security/MicrosoftTpm' -ClassName 'Win32_Tpm' -ErrorAction Stop)
+    $t = @(Get-CimInstance -Namespace 'root/CIMV2/Security/MicrosoftTpm' -ClassName 'Win32_Tpm' -OperationTimeoutSec $script:PlCimTimeoutSec -ErrorAction Stop)
     if ($t.Count -eq 0) { return (New-PlEval 'Fail' 'No TPM detected') }
     $x = $t[0]
     $spec = ([string]$x.SpecVersion).Split(',')[0].Trim()
@@ -1219,10 +1219,7 @@ function Get-PlDeviceGuard {
     .SYNOPSIS
         Reads the Win32_DeviceGuard status once per scan.
     #>
-    if (-not $script:Pl.Cache.ContainsKey('DeviceGuard')) {
-        $script:Pl.Cache['DeviceGuard'] = Get-CimInstance -Namespace 'root/Microsoft/Windows/DeviceGuard' -ClassName 'Win32_DeviceGuard' -ErrorAction Stop
-    }
-    return $script:Pl.Cache['DeviceGuard']
+    return (Get-PlCachedValue -Key 'DeviceGuard' -Fetch { Get-CimInstance -Namespace 'root/Microsoft/Windows/DeviceGuard' -ClassName 'Win32_DeviceGuard' -OperationTimeoutSec $script:PlCimTimeoutSec -ErrorAction Stop })
 }
 
 function Test-PlVbs {
@@ -1451,7 +1448,7 @@ function Test-PlBitLocker {
     #>
     param($Check, $Inventory)
     $drive = $env:SystemDrive
-    try { $v = @(Get-CimInstance -Namespace 'root/CIMV2/Security/MicrosoftVolumeEncryption' -ClassName 'Win32_EncryptableVolume' -Filter ("DriveLetter='" + $drive + "'") -ErrorAction Stop) }
+    try { $v = @(Get-CimInstance -Namespace 'root/CIMV2/Security/MicrosoftVolumeEncryption' -ClassName 'Win32_EncryptableVolume' -Filter ("DriveLetter='" + $drive + "'") -OperationTimeoutSec $script:PlCimTimeoutSec -ErrorAction Stop) }
     catch {
         $os = Get-PlOsInfo
         if ($os.Family -eq 'Home') { return (New-PlEval 'Fail' 'BitLocker interface not available' 'Home edition: only Device Encryption is offered, and only on supported hardware when signed in with a Microsoft or work account (Settings > Privacy & security > Device encryption).') }
@@ -1484,7 +1481,7 @@ function Test-PlBitLockerPin {
     #>
     param($Check, $Inventory)
     $drive = $env:SystemDrive
-    try { $v = @(Get-CimInstance -Namespace 'root/CIMV2/Security/MicrosoftVolumeEncryption' -ClassName 'Win32_EncryptableVolume' -Filter ("DriveLetter='" + $drive + "'") -ErrorAction Stop) }
+    try { $v = @(Get-CimInstance -Namespace 'root/CIMV2/Security/MicrosoftVolumeEncryption' -ClassName 'Win32_EncryptableVolume' -Filter ("DriveLetter='" + $drive + "'") -OperationTimeoutSec $script:PlCimTimeoutSec -ErrorAction Stop) }
     catch {
         if ((Get-PlOsInfo).Family -eq 'Home') { return (New-PlEval 'N/A' 'BitLocker interface not available (Home edition)') }
         throw
@@ -1494,7 +1491,7 @@ function Test-PlBitLockerPin {
     $found = New-Object System.Collections.Generic.List[string]
     $pin = $false
     foreach ($type in @(1, 4, 5, 6)) {
-        $r = Invoke-CimMethod -InputObject $v[0] -MethodName 'GetKeyProtectors' -Arguments @{ KeyProtectorType = [uint32]$type } -ErrorAction Stop
+        $r = Invoke-CimMethod -InputObject $v[0] -MethodName 'GetKeyProtectors' -Arguments @{ KeyProtectorType = [uint32]$type } -OperationTimeoutSec $script:PlCimTimeoutSec -ErrorAction Stop
         # A failed call returns no IDs; reading that as "no protector" would report a false Warn.
         if ($null -ne $r.ReturnValue -and [uint32]$r.ReturnValue -ne 0) { throw ('GetKeyProtectors failed with 0x{0:X8}.' -f [uint32]$r.ReturnValue) }
         if (@($r.VolumeKeyProtectorID | Where-Object { $_ }).Count -gt 0) {
@@ -1606,7 +1603,7 @@ function Test-PlHiveAcl {
         }
     }
     $shadows = $null
-    try { $shadows = @(Get-CimInstance -ClassName Win32_ShadowCopy -ErrorAction Stop).Count } catch { }
+    try { $shadows = @(Get-CimInstance -ClassName Win32_ShadowCopy -OperationTimeoutSec $script:PlCimTimeoutSec -ErrorAction Stop).Count } catch { }
     $sc = $(if ($null -ne $shadows) { '{0} volume shadow copy(ies) present.' -f $shadows } else { 'Shadow copies not queried.' })
     if ($hits.Count -gt 0) {
         return (New-PlEval 'Fail' ('Hive files readable by non-admins ({0} ACE(s))' -f $hits.Count) (($hits -join "`r`n") + "`r`n" + $sc + ' Shadow copies made while the ACL was open keep readable hives: delete them after fixing the ACL (KB5005357).') 'Changed')

@@ -30,14 +30,14 @@ BeforeAll {
     if (-not (Get-Command -Name 'Get-CimInstance' -ErrorAction SilentlyContinue)) {
         function script:Get-CimInstance {
             [CmdletBinding()]
-            param([string]$Namespace, [string]$ClassName, [string]$Filter)
+            param([string]$Namespace, [string]$ClassName, [string]$Filter, [uint32]$OperationTimeoutSec)
             throw 'CIM is Windows only.'
         }
     }
     if (-not (Get-Command -Name 'Invoke-CimMethod' -ErrorAction SilentlyContinue)) {
         function script:Invoke-CimMethod {
             [CmdletBinding()]
-            param($InputObject, [string]$MethodName, [hashtable]$Arguments)
+            param($InputObject, [string]$Namespace, [string]$ClassName, [string]$MethodName, [hashtable]$Arguments, [uint32]$OperationTimeoutSec)
             throw 'CIM is Windows only.'
         }
     }

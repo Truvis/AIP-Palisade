@@ -1149,7 +1149,7 @@ function New-PlRestorePoint {
     param([string]$Description = 'Palisade change')
     try {
         $args2 = @{ Description = $Description; RestorePointType = [uint32]12; EventType = [uint32]100 }
-        $r = Invoke-CimMethod -Namespace 'root/default' -ClassName 'SystemRestore' -MethodName 'CreateRestorePoint' -Arguments $args2 -ErrorAction Stop
+        $r = Invoke-CimMethod -Namespace 'root/default' -ClassName 'SystemRestore' -MethodName 'CreateRestorePoint' -Arguments $args2 -OperationTimeoutSec $script:PlRestorePointTimeoutSec -ErrorAction Stop
         $rv = [int]$r.ReturnValue
         if ($rv -eq 0) {
             Write-PlLog ('System restore point requested: "' + $Description + '". Windows skips creation if one was made in the last 24 hours.')

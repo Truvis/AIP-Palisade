@@ -245,6 +245,8 @@ foreach ($need in @(('Palisade ' + $script:PlVersion), 'SHA-256', 'COMMAND LINE'
     if ($t.IndexOf([string]$need, [StringComparison]::Ordinal) -lt 0) { 'the text lacks ' + $need }
 }
 if ([string]$w.C.TxtAboutSub.Text -notlike ('Version ' + $script:PlVersion + ',*')) { 'no version under the title' }
+if ([string]$w.C.TxtAboutCopyright.Text -cne ('Copyright ' + [char]0xA9 + ' 2026 TRUValue Information Security') -or $w.C.TxtAboutCopyright.FontWeight -ne [System.Windows.FontWeights]::Bold) { 'the copyright line is [' + $w.C.TxtAboutCopyright.Text + ']' }
+if ([string]$w.C.TxtAboutLicense.Text -cne 'Released under the MIT License') { 'the license line is [' + $w.C.TxtAboutLicense.Text + ']' }
 if (-not $w.C.BtnAboutClose.IsCancel -or -not $w.C.BtnAboutClose.IsDefault) { 'Close is not the default and cancel button' }
 if (-not $w.C.TxtAbout.IsReadOnly) { 'the text can be edited' }
 if ([string]$w.Info.Sha256 -cne (Get-FileHash -LiteralPath $ScriptPath -Algorithm SHA256).Hash.ToLowerInvariant()) { 'the hash is not the hash of the file' }
@@ -824,6 +826,66 @@ foreach ($n in @('BtnScan', 'BtnProfilePreview')) {
 $script:Ui.Busy = $false
 Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue
 $script:Ui.Window.Close()
+'done'
+'@
+        ($out -join "`n") | Should -Be 'done'
+    }
+
+    It 'stops a scan from the Stop button: a real scan in the background runspace ends at its next check, nothing is shown from it, and a change is never stopped' {
+        $out = Invoke-InSta -Body @'
+$script:Seen = New-Object System.Collections.Generic.List[string]
+function Show-PlMessage { param([string]$Text, [string]$Title = 'Palisade', [string]$Buttons = 'OK', [string]$Icon = 'Information', [string]$Default = '') $script:Seen.Add(('message [{0}] {1}' -f $Title, $Text)); return 'OK' }
+function Show-PlError { param($ErrorRecord) $script:Seen.Add('error ' + [string]$ErrorRecord) }
+$tmp = Join-Path ([System.IO.Path]::GetTempPath()) ('PalisadeTest-' + [guid]::NewGuid().ToString('N'))
+[void](New-Item -ItemType Directory -Path $tmp -Force)
+$script:Pl.DataDir = $tmp
+$script:Pl.ReportDir = $tmp
+$script:Pl.LogDir = $tmp
+$script:Pl.JournalPath = Join-Path $tmp 'journal.jsonl'
+$script:Pl.LogPath = Join-Path $tmp 'test.log'
+$script:PlSelfSource = [System.IO.File]::ReadAllText($ScriptPath)
+New-PlMainWindow
+$c = $script:Ui.C
+if ([string]$c.BtnStop.Visibility -ne 'Collapsed') { 'the Stop button shows with no task running' }
+$c.TxtStatus.Text = 'before'
+Invoke-PlUiAction -Name 'BtnStop'
+if ([string]$c.TxtStatus.Text -notlike 'Nothing to stop: *') { 'Stop with no task said [' + $c.TxtStatus.Text + ']' }
+Start-PlJob -Job 'Scan' -JobArgs @{ SkipInventory = $true } -Status 'Scanning...'
+if ([string]$c.BtnStop.Visibility -ne 'Visible' -or -not $c.BtnStop.IsEnabled) { 'the Stop button is not offered while a scan runs' }
+if ($c.BtnScan.IsEnabled) { 'Scan can be started twice' }
+Invoke-PlUiAction -Name 'BtnStop'
+if (-not [bool]$script:Ui.Sync['Cancel'] -or $c.BtnStop.IsEnabled -or [string]$c.TxtStatus.Text -cne 'Stopping after the check being read now...') { 'Stop did not ask the scan to stop: [' + $c.TxtStatus.Text + ']' }
+$deadline = (Get-Date).AddSeconds(240)
+while ($null -ne $script:Ui.Job -and (Get-Date) -lt $deadline) {
+    Start-Sleep -Milliseconds 200
+    Invoke-PlUiTick
+}
+if ($null -ne $script:Ui.Job) { 'the stopped scan did not end within 240 s' }
+$want = 'Scan stopped. Nothing was changed; the window shows the last complete scan, if there was one.'
+if ([string]$c.TxtStatus.Text -cne $want) { 'after the stop the status bar said [' + $c.TxtStatus.Text + ']' }
+if ([string]$c.BtnStop.Visibility -ne 'Collapsed') { 'the Stop button stayed after the task' }
+if ($script:Ui.Results.Count -ne 0 -or $null -ne $script:Ui.LastScan) { 'a stopped first scan left ' + $script:Ui.Results.Count + ' results' }
+if ($script:Ui.Busy -or -not $c.BtnScan.IsEnabled) { 'the window is still busy' }
+if ($script:Seen.Count -gt 0) { 'messages: ' + ($script:Seen -join '; ') }
+# With a whole scan before it, a stopped scan shows that scan again.
+$prev = @(foreach ($id in @('CRED-LSAPPL', 'AV-RTP')) { $r = New-PlResult -Check (Get-PlCheckById $id); Set-PlResultStatus $r 'Pass'; $r })
+$script:Ui.LastScan = [pscustomobject]@{ Started = (Get-Date); Finished = (Get-Date); Os = (Get-PlOsInfo); IsAdmin = $true; Results = $prev; Inventory = $null; Score = (Get-PlPostureScore -Results $prev) }
+Set-PlResultsView -Items @()
+Invoke-PlUiMessage -Message ([pscustomobject]@{ Type = 'Stopped'; Data = @{ Job = 'Scan'; Text = $want } })
+if ($script:Ui.Results.Count -ne 2) { 'the last complete scan was not shown again: ' + $script:Ui.Results.Count + ' results' }
+if ([string]$c.TxtStatus.Text -cne $want -or [string]$script:Ui.QuickNote -cne $want) { 'the stop was not said: [' + $c.TxtStatus.Text + ']' }
+# A re-check that stopped keeps every row and says how far it got.
+Invoke-PlUiMessage -Message ([pscustomobject]@{ Type = 'Stopped'; Data = @{ Job = 'Recheck'; Text = 'Re-check stopped after 1 of 3 checks.' } })
+if ($script:Ui.Results.Count -ne 2 -or [string]$c.TxtStatus.Text -cne 'Re-check stopped after 1 of 3 checks.') { 'a stopped re-check: ' + $script:Ui.Results.Count + ' rows, [' + $c.TxtStatus.Text + ']' }
+# A task that changes the system is never stopped part-way.
+$script:Ui.Job = @{ Name = 'Apply'; PS = $null; Handle = $null; Runspace = $null; Started = (Get-Date) }
+$script:Ui.Sync['Cancel'] = $false
+Invoke-PlUiAction -Name 'BtnStop'
+if ([bool]$script:Ui.Sync['Cancel']) { 'Stop asked a change to stop' }
+$script:Ui.Job = $null
+Reset-PlWorkerRunspace
+$script:Ui.Window.Close()
+Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue
 'done'
 '@
         ($out -join "`n") | Should -Be 'done'

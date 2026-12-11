@@ -127,6 +127,7 @@ $script:PlMainXaml = @'
         <ComboBox x:Name="CmbTheme" DockPanel.Dock="Right" Width="136" Margin="6,0,0,0" ToolTip="Choose the look of the window: follow the Windows app mode (light or dark), or always one theme: Light, Sand and Ocean are light, Graphite, Midnight and Forest are dark. It applies at once and lasts until Palisade closes; -Theme sets it at start." AutomationProperties.Name="Theme"/>
         <TextBlock x:Name="TxtTheme" DockPanel.Dock="Right" Text="Theme" VerticalAlignment="Center" Margin="14,0,0,0"/>
         <ProgressBar x:Name="Prog" Width="280" Height="14" DockPanel.Dock="Right" VerticalAlignment="Center" Minimum="0" Maximum="100"/>
+        <Button x:Name="BtnStop" DockPanel.Dock="Right" Visibility="Collapsed" Margin="0,0,10,0" ToolTip="Stop the scan or re-check that is running, after the check it is reading now. Nothing on this PC is changed, and the window keeps the answers it had before." AutomationProperties.Name="Stop"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE711;"/><TextBlock Text="Stop" VerticalAlignment="Center"/></StackPanel></Button>
         <TextBlock x:Name="TxtStatus" Text="Ready." VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
       </DockPanel>
     </Border>
@@ -552,6 +553,8 @@ $script:PlAboutXaml = @'
       <StackPanel VerticalAlignment="Center">
         <TextBlock Text="PALISADE" Foreground="{DynamicResource Pl.Mark}" FontSize="20" FontWeight="Bold"/>
         <TextBlock x:Name="TxtAboutSub" Foreground="{DynamicResource Pl.Muted}" TextWrapping="Wrap"/>
+        <TextBlock x:Name="TxtAboutCopyright" FontWeight="Bold" Margin="0,6,0,0" TextWrapping="Wrap"/>
+        <TextBlock x:Name="TxtAboutLicense" Foreground="{DynamicResource Pl.Muted}" TextWrapping="Wrap"/>
       </StackPanel>
     </DockPanel>
     <DockPanel DockPanel.Dock="Bottom" Margin="0,10,0,0">
@@ -804,6 +807,9 @@ function Reset-PlWorkerRunspace {
     $script:Ui.WorkerRs = $null
 }
 
+# The tasks the Stop button can end part-way (Invoke-PlWorkerJob asks Test-PlStopRequested): they only read.
+$script:PlStoppableJobs = @('Scan', 'Recheck')
+
 function Start-PlJob {
     <#
     .SYNOPSIS
@@ -831,8 +837,13 @@ catch { Send-PlMessage -Type 'Error' -Data ($PlJob + ' failed: ' + $_.Exception.
 '@
     # useLocalScope = $false: the engine functions stay defined in the runspace for the next task.
     [void]$ps.AddScript($boot, $false).AddArgument($script:PlSelfSource).AddArgument((Get-PlSharedState)).AddArgument($script:Ui.Sync).AddArgument($Job).AddArgument($JobArgs)
+    $script:Ui.Sync['Cancel'] = $false
     $handle = $ps.BeginInvoke()
     $script:Ui.Job = @{ Name = $Job; PS = $ps; Handle = $handle; Runspace = $rs; Started = Get-Date }
+    # Only reads can be stopped part-way: a batch of changes stopped half-way would be half-applied.
+    $stop = $script:Ui.C.BtnStop
+    $stop.IsEnabled = $true
+    if ($script:PlStoppableJobs -contains $Job) { $stop.Visibility = 'Visible' } else { $stop.Visibility = 'Collapsed' }
     if (-not $Status) { $Status = 'Working...' }
     Set-PlBusy -Busy $true -Text $Status
 }
@@ -848,6 +859,7 @@ function Complete-PlJob {
     try { [void]$j.PS.EndInvoke($j.Handle) } catch { $broken = $true; Write-PlLog ('Background task ended with an error: ' + $_.Exception.Message) 'Error' }
     foreach ($e in @($j.PS.Streams.Error)) { $broken = $true; Write-PlLog ('Background task error: ' + $e) 'Error' }
     try { $j.PS.Dispose() } catch { }
+    $script:Ui.C.BtnStop.Visibility = 'Collapsed'
     # A task that died outside its own error handling may have left the runspace half-initialized.
     if ($broken) { Reset-PlWorkerRunspace }
     $script:Ui.Job = $null
@@ -968,6 +980,21 @@ function Invoke-PlUiMessage {
         }
         'ScanDone' { Complete-PlScanView -Scan $d }
         'Rechecked' { Update-PlResults -Results @($d) }
+        'Stopped' {
+            # A scan stopped part-way: the last complete scan is shown again, or nothing when there was none.
+            if ([string]$d.Job -eq 'Scan') {
+                if ($null -ne $script:Ui.LastScan) { Complete-PlScanView -Scan $script:Ui.LastScan }
+                else {
+                    Set-PlResultsView -Items @()
+                    Set-PlInventoryView -Items @()
+                    Update-PlOverview
+                    Update-PlToggles
+                }
+            }
+            # The note is what the status bar says when the task is done (Complete-PlJob).
+            $script:Ui.QuickNote = [string]$d.Text
+            $c.TxtStatus.Text = [string]$d.Text
+        }
         'PlanReady' { $script:Ui.PendingPlan = $d }
         'ApplyResult' { $c.TxtStatus.Text = ('{0}: {1}' -f $d.Status, $d.Location) }
         'ApplyDone' { Complete-PlApplyView -Data $d }
@@ -2283,6 +2310,9 @@ function New-PlAboutWindow {
     $w = New-PlWindow -Xaml $script:PlAboutXaml -Dialog
     $win = $w.Window; $ac = $w.C
     $ac.TxtAboutSub.Text = ('Version {0}, {1}' -f $info.Version, $info.Build)
+    # As the About box of the AIP Linux Control Panel: the copyright in bold, the license under it.
+    $ac.TxtAboutCopyright.Text = ('Copyright {0} {1} {2}' -f [char]0xA9, $script:PlCopyrightYear, $script:PlCompany)
+    $ac.TxtAboutLicense.Text = ('Released under the ' + $script:PlLicense)
     $script:Ui.AboutText = [string](Get-PlAboutText -Info $info)
     $ac.TxtAbout.Text = $script:Ui.AboutText
     $ac.BtnAboutCopy.Add_Click({
@@ -2783,6 +2813,16 @@ function Register-PlUiActions {
         $script:Ui.Results.Clear()
         Start-PlJob -Job 'Scan' -JobArgs @{ SkipInventory = [bool]$script:Ui.C.ChkSkipInv.IsChecked } -Status 'Scanning...'
     }
+    $A['BtnStop'] = {
+        $j = $script:Ui.Job
+        if ($null -eq $j -or $script:PlStoppableJobs -notcontains [string]$j.Name) {
+            $script:Ui.C.TxtStatus.Text = 'Nothing to stop: a scan or a re-check can be stopped part-way, and none is running.'
+            return
+        }
+        $script:Ui.Sync['Cancel'] = $true
+        $script:Ui.C.BtnStop.IsEnabled = $false
+        $script:Ui.C.TxtStatus.Text = 'Stopping after the check being read now...'
+    }
     $A['BtnExport'] = {
         if ($null -eq $script:Ui.LastScan) { [void](Show-PlMessage 'Run a scan first.'); return }
         Show-PlReportWindow
@@ -2958,7 +2998,7 @@ function Connect-PlUiEvents {
         Wires the GUI's buttons, grids and filters to their handlers.
     #>
     $c = $script:Ui.C
-    foreach ($n in @('BtnScan', 'BtnExport', 'BtnDataDir', 'BtnElevate', 'BtnAbout', 'BtnProfilePreview', 'BtnProfileOpen', 'BtnProfileFolder', 'BtnProfileReload', 'BtnSaveProfile', 'BtnSnapSave', 'BtnSnapCompare', 'BtnSnapExport', 'BtnCheckItem', 'BtnHarden', 'BtnDefault', 'BtnRecheck', 'BtnInvItem', 'BtnInvAction', 'BtnOpenLoc', 'BtnCopyInv', 'BtnJrnReload', 'BtnJrnOpen', 'BtnEntryItem', 'BtnRestore', 'BtnReplay', 'BtnJrnExport', 'BtnJrnReport', 'BtnOpenLog')) {
+    foreach ($n in @('BtnScan', 'BtnStop', 'BtnExport', 'BtnDataDir', 'BtnElevate', 'BtnAbout', 'BtnProfilePreview', 'BtnProfileOpen', 'BtnProfileFolder', 'BtnProfileReload', 'BtnSaveProfile', 'BtnSnapSave', 'BtnSnapCompare', 'BtnSnapExport', 'BtnCheckItem', 'BtnHarden', 'BtnDefault', 'BtnRecheck', 'BtnInvItem', 'BtnInvAction', 'BtnOpenLoc', 'BtnCopyInv', 'BtnJrnReload', 'BtnJrnOpen', 'BtnEntryItem', 'BtnRestore', 'BtnReplay', 'BtnJrnExport', 'BtnJrnReport', 'BtnOpenLog')) {
         $c[$n].Add_Click({ Invoke-PlUiAction -Name $this.Name -EventArgs $_ })
     }
     # The Hardened tick box of a setting row, in every list that shows settings. A click on a column header is a
@@ -3136,7 +3176,7 @@ function New-PlMainWindow {
         wiring names but the window lacks, or an event a control does not have, fails here.
     #>
     Initialize-PlWpf
-    $sync = [hashtable]::Synchronized(@{ Queue = (New-Object 'System.Collections.Concurrent.ConcurrentQueue[object]'); SigCache = [hashtable]::Synchronized((New-PlMap)) })
+    $sync = [hashtable]::Synchronized(@{ Cancel = $false; Queue = (New-Object 'System.Collections.Concurrent.ConcurrentQueue[object]'); SigCache = [hashtable]::Synchronized((New-PlMap)) })
     $script:Pl.Sync = $sync
     $script:Pl.SigCache = $sync['SigCache']
     $w = New-PlWindow -Xaml $script:PlMainXaml
