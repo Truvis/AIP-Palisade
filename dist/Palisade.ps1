@@ -5058,7 +5058,7 @@ function Format-PlAsrAction {
     return [string]$a
 }
 function Format-PlMpValue {
-    param([string]$Name, $Value)
+    param([string]$Name, $Value, [switch]$Plain)
     if ($null -eq $Value) { return '(not set)' }
     $enums = @{
         MAPSReporting                = @{ 0 = 'Disabled'; 1 = 'Basic'; 2 = 'Advanced' }
@@ -5072,7 +5072,7 @@ function Format-PlMpValue {
         $n = ConvertTo-PlNumber $Value
         if ($null -ne $n -and $enums[$Name].ContainsKey([int]$n)) { return ('{0} ({1})' -f $enums[$Name][[int]$n], [int]$n) }
     }
-    if ($Name -like 'Disable*' -and ($Value -is [bool] -or [string]$Value -eq 'True' -or [string]$Value -eq 'False')) {
+    if (-not $Plain -and $Name -like 'Disable*' -and ($Value -is [bool] -or [string]$Value -eq 'True' -or [string]$Value -eq 'False')) {
         if ([string]$Value -eq 'True') { return ('Off ({0} True)' -f $Name) }
         return ('On ({0} False)' -f $Name)
     }
@@ -6189,7 +6189,7 @@ function Set-PlTargetState {
     throw "Unknown target kind '$kind'."
 }
 function Format-PlState {
-    param($Target, $State)
+    param($Target, $State, [switch]$Plain)
     if ($null -eq $State) { return '(unknown)' }
     $kind = [string](Get-PlField $Target 'kind')
     $exists = [bool](Get-PlField $State 'Exists' $true)
@@ -6205,7 +6205,7 @@ function Format-PlState {
         if ($st) { return ($s + ' / ' + $st) }
         return $s
     }
-    if ($kind -eq 'MpPref') { return (Format-PlMpValue -Name ([string](Get-PlField $Target 'name')) -Value (Get-PlField $State 'Value')) }
+    if ($kind -eq 'MpPref') { return (Format-PlMpValue -Name ([string](Get-PlField $Target 'name')) -Value (Get-PlField $State 'Value') -Plain:$Plain) }
     if ($kind -eq 'MpAsr') { if (-not $exists) { return 'Not configured' }; return (Format-PlAsrAction (Get-PlField $State 'Action')) }
     if ($kind -eq 'FwProfile') {
         $l = [string](Get-PlField $State 'Local')
@@ -10612,7 +10612,7 @@ function Get-PlSnapshotEntries {
                     $v = '(not installed)'
                     if ([bool](Get-PlField $s 'Exists' $false)) { $v = [string](Get-PlField $s 'Start') }
                 }
-                else { $v = Format-PlState -Target $t -State $s }
+                else { $v = Format-PlState -Target $t -State $s -Plain }
             }
             catch { }
             & $add 'Setting' (Get-PlTargetKey $t) $v (Get-PlTargetLabel $t) ([string]$c.id)
