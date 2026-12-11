@@ -36,6 +36,7 @@
   "T1059.007": "JavaScript",
   "T1068": "Exploitation for Privilege Escalation",
   "T1071.001": "Web Protocols",
+  "T1071.004": "DNS",
   "T1072": "Software Deployment Tools",
   "T1078": "Valid Accounts",
   "T1078.001": "Default Accounts",
@@ -129,6 +130,7 @@
   "T1566.001": "Spearphishing Attachment",
   "T1566.002": "Spearphishing Link",
   "T1566.004": "Spearphishing Voice",
+  "T1568": "Dynamic Resolution",
   "T1569.002": "Service Execution",
   "T1570": "Lateral Tool Transfer",
   "T1571": "Non-Standard Port",
@@ -9915,6 +9917,174 @@
    "toggle": "Task Scheduler history on",
    "does": "Turns on the Task Scheduler operational log, the history shown in Task Scheduler.",
    "effects": "Every task start, action and result is logged, a busy but small log that overwrites itself when full. The History tab in Task Scheduler fills in again.",
+   "effBasis": "INFERENCE",
+   "effRefs": [
+    "https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/wevtutil"
+   ]
+  },
+  {
+   "id": "LOG-CHANNELS",
+   "cat": "LOG",
+   "title": "Event logs that record attack activity are not switched off",
+   "sev": "Medium",
+   "attack": [
+    "T1685.001"
+   ],
+   "risk": "Switching off a log such as PowerShell/Operational, WMI-Activity or the Remote Desktop logs with one wevtutil command removes the record of what an attacker does next, without stopping the Event Log service or touching the audit policy.",
+   "recText": "No findings",
+   "defText": "n/a",
+   "impact": "None",
+   "impactNote": "Read-only. Every event log is listed on the Running & Persistence tab (kind EventLog), where each can be switched on or off with journaling.",
+   "profiles": [],
+   "reboot": false,
+   "admin": false,
+   "basis": "VERIFIED: wevtutil set-log /e enables or disables a log; INFERENCE: which logs record attack activity, and that Windows 10 and 11 write them by default (read on Windows 10 22H2)",
+   "refs": [
+    "https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/wevtutil",
+    "https://attack.mitre.org/techniques/T1685/001/"
+   ],
+   "eval": "Test-PlInventoryFinding",
+   "stage": "Post",
+   "does": "Lists every event log with whether it records, and flags a log that records attack activity and has been switched off.",
+   "effects": "Nothing changes from the check itself. Switching a log back on from its row records new events from then on; what was not recorded while it was off cannot be recovered.",
+   "effBasis": "INFERENCE",
+   "effRefs": [
+    "https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/wevtutil"
+   ],
+   "routes": [
+    {
+     "l": "Show the flagged items",
+     "t": "tab:inventory",
+     "x": "Lists the items behind this finding on the Running & persistence tab. Each item there has its own actions."
+    }
+   ]
+  },
+  {
+   "id": "LOG-DNSCLIENT",
+   "cat": "LOG",
+   "title": "DNS client log (operational) on",
+   "sev": "Low",
+   "attack": [
+    "T1071.004",
+    "T1568"
+   ],
+   "risk": "Malware finds its servers by name. With the DNS client operational log on, the names this PC looked up, and when, are on record for an investigation; without it, they are nowhere on the PC.",
+   "recText": "Microsoft-Windows-DNS-Client/Operational enabled",
+   "defText": "Off",
+   "impact": "Low",
+   "impactNote": "A busy log: at its default 1 MB it holds only the most recent lookups, so raise its size for a longer history. It records every name looked up, which shows where users browse.",
+   "profiles": [
+    "Strict"
+   ],
+   "reboot": false,
+   "admin": false,
+   "basis": "VERIFIED: wevtutil set-log /e enables or disables a log; INFERENCE: what the log records, and that it is off by default (read on Windows 10 22H2)",
+   "refs": [
+    "https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/wevtutil",
+    "https://attack.mitre.org/techniques/T1071/004/",
+    "https://attack.mitre.org/techniques/T1568/"
+   ],
+   "targets": [
+    {
+     "kind": "EventLog",
+     "log": "Microsoft-Windows-DNS-Client/Operational",
+     "prop": "Enabled",
+     "rec": true,
+     "def": false,
+     "cmp": "eq"
+    }
+   ],
+   "toggle": "DNS client log on",
+   "does": "Turns on the DNS client operational log, which records the names this PC looks up.",
+   "effects": "A busy log that overwrites itself within minutes at its default size unless that size is raised. Anyone who can read the event logs can see which sites and servers the PC contacted.",
+   "effBasis": "INFERENCE",
+   "effRefs": [
+    "https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/wevtutil"
+   ]
+  },
+  {
+   "id": "LOG-USBDEVICES",
+   "cat": "LOG",
+   "title": "Device connection log (DriverFrameworks-UserMode) on",
+   "sev": "Low",
+   "attack": [
+    "T1091",
+    "T1052.001",
+    "T1200"
+   ],
+   "risk": "USB drives and other devices are a way in and a way out. The DriverFrameworks-UserMode operational log records when such a device was connected, which the System log alone does not show for every device.",
+   "recText": "Microsoft-Windows-DriverFrameworks-UserMode/Operational enabled",
+   "defText": "Off",
+   "impact": "Low",
+   "impactNote": "A small log (default 1 MB) that grows only when devices come and go.",
+   "profiles": [
+    "Strict"
+   ],
+   "reboot": false,
+   "admin": false,
+   "basis": "VERIFIED: wevtutil set-log /e enables or disables a log; INFERENCE: what the log records, and that it is off by default (read on Windows 10 22H2)",
+   "refs": [
+    "https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/wevtutil",
+    "https://attack.mitre.org/techniques/T1091/",
+    "https://attack.mitre.org/techniques/T1052/001/",
+    "https://attack.mitre.org/techniques/T1200/"
+   ],
+   "targets": [
+    {
+     "kind": "EventLog",
+     "log": "Microsoft-Windows-DriverFrameworks-UserMode/Operational",
+     "prop": "Enabled",
+     "rec": true,
+     "def": false,
+     "cmp": "eq"
+    }
+   ],
+   "toggle": "Device connection log on",
+   "does": "Turns on the DriverFrameworks-UserMode operational log, which records USB and other devices being connected.",
+   "effects": "Nothing visible changes: a small log fills as devices are connected and removed.",
+   "effBasis": "INFERENCE",
+   "effRefs": [
+    "https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/wevtutil"
+   ]
+  },
+  {
+   "id": "LOG-PRINTSVC",
+   "cat": "LOG",
+   "title": "Print service log (operational) on",
+   "sev": "Low",
+   "attack": [
+    "T1547.012",
+    "T1068"
+   ],
+   "risk": "Printer drivers have been a way to run code as SYSTEM (PrintNightmare). The PrintService operational log records printer drivers and printers being added, which is how such an attack shows; it also records print jobs.",
+   "recText": "Microsoft-Windows-PrintService/Operational enabled",
+   "defText": "Off",
+   "impact": "Low",
+   "impactNote": "A small log (default 1 MB). It records the name of every printed document and who printed it.",
+   "profiles": [
+    "Strict"
+   ],
+   "reboot": false,
+   "admin": false,
+   "basis": "VERIFIED: wevtutil set-log /e enables or disables a log; INFERENCE: what the log records, and that it is off by default (read on Windows 10 22H2)",
+   "refs": [
+    "https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/wevtutil",
+    "https://attack.mitre.org/techniques/T1547/012/",
+    "https://attack.mitre.org/techniques/T1068/"
+   ],
+   "targets": [
+    {
+     "kind": "EventLog",
+     "log": "Microsoft-Windows-PrintService/Operational",
+     "prop": "Enabled",
+     "rec": true,
+     "def": false,
+     "cmp": "eq"
+    }
+   ],
+   "toggle": "Print service log on",
+   "does": "Turns on the PrintService operational log, which records printer drivers and printers being added and every print job.",
+   "effects": "Nothing visible changes. The log holds the names of printed documents and of the users who printed them.",
    "effBasis": "INFERENCE",
    "effRefs": [
     "https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/wevtutil"

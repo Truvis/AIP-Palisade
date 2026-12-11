@@ -106,6 +106,17 @@ function Test-PlTargetAllowed {
     if ($kind -eq 'Process' -or $kind -eq 'WmiSub' -or $kind -eq 'Share') {
         return @{ Allowed = $false; Reason = 'A process, a WMI subscription or a file share is only changed from the Running & persistence list, where Palisade has just read it'; Target = $Target; CheckId = '' }
     }
+    if ($kind -eq 'EventLog' -and [string](Get-PlField $Target 'prop') -eq 'Enabled') {
+        # Every log but the classic ones can be switched on or off from its row (Get-PlInvEventLogs), so a restore
+        # or replay may do the same. Its size stays limited to the logs the catalog names (above). The target is
+        # rebuilt from its three fields, so nothing else an edited journal adds to it is used.
+        $log = [string](Get-PlField $Target 'log')
+        $clean = [pscustomobject]@{ kind = 'EventLog'; log = $log; prop = 'Enabled' }
+        try { $s = Get-PlTargetState $clean } catch { return @{ Allowed = $false; Reason = $_.Exception.Message; Target = $Target; CheckId = '' } }
+        if (-not [bool](Get-PlField $s 'Exists' $false)) { return @{ Allowed = $false; Reason = "Event log '$log' does not exist on this system"; Target = $Target; CheckId = '' } }
+        if (Test-PlClassicEventLog -Log $log) { return @{ Allowed = $false; Reason = 'Palisade does not switch the classic logs (Application, System, Security and the like) on or off'; Target = $Target; CheckId = '' } }
+        return @{ Allowed = $true; Reason = 'Existing event log (switched on or off only)'; Target = $clean; CheckId = '' }
+    }
     return @{ Allowed = $false; Reason = "$kind targets must match a catalog setting"; Target = $Target; CheckId = '' }
 }
 
@@ -575,6 +586,8 @@ $script:PlActionEffects = @{
     'End process'               = 'The program stops at once and loses whatever it had not saved. Its memory is discarded, so capture it first if this may be an incident. Processes it started keep running, and whatever launched it (a service, a task, a startup entry) can start it again.'
     'Remove WMI subscription'   = 'The command or script this subscription runs no longer starts when its event occurs. Management software that registered it for its own work loses that function.'
     'Stop sharing'              = 'The folder is no longer reachable over the network. Everyone connected to it is disconnected at once, and files they have open can lose changes that were not saved. The folder and its files stay on this PC.'
+    'Disable log'               = 'The log stops recording at once. What it already holds stays until it is cleared, but nothing new is written, so whatever reads this log, a person or a monitoring tool, sees nothing more from it.'
+    'Enable log'                = 'The log starts recording at once, fills up to its maximum size and then overwrites its oldest events. It can hold names, addresses or documents from what it records.'
     'Move to quarantine'        = 'The file no longer starts at sign-in. A program it has already started keeps running until it is ended or the user signs out.'
 }
 

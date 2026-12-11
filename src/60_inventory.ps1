@@ -2463,6 +2463,130 @@ function Get-PlInvSoftware {
     }
 }
 
+function Get-PlWatchedLogTable {
+    <#
+    .SYNOPSIS
+        Returns the event logs that record what attackers do, each with what it records and how a disabled one
+        is treated.
+    .DESCRIPTION
+        Pure. Tier Keep: logs Windows 10 and 11 write by default (as read on Windows 10 22H2) and that detection
+        relies on; one that is switched off is a finding of LOG-CHANNELS (ATT&CK T1685.001). Tier Check: logs
+        Windows leaves off, which a check of their own (in Check) turns on; the row points to that check. Keys
+        are log names, compared without regard to case.
+    #>
+    $t = (New-PlMap)
+    $keep = {
+        param([string]$Name, [string]$Why)
+        $t[$Name] = [pscustomobject]@{ Tier = 'Keep'; Why = $Why; Check = '' }
+    }
+    $check = {
+        param([string]$Name, [string]$Why, [string]$CheckId)
+        $t[$Name] = [pscustomobject]@{ Tier = 'Check'; Why = $Why; Check = $CheckId }
+    }
+    & $keep 'Microsoft-Windows-PowerShell/Operational' 'PowerShell script block and module logging (events 4104 and 4103) are written here.'
+    & $keep 'PowerShellCore/Operational' 'PowerShell 7 script block and module logging are written here.'
+    & $keep 'Microsoft-Windows-WMI-Activity/Operational' 'Records WMI errors and the registration of permanent WMI event subscriptions (event 5861), a way to persist.'
+    & $keep 'Microsoft-Windows-Windows Firewall With Advanced Security/Firewall' 'Records firewall rules being added, changed or deleted, and firewall settings changing.'
+    & $keep 'Microsoft-Windows-TerminalServices-LocalSessionManager/Operational' 'Records Remote Desktop and console sign-ins, reconnections and sign-outs.'
+    & $keep 'Microsoft-Windows-TerminalServices-RemoteConnectionManager/Operational' 'Records incoming Remote Desktop connections with the address they came from.'
+    & $keep 'Microsoft-Windows-RemoteDesktopServices-RdpCoreTS/Operational' 'Records Remote Desktop connection attempts at the network level, with the client address.'
+    & $keep 'Microsoft-Windows-Bits-Client/Operational' 'Records BITS transfer jobs and the addresses they download from (ATT&CK T1197).'
+    & $keep 'Microsoft-Windows-CodeIntegrity/Operational' 'Records drivers and files that code integrity blocked or would have blocked.'
+    & $keep 'Microsoft-Windows-NTLM/Operational' 'Records NTLM authentication when NTLM auditing is turned on.'
+    & $keep 'Microsoft-Windows-SMBServer/Security' 'Records SMB server security events, such as connections refused for missing signing or encryption.'
+    & $keep 'Microsoft-Windows-SMBClient/Security' 'Records SMB client security events for connections to other computers'' shares.'
+    & $keep 'Microsoft-Windows-WinRM/Operational' 'Records WinRM sessions, which PowerShell remoting runs over (ATT&CK T1021.006).'
+    & $keep 'Microsoft-Windows-AppLocker/EXE and DLL' 'Records which programs and DLLs AppLocker allowed or blocked.'
+    & $keep 'Microsoft-Windows-AppLocker/MSI and Script' 'Records which installers and scripts AppLocker allowed or blocked.'
+    & $keep 'Microsoft-Windows-Shell-Core/Operational' 'Records the commands Windows starts from the Run and RunOnce keys at sign-in.'
+    & $keep 'Microsoft-Windows-Sysmon/Operational' 'Sysmon writes everything it records here.'
+    & $check 'Microsoft-Windows-TaskScheduler/Operational' 'Records every scheduled task start, action and result.' 'LOG-TASKSCHED'
+    & $check 'Microsoft-Windows-DNS-Client/Operational' 'Records the names this PC looks up in DNS.' 'LOG-DNSCLIENT'
+    & $check 'Microsoft-Windows-DriverFrameworks-UserMode/Operational' 'Records USB and other devices handled by user-mode drivers being connected.' 'LOG-USBDEVICES'
+    & $check 'Microsoft-Windows-PrintService/Operational' 'Records print jobs and printer drivers being added.' 'LOG-PRINTSVC'
+    return $t
+}
+
+function Format-PlLogSize {
+    <#
+    .SYNOPSIS
+        Formats a size in bytes as megabytes with one decimal, for the event log rows.
+    .PARAMETER Bytes
+        The size, or $null when it is not known.
+    #>
+    param($Bytes)
+    if ($null -eq $Bytes) { return 'unknown' }
+    return ('{0:N1} MB' -f ([double]$Bytes / 1048576))
+}
+
+function Get-PlInvEventLogs {
+    <#
+    .SYNOPSIS
+        Lists every event log with whether it records, and an action to switch it on or off.
+    .DESCRIPTION
+        One row per log (channel). A log that records attacks and is switched off is a finding of LOG-CHANNELS;
+        an analytic or debug log that is on (Windows ships them off) is marked not default. Each log gets
+        Enable log or Disable log, through the EventLog target that the checks use, so the change is journaled
+        and can be restored. The classic logs (Application, System, Security and the like) get no action:
+        Palisade does not switch them off. Neither does a log whose settings could not be read.
+    #>
+    $watched = Get-PlWatchedLogTable
+    $chanRoot = 'HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\WINEVT\Channels\'
+    foreach ($l in @(Get-PlEventLogTable)) {
+        $name = [string]$l.Name
+        $loc = $chanRoot + $name
+        if ($l.Classic) { $loc = 'HKLM\SYSTEM\CurrentControlSet\Services\EventLog\' + $name }
+        $it = New-PlInvItem -Kind 'EventLog' -Name $name -Path ([Environment]::ExpandEnvironmentVariables([string]$l.File)) -Location $loc
+        $it.Origin = 'Windows'
+        if ($l.Error) {
+            $it.State = 'Unreadable'
+            $it.Detail = 'Its settings could not be read: ' + [string]$l.Error
+            $it.ReasonList.Add('Settings could not be read')
+            Complete-PlInvItem $it
+            continue
+        }
+        $on = [bool]$l.Enabled
+        $it.State = 'Disabled'; if ($on) { $it.State = 'Enabled' }
+        $records = 'none'; if ($null -ne $l.Records) { $records = ('{0:N0}' -f [long]$l.Records) }
+        $last = ''; if ($null -ne $l.LastWrite) { $last = '; last written ' + ([datetime]$l.LastWrite).ToString('yyyy-MM-dd HH:mm') }
+        $it.Detail = ('Type: {0}; records: {1}; file {2} of at most {3}; when full: {4}; provider: {5}{6}' -f $l.Type, $records, (Format-PlLogSize $l.FileBytes), (Format-PlLogSize $l.MaxBytes), $l.Mode, $l.Provider, $last)
+        $w = $null
+        if ($watched.ContainsKey($name)) { $w = $watched[$name] }
+        $analytic = ([string]$l.Type -in @('Analytical', 'Debug'))
+        if ($null -ne $w) {
+            if ($on) { $it.ReasonList.Add('Records attack activity: ' + $w.Why) }
+            elseif ($w.Tier -eq 'Keep') {
+                Add-PlReason $it 40 ('Switched off, although it records attack activity: ' + $w.Why)
+                Add-PlFinding $it 'LOG-CHANNELS'
+                $it.NonDefault = $true
+            }
+            else {
+                $it.ReasonList.Add(('Off, as Windows leaves it; check {0} turns it on. {1}' -f $w.Check, $w.Why))
+                $it.Related = [string]$w.Check
+            }
+        }
+        if ($analytic -and $on) {
+            Add-PlReason $it 5 'Analytic or debug log switched on: Windows ships these off, and they can write many events'
+            $it.NonDefault = $true
+        }
+        if (-not $l.Classic) {
+            $tg = [pscustomobject]@{ kind = 'EventLog'; log = $name; prop = 'Enabled' }
+            if ($on) {
+                $note = ''
+                if ($null -ne $w) { $note = 'LOWERS PROTECTION: Switches off a log that records attack activity. ' + $w.Why }
+                $it.Actions = @([pscustomobject]@{ Label = 'Disable log'; Target = $tg; Desired = [pscustomobject]@{ Exists = $true; Value = $false }; CheckId = 'LOG-CHANNELS'; Title = 'Disable event log ' + $name; Note = $note })
+            }
+            else {
+                $note = ''
+                if ($analytic) { $note = 'Enabling an analytic or debug log clears the events it holds, and such a log can write many events while it is on.' }
+                $it.Actions = @([pscustomobject]@{ Label = 'Enable log'; Target = $tg; Desired = [pscustomobject]@{ Exists = $true; Value = $true }; CheckId = 'LOG-CHANNELS'; Title = 'Enable event log ' + $name; Note = $note })
+            }
+        }
+        else { $it.ReasonList.Add('Classic log: Palisade does not switch it on or off') }
+        Complete-PlInvItem $it
+    }
+}
+
 # Which checks each collector feeds: when a collector fails, these checks have no answer (they must not pass).
 # tools/pslint.py compares this table with the Add-PlFinding calls in the collectors.
 $script:PlInvFeeds = [ordered]@{
@@ -2476,6 +2600,7 @@ $script:PlInvFeeds = [ordered]@{
     Network     = @('FW-RULES', 'NET-SHARES', 'PERS-LISTENERS', 'RA-RMM')
     Software    = @('RA-RMM', 'UPD-EOLSOFT')
     StoreApps   = @('RA-RMM', 'UPD-EOLSOFT', 'EXEC-STOREAPPS')
+    EventLogs   = @('LOG-CHANNELS')
 }
 
 function Add-PlInvError {
@@ -2572,6 +2697,7 @@ function Get-PlInventory {
         Network     = 'Get-PlInvNetwork'
         Software    = 'Get-PlInvSoftware'
         StoreApps   = 'Get-PlInvStoreApps'
+        EventLogs   = 'Get-PlInvEventLogs'
     }
     $script:Pl.InvErrors = (New-PlMap)
     $script:Pl.SlowMatchMs = 0

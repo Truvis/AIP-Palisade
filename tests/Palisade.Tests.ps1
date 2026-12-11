@@ -730,7 +730,7 @@ Describe 'Providers added in 1.3 (features on demand, event log enablement, TPM+
         Mock Get-PlRegValues { @() }
         Mock Get-PlRegSubKeyNames { @() }
         foreach ($c in @('Get-PlServiceTable', 'Get-PlAuditTable', 'Get-PlSecPolTable', 'Get-PlMpPreference', 'Get-NetFirewallProfile', 'Get-NetFirewallRule',
-                'Initialize-PlFeatureCache', 'Get-ScheduledTask', 'Get-PlStartupEntries', 'Get-PlStartupItemEntries')) {
+                'Initialize-PlFeatureCache', 'Get-ScheduledTask', 'Get-PlStartupEntries', 'Get-PlStartupItemEntries', 'Get-PlEventLogTable')) {
             Mock -CommandName $c -MockWith { throw 'not read in this test' }
         }
         $e = @(Get-PlSnapshotEntries | Where-Object { $_.Key -eq 'MPPREF|DISABLEREALTIMEMONITORING' })
@@ -748,6 +748,137 @@ Describe 'Providers added in 1.3 (features on demand, event log enablement, TPM+
         (Test-PlBitLockerPin -Check $null -Inventory $null).Status | Should -Be 'Pass'
         Mock Get-CimInstance { @([pscustomobject]@{ ProtectionStatus = 0 }) }
         (Test-PlBitLockerPin -Check $null -Inventory $null).Status | Should -Be 'N/A'
+    }
+}
+
+Describe 'Event logs (1.11.0): every log listed, switched on or off, and restored' {
+    BeforeAll {
+        # Rows as Get-PlEventLogTable returns them, one of each kind of log the collector treats differently.
+        function script:New-TestLog([string]$Name, $Enabled, [string]$Type = 'Operational', [bool]$Classic = $false, [string]$Err = '') {
+            [pscustomobject]@{ Name = $Name; Enabled = $Enabled; Type = $Type; Classic = $Classic; Mode = 'Circular'; MaxBytes = 1052672
+                Records = 12; FileBytes = 69632; LastWrite = [datetime]'2026-12-01T10:00:00'; File = '%SystemRoot%\System32\Winevt\Logs\x.evtx'; Provider = 'P'; Error = $Err }
+        }
+    }
+    It 'lists each log with its state and the one action that switches it' {
+        Mock Get-PlEventLogTable {
+            New-TestLog 'Microsoft-Windows-PowerShell/Operational' $true
+            New-TestLog 'Microsoft-Windows-WMI-Activity/Operational' $false
+            New-TestLog 'Microsoft-Windows-DNS-Client/Operational' $false
+            New-TestLog 'Security' $true 'Administrative' $true
+            New-TestLog 'Microsoft-Windows-Foo/Analytic' $true 'Analytical'
+            New-TestLog 'Microsoft-Windows-Bar/Debug' $false 'Debug'
+            New-TestLog 'Microsoft-Windows-Broken/Operational' $null 'Operational' $false 'access denied'
+        }
+        $items = @(Get-PlInvEventLogs)
+        $items.Count | Should -Be 7
+        $by = @{}; foreach ($i in $items) { $by[$i.Name] = $i }
+        foreach ($i in $items) { $i.Kind | Should -Be 'EventLog' }
+
+        $ps = $by['Microsoft-Windows-PowerShell/Operational']
+        $ps.State | Should -Be 'Enabled'
+        $ps.Severity | Should -Be 'Info'
+        @($ps.Actions).Count | Should -Be 1
+        $ps.Actions[0].Label | Should -Be 'Disable log'
+        $ps.Actions[0].Note | Should -Match '^LOWERS PROTECTION: '
+        $ps.Actions[0].Desired.Value | Should -BeFalse
+        Get-PlTargetKey $ps.Actions[0].Target | Should -Be 'EventLog|MICROSOFT-WINDOWS-POWERSHELL/OPERATIONAL|ENABLED'
+        $ps.Detail | Should -Match 'records: 12; file 0\.1 MB of at most 1\.0 MB; when full: Circular'
+
+        $wmi = $by['Microsoft-Windows-WMI-Activity/Operational']
+        $wmi.FindingText | Should -Be 'LOG-CHANNELS'
+        $wmi.Severity | Should -Be 'Medium'
+        $wmi.NonDefault | Should -BeTrue
+        $wmi.Actions[0].Label | Should -Be 'Enable log'
+        $wmi.Actions[0].Desired.Value | Should -BeTrue
+
+        $dns = $by['Microsoft-Windows-DNS-Client/Operational']
+        $dns.FindingText | Should -Be ''
+        $dns.Related | Should -Be 'LOG-DNSCLIENT'
+        $dns.NonDefault | Should -BeFalse
+
+        @($by['Security'].Actions).Count | Should -Be 0
+        $by['Security'].Reasons | Should -Match 'Classic log'
+        $by['Security'].Location | Should -Be 'HKLM\SYSTEM\CurrentControlSet\Services\EventLog\Security'
+
+        $on = $by['Microsoft-Windows-Foo/Analytic']
+        $on.NonDefault | Should -BeTrue
+        $on.Actions[0].Label | Should -Be 'Disable log'
+        $on.Actions[0].Note | Should -Be ''
+        $by['Microsoft-Windows-Bar/Debug'].Actions[0].Note | Should -Match 'clears the events it holds'
+
+        $broken = $by['Microsoft-Windows-Broken/Operational']
+        $broken.State | Should -Be 'Unreadable'
+        @($broken.Actions).Count | Should -Be 0
+        $broken.Detail | Should -Match 'access denied'
+    }
+    It 'points every log that a check turns on at that check, and that check at that log' {
+        $t = Get-PlWatchedLogTable
+        foreach ($name in @($t.Keys)) {
+            $w = $t[$name]
+            $w.Why | Should -Match '\.$' -Because $name
+            if ($w.Tier -eq 'Keep') { $w.Check | Should -Be ''; continue }
+            $w.Tier | Should -Be 'Check'
+            $chk = Get-PlCheckById $w.Check
+            $chk | Should -Not -BeNullOrEmpty -Because $w.Check
+            $tg = @($chk.targets)[0]
+            $tg.kind | Should -Be 'EventLog'
+            $tg.log | Should -Be $name
+            $tg.prop | Should -Be 'Enabled'
+        }
+        # The inventory check the Keep logs report to is fed by the event log collector.
+        $script:PlInvFeeds['EventLogs'] | Should -Contain 'LOG-CHANNELS'
+    }
+    It 'lets a change file switch an existing log on or off, and nothing more' {
+        Mock Test-PlClassicEventLog { $false }
+        Mock Get-PlTargetState { [pscustomobject]@{ Exists = $true; Value = $false } }
+        $r = Test-PlTargetAllowed -Target ([pscustomobject]@{ kind = 'EventLog'; log = 'Microsoft-Windows-Foo/Operational'; prop = 'Enabled'; readonly = $false; reversible = $false })
+        $r.Allowed | Should -BeTrue
+        @($r.Target.PSObject.Properties.Name) -join ',' | Should -Be 'kind,log,prop'
+        # Its size stays with the logs the catalog names.
+        $size = Test-PlTargetAllowed -Target ([pscustomobject]@{ kind = 'EventLog'; log = 'Microsoft-Windows-Foo/Operational' })
+        $size.Allowed | Should -BeFalse
+        $size.Reason | Should -Match 'must match a catalog setting'
+        Mock Test-PlClassicEventLog { $true }
+        $classic = Test-PlTargetAllowed -Target ([pscustomobject]@{ kind = 'EventLog'; log = 'Application'; prop = 'Enabled' })
+        $classic.Allowed | Should -BeFalse
+        $classic.Reason | Should -Match 'classic logs'
+        Mock Test-PlClassicEventLog { $false }
+        Mock Get-PlTargetState { [pscustomobject]@{ Exists = $false; Value = $null } }
+        (Test-PlTargetAllowed -Target ([pscustomobject]@{ kind = 'EventLog'; log = 'Microsoft-Windows-Nope/Operational'; prop = 'Enabled' })).Reason | Should -Match 'does not exist'
+    }
+    It 'switches a log with wevtutil, and never a classic one' {
+        $script:EvArgs = New-Object System.Collections.Generic.List[string]
+        Mock Invoke-PlNative { $script:EvArgs.Add(($Arguments -join ' ')); [pscustomobject]@{ ExitCode = 0; Output = @() } }
+        Mock Test-PlClassicEventLog { $false }
+        Set-PlEventLogState -Log 'Microsoft-Windows-DNS-Client/Operational' -Desired ([pscustomobject]@{ Exists = $true; Value = $true }) -Prop 'Enabled'
+        Set-PlEventLogState -Log 'Microsoft-Windows-Foo/Analytic' -Desired ([pscustomobject]@{ Exists = $true; Value = $false }) -Prop 'Enabled'
+        (@($script:EvArgs) -join ' | ') | Should -Be 'sl Microsoft-Windows-DNS-Client/Operational /e:true /q:true | sl Microsoft-Windows-Foo/Analytic /e:false /q:true'
+        Mock Test-PlClassicEventLog { $true }
+        { Set-PlEventLogState -Log 'Security' -Desired ([pscustomobject]@{ Exists = $true; Value = $false }) -Prop 'Enabled' } | Should -Throw '*classic log*'
+        $script:EvArgs.Count | Should -Be 2
+    }
+    It 'says what switching a log on or off does' {
+        foreach ($l in @('Disable log', 'Enable log')) { (Get-PlActionEffects -Label $l).Length | Should -BeGreaterThan 40 -Because $l }
+    }
+    It 'records whether each log is on in a snapshot, once, and leaves the area out against an older reference' {
+        Mock Get-PlCatalog { [pscustomobject]@{ checks = @([pscustomobject]@{ id = 'LOG-DNSCLIENT'; title = 't'; targets = @([pscustomobject]@{ kind = 'EventLog'; log = 'Microsoft-Windows-DNS-Client/Operational'; prop = 'Enabled' }) }) } }
+        Mock Get-PlTargetState { [pscustomobject]@{ Exists = $true; Value = $false } }
+        Mock Get-PlRegValues { @() }
+        Mock Get-PlRegSubKeyNames { @() }
+        foreach ($c in @('Get-PlServiceTable', 'Get-PlAuditTable', 'Get-PlSecPolTable', 'Get-PlMpPreference', 'Get-NetFirewallProfile', 'Get-NetFirewallRule',
+                'Initialize-PlFeatureCache', 'Get-ScheduledTask', 'Get-PlStartupEntries', 'Get-PlStartupItemEntries')) {
+            Mock -CommandName $c -MockWith { throw 'not read in this test' }
+        }
+        Mock Get-PlEventLogTable {
+            New-TestLog 'Microsoft-Windows-DNS-Client/Operational' $true
+            New-TestLog 'Microsoft-Windows-Foo/Operational' $true
+            New-TestLog 'Microsoft-Windows-Broken/Operational' $null 'Operational' $false 'access denied'
+        }
+        $e = @(Get-PlSnapshotEntries | Where-Object { $_.Key -like 'EVENTLOG|*' })
+        ($e | ForEach-Object { $_.Area + ' ' + $_.Key + '=' + $_.Value }) -join ' | ' | Should -Be ('Setting EVENTLOG|MICROSOFT-WINDOWS-DNS-CLIENT/OPERATIONAL|ENABLED=Disabled | ' +
+            'EventLog EVENTLOG|MICROSOFT-WINDOWS-FOO/OPERATIONAL|ENABLED=Enabled | EventLog EVENTLOG|MICROSOFT-WINDOWS-BROKEN/OPERATIONAL|ENABLED=(unreadable)')
+        $old = [pscustomobject]@{ areas = @('Setting', 'Policy', 'Service', 'Audit', 'SecPol', 'Defender', 'Firewall', 'FirewallRule', 'Feature', 'Task', 'StartupKey', 'StartupItem'); entries = @() }
+        (Get-PlSnapshotSkip -Reference $old -Unread @())['EventLog'] | Should -Match 'older Palisade'
     }
 }
 

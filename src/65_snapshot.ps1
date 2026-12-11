@@ -9,7 +9,7 @@ $script:PlSnapshotFormat = 1
 # Every area a snapshot of this version holds. A reference saved by a version that did not record an area lists
 # its own areas (or none, before 1.10.0): an area it lacks is left out of a comparison, not read as "all removed".
 $script:PlSnapshotBaseAreas = @('Setting', 'Policy', 'Service', 'Audit', 'SecPol', 'Defender', 'Firewall', 'FirewallRule', 'Feature', 'Task')
-$script:PlSnapshotAreas = @($script:PlSnapshotBaseAreas) + @('StartupKey', 'StartupItem')
+$script:PlSnapshotAreas = @($script:PlSnapshotBaseAreas) + @('StartupKey', 'StartupItem', 'EventLog')
 # A snapshot of a busy computer is about 1 MB. A file somebody hands over is read into memory whole.
 $script:PlMaxSnapshotBytes = 67108864
 $script:PlMaxPolicyKeys = 5000
@@ -316,6 +316,17 @@ function Get-PlSnapshotEntries {
         }
     }
     catch { Add-PlSnapshotUnread -Area 'Task' -Why $_.Exception.Message }
+    # Whether each event log records. The logs a check names are already recorded above, under Setting, with the
+    # same key; $add keeps the first. A reference saved before 1.11.0 has no EventLog area, and the comparison
+    # then leaves this area out and says so (Get-PlSnapshotSkip).
+    try {
+        foreach ($l in @(Get-PlEventLogTable)) {
+            $st = '(unreadable)'
+            if (-not $l.Error) { $st = 'Disabled'; if ($l.Enabled) { $st = 'Enabled' } }
+            & $add 'EventLog' ('EventLog|' + [string]$l.Name + '|Enabled') $st ('Event log enabled ' + [string]$l.Name) ''
+        }
+    }
+    catch { Add-PlSnapshotUnread -Area 'EventLog' -Why $_.Exception.Message }
 
     Send-PlMessage -Type 'Progress' -Data @{ Text = 'Snapshot: startup and load locations...' }
     try {
