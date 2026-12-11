@@ -62,12 +62,14 @@ Each feature was run on the PC above, checked against what Windows itself report
 | Inventory actions (10 kinds) | On items made for the test: disable a firewall rule, remove two startup values, stop and disable a service, remove a WMI subscription, remove a Run value, quarantine a Startup file, disable a task, stop a share, end a process | All Applied; the WMI one failed first, fixed (R-119); the seven that the journal can undo were restored |
 | Optional features | Read under both editions; Telnet Client turned off under PowerShell 7 (dism.exe), restored on through the journal, turned off under 5.1 (DISM cmdlets) | Applied each time; feature reads fixed for PowerShell 7 from the Store (R-127) |
 | Snapshot and compare | `-Snapshot`, `-CompareTo`, the window's comparison | After every test, no setting differed from the snapshot; a 1.10.0 snapshot compared falsely, fixed (R-128) |
+| Without administrator rights | `-About`, a scan and an `-Apply` under a token without them (`runas /trustlevel:0x20000`) | `-About` and the scan ran (36 checks NeedsAdmin, data in `%LOCALAPPDATA%\Palisade`); `-Apply` stopped with exit code 3 and the value it would have changed was as before |
+| Getting and starting it | The file alone, downloaded with `Invoke-WebRequest`; a copy with the mark of a download, under 5.1 (policy Restricted, the Windows default) and PowerShell 7 (RemoteSigned), with and without `-ExecutionPolicy Bypass` and `Unblock-File` | The lone file runs and lists its nine profiles. Restricted refuses it until `-ExecutionPolicy Bypass`; RemoteSigned refuses the marked copy until `Unblock-File` or `-ExecutionPolicy Bypass`, as the README says |
 | Window | Built with a real scan; every tab, the details window, two reviews and About drawn in Light and Graphite | Drawn as the Screenshots show; not clicked by anyone |
 | Lockout guard | Reviews over Remote Desktop | Remote Desktop off, `FW-PUBLICSHIELD` and `MSB-10537` start unticked with LOCKOUT RISK (R-117) |
 
 Combinations are not run by hand. The Python harnesses enumerate them, and the Pester suites replay their corpora against the real functions on Windows. Every one passed here: 4,194,304 command-line parameter combinations; 87,620 check and Windows-variant combinations with 64,284 harden, restore and replay round trips; 11,414 sequences of three operations; 61,224 check rows of the window; 237 startup-location cases.
 
-Not run: `-NoElevate`, which only matters when the window starts without elevation; the changes that end the session or that the journal cannot undo, as above; any click in the window.
+Not run: the window without elevation, and `-NoElevate`, which only matters there; Explorer's **Run with PowerShell** (the README says what Windows runs for it, read from the registry); the changes that end the session or that the journal cannot undo, as above; any click in the window.
 
 ### Residual risks for 1.10.1
 
