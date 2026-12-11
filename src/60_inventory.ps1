@@ -853,6 +853,116 @@ function Get-PlInvProcesses {
     }
 }
 
+# Programs that run many unrelated things: service and COM hosts, script and command interpreters, the shell. A
+# process of one of them is linked to a scheduled task or startup entry only when the whole command line matches,
+# never by its program file alone (Add-PlStarterActions), or every rundll32.exe would be offered every Run value
+# that uses rundll32.exe.
+$script:PlSharedHostRe = '^(?i)(?:svchost|dllhost|rundll32|regsvr32|conhost|taskhostw|taskhost|sihost|explorer|runtimebroker|backgroundtaskhost|wmiprvse|msiexec|cmd|powershell|pwsh|powershell_ise|wscript|cscript|mshta|java|javaw|python|pythonw|py|node|wsl|bash)\.exe$'
+
+function ConvertTo-PlCommandKey {
+    <#
+    .SYNOPSIS
+        Returns a command line in the form two spellings of the same command share, to compare them.
+    .DESCRIPTION
+        Pure. %VARIABLES% are expanded, double quotes dropped, each run of white space made one space, and the
+        letters lowered. An empty command gives ''.
+    .PARAMETER Command
+        The command line.
+    #>
+    param([string]$Command)
+    if (-not $Command) { return '' }
+    $t = ([string](Expand-PlEnv $Command)).Replace('"', '')
+    return ([regex]::Replace($t, '\s+', ' ').Trim()).ToLowerInvariant()
+}
+
+function Add-PlStarterActions {
+    <#
+    .SYNOPSIS
+        Gives each running process the actions of what starts it, so that it can be disabled or enabled from the
+        process row as well as from its own row.
+    .DESCRIPTION
+        Pure: it reads the items and sets only the Actions of the Process items. What starts a process is a
+        service that runs in it (the same process id), or a scheduled task or startup entry (a Run value, a file
+        in a Startup folder) whose program is the program of the process. For a shared program such as
+        svchost.exe or powershell.exe ($script:PlSharedHostRe) a task or entry counts only when its whole command
+        line is the one the process runs (ConvertTo-PlCommandKey).
+        Each action is a copy of the one on the row of that service, task or entry, with the same target and
+        desired state, so it is planned, reviewed, applied and journaled exactly as from that row; its label
+        names what it changes ('Stop and disable service: Spooler'), its note says how that starts the process,
+        and Starter marks it. Disabling what starts a process does not end the copy that runs now: End process
+        does that. Actions an earlier call added are replaced, so it runs again after a part of the inventory
+        was read again, and a process whose service is now disabled is offered to enable it.
+    .PARAMETER Items
+        Inventory items: the whole list of the Running & persistence tab.
+    #>
+    param([object[]]$Items)
+    # Runs on the window's thread after every scan, over the whole list: foreach statements, not pipelines.
+    $procs = New-Object System.Collections.Generic.List[object]
+    $starters = New-Object System.Collections.Generic.List[object]
+    foreach ($i in @($Items)) {
+        if ($null -eq $i) { continue }
+        $kind = [string]$i.Kind
+        if ($kind -eq 'Process') { $procs.Add($i) }
+        elseif ($kind -eq 'Service' -or $kind -eq 'Task' -or $kind -eq 'Autorun') { $starters.Add($i) }
+    }
+    if ($procs.Count -eq 0) { return }
+    $byPid = (New-PlMap); $byPath = (New-PlMap); $byCmd = (New-PlMap)
+    $add = { param($map, [string]$key, $item) if (-not $map.ContainsKey($key)) { $map[$key] = New-Object System.Collections.Generic.List[object] }; $map[$key].Add($item) }
+    foreach ($i in $starters) {
+        $kind = [string]$i.Kind
+        $has = $false
+        foreach ($a in @($i.Actions)) { if ($null -ne $a) { $has = $true; break } }
+        if (-not $has) { continue }
+        if ($kind -eq 'Service') {
+            $sid = [int](Get-PlField $i 'ProcessId' 0)
+            if ($sid -gt 0) { & $add $byPid ([string]$sid) $i }
+        }
+        elseif ($kind -eq 'Task' -or $kind -eq 'Autorun') {
+            if ([string]$i.Path) { & $add $byPath ([string]$i.Path) $i }
+            $ck = ConvertTo-PlCommandKey -Command ([string]$i.Command)
+            if ($ck) { & $add $byCmd $ck $i }
+        }
+    }
+    foreach ($p in $procs) {
+        $own = New-Object System.Collections.Generic.List[object]
+        foreach ($a in @($p.Actions)) { if ($null -ne $a -and -not [bool](Get-PlField $a 'Starter' $false)) { $own.Add($a) } }
+        $from = New-Object System.Collections.Generic.List[object]
+        $procId = [string][int](Get-PlField $p 'ProcessId' 0)
+        if ($byPid.ContainsKey($procId)) { $from.AddRange($byPid[$procId]) }
+        $path = [string]$p.Path
+        if ($path -and (Get-PlLeafName -Path $path) -notmatch $script:PlSharedHostRe -and $byPath.ContainsKey($path)) { $from.AddRange($byPath[$path]) }
+        $ck = ConvertTo-PlCommandKey -Command ([string]$p.Command)
+        if ($ck -and $byCmd.ContainsKey($ck)) { $from.AddRange($byCmd[$ck]) }
+        $acts = New-Object System.Collections.Generic.List[object]
+        $seen = New-Object System.Collections.Generic.HashSet[string]
+        foreach ($src in $from) {
+            if (-not $seen.Add([string]$src.Id)) { continue }
+            foreach ($a in @($src.Actions)) {
+                if ($null -eq $a) { continue }
+                if ([string]$src.Kind -eq 'Service') {
+                    $name = [string](Get-PlField (Get-PlField $a 'Target') 'name' $src.Name)
+                    $how = 'The service {0} runs in this process.' -f $name
+                }
+                elseif ([string]$src.Kind -eq 'Task') { $name = [string]$src.Name; $how = 'The scheduled task {0} starts this program.' -f $name }
+                else { $name = [string]$src.Name; $how = 'The startup entry {0} in {1} starts this program.' -f $name, [string]$src.Location }
+                # Properties set directly: Add-Member costs about a millisecond each, and there are hundreds of copies.
+                $copy = $a.PSObject.Copy()
+                foreach ($f in @(@('Label', ([string]$a.Label + ': ' + $name)), @('Note', (($how + ' ' + [string](Get-PlField $a 'Note' '')).Trim())), @('Starter', $true))) {
+                    $prop = $copy.PSObject.Properties[[string]$f[0]]
+                    if ($null -ne $prop) { $prop.Value = $f[1] }
+                    else { $copy.PSObject.Properties.Add((New-Object System.Management.Automation.PSNoteProperty([string]$f[0], $f[1]))) }
+                }
+                $acts.Add($copy)
+            }
+        }
+        $own.AddRange($acts)
+        $p.Actions = $own.ToArray()
+        # The details window lists the actions from this text, which Complete-PlInvItem wrote before these were added.
+        $names = foreach ($a in $p.Actions) { [string]$a.Label }
+        $p.ActionText = (@($names) -join ' | ')
+    }
+}
+
 function Get-PlServiceDll {
     <#
     .SYNOPSIS
@@ -2590,6 +2700,97 @@ function Get-PlInvEventLogs {
     }
 }
 
+function Get-PlAuditCatalog {
+    <#
+    .SYNOPSIS
+        Returns the audit policy subcategories with the events each writes, in the order of the table.
+    .DESCRIPTION
+        Pure. Reads $script:PlAuditSubcategories and $script:PlAuditEvents (05_data.ps1). Each entry has Guid (in
+        braces, upper case), Category, Name and Events (an array); each event has Id, Type (S, F, SF or empty) and
+        Title.
+    #>
+    $byName = (New-PlMap)
+    $list = New-Object System.Collections.Generic.List[object]
+    foreach ($row in $script:PlAuditSubcategories) {
+        $p = ([string]$row).Split('|')
+        $e = [pscustomobject]@{ Guid = $p[0].ToUpperInvariant(); Category = $p[1]; Name = $p[2]; Events = (New-Object System.Collections.Generic.List[object]) }
+        $byName[$p[2]] = $e
+        $list.Add($e)
+    }
+    foreach ($row in $script:PlAuditEvents) {
+        # The title is the last field and may itself hold a |.
+        $p = ([string]$row).Split([char[]]@('|'), 4)
+        if (-not $byName.ContainsKey($p[0])) { throw ("The audit event row '{0}' names no subcategory." -f $row) }
+        $byName[$p[0]].Events.Add([pscustomobject]@{ Id = [int]$p[1]; Type = $p[2]; Title = $p[3] })
+    }
+    # Plain arrays: @() around an empty generic list read from a property throws "Argument types do not match".
+    foreach ($e in $list) { $e.Events = $e.Events.ToArray() }
+    return $list.ToArray()
+}
+
+function Get-PlInvAuditPolicy {
+    <#
+    .SYNOPSIS
+        Lists every audit policy subcategory with what it records now, the Security log events it writes, and
+        actions to change what it records.
+    .DESCRIPTION
+        One row per subcategory of Get-PlAuditCatalog (60 on Windows 10 and 11), with the system setting read by
+        auditpol /backup (Get-PlAuditTable), which names subcategories by GUID, so the language of Windows does
+        not matter. The event ids are in the row's reasons, so typing 4624 in the search box finds Logon; the
+        details list each event with its title. Each row offers the other three settings (success and failure,
+        success only, failure only, none) through the Audit target the checks use, so a change is reviewed,
+        journaled and restored like any other, and is filed under the catalog check that sets the same
+        subcategory when there is one. A change that stops events being written is marked LOWERS PROTECTION.
+        Nothing here is a finding: the LOG-AUD checks judge the subcategories that matter most.
+    #>
+    $table = Get-PlAuditTable
+    $idx = Get-PlCatalogTargetIndex
+    # The four settings, as auditpol numbers them: bit 1 success, bit 2 failure.
+    $choices = @(
+        [pscustomobject]@{ Value = 3; Label = 'Set auditing to success and failure' }
+        [pscustomobject]@{ Value = 1; Label = 'Set auditing to success only' }
+        [pscustomobject]@{ Value = 2; Label = 'Set auditing to failure only' }
+        [pscustomobject]@{ Value = 0; Label = 'Switch auditing off' }
+    )
+    $states = @{ 3 = 'Success and Failure'; 1 = 'Success'; 2 = 'Failure'; 0 = 'No auditing' }
+    $marks = @{ 'S' = ' (success)'; 'F' = ' (failure)'; 'SF' = ' (success or failure)' }
+    foreach ($s in @(Get-PlAuditCatalog)) {
+        $it = New-PlInvItem -Kind 'Audit' -Name $s.Name -Location ('Audit policy\' + $s.Category)
+        $it.Origin = 'Windows'
+        $v = 0
+        if ($table.ContainsKey($s.Guid)) { $v = ([int]$table[$s.Guid]) -band 3 }
+        else { $it.ReasonList.Add('Not in what auditpol reported, so taken as no auditing') }
+        $it.State = $states[$v]
+        $ids = @($s.Events | ForEach-Object { [string]$_.Id })
+        if ($ids.Count -gt 0) { $it.ReasonList.Add('Events ' + ($ids -join ', ')) }
+        else { $it.ReasonList.Add('Microsoft lists no events for this subcategory') }
+        $lines = New-Object System.Collections.Generic.List[string]
+        $lines.Add(('Category {0}, subcategory GUID {1}. Records now: {2}. The events it writes to the Security log:' -f $s.Category, $s.Guid, $states[$v]))
+        foreach ($e in $s.Events) {
+            $m = ''
+            if ($marks.ContainsKey([string]$e.Type)) { $m = $marks[[string]$e.Type] }
+            $lines.Add(('{0}{1}: {2}' -f $e.Id, $m, $e.Title))
+        }
+        if ($ids.Count -eq 0) { $lines.Add('(none listed by Microsoft)') }
+        $it.Detail = ($lines -join "`n")
+        $cid = ''
+        $key = 'Audit|' + $s.Guid
+        if ($idx.ContainsKey($key)) { $cid = [string]$idx[$key].CheckId; $it.Related = $cid }
+        $tg = [pscustomobject]@{ kind = 'Audit'; guid = $s.Guid; sub = $s.Name }
+        $acts = foreach ($c in $choices) {
+            $want = [int]$c.Value
+            if ($want -eq $v) { continue }
+            # What is recorded now and would not be afterwards.
+            $lost = $v -band (-bnot $want)
+            $note = ''
+            if ($lost -ne 0) { $note = ('LOWERS PROTECTION: Windows stops writing the {0} events of {1} to the Security log.' -f $states[$lost].ToLowerInvariant(), $s.Name) }
+            [pscustomobject]@{ Label = [string]$c.Label; Target = $tg; Desired = [pscustomobject]@{ Exists = $true; Value = $want }; CheckId = $cid; Title = ('{0}: {1}' -f $c.Label, $s.Name); Note = $note }
+        }
+        $it.Actions = @($acts)
+        Complete-PlInvItem $it
+    }
+}
+
 # Which checks each collector feeds: when a collector fails, these checks have no answer (they must not pass).
 # tools/pslint.py compares this table with the Add-PlFinding calls in the collectors.
 $script:PlInvFeeds = [ordered]@{
@@ -2604,6 +2805,7 @@ $script:PlInvFeeds = [ordered]@{
     Software    = @('RA-RMM', 'UPD-EOLSOFT')
     StoreApps   = @('RA-RMM', 'UPD-EOLSOFT', 'EXEC-STOREAPPS')
     EventLogs   = @('LOG-CHANNELS')
+    AuditPolicy = @()
 }
 
 function Add-PlInvError {
@@ -2701,6 +2903,7 @@ function Get-PlInventory {
         Software    = 'Get-PlInvSoftware'
         StoreApps   = 'Get-PlInvStoreApps'
         EventLogs   = 'Get-PlInvEventLogs'
+        AuditPolicy = 'Get-PlInvAuditPolicy'
     }
     $script:Pl.InvErrors = (New-PlMap)
     $script:Pl.SlowMatchMs = 0

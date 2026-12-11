@@ -1,7 +1,8 @@
 #region ---------------------------------------------------------------- Themes and motion (WPF)
 # The look of the window. Colours have names ($script:PlThemeTable in 05_data.ps1) and the window definitions refer
 # to them as {DynamicResource Pl.<name>}; this file turns a theme into brushes, picks the theme from the Windows app
-# mode, and holds the control templates of the Light and Graphite themes. Classic keeps the stock Windows controls
+# mode, and holds the control templates of the themes with Palisade's own controls (Light, Graphite, Sand, Ocean,
+# Midnight, Forest: $script:PlThemeInfo in 05_data.ps1). Classic keeps the stock Windows controls
 # with the colours of version 1.7, and a Windows contrast theme gets the stock controls with the system colours.
 # Motion is three short entrances, switched off where Windows says not to animate.
 
@@ -9,16 +10,59 @@ $script:PlThemeRequested = 'Auto'
 $script:PlTheme = ''
 
 # The styles every window starts from, in two versions with the same keys. New-PlWindow puts one of them where a
-# window definition says <!--PL-BASE-STYLES-->. Stock: nothing but the keys, so the Windows look stays.
+# window definition says <!--PL-BASE-STYLES-->. Stock: the keys, and otherwise the Windows look.
+#
+# A yes/no column that only reports something (Needs restart, Can undo, Trusted) is a DataGridCheckBoxColumn with
+# ElementStyle PlGridCheck and CellStyle PlMarkCell. PlGridCheck draws no box: a check mark when the value is true
+# and nothing when it is false, so it does not look like something to click, and it takes no clicks or focus (a
+# click on a box with a one-way binding would replace the binding with the clicked value). The text that explains
+# a column is set on the column as ToolTipService.ToolTip; the header style and PlMarkCell show it when the pointer
+# is on the header or on a cell of that column. A column without one shows no tooltip of its own.
 $script:PlStylesStock = @'
     <Style x:Key="PlButton" TargetType="Button"/>
-    <Style x:Key="PlDataGrid" TargetType="DataGrid"/>
+    <Style x:Key="PlDataGrid" TargetType="DataGrid">
+      <Setter Property="MinRowHeight" Value="30"/>
+    </Style>
     <Style x:Key="PlToolTip" TargetType="ToolTip"/>
     <Style x:Key="PlGridCheck" TargetType="CheckBox">
       <Setter Property="IsHitTestVisible" Value="False"/>
       <Setter Property="Focusable" Value="False"/>
       <Setter Property="HorizontalAlignment" Value="Center"/>
-      <Setter Property="VerticalAlignment" Value="Top"/>
+      <Setter Property="VerticalAlignment" Value="Center"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="CheckBox">
+            <TextBlock x:Name="Mark" Text="" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="12" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=DataGridCell}}"/>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsChecked" Value="True"><Setter TargetName="Mark" Property="Text" Value="&#xE73E;"/></Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <Style TargetType="DataGridColumnHeader" BasedOn="{StaticResource {x:Type DataGridColumnHeader}}">
+      <Setter Property="Padding" Value="8,6"/>
+      <Setter Property="ToolTip" Value="{Binding Column.(ToolTipService.ToolTip), RelativeSource={RelativeSource Self}}"/>
+      <Setter Property="ToolTipService.ShowDuration" Value="60000"/>
+    </Style>
+    <Style TargetType="DataGridCell" BasedOn="{StaticResource {x:Type DataGridCell}}">
+      <Setter Property="Padding" Value="6,4"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="DataGridCell">
+            <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" SnapsToDevicePixels="True">
+              <ContentPresenter Margin="{TemplateBinding Padding}" VerticalAlignment="Center" SnapsToDevicePixels="{TemplateBinding SnapsToDevicePixels}"/>
+            </Border>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <Style TargetType="TabItem" BasedOn="{StaticResource {x:Type TabItem}}">
+      <Setter Property="Padding" Value="12,6"/>
+    </Style>
+    <Style x:Key="PlMarkCell" TargetType="DataGridCell" BasedOn="{StaticResource {x:Type DataGridCell}}">
+      <Setter Property="ToolTip" Value="{Binding Column.(ToolTipService.ToolTip), RelativeSource={RelativeSource Self}}"/>
+      <Setter Property="ToolTipService.ShowDuration" Value="60000"/>
     </Style>
 '@
 
@@ -126,15 +170,25 @@ $script:PlStylesOwn = @'
         </Setter.Value>
       </Setter>
     </Style>
-    <Style x:Key="PlGridCheck" TargetType="CheckBox" BasedOn="{StaticResource {x:Type CheckBox}}">
+    <Style x:Key="PlGridCheck" TargetType="CheckBox">
       <Setter Property="IsHitTestVisible" Value="False"/>
       <Setter Property="Focusable" Value="False"/>
       <Setter Property="HorizontalAlignment" Value="Center"/>
       <Setter Property="VerticalAlignment" Value="Center"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="CheckBox">
+            <TextBlock x:Name="Mark" Text="" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="12" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=DataGridCell}}"/>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsChecked" Value="True"><Setter TargetName="Mark" Property="Text" Value="&#xE73E;"/></Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
     </Style>
     <Style TargetType="ComboBoxItem">
       <Setter Property="Foreground" Value="{DynamicResource Pl.BtnFg}"/>
-      <Setter Property="Padding" Value="6,3"/>
+      <Setter Property="Padding" Value="8,5"/>
       <Setter Property="HorizontalContentAlignment" Value="Left"/>
       <Setter Property="VerticalContentAlignment" Value="Center"/>
       <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
@@ -160,7 +214,7 @@ $script:PlStylesOwn = @'
       <Setter Property="Background" Value="{DynamicResource Pl.BtnBg}"/>
       <Setter Property="BorderBrush" Value="{DynamicResource Pl.BtnBorder}"/>
       <Setter Property="BorderThickness" Value="1"/>
-      <Setter Property="Padding" Value="6,3,4,3"/>
+      <Setter Property="Padding" Value="8,5,6,5"/>
       <Setter Property="VerticalContentAlignment" Value="Center"/>
       <Setter Property="FocusVisualStyle" Value="{StaticResource PlFocus}"/>
       <Setter Property="ScrollViewer.CanContentScroll" Value="True"/>
@@ -224,7 +278,7 @@ $script:PlStylesOwn = @'
     </Style>
     <Style TargetType="TabItem">
       <Setter Property="Foreground" Value="{DynamicResource Pl.Text}"/>
-      <Setter Property="Padding" Value="10,5"/>
+      <Setter Property="Padding" Value="14,8"/>
       <Setter Property="FocusVisualStyle" Value="{StaticResource PlFocus}"/>
       <Setter Property="Template">
         <Setter.Value>
@@ -255,6 +309,7 @@ $script:PlStylesOwn = @'
       <Setter Property="BorderBrush" Value="{DynamicResource Pl.Line}"/>
       <Setter Property="RowBackground" Value="{DynamicResource Pl.Surface}"/>
       <Setter Property="VerticalGridLinesBrush" Value="{DynamicResource Pl.Line}"/>
+      <Setter Property="MinRowHeight" Value="30"/>
     </Style>
     <Style x:Key="PlGripper" TargetType="Thumb">
       <Setter Property="Width" Value="8"/>
@@ -271,9 +326,11 @@ $script:PlStylesOwn = @'
       <Setter Property="Background" Value="{DynamicResource Pl.Bar}"/>
       <Setter Property="BorderBrush" Value="{DynamicResource Pl.Line}"/>
       <Setter Property="BorderThickness" Value="0,0,1,1"/>
-      <Setter Property="Padding" Value="6,4"/>
+      <Setter Property="Padding" Value="8,7"/>
       <Setter Property="HorizontalContentAlignment" Value="Left"/>
       <Setter Property="VerticalContentAlignment" Value="Center"/>
+      <Setter Property="ToolTip" Value="{Binding Column.(ToolTipService.ToolTip), RelativeSource={RelativeSource Self}}"/>
+      <Setter Property="ToolTipService.ShowDuration" Value="60000"/>
       <Setter Property="Template">
         <Setter.Value>
           <ControlTemplate TargetType="DataGridColumnHeader">
@@ -300,12 +357,13 @@ $script:PlStylesOwn = @'
       <Setter Property="Background" Value="Transparent"/>
       <Setter Property="BorderBrush" Value="Transparent"/>
       <Setter Property="BorderThickness" Value="1"/>
+      <Setter Property="Padding" Value="6,4"/>
       <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
       <Setter Property="Template">
         <Setter.Value>
           <ControlTemplate TargetType="DataGridCell">
             <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" SnapsToDevicePixels="True">
-              <ContentPresenter SnapsToDevicePixels="{TemplateBinding SnapsToDevicePixels}"/>
+              <ContentPresenter Margin="{TemplateBinding Padding}" VerticalAlignment="Center" SnapsToDevicePixels="{TemplateBinding SnapsToDevicePixels}"/>
             </Border>
           </ControlTemplate>
         </Setter.Value>
@@ -320,6 +378,10 @@ $script:PlStylesOwn = @'
           <Setter Property="BorderBrush" Value="{DynamicResource Pl.Focus}"/>
         </Trigger>
       </Style.Triggers>
+    </Style>
+    <Style x:Key="PlMarkCell" TargetType="DataGridCell" BasedOn="{StaticResource {x:Type DataGridCell}}">
+      <Setter Property="ToolTip" Value="{Binding Column.(ToolTipService.ToolTip), RelativeSource={RelativeSource Self}}"/>
+      <Setter Property="ToolTipService.ShowDuration" Value="60000"/>
     </Style>
     <Style x:Key="PlScrollPage" TargetType="RepeatButton">
       <Setter Property="Focusable" Value="False"/>
@@ -416,7 +478,7 @@ $script:PlStylesOwn = @'
       <Setter Property="Foreground" Value="{DynamicResource Pl.Text}"/>
       <Setter Property="BorderBrush" Value="{DynamicResource Pl.Line}"/>
       <Setter Property="BorderThickness" Value="1"/>
-      <Setter Property="Padding" Value="6"/>
+      <Setter Property="Padding" Value="10"/>
       <Setter Property="Template">
         <Setter.Value>
           <ControlTemplate TargetType="GroupBox">
@@ -437,7 +499,7 @@ $script:PlStylesOwn = @'
       <Setter Property="BorderThickness" Value="1"/>
       <Setter Property="CaretBrush" Value="{DynamicResource Pl.Text}"/>
       <Setter Property="SelectionBrush" Value="{DynamicResource Pl.Accent}"/>
-      <Setter Property="Padding" Value="2"/>
+      <Setter Property="Padding" Value="6,4"/>
       <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
       <Setter Property="Template">
         <Setter.Value>
@@ -487,7 +549,7 @@ $script:PlStylesOwn = @'
     </Style>
     <Style TargetType="MenuItem">
       <Setter Property="Foreground" Value="{DynamicResource Pl.BtnFg}"/>
-      <Setter Property="Padding" Value="10,5"/>
+      <Setter Property="Padding" Value="12,7"/>
       <Setter Property="Template">
         <Setter.Value>
           <ControlTemplate TargetType="MenuItem">
@@ -526,7 +588,7 @@ $script:PlStylesOwn = @'
     </Style>
 '@
 
-# The title bar Palisade draws itself in Graphite, where the bar Windows gives a desktop program stays light. A
+# The title bar Palisade draws itself in a dark theme, where the bar Windows gives a desktop program stays light. A
 # window definition says <!--PL-FRAME-HEAD--> before its content and <!--PL-FRAME-TAIL--> after it; with the stock
 # controls both are replaced by nothing. The bar is hidden until Set-PlWindowChrome shows it.
 $script:PlChromeHead = @'
@@ -553,18 +615,19 @@ function Get-PlThemeColors {
     .SYNOPSIS
         Returns the colours of one theme by name, in the order of the theme table.
     .DESCRIPTION
-        For Classic, Light and Graphite a value is a colour (#RRGGBB or #AARRGGBB). For Contrast it is the name
-        of a Windows system colour (Window, WindowText and so on) or Transparent.
+        For every theme but Contrast a value is a colour (#RRGGBB or #AARRGGBB). For Contrast it is the name of
+        a Windows system colour (Window, WindowText and so on) or Transparent.
     .PARAMETER Theme
-        Classic, Light, Graphite or Contrast.
+        A name of $script:PlThemeNames, in its own letter case.
     #>
     param([string]$Theme)
     $col = [Array]::IndexOf($script:PlThemeNames, $Theme) + 1
     if ($col -lt 1) { throw ("Unknown theme '{0}'." -f $Theme) }
     $map = (New-PlOrderedMap)
+    $fields = $script:PlThemeNames.Count + 1
     foreach ($line in $script:PlThemeTable) {
         $p = ([string]$line).Split('|')
-        if ($p.Length -ne 5) { throw ("The theme table row '{0}' does not have five fields." -f $line) }
+        if ($p.Length -ne $fields) { throw ("The theme table row '{0}' does not have {1} fields." -f $line, $fields) }
         $map[$p[0]] = $p[$col]
     }
     return $map
@@ -575,17 +638,17 @@ function Resolve-PlTheme {
     .SYNOPSIS
         Picks the theme: the one that was asked for, or the one that fits Windows.
     .DESCRIPTION
-        Light, Graphite and Classic are taken as asked. Anything else follows Windows: a contrast theme wins,
+        A theme of Get-PlThemeChoices is taken as asked. Anything else follows Windows: a contrast theme wins,
         then the app mode (dark gives Graphite), and Light when Windows does not say.
     .PARAMETER Requested
-        Auto, Light, Graphite or Classic, in any letter case.
+        Auto or a theme of Get-PlThemeChoices, in any letter case.
     .PARAMETER HighContrast
         True when a Windows contrast theme is on.
     .PARAMETER AppsUseLight
         True when the Windows app mode is light, false when it is dark, $null when Windows does not say.
     #>
     param([string]$Requested = 'Auto', [bool]$HighContrast, $AppsUseLight)
-    foreach ($n in @('Light', 'Graphite', 'Classic')) {
+    foreach ($n in @(Get-PlThemeChoices)) {
         if ([string]::Equals($Requested, $n, [StringComparison]::OrdinalIgnoreCase)) { return $n }
     }
     if ($HighContrast) { return 'Contrast' }
@@ -598,11 +661,42 @@ function Get-PlThemeVariant {
     .SYNOPSIS
         Returns which controls a theme uses: Own (Palisade's templates) or Stock (the Windows ones).
     .PARAMETER Theme
-        Classic, Light, Graphite or Contrast.
+        A name of $script:PlThemeNames. A name that is none gets the Windows controls.
     #>
     param([string]$Theme)
-    if ($Theme -eq 'Light' -or $Theme -eq 'Graphite') { return 'Own' }
+    if (-not $Theme) { return 'Stock' }
+    $info = $script:PlThemeInfo[$Theme]
+    if ($null -ne $info) { return [string]$info.Variant }
     return 'Stock'
+}
+
+function Get-PlThemeChoices {
+    <#
+    .SYNOPSIS
+        Returns the themes that can be asked for (-Theme, or the window's list): every theme but Contrast, which
+        only follows a Windows contrast theme.
+    .PARAMETER Picked
+        Only the themes the window offers in its list (Palisade's own controls, which it can switch while open).
+    #>
+    param([switch]$Picked)
+    foreach ($n in @($script:PlThemeInfo.Keys)) {
+        if ($n -eq 'Contrast') { continue }
+        if ($Picked -and -not [bool]$script:PlThemeInfo[$n].Pick) { continue }
+        [string]$n
+    }
+}
+
+function Test-PlThemeDark {
+    <#
+    .SYNOPSIS
+        Returns $true for a dark theme, which gets Palisade's own title bar.
+    .PARAMETER Theme
+        A name of $script:PlThemeNames.
+    #>
+    param([string]$Theme)
+    if (-not $Theme) { return $false }
+    $info = $script:PlThemeInfo[$Theme]
+    return ($null -ne $info -and [bool]$info.Dark)
 }
 
 function Get-PlAppsUseLight {
@@ -627,12 +721,12 @@ function Initialize-PlTheme {
     .SYNOPSIS
         Sets the theme of this session from what was asked for and from Windows.
     .PARAMETER Requested
-        Auto, Light, Graphite or Classic (-Theme, or the choice in the window).
+        Auto or a theme of Get-PlThemeChoices (-Theme, or the choice in the window).
     #>
     param([string]$Requested = 'Auto')
     Initialize-PlWpf
     $req = 'Auto'
-    foreach ($n in @('Light', 'Graphite', 'Classic')) {
+    foreach ($n in @(Get-PlThemeChoices)) {
         if ([string]::Equals($Requested, $n, [StringComparison]::OrdinalIgnoreCase)) { $req = $n }
     }
     $hc = $false
@@ -657,13 +751,13 @@ function Get-PlThemeArguments {
     .SYNOPSIS
         Returns the command-line arguments that carry a theme choice to a restarted Palisade.
     .DESCRIPTION
-        Nothing for Auto. The value is one of three fixed words, never the text that was passed in, so nothing a
-        caller supplies reaches the command line of the elevated process.
+        Nothing for Auto. The value is one of the fixed theme names, never the text that was passed in, so
+        nothing a caller supplies reaches the command line of the elevated process.
     .PARAMETER Requested
-        Auto, Light, Graphite or Classic.
+        Auto or a theme of Get-PlThemeChoices.
     #>
     param([string]$Requested)
-    foreach ($n in @('Light', 'Graphite', 'Classic')) {
+    foreach ($n in @(Get-PlThemeChoices)) {
         if ([string]::Equals($Requested, $n, [StringComparison]::OrdinalIgnoreCase)) { return @('-Theme', $n) }
     }
     return @()
@@ -676,7 +770,7 @@ function Get-PlWindowXaml {
     .PARAMETER Xaml
         The window definition with its three markers.
     .PARAMETER Own
-        True for Palisade's own controls (Light, Graphite), false for the Windows controls.
+        True for Palisade's own controls (Get-PlThemeVariant gives Own), false for the Windows controls.
     #>
     param([string]$Xaml, [bool]$Own)
     $styles = $script:PlStylesStock
@@ -697,7 +791,7 @@ function New-PlThemeBrushes {
         A fixed colour becomes a frozen brush. For Contrast the brush is the one Windows has for that system
         colour now.
     .PARAMETER Theme
-        Classic, Light, Graphite or Contrast.
+        A name of $script:PlThemeNames.
     #>
     param([string]$Theme)
     $colors = Get-PlThemeColors -Theme $Theme
@@ -894,30 +988,31 @@ function Connect-PlChrome {
 function Set-PlWindowTheme {
     <#
     .SYNOPSIS
-        Gives a window the colours of a theme, and Palisade's own title bar in Graphite.
+        Gives a window the colours of a theme, and Palisade's own title bar in a dark theme.
     .DESCRIPTION
         The window refers to every colour by name; this puts the brush of each name into the window's
         resources, where a later call replaces it and the window follows at once.
     .PARAMETER Window
         The window.
     .PARAMETER Theme
-        Classic, Light, Graphite or Contrast.
+        A name of $script:PlThemeNames.
     #>
     param($Window, [string]$Theme)
     $brushes = New-PlThemeBrushes -Theme $Theme
     foreach ($k in @($brushes.Keys)) { $Window.Resources[('Pl.' + [string]$k)] = $brushes[$k] }
-    Set-PlWindowChrome -Window $Window -On ($Theme -eq 'Graphite')
+    Set-PlWindowChrome -Window $Window -On (Test-PlThemeDark -Theme $Theme)
 }
 
 function Set-PlThemeChoice {
     <#
     .SYNOPSIS
-        Applies the theme picked in the window (Follow Windows, Light or Graphite) to the main window at once.
+        Applies the theme picked in the window (Follow Windows, or a theme of Get-PlThemeChoices -Picked) to the
+        main window at once.
     .PARAMETER Index
         The position of the choice in the list.
     #>
     param([int]$Index)
-    $names = @('Auto', 'Light', 'Graphite')
+    $names = @('Auto') + @(Get-PlThemeChoices -Picked)
     if ($Index -lt 0 -or $Index -ge $names.Count) { return }
     try {
         Initialize-PlTheme -Requested $names[$Index]

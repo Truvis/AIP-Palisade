@@ -70,7 +70,7 @@ WIRING_COUNTS = {}
 KNOWN_FONTS = {'Segoe UI', 'Consolas', 'Segoe Fluent Icons', 'Segoe MDL2 Assets'}
 
 ICON_GLYPHS = {
-    0xE711: 'Cancel', 0xE721: 'Search', 0xE722: 'Camera', 0xE72C: 'Refresh', 0xE72E: 'Lock', 0xE74E: 'Save',
+    0xE711: 'Cancel', 0xE721: 'Search', 0xE73E: 'CheckMark', 0xE722: 'Camera', 0xE72C: 'Refresh', 0xE72E: 'Lock', 0xE74E: 'Save',
     0xE777: 'UpdateRestore', 0xE7A6: 'Redo', 0xE7A7: 'Undo', 0xE7C4: 'TaskView', 0xE7EF: 'Admin', 0xE80F: 'Home',
     0xE81C: 'History', 0xE838: 'FolderOpen', 0xE8AB: 'Switch', 0xE8B3: 'SelectAll', 0xE8C8: 'Copy', 0xE8E5: 'OpenFile',
     0xE8E6: 'ClearSelection', 0xE8FB: 'Accept', 0xE8FD: 'BulletedList', 0xE8FF: 'Preview', 0xE945: 'LightningBolt',

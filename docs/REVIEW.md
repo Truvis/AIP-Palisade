@@ -4,6 +4,51 @@ Scope: every feature of Palisade 1.0 (then called Bulwark) and every combination
 
 Tags follow the project convention: [VERIFIED: source], [INFERENCE: basis], [ASSUMPTION: basis], [SPECULATION].
 
+## 1.12.0: the audit policy and its event ids, what starts a process, marks, themes and room
+
+Seven messages. "for those that are not something you can click can we better explain what they mean and not make them look like they can be used so maybe an ascii art check?", "for the process area when you open up a box is it possible to also have the ability to disable enable as well next to end process" (answered: stop it starting), "can we do more themes as well", "can we add some more padding around everything so it does not feel so compact", "can we also check status of other eventid logging like the other 4000s and 5000s ect?" and "for the readme lets add a quick 1 line download and install".
+
+The PC is the one of 1.11.0: a Windows 10 Pro 22H2 VM, elevated, Windows PowerShell 5.1 and PowerShell 7.7.1, Pester 5.9.2.
+
+### What changed
+
+- A collector, AuditPolicy, lists the 60 subcategories of the advanced audit policy (`Get-PlInvAuditPolicy`), each with what it records now (read with `auditpol /backup`, by GUID) and the Security log events it writes. The event ids are in the row's reasons, so the search box finds a subcategory by an event id (4624 finds Logon, 4688 Process Creation); the details list each event with its title and whether success or failure writes it. Each row offers the other three settings (Set auditing to success and failure, to success only, to failure only, Switch auditing off) through the Audit target the LOG-AUD checks use: reviewed, journaled and restored like any other change, filed under the check that sets the same subcategory, and marked LOWERS PROTECTION when events would stop being written.
+- The table of subcategories and events (`$script:PlAuditSubcategories`, `$script:PlAuditEvents`) is taken from the Microsoft Learn page of each subcategory: 405 events, 382 distinct ids, 11 of them under more than one subcategory. Access Rights has no Learn page, and Other Account Logon Events writes no events ("intended for future use"). Every GUID was compared with `auditpol /list /subcategory:* /v` on the test PC.
+- A running process offers what starts it (`Add-PlStarterActions`): the service that runs in it (same process id), and the scheduled task or startup entry whose program is its program. Each is a copy of the action on that row, with the same target, so the review, journal and Restore are those of the row it came from; its label names what it changes ("Stop and disable service: Spooler"). A shared program (svchost.exe, rundll32.exe, powershell.exe and the like, `$script:PlSharedHostRe`) is linked to a task or entry only by its whole command line.
+- Columns that only report something (Needs restart, Can undo, Trusted) show a check mark that cannot be clicked, and their heading and cells explain the mark. Undoable is now Can undo, and Reversible on the journal entries a mark column too.
+- Four themes: Sand and Ocean (light), Midnight and Forest (dark), with Palisade's own controls and, in the dark ones, its own title bar. What each theme is lives in one table (`$script:PlThemeInfo`); the command line, the theme box and the checks read it. `tools/themecheck.py` reads the theme names from the source and holds every theme but Classic to every contrast pair.
+- More room: padding in grid cells, headings, tabs, buttons, boxes and around each tab, and rows at least 30 device-independent pixels high.
+- The README starts with a one-line download and start, which saves the file first and does not pipe it into Invoke-Expression.
+
+### Decided, with the reason
+
+- Audit rows are not findings. Which subcategories matter is the judgment of the LOG-AUD checks and the Microsoft baselines; this list is for seeing and switching the rest. A row points to the check that sets the same subcategory.
+- A change file may set any of the 60 subcategories, as their rows can (`Test-PlTargetAllowed`). The target is rebuilt from the table, so an edited journal can only name a subcategory Palisade knows.
+- Disabling what starts a process does not end the process. Ending it is a separate action, End process, which the journal cannot undo; joining the two would make a reversible change one that is not.
+- The starter actions are added in the window (`Set-PlInventoryView`), not by the collectors: `-ListInventory` keeps one action per target key, so a command-line spec stays unambiguous.
+
+### Findings
+
+- R-133 (fixed, found by the full build). `tools/doccheck.py` read the options of every command on a README line as options of Palisade: a one-line download with `Invoke-WebRequest ... -OutFile` failed K2. A command now ends at a pipe or at `; `.
+- R-134 (fixed, found while writing the tests). The details window lists a process's actions from a text written before the starter actions were added, so it showed End process alone. `Add-PlStarterActions` writes the text again.
+
+### How it is checked
+
+- On the PC above, under Windows PowerShell 5.1 and PowerShell 7.7.1: the nine Pester suites, 6,014 tests each, 6,013 passing and one skipped (the command-line test that runs only without elevation), none failing. After the three mark columns were widened and one test line was rewritten for the build's parser, the suites of the windows, themes, command line, event logs, audit policy and process starters ran again on the final build: 2,108 tests each, all passing. The first focused run failed one test of the stock styles, which allowed no template at all; it now allows exactly the two that are not a control's look (the mark and a cell with room), and one audit test that met "Argument types do not match" from `@()` around an empty generic list, which `Get-PlAuditCatalog` no longer returns.
+- New Pester tests: the audit table (60 subcategories, unique GUIDs and names, 405 events, known ids), the collector on a mocked auditpol table (states, event ids in the reasons, the three other settings, LOWERS PROTECTION only when events are lost, the related check), the allowlist for change files (known, unknown and malformed GUIDs, the rebuilt target), the starter actions (by process id, by program, a shared host only by its command line, run again, a service enabled since, nothing left), every theme in the theme tests and the window's theme list, and the mark columns in three themes (read only, explained, not hit by the pointer, the glyph when true and nothing when false).
+- `tools/build.py` on Windows: exit 0, every check 0 findings. themecheck: 7 themes, 367 measurements. Item harness 61,608 rows and 64 inventory items, 0 problems.
+- Live, read only: the 60 audit rows read in 0.96 s and compared with `auditpol /get /category:* /r` by GUID: 0 differences. Searching the reasons for 4624 finds Logon alone.
+- Live, changed and put back: Central Policy Staging (no catalog check) set to success from its row, read back, then restored from the journal through the new allowlist branch, read back as no auditing.
+- Live, read only: the starter actions on this PC's processes, services, tasks and startup entries: 84 of 172 processes got actions for what starts them (spoolsv.exe: Stop and disable service: Spooler), the same 218 actions on a second and third call, and the details window lists them. Linking took 1.0 s; with loops instead of pipelines and properties set directly (Add-Member took 301 ms of it) it takes 0.5 s.
+- Drawn off screen at 125 %: the main window in Light, Sand, Ocean and Graphite. Then the Remote Desktop session was disconnected, and Midnight, Forest and Classic came out blank, as in 1.11.0.
+
+### Residual risks for 1.12.0
+
+- The README pictures are still those of 1.10.1: the session was disconnected when they were to be drawn, and Windows draws nothing without a display. The render script now writes neutral names over this PC's name and the user's in every visible text, and stops if one is left.
+- A domain Group Policy that sets the audit policy sets it again at its next refresh, and the legacy category settings apply instead of the subcategories when "Audit: Force audit policy subcategory settings" is off. The row shows what auditpol reports now.
+- The event list is what the Learn pages say. Some titles there are placeholders (4646, 6405 to 6408) or empty (4711), and two events marked success say the negotiation failed (4983, 4984); they are kept as written.
+- A startup entry that starts a process through another program (a script host, a launcher) is linked only when the process runs the same command line.
+
 ## 1.11.0: every event log, a logo, and a data folder that stays where it is
 
 Three messages. "we should also look into seeing what event logs we have enabled or disabled and be able to enable and disable that", then "can we also build a logo for this and use it in the about box, top left ect", then "lets also confirm we tested every feature and combination and confirm that the features worked as expected".

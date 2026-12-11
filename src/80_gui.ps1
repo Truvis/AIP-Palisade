@@ -14,8 +14,8 @@ $script:PlMainXaml = @'
   <Window.Resources>
     <!--PL-BASE-STYLES-->
     <Style TargetType="Button" BasedOn="{StaticResource PlButton}">
-      <Setter Property="Padding" Value="10,4"/>
-      <Setter Property="Margin" Value="0,0,6,0"/>
+      <Setter Property="Padding" Value="12,6"/>
+      <Setter Property="Margin" Value="0,0,8,0"/>
       <Setter Property="MinWidth" Value="70"/>
     </Style>
     <Style x:Key="Primary" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
@@ -103,7 +103,7 @@ $script:PlMainXaml = @'
   </Window.Resources>
   <!--PL-FRAME-HEAD-->
   <DockPanel>
-    <Border DockPanel.Dock="Top" Background="{DynamicResource Pl.Header}" Padding="14,8">
+    <Border DockPanel.Dock="Top" Background="{DynamicResource Pl.Header}" Padding="18,12">
       <DockPanel>
         <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" VerticalAlignment="Center">
           <CheckBox x:Name="ChkSkipInv" ToolTip="Scan security settings only and skip the running and persistence inventory. Faster; the Running &amp; persistence tab stays empty." Content="Settings only (skip inventory)" Foreground="{DynamicResource Pl.HeaderFg}" VerticalAlignment="Center" Margin="0,0,10,0"/>
@@ -122,20 +122,20 @@ $script:PlMainXaml = @'
         </DockPanel>
       </DockPanel>
     </Border>
-    <Border DockPanel.Dock="Bottom" Background="{DynamicResource Pl.Bar}" Padding="8,4">
+    <Border DockPanel.Dock="Bottom" Background="{DynamicResource Pl.Bar}" Padding="14,7">
       <DockPanel>
-        <ComboBox x:Name="CmbTheme" DockPanel.Dock="Right" Width="136" Margin="6,0,0,0" ToolTip="Choose the look of the window: follow the Windows app mode (light or dark), or always Light or Graphite. It applies at once and lasts until Palisade closes; -Theme sets it at start." AutomationProperties.Name="Theme"/>
+        <ComboBox x:Name="CmbTheme" DockPanel.Dock="Right" Width="136" Margin="6,0,0,0" ToolTip="Choose the look of the window: follow the Windows app mode (light or dark), or always one theme: Light, Sand and Ocean are light, Graphite, Midnight and Forest are dark. It applies at once and lasts until Palisade closes; -Theme sets it at start." AutomationProperties.Name="Theme"/>
         <TextBlock x:Name="TxtTheme" DockPanel.Dock="Right" Text="Theme" VerticalAlignment="Center" Margin="14,0,0,0"/>
         <ProgressBar x:Name="Prog" Width="280" Height="14" DockPanel.Dock="Right" VerticalAlignment="Center" Minimum="0" Maximum="100"/>
         <TextBlock x:Name="TxtStatus" Text="Ready." VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
       </DockPanel>
     </Border>
-    <TabControl x:Name="Tabs" Margin="8">
+    <TabControl x:Name="Tabs" Margin="12">
       <TabItem AutomationProperties.Name="Overview"><TabItem.Header><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource TabIcon}" Text="&#xE80F;"/><TextBlock Text="Overview" VerticalAlignment="Center"/></StackPanel></TabItem.Header>
-        <Grid Margin="10">
+        <Grid Margin="14">
           <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
           <WrapPanel x:Name="Cards" Grid.Row="0"/>
-          <GroupBox Grid.Row="1" Margin="0,10,0,10" Header="Hardening profiles: pick one, preview the changes, then approve them">
+          <GroupBox Grid.Row="1" Margin="0,14,0,14" Header="Hardening profiles: pick one, preview the changes, then approve them">
             <DockPanel>
               <StackPanel DockPanel.Dock="Right" Orientation="Vertical" Margin="8,0,0,0">
                 <Button x:Name="BtnProfilePreview" ToolTip="Build the plan for the selected profile and open the review: every change with its before and after values and side effects. Nothing changes until you approve it." AutomationProperties.Name="Preview profile changes..." Style="{StaticResource Primary}"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE8FF;"/><TextBlock Text="Preview changes..." VerticalAlignment="Center"/></StackPanel></Button>
@@ -143,7 +143,7 @@ $script:PlMainXaml = @'
                 <Button x:Name="BtnProfileFolder" ToolTip="Open the Profiles folder in the data folder. Profile files saved there, or in the profiles folder next to Palisade.ps1, appear in this list." AutomationProperties.Name="Open profiles folder"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE838;"/><TextBlock Text="Profiles folder" VerticalAlignment="Center"/></StackPanel></Button>
                 <Button x:Name="BtnProfileReload" ToolTip="Read the profile folders again, for example after editing a profile file. Read-only." AutomationProperties.Name="Reload profiles"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE72C;"/><TextBlock Text="Reload" VerticalAlignment="Center"/></StackPanel></Button>
               </StackPanel>
-              <DataGrid x:Name="GridProfiles" Height="190" RowStyle="{StaticResource TipRow}" SelectionMode="Single" AutomationProperties.Name="Hardening profiles">
+              <DataGrid x:Name="GridProfiles" Height="240" RowStyle="{StaticResource TipRow}" SelectionMode="Single" AutomationProperties.Name="Hardening profiles">
                 <DataGrid.Columns>
                   <DataGridTextColumn Header="Profile" Binding="{Binding Name}" Width="170"/>
                   <DataGridTextColumn Header="Checks" Binding="{Binding CheckCount}" Width="60"/>
@@ -156,10 +156,10 @@ $script:PlMainXaml = @'
           </GroupBox>
           <Grid Grid.Row="2">
             <Grid.ColumnDefinitions><ColumnDefinition Width="3*"/><ColumnDefinition Width="2*"/></Grid.ColumnDefinitions>
-            <GroupBox Header="Top findings: tick a box or double-click a row to fix it (a review opens first); right-click for details" Grid.Column="0" Margin="0,0,8,0">
+            <GroupBox Header="Top findings: tick a box or double-click a row to fix it (a review opens first); right-click for details" Grid.Column="0" Margin="0,0,14,0">
               <DataGrid x:Name="GridTop" RowStyle="{StaticResource CheckRow}">
                 <DataGrid.Columns>
-                  <DataGridTemplateColumn Header="Hardened" Width="70" SortMemberPath="SwitchOn" CellTemplate="{StaticResource SwitchCell}"/>
+                  <DataGridTemplateColumn Header="Hardened" Width="70" SortMemberPath="SwitchOn" CellTemplate="{StaticResource SwitchCell}" ToolTipService.ToolTip="Ticked: every setting of the check has a value that passes. Tick the box to harden the setting, untick it to go back to the Windows default. A review shows the change first, and nothing is written until you click Apply. A greyed box cannot be switched here; point at it to see why."/>
                   <DataGridTextColumn Header="Status" Binding="{Binding Status}" Width="60"/>
                   <DataGridTextColumn Header="Severity" Binding="{Binding Severity}" Width="65"/>
                   <DataGridTextColumn Header="ID" Binding="{Binding Id}" Width="105"/>
@@ -183,9 +183,9 @@ $script:PlMainXaml = @'
         </Grid>
       </TabItem>
       <TabItem AutomationProperties.Name="Security settings"><TabItem.Header><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource TabIcon}" Text="&#xEA18;"/><TextBlock Text="Security settings" VerticalAlignment="Center"/></StackPanel></TabItem.Header>
-        <Grid Margin="6">
+        <Grid Margin="14">
           <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="5"/><RowDefinition Height="240"/></Grid.RowDefinitions>
-          <WrapPanel Grid.Row="0" Margin="0,0,0,6">
+          <WrapPanel Grid.Row="0" Margin="0,0,0,12">
             <TextBlock Text="Search" VerticalAlignment="Center" Margin="0,0,4,0"/>
             <TextBox x:Name="TxtCheckSearch" Width="180" Margin="0,0,10,0" VerticalContentAlignment="Center"/>
             <TextBlock Text="Category" VerticalAlignment="Center" Margin="0,0,4,0"/>
@@ -202,7 +202,7 @@ $script:PlMainXaml = @'
           </WrapPanel>
           <DataGrid x:Name="GridChecks" Grid.Row="1" RowStyle="{StaticResource CheckRow}">
             <DataGrid.Columns>
-              <DataGridTemplateColumn Header="Hardened" Width="70" SortMemberPath="SwitchOn" CellTemplate="{StaticResource SwitchCell}"/>
+              <DataGridTemplateColumn Header="Hardened" Width="70" SortMemberPath="SwitchOn" CellTemplate="{StaticResource SwitchCell}" ToolTipService.ToolTip="Ticked: every setting of the check has a value that passes. Tick the box to harden the setting, untick it to go back to the Windows default. A review shows the change first, and nothing is written until you click Apply. A greyed box cannot be switched here; point at it to see why."/>
               <DataGridTextColumn Header="Status" Binding="{Binding Status}" Width="62"/>
               <DataGridTextColumn Header="Severity" Binding="{Binding Severity}" Width="62"/>
               <DataGridTextColumn Header="ID" Binding="{Binding Id}" Width="105"/>
@@ -213,7 +213,7 @@ $script:PlMainXaml = @'
               <DataGridTextColumn Header="Windows default" Binding="{Binding Default}" Width="150"/>
               <DataGridTextColumn Header="Vs default" Binding="{Binding DefaultState}" Width="70"/>
               <DataGridTextColumn Header="Impact" Binding="{Binding Impact}" Width="60"/>
-              <DataGridCheckBoxColumn Header="Restart" Binding="{Binding Reboot, Mode=OneWay}" Width="52" ElementStyle="{StaticResource PlGridCheck}"/>
+              <DataGridCheckBoxColumn Header="Needs restart" Binding="{Binding Reboot, Mode=OneWay}" Width="104" IsReadOnly="True" ElementStyle="{StaticResource PlGridCheck}" CellStyle="{StaticResource PlMarkCell}" ToolTipService.ToolTip="Read only: it reports something and cannot be clicked. A check mark means Windows must restart before this change takes full effect. Palisade never restarts the computer itself: after applying, it says when a restart is needed."/>
             </DataGrid.Columns>
           </DataGrid>
           <GridSplitter Grid.Row="2" Height="5" HorizontalAlignment="Stretch" Background="{DynamicResource Pl.Split}"/>
@@ -233,28 +233,28 @@ $script:PlMainXaml = @'
         </Grid>
       </TabItem>
       <TabItem AutomationProperties.Name="Quick hardening"><TabItem.Header><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource TabIcon}" Text="&#xE945;"/><TextBlock Text="Quick hardening" VerticalAlignment="Center"/></StackPanel></TabItem.Header>
-        <Grid Margin="6">
+        <Grid Margin="14">
           <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
           <TextBlock Grid.Row="0" TextWrapping="Wrap" Margin="0,0,0,8" Foreground="{DynamicResource Pl.Muted}"
             Text="Each switch reflects the last scan. Ticking a box sets the hardened value. Unticking returns the setting to the Windows default, or turns the feature back on (Remote Desktop, for example). A box that is greyed out has no off position, because Windows passes the check by default, or cannot be switched right now: point at it for the reason. Every switch opens a before/after review first and is written to the change journal, so it can be restored from the Changes tab. A double-click or Enter on a row does the same as its box; Alt+Enter or a right-click opens its details."/>
           <DataGrid x:Name="GridToggles" Grid.Row="1" RowStyle="{StaticResource CheckRow}" SelectionMode="Single">
             <DataGrid.Columns>
-              <DataGridTemplateColumn Header="Hardened" Width="70" SortMemberPath="SwitchOn" CellTemplate="{StaticResource SwitchCell}"/>
+              <DataGridTemplateColumn Header="Hardened" Width="70" SortMemberPath="SwitchOn" CellTemplate="{StaticResource SwitchCell}" ToolTipService.ToolTip="Ticked: every setting of the check has a value that passes. Tick the box to harden the setting, untick it to go back to the Windows default. A review shows the change first, and nothing is written until you click Apply. A greyed box cannot be switched here; point at it to see why."/>
               <DataGridTextColumn Header="Setting" Binding="{Binding Label}" Width="250"/>
               <DataGridTextColumn Header="Status" Binding="{Binding Status}" Width="60"/>
               <DataGridTextColumn Header="Severity" Binding="{Binding Severity}" Width="62"/>
               <DataGridTextColumn Header="Current" Binding="{Binding Current}" Width="220"/>
               <DataGridTextColumn Header="Impact" Binding="{Binding Impact}" Width="60"/>
-              <DataGridCheckBoxColumn Header="Restart" Binding="{Binding Reboot, Mode=OneWay}" Width="52" ElementStyle="{StaticResource PlGridCheck}"/>
+              <DataGridCheckBoxColumn Header="Needs restart" Binding="{Binding Reboot, Mode=OneWay}" Width="104" IsReadOnly="True" ElementStyle="{StaticResource PlGridCheck}" CellStyle="{StaticResource PlMarkCell}" ToolTipService.ToolTip="Read only: it reports something and cannot be clicked. A check mark means Windows must restart before this change takes full effect. Palisade never restarts the computer itself: after applying, it says when a restart is needed."/>
               <DataGridTextColumn Header="Side effects you may notice" Binding="{Binding SideEffects}" Width="*"/>
             </DataGrid.Columns>
           </DataGrid>
         </Grid>
       </TabItem>
       <TabItem AutomationProperties.Name="Running &amp; persistence"><TabItem.Header><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource TabIcon}" Text="&#xE7C4;"/><TextBlock Text="Running &amp; persistence" VerticalAlignment="Center"/></StackPanel></TabItem.Header>
-        <Grid Margin="6">
+        <Grid Margin="14">
           <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="5"/><RowDefinition Height="200"/></Grid.RowDefinitions>
-          <WrapPanel Grid.Row="0" Margin="0,0,0,6">
+          <WrapPanel Grid.Row="0" Margin="0,0,0,12">
             <TextBlock Text="Search" VerticalAlignment="Center" Margin="0,0,4,0"/>
             <TextBox x:Name="TxtInvSearch" Width="180" Margin="0,0,10,0" VerticalContentAlignment="Center"/>
             <TextBlock Text="Kind" VerticalAlignment="Center" Margin="0,0,4,0"/>
@@ -286,7 +286,7 @@ $script:PlMainXaml = @'
         </Grid>
       </TabItem>
       <TabItem AutomationProperties.Name="Changes"><TabItem.Header><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource TabIcon}" Text="&#xE81C;"/><TextBlock Text="Changes" VerticalAlignment="Center"/></StackPanel></TabItem.Header>
-        <Grid Margin="6">
+        <Grid Margin="14">
           <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="5"/><RowDefinition Height="*"/></Grid.RowDefinitions>
           <WrapPanel Grid.Row="0">
             <Button x:Name="BtnJrnReload" ToolTip="Reload the change journal from disk and verify its hash chain." AutomationProperties.Name="Reload journal"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE72C;"/><TextBlock Text="Reload journal" VerticalAlignment="Center"/></StackPanel></Button>
@@ -309,7 +309,7 @@ $script:PlMainXaml = @'
               <DataGridTextColumn Header="Applied" Binding="{Binding Applied}" Width="60"/>
               <DataGridTextColumn Header="Not effective" Binding="{Binding NotEffective}" Width="80"/>
               <DataGridTextColumn Header="Failed" Binding="{Binding Failed}" Width="55"/>
-              <DataGridTextColumn Header="Trusted" Binding="{Binding Trusted}" Width="60"/>
+              <DataGridCheckBoxColumn Header="Trusted" Binding="{Binding Trusted, Mode=OneWay}" Width="76" IsReadOnly="True" ElementStyle="{StaticResource PlGridCheck}" CellStyle="{StaticResource PlMarkCell}" ToolTipService.ToolTip="Read only: it reports something and cannot be clicked. A check mark means the batch passed the integrity check: no entry was changed after Palisade wrote it (each entry holds the hash of the one before), and the change history file is owned by Administrators or SYSTEM. No mark: the row is shaded, and its changes start unticked when you restore or replay them."/>
               <DataGridTextColumn Header="Computer" Binding="{Binding Computer}" Width="120"/>
               <DataGridTextColumn Header="User" Binding="{Binding User}" Width="150"/>
             </DataGrid.Columns>
@@ -325,13 +325,13 @@ $script:PlMainXaml = @'
               <DataGridTextColumn Header="After" Binding="{Binding After}" Width="170"/>
               <DataGridTextColumn Header="Read back" Binding="{Binding ReadBack}" Width="170"/>
               <DataGridTextColumn Header="Result" Binding="{Binding Result}" Width="85"/>
-              <DataGridTextColumn Header="Reversible" Binding="{Binding Reversible}" Width="70"/>
+              <DataGridCheckBoxColumn Header="Can undo" Binding="{Binding Reversible, Mode=OneWay}" Width="84" IsReadOnly="True" ElementStyle="{StaticResource PlGridCheck}" CellStyle="{StaticResource PlMarkCell}" ToolTipService.ToolTip="Read only: it reports something and cannot be clicked. A check mark means the entry holds the value from before the change, so Restore can put it back. No mark: the change was one way (a removed Store app, an ended process, a removed file share or WMI subscription, a cleared password), and Restore skips it."/>
             </DataGrid.Columns>
           </DataGrid>
         </Grid>
       </TabItem>
       <TabItem AutomationProperties.Name="Compare with reference"><TabItem.Header><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource TabIcon}" Text="&#xE8AB;"/><TextBlock Text="Compare with reference" VerticalAlignment="Center"/></StackPanel></TabItem.Header>
-        <Grid Margin="6">
+        <Grid Margin="14">
           <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
           <WrapPanel Grid.Row="0">
             <Button x:Name="BtnSnapSave" ToolTip="Save this PC's settings and inventory as a reference snapshot. Read-only." AutomationProperties.Name="Save this PC as a reference..."><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE722;"/><TextBlock Text="Save this PC as a reference..." VerticalAlignment="Center"/></StackPanel></Button>
@@ -358,8 +358,8 @@ $script:PlMainXaml = @'
         </Grid>
       </TabItem>
       <TabItem AutomationProperties.Name="Log"><TabItem.Header><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource TabIcon}" Text="&#xE8FD;"/><TextBlock Text="Log" VerticalAlignment="Center"/></StackPanel></TabItem.Header>
-        <DockPanel Margin="6">
-          <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="0,0,0,6">
+        <DockPanel Margin="14">
+          <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="0,0,0,12">
             <Button x:Name="BtnOpenLog" ToolTip="Open the Palisade log file." AutomationProperties.Name="Open log file"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE8E5;"/><TextBlock Text="Open log file" VerticalAlignment="Center"/></StackPanel></Button>
           </StackPanel>
           <TextBox x:Name="TxtLog" IsReadOnly="True" FontFamily="Consolas" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto"/>
@@ -377,7 +377,7 @@ $script:PlReviewXaml = @'
         Title="Review changes" Width="1180" Height="620" WindowStartupLocation="CenterOwner" FontFamily="Segoe UI" FontSize="12" Background="{DynamicResource Pl.Win}" Foreground="{DynamicResource Pl.Text}">
   <Window.Resources>
     <!--PL-BASE-STYLES-->
-    <Style TargetType="Button" BasedOn="{StaticResource PlButton}"><Setter Property="Padding" Value="10,4"/><Setter Property="Margin" Value="6,0,0,0"/><Setter Property="MinWidth" Value="80"/></Style>
+    <Style TargetType="Button" BasedOn="{StaticResource PlButton}"><Setter Property="Padding" Value="12,6"/><Setter Property="Margin" Value="8,0,0,0"/><Setter Property="MinWidth" Value="80"/></Style>
     <Style x:Key="Icon" TargetType="TextBlock">
       <Setter Property="FontFamily" Value="Segoe Fluent Icons, Segoe MDL2 Assets"/>
       <Setter Property="FontSize" Value="14"/>
@@ -403,7 +403,7 @@ $script:PlReviewXaml = @'
     </Style>
   </Window.Resources>
   <!--PL-FRAME-HEAD-->
-  <DockPanel Margin="10">
+  <DockPanel Margin="14">
     <TextBlock x:Name="TxtReviewHead" DockPanel.Dock="Top" TextWrapping="Wrap" FontSize="13" Margin="0,0,0,8"/>
     <DockPanel DockPanel.Dock="Bottom" Margin="0,8,0,0">
       <StackPanel Orientation="Horizontal" DockPanel.Dock="Right">
@@ -417,7 +417,7 @@ $script:PlReviewXaml = @'
     <TextBox x:Name="TxtReviewNote" DockPanel.Dock="Bottom" Height="118" IsReadOnly="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" Margin="0,8,0,0"/>
     <DataGrid x:Name="GridPlan" AutoGenerateColumns="False" CanUserAddRows="False" IsReadOnly="True" HeadersVisibility="Column" SelectionMode="Single" RowStyle="{StaticResource PlanRow}" GridLinesVisibility="Horizontal" HorizontalGridLinesBrush="{DynamicResource Pl.Line}">
       <DataGrid.Columns>
-        <DataGridTemplateColumn Header="Apply" Width="48">
+        <DataGridTemplateColumn Header="Apply" Width="48" ToolTipService.ToolTip="Ticked changes are made when you click Apply. Untick one to leave it out. A box that cannot be ticked was ruled out by the plan: the Note says why.">
           <DataGridTemplateColumn.CellTemplate>
             <DataTemplate>
               <CheckBox IsChecked="{Binding Include, Mode=OneWay}" IsEnabled="{Binding CanTick, Mode=OneWay}" HorizontalAlignment="Center" ToolTip="Tick to include this change when you click Apply. Changes the plan ruled out (see the note) cannot be ticked."/>
@@ -430,8 +430,8 @@ $script:PlReviewXaml = @'
         <DataGridTextColumn Header="Before" Binding="{Binding BeforeText}" Width="190"/>
         <DataGridTextColumn Header="After" Binding="{Binding AfterText}" Width="190"/>
         <DataGridTextColumn Header="Impact" Binding="{Binding Impact}" Width="60"/>
-        <DataGridCheckBoxColumn Header="Restart" Binding="{Binding Reboot, Mode=OneWay}" Width="52" ElementStyle="{StaticResource PlGridCheck}"/>
-        <DataGridCheckBoxColumn Header="Undoable" Binding="{Binding Reversible, Mode=OneWay}" Width="62" ElementStyle="{StaticResource PlGridCheck}"/>
+        <DataGridCheckBoxColumn Header="Needs restart" Binding="{Binding Reboot, Mode=OneWay}" Width="104" IsReadOnly="True" ElementStyle="{StaticResource PlGridCheck}" CellStyle="{StaticResource PlMarkCell}" ToolTipService.ToolTip="Read only: it reports something and cannot be clicked. A check mark means Windows must restart before this change takes full effect. Palisade never restarts the computer itself: after applying, it says when a restart is needed."/>
+        <DataGridCheckBoxColumn Header="Can undo" Binding="{Binding Reversible, Mode=OneWay}" Width="84" IsReadOnly="True" ElementStyle="{StaticResource PlGridCheck}" CellStyle="{StaticResource PlMarkCell}" ToolTipService.ToolTip="Read only: it reports something and cannot be clicked. A check mark means Palisade keeps the value from before this change in its change history, so Restore on the Changes tab (or -Restore) can put it back. No mark: Palisade cannot put this one back, for example a removed Store app, an ended process or a removed file share."/>
         <DataGridTextColumn Header="Note" Binding="{Binding Note}" Width="220"/>
       </DataGrid.Columns>
     </DataGrid>
@@ -448,7 +448,7 @@ $script:PlItemXaml = @'
         Title="Details and actions" Width="940" Height="740" MinWidth="700" MinHeight="480" WindowStartupLocation="CenterOwner" ShowInTaskbar="False" FontFamily="Segoe UI" FontSize="12" Background="{DynamicResource Pl.Win}" Foreground="{DynamicResource Pl.Text}">
   <Window.Resources>
     <!--PL-BASE-STYLES-->
-    <Style TargetType="Button" BasedOn="{StaticResource PlButton}"><Setter Property="Padding" Value="10,5"/><Setter Property="MinWidth" Value="80"/></Style>
+    <Style TargetType="Button" BasedOn="{StaticResource PlButton}"><Setter Property="Padding" Value="12,7"/><Setter Property="MinWidth" Value="80"/></Style>
     <Style x:Key="Icon" TargetType="TextBlock">
       <Setter Property="FontFamily" Value="Segoe Fluent Icons, Segoe MDL2 Assets"/>
       <Setter Property="FontSize" Value="14"/>
@@ -529,7 +529,7 @@ $script:PlAboutXaml = @'
         Title="About Palisade" Width="900" Height="660" MinWidth="560" MinHeight="380" WindowStartupLocation="CenterOwner" ShowInTaskbar="False" FontFamily="Segoe UI" FontSize="12" Background="{DynamicResource Pl.Win}" Foreground="{DynamicResource Pl.Text}">
   <Window.Resources>
     <!--PL-BASE-STYLES-->
-    <Style TargetType="Button" BasedOn="{StaticResource PlButton}"><Setter Property="Padding" Value="10,5"/><Setter Property="MinWidth" Value="80"/></Style>
+    <Style TargetType="Button" BasedOn="{StaticResource PlButton}"><Setter Property="Padding" Value="12,7"/><Setter Property="MinWidth" Value="80"/></Style>
     <Style x:Key="Icon" TargetType="TextBlock">
       <Setter Property="FontFamily" Value="Segoe Fluent Icons, Segoe MDL2 Assets"/>
       <Setter Property="FontSize" Value="14"/>
@@ -1201,6 +1201,9 @@ function Set-PlInventoryView {
         Inventory items.
     #>
     param([object[]]$Items)
+    # A process row also offers to disable or enable what starts it. Linked here, on the whole list, so a
+    # re-check that read the services or tasks again updates what the process rows offer.
+    Add-PlStarterActions -Items @($Items)
     $script:Ui.Inventory = @($Items)
     $c = $script:Ui.C
     $sorted = @($Items | Sort-Object -Property @{ Expression = 'SevRank'; Descending = $true }, 'Kind', 'Name')
@@ -2889,9 +2892,11 @@ function New-PlMainWindow {
     $c.CmbCat.SelectedIndex = 0
     $c.CmbStatus.ItemsSource = @('All', 'Fail + Warn', 'Fail', 'Warn', 'Pass', 'Info', 'N/A', 'NeedsAdmin', 'Error')
     $c.CmbStatus.SelectedIndex = 0
-    # The theme can be changed in the window only between the two themes drawn with Palisade's own controls.
-    $c.CmbTheme.ItemsSource = @('Follow Windows', 'Light', 'Graphite')
-    $c.CmbTheme.SelectedIndex = [Math]::Max(0, [Array]::IndexOf(@('Auto', 'Light', 'Graphite'), [string]$script:PlThemeRequested))
+    # The theme can be changed in the window only between the themes drawn with Palisade's own controls.
+    # The list is Follow Windows and then the themes the window can switch to while it is open (Set-PlThemeChoice).
+    $picks = @(Get-PlThemeChoices -Picked)
+    $c.CmbTheme.ItemsSource = @('Follow Windows') + $picks
+    $c.CmbTheme.SelectedIndex = [Math]::Max(0, [Array]::IndexOf([string[]](@('Auto') + $picks), [string]$script:PlThemeRequested))
     if ((Get-PlThemeVariant -Theme $script:PlTheme) -ne 'Own') {
         $c.CmbTheme.Visibility = [System.Windows.Visibility]::Collapsed
         $c.TxtTheme.Visibility = [System.Windows.Visibility]::Collapsed
