@@ -119,7 +119,8 @@ def ps_ne_false(v):
 # ======================================================================================== run mode ports
 ALL = ['NoGui', 'OutputPath', 'ListChecks', 'Format', 'SkipInventory', 'NoElevate', 'Snapshot', 'CompareTo', 'Profile', 'Check', 'Mode',
        'Toggle', 'ToggleOff', 'InventoryAction', 'Restore', 'Replay', 'Batch', 'JournalPath', 'AllowUntrusted', 'Include', 'Exclude', 'Apply',
-       'RestorePoint', 'ListProfiles', 'ListToggles', 'ListInventory', 'Journal', 'ExportJournal', 'SaveProfile', 'ProfileName', 'ProfileDescription', 'About', 'Theme']
+       'RestorePoint', 'ListProfiles', 'ListToggles', 'ListInventory', 'Journal', 'ExportJournal', 'SaveProfile', 'ProfileName', 'ProfileDescription', 'About', 'Theme',
+       'ReportFormat', 'ReportSection']
 SELECTORS = ['About', 'ListChecks', 'ListProfiles', 'ListToggles', 'Snapshot', 'CompareTo', 'Journal', 'ExportJournal', 'SaveProfile', 'ListInventory',
              'Profile', 'Check', 'Toggle', 'ToggleOff', 'InventoryAction', 'Restore', 'Replay', 'NoGui']
 MODIFIERS = [p for p in ALL if p not in SELECTORS]
@@ -187,7 +188,7 @@ def run_mode(given):
         if len(sources) > 1:
             err = 'one change at a time'
     elif 'NoGui' in given:
-        mode, uses = 'Headless', ['NoGui', 'OutputPath', 'SkipInventory', 'Check']
+        mode, uses = 'Headless', ['NoGui', 'OutputPath', 'SkipInventory', 'Check', 'ReportFormat', 'ReportSection']
     else:
         mode, uses = 'Gui', ['NoElevate', 'Theme']
     ignored = [a for a in ALL if a in given and a not in uses]
@@ -1302,7 +1303,7 @@ def mutants():
 
 SWITCH_PARAMS = {'About', 'NoGui', 'ListChecks', 'SkipInventory', 'NoElevate', 'Restore', 'Replay', 'AllowUntrusted', 'Apply', 'RestorePoint',
                  'ListProfiles', 'ListToggles', 'ListInventory', 'Journal'}
-ARRAY_PARAMS = {'Check', 'InventoryAction', 'Batch', 'Include', 'Exclude'}
+ARRAY_PARAMS = {'Check', 'InventoryAction', 'Batch', 'Include', 'Exclude', 'ReportFormat', 'ReportSection'}
 
 
 def write_corpus(catalog, profile_cases):

@@ -108,7 +108,7 @@ $script:PlMainXaml = @'
         <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" VerticalAlignment="Center">
           <CheckBox x:Name="ChkSkipInv" ToolTip="Scan security settings only and skip the running and persistence inventory. Faster; the Running &amp; persistence tab stays empty." Content="Settings only (skip inventory)" Foreground="{DynamicResource Pl.HeaderFg}" VerticalAlignment="Center" Margin="0,0,10,0"/>
           <Button x:Name="BtnScan" ToolTip="Read every check and list what is running and persisting. Read-only: nothing on this PC is changed." AutomationProperties.Name="Scan" Style="{StaticResource Primary}"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE721;"/><TextBlock Text="Scan" VerticalAlignment="Center"/></StackPanel></Button>
-          <Button x:Name="BtnExport" ToolTip="Save the last scan as HTML, CSV and JSON reports in a folder you choose. Read-only." AutomationProperties.Name="Export report..."><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE74E;"/><TextBlock Text="Export report..." VerticalAlignment="Center"/></StackPanel></Button>
+          <Button x:Name="BtnExport" ToolTip="Save a report of the last scan: the full report or the parts you choose, as HTML, Markdown, text, CSV or JSON. Read-only." AutomationProperties.Name="Export report..."><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE74E;"/><TextBlock Text="Export report..." VerticalAlignment="Center"/></StackPanel></Button>
           <Button x:Name="BtnDataDir" ToolTip="Open the data folder that holds the change journal, reports, snapshots and the log." AutomationProperties.Name="Data folder"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE838;"/><TextBlock Text="Data folder" VerticalAlignment="Center"/></StackPanel></Button>
           <Button x:Name="BtnElevate" ToolTip="Restart Palisade as administrator. Needed to read some settings and to apply any change." AutomationProperties.Name="Restart as administrator" Visibility="Collapsed"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE7EF;"/><TextBlock Text="Restart as administrator" VerticalAlignment="Center"/></StackPanel></Button>
           <Button x:Name="BtnAbout" ToolTip="Show the version, the build, the SHA-256 of this file, where the data is kept and the everyday command lines." AutomationProperties.Name="About"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE946;"/><TextBlock Text="About" VerticalAlignment="Center"/></StackPanel></Button>
@@ -562,6 +562,83 @@ $script:PlAboutXaml = @'
       <TextBlock x:Name="TxtAboutHint" VerticalAlignment="Center" Foreground="{DynamicResource Pl.Muted}" TextWrapping="Wrap" Text="The text can be selected. Compare SHA-256 with the hash published with a release to know this file is the released one."/>
     </DockPanel>
     <TextBox x:Name="TxtAbout" IsReadOnly="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" FontFamily="Consolas" AutomationProperties.Name="About Palisade"/>
+  </DockPanel>
+  <!--PL-FRAME-TAIL-->
+</Window>
+'@
+
+# The Export report window: the full report or the parts ticked (each check category and each part of the
+# inventory, with how many rows the last scan holds of it), and the formats. Export-PlReport writes it; the
+# command line has the same choices (-ReportSection and -ReportFormat).
+$script:PlReportXaml = @'
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Export report" Width="820" Height="700" MinWidth="600" MinHeight="480" WindowStartupLocation="CenterOwner" ShowInTaskbar="False" FontFamily="Segoe UI" FontSize="12" Background="{DynamicResource Pl.Win}" Foreground="{DynamicResource Pl.Text}">
+  <Window.Resources>
+    <!--PL-BASE-STYLES-->
+    <Style TargetType="Button" BasedOn="{StaticResource PlButton}"><Setter Property="Padding" Value="12,7"/><Setter Property="MinWidth" Value="80"/></Style>
+    <Style x:Key="Icon" TargetType="TextBlock">
+      <Setter Property="FontFamily" Value="Segoe Fluent Icons, Segoe MDL2 Assets"/>
+      <Setter Property="FontSize" Value="14"/>
+      <Setter Property="Margin" Value="0,0,7,0"/>
+      <Setter Property="VerticalAlignment" Value="Center"/>
+    </Style>
+    <Style TargetType="ToolTip" BasedOn="{StaticResource PlToolTip}">
+      <Setter Property="MaxWidth" Value="520"/>
+      <Setter Property="ContentTemplate">
+        <Setter.Value>
+          <DataTemplate><TextBlock Text="{Binding}" TextWrapping="Wrap"/></DataTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+  </Window.Resources>
+  <!--PL-FRAME-HEAD-->
+  <DockPanel Margin="12">
+    <StackPanel DockPanel.Dock="Top" Margin="0,0,0,10">
+      <TextBlock Text="Export report" FontSize="16" FontWeight="SemiBold"/>
+      <TextBlock x:Name="TxtReportSub" Foreground="{DynamicResource Pl.Muted}" TextWrapping="Wrap" Margin="0,2,0,0"/>
+    </StackPanel>
+    <DockPanel DockPanel.Dock="Bottom" Margin="0,10,0,0">
+      <StackPanel Orientation="Horizontal" DockPanel.Dock="Right">
+        <Button x:Name="BtnReportSave" Margin="6,0,0,0" IsDefault="True" ToolTip="Choose where to save the report, then write it in the formats ticked. Read-only: nothing on this PC changes." AutomationProperties.Name="Save report"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE74E;"/><TextBlock Text="Save..." VerticalAlignment="Center"/></StackPanel></Button>
+        <Button x:Name="BtnReportCancel" Margin="6,0,0,0" IsCancel="True" ToolTip="Close this window without writing a report." AutomationProperties.Name="Cancel"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE711;"/><TextBlock Text="Cancel" VerticalAlignment="Center"/></StackPanel></Button>
+      </StackPanel>
+      <TextBlock x:Name="TxtReportHint" VerticalAlignment="Center" Foreground="{DynamicResource Pl.Muted}" TextWrapping="Wrap"/>
+    </DockPanel>
+    <GroupBox DockPanel.Dock="Bottom" Header="Formats" Margin="0,8,0,0">
+      <StackPanel Margin="4">
+        <WrapPanel>
+          <CheckBox x:Name="ChkReportHtml" Content="HTML" Margin="0,3,18,3" ToolTip="A page to read in a browser, with the details of each finding." AutomationProperties.Name="HTML"/>
+          <CheckBox x:Name="ChkReportMd" Content="Markdown" Margin="0,3,18,3" ToolTip="Tables for a wiki, a ticket or a pull request." AutomationProperties.Name="Markdown"/>
+          <CheckBox x:Name="ChkReportTxt" Content="Text" Margin="0,3,18,3" ToolTip="Plain text, for an e-mail or a ticket." AutomationProperties.Name="Text"/>
+          <CheckBox x:Name="ChkReportCsv" Content="CSV" Margin="0,3,18,3" ToolTip="For a spreadsheet: the checks, the inventory and the audit policy each in a file of their own." AutomationProperties.Name="CSV"/>
+          <CheckBox x:Name="ChkReportJson" Content="JSON" Margin="0,3,18,3" ToolTip="Everything the scan read, for a script or another tool." AutomationProperties.Name="JSON"/>
+        </WrapPanel>
+        <CheckBox x:Name="ChkReportOpen" Content="Open the report when it is written" Margin="0,6,0,3" ToolTip="Opens the HTML report in the browser, or the text report, or else the folder with the files." AutomationProperties.Name="Open the report when it is written"/>
+      </StackPanel>
+    </GroupBox>
+    <GroupBox Header="What the report holds">
+      <DockPanel Margin="4">
+        <DockPanel DockPanel.Dock="Top" Margin="0,0,0,6">
+          <StackPanel Orientation="Horizontal" DockPanel.Dock="Right">
+            <Button x:Name="BtnReportAll" Margin="6,0,0,0" ToolTip="Tick every part." AutomationProperties.Name="Tick all parts"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE8B3;"/><TextBlock Text="Tick all" VerticalAlignment="Center"/></StackPanel></Button>
+            <Button x:Name="BtnReportNone" Margin="6,0,0,0" ToolTip="Untick every part." AutomationProperties.Name="Untick all parts"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE8E6;"/><TextBlock Text="Untick all" VerticalAlignment="Center"/></StackPanel></Button>
+          </StackPanel>
+          <CheckBox x:Name="ChkReportFull" Content="Full report: every check, the inventory and the audit policy" VerticalAlignment="Center" ToolTip="Untick to choose the parts below. A report of some parts holds their checks and the score of those checks, and lists each part of the inventory item by item." AutomationProperties.Name="Full report"/>
+        </DockPanel>
+        <Grid x:Name="GrdReportParts">
+          <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+          <DockPanel Grid.Column="0" Margin="0,0,10,0">
+            <TextBlock DockPanel.Dock="Top" Text="Security settings (check categories)" FontWeight="SemiBold" Margin="0,0,0,4"/>
+            <ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel x:Name="PnlReportChecks"/></ScrollViewer>
+          </DockPanel>
+          <DockPanel Grid.Column="1">
+            <TextBlock DockPanel.Dock="Top" Text="Running and persistence" FontWeight="SemiBold" Margin="0,0,0,4"/>
+            <ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel x:Name="PnlReportInv"/></ScrollViewer>
+          </DockPanel>
+        </Grid>
+      </DockPanel>
+    </GroupBox>
   </DockPanel>
   <!--PL-FRAME-TAIL-->
 </Window>
@@ -1326,7 +1403,7 @@ function Get-PlUndoText {
     if ($rows.Count -eq 0) { return 'Nothing to undo: Palisade only reads this check.' }
     $kinds = @($rows | ForEach-Object { [string](Get-PlField $_ 'Kind' '') } | Where-Object { $_ } | Sort-Object -Unique)
     if ($kinds -contains 'Appx') { return 'Not reversible from Palisade: a removed app has to be reinstalled from the Microsoft Store.' }
-    $t = 'Every change is recorded with its before value; restore it from the Change journal tab.'
+    $t = 'Every change is recorded with its before value; restore it from the Changes tab.'
     if ($kinds -contains 'Feature') { $t += ' Turning a Windows feature back on can need the installation source.' }
     if ($R.Reboot) { $t += ' Restart after restoring.' }
     return $t
@@ -2235,6 +2312,201 @@ function Show-PlAboutWindow {
     finally { $script:Ui.AboutOpen = $false }
 }
 
+function Get-PlReportFormatBoxes {
+    <#
+    .SYNOPSIS
+        Returns the format tick boxes of the Export report window with the format each stands for.
+    #>
+    return @(
+        [pscustomobject]@{ Box = 'ChkReportHtml'; Format = 'Html' }
+        [pscustomobject]@{ Box = 'ChkReportMd'; Format = 'Markdown' }
+        [pscustomobject]@{ Box = 'ChkReportTxt'; Format = 'Text' }
+        [pscustomobject]@{ Box = 'ChkReportCsv'; Format = 'Csv' }
+        [pscustomobject]@{ Box = 'ChkReportJson'; Format = 'Json' }
+    )
+}
+
+function Get-PlReportWindowChoice {
+    <#
+    .SYNOPSIS
+        Reads the choices of the Export report window: the formats, and the parts or the full report.
+    .DESCRIPTION
+        Error says what is missing (no format, or no part when the full report is unticked); Scope is from
+        Resolve-PlReportScope when there is no error.
+    .PARAMETER C
+        The named controls of the window.
+    #>
+    param($C)
+    $fmts = New-Object System.Collections.Generic.List[string]
+    foreach ($f in @(Get-PlReportFormatBoxes)) { if ([bool]$C[$f.Box].IsChecked) { $fmts.Add($f.Format) } }
+    $full = [bool]$C.ChkReportFull.IsChecked
+    $names = New-Object System.Collections.Generic.List[string]
+    if (-not $full) {
+        foreach ($panel in @($C.PnlReportChecks, $C.PnlReportInv)) {
+            foreach ($b in @($panel.Children)) { if ([bool]$b.IsChecked -and [bool]$b.IsEnabled -and $null -ne $b.Tag) { $names.Add([string]$b.Tag.Id) } }
+        }
+    }
+    $err = ''
+    if ($fmts.Count -eq 0) { $err = 'Tick at least one format.' }
+    elseif (-not $full -and $names.Count -eq 0) { $err = 'Tick at least one part, or the full report.' }
+    $scope = $null
+    if (-not $err) { $scope = Resolve-PlReportScope -Names $names.ToArray() }
+    return [pscustomobject]@{ Formats = $fmts.ToArray(); Full = $full; Names = $names.ToArray(); Open = [bool]$C.ChkReportOpen.IsChecked; Scope = $scope; Error = $err }
+}
+
+function Update-PlReportWindowState {
+    <#
+    .SYNOPSIS
+        Enables the part boxes only when the full report is unticked, and says in the hint line what Save
+        would write.
+    .PARAMETER C
+        The named controls of the window.
+    #>
+    param($C)
+    $full = [bool]$C.ChkReportFull.IsChecked
+    $C.GrdReportParts.IsEnabled = (-not $full)
+    $C.BtnReportAll.IsEnabled = (-not $full)
+    $C.BtnReportNone.IsEnabled = (-not $full)
+    $ch = Get-PlReportWindowChoice -C $C
+    if ($ch.Error) { $C.TxtReportHint.Text = $ch.Error; $C.BtnReportSave.IsEnabled = $false; return }
+    $C.BtnReportSave.IsEnabled = $true
+    $what = 'The full report'
+    if (-not $ch.Full) { $what = ('{0} part(s)' -f @($ch.Names).Count) }
+    $C.TxtReportHint.Text = ('{0}, as {1}.' -f $what, (@($ch.Formats) -join ', '))
+}
+
+function New-PlReportWindow {
+    <#
+    .SYNOPSIS
+        Builds the Export report window for a scan, filled and wired but not shown.
+    .DESCRIPTION
+        Separate from showing it, so a test can build it, tick boxes and read the choice. A part the scan does
+        not hold (a category it did not check, the inventory of a scan without it) is shown but cannot be
+        ticked. The choices start as they were left the last time in this session: the full report, as HTML,
+        CSV and JSON, opened when written, the first time.
+    .PARAMETER Scan
+        The scan to report.
+    #>
+    param($Scan)
+    $w = New-PlWindow -Xaml $script:PlReportXaml -Dialog
+    $win = $w.Window; $rc = $w.C
+    $results = @($Scan.Results | Where-Object { $null -ne $_ })
+    $inv = @($Scan.Inventory | Where-Object { $null -ne $_ })
+    $invNote = ''
+    if ($null -eq $Scan.Inventory) { $invNote = ' The inventory was not part of this scan.' }
+    $rc.TxtReportSub.Text = ('The scan of {0:yyyy-MM-dd HH:mm}: {1} checks and {2} inventory items.{3}' -f [datetime]$Scan.Started, $results.Count, $inv.Count, $invNote)
+    $last = $script:Ui.ReportLast
+    $counts = (New-PlMap)
+    foreach ($r in $results) { $k = 'Checks|' + [string]$r.Category; $counts[$k] = 1 + [int]$counts[$k] }
+    foreach ($i in $inv) { $k = 'Inventory|' + [string](Get-PlField $i 'Collector' ''); $counts[$k] = 1 + [int]$counts[$k] }
+    foreach ($p in @(Get-PlReportParts)) {
+        $n = [int]$counts[$p.Group + '|' + $p.Id]
+        $cb = New-Object System.Windows.Controls.CheckBox
+        $cb.Tag = $p
+        $cb.Margin = (New-Object System.Windows.Thickness(0, 2, 0, 2))
+        $unit = 'checks'; if ($p.Group -eq 'Inventory') { $unit = 'items'; if ($p.Id -eq 'AuditPolicy') { $unit = 'subcategories' } }
+        if ($p.Group -eq 'Checks') { $label = ('{0}  {1} ({2} {3})' -f $p.Id, $p.Name, $n, $unit) }
+        else { $label = ('{0} ({1} {2})' -f $p.Name, $n, $unit) }
+        $cb.Content = $label
+        [System.Windows.Automation.AutomationProperties]::SetName($cb, $label)
+        $held = ($n -gt 0 -or ($p.Group -eq 'Inventory' -and $null -ne $Scan.Inventory))
+        if (-not $held) { $cb.IsEnabled = $false; $cb.ToolTip = 'The last scan did not read this part.' }
+        if ($null -ne $last -and $held) { $cb.IsChecked = (@($last.Names) -contains [string]$p.Id) }
+        if ($p.Group -eq 'Checks') { [void]$rc.PnlReportChecks.Children.Add($cb) } else { [void]$rc.PnlReportInv.Children.Add($cb) }
+        $cb.Add_Click({ try { Update-PlReportWindowState -C $script:Ui.ReportC } catch { Show-PlError $_ } })
+    }
+    if ($null -eq $last) {
+        $rc.ChkReportFull.IsChecked = $true
+        $rc.ChkReportOpen.IsChecked = $true
+        foreach ($f in @(Get-PlReportFormatBoxes)) { $rc[$f.Box].IsChecked = ($script:PlReportDefaultFormats -contains $f.Format) }
+    }
+    else {
+        $rc.ChkReportFull.IsChecked = [bool]$last.Full
+        $rc.ChkReportOpen.IsChecked = [bool]$last.Open
+        foreach ($f in @(Get-PlReportFormatBoxes)) { $rc[$f.Box].IsChecked = (@($last.Formats) -contains $f.Format) }
+    }
+    $script:Ui.ReportC = $rc
+    foreach ($n in @('ChkReportFull', 'ChkReportHtml', 'ChkReportMd', 'ChkReportTxt', 'ChkReportCsv', 'ChkReportJson', 'ChkReportOpen')) {
+        $rc[$n].Add_Click({ try { Update-PlReportWindowState -C $script:Ui.ReportC } catch { Show-PlError $_ } })
+    }
+    $rc.BtnReportAll.Add_Click({
+            try {
+                foreach ($panel in @($script:Ui.ReportC.PnlReportChecks, $script:Ui.ReportC.PnlReportInv)) { foreach ($b in @($panel.Children)) { if ($b.IsEnabled) { $b.IsChecked = $true } } }
+                Update-PlReportWindowState -C $script:Ui.ReportC
+            }
+            catch { Show-PlError $_ }
+        })
+    $rc.BtnReportNone.Add_Click({
+            try {
+                foreach ($panel in @($script:Ui.ReportC.PnlReportChecks, $script:Ui.ReportC.PnlReportInv)) { foreach ($b in @($panel.Children)) { $b.IsChecked = $false } }
+                Update-PlReportWindowState -C $script:Ui.ReportC
+            }
+            catch { Show-PlError $_ }
+        })
+    $rc.BtnReportSave.Add_Click({
+            try {
+                $ch = Get-PlReportWindowChoice -C $script:Ui.ReportC
+                if ($ch.Error) { $script:Ui.ReportC.TxtReportHint.Text = $ch.Error; return }
+                $script:Ui.ReportLast = $ch
+                $ext = $script:PlReportFormats[[string]$ch.Formats[0]]
+                $dlg = New-Object Microsoft.Win32.SaveFileDialog
+                $dlg.Title = 'Save the report as'
+                $dlg.Filter = ('Palisade report (*{0})|*{0}' -f $ext)
+                $dlg.FileName = ('Palisade-{0}-{1}{2}' -f $env:COMPUTERNAME, (Get-Date -Format 'yyyyMMdd-HHmm'), $ext)
+                $dlg.InitialDirectory = $script:Pl.ReportDir
+                $win = [System.Windows.Window]::GetWindow($this)
+                if (-not $dlg.ShowDialog($win)) { return }
+                $script:Ui.ReportBase = [System.IO.Path]::ChangeExtension($dlg.FileName, $null).TrimEnd('.')
+                $win.DialogResult = $true
+            }
+            catch { Show-PlError $_ }
+        })
+    Update-PlReportWindowState -C $rc
+    $win.Add_ContentRendered({ try { [void]$this.FindName('BtnReportSave').Focus() } catch { } })
+    return @{ Window = $win; C = $rc }
+}
+
+function Get-PlReportToOpen {
+    <#
+    .SYNOPSIS
+        Returns which file of a written report to open: the HTML report, else the text report, else the
+        Markdown report, else the first file written.
+    .PARAMETER Paths
+        The files written, from Export-PlReport.
+    #>
+    param([string[]]$Paths)
+    foreach ($ext in @('.html', '.txt', '.md')) {
+        foreach ($p in @($Paths)) { if ([string]$p -and [System.IO.Path]::GetExtension([string]$p) -eq $ext) { return [string]$p } }
+    }
+    foreach ($p in @($Paths)) { if ([string]$p) { return [string]$p } }
+    return ''
+}
+
+function Show-PlReportWindow {
+    <#
+    .SYNOPSIS
+        Asks for the parts and formats of a report of the last scan, then writes it and opens it when asked.
+    #>
+    if ($script:Ui.ReportOpen -or $null -eq $script:Ui.LastScan) { return }
+    $w = New-PlReportWindow -Scan $script:Ui.LastScan
+    $w.Window.Owner = $script:Ui.Window
+    $script:Ui.ReportBase = ''
+    $script:Ui.ReportOpen = $true
+    $ok = $false
+    try { $ok = [bool]$w.Window.ShowDialog() }
+    finally { $script:Ui.ReportOpen = $false; $script:Ui.ReportC = $null }
+    $ch = $script:Ui.ReportLast
+    if (-not $ok -or -not $script:Ui.ReportBase -or $null -eq $ch) { return }
+    $written = @(Export-PlReport -Scan $script:Ui.LastScan -BasePath $script:Ui.ReportBase -Formats $ch.Formats -Scope $ch.Scope)
+    Write-PlLog ('Report exported ({0}): {1}' -f $ch.Scope.Label, ($written -join ', '))
+    $script:Ui.C.TxtStatus.Text = ('Report written: ' + (@($written | ForEach-Object { [System.IO.Path]::GetFileName($_) }) -join ', '))
+    if ($ch.Open) {
+        $open = Get-PlReportToOpen -Paths $written
+        if ([System.IO.Path]::GetExtension($open) -in @('.html', '.txt')) { Start-Process -FilePath $open }
+        elseif ($open) { Start-Process -FilePath (Join-Path $env:SystemRoot 'explorer.exe') -ArgumentList ('/select,"' + $open + '"') }
+    }
+}
+
 function Invoke-PlItemCommand {
     <#
     .SYNOPSIS
@@ -2513,17 +2785,7 @@ function Register-PlUiActions {
     }
     $A['BtnExport'] = {
         if ($null -eq $script:Ui.LastScan) { [void](Show-PlMessage 'Run a scan first.'); return }
-        $dlg = New-Object Microsoft.Win32.SaveFileDialog
-        $dlg.Filter = 'HTML report (*.html)|*.html'
-        $dlg.FileName = ('Palisade-{0}-{1}.html' -f $env:COMPUTERNAME, (Get-Date -Format 'yyyyMMdd-HHmm'))
-        $dlg.InitialDirectory = $script:Pl.ReportDir
-        if (-not $dlg.ShowDialog()) { return }
-        $base = [System.IO.Path]::ChangeExtension($dlg.FileName, $null).TrimEnd('.')
-        Export-PlScanReport -Scan $script:Ui.LastScan -Path ($base + '.html') -Format Html
-        Export-PlScanReport -Scan $script:Ui.LastScan -Path ($base + '.csv') -Format Csv
-        Export-PlScanReport -Scan $script:Ui.LastScan -Path ($base + '.json') -Format Json
-        Write-PlLog ('Report exported: ' + $base + '.html/.csv/.json')
-        Start-Process -FilePath ($base + '.html')
+        Show-PlReportWindow
     }
     $A['BtnDataDir'] = { Start-Process -FilePath (Join-Path $env:SystemRoot 'explorer.exe') -ArgumentList ('"' + $script:Pl.DataDir + '"') }
     $A['BtnAbout'] = { Show-PlAboutWindow }
@@ -2885,6 +3147,7 @@ function New-PlMainWindow {
         WorkerRs = $null; CheckSearchTimer = $null; InvSearchTimer = $null; LogBuffer = (New-Object System.Text.StringBuilder); LogLines = 0
         Drift = @(); DriftView = $null; DriftSummary = ''; DriftSearchTimer = $null; ExtraProfiles = $null
         ItemOpen = $false; ItemChoice = $null; ItemText = ''; MenuRow = $null; MenuMouse = $false; AboutOpen = $false; AboutText = ''; QuickNote = ''
+        ReportOpen = $false; ReportLast = $null; ReportC = $null; ReportBase = ''
     }
     $c = $script:Ui.C
     Set-PlResultsView -Items @()

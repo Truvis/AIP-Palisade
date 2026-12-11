@@ -5,6 +5,7 @@
 #
 #   Window                                   Command line
 #   Scan / Export report                     -NoGui (alias -Scan) [-OutputPath] [-SkipInventory] [-Check ids]
+#                                            [-ReportFormat formats] [-ReportSection parts]
 #   Profile list, Preview changes            -ListProfiles, -Profile <name | id | file.json> [-Apply]
 #   Load profile file                        -Profile C:\path\file.json
 #   Harden selected / Revert to defaults     -Check <ids> [-Mode Recommended | Default | Off] [-Apply]

@@ -643,7 +643,7 @@ function Get-PlDismList {
         Features or Capabilities.
     #>
     param([ValidateSet('Features', 'Capabilities')][string]$Kind)
-    $r = Invoke-PlNative -FilePath (Get-PlSystemTool 'dism.exe') -Arguments @('/English', '/Online', ('/Get-' + $Kind), '/Format:Table')
+    $r = Invoke-PlNative -FilePath (Get-PlSystemTool 'dism.exe') -Arguments @('/English', '/Online', ('/Get-' + $Kind), '/Format:Table') -TimeoutSec 600
     if ($r.ExitCode -ne 0) { throw ('dism.exe /Get-{0} failed with exit code {1}: {2}' -f $Kind, $r.ExitCode, ((@($r.Output) | Where-Object { $_ }) -join ' ')) }
     $n = 0
     foreach ($line in @($r.Output)) {
@@ -667,7 +667,8 @@ function Invoke-PlDismChange {
         The command and its options after /Online, for example /Disable-Feature /FeatureName:TFTP.
     #>
     param([string[]]$Arguments)
-    $r = Invoke-PlNative -FilePath (Get-PlSystemTool 'dism.exe') -Arguments (@('/English', '/Online') + $Arguments + @('/NoRestart'))
+    # Adding or removing a feature can take many minutes on a slow disk or with servicing pending.
+    $r = Invoke-PlNative -FilePath (Get-PlSystemTool 'dism.exe') -Arguments (@('/English', '/Online') + $Arguments + @('/NoRestart')) -TimeoutSec 3600
     if ($r.ExitCode -ne 0 -and $r.ExitCode -ne 3010) { throw ('dism.exe {0} failed with exit code {1}: {2}' -f ($Arguments -join ' '), $r.ExitCode, ((@($r.Output) | Where-Object { $_ }) -join ' ')) }
 }
 
@@ -990,7 +991,14 @@ function Get-PlSecPolTable {
             try {
                 $r = Invoke-PlNative -FilePath (Get-PlSystemTool 'secedit.exe') -Arguments @('/export', '/cfg', $file, '/areas', 'SECURITYPOLICY', 'USER_RIGHTS', '/quiet')
                 if (-not (Test-Path -LiteralPath $file)) { throw ('secedit /export produced no output ({0}): {1}' -f $r.ExitCode, ($r.Output -join ' ')) }
-                ConvertFrom-PlInf -Lines @(Get-Content -LiteralPath $file -ErrorAction Stop)
+                # A file can be left behind by an export that failed half way. Every Windows has a password policy
+                # and rights given to someone, so a missing section is a failed export, never "no one holds this".
+                if ($r.ExitCode -ne 0) { throw ('secedit /export failed ({0}): {1}' -f $r.ExitCode, ($r.Output -join ' ')) }
+                $t = ConvertFrom-PlInf -Lines @(Get-Content -LiteralPath $file -ErrorAction Stop)
+                foreach ($sec in @('System Access', 'Privilege Rights')) {
+                    if ($null -eq $t[$sec]) { throw ('secedit /export wrote no [{0}] section: the security policy was not read.' -f $sec) }
+                }
+                $t
             }
             finally { Remove-Item -LiteralPath $file -Force -ErrorAction SilentlyContinue }
         })
@@ -1030,7 +1038,7 @@ function Set-PlSecPolState {
     $content = '[Unicode]' + "`r`n" + 'Unicode=yes' + "`r`n" + '[Version]' + "`r`n" + 'signature="$CHICAGO$"' + "`r`n" + 'Revision=1' + "`r`n" + '[System Access]' + "`r`n" + $Key + ' = ' + $v + "`r`n"
     [System.IO.File]::WriteAllText($inf, $content, [System.Text.Encoding]::Unicode)
     try {
-        $r = Invoke-PlNative -FilePath (Get-PlSystemTool 'secedit.exe') -Arguments @('/configure', '/db', $db, '/cfg', $inf, '/areas', 'SECURITYPOLICY', '/log', $log, '/quiet')
+        $r = Invoke-PlNative -FilePath (Get-PlSystemTool 'secedit.exe') -Arguments @('/configure', '/db', $db, '/cfg', $inf, '/areas', 'SECURITYPOLICY', '/log', $log, '/quiet') -TimeoutSec 600
         if ($r.ExitCode -ne 0) { Write-PlLog -Level Warn -Message ('secedit /configure returned {0} for {1}; verification will confirm the result.' -f $r.ExitCode, $Key) }
     }
     finally {
@@ -1220,7 +1228,8 @@ function Invoke-PlWinPS {
     #>
     param([string]$Command)
     $exe = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
-    return (Invoke-PlNative -FilePath $exe -Arguments @('-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', $Command))
+    # Listing the packages of every user, or removing one, can take minutes on a PC with many profiles.
+    return (Invoke-PlNative -FilePath $exe -Arguments @('-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', $Command) -TimeoutSec 900)
 }
 
 function Get-PlAppxState {

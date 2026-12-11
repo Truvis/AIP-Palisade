@@ -100,6 +100,28 @@ def main():
     for r in rules['argRules'] + rules['countRules']:
         report(r['id'] in fired, 'rule %s has no positive corpus case' % r['id'])
 
+    # Test-PlRuleUnion joins the patterns of a list into one; that answers as the patterns do one by one only
+    # while no pattern refers back to a group (numbered, named or conditional), whose number the join changes.
+    # .NET scopes a leading (?i) to the group it stands in; Python needs that written as (?i:...).
+    def scoped(x):
+        m = re.match(r'\(\?([imsx]+)\)', x)
+        return '(?%s:%s)' % (m.group(1), x[m.end():]) if m else '(?:%s)' % x
+    unions = {}
+    for lst in ('rmm', 'argRules'):
+        for r in rules[lst]:
+            report(not re.search(r'\\[1-9]|\\k<|\(\?\(|\(\?P[=>]', r['re']), '%s %s refers back to a group: Test-PlRuleUnion cannot join it' % (lst, r.get('id', r.get('name'))))
+        unions[lst] = re.compile('|'.join(scoped(x['re']) for x in rules[lst]))
+    unioned = 0
+    for case in corpus['rmm']:
+        report(bool(unions['rmm'].search(case['text'])) == (case['expect'] is not None), 'rmm union disagrees on %r' % case['text'])
+        unioned += 1
+    for case in corpus['commands'] + corpus.get('variants', []):
+        norm = normalize(case['cmd'])
+        anyre = any(re.search(r['re'], norm) for r in rules['argRules'])
+        report(bool(unions['argRules'].search(norm)) == anyre, 'argRules union disagrees on %s' % case['label'])
+        unioned += 1
+    print('rule unions: %d texts answered as the rules one by one' % unioned)
+
     total, fails = state['total'], state['fails']
     print('%d/%d assertions passed (%d positive, %d negative command cases, %d obfuscated variants, %d paths, %d rmm, %d policy, %d allowlist)' % (
         total - fails, total, pos, neg, variants, len(corpus['paths']), len(corpus['rmm']), len(corpus['policies']), len(corpus['invAllow'])))

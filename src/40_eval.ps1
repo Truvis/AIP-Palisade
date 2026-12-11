@@ -40,6 +40,38 @@ function Get-PlRules {
     return $script:Pl.Rules
 }
 
+function Test-PlRuleUnion {
+    <#
+    .SYNOPSIS
+        Returns $false only when no pattern of a list of rules can match the text, and $true when one may.
+    .DESCRIPTION
+        One pattern made of every pattern of the list, each in a group of its own, answers in one test what
+        the patterns answer one by one, because none of them refers back to a group (tests/test_rules.py
+        holds that). Nearly every name, path and command line matches no rule, and calling a function costs
+        far more than the match, so callers test the union first and the rules one by one only when it
+        matches. A union that runs into the match timeout, or that cannot be built, answers $true: the rules
+        are then tested one by one as before, each with its own timeout, and nothing is counted here.
+    .PARAMETER Name
+        The list of the rules (rmm, argRules).
+    .PARAMETER Text
+        Text to test.
+    #>
+    param([string]$Name, [string]$Text)
+    $key = 'RuleUnion|' + $Name
+    $u = $script:Pl.Cache[$key]
+    if ($null -eq $u) {
+        $parts = foreach ($r in @((Get-PlRules).$Name)) {
+            $re = [string](Get-PlField $r 're' '')
+            if ($re) { '(?:' + $re + ')' }
+        }
+        $u = (@($parts) -join '|')
+        $script:Pl.Cache[$key] = $u
+    }
+    if (-not $u) { return $false }
+    try { return (Get-PlRegex -Pattern $u).IsMatch($Text) }
+    catch { return $true }
+}
+
 function Get-PlCheckById {
     <#
     .SYNOPSIS
@@ -153,7 +185,10 @@ function Test-PlApplies {
     $nf = @(Get-PlList (Get-PlField $a 'notFamilies'))
     if ($nf -contains $os.Family) { return @{ Applies = $false; Reason = ('Not supported on ' + $os.Family + ' edition') } }
     $dj = Get-PlField $a 'domainJoined'
-    if ($null -ne $dj -and [bool]$dj -and -not $os.DomainJoined) { return @{ Applies = $false; Reason = 'Domain-joined devices only' } }
+    if ($null -ne $dj -and [bool]$dj) {
+        if ($null -eq $os.DomainJoined) { return @{ Applies = $false; Reason = ('For domain-joined devices; whether this one is could not be read (' + [string]$os.FactErrors + ')') } }
+        if (-not $os.DomainJoined) { return @{ Applies = $false; Reason = 'Domain-joined devices only' } }
+    }
     if ([bool](Get-PlField $a 'defender' $false)) {
         $av = Get-PlThirdPartyAv
         if ($av) { return @{ Applies = $false; Reason = "Third-party antivirus is primary ($av); Defender runs passive" } }
@@ -322,11 +357,20 @@ function Invoke-PlCheck {
         }
         $evalFn = [string](Get-PlField $Check 'eval' '')
         if ($evalFn) {
+            $unread = [int]$script:Pl.RegUnreadCount
             $r = & $evalFn -Check $Check -Inventory $Inventory
             Set-PlResultStatus $res ([string](Get-PlField $r 'Status' 'Error'))
             $res.Current = [string](Get-PlField $r 'Current' '')
             $res.Detail = [string](Get-PlField $r 'Detail' '')
             $res.DefaultState = [string](Get-PlField $r 'DefaultState' 'Unknown')
+            # The registry helpers answer a key that denies reading as a missing one. A pass built on that is no
+            # pass: what the key holds was not seen (Add-PlRegUnread).
+            $miss = Get-PlRegUnreadSince -Since $unread
+            if ($miss -and [string]$res.Status -eq 'Pass') {
+                Set-PlResultStatus $res 'Error'
+                $res.Detail = ('It would pass on what was read: {0}. {1}' -f $res.Current, $res.Detail).Trim()
+                $res.Current = 'Not evaluated: ' + $miss
+            }
         }
         else {
             $targets = @(Get-PlCheckTargets -Check $Check)
@@ -1047,13 +1091,21 @@ function Test-PlUserWritable {
     .PARAMETER Directory
         Test the folder rather than the file.
     #>
-    param([string]$Path, [switch]$Directory)
+    param([string]$Path, [switch]$Directory, [string[]]$CheckIds)
     if (-not $script:Pl.Cache.ContainsKey('UserWritable')) { $script:Pl.Cache['UserWritable'] = (New-PlMap) }
     $memo = $script:Pl.Cache['UserWritable']
     $mk = ([string]$Directory.IsPresent) + '|' + $Path.ToLowerInvariant()
-    if ($memo.ContainsKey($mk)) { return $memo[$mk] }
-    $memo[$mk] = Test-PlUserWritableCore -Path $Path -Directory:$Directory
-    return $memo[$mk]
+    if (-not $memo.ContainsKey($mk)) {
+        try { $memo[$mk] = [bool](Test-PlUserWritableCore -Path $Path -Directory:$Directory) }
+        catch { $memo[$mk] = [string]$_.Exception.Message }
+    }
+    $v = $memo[$mk]
+    if ($v -is [bool]) { return $v }
+    # Permissions that could not be read are not "standard users cannot write here": the checks that asked are
+    # not evaluated (an inventory check), or the check stops with the reason (a check of its own).
+    $ids = @($CheckIds | Where-Object { $_ })
+    if ($ids.Count -gt 0) { Add-PlInvError -CheckIds $ids -Message $v; return $false }
+    throw $v
 }
 
 function Test-PlUserWritableCore {
@@ -1067,7 +1119,13 @@ function Test-PlUserWritableCore {
         Test the folder rather than the file.
     #>
     param([string]$Path, [switch]$Directory)
-    try { $acl = Get-Acl -LiteralPath $Path -ErrorAction Stop } catch { return $false }
+    try { $acl = Get-Acl -LiteralPath $Path -ErrorAction Stop }
+    catch {
+        # A path that is not there has no permissions to read and nobody writes it as a file; a path that is
+        # there and whose permissions cannot be read is unknown, never safe.
+        if ([System.IO.Directory]::Exists($Path) -or [System.IO.File]::Exists($Path)) { throw ('The permissions of {0} could not be read: {1}' -f $Path, $_.Exception.Message) }
+        return $false
+    }
     $low = @('S-1-1-0', 'S-1-5-11', 'S-1-5-32-545', 'S-1-5-4', 'S-1-5-7')
     if ($Directory) { $mask = 0x2 -bor 0x40000 -bor 0x80000 -bor 0x10000000 -bor 0x40000000 }
     else { $mask = 0x2 -bor 0x4 -bor 0x40000 -bor 0x80000 -bor 0x10000000 -bor 0x40000000 }
@@ -1250,30 +1308,80 @@ function Test-PlSmartAppControl {
     return (New-PlEval 'Info' $n)
 }
 
+function Get-PlBcdElements {
+    <#
+    .SYNOPSIS
+        Reads the boot options Test-PlBcd judges from the boot store by their numbers, or returns $null when the
+        store cannot be read that way.
+    .DESCRIPTION
+        Windows keeps the boot store loaded as HKLM\BCD00000000. Each boot entry is a key under Objects named by
+        its GUID, and each option it sets a subkey of Elements named by the option's number, holding the value
+        in Element: one byte, 0 or 1, for an option that is on or off, eight bytes for a number. bcdedit prints
+        the same options by name, with Yes and No in the language of Windows; the numbers are the same in every
+        language. The entry is the one bcdedit /enum {current} /v names by its GUID. Options the entry does not
+        set are left out of the table, as bcdedit leaves them out.
+    .PARAMETER Lines
+        What bcdedit /enum {current} /v wrote.
+    #>
+    param([string[]]$Lines)
+    $m = [regex]::Match((@($Lines) -join "`n"), '\{[0-9A-Fa-f]{8}(?:-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}\}')
+    if (-not $m.Success) { return $null }
+    $base = 'HKLM\BCD00000000\Objects\' + $m.Value + '\Elements'
+    if (-not (Test-PlRegKey -Path $base)) { return $null }
+    $ids = [ordered]@{ '16000049' = 'testsigning'; '16000048' = 'nointegritychecks'; '26000010' = 'debug'; '16000010' = 'bootdebug'; '16000009' = 'recoveryenabled'; '250000e0' = 'bootstatuspolicy' }
+    $out = (New-PlMap)
+    foreach ($id in $ids.Keys) {
+        $v = Get-PlRegValue -Path ($base + '\' + $id) -Name 'Element'
+        if ($null -eq $v) { continue }
+        $bytes = [byte[]]@($v)
+        if ($bytes.Length -eq 0) { continue }
+        if ($id.StartsWith('25', [StringComparison]::Ordinal)) {
+            if ($bytes.Length -ge 8) { $out[$ids[$id]] = [long][BitConverter]::ToInt64($bytes, 0) } else { $out[$ids[$id]] = [long]$bytes[0] }
+        }
+        else { $out[$ids[$id]] = ($bytes[0] -ne 0) }
+    }
+    return $out
+}
+
 function Test-PlBcd {
     <#
     .SYNOPSIS
         Evaluates the boot configuration for weakened settings (test signing, debugging, integrity checks).
+    .DESCRIPTION
+        The options are read by number from the boot store (Get-PlBcdElements), the same in every language of
+        Windows. Only when that cannot be done are they read from the text bcdedit writes, whose Yes and No
+        are translated: the words of the languages listed below are known there.
     .PARAMETER Check
         The catalog check, as parsed from the embedded catalog JSON.
     .PARAMETER Inventory
         The inventory collected by this scan, or $null when the scan skipped it.
     #>
     param($Check, $Inventory)
-    $r = Invoke-PlNative -FilePath (Get-PlSystemTool 'bcdedit.exe') -Arguments @('/enum', '{current}')
+    $r = Invoke-PlNative -FilePath (Get-PlSystemTool 'bcdedit.exe') -Arguments @('/enum', '{current}', '/v')
     if ($r.ExitCode -ne 0) { return (New-PlEval 'Error' ('bcdedit failed: ' + ($r.Output -join ' '))) }
     $bad = New-Object System.Collections.Generic.List[string]
-    $noWord = '^(?i:no|nein|non|nee|nej|ei|nie|n.o|hayir)$'
-    foreach ($line in $r.Output) {
-        $m = [regex]::Match($line, '^\s*(testsigning|nointegritychecks|debug|bootdebug)\s+(\S+)', 'IgnoreCase')
-        if ($m.Success -and $m.Groups[2].Value -notmatch $noWord) { $bad.Add(($m.Groups[1].Value + ' = ' + $m.Groups[2].Value)) }
-        $m = [regex]::Match($line, '^\s*recoveryenabled\s+(\S+)', 'IgnoreCase')
-        if ($m.Success -and $m.Groups[1].Value -match $noWord) { $bad.Add('recoveryenabled = ' + $m.Groups[1].Value + ' (T1490)') }
-        $m = [regex]::Match($line, '^\s*bootstatuspolicy\s+(\S+)', 'IgnoreCase')
-        if ($m.Success -and $m.Groups[1].Value -match '(?i)^IgnoreAll') { $bad.Add('bootstatuspolicy = ' + $m.Groups[1].Value + ' (T1490)') }
+    $el = Get-PlBcdElements -Lines $r.Output
+    if ($null -ne $el) {
+        $how = 'Read by number from the boot store (HKLM\BCD00000000), the same in every language of Windows.'
+        foreach ($n in @('testsigning', 'nointegritychecks', 'debug', 'bootdebug')) { if ($el.ContainsKey($n) -and $el[$n] -eq $true) { $bad.Add($n + ' = Yes') } }
+        if ($el.ContainsKey('recoveryenabled') -and $el['recoveryenabled'] -eq $false) { $bad.Add('recoveryenabled = No (T1490)') }
+        # BootStatusPolicy 1 is IgnoreAllFailures.
+        if ($el.ContainsKey('bootstatuspolicy') -and [long]$el['bootstatuspolicy'] -eq 1) { $bad.Add('bootstatuspolicy = IgnoreAllFailures (T1490)') }
     }
-    if ($bad.Count -eq 0) { return (New-PlEval 'Pass' 'No weakening boot options' '' 'Default') }
-    return (New-PlEval 'Fail' ($bad -join '; ') 'Fix with bcdedit /set {current} <option> off (recoveryenabled yes, bootstatuspolicy displayallfailures), then restart. Yes/No values are localized on non-English systems; verify manually if flagged unexpectedly.' 'Changed')
+    else {
+        $how = 'Read from the text of bcdedit: the boot store could not be read by number.'
+        $noWord = '^(?i:no|nein|non|nee|nej|ei|nie|n.o|hay[i' + [char]0x0131 + ']r)$'
+        foreach ($line in $r.Output) {
+            $m = [regex]::Match($line, '^\s*(testsigning|nointegritychecks|debug|bootdebug)\s+(\S+)', 'IgnoreCase')
+            if ($m.Success -and $m.Groups[2].Value -notmatch $noWord) { $bad.Add(($m.Groups[1].Value + ' = ' + $m.Groups[2].Value)) }
+            $m = [regex]::Match($line, '^\s*recoveryenabled\s+(\S+)', 'IgnoreCase')
+            if ($m.Success -and $m.Groups[1].Value -match $noWord) { $bad.Add('recoveryenabled = ' + $m.Groups[1].Value + ' (T1490)') }
+            $m = [regex]::Match($line, '^\s*bootstatuspolicy\s+(\S+)', 'IgnoreCase')
+            if ($m.Success -and $m.Groups[1].Value -match '(?i)^IgnoreAll') { $bad.Add('bootstatuspolicy = ' + $m.Groups[1].Value + ' (T1490)') }
+        }
+    }
+    if ($bad.Count -eq 0) { return (New-PlEval 'Pass' 'No weakening boot options' $how 'Default') }
+    return (New-PlEval 'Fail' ($bad -join '; ') ('Fix with bcdedit /set {current} <option> off (recoveryenabled yes, bootstatuspolicy displayallfailures), then restart. ' + $how) 'Changed')
 }
 
 function Test-PlSystemMitigations {

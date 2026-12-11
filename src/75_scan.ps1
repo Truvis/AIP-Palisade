@@ -12,14 +12,20 @@ function Invoke-PlScan {
         Skip the running and persistence inventory.
     .PARAMETER CheckIds
         Ids of the checks to run; all when empty.
+    .PARAMETER Collectors
+        When given, the inventory collectors to run (Get-PlInventory -Only), whether or not a check reads the
+        inventory; none when empty. Without it the whole inventory runs when a check reads it.
+    .PARAMETER NoChecks
+        Runs no check: for a report of inventory areas only.
     #>
-    param([switch]$SkipInventory, [string[]]$CheckIds)
+    param([switch]$SkipInventory, [string[]]$CheckIds, [string[]]$Collectors, [switch]$NoChecks)
     $started = Get-Date
     Clear-PlCache
     $script:Pl.Os = $null
     $os = Get-PlOsInfo
     $checks = @((Get-PlCatalog).checks)
-    if ($CheckIds) { $checks = @($checks | Where-Object { $CheckIds -contains [string]$_.id }) }
+    if ($NoChecks) { $checks = @() }
+    elseif ($CheckIds) { $checks = @($checks | Where-Object { $CheckIds -contains [string]$_.id }) }
     $pre = @($checks | Where-Object { [string](Get-PlField $_ 'stage' '') -ne 'Post' })
     $post = @($checks | Where-Object { [string](Get-PlField $_ 'stage' '') -eq 'Post' })
     $results = New-Object System.Collections.Generic.List[object]
@@ -39,8 +45,12 @@ function Invoke-PlScan {
         Send-PlMessage -Type 'CheckResult' -Data $r
     }
     $inv = $null
-    if (-not $SkipInventory -and $post.Count -gt 0) {
-        $inv = @(Get-PlInventory)
+    $some = $PSBoundParameters.ContainsKey('Collectors')
+    $runInv = ($post.Count -gt 0)
+    if ($some) { $runInv = (@($Collectors | Where-Object { $_ }).Count -gt 0) }
+    if (-not $SkipInventory -and $runInv) {
+        if ($some) { $inv = @(Get-PlInventory -Only @($Collectors | Where-Object { $_ })) }
+        else { $inv = @(Get-PlInventory) }
         Send-PlMessage -Type 'Inventory' -Data $inv
     }
     foreach ($c in $post) {
@@ -61,7 +71,9 @@ function Invoke-PlScan {
         Score     = (Get-PlPostureScore -Results $arr)
     }
     $counts = Get-PlScanCounts -Results $arr
-    Write-PlLog ('Scan finished in {0:N0}s: {1} fail, {2} warn, {3} pass, score {4}' -f ($scan.Finished - $started).TotalSeconds, $counts['Fail'], $counts['Warn'], $counts['Pass'], $scan.Score)
+    $secs = ($scan.Finished - $started).TotalSeconds
+    if (@($scan.Results).Count -eq 0) { Write-PlLog ('Scan finished in {0:N0}s: no checks, {1} inventory items' -f $secs, @($scan.Inventory).Count) }
+    else { Write-PlLog ('Scan finished in {0:N0}s: {1} fail, {2} warn, {3} pass, score {4}' -f $secs, $counts['Fail'], $counts['Warn'], $counts['Pass'], $scan.Score) }
     return $scan
 }
 
@@ -75,25 +87,48 @@ function Invoke-PlHeadless {
         Skip the running and persistence inventory.
     .PARAMETER CheckIds
         Scan only these checks (all when empty).
+    .PARAMETER Formats
+        Report formats ($script:PlReportFormats); Html, Csv and Json when none is given.
+    .PARAMETER Scope
+        The parts of the report, from Resolve-PlReportScope; the full report when not given. For some parts only
+        the checks of those parts run, and only the inventory collectors they need (Get-PlReportScanPlan).
     #>
-    param([string]$OutputPath, [switch]$SkipInventory, [string[]]$CheckIds)
-    if (-not $script:Pl.IsAdmin) { Write-Warning 'Not elevated: admin-only checks will show NeedsAdmin and the inventory will be partial.' }
+    param([string]$OutputPath, [switch]$SkipInventory, [string[]]$CheckIds, [string[]]$Formats, $Scope)
+    if ($null -eq $Scope) { $Scope = Resolve-PlReportScope -Names @() }
     $ids = @($CheckIds | Where-Object { $_ } | ForEach-Object { [string](Get-PlCheckById $_).id })
-    if ($ids.Count -gt 0) { $scan = Invoke-PlScan -SkipInventory:$SkipInventory -CheckIds $ids }
-    else { $scan = Invoke-PlScan -SkipInventory:$SkipInventory }
+    $plan = Get-PlReportScanPlan -Scope $Scope -CheckIds $ids
+    $scanArgs = @{ SkipInventory = [bool]$SkipInventory }
+    if ($Scope.Full) {
+        if ($ids.Count -gt 0) { $scanArgs['CheckIds'] = $ids }
+    }
+    else {
+        $cols = @($plan.Collectors)
+        if ($SkipInventory) {
+            $cols = @()
+            if (@($Scope.Areas).Count -gt 0) { Write-Warning ('-SkipInventory leaves these parts out of the report: ' + (@($Scope.Areas | ForEach-Object { $script:PlReportAreas[$_] }) -join ', ') + '.') }
+        }
+        if (@($plan.CheckIds).Count -eq 0 -and $cols.Count -eq 0) {
+            if ($ids.Count -gt 0 -and @($Scope.Categories).Count -gt 0) { throw 'None of the checks given with -Check is in the parts given with -ReportSection, so there is nothing to scan.' }
+            throw 'There is nothing to scan: -SkipInventory leaves out every part given with -ReportSection.'
+        }
+        $scanArgs['Collectors'] = $cols
+        if (@($plan.CheckIds).Count -gt 0) { $scanArgs['CheckIds'] = @($plan.CheckIds) } else { $scanArgs['NoChecks'] = $true }
+    }
+    if (-not $script:Pl.IsAdmin) { Write-Warning 'Not elevated: admin-only checks will show NeedsAdmin and the inventory will be partial.' }
+    $scan = Invoke-PlScan @scanArgs
     $dir = $OutputPath
     if (-not $dir) { $dir = $script:Pl.ReportDir }
     if (-not $dir) { $dir = (Get-Location).Path }
     if (-not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
     $base = Join-Path $dir ('Palisade-{0}-{1}' -f $env:COMPUTERNAME, (Get-Date -Format 'yyyyMMdd-HHmmss'))
-    Export-PlScanReport -Scan $scan -Path ($base + '.html') -Format Html
-    Export-PlScanReport -Scan $scan -Path ($base + '.csv') -Format Csv
-    Export-PlScanReport -Scan $scan -Path ($base + '.json') -Format Json
+    $written = @(Export-PlReport -Scan $scan -BasePath $base -Formats $Formats -Scope $Scope)
     $c = Get-PlScanCounts -Results $scan.Results
-    Write-Host ('Palisade {0}: score {1}; {2} fail, {3} warn, {4} pass, {5} need admin.' -f $script:PlVersion, $scan.Score, $c['Fail'], $c['Warn'], $c['Pass'], $c['NeedsAdmin'])
-    $bl = Get-PlBaselineCompliance -Results $scan.Results
+    if (@($scan.Results).Count -eq 0) { Write-Host ('Palisade {0}: {1} inventory items read; no check is in this report.' -f $script:PlVersion, @($scan.Inventory | Where-Object { $null -ne $_ }).Count) }
+    else { Write-Host ('Palisade {0}: score {1}; {2} fail, {3} warn, {4} pass, {5} need admin.' -f $script:PlVersion, $scan.Score, $c['Fail'], $c['Warn'], $c['Pass'], $c['NeedsAdmin']) }
+    $bl = Get-PlReportBaseline -Full ([bool]$Scope.Full) -Results $scan.Results
     if ($null -ne $bl -and $null -ne $bl.Percent) { Write-Host ('{0}: {1}% ({2} of {3} evaluated settings compliant).' -f $bl.Name, $bl.Percent, $bl.Pass, $bl.Total) }
-    Write-Host ('Reports: {0}.html / .csv / .json' -f $base)
+    if (-not $Scope.Full) { Write-Host ('The report holds ' + ($Scope.Label -replace '^Parts: ', '') + '.') }
+    Write-Host ('Reports in {0}: {1}' -f $dir, (@($written | ForEach-Object { [System.IO.Path]::GetFileName($_) }) -join ', '))
     $top = @($scan.Results | Where-Object { $_.Status -eq 'Fail' -and [string]$_.Category -ne 'MSB' } | Sort-Object -Property @{ Expression = 'SevRank'; Descending = $true } | Select-Object -First 15)
     foreach ($r in $top) { Write-Host ('  [{0}] {1} {2}: {3}' -f $r.Severity, $r.Id, $r.Title, $r.Current) }
     return $scan

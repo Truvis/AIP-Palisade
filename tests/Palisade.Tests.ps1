@@ -12,6 +12,7 @@
 # silently expanded to zero cases).
 BeforeDiscovery {
     $script:Corpus = Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot 'corpus.json') | ConvertFrom-Json
+    $script:Elevated = ($env:OS -eq 'Windows_NT') -and ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 }
 
 BeforeAll {
@@ -482,7 +483,7 @@ Describe 'Profiles (palisade.profile/1 files)' {
     }
     It 'ships nine valid built-in profiles, in display order' {
         $b = @(Get-PlBuiltinProfiles)
-        @($b | ForEach-Object { $_.Id }) -join ',' | Should -Be 'essential,strict,baseline,home,gaming,developer,small-office,travel,high-security'
+        (@($b | ForEach-Object { $_.Id }) -join ',') | Should -Be 'essential,strict,baseline,home,gaming,developer,small-office,travel,high-security'
         foreach ($p in $b) { $p.Valid | Should -BeTrue -Because ($p.Id + ': ' + (@($p.Errors) -join ' ')) }
     }
     It 'resolves Essential and Strict to exactly the catalog tags' {
@@ -498,7 +499,7 @@ Describe 'Profiles (palisade.profile/1 files)' {
         @($g.Checks | ForEach-Object { $_.Id }) | Should -Contain 'ASR-EMAILEXE'
         $d = ConvertTo-PlProfileRecord -Data (New-ProfileData @{ checks = @([ordered]@{ id = 'RA-RDP'; mode = 'Off' }, 'NET-LLMNR'); exclude = @() }) -Id 't' -Source 'x'
         $d.Valid | Should -BeTrue
-        @($d.Checks | ForEach-Object { $_.Id + '=' + $_.Mode }) -join ',' | Should -Be 'NET-LLMNR=Recommended,RA-RDP=Off'
+        (@($d.Checks | ForEach-Object { $_.Id + '=' + $_.Mode }) -join ',') | Should -Be 'NET-LLMNR=Recommended,RA-RDP=Off'
     }
     It 'rejects <Label>' -ForEach @(
         @{ Label = 'an unknown field'; Extra = @{ basedOn = @('Essential'); extra = 1 }; Match = "Unknown field 'extra'" }
@@ -523,7 +524,7 @@ Describe 'Profiles (palisade.profile/1 files)' {
         $path = Join-Path $TestDrive 'mine.json'
         $rec = Save-PlProfile -Data (New-PlProfileData -Name 'Mine' -Description 'Two checks.' -CheckIds @('NET-LLMNR', 'net-llmnr', 'RA-RDP') -Mode Recommended) -Path $path
         $rec.Valid | Should -BeTrue
-        @($rec.Checks | ForEach-Object { $_.Id }) -join ',' | Should -Be 'NET-LLMNR,RA-RDP'
+        (@($rec.Checks | ForEach-Object { $_.Id }) -join ',') | Should -Be 'NET-LLMNR,RA-RDP'
         (Read-PlProfileFile -Path $path).Name | Should -Be 'Mine'
         [System.IO.File]::ReadAllBytes($path)[0] | Should -Not -Be 0xEF
     }
@@ -607,11 +608,11 @@ Describe 'Command line (every window action has a command-line form)' {
             [pscustomobject]@{ CheckId = 'C-3'; Key = 'Registry|K|C'; Include = $false; Note = 'Blocked: untrusted' }
         )
         $u = Select-PlPlanItems -Items $items -Include @('b-2', 'C-3', 'Z-9') -Exclude @('registry|k|a')
-        @($items | ForEach-Object { [bool]$_.Include }) -join ',' | Should -Be 'False,True,False'
+        (@($items | ForEach-Object { [bool]$_.Include }) -join ',') | Should -Be 'False,True,False'
         @($u.Unmatched) | Should -Be @('Z-9')
         @($u.Refused) | Should -Be @('C-3')
         $null = Select-PlPlanItems -Items $items -Include @('*') -Exclude @()
-        @($items | ForEach-Object { [bool]$_.Include }) -join ',' | Should -Be 'True,True,False'
+        (@($items | ForEach-Object { [bool]$_.Include }) -join ',') | Should -Be 'True,True,False'
         # '*' is Select all: it leaves items that start unticked for safety alone (R-39)
         $items[1].Include = $false
         $null = Select-PlPlanItems -Items $items -Include @('*') -Exclude @()
@@ -835,7 +836,7 @@ Describe 'Event logs (1.11.0): every log listed, switched on or off, and restore
         Mock Get-PlTargetState { [pscustomobject]@{ Exists = $true; Value = $false } }
         $r = Test-PlTargetAllowed -Target ([pscustomobject]@{ kind = 'EventLog'; log = 'Microsoft-Windows-Foo/Operational'; prop = 'Enabled'; readonly = $false; reversible = $false })
         $r.Allowed | Should -BeTrue
-        @($r.Target.PSObject.Properties.Name) -join ',' | Should -Be 'kind,log,prop'
+        (@($r.Target.PSObject.Properties.Name) -join ',') | Should -Be 'kind,log,prop'
         # Its size stays with the logs the catalog names.
         $size = Test-PlTargetAllowed -Target ([pscustomobject]@{ kind = 'EventLog'; log = 'Microsoft-Windows-Foo/Operational' })
         $size.Allowed | Should -BeFalse
@@ -881,6 +882,15 @@ Describe 'Event logs (1.11.0): every log listed, switched on or off, and restore
             'EventLog EVENTLOG|MICROSOFT-WINDOWS-FOO/OPERATIONAL|ENABLED=Enabled | EventLog EVENTLOG|MICROSOFT-WINDOWS-BROKEN/OPERATIONAL|ENABLED=(unreadable)')
         $old = [pscustomobject]@{ areas = @('Setting', 'Policy', 'Service', 'Audit', 'SecPol', 'Defender', 'Firewall', 'FirewallRule', 'Feature', 'Task', 'StartupKey', 'StartupItem'); entries = @() }
         (Get-PlSnapshotSkip -Reference $old -Unread @())['EventLog'] | Should -Match 'older Palisade'
+    }
+    It 'does not let LOG-CHANNELS pass on a watched log it could not read (1.13.0)' {
+        Mock Get-PlEventLogTable {
+            New-TestLog 'Microsoft-Windows-WMI-Activity/Operational' $null 'Operational' $false 'Access is denied.'
+            New-TestLog 'Microsoft-Windows-Broken/Operational' $null 'Operational' $false 'access denied'
+        }
+        $script:Pl.InvErrors = New-PlMap
+        $null = @(Get-PlInvEventLogs)
+        @($script:Pl.InvErrors['LOG-CHANNELS']) | Should -Be @('The log Microsoft-Windows-WMI-Activity/Operational could not be read: Access is denied.')
     }
 }
 
@@ -1258,9 +1268,9 @@ Describe 'About: what this copy is and where it runs' {
                 $root | Should -BeLike '*Palisade'
                 $i.Journal | Should -Be (Join-Path $root 'changes.jsonl')
                 $i.Reports | Should -Be (Join-Path $root 'Reports')
+                $i.Log | Should -Be (Join-Path (Join-Path $root 'Logs') ('palisade-' + (Get-Date -Format 'yyyyMMdd') + '.log'))
             }
-            else { $i.Journal | Should -Be '' }
-            $i.Log | Should -Be ''
+            else { $i.Journal | Should -Be ''; $i.Log | Should -Be '' }
             $script:Pl.DataDir = 'X:\Data'; $script:Pl.JournalPath = 'X:\Data\changes.jsonl'; $script:Pl.ReportDir = 'X:\Data\Reports'; $script:Pl.LogPath = 'X:\Data\Logs\p.log'
             $j = Get-PlAboutInfo -ScriptPath $script:AboutFile
             $j.DataFolder | Should -Be 'X:\Data'
@@ -1765,6 +1775,288 @@ if (-not $m.Success -or ('F1 M' + $m.Groups[1].Value + ' Z') -cne $script:PlLogo
 'done'
 '@
         ($out -join "`n") | Should -Be 'done'
+    }
+}
+
+Describe 'Tools Palisade runs: quoted, timed and read in full (1.13.0)' {
+    BeforeAll {
+        # The parser every console program built with the C runtime uses for its arguments.
+        if ($env:OS -eq 'Windows_NT' -and -not ('PlTestArgv.Native' -as [type])) {
+            Add-Type -Namespace PlTestArgv -Name Native -MemberDefinition @'
+[DllImport("shell32.dll", SetLastError = true)] public static extern IntPtr CommandLineToArgvW([MarshalAs(UnmanagedType.LPWStr)] string lpCmdLine, out int pNumArgs);
+[DllImport("kernel32.dll")] public static extern IntPtr LocalFree(IntPtr hMem);
+public static string[] Split(string line) {
+    int n; IntPtr p = CommandLineToArgvW(line, out n);
+    if (p == IntPtr.Zero) { throw new System.ComponentModel.Win32Exception(); }
+    try {
+        string[] a = new string[n];
+        for (int i = 0; i < n; i++) { a[i] = Marshal.PtrToStringUni(Marshal.ReadIntPtr(p, i * IntPtr.Size)); }
+        return a;
+    } finally { LocalFree(p); }
+}
+'@
+        }
+    }
+    It 'quotes only what needs quotes, and doubles the backslashes before a quote' {
+        ConvertTo-PlNativeArgument -Text 'abc' | Should -BeExactly 'abc'
+        ConvertTo-PlNativeArgument -Text 'C:\path\' | Should -BeExactly 'C:\path\'
+        ConvertTo-PlNativeArgument -Text '\\server\share' | Should -BeExactly '\\server\share'
+        ConvertTo-PlNativeArgument -Text '' | Should -BeExactly '""'
+        ConvertTo-PlNativeArgument -Text $null | Should -BeExactly '""'
+        ConvertTo-PlNativeArgument -Text 'a b' | Should -BeExactly '"a b"'
+        ConvertTo-PlNativeArgument -Text 'C:\Program Files\x\' | Should -BeExactly '"C:\Program Files\x\\"'
+        ConvertTo-PlNativeArgument -Text 'say "hi"' | Should -BeExactly '"say \"hi\""'
+        ConvertTo-PlNativeArgument -Text 'a\"b' | Should -BeExactly '"a\\\"b"'
+        ConvertTo-PlNativeArgument -Text ('tab' + [char]9 + 'x') | Should -BeExactly ('"tab' + [char]9 + 'x"')
+    }
+    It 'gives Windows back every argument unchanged, as the C runtime splits a command line' -Skip:($env:OS -ne 'Windows_NT') {
+        $cases = @('abc', '', 'a b', 'C:\Program Files\x\', 'C:\path\', 'say "hi"', 'a\"b', 'a\\\"b', '\\server\share\', 'end\\', '"', '\', ' ', 'x y\\', ('tab' + [char]9 + 'x'),
+            'HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion', '/enum', '{current}', 'C:\Windows\Temp\pl 1.inf', ('two' + [char]10 + 'lines'))
+        $line = 'tool.exe ' + (@($cases | ForEach-Object { ConvertTo-PlNativeArgument -Text $_ }) -join ' ')
+        $back = @([PlTestArgv.Native]::Split($line))
+        $back.Count | Should -Be ($cases.Count + 1)
+        for ($i = 0; $i -lt $cases.Count; $i++) { $back[$i + 1] | Should -BeExactly $cases[$i] -Because ('argument ' + $i) }
+    }
+    It 'splits what a tool wrote into the lines PowerShell would give' {
+        @(ConvertTo-PlOutputLines -Text '').Count | Should -Be 0
+        @(ConvertTo-PlOutputLines -Text $null).Count | Should -Be 0
+        (@(ConvertTo-PlOutputLines -Text "a`r`nb`r`n") -join '|') | Should -BeExactly 'a|b'
+        (@(ConvertTo-PlOutputLines -Text "a`nb") -join '|') | Should -BeExactly 'a|b'
+        (@(ConvertTo-PlOutputLines -Text "a`n`nb`n") -join '|') | Should -BeExactly 'a||b'
+        @(ConvertTo-PlOutputLines -Text "`n").Count | Should -Be 1
+    }
+    It 'returns the exit code and the output, then the errors, of a tool' -Skip:($env:OS -ne 'Windows_NT') {
+        $cmd = Join-Path $env:SystemRoot 'System32\cmd.exe'
+        $r = Invoke-PlNative -FilePath $cmd -Arguments @('/d', '/c', 'echo one& echo two>&2& echo three& exit /b 3')
+        $r.ExitCode | Should -Be 3
+        (@($r.Output) -join '|') | Should -BeExactly 'one|three|two'
+        $r.Output.GetType() | Should -Be ([string[]])
+        $r = Invoke-PlNative -FilePath $cmd -Arguments @('/d', '/c', 'exit /b 0')
+        $r.ExitCode | Should -Be 0
+        @($r.Output).Count | Should -Be 0
+    }
+    It 'stops a tool that does not finish in time and says so' -Skip:($env:OS -ne 'Windows_NT') {
+        $ping = Join-Path $env:SystemRoot 'System32\PING.EXE'
+        $before = @(Get-Process -Name 'PING' -ErrorAction SilentlyContinue | ForEach-Object { $_.Id })
+        $sw = [System.Diagnostics.Stopwatch]::StartNew()
+        { Invoke-PlNative -FilePath $ping -Arguments @('-n', '30', '127.0.0.1') -TimeoutSec 1 } | Should -Throw '*PING.EXE did not finish within 1 s and was stopped.*'
+        $sw.Elapsed.TotalSeconds | Should -BeLessThan 15
+        $left = @(Get-Process -Name 'PING' -ErrorAction SilentlyContinue | Where-Object { $before -notcontains $_.Id })
+        $left.Count | Should -Be 0 -Because 'the tool that ran out of time was stopped'
+    }
+    It 'throws for a tool that is not there' -Skip:($env:OS -ne 'Windows_NT') {
+        { Invoke-PlNative -FilePath (Join-Path $env:SystemRoot 'System32\no-such-tool-pl.exe') -Arguments @() } | Should -Throw
+    }
+}
+
+Describe 'Reads that fail are said, never taken as safe (1.13.0)' {
+    BeforeEach {
+        Initialize-PlState
+        Mock Write-PlLog { return }
+    }
+    It 'notes a registry key that denied reading, and gives the notes made since a count' {
+        $n0 = [int]$script:Pl.RegUnreadCount
+        Get-PlRegUnreadSince -Since $n0 | Should -BeExactly ''
+        foreach ($k in 1..4) { Add-PlRegUnread -Path ('HKLM\SOFTWARE\K' + $k) -ErrorRecord $null }
+        Get-PlRegUnreadSince -Since $n0 | Should -BeExactly '4 registry key(s) could not be read, for example HKLM\SOFTWARE\K1: error; HKLM\SOFTWARE\K2: error; HKLM\SOFTWARE\K3: error'
+        Get-PlRegUnreadSince -Since ($n0 + 2) | Should -BeExactly '2 registry key(s) could not be read, for example HKLM\SOFTWARE\K3: error; HKLM\SOFTWARE\K4: error'
+        Get-PlRegUnreadSince -Since ($n0 + 4) | Should -BeExactly ''
+    }
+    It 'keeps the last 200 notes, so a scan late in a long session still names its keys' {
+        foreach ($k in 1..450) { Add-PlRegUnread -Path ('HKLM\SOFTWARE\K' + $k) -ErrorRecord $null }
+        $script:Pl.RegUnread.Count | Should -Be 200
+        $script:Pl.RegUnreadCount | Should -Be 450
+        Get-PlRegUnreadSince -Since 449 | Should -BeExactly '1 registry key(s) could not be read, for example HKLM\SOFTWARE\K450: error'
+        # Notes older than the 200 kept are still counted, without examples.
+        Get-PlRegUnreadSince -Since 0 | Should -BeLike '450 registry key(s) could not be read, for example HKLM\SOFTWARE\K251: error;*'
+    }
+    It 'counts a key that denies reading, and not a key that is not there' -Skip:($env:OS -ne 'Windows_NT') {
+        $n0 = [int]$script:Pl.RegUnreadCount
+        Get-PlRegValue -Path 'HKLM\SOFTWARE\Palisade-NoSuchKey-1F3A' -Name 'x' | Should -BeNullOrEmpty
+        $script:Pl.RegUnreadCount | Should -Be $n0
+        # HKLM\SECURITY\Policy is readable by SYSTEM only, also from an elevated PowerShell.
+        Get-PlRegValue -Path 'HKLM\SECURITY\Policy\PolAdtEv' -Name '' | Should -BeNullOrEmpty
+        $script:Pl.RegUnreadCount | Should -Be ($n0 + 1)
+        Get-PlRegUnreadSince -Since $n0 | Should -BeLike '1 registry key(s) could not be read, for example HKLM\SECURITY\Policy\PolAdtEv: *'
+    }
+    It 'turns the pass of a check whose evaluator met an unreadable key into Not evaluated, and leaves a fail as it is' {
+        function script:Test-FakeEvalUnread {
+            param($Check, $Inventory)
+            Add-PlRegUnread -Path 'HKLM\SOFTWARE\Denied' -ErrorRecord $null
+            New-PlEval 'Pass' 'Nothing set' 'Read from the key.' 'Default'
+        }
+        function script:Test-FakeEvalUnreadFail {
+            param($Check, $Inventory)
+            Add-PlRegUnread -Path 'HKLM\SOFTWARE\Denied' -ErrorRecord $null
+            New-PlEval 'Fail' 'Weak' '' 'Changed'
+        }
+        function script:Test-FakeEvalClean {
+            param($Check, $Inventory)
+            New-PlEval 'Pass' 'Nothing set' '' 'Default'
+        }
+        $script:Pl.IsAdmin = $true
+        $base = Get-PlCheckById 'PLAT-BCD'
+        $c = $base.PSObject.Copy(); $c.eval = 'Test-FakeEvalUnread'
+        $r = Invoke-PlCheck -Check $c -Inventory $null
+        $r.Status | Should -Be 'Error'
+        $r.Current | Should -BeExactly 'Not evaluated: 1 registry key(s) could not be read, for example HKLM\SOFTWARE\Denied: error'
+        $r.Detail | Should -BeLike 'It would pass on what was read: Nothing set. Read from the key.'
+        $c.eval = 'Test-FakeEvalUnreadFail'
+        (Invoke-PlCheck -Check $c -Inventory $null).Status | Should -Be 'Fail'
+        $c.eval = 'Test-FakeEvalClean'
+        (Invoke-PlCheck -Check $c -Inventory $null).Status | Should -Be 'Pass' -Because 'a note made before the check is not the check''s'
+    }
+    It 'marks the checks a part of the inventory feeds when a key it read denied reading' {
+        Mock Get-PlInvPolicies { Add-PlRegUnread -Path 'HKLM\SOFTWARE\Policies\Denied' -ErrorRecord $null; New-PlInvItem -Kind 'Policy' -Name 'x = 1' }
+        Mock Get-PlInvSoftware { New-PlInvItem -Kind 'Software' -Name 'Tool' }
+        $items = @(Get-PlInventory -Only @('Policies', 'Software'))
+        $items.Count | Should -Be 2
+        @($script:Pl.InvErrors['PERS-POLICY']) | Should -Be @('The Policies part of the inventory: 1 registry key(s) could not be read, for example HKLM\SOFTWARE\Policies\Denied: error.')
+        $script:Pl.InvErrors.ContainsKey('UPD-EOLSOFT') | Should -BeFalse -Because 'the part that read every key it opened is complete'
+        Should -Invoke Write-PlLog -ParameterFilter { $Message -like 'Inventory Policies: 1 registry key*' }
+    }
+    It 'refuses a security policy export that failed or holds no password policy or rights' {
+        Mock Get-PlSystemTool { 'secedit.exe' }
+        Mock Invoke-PlNative { [System.IO.File]::WriteAllText([string]$Arguments[2], "[Unicode]`r`nUnicode=yes`r`n[System Access]`r`nMinimumPasswordLength = 8`r`n", [System.Text.Encoding]::Unicode); [pscustomobject]@{ ExitCode = 0; Output = [string[]]@() } }
+        Clear-PlCache
+        { Get-PlSecPolTable } | Should -Throw '*wrote no `[Privilege Rights`] section*'
+        Mock Invoke-PlNative { [System.IO.File]::WriteAllText([string]$Arguments[2], "[System Access]`r`n[Privilege Rights]`r`n", [System.Text.Encoding]::Unicode); [pscustomobject]@{ ExitCode = 5; Output = [string[]]@('Access is denied.') } }
+        Clear-PlCache
+        { Get-PlSecPolTable } | Should -Throw '*secedit /export failed (5): Access is denied.*'
+        Mock Invoke-PlNative { [System.IO.File]::WriteAllText([string]$Arguments[2], "[System Access]`r`nMinimumPasswordLength = 8`r`n[Privilege Rights]`r`nSeDebugPrivilege = *S-1-5-32-544`r`n", [System.Text.Encoding]::Unicode); [pscustomobject]@{ ExitCode = 0; Output = [string[]]@() } }
+        Clear-PlCache
+        $t = Get-PlSecPolTable
+        $t['System Access']['MinimumPasswordLength'] | Should -Be '8'
+    }
+    It 'reads the boot options by number from the boot store of the entry bcdedit names' {
+        $guid = '{ab273281-f6d2-11ee-a660-b758ee04c5a4}'
+        $lines = @('Windows Boot Loader', '-------------------', ('identifier              ' + $guid), 'device                  partition=C:')
+        Mock Test-PlRegKey { $Path -eq ('HKLM\BCD00000000\Objects\' + $guid + '\Elements') }
+        Mock Get-PlRegValue {
+            switch -Wildcard ($Path) {
+                '*\16000049' { return , [byte[]]@(1) }
+                '*\16000009' { return , [byte[]]@(0) }
+                '*\250000e0' { return , [byte[]]@(1, 0, 0, 0, 0, 0, 0, 0) }
+                default { return $null }
+            }
+        }
+        $el = Get-PlBcdElements -Lines $lines
+        $el['testsigning'] | Should -BeTrue
+        $el['recoveryenabled'] | Should -BeFalse
+        $el['bootstatuspolicy'] | Should -Be 1
+        $el.ContainsKey('debug') | Should -BeFalse -Because 'an option the entry does not set is left out, as bcdedit leaves it out'
+        Get-PlBcdElements -Lines @('no entry here') | Should -BeNullOrEmpty
+        Get-PlBcdElements -Lines @('identifier {00000000-0000-0000-0000-000000000000}') | Should -BeNullOrEmpty -Because 'the store has no such entry'
+    }
+    It 'judges the boot options by number in any language, and by the words of the languages it knows otherwise' {
+        Mock Get-PlSystemTool { 'bcdedit.exe' }
+        Mock Invoke-PlNative { [pscustomobject]@{ ExitCode = 0; Output = [string[]]@('identifier {x}') } }
+        $script:BcdMap = New-PlMap; $script:BcdMap['testsigning'] = $false; $script:BcdMap['recoveryenabled'] = $true; $script:BcdMap['bootstatuspolicy'] = [long]0
+        Mock Get-PlBcdElements { $script:BcdMap }
+        $r = Test-PlBcd -Check $null -Inventory $null
+        $r.Status | Should -Be 'Pass'
+        $r.Detail | Should -BeLike 'Read by number from the boot store*'
+        $script:BcdMap['testsigning'] = $true; $script:BcdMap['recoveryenabled'] = $false; $script:BcdMap['bootstatuspolicy'] = [long]1
+        $r = Test-PlBcd -Check $null -Inventory $null
+        $r.Status | Should -Be 'Fail'
+        $r.Current | Should -BeExactly 'testsigning = Yes; recoveryenabled = No (T1490); bootstatuspolicy = IgnoreAllFailures (T1490)'
+        $r.DefaultState | Should -Be 'Changed'
+        # The text of a German and of a Turkish Windows, when the store cannot be read by number.
+        Mock Get-PlBcdElements { $null }
+        Mock Invoke-PlNative { [pscustomobject]@{ ExitCode = 0; Output = [string[]]@('testsigning             Ja', 'debug                   Nein', 'recoveryenabled         Nein', ('bootdebug               Hay' + [char]0x0131 + 'r'), 'bootstatuspolicy        IgnoreAllFailures') } }
+        $r = Test-PlBcd -Check $null -Inventory $null
+        $r.Status | Should -Be 'Fail'
+        $r.Current | Should -BeExactly 'testsigning = Ja; recoveryenabled = Nein (T1490); bootstatuspolicy = IgnoreAllFailures (T1490)'
+        $r.Detail | Should -BeLike '*Read from the text of bcdedit*'
+        Mock Invoke-PlNative { [pscustomobject]@{ ExitCode = 0; Output = [string[]]@('testsigning             Non', 'recoveryenabled         Oui') } }
+        (Test-PlBcd -Check $null -Inventory $null).Status | Should -Be 'Pass'
+    }
+    It 'agrees with what bcdedit prints on this PC' -Skip:(-not $script:Elevated) {
+        $r = Invoke-PlNative -FilePath (Get-PlSystemTool 'bcdedit.exe') -Arguments @('/enum', '{current}', '/v')
+        $r.ExitCode | Should -Be 0
+        $el = Get-PlBcdElements -Lines $r.Output
+        $el | Should -Not -BeNullOrEmpty -Because 'the boot store is loaded as HKLM\BCD00000000'
+        foreach ($n in @('testsigning', 'recoveryenabled')) {
+            $line = @($r.Output | Where-Object { $_ -match ('^\s*' + $n + '\s+') })
+            if ($line.Count -eq 0) { $el.ContainsKey($n) | Should -BeFalse -Because ($n + ' is not set'); continue }
+            $yes = ($line[0] -match '\s(Yes|Ja|Oui|S.)\s*$')
+            [bool]$el[$n] | Should -Be $yes -Because $line[0]
+        }
+    }
+    It 'stops a check whose own path could not be judged, and marks an inventory check instead' {
+        Mock Test-PlUserWritableCore { throw 'The permissions of C:\X could not be read: Access is denied.' }
+        Clear-PlCache
+        { Test-PlUserWritable -Path 'C:\X' } | Should -Throw '*could not be read*'
+        Test-PlUserWritable -Path 'C:\X' -CheckIds @('PERS-SERVICES') | Should -BeFalse
+        @($script:Pl.InvErrors['PERS-SERVICES']) | Should -Be @('The permissions of C:\X could not be read: Access is denied.')
+        Should -Invoke Test-PlUserWritableCore -Times 1 -Exactly -Because 'the answer is kept for the scan, also when it is an error'
+    }
+    It 'treats a path whose permissions cannot be read as unknown, and a path that is not there as not writable' -Skip:($env:OS -ne 'Windows_NT') {
+        Mock Get-Acl { throw 'Access is denied.' }
+        { Test-PlUserWritableCore -Path $env:SystemRoot -Directory } | Should -Throw ('The permissions of ' + $env:SystemRoot + ' could not be read: *')
+        Test-PlUserWritableCore -Path (Join-Path $env:SystemRoot 'no-such-folder-pl-1F3A') -Directory | Should -BeFalse
+    }
+    It 'says a domain-only check does not apply when whether the PC is joined could not be read, and why' {
+        Mock Get-PlOsInfo { [pscustomobject]@{ Build = 19045; Family = 'Professional'; DomainJoined = $null; FactErrors = 'Win32_ComputerSystem could not be read: RPC server unavailable' } }
+        $a = Test-PlApplies -Check (Get-PlCheckById 'NET-LDAPSIGN')
+        $a.Applies | Should -BeFalse
+        $a.Reason | Should -BeExactly 'For domain-joined devices; whether this one is could not be read (Win32_ComputerSystem could not be read: RPC server unavailable)'
+        Mock Get-PlOsInfo { [pscustomobject]@{ Build = 19045; Family = 'Professional'; DomainJoined = $false; FactErrors = '' } }
+        (Test-PlApplies -Check (Get-PlCheckById 'NET-LDAPSIGN')).Reason | Should -BeExactly 'Domain-joined devices only'
+    }
+    It 'names the user of a Remote Desktop session by the owner of its Explorer' {
+        $script:TestSid = [System.Diagnostics.Process]::GetCurrentProcess().SessionId
+        Mock Get-CimInstance { [pscustomobject]@{ SessionId = [uint32]($script:TestSid + 1); Name = 'explorer.exe' }; [pscustomobject]@{ SessionId = [uint32]$script:TestSid; Name = 'explorer.exe' } }
+        Mock Invoke-CimMethod { [pscustomobject]@{ ReturnValue = [uint32]0; Domain = 'PC1'; User = 'alex' } } -RemoveParameterType 'InputObject'
+        Get-PlSessionUser | Should -BeExactly 'PC1\alex'
+        Should -Invoke Invoke-CimMethod -Times 1 -Exactly -Because 'the Explorer of another session is not asked'
+        Mock Get-CimInstance { [pscustomobject]@{ SessionId = [uint32]($script:TestSid + 1); Name = 'explorer.exe' } }
+        Get-PlSessionUser | Should -BeExactly ''
+        Mock Get-CimInstance { throw 'WMI is not running' }
+        Get-PlSessionUser | Should -BeExactly ''
+    }
+    It 'lists no root certificate store as searched when it could not be read' -Skip:($env:OS -ne 'Windows_NT') {
+        Mock Get-ChildItem { throw 'The store is locked.' } -ParameterFilter { [string]$LiteralPath -like 'Cert:*' }
+        $null = @(Get-PlInvPersistence)
+        @($script:Pl.InvErrors['PERS-ROOTCA']).Count | Should -BeGreaterThan 0
+        @($script:Pl.InvErrors['PERS-ROOTCA'])[0] | Should -BeLike 'The certificate store Cert:*could not be read: The store is locked.'
+    }
+    It 'counts the union of a list of rules as the rules one by one, for every command line and name of the corpus' {
+        $rules = Get-PlRules
+        $texts = @(@($script:Corpus.commands | ForEach-Object { [string]$_.cmd }) + @($script:Corpus.variants | ForEach-Object { [string]$_.cmd }) + @($script:Corpus.rmm | ForEach-Object { [string]$_.text }) + @('', 'notepad.exe C:\notes.txt'))
+        $n = 0
+        foreach ($name in @('argRules', 'rmm')) {
+            foreach ($t in $texts) {
+                if (-not $t -and $name -eq 'rmm') { continue }
+                $one = $false
+                foreach ($r in @($rules.$name)) { if (Test-PlRegex -Text $t -Pattern ([string]$r.re)) { $one = $true; break } }
+                Test-PlRuleUnion -Name $name -Text $t | Should -Be $one -Because ($name + ': ' + $t)
+                $n++
+            }
+        }
+        $n | Should -BeGreaterThan 300
+    }
+    It 'answers that a rule may match when the union cannot be built or runs out of time, so the rules are tried one by one' {
+        $script:Pl.Cache['RuleUnion|argRules'] = '(?<'
+        Test-PlRuleUnion -Name 'argRules' -Text 'notepad.exe' | Should -BeTrue
+        $script:Pl.Cache['RuleUnion|argRules'] = '^(a+)+$'
+        Test-PlRuleUnion -Name 'argRules' -Text (('a' * 40) + '!') | Should -BeTrue
+        $script:Pl.Cache['RuleUnion|argRules'] = ''
+        Test-PlRuleUnion -Name 'argRules' -Text 'anything' | Should -BeFalse -Because 'an empty list has no rule that could match'
+    }
+    It 'classifies a path as the rules one by one would' {
+        $paths = New-Object System.Collections.Generic.List[string]
+        foreach ($p in @($script:Corpus.paths)) {
+            $x = [string]$p.path
+            foreach ($v in @($x, $x.ToUpperInvariant(), $x.ToLowerInvariant(), $x.Replace('\', '/'), ('\\?\' + $x), ('"' + $x + '"'), ($x + ' -arg'))) { $paths.Add($v) }
+        }
+        foreach ($x in @('C:\Users\Public\x.exe', 'D:\x.exe', 'C:\x.exe', 'C:\ProgramData\x\y.exe', 'C:\Windows\Temp\a.exe', '%TEMP%\a.exe', 'C:\Program Files (x86)\A\b.exe')) { $paths.Add($x) }
+        foreach ($x in $paths) {
+            $want = 'Other'
+            foreach ($r in @((Get-PlRules).pathRules)) { if (Test-PlRegex -Text $x -Pattern ([string]$r.re)) { $want = [string]$r.cls; break } }
+            Get-PlPathClass -Path $x | Should -BeExactly $want -Because $x
+        }
+        Get-PlPathClass -Path '' | Should -BeExactly 'Unknown'
     }
 }
 
