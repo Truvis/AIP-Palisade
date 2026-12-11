@@ -5238,9 +5238,51 @@ function Set-PlSmbState {
     $splat[$Prop] = Get-PlField $Desired 'Value'
     if ($Side -eq 'Server') { Set-SmbServerConfiguration @splat } else { Set-SmbClientConfiguration @splat }
 }
+function Test-PlDismModuleUsable {
+    if ($script:Pl.ContainsKey('DismFailed')) { return $false }
+    return (([string]$PSHOME).IndexOf('\WindowsApps\', [StringComparison]::OrdinalIgnoreCase) -lt 0)
+}
+function Set-PlDismFailed {
+    param([string]$Message)
+    if ($script:Pl.ContainsKey('DismFailed')) { return }
+    $script:Pl['DismFailed'] = $Message
+    Write-PlLog ('The DISM cmdlets failed ({0}); optional features are read and changed with dism.exe.' -f $Message) 'Warn'
+}
+function Get-PlDismList {
+    param([ValidateSet('Features', 'Capabilities')][string]$Kind)
+    $r = Invoke-PlNative -FilePath (Get-PlSystemTool 'dism.exe') -Arguments @('/English', '/Online', ('/Get-' + $Kind), '/Format:Table')
+    if ($r.ExitCode -ne 0) { throw ('dism.exe /Get-{0} failed with exit code {1}: {2}' -f $Kind, $r.ExitCode, ((@($r.Output) | Where-Object { $_ }) -join ' ')) }
+    $n = 0
+    foreach ($line in @($r.Output)) {
+        $parts = ([string]$line).Split('|')
+        if ($parts.Length -ne 2) { continue }
+        $name = $parts[0].Trim(); $state = $parts[1].Trim()
+        if (-not $name -or -not $state -or $name.Trim('-') -eq '' -or $state -eq 'State') { continue }
+        $words = @($state -split ' ' | Where-Object { $_ } | ForEach-Object { $_.Substring(0, 1).ToUpperInvariant() + $_.Substring(1) })
+        $n++
+        [pscustomobject]@{ Name = $name; State = ($words -join '') }
+    }
+    if ($n -eq 0) { throw ('dism.exe /Get-{0} listed nothing.' -f $Kind) }
+}
+function Invoke-PlDismChange {
+    param([string[]]$Arguments)
+    $r = Invoke-PlNative -FilePath (Get-PlSystemTool 'dism.exe') -Arguments (@('/English', '/Online') + $Arguments + @('/NoRestart'))
+    if ($r.ExitCode -ne 0 -and $r.ExitCode -ne 3010) { throw ('dism.exe {0} failed with exit code {1}: {2}' -f ($Arguments -join ' '), $r.ExitCode, ((@($r.Output) | Where-Object { $_ }) -join ' ')) }
+}
 function Initialize-PlFeatureCache {
     $t = (New-PlMap)
-    foreach ($f in @(Get-WindowsOptionalFeature -Online -ErrorAction Stop)) { $t[([string]$f.FeatureName).ToUpperInvariant()] = [string]$f.State }
+    if (Test-PlDismModuleUsable) {
+        try {
+            foreach ($f in @(Get-WindowsOptionalFeature -Online -ErrorAction Stop)) { $t[([string]$f.FeatureName).ToUpperInvariant()] = [string]$f.State }
+            $script:Pl.Cache['Features'] = $t
+            return
+        }
+        catch {
+            if (-not $script:Pl.IsAdmin) { throw }
+            Set-PlDismFailed -Message $_.Exception.Message
+        }
+    }
+    foreach ($f in @(Get-PlDismList -Kind Features)) { $t[([string]$f.Name).ToUpperInvariant()] = [string]$f.State }
     $script:Pl.Cache['Features'] = $t
 }
 function ConvertTo-PlFeatureState {
@@ -5260,7 +5302,16 @@ function ConvertTo-PlCapabilityState {
 }
 function Initialize-PlCapabilityCache {
     $t = (New-PlMap)
-    foreach ($c in @(Get-WindowsCapability -Online -ErrorAction Stop)) {
+    $list = $null
+    if (Test-PlDismModuleUsable) {
+        try { $list = @(Get-WindowsCapability -Online -ErrorAction Stop) }
+        catch {
+            if (-not $script:Pl.IsAdmin) { throw }
+            Set-PlDismFailed -Message $_.Exception.Message
+        }
+    }
+    if ($null -eq $list) { $list = @(Get-PlDismList -Kind Capabilities) }
+    foreach ($c in $list) {
         $t[([string]$c.Name).ToUpperInvariant()] = [pscustomobject]@{ Name = [string]$c.Name; State = [string]$c.State }
     }
     $script:Pl.Cache['Capabilities'] = $t
@@ -5287,12 +5338,19 @@ function Set-PlCapabilityState {
     $c = Find-PlCapability -Name $Name
     $script:Pl.Cache.Remove('Capabilities')
     if ($null -eq $c) { throw "Feature on demand '$Name' is not offered on this PC." }
-    if ([string](Get-PlField $Desired 'State') -eq 'Enabled') { Add-WindowsCapability -Online -Name ([string]$c.Name) -ErrorAction Stop | Out-Null }
+    $add = ([string](Get-PlField $Desired 'State') -eq 'Enabled')
+    if (-not (Test-PlDismModuleUsable)) {
+        if ($add) { Invoke-PlDismChange -Arguments @('/Add-Capability', ('/CapabilityName:' + [string]$c.Name)) }
+        else { Invoke-PlDismChange -Arguments @('/Remove-Capability', ('/CapabilityName:' + [string]$c.Name)) }
+        return
+    }
+    if ($add) { Add-WindowsCapability -Online -Name ([string]$c.Name) -ErrorAction Stop | Out-Null }
     else { Remove-WindowsCapability -Online -Name ([string]$c.Name) -ErrorAction Stop | Out-Null }
 }
 function Get-PlFeatureState {
     param([string]$Name)
     if (Test-PlCapabilityName $Name) { return (Get-PlCapabilityState -Name $Name) }
+    if (-not $script:Pl.Cache.ContainsKey('Features') -and -not (Test-PlDismModuleUsable)) { Initialize-PlFeatureCache }
     if ($script:Pl.Cache.ContainsKey('Features')) {
         $t = $script:Pl.Cache['Features']
         $k = $Name.ToUpperInvariant()
@@ -5302,7 +5360,8 @@ function Get-PlFeatureState {
     try { $f = Get-WindowsOptionalFeature -Online -FeatureName $Name -ErrorAction Stop }
     catch {
         if (-not $script:Pl.IsAdmin) { throw }
-        return [pscustomobject]@{ Exists = $false; State = $null }
+        Set-PlDismFailed -Message $_.Exception.Message
+        return (Get-PlFeatureState -Name $Name)
     }
     if ($null -eq $f) { return [pscustomobject]@{ Exists = $false; State = $null } }
     return [pscustomobject]@{ Exists = $true; State = (ConvertTo-PlFeatureState ([string]$f.State)) }
@@ -5311,6 +5370,12 @@ function Set-PlFeatureState {
     param([string]$Name, $Desired)
     if (Test-PlCapabilityName $Name) { Set-PlCapabilityState -Name $Name -Desired $Desired; return }
     $state = [string](Get-PlField $Desired 'State')
+    if (-not (Test-PlDismModuleUsable)) {
+        if ($state -eq 'Enabled') { Invoke-PlDismChange -Arguments @('/Enable-Feature', ('/FeatureName:' + $Name), '/All') }
+        elseif ($state -eq 'DisabledWithPayloadRemoved') { Invoke-PlDismChange -Arguments @('/Disable-Feature', ('/FeatureName:' + $Name), '/Remove') }
+        else { Invoke-PlDismChange -Arguments @('/Disable-Feature', ('/FeatureName:' + $Name)) }
+        return
+    }
     if ($state -eq 'Enabled') { Enable-WindowsOptionalFeature -Online -FeatureName $Name -All -NoRestart -ErrorAction Stop | Out-Null }
     elseif ($state -eq 'DisabledWithPayloadRemoved') { Disable-WindowsOptionalFeature -Online -FeatureName $Name -Remove -NoRestart -ErrorAction Stop | Out-Null }
     else { Disable-WindowsOptionalFeature -Online -FeatureName $Name -NoRestart -ErrorAction Stop | Out-Null }
