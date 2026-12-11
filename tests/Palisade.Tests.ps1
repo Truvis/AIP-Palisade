@@ -721,6 +721,24 @@ Describe 'Providers added in 1.3 (features on demand, event log enablement, TPM+
         Format-PlState -Target $rtp -State ([pscustomobject]@{ Exists = $true; Value = 'True' }) | Should -BeExactly 'Off (DisableRealtimeMonitoring True)'
         Format-PlMpValue -Name 'MAPSReporting' -Value 2 | Should -BeExactly 'Advanced (2)'
         Format-PlMpValue -Name 'DisableRealtimeMonitoring' -Value $null | Should -BeExactly '(not set)'
+        Format-PlState -Target $rtp -State ([pscustomobject]@{ Exists = $true; Value = $true }) -Plain | Should -BeExactly 'True'
+    }
+    It 'records a Defender switch in a snapshot as 1.10.0 did, so a reference saved with it compares equal' {
+        # Everything else the snapshot reads is left out: an empty policy tree, and every other area unread.
+        Mock Get-PlCatalog { [pscustomobject]@{ checks = @([pscustomobject]@{ id = 'AV-RTP'; title = 't'; targets = @([pscustomobject]@{ kind = 'MpPref'; name = 'DisableRealtimeMonitoring' }) }) } }
+        Mock Get-PlTargetState { [pscustomobject]@{ Exists = $true; Value = $true } }
+        Mock Get-PlRegValues { @() }
+        Mock Get-PlRegSubKeyNames { @() }
+        foreach ($c in @('Get-PlServiceTable', 'Get-PlAuditTable', 'Get-PlSecPolTable', 'Get-PlMpPreference', 'Get-NetFirewallProfile', 'Get-NetFirewallRule',
+                'Initialize-PlFeatureCache', 'Get-ScheduledTask', 'Get-PlStartupEntries', 'Get-PlStartupItemEntries')) {
+            Mock -CommandName $c -MockWith { throw 'not read in this test' }
+        }
+        $e = @(Get-PlSnapshotEntries | Where-Object { $_.Key -eq 'MPPREF|DISABLEREALTIMEMONITORING' })
+        $e.Count | Should -Be 1
+        $e[0].Value | Should -BeExactly 'True'
+        $ref = [pscustomobject]@{ format = 1; computer = 'REF'; created = '2026-12-01T00:00:00Z'; elevated = $true; os = [pscustomobject]@{ Build = 19045 }
+            entries = @([pscustomobject]@{ Area = 'Setting'; Key = 'MPPREF|DISABLEREALTIMEMONITORING'; Label = 'x'; Value = 'True'; CheckId = 'AV-RTP' }) }
+        @(Compare-PlSnapshot -Reference $ref -Entries $e).Count | Should -Be 0
     }
     It 'passes TPM+PIN only with a PIN protector, and is N/A without BitLocker' {
         Mock Get-CimInstance { @([pscustomobject]@{ ProtectionStatus = 1 }) }

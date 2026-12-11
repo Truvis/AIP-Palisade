@@ -227,7 +227,8 @@ function Get-PlSnapshotEntries {
                     $v = '(not installed)'
                     if ([bool](Get-PlField $s 'Exists' $false)) { $v = [string](Get-PlField $s 'Start') }
                 }
-                else { $v = Format-PlState -Target $t -State $s }
+                # -Plain: the text 1.10.0 recorded, so a reference saved with it still compares equal.
+                else { $v = Format-PlState -Target $t -State $s -Plain }
             }
             catch { }
             & $add 'Setting' (Get-PlTargetKey $t) $v (Get-PlTargetLabel $t) ([string]$c.id)
