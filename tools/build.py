@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Assemble Palisade from src/*.ps1 and the generated catalog/rules JSON, as two builds of the same code:
+Assemble Palisade from src/*.ps1, the generated catalog/rules/profiles JSON and the logo (tools/logo_src.py), as two builds of the same code:
 
   dist/Palisade.Source.ps1  the commented build: every function documented, every comment kept
   dist/Palisade.ps1         the production build: comments and blank lines removed, nothing encoded
@@ -74,6 +74,8 @@ def main():
     run('catalog_src.py')
     run('rules_src.py')
     run('profiles_src.py')
+    run('logo_src.py')
+    logo = json.loads((GEN / 'logo.json').read_text(encoding='ascii'))
     catalog = json.loads((GEN / 'catalog.json').read_text(encoding='ascii'))
     rules = json.loads((GEN / 'rules.json').read_text(encoding='ascii'))
     profiles_text = (GEN / 'profiles.json').read_text(encoding='ascii')
@@ -100,6 +102,11 @@ def main():
     script = '\n'.join(chunks)
     if script.count('__CATALOG_JSON__') != 1 or script.count('__RULES_JSON__') != 1 or script.count('__PROFILES_JSON__') != 1:
         sys.exit('placeholder count mismatch')
+    if script.count('__LOGO_PATH__') != 1 or script.count('__LOGO_ICO__') != 1:
+        sys.exit('logo placeholder count mismatch')
+    if not re.fullmatch(r'F1 M[0-9.,L ]+ Z', logo['path']) or not re.fullmatch(r'[A-Za-z0-9+/=]+', logo['ico']):
+        sys.exit('gen/logo.json: the outline or the icon has characters that do not belong in a single-quoted string')
+    script = script.replace('__LOGO_PATH__', logo['path']).replace('__LOGO_ICO__', logo['ico'])
     script = script.replace('__CATALOG_JSON__', cat_text).replace('__RULES_JSON__', rules_text).replace('__PROFILES_JSON__', profiles_text)
     if '\t' in script:
         n = script[:script.index('\t')].count('\n') + 1

@@ -730,7 +730,7 @@ Describe 'Providers added in 1.3 (features on demand, event log enablement, TPM+
         Mock Get-PlRegValues { @() }
         Mock Get-PlRegSubKeyNames { @() }
         foreach ($c in @('Get-PlServiceTable', 'Get-PlAuditTable', 'Get-PlSecPolTable', 'Get-PlMpPreference', 'Get-NetFirewallProfile', 'Get-NetFirewallRule',
-                'Initialize-PlFeatureCache', 'Get-ScheduledTask', 'Get-PlStartupEntries', 'Get-PlStartupItemEntries')) {
+                'Initialize-PlFeatureCache', 'Get-ScheduledTask', 'Get-PlStartupEntries', 'Get-PlStartupItemEntries', 'Get-PlEventLogTable')) {
             Mock -CommandName $c -MockWith { throw 'not read in this test' }
         }
         $e = @(Get-PlSnapshotEntries | Where-Object { $_.Key -eq 'MPPREF|DISABLEREALTIMEMONITORING' })
@@ -748,6 +748,224 @@ Describe 'Providers added in 1.3 (features on demand, event log enablement, TPM+
         (Test-PlBitLockerPin -Check $null -Inventory $null).Status | Should -Be 'Pass'
         Mock Get-CimInstance { @([pscustomobject]@{ ProtectionStatus = 0 }) }
         (Test-PlBitLockerPin -Check $null -Inventory $null).Status | Should -Be 'N/A'
+    }
+}
+
+Describe 'Event logs (1.11.0): every log listed, switched on or off, and restored' {
+    BeforeAll {
+        # Rows as Get-PlEventLogTable returns them, one of each kind of log the collector treats differently.
+        function script:New-TestLog([string]$Name, $Enabled, [string]$Type = 'Operational', [bool]$Classic = $false, [string]$Err = '') {
+            [pscustomobject]@{ Name = $Name; Enabled = $Enabled; Type = $Type; Classic = $Classic; Mode = 'Circular'; MaxBytes = 1052672
+                Records = 12; FileBytes = 69632; LastWrite = [datetime]'2026-12-01T10:00:00'; File = '%SystemRoot%\System32\Winevt\Logs\x.evtx'; Provider = 'P'; Error = $Err }
+        }
+    }
+    It 'lists each log with its state and the one action that switches it' {
+        Mock Get-PlEventLogTable {
+            New-TestLog 'Microsoft-Windows-PowerShell/Operational' $true
+            New-TestLog 'Microsoft-Windows-WMI-Activity/Operational' $false
+            New-TestLog 'Microsoft-Windows-DNS-Client/Operational' $false
+            New-TestLog 'Security' $true 'Administrative' $true
+            New-TestLog 'Microsoft-Windows-Foo/Analytic' $true 'Analytical'
+            New-TestLog 'Microsoft-Windows-Bar/Debug' $false 'Debug'
+            New-TestLog 'Microsoft-Windows-Broken/Operational' $null 'Operational' $false 'access denied'
+        }
+        $items = @(Get-PlInvEventLogs)
+        $items.Count | Should -Be 7
+        $by = @{}; foreach ($i in $items) { $by[$i.Name] = $i }
+        foreach ($i in $items) { $i.Kind | Should -Be 'EventLog' }
+
+        $ps = $by['Microsoft-Windows-PowerShell/Operational']
+        $ps.State | Should -Be 'Enabled'
+        $ps.Severity | Should -Be 'Info'
+        @($ps.Actions).Count | Should -Be 1
+        $ps.Actions[0].Label | Should -Be 'Disable log'
+        $ps.Actions[0].Note | Should -Match '^LOWERS PROTECTION: '
+        $ps.Actions[0].Desired.Value | Should -BeFalse
+        Get-PlTargetKey $ps.Actions[0].Target | Should -Be 'EventLog|MICROSOFT-WINDOWS-POWERSHELL/OPERATIONAL|ENABLED'
+        $ps.Detail | Should -Match 'records: 12; file 0\.1 MB of at most 1\.0 MB; when full: Circular'
+
+        $wmi = $by['Microsoft-Windows-WMI-Activity/Operational']
+        $wmi.FindingText | Should -Be 'LOG-CHANNELS'
+        $wmi.Severity | Should -Be 'Medium'
+        $wmi.NonDefault | Should -BeTrue
+        $wmi.Actions[0].Label | Should -Be 'Enable log'
+        $wmi.Actions[0].Desired.Value | Should -BeTrue
+
+        $dns = $by['Microsoft-Windows-DNS-Client/Operational']
+        $dns.FindingText | Should -Be ''
+        $dns.Related | Should -Be 'LOG-DNSCLIENT'
+        $dns.Actions[0].CheckId | Should -Be 'LOG-DNSCLIENT'
+        $wmi.Actions[0].CheckId | Should -Be 'LOG-CHANNELS'
+        $dns.NonDefault | Should -BeFalse
+
+        @($by['Security'].Actions).Count | Should -Be 0
+        $by['Security'].Reasons | Should -Match 'Classic log'
+        $by['Security'].Location | Should -Be 'HKLM\SYSTEM\CurrentControlSet\Services\EventLog\Security'
+
+        $on = $by['Microsoft-Windows-Foo/Analytic']
+        $on.NonDefault | Should -BeTrue
+        $on.Actions[0].Label | Should -Be 'Disable log'
+        $on.Actions[0].Note | Should -Be ''
+        $by['Microsoft-Windows-Bar/Debug'].Actions[0].Note | Should -Match 'clears the events it holds'
+
+        $broken = $by['Microsoft-Windows-Broken/Operational']
+        $broken.State | Should -Be 'Unreadable'
+        @($broken.Actions).Count | Should -Be 0
+        $broken.Detail | Should -Match 'access denied'
+    }
+    It 'points every log that a check turns on at that check, and that check at that log' {
+        $t = Get-PlWatchedLogTable
+        foreach ($name in @($t.Keys)) {
+            $w = $t[$name]
+            $w.Why | Should -Match '\.$' -Because $name
+            if ($w.Tier -eq 'Keep') { $w.Check | Should -Be ''; continue }
+            $w.Tier | Should -Be 'Check'
+            $chk = Get-PlCheckById $w.Check
+            $chk | Should -Not -BeNullOrEmpty -Because $w.Check
+            $tg = @($chk.targets)[0]
+            $tg.kind | Should -Be 'EventLog'
+            $tg.log | Should -Be $name
+            $tg.prop | Should -Be 'Enabled'
+        }
+        # The inventory check the Keep logs report to is fed by the event log collector.
+        $script:PlInvFeeds['EventLogs'] | Should -Contain 'LOG-CHANNELS'
+    }
+    It 'lets a change file switch an existing log on or off, and nothing more' {
+        Mock Test-PlClassicEventLog { $false }
+        Mock Get-PlTargetState { [pscustomobject]@{ Exists = $true; Value = $false } }
+        $r = Test-PlTargetAllowed -Target ([pscustomobject]@{ kind = 'EventLog'; log = 'Microsoft-Windows-Foo/Operational'; prop = 'Enabled'; readonly = $false; reversible = $false })
+        $r.Allowed | Should -BeTrue
+        @($r.Target.PSObject.Properties.Name) -join ',' | Should -Be 'kind,log,prop'
+        # Its size stays with the logs the catalog names.
+        $size = Test-PlTargetAllowed -Target ([pscustomobject]@{ kind = 'EventLog'; log = 'Microsoft-Windows-Foo/Operational' })
+        $size.Allowed | Should -BeFalse
+        $size.Reason | Should -Match 'must match a catalog setting'
+        Mock Test-PlClassicEventLog { $true }
+        $classic = Test-PlTargetAllowed -Target ([pscustomobject]@{ kind = 'EventLog'; log = 'Application'; prop = 'Enabled' })
+        $classic.Allowed | Should -BeFalse
+        $classic.Reason | Should -Match 'classic logs'
+        Mock Test-PlClassicEventLog { $false }
+        Mock Get-PlTargetState { [pscustomobject]@{ Exists = $false; Value = $null } }
+        (Test-PlTargetAllowed -Target ([pscustomobject]@{ kind = 'EventLog'; log = 'Microsoft-Windows-Nope/Operational'; prop = 'Enabled' })).Reason | Should -Match 'does not exist'
+    }
+    It 'switches a log with wevtutil, and never a classic one' {
+        $script:EvArgs = New-Object System.Collections.Generic.List[string]
+        Mock Invoke-PlNative { $script:EvArgs.Add(($Arguments -join ' ')); [pscustomobject]@{ ExitCode = 0; Output = @() } }
+        Mock Test-PlClassicEventLog { $false }
+        Set-PlEventLogState -Log 'Microsoft-Windows-DNS-Client/Operational' -Desired ([pscustomobject]@{ Exists = $true; Value = $true }) -Prop 'Enabled'
+        Set-PlEventLogState -Log 'Microsoft-Windows-Foo/Analytic' -Desired ([pscustomobject]@{ Exists = $true; Value = $false }) -Prop 'Enabled'
+        (@($script:EvArgs) -join ' | ') | Should -Be 'sl Microsoft-Windows-DNS-Client/Operational /e:true /q:true | sl Microsoft-Windows-Foo/Analytic /e:false /q:true'
+        Mock Test-PlClassicEventLog { $true }
+        { Set-PlEventLogState -Log 'Security' -Desired ([pscustomobject]@{ Exists = $true; Value = $false }) -Prop 'Enabled' } | Should -Throw '*classic log*'
+        $script:EvArgs.Count | Should -Be 2
+    }
+    It 'says what switching a log on or off does' {
+        foreach ($l in @('Disable log', 'Enable log')) { (Get-PlActionEffects -Label $l).Length | Should -BeGreaterThan 40 -Because $l }
+    }
+    It 'records whether each log is on in a snapshot, once, and leaves the area out against an older reference' {
+        Mock Get-PlCatalog { [pscustomobject]@{ checks = @([pscustomobject]@{ id = 'LOG-DNSCLIENT'; title = 't'; targets = @([pscustomobject]@{ kind = 'EventLog'; log = 'Microsoft-Windows-DNS-Client/Operational'; prop = 'Enabled' }) }) } }
+        Mock Get-PlTargetState { [pscustomobject]@{ Exists = $true; Value = $false } }
+        Mock Get-PlRegValues { @() }
+        Mock Get-PlRegSubKeyNames { @() }
+        foreach ($c in @('Get-PlServiceTable', 'Get-PlAuditTable', 'Get-PlSecPolTable', 'Get-PlMpPreference', 'Get-NetFirewallProfile', 'Get-NetFirewallRule',
+                'Initialize-PlFeatureCache', 'Get-ScheduledTask', 'Get-PlStartupEntries', 'Get-PlStartupItemEntries')) {
+            Mock -CommandName $c -MockWith { throw 'not read in this test' }
+        }
+        Mock Get-PlEventLogTable {
+            New-TestLog 'Microsoft-Windows-DNS-Client/Operational' $true
+            New-TestLog 'Microsoft-Windows-Foo/Operational' $true
+            New-TestLog 'Microsoft-Windows-Broken/Operational' $null 'Operational' $false 'access denied'
+        }
+        $e = @(Get-PlSnapshotEntries | Where-Object { $_.Key -like 'EVENTLOG|*' })
+        ($e | ForEach-Object { $_.Area + ' ' + $_.Key + '=' + $_.Value }) -join ' | ' | Should -Be ('Setting EVENTLOG|MICROSOFT-WINDOWS-DNS-CLIENT/OPERATIONAL|ENABLED=Disabled | ' +
+            'EventLog EVENTLOG|MICROSOFT-WINDOWS-FOO/OPERATIONAL|ENABLED=Enabled | EventLog EVENTLOG|MICROSOFT-WINDOWS-BROKEN/OPERATIONAL|ENABLED=(unreadable)')
+        $old = [pscustomobject]@{ areas = @('Setting', 'Policy', 'Service', 'Audit', 'SecPol', 'Defender', 'Firewall', 'FirewallRule', 'Feature', 'Task', 'StartupKey', 'StartupItem'); entries = @() }
+        (Get-PlSnapshotSkip -Reference $old -Unread @())['EventLog'] | Should -Match 'older Palisade'
+    }
+}
+
+Describe 'Snapshots read each shared policy key once (1.11.0)' {
+    It 'does not read the WOW6432Node paths of the shared policy keys' {
+        $script:ReadPaths = New-Object System.Collections.Generic.List[string]
+        Mock Get-PlCatalog { [pscustomobject]@{ checks = @() } }
+        Mock Get-PlRegValues { $script:ReadPaths.Add($Path); @() }
+        Mock Get-PlRegSubKeyNames { @() }
+        foreach ($c in @('Get-PlServiceTable', 'Get-PlAuditTable', 'Get-PlSecPolTable', 'Get-PlMpPreference', 'Get-NetFirewallProfile', 'Get-NetFirewallRule',
+                'Initialize-PlFeatureCache', 'Get-ScheduledTask', 'Get-PlStartupEntries', 'Get-PlStartupItemEntries', 'Get-PlEventLogTable')) {
+            Mock -CommandName $c -MockWith { throw 'not read in this test' }
+        }
+        $null = @(Get-PlSnapshotEntries)
+        @($script:ReadPaths | Where-Object { $_ -match 'WOW6432Node' }).Count | Should -Be 0
+        $script:ReadPaths | Should -Contain 'HKLM\SOFTWARE\Policies'
+        $script:ReadPaths | Should -Contain 'HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies'
+    }
+    It 'sets aside what an older reference recorded under them, and still compares the shared key' {
+        $e = [pscustomobject]@{ Area = 'Policy'; Key = 'REGISTRY|HKLM\SOFTWARE\POLICIES\MICROSOFT\WINDOWS\SYSTEM|ENABLESMARTSCREEN'; Label = 'x'; Value = 'REG_DWORD 0 (0x0)'; CheckId = '' }
+        $mk = { param($k, $v) [pscustomobject]@{ Area = 'Policy'; Key = $k; Label = 'x'; Value = $v; CheckId = '' } }
+        $ref = [pscustomobject]@{ format = 1; areas = @('Policy'); entries = @(
+            (& $mk 'REGISTRY|HKLM\SOFTWARE\POLICIES\MICROSOFT\WINDOWS\SYSTEM|ENABLESMARTSCREEN' 'REG_DWORD 1 (0x1)'),
+            (& $mk 'REGISTRY|HKLM\SOFTWARE\WOW6432NODE\POLICIES\MICROSOFT\WINDOWS\SYSTEM|ENABLESMARTSCREEN' 'REG_DWORD 1 (0x1)'),
+            (& $mk 'REGISTRY|HKLM\SOFTWARE\WOW6432NODE\POLICIES|TOPVALUE' 'REG_DWORD 1 (0x1)'),
+            (& $mk 'REGISTRY|HKLM\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Policies\System|EnableLUA' 'REG_DWORD 1 (0x1)'),
+            (& $mk 'REGISTRY|HKLM\SOFTWARE\WOW6432NODE\POLICYSTORE|X' 'REG_DWORD 1 (0x1)')) }
+        $rows = @(Compare-PlSnapshot -Reference $ref -Entries @($e) -Unread @())
+        ($rows | ForEach-Object { $_.Change + ' ' + $_.Key }) -join ' | ' | Should -Be ('Changed REGISTRY|HKLM\SOFTWARE\POLICIES\MICROSOFT\WINDOWS\SYSTEM|ENABLESMARTSCREEN | ' +
+            'Only in reference REGISTRY|HKLM\SOFTWARE\WOW6432NODE\POLICYSTORE|X')
+    }
+}
+
+Describe 'The data folder stays where it is unless its owner was read (1.11.0)' {
+    It 'leaves the module folders of PowerShell 7 out of the module path of Windows PowerShell' {
+        # The module path as Windows PowerShell 5.1 had it when PowerShell 7 from the Microsoft Store started it with Start-Process.
+        $seen = 'C:\Users\u\Documents\PowerShell\Modules;C:\Program Files\PowerShell\Modules;c:\program files\windowsapps\microsoft.powershell_7.7.1.0_x64__8wekyb3d8bbwe\Modules;' +
+            'C:\Program Files\WindowsPowerShell\Modules;C:\Windows\system32\WindowsPowerShell\v1.0\Modules'
+        $ps51 = 'C:\Windows\System32\WindowsPowerShell\v1.0'
+        Get-PlDesktopModulePath -Path $seen -ShellHome $ps51 | Should -Be 'C:\Program Files\WindowsPowerShell\Modules;C:\Windows\system32\WindowsPowerShell\v1.0\Modules'
+        $plain = 'C:\Users\u\Documents\WindowsPowerShell\Modules;C:\Program Files\WindowsPowerShell\Modules;C:\Windows\system32\WindowsPowerShell\v1.0\Modules'
+        Get-PlDesktopModulePath -Path $plain -ShellHome $ps51 | Should -Be $plain
+        Get-PlDesktopModulePath -Path 'C:\Program Files\PowerShell\7\Modules;;D:\Mods;d:\mods\' -ShellHome $ps51 | Should -Be 'D:\Mods;C:\Windows\System32\WindowsPowerShell\v1.0\Modules'
+    }
+    It 'moves the data folder aside only for an owner it read and does not trust' {
+        $saved = @{}; foreach ($k in @('IsWindows', 'IsAdmin', 'DataDir', 'ReportDir', 'LogDir', 'TempDir', 'LogPath', 'JournalPath')) { $saved[$k] = $script:Pl[$k] }
+        $root = Join-Path $TestDrive 'Palisade'
+        $null = New-Item -ItemType Directory -Path $root -Force
+        try {
+            $script:Pl.IsWindows = $true; $script:Pl.IsAdmin = $true
+            Mock Get-PlDataRoot { $root }
+            Mock Protect-PlDirectory { $null }
+            Mock Write-PlLog { $null }
+            Mock Rename-Item { $null }
+            Mock Get-PlOwnerSid { throw "The 'Get-Acl' command was found in the module 'Microsoft.PowerShell.Security', but the module could not be loaded." }
+            { Initialize-PlDataDir } | Should -Throw '*could not read who owns*left as it is*'
+            Should -Invoke Rename-Item -Times 0 -Exactly
+            Mock Get-PlOwnerSid { 'S-1-5-21-1-2-3-1001' }
+            Initialize-PlDataDir
+            Should -Invoke Rename-Item -Times 1 -Exactly -ParameterFilter { $NewName -like 'Palisade.untrusted-*' }
+            Mock Get-PlOwnerSid { 'S-1-5-32-544' }
+            Initialize-PlDataDir
+            Should -Invoke Rename-Item -Times 1 -Exactly
+        }
+        finally { foreach ($k in @($saved.Keys)) { $script:Pl[$k] = $saved[$k] } }
+    }
+    It 'reads owners in a Windows PowerShell that was given the module path of PowerShell 7' -Tag 'Windows' -Skip:(($env:OS -ne 'Windows_NT') -or -not (Get-Command pwsh.exe -ErrorAction SilentlyContinue)) {
+        # Start-Process from PowerShell 7 passes its module path on; a process started with an explicit environment
+        # gets the same, from either edition (PowerShell 7 cleans the path only when it runs powershell.exe itself).
+        $ps7Path = (& pwsh.exe -NoProfile -Command '$env:PSModulePath' | Select-Object -First 1).Trim()
+        $script:Ps7Path = $ps7Path
+        function script:Invoke-Ps51([string]$Command) {
+            $si = New-Object System.Diagnostics.ProcessStartInfo
+            $si.FileName = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+            $si.Arguments = '-NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand ' + [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($Command))
+            $si.UseShellExecute = $false; $si.RedirectStandardOutput = $true; $si.RedirectStandardError = $true; $si.CreateNoWindow = $true
+            $si.EnvironmentVariables['PSModulePath'] = $script:Ps7Path
+            $pr = [System.Diagnostics.Process]::Start($si)
+            $o = $pr.StandardOutput.ReadToEnd(); $null = $pr.StandardError.ReadToEnd(); $pr.WaitForExit()
+            return $o.Trim()
+        }
+        # Without Palisade the condition is there: Get-Acl cannot be loaded.
+        Invoke-Ps51 "try { (Get-Acl -LiteralPath `$env:SystemRoot -ErrorAction Stop).Owner } catch { 'failed' }" | Should -Be 'failed'
+        $dist = Join-Path $script:RepoRoot 'dist/Palisade.ps1'
+        Invoke-Ps51 ". '$dist' -EngineOnly; Get-PlOwnerSid -Path `$env:SystemRoot" | Should -Be 'S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464'
     }
 }
 
@@ -1216,7 +1434,15 @@ foreach ($themeName in @($script:PlThemeNames)) {
         if (($themeName -eq 'Graphite') -ne ($null -ne $chrome)) { $tag + 'own title bar attached: ' + ($null -ne $chrome) }
         if ($own) {
             if (($bar.Visibility -eq [System.Windows.Visibility]::Visible) -ne ($themeName -eq 'Graphite')) { $tag + 'title bar shown: ' + [string]$bar.Visibility }
-            foreach ($b in @('BtnChromeMin', 'BtnChromeMax', 'BtnChromeClose', 'TxtChromeTitle', 'PlChromeFrame')) { if ($null -eq $win.FindName($b)) { $tag + 'missing ' + $b } }
+            foreach ($b in @('BtnChromeMin', 'BtnChromeMax', 'BtnChromeClose', 'TxtChromeTitle', 'PlChromeFrame', 'ImgChromeLogo')) { if ($null -eq $win.FindName($b)) { $tag + 'missing ' + $b } }
+        }
+        # The icon comes from the icon file, which WPF uses as it is (see Get-PlLogoIcon), and each logo shape has the outline.
+        if ($win.Icon -isnot [System.Windows.Media.Imaging.BitmapFrame] -or $win.Icon.Decoder -isnot [System.Windows.Media.Imaging.IconBitmapDecoder]) { $tag + 'no icon from the icon file' }
+        if (@('PlMainXaml', 'PlAboutXaml') -contains $name -and $null -eq $win.FindName('ImgLogo')) { $tag + 'no logo' }
+        foreach ($logo in @('ImgLogo', 'ImgChromeLogo')) {
+            $shape = $win.FindName($logo)
+            if ($null -ne $shape -and ($null -eq $shape.Data -or $shape.Data.Bounds.Width -ne 17 -or $shape.Data.Bounds.Height -ne 21)) { $tag + 'no outline in ' + $logo }
+            if ($null -ne $shape -and $shape.Fill -isnot [System.Windows.Media.SolidColorBrush]) { $tag + 'no fill in ' + $logo }
         }
         $win.Close()
     }
@@ -1283,6 +1509,46 @@ Set-PlProgress -Bar $null -Value 5
 Start-PlEntrance -Element $null
 Start-PlEntrance -Element 'not an element'
 if ((Test-PlMotion) -isnot [bool]) { 'Test-PlMotion does not answer yes or no' }
+'done'
+'@
+        ($out -join "`n") | Should -Be 'done'
+    }
+    It 'draws the logo from one outline: in the window, in the icon and in the picture for the README' {
+        $out = Invoke-ThemeSta -Body @'
+$root = Split-Path -Parent (Split-Path -Parent $ScriptPath)
+$logo = Get-Content -Raw -LiteralPath (Join-Path $root 'gen/logo.json') | ConvertFrom-Json
+if ($script:PlLogoPath -cne $logo.path) { 'the script has another outline than gen/logo.json' }
+if ($script:PlLogoIco -cne $logo.ico) { 'the script has another icon than gen/logo.json' }
+$g = [System.Windows.Media.Geometry]::Parse($script:PlLogoPath)
+$b = $g.Bounds
+if ($b.Left -lt 0 -or $b.Top -lt 0 -or $b.Right -gt 24 -or $b.Bottom -gt 24) { 'the outline leaves its 24 x 24 box: ' + $b }
+if ([string]$g.FillRule -ne 'Nonzero') { 'fill rule ' + $g.FillRule }
+# One figure: the rail joins the stakes, so the shape fills the same under either fill rule.
+$figures = [System.Windows.Media.PathGeometry]::CreateFromGeometry($g).Figures.Count
+if ($figures -ne 1) { "$figures figures" }
+$share = $g.GetArea() / 576
+$icon = Get-PlLogoIcon
+if ($null -eq $icon) { 'no icon' }
+else {
+    $sizes = @($icon.Decoder.Frames | ForEach-Object { $_.PixelWidth })
+    if (($sizes -join ',') -ne (@($logo.sizes) -join ',')) { 'icon sizes ' + ($sizes -join ',') }
+    foreach ($f in $icon.Decoder.Frames) {
+        $px = New-Object byte[] ($f.PixelWidth * $f.PixelHeight * 4)
+        $f.CopyPixels($px, $f.PixelWidth * 4, 0)
+        $ink = 0.0; $wrong = 0
+        for ($i = 0; $i -lt $px.Length; $i += 4) {
+            $ink += $px[$i + 3] / 255.0
+            if ($px[$i + 3] -gt 0 -and ($px[$i] -ne 0x24 -or $px[$i + 1] -ne 0x70 -or $px[$i + 2] -ne 0xE8)) { $wrong++ }
+        }
+        # Each frame covers as much of its square as the outline covers of its box.
+        $got = $ink / ($f.PixelWidth * $f.PixelHeight)
+        if ([Math]::Abs($got - $share) -gt 0.01) { '{0} px: {1:N3} of the square drawn, the outline covers {2:N3}' -f $f.PixelWidth, $got, $share }
+        if ($wrong) { '{0} px: {1} pixels not in the brand colour' -f $f.PixelWidth, $wrong }
+    }
+}
+$svg = Get-Content -Raw -LiteralPath (Join-Path $root 'docs/screens/logo.svg')
+$m = [regex]::Match($svg, ' d="M([^"]+) Z"')
+if (-not $m.Success -or ('F1 M' + $m.Groups[1].Value + ' Z') -cne $script:PlLogoPath) { 'docs/screens/logo.svg has another outline' }
 'done'
 '@
         ($out -join "`n") | Should -Be 'done'

@@ -113,10 +113,13 @@ $script:PlMainXaml = @'
           <Button x:Name="BtnElevate" ToolTip="Restart Palisade as administrator. Needed to read some settings and to apply any change." AutomationProperties.Name="Restart as administrator" Visibility="Collapsed"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE7EF;"/><TextBlock Text="Restart as administrator" VerticalAlignment="Center"/></StackPanel></Button>
           <Button x:Name="BtnAbout" ToolTip="Show the version, the build, the SHA-256 of this file, where the data is kept and the everyday command lines." AutomationProperties.Name="About"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE946;"/><TextBlock Text="About" VerticalAlignment="Center"/></StackPanel></Button>
         </StackPanel>
-        <StackPanel Orientation="Vertical">
-          <TextBlock Text="PALISADE" Foreground="{DynamicResource Pl.Brand}" FontSize="20" FontWeight="Bold"/>
-          <TextBlock x:Name="TxtHost" Foreground="{DynamicResource Pl.HeaderFg}" TextWrapping="Wrap"/>
-        </StackPanel>
+        <DockPanel>
+          <Path x:Name="ImgLogo" DockPanel.Dock="Left" Width="32" Height="38" Margin="0,0,10,0" Stretch="Uniform" VerticalAlignment="Center" Fill="{DynamicResource Pl.Brand}"/>
+          <StackPanel Orientation="Vertical">
+            <TextBlock Text="PALISADE" Foreground="{DynamicResource Pl.Brand}" FontSize="20" FontWeight="Bold"/>
+            <TextBlock x:Name="TxtHost" Foreground="{DynamicResource Pl.HeaderFg}" TextWrapping="Wrap"/>
+          </StackPanel>
+        </DockPanel>
       </DockPanel>
     </Border>
     <Border DockPanel.Dock="Bottom" Background="{DynamicResource Pl.Bar}" Padding="8,4">
@@ -544,10 +547,13 @@ $script:PlAboutXaml = @'
   </Window.Resources>
   <!--PL-FRAME-HEAD-->
   <DockPanel Margin="12">
-    <StackPanel DockPanel.Dock="Top" Margin="0,0,0,8">
-      <TextBlock Text="PALISADE" Foreground="{DynamicResource Pl.Mark}" FontSize="20" FontWeight="Bold"/>
-      <TextBlock x:Name="TxtAboutSub" Foreground="{DynamicResource Pl.Muted}" TextWrapping="Wrap"/>
-    </StackPanel>
+    <DockPanel DockPanel.Dock="Top" Margin="0,0,0,10">
+      <Path x:Name="ImgLogo" DockPanel.Dock="Left" Width="44" Height="52" Margin="0,0,12,0" Stretch="Uniform" VerticalAlignment="Center" Fill="{DynamicResource Pl.Mark}"/>
+      <StackPanel VerticalAlignment="Center">
+        <TextBlock Text="PALISADE" Foreground="{DynamicResource Pl.Mark}" FontSize="20" FontWeight="Bold"/>
+        <TextBlock x:Name="TxtAboutSub" Foreground="{DynamicResource Pl.Muted}" TextWrapping="Wrap"/>
+      </StackPanel>
+    </DockPanel>
     <DockPanel DockPanel.Dock="Bottom" Margin="0,10,0,0">
       <StackPanel Orientation="Horizontal" DockPanel.Dock="Right">
         <Button x:Name="BtnAboutCopy" Margin="6,0,0,0" ToolTip="Copy this text to the clipboard, for a bug report. It names no computer and no user, apart from what the paths hold." AutomationProperties.Name="Copy"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE8C8;"/><TextBlock Text="Copy" VerticalAlignment="Center"/></StackPanel></Button>
@@ -592,6 +598,7 @@ function New-PlWindow {
     foreach ($m in [regex]::Matches($Xaml, 'x:Name="([^"]+)"')) { $controls[$m.Groups[1].Value] = $win.FindName($m.Groups[1].Value) }
     if ($own) { Connect-PlChrome -Window $win }
     Set-PlWindowTheme -Window $win -Theme $script:PlTheme
+    Set-PlWindowLogo -Window $win
     if ($Dialog) { $win.Add_Loaded({ Start-PlEntrance -Element $this.Content -Ms 120 -Scale 0.98 }) }
     return @{ Window = $win; C = $controls }
 }
@@ -1768,7 +1775,7 @@ $script:PlBulkMenus = @{
 
 # The consoles and tools a route may open (the route tables of the catalog and of 77_commands.ps1 name no others;
 # tests/item_harness.py checks that).
-$script:PlRouteTools = @('services.msc', 'devmgmt.msc', 'taskschd.msc', 'certlm.msc', 'fsmgmt.msc', 'wf.msc', 'secpol.msc', 'tpm.msc', 'taskmgr.exe', 'resmon.exe', 'regedit.exe')
+$script:PlRouteTools = @('services.msc', 'devmgmt.msc', 'taskschd.msc', 'certlm.msc', 'fsmgmt.msc', 'wf.msc', 'secpol.msc', 'tpm.msc', 'eventvwr.msc', 'taskmgr.exe', 'resmon.exe', 'regedit.exe')
 
 function Start-PlRoute {
     <#

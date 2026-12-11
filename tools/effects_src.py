@@ -547,6 +547,18 @@ V('LOG-PS7SBL', 'Turns on script block logging for PowerShell 7 (pwsh.exe) throu
 I('LOG-TASKSCHED', 'Turns on the Task Scheduler operational log, the history shown in Task Scheduler.',
   'Every task start, action and result is logged, a busy but small log that overwrites itself when full. The History tab in Task Scheduler fills in again.',
   U_WEVTUTIL)
+I('LOG-CHANNELS', 'Lists every event log with whether it records, and flags a log that records attack activity and has been switched off.',
+  'Nothing changes from the check itself. Switching a log back on from its row records new events from then on; what was not recorded while it was off cannot be recovered.',
+  U_WEVTUTIL)
+I('LOG-DNSCLIENT', 'Turns on the DNS client operational log, which records the names this PC looks up.',
+  'A busy log that overwrites itself within minutes at its default size unless that size is raised. Anyone who can read the event logs can see which sites and servers the PC contacted.',
+  U_WEVTUTIL)
+I('LOG-USBDEVICES', 'Turns on the DriverFrameworks-UserMode operational log, which records USB and other devices being connected.',
+  'Nothing visible changes: a small log fills as devices are connected and removed.',
+  U_WEVTUTIL)
+I('LOG-PRINTSVC', 'Turns on the PrintService operational log, which records printer drivers and printers being added and every print job.',
+  'Nothing visible changes. The log holds the names of printed documents and of the users who printed them.',
+  U_WEVTUTIL)
 V('NET-DOTNETTLS', 'Makes .NET Framework apps, 64-bit and 32-bit, on both the 2.0 and 4.x runtimes, use the TLS versions and strong cryptography the operating system allows.',
   'Older .NET apps negotiate TLS 1.2 or 1.3 instead of the protocol they were built with. An app that talks to a server offering only TLS 1.0 or weak ciphers can stop connecting, and running apps pick up the change only after a restart.',
   U_DOTNETTLS)

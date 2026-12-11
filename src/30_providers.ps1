@@ -1040,7 +1040,7 @@ function Set-PlSecPolState {
 }
 #endregion
 
-#region ---- Event log size
+#region ---- Event logs: size, on or off, and the list of every log
 function Get-PlEventLogState {
     <#
     .SYNOPSIS
@@ -1093,6 +1093,7 @@ function Set-PlEventLogState {
     param([string]$Log, $Desired, [string]$Prop = '')
     if ($Log -notmatch '^[A-Za-z0-9 \-_/.]+$') { throw "Invalid event log name '$Log'." }
     if ($Prop -eq 'Enabled') {
+        if (Test-PlClassicEventLog -Log $Log) { throw "Palisade does not switch the classic log '$Log' on or off." }
         $e = 'false'; if (ConvertTo-PlBool (Get-PlField $Desired 'Value')) { $e = 'true' }
         $r = Invoke-PlNative -FilePath (Get-PlSystemTool 'wevtutil.exe') -Arguments @('sl', $Log, ('/e:' + $e), '/q:true')
         if ($r.ExitCode -ne 0) { throw ('wevtutil sl failed ({0}): {1}' -f $r.ExitCode, ($r.Output -join ' ')) }
@@ -1101,6 +1102,62 @@ function Set-PlEventLogState {
     $v = [long](Get-PlField $Desired 'Value')
     $r = Invoke-PlNative -FilePath (Get-PlSystemTool 'wevtutil.exe') -Arguments @('sl', $Log, ('/ms:' + $v))
     if ($r.ExitCode -ne 0) { throw ('wevtutil sl failed ({0}): {1}' -f $r.ExitCode, ($r.Output -join ' ')) }
+}
+
+function Test-PlClassicEventLog {
+    <#
+    .SYNOPSIS
+        Returns $true for a classic log (Application, System, Security and the others that are older than the
+        event log channels of Windows Vista), which Palisade does not switch on or off.
+    .PARAMETER Log
+        Event log name, for example Application.
+    #>
+    param([string]$Log)
+    $c = New-Object System.Diagnostics.Eventing.Reader.EventLogConfiguration -ArgumentList $Log
+    try { return [bool]$c.IsClassicLog }
+    finally { $c.Dispose() }
+}
+
+function Get-PlEventLogTable {
+    <#
+    .SYNOPSIS
+        Reads every event log (channel) the Event Log service has: whether it records, its type, size and file.
+    .DESCRIPTION
+        One read per log through the classes Get-WinEvent -ListLog uses, about 3 seconds for the 1,171 logs of
+        a Windows 10 22H2 PC. A log whose settings cannot be read is still returned, with the reason in Error
+        and Enabled $null, so the list never silently drops one. Records, FileBytes and LastWrite stay $null
+        for a log that has no file yet. Rows are written to the output one by one: wrap the call in @( ).
+    #>
+    $session = [System.Diagnostics.Eventing.Reader.EventLogSession]::GlobalSession
+    foreach ($n in @($session.GetLogNames())) {
+        $row = [pscustomobject]@{
+            Name = [string]$n; Enabled = $null; Type = ''; Classic = $false; Mode = ''; MaxBytes = $null
+            Records = $null; FileBytes = $null; LastWrite = $null; File = ''; Provider = ''; Error = ''
+        }
+        try {
+            $c = New-Object System.Diagnostics.Eventing.Reader.EventLogConfiguration -ArgumentList ([string]$n), $session
+            try {
+                $row.Enabled = [bool]$c.IsEnabled
+                $row.Type = [string]$c.LogType          # Administrative, Operational, Analytical or Debug
+                $row.Classic = [bool]$c.IsClassicLog    # Application, System, Security and the other pre-Vista logs
+                $row.Mode = [string]$c.LogMode          # Circular, AutoBackup or Retain
+                $row.MaxBytes = [long]$c.MaximumSizeInBytes
+                $row.File = [string]$c.LogFilePath
+                $row.Provider = [string]$c.OwningProviderName
+            }
+            finally { $c.Dispose() }
+        }
+        catch { $row.Error = $_.Exception.Message }
+        # How full the log is. A log that has never been written has no file, which is not an error.
+        try {
+            $i = $session.GetLogInformation([string]$n, [System.Diagnostics.Eventing.Reader.PathType]::LogName)
+            $row.Records = $i.RecordCount
+            $row.FileBytes = $i.FileSize
+            $row.LastWrite = $i.LastWriteTime
+        }
+        catch { }
+        $row
+    }
 }
 #endregion
 

@@ -533,9 +533,10 @@ $script:PlChromeHead = @'
   <Border x:Name="PlChromeFrame" BorderBrush="{DynamicResource Pl.Line}" BorderThickness="0">
     <DockPanel>
       <Grid x:Name="PlChromeBar" DockPanel.Dock="Top" Height="32" Background="{DynamicResource Pl.Header}" Visibility="Collapsed">
-        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-        <TextBlock x:Name="TxtChromeTitle" Grid.Column="0" Margin="12,0,0,0" VerticalAlignment="Center" Foreground="{DynamicResource Pl.HeaderFg}" TextTrimming="CharacterEllipsis" Text="{Binding Title, RelativeSource={RelativeSource AncestorType=Window}}"/>
-        <StackPanel Grid.Column="1" Orientation="Horizontal">
+        <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+        <Path x:Name="ImgChromeLogo" Grid.Column="0" Width="16" Height="16" Margin="10,0,0,0" Stretch="Uniform" VerticalAlignment="Center" Fill="{DynamicResource Pl.Brand}"/>
+        <TextBlock x:Name="TxtChromeTitle" Grid.Column="1" Margin="8,0,0,0" VerticalAlignment="Center" Foreground="{DynamicResource Pl.HeaderFg}" TextTrimming="CharacterEllipsis" Text="{Binding Title, RelativeSource={RelativeSource AncestorType=Window}}"/>
+        <StackPanel Grid.Column="2" Orientation="Horizontal">
           <Button x:Name="BtnChromeMin" Style="{StaticResource PlChromeButton}" WindowChrome.IsHitTestVisibleInChrome="True" Content="&#xE921;" ToolTip="Minimize" AutomationProperties.Name="Minimize"/>
           <Button x:Name="BtnChromeMax" Style="{StaticResource PlChromeButton}" WindowChrome.IsHitTestVisibleInChrome="True" Content="&#xE922;" ToolTip="Maximize" AutomationProperties.Name="Maximize"/>
           <Button x:Name="BtnChromeClose" Style="{StaticResource PlChromeClose}" WindowChrome.IsHitTestVisibleInChrome="True" Content="&#xE8BB;" ToolTip="Close" AutomationProperties.Name="Close"/>
@@ -803,6 +804,62 @@ function Set-PlWindowChrome {
         Write-PlLog ('The own title bar could not be set; the title bar of Windows stays: ' + $_.Exception.Message) 'Warn'
     }
     Update-PlChromeState -Window $Window
+}
+
+# The logo: five pointed stakes joined by a rail, cut to the outline of a shield (tools/logo_src.py, which also writes
+# docs/screens/logo.svg). PlLogoPath is its outline as WPF path markup in a 24 x 24 box: the window draws it in the
+# header, the About window and Palisade's own title bar, filled with a colour of the theme. PlLogoIco is a Windows
+# icon (.ico, base64) drawn from the same outline, for the title bar Windows draws, the taskbar and Alt+Tab.
+$script:PlLogoPath = '__LOGO_PATH__'
+$script:PlLogoIco = '__LOGO_ICO__'
+$script:PlLogoIcon = $null
+
+function Get-PlLogoIcon {
+    <#
+    .SYNOPSIS
+        Returns the window icon, read once from the icon file in the script; $null when it cannot be read.
+    .DESCRIPTION
+        The icon is an icon file on purpose. Given any other picture, WPF makes the icon by drawing that picture
+        off screen with RenderTargetBitmap. On the Windows 10 test VM, while its Remote Desktop session was
+        disconnected, that drew nothing: a window given the outline as a picture got icons of 16 and 32 pixels with
+        no pixel set. The frames of an icon file are used as they are: WPF picks the one that fits
+        the size Windows asks for. A failure is logged once and the window opens without an icon.
+    #>
+    if ($null -eq $script:PlLogoIcon) {
+        try {
+            $stream = New-Object System.IO.MemoryStream(, [Convert]::FromBase64String($script:PlLogoIco))
+            $decoder = New-Object System.Windows.Media.Imaging.IconBitmapDecoder($stream, [System.Windows.Media.Imaging.BitmapCreateOptions]::None,
+                [System.Windows.Media.Imaging.BitmapCacheOption]::OnLoad)
+            $script:PlLogoIcon = $decoder.Frames[0]
+        }
+        catch {
+            Write-PlLog -Level Warn -Message ('The window icon could not be read: {0}' -f $_.Exception.Message)
+            $script:PlLogoIcon = $false
+        }
+    }
+    if ($script:PlLogoIcon -is [System.Windows.Media.ImageSource]) { return $script:PlLogoIcon }
+    return $null
+}
+
+function Set-PlWindowLogo {
+    <#
+    .SYNOPSIS
+        Gives a window the icon, and the outline of the logo to each of its logo shapes (ImgLogo, ImgChromeLogo).
+    .DESCRIPTION
+        The window definitions leave the shapes empty, so the outline is written once in the script. Each shape
+        has its own fill, a named colour of the theme, so the logo follows the theme like the text beside it.
+    .PARAMETER Window
+        The window, as XamlReader.Load returned it.
+    #>
+    param($Window)
+    $icon = Get-PlLogoIcon
+    if ($null -ne $icon) { $Window.Icon = $icon }
+    $outline = [System.Windows.Media.Geometry]::Parse($script:PlLogoPath)
+    $outline.Freeze()
+    foreach ($name in @('ImgLogo', 'ImgChromeLogo')) {
+        $shape = $Window.FindName($name)
+        if ($null -ne $shape) { $shape.Data = $outline }
+    }
 }
 
 function Connect-PlChrome {
