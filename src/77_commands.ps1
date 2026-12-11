@@ -344,7 +344,10 @@ function Get-PlEntryCommands {
     $before = Limit-PlText -Text ([string](Get-PlField $Row 'Before' '')) -Max 160
     $after = Limit-PlText -Text ([string](Get-PlField $Row 'After' '')) -Max 160
     $loc = [string](Get-PlField $Row 'Location' '')
-    $list.Add((New-PlCommand -Id 'Restore' -Label 'Restore the value from before this change...' -Explain (('Writes back {0} to {1}. Whatever the change protected against applies again.' -f $before, $loc) + $tail) -Icon 'E7A7' -Tier 'Journal' -Why $why -Arg @{ Records = @($rec) }))
+    # Only a change that hardened protected against something; undoing a Default, Off, restore or replay lifts nothing.
+    $undo = 'Whatever the change protected against applies again.'
+    if ([string](Get-PlField $e 'action' '') -in @('Default', 'Off', 'Restore', 'Replay')) { $undo = 'That undoes the change.' }
+    $list.Add((New-PlCommand -Id 'Restore' -Label 'Restore the value from before this change...' -Explain (('Writes back {0} to {1}. {2}' -f $before, $loc, $undo) + $tail) -Icon 'E7A7' -Tier 'Journal' -Why $why -Arg @{ Records = @($rec) }))
     $why2 = ''
     if ([string](Get-PlField (Get-PlField $e 'after') 'Data' '') -eq '<redacted>') { $why2 = 'The value was hidden in the journal because its name looked like a secret, so it cannot be written again.' }
     elseif ($Busy) { $why2 = $script:PlBusyWhy }

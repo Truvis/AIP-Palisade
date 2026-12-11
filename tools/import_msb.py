@@ -38,7 +38,7 @@ def main():
         'items': items,
     }
     dest = ROOT / 'tools' / 'msb_win11_25h2.json'
-    dest.write_text(json.dumps(out, indent=0, ensure_ascii=True) + '\n', encoding='ascii')
+    dest.write_bytes((json.dumps(out, indent=0, ensure_ascii=True) + '\n').encode('ascii'))
     print('wrote', dest, len(items), 'items')
 
 

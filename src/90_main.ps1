@@ -157,9 +157,10 @@ if ($run.Mode -ne 'Gui') {
             $ids = @($Check | ForEach-Object { ([string]$_).Split(',') } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
             $name = $ProfileName
             if (-not $name) { $name = [System.IO.Path]::GetFileNameWithoutExtension($SaveProfile) }
-            $desc = $ProfileDescription
-            if (-not $desc) { $desc = ('{0} checks saved from {1} on {2}.' -f $ids.Count, $env:COMPUTERNAME, (Get-Date -Format 'yyyy-MM-dd')) }
-            $rec = Save-PlProfile -Data (New-PlProfileData -Name $name -Description $desc -CheckIds $ids -Mode $Mode) -Path $SaveProfile
+            $data = New-PlProfileData -Name $name -Description $ProfileDescription -CheckIds $ids -Mode $Mode
+            # Counted from the profile, not from -Check: one check given twice (NET-LLMNR,net-llmnr) is listed once.
+            if (-not $data.description) { $data.description = ('{0} checks saved from {1} on {2}.' -f @($data.checks).Count, $env:COMPUTERNAME, (Get-Date -Format 'yyyy-MM-dd')) }
+            $rec = Save-PlProfile -Data $data -Path $SaveProfile
             Write-Host ('Saved profile {0} ({1} checks) to {2}' -f $rec.Name, $rec.CheckCount, $rec.Source)
             exit 0
         }

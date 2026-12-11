@@ -227,7 +227,8 @@ function Get-PlSnapshotEntries {
                     $v = '(not installed)'
                     if ([bool](Get-PlField $s 'Exists' $false)) { $v = [string](Get-PlField $s 'Start') }
                 }
-                else { $v = Format-PlState -Target $t -State $s }
+                # -Plain: the text 1.10.0 recorded, so a reference saved with it still compares equal.
+                else { $v = Format-PlState -Target $t -State $s -Plain }
             }
             catch { }
             & $add 'Setting' (Get-PlTargetKey $t) $v (Get-PlTargetLabel $t) ([string]$c.id)
@@ -379,7 +380,8 @@ function Read-PlSnapshot {
     $size = (New-Object System.IO.FileInfo($Path)).Length
     if ($size -gt $script:PlMaxSnapshotBytes) { throw ('{0} is {1:N0} bytes; a reference snapshot is at most {2:N0}.' -f $Path, $size, $script:PlMaxSnapshotBytes) }
     $o = ConvertFrom-PlJson -Json ([System.IO.File]::ReadAllText($Path))
-    if ([int](Get-PlField $o 'format' 0) -ne $script:PlSnapshotFormat -or $null -eq (Get-PlField $o 'entries')) {
+    # Get-PlJsonField: through Get-PlField's pipeline an empty "entries" list would arrive as $null.
+    if ([int](Get-PlField $o 'format' 0) -ne $script:PlSnapshotFormat -or $null -eq (Get-PlJsonField $o 'entries')) {
         throw ('{0} is not a Palisade reference snapshot (format {1}).' -f $Path, $script:PlSnapshotFormat)
     }
     return $o

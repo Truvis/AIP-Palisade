@@ -95,7 +95,12 @@ Describe 'Every catalog check through plan, apply, verify, journal, restore and 
         Mock Test-PlTrustedOwner { $true }
         Mock Get-PlThirdPartyAv { $null }
         Mock Get-PlThirdPartyFirewall { $null }
-        Mock Get-PlMpStatus { [pscustomobject]@{ AMRunningMode = 'Normal' } }
+        # Real-time protection runs when the stand-in preference allows it, as on a PC without tampering. Without
+        # RealTimeProtectionEnabled the runtime half of AV-RTP (Get-PlRtpRuntime) read it as off whatever was set.
+        Mock Get-PlMpStatus {
+            $off = Get-PlField (Read-TestState -Key 'MpPref|DisableRealtimeMonitoring' -Kind 'MpPref') 'Value'
+            [pscustomobject]@{ AMRunningMode = 'Normal'; RealTimeProtectionEnabled = (-not [bool]$off) }
+        }
         Mock Test-PlOfficeInstalled { $true }
         Mock Get-PlRunningDependents { @() }
         Mock Get-PlDeviceGuard { [pscustomobject]@{ SecurityServicesRunning = @(1, 2); VirtualizationBasedSecurityStatus = 2 } }
@@ -135,8 +140,15 @@ Describe 'Every catalog check through plan, apply, verify, journal, restore and 
         Mock Set-PlAuditState { Write-TestState ('Audit|' + $Guid) ([pscustomobject]@{ Exists = $true; Value = [int](Get-PlField $Desired 'Value') }) }
         Mock Get-PlSecPolState { Read-TestState -Key ('SecPol|' + $Key) -Kind 'SecPol' }
         Mock Set-PlSecPolState { Write-TestState ('SecPol|' + $Key) ([pscustomobject]@{ Exists = $true; Value = [int](Get-PlField $Desired 'Value') }) }
-        Mock Get-PlEventLogState { Read-TestState -Key ('EventLog|' + $Log) -Kind 'EventLog' }
-        Mock Set-PlEventLogState { Write-TestState ('EventLog|' + $Log) ([pscustomobject]@{ Exists = $true; Value = [long](Get-PlField $Desired 'Value') }) }
+        # Keyed like Get-PlTargetKey, the property included, so that the first read finds the catalog target and
+        # starts from a failing value; Enabled (LOG-TASKSCHED) is a switch, the size a number of bytes.
+        Mock Get-PlEventLogState { $k = 'EventLog|' + $Log; if ($Prop) { $k += '|' + $Prop }; Read-TestState -Key $k -Kind 'EventLog' }
+        Mock Set-PlEventLogState {
+            $k = 'EventLog|' + $Log; if ($Prop) { $k += '|' + $Prop }
+            $v = Get-PlField $Desired 'Value'
+            if ($Prop -eq 'Enabled') { $v = [bool]$v } else { $v = [long]$v }
+            Write-TestState $k ([pscustomobject]@{ Exists = $true; Value = $v })
+        }
         Mock Get-PlLocalUserState {
             $k = ('LocalUser|' + $Rid).ToUpperInvariant()
             if (-not $script:Store.ContainsKey($k)) { $script:Store[$k] = [pscustomobject]@{ Exists = $true; Enabled = $true; Name = ('user' + $Rid); Sid = ('S-1-5-21-11-22-33-' + $Rid) } }
@@ -402,6 +414,19 @@ Describe 'Every catalog check through plan, apply, verify, journal, restore and 
         foreach ($it in $deny) { $it.Include | Should -BeFalse; $it.Note | Should -Match '^LOCKOUT RISK' }
     }
 
+    It 'keeps the operator connected: a firewall profile that ignores its allow rules starts unticked in a remote session' {
+        Reset-TestEnv -Name 'shield'
+        $script:Pl.Os.RemoteDesktop = $true
+        $p = @(New-PlPlan -CheckIds @('FW-PUBLICSHIELD', 'MSB-10537') -Mode Recommended)
+        $p.Count | Should -Be 2
+        foreach ($it in $p) { $it.Include | Should -BeFalse -Because $it.Location; $it.Note | Should -Match '^LOCKOUT RISK, not selected: You are connected over Remote Desktop: on a network of the Public profile' }
+        # The same plan at the console starts ticked.
+        Reset-TestEnv -Name 'shield-console'
+        $q = @(New-PlPlan -CheckIds @('FW-PUBLICSHIELD', 'MSB-10537') -Mode Recommended)
+        $q.Count | Should -Be 2
+        foreach ($it in $q) { $it.Include | Should -BeTrue -Because $it.Location }
+    }
+
     It 'keeps the operator signed in: disabling the account in use starts unticked' {
         Reset-TestEnv -Name 'rid500'
         $script:Pl.Os.CurrentUserSid = 'S-1-5-21-11-22-33-500'
@@ -409,6 +434,40 @@ Describe 'Every catalog check through plan, apply, verify, journal, restore and 
         $p.Count | Should -Be 1
         $p[0].Include | Should -BeFalse
         $p[0].Note | Should -Match '^LOCKOUT RISK'
+    }
+
+    It 'writes a lower lockout duration after the reset window and a higher one before it, as Windows requires (<Mode> from <From>)' -ForEach @(
+        @{ Mode = 'Default'; From = @(10, 15, 15); Want = @(10, 10, 10) }
+        @{ Mode = 'Default'; From = @(5, 30, 30); Want = @(10, 10, 10) }
+        @{ Mode = 'Recommended'; From = @(999, 1, 1); Want = @(10, 15, 15) }
+        @{ Mode = 'Recommended'; From = @(10, 10, 5); Want = @(10, 15, 15) }
+    ) {
+        Reset-TestEnv -Name 'lockout'
+        # Windows refuses a lockout duration shorter than the reset window and a window longer than the duration
+        # (0 is "until an administrator unlocks it"); secedit reports success and the value stays as it was.
+        Mock Set-PlSecPolState {
+            $v = [int](Get-PlField $Desired 'Value')
+            $d = [int](Read-TestState -Key 'SecPol|LockoutDuration' -Kind 'SecPol').Value
+            $r = [int](Read-TestState -Key 'SecPol|ResetLockoutCount' -Kind 'SecPol').Value
+            if ($Key -eq 'LockoutDuration' -and $v -gt 0 -and $v -lt $r) { return }
+            if ($Key -eq 'ResetLockoutCount' -and $d -gt 0 -and $v -gt $d) { return }
+            Write-TestState ('SecPol|' + $Key) ([pscustomobject]@{ Exists = $true; Value = $v })
+        }
+        $keys = @('LockoutBadCount', 'LockoutDuration', 'ResetLockoutCount')
+        for ($i = 0; $i -lt 3; $i++) { Write-TestState ('SecPol|' + $keys[$i]) ([pscustomobject]@{ Exists = $true; Value = $From[$i] }) }
+        $p = @(New-PlPlan -CheckIds @('ACCT-LOCKOUT') -Mode $Mode)
+        $s = Invoke-PlPlan -Items $p -Label 'lockout'
+        $s.Failed | Should -Be 0
+        $s.NotEffective | Should -Be 0
+        for ($i = 0; $i -lt 3; $i++) { [int](Read-TestState -Key ('SecPol|' + $keys[$i]) -Kind 'SecPol').Value | Should -Be $Want[$i] -Because $keys[$i] }
+        # The restore of that batch goes back the other way.
+        $j = Read-PlJournal -Path $script:Pl.JournalPath
+        $r = @(New-PlPlanFromJournal -Records $j.Records -Mode Restore)
+        foreach ($it in $r) { $it.Include = $true }
+        $rs = Invoke-PlPlan -Items $r -Label 'restore'
+        $rs.Failed | Should -Be 0
+        $rs.NotEffective | Should -Be 0
+        for ($i = 0; $i -lt 3; $i++) { [int](Read-TestState -Key ('SecPol|' + $keys[$i]) -Kind 'SecPol').Value | Should -Be $From[$i] -Because ('restored ' + $keys[$i]) }
     }
 
     It 'refuses to start a batch when the journal cannot be written, and changes nothing' {

@@ -48,7 +48,10 @@ import re
 import sys
 import xml.etree.ElementTree as ET
 
-from tree_sitter_language_pack import get_parser
+try:
+    from tree_sitter_language_pack import get_parser
+except ImportError:
+    sys.exit('pslint: tree-sitter-language-pack 1.x is needed (2.x has no get_parser, 0.x does not parse every construct Palisade uses): pip install tree-sitter==0.27.0 tree-sitter-language-pack==1.29.0')
 
 COMMON = {'verbose', 'debug', 'erroraction', 'warningaction', 'informationaction', 'errorvariable',
           'warningvariable', 'informationvariable', 'outvariable', 'outbuffer', 'pipelinevariable',

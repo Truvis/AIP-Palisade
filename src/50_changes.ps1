@@ -192,6 +192,25 @@ function Get-PlPlanGuard {
             return 'You are connected over Remote Desktop: this disconnects you and blocks reconnecting.'
         }
     }
+    # A firewall profile that ignores its allow rules (shields up, or a policy that drops the local rules) also
+    # drops the rule a remote session came in on, whenever the connection runs over a network of that profile.
+    if ($os.RemoteDesktop -or $os.RemotePS) {
+        $shield = ''
+        if ($kind -eq 'FwProfile' -and [string](Get-PlField $Target 'prop') -eq 'AllowInboundRules' -and [string](Get-PlField $Desired 'Local') -eq 'False') {
+            $shield = [string](Get-PlField $Target 'profile')
+        }
+        if ($kind -eq 'Registry' -and [string](Get-PlField $Target 'path') -match '(?i)\\Policies\\Microsoft\\WindowsFirewall\\(Domain|Private|Public|Standard)Profile$') {
+            $fwProfile = $Matches[1]
+            $name = [string](Get-PlField $Target 'name')
+            $data = ConvertTo-PlNumber (Get-PlField $Desired 'Data')
+            if (($name -eq 'AllowLocalPolicyMerge' -and $data -eq 0) -or ($name -eq 'DoNotAllowExceptions' -and $data -eq 1)) { $shield = $fwProfile }
+        }
+        if ($shield) {
+            $how = 'over Remote Desktop'
+            if (-not $os.RemoteDesktop) { $how = 'over PowerShell remoting' }
+            return ('You are connected {0}: on a network of the {1} profile Windows then ignores the rule that lets your connection in, which ends the session and blocks reconnecting.' -f $how, $shield)
+        }
+    }
     if ($kind -eq 'Service') {
         $n = [string](Get-PlField $Target 'name')
         $stopping = ([string](Get-PlField $Desired 'Status') -eq 'Stopped' -or [string](Get-PlField $Desired 'Start') -eq 'Disabled')
@@ -277,10 +296,29 @@ function Get-PlWeakeningNote {
     $kind = [string](Get-PlField $Target 'kind')
     $idx = Get-PlCatalogTargetIndex
     $tk = Get-PlTargetKey $Target
+    $ref = $null
     if ($idx.ContainsKey($tk)) {
+        $ref = $Target
         if (-not $CheckId) { $CheckId = [string]$idx[$tk].CheckId }
-        $now = Test-PlTargetPass -Target $Target -State $Before
-        $then = Test-PlTargetPass -Target $Target -State (Get-PlStateForEval -Target $Target -Before $Before -Desired $Desired)
+    }
+    elseif ($kind -eq 'Registry') {
+        # A per-interface setting (NET-NETBT) is not in the static index: its check lists a target for each
+        # interface there is now, and the one with this key says what passes. The check is found by the path,
+        # and the target taken from the check, not from the entry, which a change file could have written.
+        $path = [string](Get-PlField $Target 'path'); $name = [string](Get-PlField $Target 'name')
+        foreach ($d in @(Get-PlDynAllowRules)) {
+            if (-not (Test-PlRegex -Text $path -Pattern $d.PathRe) -or -not [string]::Equals($name, $d.Name, [StringComparison]::OrdinalIgnoreCase)) { continue }
+            $chk = Get-PlCheckById $d.CheckId
+            if ($null -eq $chk) { continue }
+            foreach ($ct in @(Get-PlCheckTargets -Check $chk)) {
+                if ((Get-PlTargetKey $ct) -eq $tk) { $ref = $ct; $CheckId = [string]$d.CheckId; break }
+            }
+            if ($null -ne $ref) { break }
+        }
+    }
+    if ($null -ne $ref) {
+        $now = Test-PlTargetPass -Target $ref -State $Before
+        $then = Test-PlTargetPass -Target $ref -State (Get-PlStateForEval -Target $ref -Before $Before -Desired $Desired)
         if ($now -eq 'Pass' -and $then -ne 'Pass') { return ($CheckId + ' passes now and would not afterwards.') }
         return ''
     }
@@ -476,6 +514,9 @@ function New-PlPlan {
             try { $before = Get-PlTargetState $t } catch { $err = $_.Exception.Message }
             # The baseline transcription does not record value types; an existing value's type wins.
             $desired = Resolve-PlDesiredType -Target $t -Before $before -Desired $desired
+            # A service that is not installed is left as it is in every mode: Palisade does not install services, so
+            # a plan to give it a start type (RA-SSHD at the Windows default without OpenSSH Server) could only fail.
+            if ([string](Get-PlField $t 'kind') -eq 'Service' -and $null -ne $before -and -not [bool](Get-PlField $before 'Exists' $true)) { continue }
             if ($null -ne $before) {
                 if ($Mode -eq 'Recommended') { if ((Test-PlTargetPass -Target $t -State $before) -eq 'Pass') { continue } }
                 elseif (Test-PlStateEqual -Target $t -A $before -B $desired) { continue }
@@ -986,10 +1027,17 @@ function New-PlPlanFromJournal {
             if ($null -eq $desired) { $desired = [pscustomobject]@{ Exists = $false } }
             $jid = [string](Get-PlField $e 'checkId' $allowed.CheckId)
             $jchk = $null; if ($jid) { $jchk = Get-PlCheckById $jid }
+            # The effects of a check describe its hardened setting, so they are quoted as the effects of the change
+            # only for a change that hardened. Restoring a Default, Off, restore or replay entry lifts no protection,
+            # and replaying one does not bring those effects.
+            $protective = ([string](Get-PlField $e 'action' '') -notin @('Default', 'Off', 'Restore', 'Replay'))
             $jeff = 'Writes back the value recorded before the change, so whatever that change protected against applies again.'
+            if (-not $protective) { $jeff = 'Writes back the value recorded before the change, which undoes it.' }
             if ($Mode -eq 'Replay') { $jeff = 'Applies the recorded change again.' }
             if ($null -ne $jchk -and [string](Get-PlField $jchk 'effects' '')) {
-                if ($Mode -eq 'Replay') { $jeff += ' Its side effects: ' + [string]$jchk.effects } else { $jeff += ' The original change''s side effects go away: ' + [string]$jchk.effects }
+                if (-not $protective) { $jeff += ' Side effects of this setting when hardened: ' + [string]$jchk.effects }
+                elseif ($Mode -eq 'Replay') { $jeff += ' Its side effects: ' + [string]$jchk.effects }
+                else { $jeff += ' The original change''s side effects go away: ' + [string]$jchk.effects }
             }
             $item = New-PlPlanItem -Target $t -Before $before -Desired $desired -Action $Mode -CheckId $jid -Title ([string](Get-PlField $e 'title' '')) -Source $src -Does ([string](Get-PlField $jchk 'does' '')) -SideEffects $jeff
         }
@@ -1080,6 +1128,58 @@ function New-PlRestorePoint {
     return $false
 }
 
+function Get-PlLockoutMinutes {
+    <#
+    .SYNOPSIS
+        Returns an account lockout duration as a number that orders correctly, or $null when it is not a number.
+    .DESCRIPTION
+        0 (and the -1 some tools write) means the account stays locked until an administrator unlocks it, the
+        longest duration there is, so it is returned as 100000: Windows allows at most 99,999 minutes.
+    .PARAMETER Value
+        The LockoutDuration value of a security policy state.
+    #>
+    param($Value)
+    $n = [long]0
+    if ($null -eq $Value -or -not [long]::TryParse([string]$Value, [ref]$n)) { return $null }
+    if ($n -le 0) { return [long]100000 }
+    return $n
+}
+
+function Set-PlApplyOrder {
+    <#
+    .SYNOPSIS
+        Puts the plan items to apply in an order Windows accepts: as planned, except for the account lockout
+        duration and the lockout reset window.
+    .DESCRIPTION
+        Windows refuses a lockout duration shorter than the current "Reset account lockout counter after" window,
+        and a window longer than the current duration. So a lower duration is written after the window, and a
+        higher one before it. For any start and end where the window fits the duration, that order always works;
+        in catalog order a lower duration (Default mode after hardening, or hardening from 30 minutes to 15) was
+        refused and read back unchanged. The list is changed in place: the two items swap places, nothing else
+        moves.
+    .PARAMETER Items
+        The plan items to apply, in plan order.
+    #>
+    param([System.Collections.Generic.List[object]]$Items)
+    $dur = -1; $rst = -1
+    $n = @($Items).Count
+    for ($i = 0; $i -lt $n; $i++) {
+        if ([string]$Items[$i].Kind -ne 'SecPol') { continue }
+        $k = [string](Get-PlField $Items[$i].Target 'key' '')
+        if ([string]::Equals($k, 'LockoutDuration', [StringComparison]::OrdinalIgnoreCase)) { $dur = $i }
+        elseif ([string]::Equals($k, 'ResetLockoutCount', [StringComparison]::OrdinalIgnoreCase)) { $rst = $i }
+    }
+    if ($dur -lt 0 -or $rst -lt 0) { return }
+    $from = Get-PlLockoutMinutes -Value (Get-PlField $Items[$dur].Before 'Value')
+    $to = Get-PlLockoutMinutes -Value (Get-PlField $Items[$dur].After 'Value')
+    if ($null -eq $from -or $null -eq $to -or $from -eq $to) { return }
+    $windowFirst = ($to -lt $from)
+    if ($windowFirst -eq ($rst -lt $dur)) { return }
+    $swap = $Items[$dur]
+    $Items[$dur] = $Items[$rst]
+    $Items[$rst] = $swap
+}
+
 function Invoke-PlPlan {
     <#
     .SYNOPSIS
@@ -1115,6 +1215,7 @@ function Invoke-PlPlan {
         Send-PlMessage -Type 'ApplyResult' -Data $it
     }
     if ($todo.Count -eq 0) { return $summary }
+    Set-PlApplyOrder -Items $todo
     try { Test-PlJournalWritable }
     catch { throw ('The change journal cannot be written, so nothing was changed: ' + $_.Exception.Message) }
     if ($RestorePoint) {

@@ -315,8 +315,10 @@ Describe 'Hostile text in the inventory' {
 
     It 'keeps what a collector produced before it failed and marks the checks it feeds' {
         # A stand-in for the collector, not a mock: what it writes before it fails must arrive, and how a mock
-        # hands over output is Pester's business. No later test in this file needs the real collector.
-        function script:Get-PlInvTasks {
+        # hands over output is Pester's business. Defined in this test's scope: Get-PlInventory calls the
+        # collector by name from here, and a script: function would come after the real one, which the
+        # BeforeAll that loads Palisade defines in a scope nearer to this test.
+        function Get-PlInvTasks {
             New-PlInvItem -Kind 'Task' -Name 'T1' -Command 'x.exe'
             throw 'boom'
         }
@@ -356,11 +358,14 @@ Describe 'Hostile text in the inventory' {
         Add-PlFinding $b 'RA-RMM'
         $inv = @($a, $b, (New-PlInvItem -Kind 'Service' -Name 'c'))
         $map = Get-PlFindingIndex -Inventory $inv
-        @($map['RA-RMM']).Count | Should -Be 2
-        @($map['PERS-TASKS']).Count | Should -Be 1
+        # .Count of the list itself, not @(...).Count: the lists come from New-Object, which wraps them in a
+        # PSObject, and @() of a wrapped List[object] throws "Argument types do not match" (Windows PowerShell
+        # 5.1 and PowerShell 7.7 alike). Palisade pipes them instead.
+        $map['RA-RMM'].Count | Should -Be 2
+        $map['PERS-TASKS'].Count | Should -Be 1
         $map.ContainsKey('PERS-WMI') | Should -BeFalse
         # Another inventory gets another index.
-        @((Get-PlFindingIndex -Inventory @($b))['RA-RMM']).Count | Should -Be 1
+        (Get-PlFindingIndex -Inventory @($b))['RA-RMM'].Count | Should -Be 1
     }
 }
 
@@ -570,10 +575,12 @@ Describe 'Exact names for scheduled tasks and firewall rules' -Tag 'Windows' -Sk
     }
 
     It 'never treats a firewall rule name as a pattern' {
-        $all = @([pscustomobject]@{ Name = 'Rule1' }, [pscustomobject]@{ Name = 'Rule[1]' }, [pscustomobject]@{ Name = '{GUID}' })
+        # Not $all: the mock body sees the parameters of the command it stands in for, and Get-NetFirewallRule has
+        # an -All switch, so there $all is that switch.
+        $rules = @([pscustomobject]@{ Name = 'Rule1' }, [pscustomobject]@{ Name = 'Rule[1]' }, [pscustomobject]@{ Name = '{GUID}' })
         Mock Get-NetFirewallRule {
-            if ($Name) { return @($all | Where-Object { $_.Name -like $Name[0] }) }
-            return $all
+            if ($Name) { return @($rules | Where-Object { $_.Name -like $Name[0] }) }
+            return $rules
         }
         Mock Disable-NetFirewallRule { return }
         Get-PlExactFwRule -Name '*' | Should -BeNullOrEmpty
@@ -615,6 +622,10 @@ Describe 'Firewall profile values the local store can hold' {
         $script:FwRefuses = $false
         $script:FwStore = @{}
         Mock Set-NetFirewallProfile {
+            # A param block of its own: without one, Pester 5.9 hands the body its parameters as variables and in
+            # $args, and leaves $PSBoundParameters empty (Windows PowerShell 5.1 and PowerShell 7 alike).
+            [CmdletBinding()]
+            param([Alias('Profile')][string[]]$Name, $Enabled, $DefaultInboundAction, $AllowInboundRules, $LogBlocked, $LogMaxSizeKilobytes)
             foreach ($p in $script:FwProps) {
                 if (-not $PSBoundParameters.ContainsKey($p)) { continue }
                 $val = $PSBoundParameters[$p]

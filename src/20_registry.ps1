@@ -89,11 +89,12 @@ function ConvertTo-PlRegData {
         Converts a .NET registry value into a JSON-safe value (numbers, strings, string arrays, hex for
         binary).
     .DESCRIPTION
-        .NET registry value -> JSON-safe value.
+        A .NET registry value -> a JSON-safe value. (No line of the help starts with ".NET": the help parser
+        takes it for a keyword it does not know and drops the whole block.)
     .PARAMETER Type
         Registry value type name.
     .PARAMETER Data
-        .NET value read from the registry.
+        The .NET value read from the registry.
     #>
     param([string]$Type, $Data)
     if ($Type -eq 'Binary' -or $Type -eq 'None' -or $Type -eq 'Unknown') {
@@ -302,6 +303,9 @@ function Format-PlRegState {
     if ($Sensitive) { return '(set - value hidden)' }
     $type = [string](Get-PlField $State 'Type')
     $data = Get-PlField $State 'Data'
+    # A sensitive value as the journal holds it: [long] would throw, and the restore plan then dropped the row
+    # that says why it cannot be applied (R-37).
+    if ($data -is [string] -and $data -eq '<redacted>') { return '(set - value hidden)' }
     if ($type -eq 'DWord') {
         $u = [long]$data; if ($u -lt 0) { $u += 4294967296 }
         return ('REG_DWORD {0} (0x{1:X})' -f $u, $u)

@@ -774,13 +774,19 @@ function Test-PlPwsh7Installed {
     .SYNOPSIS
         Returns $true when PowerShell 7 (pwsh.exe) is installed, or is the host running Palisade.
     .DESCRIPTION
-        Checks the running edition, the InstalledVersions key that the PowerShell 7 MSI writes, and the default
-        install folder. A Store or zip copy elsewhere is not detected, so LOG-PS7SBL then shows N/A.
+        Checks the running edition, the InstalledVersions key that the PowerShell 7 MSI writes, the default
+        install folder, and the package repository of Windows for the Microsoft Store package
+        (Microsoft.PowerShell_7.*), which is installed per user and writes neither. A zip copy elsewhere is not
+        detected, so LOG-PS7SBL then shows N/A.
     #>
     if ($PSVersionTable.PSEdition -eq 'Core') { return $true }
     if (Test-PlRegKey 'HKLM\SOFTWARE\Microsoft\PowerShellCore\InstalledVersions') { return $true }
     foreach ($root in @($env:ProgramFiles, ${env:ProgramW6432})) {
         if ($root -and (Test-Path -LiteralPath (Join-Path $root 'PowerShell\7\pwsh.exe'))) { return $true }
+    }
+    $repo = 'HKLM\SOFTWARE\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\PackageRepository\Packages'
+    foreach ($n in @(Get-PlRegSubKeyNames -Path $repo)) {
+        if ([string]$n -match '(?i)^Microsoft\.PowerShell_7\.') { return $true }
     }
     return $false
 }
@@ -926,6 +932,7 @@ function Test-PlUserRightBaseline {
     $resolve = {
         param($list)
         foreach ($x in @($list)) {
+            if ($null -eq $x -or [string]$x -eq '') { continue }
             $s = ConvertTo-PlSidFromName ([string]$x)
             if ($s.StartsWith('?', [StringComparison]::Ordinal)) {
                 $hit = @($actual | Where-Object { [string]::Equals([string]$nameOf[$_], $s.Substring(1), [StringComparison]::OrdinalIgnoreCase) })
@@ -934,8 +941,11 @@ function Test-PlUserRightBaseline {
             $s
         }
     }
-    $expected = @(& $resolve (Get-PlList (Get-PlField $d 'expected')))
-    $default = @(& $resolve (Get-PlList (Get-PlField $d 'default')))
+    # @(...) around the lists: Get-PlList of an empty list writes nothing, which arrived as $null, and @($null)
+    # is one empty name, so every right the baseline gives to no one failed with "Missing: " (MSB-10301 and
+    # five more).
+    $expected = @(& $resolve @(Get-PlList (Get-PlField $d 'expected')))
+    $default = @(& $resolve @(Get-PlList (Get-PlField $d 'default')))
     $missing = @($expected | Where-Object { $actual -notcontains $_ })
     $extra = @($actual | Where-Object { $expected -notcontains $_ })
     $cur = 'No one'

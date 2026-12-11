@@ -277,7 +277,7 @@ def main():
         'source': 'https://github.com/dotnet/wpf/tree/release/3.0/src/Microsoft.DotNet.Wpf/src', 'commit': commit,
         'xamlNamespaces': XAML_NAMESPACES, 'types': dict(sorted(types.items())),
     }
-    out.write_text(json.dumps(model, separators=(',', ':'), sort_keys=False), encoding='ascii')
+    out.write_bytes(json.dumps(model, separators=(',', ':'), sort_keys=False).encode('ascii'))
     kinds = {}
     for t in types.values():
         kinds[t['k']] = kinds.get(t['k'], 0) + 1

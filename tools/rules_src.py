@@ -235,6 +235,9 @@ INV_ALLOW = [
 #   normalRe  expanded content that is the Windows default: skipped without being listed. normalRawRe is the same
 #             for the content as stored, with its %VARIABLES%: right wherever the profile folders are
 #   skipSubRe subkeys that are not read (a registration Windows makes itself)
+#   stock     for mode subkeys: {key, data} pairs, what Windows itself stores in one subkey (the data as stored, case
+#             aside) without naming a program that a signature could vouch for. Skipped without being listed in that
+#             subkey only: the same data anywhere else is judged like any other
 #   act       remove: Palisade offers to remove the value (journaled; every such value passes INV_ALLOW)
 #             reset: Palisade offers to write "reset" back; none: listed with a note on how it is removed
 #   check     the inventory check the item is reported under
@@ -255,6 +258,9 @@ ASEP = [
     {'id': 'activesetup', 'label': 'Active Setup', 'mode': 'subkeys', 'names': ['StubPath'],
      'keys': ['HKLM\\SOFTWARE\\Microsoft\\Active Setup\\Installed Components', 'HKLM\\SOFTWARE\\WOW6432Node\\Microsoft\\Active Setup\\Installed Components'],
      'kind': 'cmd', 'trust': 'signed', 'sev': 'Medium', 'sevWritable': 'High', 'act': 'remove', 'attack': 'T1547.014', 'check': 'PERS-ASEP',
+     # Read on Windows 10 22H2 (build 19045): Themes Setup and Windows Desktop Update hold these, which name no program.
+     'stock': [{'key': r'HKLM\SOFTWARE\Microsoft\Active Setup\Installed Components\{2C7339CF-2B09-4501-B3F3-F3508C9228ED}', 'data': '/UserInstall'},
+               {'key': r'HKLM\SOFTWARE\Microsoft\Active Setup\Installed Components\{89820200-ECBD-11cf-8B85-00AA005B4340}', 'data': 'U'}],
      'why': 'Active Setup runs this command once for each user at sign-in, and it is not a plainly signed program',
      'ref': 'https://attack.mitre.org/techniques/T1547/014/'},
     {'id': 'runonceex', 'label': 'RunOnceEx', 'mode': 'subvalues', 'names': [], 'deep': 'Depend', 'split': '|',
@@ -596,6 +602,8 @@ ASEP += [
     # ---- Services
     {'id': 'servicefailure', 'label': 'Service failure command', 'keys': [CCS + r'\Services'], 'mode': 'subkeys', 'names': ['FailureCommand'],
      'kind': 'cmd', 'trust': 'windows', 'sev': 'High', 'act': 'none', 'attack': 'T1574.011', 'check': 'PERS-ASEP', 'hideStock': True,
+     # Read on Windows 10 22H2 (build 19045): two services ship with a failure command that names no program.
+     'stock': [{'key': CCS + r'\Services\MSiSCSI', 'data': 'customScript.cmd'}, {'key': CCS + r'\Services\WEPHOSTSVC', 'data': 'not used'}],
      'why': 'A program that is not a Windows component is set to run whenever this service fails',
      'note': 'The command is part of the recovery settings of the service. Clear it on the Recovery tab of the service, or with sc.exe failure.',
      'ref': 'https://attack.mitre.org/techniques/T1574/011/'},
@@ -958,7 +966,7 @@ def validate_asep():
             if f not in a: errs.append('%s: field %s is missing' % (tag, f))
         unknown = set(a) - {'id', 'label', 'keys', 'mode', 'names', 'deep', 'split', 'kind', 'trust', 'sev', 'sevSigned', 'sevWritable',
                             'normalRe', 'normalRawRe', 'skipSubRe', 'act', 'reset', 'note', 'attack', 'check', 'why', 'ref',
-                            'datum', 'each', 'skipNameRe', 'packed', 'hideStock', 'bare', 'signedAnywhere'}
+                            'datum', 'each', 'skipNameRe', 'packed', 'hideStock', 'bare', 'signedAnywhere', 'stock'}
         if unknown: errs.append('%s: unknown fields %s' % (tag, sorted(unknown)))
         mode, kind, trust, act = a.get('mode'), a.get('kind'), a.get('trust'), a.get('act')
         if mode not in ASEP_MODES: errs.append('%s: mode %r' % (tag, mode))
@@ -990,6 +998,11 @@ def validate_asep():
         if 'bare' in a and (a['bare'] != 'system' or kind != 'dll'): errs.append('%s: bare %r needs kind dll' % (tag, a['bare']))
         if 'signedAnywhere' in a and (a['signedAnywhere'] is not True or trust != 'signed'): errs.append('%s: signedAnywhere needs trust signed' % tag)
         if 'split' in a and (len(a['split']) != 1 or kind != 'cmd'): errs.append('%s: split %r' % (tag, a['split']))
+        for st in a.get('stock', []):
+            under = [k for k in a.get('keys', []) if st.get('key', '').lower().startswith(k.lower() + '\\')]
+            if (mode != 'subkeys' or set(st) != {'key', 'data'} or not under or '\\' in st['key'][len(under[0]) + 1:]
+                    or not isinstance(st['data'], str) or not st['data'] or st['data'] != st['data'].strip()):
+                errs.append('%s: stock %r needs mode subkeys, a subkey of one of its keys and the data as stored' % (tag, st))
         if (act == 'reset') != ('reset' in a): errs.append('%s: act reset and the reset value go together' % tag)
         if 'reset' in a and (a['reset'].get('type') not in ('String', 'ExpandString') or not a['reset'].get('data') or mode != 'value' or len(a.get('names', [])) != 1):
             errs.append('%s: reset needs a type, data and one named value' % tag)
@@ -1054,6 +1067,6 @@ if __name__ == '__main__':
     if errs:
         print('\n'.join(errs)); sys.exit(1)
     path = pathlib.Path(__file__).resolve().parent.parent / 'gen' / 'rules.json'
-    path.write_text(json.dumps(RULES, indent=1, ensure_ascii=True) + '\n', encoding='ascii')
+    path.write_bytes((json.dumps(RULES, indent=1, ensure_ascii=True) + '\n').encode('ascii'))
     print('argRules %d, pathRules %d, rmm %d, policyWeak %d -> %s (%d bytes)' % (
         len(ARG_RULES), len(PATH_RULES), len(RMM), len(POLICY_WEAK), path, path.stat().st_size))

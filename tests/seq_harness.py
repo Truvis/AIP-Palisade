@@ -110,6 +110,9 @@ class Engine:
                     continue
                 planned.add(k)
                 before = self.read(t)
+                # New-PlPlan leaves a service that is not installed as it is: Palisade does not install services.
+                if t['kind'] == 'Service' and before is not None and not bool(ch.f(before, 'Exists', True)):
+                    continue
                 if mode == 'Recommended':
                     if passes(t, before):
                         continue
@@ -554,7 +557,7 @@ def main():
         out = ROOT / 'tests' / 'seq_corpus.json'
         doc = {'about': 'Operation sequences with the state, results and review rows expected after every step. Written by tests/seq_harness.py; replayed by tests/Sequences.Tests.ps1.',
                'checks': CHECKS, 'keys': KEYS, 'cases': cases}
-        out.write_text(json.dumps(doc, indent=1, ensure_ascii=True) + '\n', encoding='ascii')
+        out.write_bytes((json.dumps(doc, indent=1, ensure_ascii=True) + '\n').encode('ascii'))
         print('seq corpus: %d cases, %d steps -> %s (%d bytes)' % (len(cases), sum(len(c['steps']) for c in cases), out.name, out.stat().st_size))
     print('seq harness: %d sequences of %d operations (%d kinds) from 2 start states, 11 invariants; %d of %d wrong ports caught; 1.3.1 restore default fails in %s' % (
         n, depth, len(operations()), killed, len(expected), ', '.join(sorted(legacy & {'Q3', 'Q9'})) or 'nothing'))

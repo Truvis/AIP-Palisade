@@ -405,7 +405,11 @@ def entry_commands(row, is_admin=True, busy=False):
     before = limit_text(str(row.get('Before', '') or ''), 160)
     after = limit_text(str(row.get('After', '') or ''), 160)
     loc = str(row.get('Location', '') or '')
-    out.append(new_command('Restore', 'Restore the value from before this change...', 'Writes back {0} to {1}. Whatever the change protected against applies again.'.format(before, loc) + tail, 'E7A7', 'Journal', why=why, arg={'Records': [rec]}))
+    # Only a change that hardened protected against something (-in compares without regard to case).
+    undo = 'Whatever the change protected against applies again.'
+    if str(e.get('action', '') or '').casefold() in ('default', 'off', 'restore', 'replay'):
+        undo = 'That undoes the change.'
+    out.append(new_command('Restore', 'Restore the value from before this change...', 'Writes back {0} to {1}. {2}'.format(before, loc, undo) + tail, 'E7A7', 'Journal', why=why, arg={'Records': [rec]}))
     why2 = ''
     if str((e.get('after') or {}).get('Data', '') or '') == '<redacted>':
         why2 = 'The value was hidden in the journal because its name looked like a secret, so it cannot be written again.'
@@ -563,6 +567,11 @@ def build_row(check, os, states, is_admin=True, runtime='Pass'):
     return res
 
 
+def not_installed(t, before):
+    """New-PlPlan leaves a service that is not installed as it is, in every mode: Palisade does not install services."""
+    return t['kind'] == 'Service' and before is not None and not bool(ch.f(before, 'Exists', True))
+
+
 def plan_count(check, os, states, mode):
     """How many settings New-PlPlan would put in a plan for one check."""
     if not ch.applies(check, os):
@@ -575,6 +584,8 @@ def plan_count(check, os, states, mode):
         if desired is None:
             continue
         desired = resolve_type(t, before, desired)
+        if not_installed(t, before):
+            continue
         if before is not None:
             if mode == 'Recommended':
                 if ch.target_pass(t, before, os, ch.FNS) == 'Pass':
@@ -708,6 +719,9 @@ def apply_mode(check, os, states, mode):
             out.append(before)
             continue
         desired = resolve_type(t, before, desired)
+        if not_installed(t, before):
+            out.append(before)
+            continue
         if before is not None:
             if mode == 'Recommended':
                 if ch.target_pass(t, before, os, ch.FNS) == 'Pass':
@@ -1217,7 +1231,7 @@ def write_corpus(check_cases, items, entries, batches, drifts):
     out = {'schema': 1, 'slots': SLOTS, 'cases': cases}
     path = ROOT / 'tests' / 'item_corpus.json'
     data = json.dumps(out, indent=None, separators=(',', ':'), ensure_ascii=True)
-    path.write_text(data + '\n', encoding='ascii')
+    path.write_bytes((data + '\n').encode('ascii'))
     return len(cases), len(data)
 
 

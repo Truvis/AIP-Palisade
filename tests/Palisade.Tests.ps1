@@ -309,8 +309,8 @@ Describe 'Restore / replay plans from journal files' {
     BeforeAll {
         $script:CatTarget = @((Get-PlCatalog).checks | ForEach-Object { @($_.targets) } | Where-Object { $_ -and $_.kind -eq 'Registry' -and -not $_.readonly -and -not $_.sensitive -and $_.path -like 'HKLM\*' }) | Select-Object -First 1
         function New-Rec {
-            param($Target, $Before, $After, [bool]$Trusted = $true, [bool]$Reversible = $true, [string]$Result = 'Applied')
-            $e = [ordered]@{ v = 1; id = [guid]::NewGuid().ToString(); batch = 'b'; time = '2026-01-01T00:00:00Z'; computer = 'PC1'; action = 'Harden'; kind = 'Registry'; key = (Get-PlTargetKey $Target); location = 'x'; target = $Target; before = $Before; after = $After; result = $Result; reversible = $Reversible; changed = $true }
+            param($Target, $Before, $After, [bool]$Trusted = $true, [bool]$Reversible = $true, [string]$Result = 'Applied', [string]$Action = 'Harden')
+            $e = [ordered]@{ v = 1; id = [guid]::NewGuid().ToString(); batch = 'b'; time = '2026-01-01T00:00:00Z'; computer = 'PC1'; action = $Action; kind = 'Registry'; key = (Get-PlTargetKey $Target); location = 'x'; target = $Target; before = $Before; after = $After; result = $Result; reversible = $Reversible; changed = $true }
             $json = ConvertTo-Json -InputObject $e -Depth 8 -Compress
             [pscustomobject]@{ Line = 1; Trusted = $Trusted; Entry = (ConvertFrom-Json -InputObject $json); Hash = '' }
         }
@@ -324,6 +324,21 @@ Describe 'Restore / replay plans from journal files' {
         $p.Count | Should -Be 1
         $p[0].Include | Should -BeTrue
         $p[0].After.Data | Should -Be 0
+    }
+    It 'says a restore lifts what a hardening protected against, and only undoes a change that hardened nothing' {
+        $b = @{ Exists = $true; Type = 'DWord'; Data = 0 }; $a = @{ Exists = $true; Type = 'DWord'; Data = 1 }
+        $h = @(New-PlPlanFromJournal -Records @((New-Rec -Target $script:CatTarget -Before $b -After $a)) -Mode Restore)[0]
+        $h.SideEffects | Should -BeLike 'Writes back the value recorded before the change, so whatever that change protected against applies again.*'
+        foreach ($act in @('Default', 'Off', 'Restore', 'Replay')) {
+            $rec = New-Rec -Target $script:CatTarget -Before $b -After $a -Action $act
+            $d = @(New-PlPlanFromJournal -Records @($rec) -Mode Restore)[0]
+            $d.SideEffects | Should -BeLike 'Writes back the value recorded before the change, which undoes it.*' -Because $act
+            $d.SideEffects | Should -Not -BeLike '*side effects go away*' -Because $act
+            $row = [pscustomobject]@{ Record = $rec; Trusted = $true; Before = '0'; After = '1'; Location = 'x' }
+            (@(Get-PlEntryCommands -Row $row) | Where-Object { $_.Id -eq 'Restore' }).Explain | Should -BeLike 'Writes back 0 to x. That undoes the change.*' -Because $act
+        }
+        $row = [pscustomobject]@{ Record = (New-Rec -Target $script:CatTarget -Before $b -After $a); Trusted = $true; Before = '0'; After = '1'; Location = 'x' }
+        (@(Get-PlEntryCommands -Row $row) | Where-Object { $_.Id -eq 'Restore' }).Explain | Should -BeLike 'Writes back 0 to x. Whatever the change protected against applies again.*'
     }
     It 'replays the AFTER value' {
         $rec = New-Rec -Target $script:CatTarget -Before @{ Exists = $true; Type = 'DWord'; Data = 0 } -After @{ Exists = $true; Type = 'DWord'; Data = 1 }
@@ -642,6 +657,54 @@ Describe 'Providers added in 1.3 (features on demand, event log enablement, TPM+
         try { (Get-PlCapabilityState -Name 'VBSCRIPT~~~~').State | Should -Be 'Enabled' }
         finally { $script:Pl.Cache.Remove('Capabilities') }
     }
+    It 'reads the feature tables of dism.exe, with each state spelled as the DISM cmdlets spell it' {
+        # The rows as dism.exe 10.0.19041 writes them, under its banner, header and rows of dashes.
+        Mock Invoke-PlNative {
+            $rows = @('', 'Deployment Image Servicing and Management tool', 'Version: 10.0.19041.3636', '', '------------- | ------',
+                'Feature Name  | State', '------------- | ------', 'TFTP          | Disabled', 'SMB1Protocol  | Disabled with Payload Removed',
+                'NetFx3        | Enable Pending', 'Capability Identity | State', 'SNMP.Client~~~~0.0.1.0 | Not Present', '', 'The operation completed successfully.')
+            [pscustomobject]@{ ExitCode = 0; Output = $rows }
+        }
+        $l = @(Get-PlDismList -Kind Features)
+        ($l | ForEach-Object { $_.Name + '=' + $_.State }) -join ',' | Should -Be 'TFTP=Disabled,SMB1Protocol=DisabledWithPayloadRemoved,NetFx3=EnablePending,SNMP.Client~~~~0.0.1.0=NotPresent'
+        Mock Invoke-PlNative { [pscustomobject]@{ ExitCode = 740; Output = @('Error: 740', 'Elevated permissions are required to run DISM.') } }
+        { Get-PlDismList -Kind Capabilities } | Should -Throw '*exit code 740*'
+    }
+    It 'reads a feature with dism.exe when the DISM cmdlets fail elevated, and does not call it absent' {
+        # Seen with PowerShell 7.7 from the Microsoft Store: every cmdlet failed with "Class not registered".
+        $admin = $script:Pl.IsAdmin
+        try {
+            $script:Pl.IsAdmin = $true; $script:Pl.Remove('DismFailed'); Clear-PlCache -Kind Feature
+            Mock Test-PlDismModuleUsable { -not $script:Pl.ContainsKey('DismFailed') }
+            Mock Get-WindowsOptionalFeature { throw (New-Object System.Runtime.InteropServices.COMException('Class not registered')) }
+            Mock Invoke-PlNative { [pscustomobject]@{ ExitCode = 0; Output = @('Feature Name | State', 'MicrosoftWindowsPowerShellV2Root | Enabled') } }
+            $s = Get-PlFeatureState -Name 'MicrosoftWindowsPowerShellV2Root'
+            $s.Exists | Should -BeTrue
+            $s.State | Should -Be 'Enabled'
+            $script:Pl.ContainsKey('DismFailed') | Should -BeTrue
+            (Get-PlFeatureState -Name 'TelnetClient').Exists | Should -BeFalse
+        }
+        finally { $script:Pl.IsAdmin = $admin; $script:Pl.Remove('DismFailed'); Clear-PlCache -Kind Feature }
+    }
+    It 'changes features and features on demand with dism.exe once the DISM cmdlets have failed' {
+        $script:DismArgs = New-Object System.Collections.Generic.List[string]
+        try {
+            $script:Pl['DismFailed'] = 'test'
+            Mock Invoke-PlNative { $script:DismArgs.Add(($Arguments -join ' ')); [pscustomobject]@{ ExitCode = 3010; Output = @() } }
+            Mock Find-PlCapability { [pscustomobject]@{ Name = 'SNMP.Client~~~~0.0.1.0'; State = 'Installed' } }
+            Set-PlFeatureState -Name 'TFTP' -Desired ([pscustomobject]@{ Exists = $true; State = 'Disabled' })
+            Set-PlFeatureState -Name 'SMB1Protocol' -Desired ([pscustomobject]@{ Exists = $true; State = 'DisabledWithPayloadRemoved' })
+            Set-PlFeatureState -Name 'TelnetClient' -Desired ([pscustomobject]@{ Exists = $true; State = 'Enabled' })
+            Set-PlFeatureState -Name 'SNMP.Client~~~~' -Desired ([pscustomobject]@{ Exists = $true; State = 'Disabled' })
+            (@($script:DismArgs) -join ' | ') | Should -Be ((@('/English /Online /Disable-Feature /FeatureName:TFTP /NoRestart',
+                '/English /Online /Disable-Feature /FeatureName:SMB1Protocol /Remove /NoRestart',
+                '/English /Online /Enable-Feature /FeatureName:TelnetClient /All /NoRestart',
+                '/English /Online /Remove-Capability /CapabilityName:SNMP.Client~~~~0.0.1.0 /NoRestart')) -join ' | ')
+            Mock Invoke-PlNative { [pscustomobject]@{ ExitCode = 87; Output = @('Error: 87') } }
+            { Set-PlFeatureState -Name 'TFTP' -Desired ([pscustomobject]@{ Exists = $true; State = 'Disabled' }) } | Should -Throw '*exit code 87*'
+        }
+        finally { $script:Pl.Remove('DismFailed') }
+    }
     It 'keys, labels and formats event log enablement apart from its size' {
         $e = [pscustomobject]@{ kind = 'EventLog'; log = 'Microsoft-Windows-TaskScheduler/Operational'; prop = 'Enabled' }
         $z = [pscustomobject]@{ kind = 'EventLog'; log = 'Security' }
@@ -650,6 +713,32 @@ Describe 'Providers added in 1.3 (features on demand, event log enablement, TPM+
         Get-PlTargetLabel $e | Should -Match '^Event log enabled '
         Format-PlState -Target $e -State ([pscustomobject]@{ Exists = $true; Value = $false }) | Should -Be 'Disabled'
         Format-PlState -Target $z -State ([pscustomobject]@{ Exists = $true; Value = 20971520 }) | Should -Match 'KB$'
+    }
+    It 'says whether a Defender switch named Disable... is on or off, not only True or False' {
+        $rtp = [pscustomobject]@{ kind = 'MpPref'; name = 'DisableRealtimeMonitoring' }
+        Format-PlState -Target $rtp -State ([pscustomobject]@{ Exists = $true; Value = $true }) | Should -BeExactly 'Off (DisableRealtimeMonitoring True)'
+        Format-PlState -Target $rtp -State ([pscustomobject]@{ Exists = $true; Value = $false }) | Should -BeExactly 'On (DisableRealtimeMonitoring False)'
+        Format-PlState -Target $rtp -State ([pscustomobject]@{ Exists = $true; Value = 'True' }) | Should -BeExactly 'Off (DisableRealtimeMonitoring True)'
+        Format-PlMpValue -Name 'MAPSReporting' -Value 2 | Should -BeExactly 'Advanced (2)'
+        Format-PlMpValue -Name 'DisableRealtimeMonitoring' -Value $null | Should -BeExactly '(not set)'
+        Format-PlState -Target $rtp -State ([pscustomobject]@{ Exists = $true; Value = $true }) -Plain | Should -BeExactly 'True'
+    }
+    It 'records a Defender switch in a snapshot as 1.10.0 did, so a reference saved with it compares equal' {
+        # Everything else the snapshot reads is left out: an empty policy tree, and every other area unread.
+        Mock Get-PlCatalog { [pscustomobject]@{ checks = @([pscustomobject]@{ id = 'AV-RTP'; title = 't'; targets = @([pscustomobject]@{ kind = 'MpPref'; name = 'DisableRealtimeMonitoring' }) }) } }
+        Mock Get-PlTargetState { [pscustomobject]@{ Exists = $true; Value = $true } }
+        Mock Get-PlRegValues { @() }
+        Mock Get-PlRegSubKeyNames { @() }
+        foreach ($c in @('Get-PlServiceTable', 'Get-PlAuditTable', 'Get-PlSecPolTable', 'Get-PlMpPreference', 'Get-NetFirewallProfile', 'Get-NetFirewallRule',
+                'Initialize-PlFeatureCache', 'Get-ScheduledTask', 'Get-PlStartupEntries', 'Get-PlStartupItemEntries')) {
+            Mock -CommandName $c -MockWith { throw 'not read in this test' }
+        }
+        $e = @(Get-PlSnapshotEntries | Where-Object { $_.Key -eq 'MPPREF|DISABLEREALTIMEMONITORING' })
+        $e.Count | Should -Be 1
+        $e[0].Value | Should -BeExactly 'True'
+        $ref = [pscustomobject]@{ format = 1; computer = 'REF'; created = '2026-12-01T00:00:00Z'; elevated = $true; os = [pscustomobject]@{ Build = 19045 }
+            entries = @([pscustomobject]@{ Area = 'Setting'; Key = 'MPPREF|DISABLEREALTIMEMONITORING'; Label = 'x'; Value = 'True'; CheckId = 'AV-RTP' }) }
+        @(Compare-PlSnapshot -Reference $ref -Entries $e).Count | Should -Be 0
     }
     It 'passes TPM+PIN only with a PIN protector, and is N/A without BitLocker' {
         Mock Get-CimInstance { @([pscustomobject]@{ ProtectionStatus = 1 }) }
@@ -1098,17 +1187,19 @@ Describe 'Window definitions' -Tag 'Windows' -Skip:($env:OS -ne 'Windows_NT') {
         $out = Invoke-ThemeSta -Body @'
 $defs = [ordered]@{ PlMainXaml = $script:PlMainXaml; PlReviewXaml = $script:PlReviewXaml; PlItemXaml = $script:PlItemXaml; PlAboutXaml = $script:PlAboutXaml }
 if ($defs.Count -ne 4) { 'expected the main window, the review dialog, the details window and the About window' }
-foreach ($theme in @($script:PlThemeNames)) {
-    $script:PlTheme = $theme
-    $own = ((Get-PlThemeVariant -Theme $theme) -eq 'Own')
-    $colors = Get-PlThemeColors -Theme $theme
+# Not $theme: names are not case-sensitive, and Palisade's -Theme parameter only takes the four names of the command line.
+foreach ($themeName in @($script:PlThemeNames)) {
+    $script:PlTheme = $themeName
+    $own = ((Get-PlThemeVariant -Theme $themeName) -eq 'Own')
+    $colors = Get-PlThemeColors -Theme $themeName
     foreach ($name in @($defs.Keys)) {
         $x = [string]$defs[$name]
-        $tag = $theme + ' ' + $name + ': '
+        $tag = $themeName + ' ' + $name + ': '
         $w = New-PlWindow -Xaml $x
         $win = $w.Window
         foreach ($m in [regex]::Matches($x, 'x:Name="([^"]+)"')) { if ($null -eq $w.C[$m.Groups[1].Value]) { $tag + 'missing ' + $m.Groups[1].Value } }
-        $n = [regex]::Matches($x, '<(?:Button|TabItem)\b').Count
+        # Not \b: it would also count each <TabItem.Header> property element as a tab.
+        $n = [regex]::Matches($x, '<(?:Button|TabItem)[\s/>]').Count
         $icons = [regex]::Matches($x, 'Style="\{StaticResource (?:Tab)?Icon\}"').Count
         if ($icons -lt $n) { $tag + "only $icons icons for $n buttons and tabs" }
         foreach ($m in [regex]::Matches($x, '<(?:Button|CheckBox|ComboBox) x:Name="([^"]+)"')) {
@@ -1117,14 +1208,14 @@ foreach ($theme in @($script:PlThemeNames)) {
         }
         foreach ($k in @($colors.Keys)) { if ($win.Resources[('Pl.' + [string]$k)] -isnot [System.Windows.Media.Brush]) { $tag + 'no brush for ' + $k } }
         if ($win.Background -isnot [System.Windows.Media.SolidColorBrush]) { $tag + 'the window has no background brush' }
-        elseif ($theme -ne 'Contrast' -and [string]$win.Background.Color -ne ('#FF' + ([string]$colors['Win']).Substring(1))) { $tag + 'the background is ' + [string]$win.Background.Color }
+        elseif ($themeName -ne 'Contrast' -and [string]$win.Background.Color -ne ('#FF' + ([string]$colors['Win']).Substring(1))) { $tag + 'the background is ' + [string]$win.Background.Color }
         if ($win.Foreground -isnot [System.Windows.Media.SolidColorBrush]) { $tag + 'the window has no text brush' }
         $bar = $win.FindName('PlChromeBar')
         $chrome = [System.Windows.Shell.WindowChrome]::GetWindowChrome($win)
         if ($own -ne ($null -ne $bar)) { $tag + 'title bar frame present: ' + ($null -ne $bar) }
-        if (($theme -eq 'Graphite') -ne ($null -ne $chrome)) { $tag + 'own title bar attached: ' + ($null -ne $chrome) }
+        if (($themeName -eq 'Graphite') -ne ($null -ne $chrome)) { $tag + 'own title bar attached: ' + ($null -ne $chrome) }
         if ($own) {
-            if (($bar.Visibility -eq [System.Windows.Visibility]::Visible) -ne ($theme -eq 'Graphite')) { $tag + 'title bar shown: ' + [string]$bar.Visibility }
+            if (($bar.Visibility -eq [System.Windows.Visibility]::Visible) -ne ($themeName -eq 'Graphite')) { $tag + 'title bar shown: ' + [string]$bar.Visibility }
             foreach ($b in @('BtnChromeMin', 'BtnChromeMax', 'BtnChromeClose', 'TxtChromeTitle', 'PlChromeFrame')) { if ($null -eq $win.FindName($b)) { $tag + 'missing ' + $b } }
         }
         $win.Close()

@@ -1405,8 +1405,9 @@ function New-PlWatchedItem {
     .SYNOPSIS
         Builds, scores and judges the inventory item for one value found in a watched startup location.
     .DESCRIPTION
-        Emits nothing when the value is empty or holds the Windows default, and for a row marked "hideStock"
-        nothing for content that is a Windows component and not flagged. Any other content is listed, and
+        Emits nothing when the value is empty or holds the Windows default, or holds in its own subkey what
+        Windows stores there (the "stock" pairs of the row), and for a row marked "hideStock" nothing for
+        content that is a Windows component and not flagged. Any other content is listed, and
         flagged by the rule of its row (Get-PlWatchedVerdict). A value Palisade may change gets its action:
         remove the value, or write the default back. Both are journaled and pass the journal allowlist.
     .PARAMETER Entry
@@ -1429,6 +1430,13 @@ function New-PlWatchedItem {
     foreach ($pair in @(@('normalRe', $expanded), @('normalRawRe', $text))) {
         $re = [string](Get-PlField $Entry $pair[0] '')
         if ($re -and (Test-PlRegex -Text ([string]$pair[1]) -Pattern $re)) { return }
+    }
+    # What Windows itself stores in this subkey without naming a program (MSiSCSI's failure command
+    # "customScript.cmd"), so no signature can vouch for it. Only in that subkey: the same text anywhere else
+    # is judged like any other.
+    foreach ($st in @(Get-PlField $Entry 'stock' @())) {
+        if ([string]::Equals([string](Get-PlField $st 'key' ''), $Key, [StringComparison]::OrdinalIgnoreCase) -and
+            [string]::Equals([string](Get-PlField $st 'data' ''), $text, [StringComparison]::OrdinalIgnoreCase)) { return }
     }
     $kind = [string]$Entry.kind
     $wow = ($Key -match '(?i)\\WOW6432Node\\')

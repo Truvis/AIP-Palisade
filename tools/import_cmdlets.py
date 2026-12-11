@@ -57,7 +57,7 @@ def main():
     model = {'about': 'Cmdlets of Windows PowerShell 5.1 with their parameter names, parameter aliases and switches, read from the reference/5.1 folder of '
                       'github.com/MicrosoftDocs/PowerShell-Docs. Names only. Written by tools/import_cmdlets.py; read by tools/cmdletcheck.py.',
              'source': 'https://github.com/MicrosoftDocs/PowerShell-Docs/tree/main/reference/5.1', 'commit': commit, 'cmdlets': cmdlets}
-    out.write_text(json.dumps(model, separators=(',', ':'), sort_keys=True), encoding='ascii')
+    out.write_bytes(json.dumps(model, separators=(',', ':'), sort_keys=True).encode('ascii'))
     print('%d cmdlets in %d modules, %d bytes -> %s' % (len(cmdlets), len({c['m'] for c in cmdlets.values()}), out.stat().st_size, out))
 
 

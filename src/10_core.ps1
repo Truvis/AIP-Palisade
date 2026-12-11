@@ -97,8 +97,9 @@ function Initialize-PlState {
     }
     if ($isWin) { $script:Pl.IsAdmin = Test-PlAdmin }
     # Windows PowerShell 5.1: the System.Array type data makes ConvertTo-Json emit {"value":[...],"Count":n}
-    # for wrapped arrays, which would corrupt journal entries. Removing it is session-local.
-    if ([string]$PSVersionTable.PSEdition -ne 'Core') { Remove-TypeData -TypeName System.Array -ErrorAction SilentlyContinue }
+    # for wrapped arrays, which would corrupt journal entries. Removing it is session-local, so it is done under
+    # -WhatIf too: otherwise -WhatIf only prints "What if: ... Remove TypeData" and the type data stays.
+    if ([string]$PSVersionTable.PSEdition -ne 'Core') { Remove-TypeData -TypeName System.Array -ErrorAction SilentlyContinue -WhatIf:$false -Confirm:$false }
     if ($null -ne $Sync -and $Sync.ContainsKey('SigCache')) { $script:Pl.SigCache = $Sync['SigCache'] }
     if ($null -ne $Shared) {
         foreach ($k in @('DataDir', 'TempDir', 'ReportDir', 'LogDir', 'LogPath', 'JournalPath', 'SessionId', 'TargetUserSid')) {
@@ -213,6 +214,30 @@ function Get-PlField {
     $p = $Object.PSObject.Properties[$Name]
     if ($null -eq $p) { return $Default }
     return $p.Value
+}
+
+function Get-PlJsonField {
+    <#
+    .SYNOPSIS
+        Reads a field of parsed JSON exactly as it was parsed: an array stays an array, whatever it holds.
+    .DESCRIPTION
+        Get-PlField hands its value to the pipeline, which unrolls an array: ["T"] arrives as "T", [null] as
+        $null and [["x"]] as ["x"], so a test for text passes a list. Validation of files from elsewhere reads
+        with this instead. Assign the result; wrapping the call in @( ) would unroll it again.
+    .PARAMETER Object
+        The object or hashtable to read from; $null is allowed.
+    .PARAMETER Name
+        Property or key name.
+    #>
+    param($Object, [string]$Name)
+    if ($null -eq $Object) { return $null }
+    if ($Object -is [System.Collections.IDictionary]) {
+        if ($Object.Contains($Name)) { return , $Object[$Name] }
+        return $null
+    }
+    $p = $Object.PSObject.Properties[$Name]
+    if ($null -eq $p) { return $null }
+    return , $p.Value
 }
 
 function Get-PlUniqueStrings {
@@ -412,7 +437,10 @@ function Export-PlCsv {
         $safe.Add([pscustomobject]$o)
     }
     if ($safe.Count -gt 0) {
-        $body = @($safe | ConvertTo-Csv -NoTypeInformation)
+        # PowerShell 6 and later write no type line anyway, and recent releases warn that -NoTypeInformation is obsolete.
+        $csvArgs = (New-PlMap)
+        if ($PSVersionTable.PSVersion.Major -lt 6) { $csvArgs['NoTypeInformation'] = $true }
+        $body = @($safe | ConvertTo-Csv @csvArgs)
         for ($i = 1; $i -lt $body.Count; $i++) { $lines.Add([string]$body[$i]) }
     }
     if (-not $Path) {

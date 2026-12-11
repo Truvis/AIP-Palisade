@@ -182,7 +182,7 @@ def main():
     if [o['id'] for o in out][:len(ORDER)] != list(ORDER):
         sys.exit('profiles: the shipped profiles %s must all exist' % ', '.join(ORDER))
     text = '[\n' + ',\n'.join(json.dumps(o, separators=(',', ':'), ensure_ascii=True) for o in out) + '\n]'
-    (ROOT / 'gen' / 'profiles.json').write_text(text, encoding='ascii')
+    (ROOT / 'gen' / 'profiles.json').write_bytes(text.encode('ascii'))
     print('wrote gen/profiles.json: %d profiles' % len(out))
 
 

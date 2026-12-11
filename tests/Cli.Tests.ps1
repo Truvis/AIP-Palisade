@@ -16,7 +16,8 @@ BeforeAll {
     $script:RepoRoot = Split-Path -Parent $PSScriptRoot
     . (Join-Path $script:RepoRoot 'dist/Palisade.ps1') -EngineOnly
     Initialize-PlState
-    $script:C = Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot 'cli_corpus.json') | ConvertFrom-Json
+    # ConvertFrom-PlJson keeps the journal times as text: PowerShell 7 would turn them into DateTime and lose the ticks.
+    $script:C = ConvertFrom-PlJson -Json (Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot 'cli_corpus.json'))
     # Windows-only cmdlets do not exist in PowerShell 7 on Linux or macOS, and Pester can only mock commands that
     # exist: stand-ins let the mocked tests run there too (they throw if a test forgets its mock).
     if (-not (Get-Command -Name 'Get-WinEvent' -ErrorAction SilentlyContinue)) {

@@ -1766,6 +1766,16 @@ $script:PlRulesJson = @'
    "act": "remove",
    "attack": "T1547.014",
    "check": "PERS-ASEP",
+   "stock": [
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Active Setup\\Installed Components\\{2C7339CF-2B09-4501-B3F3-F3508C9228ED}",
+     "data": "/UserInstall"
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Active Setup\\Installed Components\\{89820200-ECBD-11cf-8B85-00AA005B4340}",
+     "data": "U"
+    }
+   ],
    "why": "Active Setup runs this command once for each user at sign-in, and it is not a plainly signed program",
    "ref": "https://attack.mitre.org/techniques/T1547/014/"
   },
@@ -3191,6 +3201,16 @@ $script:PlRulesJson = @'
    "attack": "T1574.011",
    "check": "PERS-ASEP",
    "hideStock": true,
+   "stock": [
+    {
+     "key": "HKLM\\SYSTEM\\CurrentControlSet\\Services\\MSiSCSI",
+     "data": "customScript.cmd"
+    },
+    {
+     "key": "HKLM\\SYSTEM\\CurrentControlSet\\Services\\WEPHOSTSVC",
+     "data": "not used"
+    }
+   ],
    "why": "A program that is not a Windows component is set to run whenever this service fails",
    "note": "The command is part of the recovery settings of the service. Clear it on the Recovery tab of the service, or with sc.exe failure.",
    "ref": "https://attack.mitre.org/techniques/T1574/011/"
@@ -4256,7 +4276,7 @@ function Initialize-PlState {
         Utf8NoBom     = (New-Object System.Text.UTF8Encoding($false))
     }
     if ($isWin) { $script:Pl.IsAdmin = Test-PlAdmin }
-    if ([string]$PSVersionTable.PSEdition -ne 'Core') { Remove-TypeData -TypeName System.Array -ErrorAction SilentlyContinue }
+    if ([string]$PSVersionTable.PSEdition -ne 'Core') { Remove-TypeData -TypeName System.Array -ErrorAction SilentlyContinue -WhatIf:$false -Confirm:$false }
     if ($null -ne $Sync -and $Sync.ContainsKey('SigCache')) { $script:Pl.SigCache = $Sync['SigCache'] }
     if ($null -ne $Shared) {
         foreach ($k in @('DataDir', 'TempDir', 'ReportDir', 'LogDir', 'LogPath', 'JournalPath', 'SessionId', 'TargetUserSid')) {
@@ -4329,6 +4349,17 @@ function Get-PlField {
     $p = $Object.PSObject.Properties[$Name]
     if ($null -eq $p) { return $Default }
     return $p.Value
+}
+function Get-PlJsonField {
+    param($Object, [string]$Name)
+    if ($null -eq $Object) { return $null }
+    if ($Object -is [System.Collections.IDictionary]) {
+        if ($Object.Contains($Name)) { return , $Object[$Name] }
+        return $null
+    }
+    $p = $Object.PSObject.Properties[$Name]
+    if ($null -eq $p) { return $null }
+    return , $p.Value
 }
 function Get-PlUniqueStrings {
     param([object[]]$Values)
@@ -4423,7 +4454,9 @@ function Export-PlCsv {
         $safe.Add([pscustomobject]$o)
     }
     if ($safe.Count -gt 0) {
-        $body = @($safe | ConvertTo-Csv -NoTypeInformation)
+        $csvArgs = (New-PlMap)
+        if ($PSVersionTable.PSVersion.Major -lt 6) { $csvArgs['NoTypeInformation'] = $true }
+        $body = @($safe | ConvertTo-Csv @csvArgs)
         for ($i = 1; $i -lt $body.Count; $i++) { $lines.Add([string]$body[$i]) }
     }
     if (-not $Path) {
@@ -4882,6 +4915,7 @@ function Format-PlRegState {
     if ($Sensitive) { return '(set - value hidden)' }
     $type = [string](Get-PlField $State 'Type')
     $data = Get-PlField $State 'Data'
+    if ($data -is [string] -and $data -eq '<redacted>') { return '(set - value hidden)' }
     if ($type -eq 'DWord') {
         $u = [long]$data; if ($u -lt 0) { $u += 4294967296 }
         return ('REG_DWORD {0} (0x{1:X})' -f $u, $u)
@@ -5024,7 +5058,7 @@ function Format-PlAsrAction {
     return [string]$a
 }
 function Format-PlMpValue {
-    param([string]$Name, $Value)
+    param([string]$Name, $Value, [switch]$Plain)
     if ($null -eq $Value) { return '(not set)' }
     $enums = @{
         MAPSReporting                = @{ 0 = 'Disabled'; 1 = 'Basic'; 2 = 'Advanced' }
@@ -5037,6 +5071,10 @@ function Format-PlMpValue {
     if ($enums.ContainsKey($Name)) {
         $n = ConvertTo-PlNumber $Value
         if ($null -ne $n -and $enums[$Name].ContainsKey([int]$n)) { return ('{0} ({1})' -f $enums[$Name][[int]$n], [int]$n) }
+    }
+    if (-not $Plain -and $Name -like 'Disable*' -and ($Value -is [bool] -or [string]$Value -eq 'True' -or [string]$Value -eq 'False')) {
+        if ([string]$Value -eq 'True') { return ('Off ({0} True)' -f $Name) }
+        return ('On ({0} False)' -f $Name)
     }
     return [string]$Value
 }
@@ -5200,9 +5238,51 @@ function Set-PlSmbState {
     $splat[$Prop] = Get-PlField $Desired 'Value'
     if ($Side -eq 'Server') { Set-SmbServerConfiguration @splat } else { Set-SmbClientConfiguration @splat }
 }
+function Test-PlDismModuleUsable {
+    if ($script:Pl.ContainsKey('DismFailed')) { return $false }
+    return (([string]$PSHOME).IndexOf('\WindowsApps\', [StringComparison]::OrdinalIgnoreCase) -lt 0)
+}
+function Set-PlDismFailed {
+    param([string]$Message)
+    if ($script:Pl.ContainsKey('DismFailed')) { return }
+    $script:Pl['DismFailed'] = $Message
+    Write-PlLog ('The DISM cmdlets failed ({0}); optional features are read and changed with dism.exe.' -f $Message) 'Warn'
+}
+function Get-PlDismList {
+    param([ValidateSet('Features', 'Capabilities')][string]$Kind)
+    $r = Invoke-PlNative -FilePath (Get-PlSystemTool 'dism.exe') -Arguments @('/English', '/Online', ('/Get-' + $Kind), '/Format:Table')
+    if ($r.ExitCode -ne 0) { throw ('dism.exe /Get-{0} failed with exit code {1}: {2}' -f $Kind, $r.ExitCode, ((@($r.Output) | Where-Object { $_ }) -join ' ')) }
+    $n = 0
+    foreach ($line in @($r.Output)) {
+        $parts = ([string]$line).Split('|')
+        if ($parts.Length -ne 2) { continue }
+        $name = $parts[0].Trim(); $state = $parts[1].Trim()
+        if (-not $name -or -not $state -or $name.Trim('-') -eq '' -or $state -eq 'State') { continue }
+        $words = @($state -split ' ' | Where-Object { $_ } | ForEach-Object { $_.Substring(0, 1).ToUpperInvariant() + $_.Substring(1) })
+        $n++
+        [pscustomobject]@{ Name = $name; State = ($words -join '') }
+    }
+    if ($n -eq 0) { throw ('dism.exe /Get-{0} listed nothing.' -f $Kind) }
+}
+function Invoke-PlDismChange {
+    param([string[]]$Arguments)
+    $r = Invoke-PlNative -FilePath (Get-PlSystemTool 'dism.exe') -Arguments (@('/English', '/Online') + $Arguments + @('/NoRestart'))
+    if ($r.ExitCode -ne 0 -and $r.ExitCode -ne 3010) { throw ('dism.exe {0} failed with exit code {1}: {2}' -f ($Arguments -join ' '), $r.ExitCode, ((@($r.Output) | Where-Object { $_ }) -join ' ')) }
+}
 function Initialize-PlFeatureCache {
     $t = (New-PlMap)
-    foreach ($f in @(Get-WindowsOptionalFeature -Online -ErrorAction Stop)) { $t[([string]$f.FeatureName).ToUpperInvariant()] = [string]$f.State }
+    if (Test-PlDismModuleUsable) {
+        try {
+            foreach ($f in @(Get-WindowsOptionalFeature -Online -ErrorAction Stop)) { $t[([string]$f.FeatureName).ToUpperInvariant()] = [string]$f.State }
+            $script:Pl.Cache['Features'] = $t
+            return
+        }
+        catch {
+            if (-not $script:Pl.IsAdmin) { throw }
+            Set-PlDismFailed -Message $_.Exception.Message
+        }
+    }
+    foreach ($f in @(Get-PlDismList -Kind Features)) { $t[([string]$f.Name).ToUpperInvariant()] = [string]$f.State }
     $script:Pl.Cache['Features'] = $t
 }
 function ConvertTo-PlFeatureState {
@@ -5222,7 +5302,16 @@ function ConvertTo-PlCapabilityState {
 }
 function Initialize-PlCapabilityCache {
     $t = (New-PlMap)
-    foreach ($c in @(Get-WindowsCapability -Online -ErrorAction Stop)) {
+    $list = $null
+    if (Test-PlDismModuleUsable) {
+        try { $list = @(Get-WindowsCapability -Online -ErrorAction Stop) }
+        catch {
+            if (-not $script:Pl.IsAdmin) { throw }
+            Set-PlDismFailed -Message $_.Exception.Message
+        }
+    }
+    if ($null -eq $list) { $list = @(Get-PlDismList -Kind Capabilities) }
+    foreach ($c in $list) {
         $t[([string]$c.Name).ToUpperInvariant()] = [pscustomobject]@{ Name = [string]$c.Name; State = [string]$c.State }
     }
     $script:Pl.Cache['Capabilities'] = $t
@@ -5249,12 +5338,19 @@ function Set-PlCapabilityState {
     $c = Find-PlCapability -Name $Name
     $script:Pl.Cache.Remove('Capabilities')
     if ($null -eq $c) { throw "Feature on demand '$Name' is not offered on this PC." }
-    if ([string](Get-PlField $Desired 'State') -eq 'Enabled') { Add-WindowsCapability -Online -Name ([string]$c.Name) -ErrorAction Stop | Out-Null }
+    $add = ([string](Get-PlField $Desired 'State') -eq 'Enabled')
+    if (-not (Test-PlDismModuleUsable)) {
+        if ($add) { Invoke-PlDismChange -Arguments @('/Add-Capability', ('/CapabilityName:' + [string]$c.Name)) }
+        else { Invoke-PlDismChange -Arguments @('/Remove-Capability', ('/CapabilityName:' + [string]$c.Name)) }
+        return
+    }
+    if ($add) { Add-WindowsCapability -Online -Name ([string]$c.Name) -ErrorAction Stop | Out-Null }
     else { Remove-WindowsCapability -Online -Name ([string]$c.Name) -ErrorAction Stop | Out-Null }
 }
 function Get-PlFeatureState {
     param([string]$Name)
     if (Test-PlCapabilityName $Name) { return (Get-PlCapabilityState -Name $Name) }
+    if (-not $script:Pl.Cache.ContainsKey('Features') -and -not (Test-PlDismModuleUsable)) { Initialize-PlFeatureCache }
     if ($script:Pl.Cache.ContainsKey('Features')) {
         $t = $script:Pl.Cache['Features']
         $k = $Name.ToUpperInvariant()
@@ -5264,7 +5360,8 @@ function Get-PlFeatureState {
     try { $f = Get-WindowsOptionalFeature -Online -FeatureName $Name -ErrorAction Stop }
     catch {
         if (-not $script:Pl.IsAdmin) { throw }
-        return [pscustomobject]@{ Exists = $false; State = $null }
+        Set-PlDismFailed -Message $_.Exception.Message
+        return (Get-PlFeatureState -Name $Name)
     }
     if ($null -eq $f) { return [pscustomobject]@{ Exists = $false; State = $null } }
     return [pscustomobject]@{ Exists = $true; State = (ConvertTo-PlFeatureState ([string]$f.State)) }
@@ -5273,6 +5370,12 @@ function Set-PlFeatureState {
     param([string]$Name, $Desired)
     if (Test-PlCapabilityName $Name) { Set-PlCapabilityState -Name $Name -Desired $Desired; return }
     $state = [string](Get-PlField $Desired 'State')
+    if (-not (Test-PlDismModuleUsable)) {
+        if ($state -eq 'Enabled') { Invoke-PlDismChange -Arguments @('/Enable-Feature', ('/FeatureName:' + $Name), '/All') }
+        elseif ($state -eq 'DisabledWithPayloadRemoved') { Invoke-PlDismChange -Arguments @('/Disable-Feature', ('/FeatureName:' + $Name), '/Remove') }
+        else { Invoke-PlDismChange -Arguments @('/Disable-Feature', ('/FeatureName:' + $Name)) }
+        return
+    }
     if ($state -eq 'Enabled') { Enable-WindowsOptionalFeature -Online -FeatureName $Name -All -NoRestart -ErrorAction Stop | Out-Null }
     elseif ($state -eq 'DisabledWithPayloadRemoved') { Disable-WindowsOptionalFeature -Online -FeatureName $Name -Remove -NoRestart -ErrorAction Stop | Out-Null }
     else { Disable-WindowsOptionalFeature -Online -FeatureName $Name -NoRestart -ErrorAction Stop | Out-Null }
@@ -5374,7 +5477,9 @@ function Set-PlSecPolState {
         $r = Invoke-PlNative -FilePath (Get-PlSystemTool 'secedit.exe') -Arguments @('/configure', '/db', $db, '/cfg', $inf, '/areas', 'SECURITYPOLICY', '/log', $log, '/quiet')
         if ($r.ExitCode -ne 0) { Write-PlLog -Level Warn -Message ('secedit /configure returned {0} for {1}; verification will confirm the result.' -f $r.ExitCode, $Key) }
     }
-    finally { foreach ($f in @($inf, $db, $log)) { Remove-Item -LiteralPath $f -Force -ErrorAction SilentlyContinue } }
+    finally {
+        foreach ($f in @($inf, $db, $log, [System.IO.Path]::ChangeExtension($db, '.jfm'))) { Remove-Item -LiteralPath $f -Force -ErrorAction SilentlyContinue }
+    }
 }
 function Get-PlEventLogState {
     param([string]$Log, [string]$Prop = '')
@@ -5803,7 +5908,28 @@ function Get-PlWmiSubState {
 }
 function Remove-PlCimObject {
     param($Instance)
+    if ((Get-PlCimClassName -Instance $Instance) -eq '__FilterToConsumerBinding') { Remove-PlWmiBindingObject -Binding $Instance; return }
     Remove-CimInstance -InputObject $Instance -ErrorAction Stop
+}
+function Remove-PlWmiBindingObject {
+    param($Binding)
+    $f = Get-PlWmiRef -Ref (Get-PlField $Binding 'Filter')
+    $c = Get-PlWmiRef -Ref (Get-PlField $Binding 'Consumer')
+    if (-not $f.Name -or -not $c.Name) { throw 'This binding does not name its event filter and consumer.' }
+    Add-Type -AssemblyName System.Management
+    $cls = New-Object System.Management.ManagementClass('\\.\root\subscription:__FilterToConsumerBinding')
+    $hits = New-Object System.Collections.Generic.List[object]
+    foreach ($o in $cls.GetInstances()) {
+        $of = Get-PlWmiRef -Ref ([string]$o['Filter'])
+        $oc = Get-PlWmiRef -Ref ([string]$o['Consumer'])
+        if (-not [string]::Equals([string]$of.Name, [string]$f.Name, [StringComparison]::OrdinalIgnoreCase)) { continue }
+        if (-not [string]::Equals([string]$oc.Name, [string]$c.Name, [StringComparison]::OrdinalIgnoreCase)) { continue }
+        if ($oc.Class -and $c.Class -and -not [string]::Equals([string]$oc.Class, [string]$c.Class, [StringComparison]::OrdinalIgnoreCase)) { continue }
+        $hits.Add($o)
+    }
+    if ($hits.Count -eq 0) { return }
+    if ($hits.Count -gt 1) { throw ("WMI lists more than one binding of the filter '{0}' to the consumer '{1}'." -f $f.Name, $c.Name) }
+    $hits[0].Delete()
 }
 function Set-PlWmiSubState {
     param([string]$Class, [string]$Name, $Desired)
@@ -6063,7 +6189,7 @@ function Set-PlTargetState {
     throw "Unknown target kind '$kind'."
 }
 function Format-PlState {
-    param($Target, $State)
+    param($Target, $State, [switch]$Plain)
     if ($null -eq $State) { return '(unknown)' }
     $kind = [string](Get-PlField $Target 'kind')
     $exists = [bool](Get-PlField $State 'Exists' $true)
@@ -6079,7 +6205,7 @@ function Format-PlState {
         if ($st) { return ($s + ' / ' + $st) }
         return $s
     }
-    if ($kind -eq 'MpPref') { return (Format-PlMpValue -Name ([string](Get-PlField $Target 'name')) -Value (Get-PlField $State 'Value')) }
+    if ($kind -eq 'MpPref') { return (Format-PlMpValue -Name ([string](Get-PlField $Target 'name')) -Value (Get-PlField $State 'Value') -Plain:$Plain) }
     if ($kind -eq 'MpAsr') { if (-not $exists) { return 'Not configured' }; return (Format-PlAsrAction (Get-PlField $State 'Action')) }
     if ($kind -eq 'FwProfile') {
         $l = [string](Get-PlField $State 'Local')
@@ -6854,6 +6980,10 @@ function Test-PlPwsh7Installed {
     foreach ($root in @($env:ProgramFiles, ${env:ProgramW6432})) {
         if ($root -and (Test-Path -LiteralPath (Join-Path $root 'PowerShell\7\pwsh.exe'))) { return $true }
     }
+    $repo = 'HKLM\SOFTWARE\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\PackageRepository\Packages'
+    foreach ($n in @(Get-PlRegSubKeyNames -Path $repo)) {
+        if ([string]$n -match '(?i)^Microsoft\.PowerShell_7\.') { return $true }
+    }
     return $false
 }
 function Test-PlKerbAesOnly {
@@ -6942,6 +7072,7 @@ function Test-PlUserRightBaseline {
     $resolve = {
         param($list)
         foreach ($x in @($list)) {
+            if ($null -eq $x -or [string]$x -eq '') { continue }
             $s = ConvertTo-PlSidFromName ([string]$x)
             if ($s.StartsWith('?', [StringComparison]::Ordinal)) {
                 $hit = @($actual | Where-Object { [string]::Equals([string]$nameOf[$_], $s.Substring(1), [StringComparison]::OrdinalIgnoreCase) })
@@ -6950,8 +7081,8 @@ function Test-PlUserRightBaseline {
             $s
         }
     }
-    $expected = @(& $resolve (Get-PlList (Get-PlField $d 'expected')))
-    $default = @(& $resolve (Get-PlList (Get-PlField $d 'default')))
+    $expected = @(& $resolve @(Get-PlList (Get-PlField $d 'expected')))
+    $default = @(& $resolve @(Get-PlList (Get-PlField $d 'default')))
     $missing = @($expected | Where-Object { $actual -notcontains $_ })
     $extra = @($actual | Where-Object { $expected -notcontains $_ })
     $cur = 'No one'
@@ -7468,6 +7599,23 @@ function Get-PlPlanGuard {
             return 'You are connected over Remote Desktop: this disconnects you and blocks reconnecting.'
         }
     }
+    if ($os.RemoteDesktop -or $os.RemotePS) {
+        $shield = ''
+        if ($kind -eq 'FwProfile' -and [string](Get-PlField $Target 'prop') -eq 'AllowInboundRules' -and [string](Get-PlField $Desired 'Local') -eq 'False') {
+            $shield = [string](Get-PlField $Target 'profile')
+        }
+        if ($kind -eq 'Registry' -and [string](Get-PlField $Target 'path') -match '(?i)\\Policies\\Microsoft\\WindowsFirewall\\(Domain|Private|Public|Standard)Profile$') {
+            $fwProfile = $Matches[1]
+            $name = [string](Get-PlField $Target 'name')
+            $data = ConvertTo-PlNumber (Get-PlField $Desired 'Data')
+            if (($name -eq 'AllowLocalPolicyMerge' -and $data -eq 0) -or ($name -eq 'DoNotAllowExceptions' -and $data -eq 1)) { $shield = $fwProfile }
+        }
+        if ($shield) {
+            $how = 'over Remote Desktop'
+            if (-not $os.RemoteDesktop) { $how = 'over PowerShell remoting' }
+            return ('You are connected {0}: on a network of the {1} profile Windows then ignores the rule that lets your connection in, which ends the session and blocks reconnecting.' -f $how, $shield)
+        }
+    }
     if ($kind -eq 'Service') {
         $n = [string](Get-PlField $Target 'name')
         $stopping = ([string](Get-PlField $Desired 'Status') -eq 'Stopped' -or [string](Get-PlField $Desired 'Start') -eq 'Disabled')
@@ -7505,10 +7653,26 @@ function Get-PlWeakeningNote {
     $kind = [string](Get-PlField $Target 'kind')
     $idx = Get-PlCatalogTargetIndex
     $tk = Get-PlTargetKey $Target
+    $ref = $null
     if ($idx.ContainsKey($tk)) {
+        $ref = $Target
         if (-not $CheckId) { $CheckId = [string]$idx[$tk].CheckId }
-        $now = Test-PlTargetPass -Target $Target -State $Before
-        $then = Test-PlTargetPass -Target $Target -State (Get-PlStateForEval -Target $Target -Before $Before -Desired $Desired)
+    }
+    elseif ($kind -eq 'Registry') {
+        $path = [string](Get-PlField $Target 'path'); $name = [string](Get-PlField $Target 'name')
+        foreach ($d in @(Get-PlDynAllowRules)) {
+            if (-not (Test-PlRegex -Text $path -Pattern $d.PathRe) -or -not [string]::Equals($name, $d.Name, [StringComparison]::OrdinalIgnoreCase)) { continue }
+            $chk = Get-PlCheckById $d.CheckId
+            if ($null -eq $chk) { continue }
+            foreach ($ct in @(Get-PlCheckTargets -Check $chk)) {
+                if ((Get-PlTargetKey $ct) -eq $tk) { $ref = $ct; $CheckId = [string]$d.CheckId; break }
+            }
+            if ($null -ne $ref) { break }
+        }
+    }
+    if ($null -ne $ref) {
+        $now = Test-PlTargetPass -Target $ref -State $Before
+        $then = Test-PlTargetPass -Target $ref -State (Get-PlStateForEval -Target $ref -Before $Before -Desired $Desired)
         if ($now -eq 'Pass' -and $then -ne 'Pass') { return ($CheckId + ' passes now and would not afterwards.') }
         return ''
     }
@@ -7622,6 +7786,7 @@ function New-PlPlan {
             $before = $null; $err = ''
             try { $before = Get-PlTargetState $t } catch { $err = $_.Exception.Message }
             $desired = Resolve-PlDesiredType -Target $t -Before $before -Desired $desired
+            if ([string](Get-PlField $t 'kind') -eq 'Service' -and $null -ne $before -and -not [bool](Get-PlField $before 'Exists' $true)) { continue }
             if ($null -ne $before) {
                 if ($Mode -eq 'Recommended') { if ((Test-PlTargetPass -Target $t -State $before) -eq 'Pass') { continue } }
                 elseif (Test-PlStateEqual -Target $t -A $before -B $desired) { continue }
@@ -7951,10 +8116,14 @@ function New-PlPlanFromJournal {
             if ($null -eq $desired) { $desired = [pscustomobject]@{ Exists = $false } }
             $jid = [string](Get-PlField $e 'checkId' $allowed.CheckId)
             $jchk = $null; if ($jid) { $jchk = Get-PlCheckById $jid }
+            $protective = ([string](Get-PlField $e 'action' '') -notin @('Default', 'Off', 'Restore', 'Replay'))
             $jeff = 'Writes back the value recorded before the change, so whatever that change protected against applies again.'
+            if (-not $protective) { $jeff = 'Writes back the value recorded before the change, which undoes it.' }
             if ($Mode -eq 'Replay') { $jeff = 'Applies the recorded change again.' }
             if ($null -ne $jchk -and [string](Get-PlField $jchk 'effects' '')) {
-                if ($Mode -eq 'Replay') { $jeff += ' Its side effects: ' + [string]$jchk.effects } else { $jeff += ' The original change''s side effects go away: ' + [string]$jchk.effects }
+                if (-not $protective) { $jeff += ' Side effects of this setting when hardened: ' + [string]$jchk.effects }
+                elseif ($Mode -eq 'Replay') { $jeff += ' Its side effects: ' + [string]$jchk.effects }
+                else { $jeff += ' The original change''s side effects go away: ' + [string]$jchk.effects }
             }
             $item = New-PlPlanItem -Target $t -Before $before -Desired $desired -Action $Mode -CheckId $jid -Title ([string](Get-PlField $e 'title' '')) -Source $src -Does ([string](Get-PlField $jchk 'does' '')) -SideEffects $jeff
         }
@@ -8020,6 +8189,33 @@ function New-PlRestorePoint {
     catch { Write-PlLog ('System restore point failed: ' + $_.Exception.Message) 'Warn' }
     return $false
 }
+function Get-PlLockoutMinutes {
+    param($Value)
+    $n = [long]0
+    if ($null -eq $Value -or -not [long]::TryParse([string]$Value, [ref]$n)) { return $null }
+    if ($n -le 0) { return [long]100000 }
+    return $n
+}
+function Set-PlApplyOrder {
+    param([System.Collections.Generic.List[object]]$Items)
+    $dur = -1; $rst = -1
+    $n = @($Items).Count
+    for ($i = 0; $i -lt $n; $i++) {
+        if ([string]$Items[$i].Kind -ne 'SecPol') { continue }
+        $k = [string](Get-PlField $Items[$i].Target 'key' '')
+        if ([string]::Equals($k, 'LockoutDuration', [StringComparison]::OrdinalIgnoreCase)) { $dur = $i }
+        elseif ([string]::Equals($k, 'ResetLockoutCount', [StringComparison]::OrdinalIgnoreCase)) { $rst = $i }
+    }
+    if ($dur -lt 0 -or $rst -lt 0) { return }
+    $from = Get-PlLockoutMinutes -Value (Get-PlField $Items[$dur].Before 'Value')
+    $to = Get-PlLockoutMinutes -Value (Get-PlField $Items[$dur].After 'Value')
+    if ($null -eq $from -or $null -eq $to -or $from -eq $to) { return }
+    $windowFirst = ($to -lt $from)
+    if ($windowFirst -eq ($rst -lt $dur)) { return }
+    $swap = $Items[$dur]
+    $Items[$dur] = $Items[$rst]
+    $Items[$rst] = $swap
+}
 function Invoke-PlPlan {
     param(
         [object[]]$Items,
@@ -8040,6 +8236,7 @@ function Invoke-PlPlan {
         Send-PlMessage -Type 'ApplyResult' -Data $it
     }
     if ($todo.Count -eq 0) { return $summary }
+    Set-PlApplyOrder -Items $todo
     try { Test-PlJournalWritable }
     catch { throw ('The change journal cannot be written, so nothing was changed: ' + $_.Exception.Message) }
     if ($RestorePoint) {
@@ -8238,26 +8435,26 @@ function Test-PlProfileData {
     $errs = New-Object System.Collections.Generic.List[string]
     if (-not (Test-PlJsonObject $Data)) { $errs.Add('The profile is not a JSON object.'); return $errs.ToArray() }
     foreach ($n in @(Get-PlJsonFieldNames $Data)) { if ($script:PlProfileFields -cnotcontains $n) { $errs.Add("Unknown field '$n'.") } }
-    $fmt = Get-PlField $Data 'format'
+    $fmt = Get-PlJsonField $Data 'format'
     if ($fmt -isnot [string] -or $fmt -cne $script:PlProfileFormat) { $errs.Add("format must be '$($script:PlProfileFormat)'.") }
-    $name = Get-PlField $Data 'name'
+    $name = Get-PlJsonField $Data 'name'
     if ($name -isnot [string] -or $name.Trim().Length -eq 0 -or $name.Length -gt 60) { $errs.Add('name must be text of 1 to 60 characters.') }
     foreach ($f in @('description', 'caution')) {
-        $v = Get-PlField $Data $f
+        $v = Get-PlJsonField $Data $f
         if ($null -ne $v -and ($v -isnot [string] -or $v.Length -gt 600)) { $errs.Add("$f must be text of at most 600 characters.") }
     }
     if ([string](Get-PlField $Data 'description' '') -eq '') { $errs.Add('description is required.') }
-    $tags = Get-PlJsonArray (Get-PlField $Data 'basedOn')
+    $tags = Get-PlJsonArray (Get-PlJsonField $Data 'basedOn')
     foreach ($tg in $tags) { if ($tg -isnot [string] -or $script:PlProfileTags -cnotcontains $tg) { $errs.Add("basedOn: '$tg' is not one of $($script:PlProfileTags -join ', ').") } }
     $seen = (New-PlMap)
-    $entries = Get-PlJsonArray (Get-PlField $Data 'checks')
+    $entries = Get-PlJsonArray (Get-PlJsonField $Data 'checks')
     foreach ($e in $entries) {
         $id = $null; $mode = 'Recommended'
         if ($e -is [string]) { $id = $e }
         elseif (Test-PlJsonObject $e) {
             foreach ($n in @(Get-PlJsonFieldNames $e)) { if (@('id', 'mode') -cnotcontains $n) { $errs.Add("checks: unknown field '$n'.") } }
-            $id = Get-PlField $e 'id'
-            $m = Get-PlField $e 'mode'
+            $id = Get-PlJsonField $e 'id'
+            $m = Get-PlJsonField $e 'mode'
             if ($null -ne $m) { $mode = $m }
         }
         if ($id -isnot [string] -or $id.Length -eq 0) { $errs.Add('checks: every entry needs a check id.'); continue }
@@ -8270,7 +8467,7 @@ function Test-PlProfileData {
         elseif (-not (Test-PlCheckSupportsMode -Check $chk -Mode $mode)) { $errs.Add("$($id): has no $mode state.") }
     }
     $xseen = (New-PlMap)
-    foreach ($x in (Get-PlJsonArray (Get-PlField $Data 'exclude'))) {
+    foreach ($x in (Get-PlJsonArray (Get-PlJsonField $Data 'exclude'))) {
         if ($x -isnot [string]) { $errs.Add('exclude: entries must be check ids.'); continue }
         $chk = Get-PlCheckById $x
         if ($null -eq $chk) { $errs.Add("exclude: $($x): no such check in this version of Palisade."); continue }
@@ -8291,7 +8488,11 @@ function Resolve-PlProfileChecks {
     }
     foreach ($e in @(Get-PlList (Get-PlField $Data 'checks'))) {
         if ($e -is [string]) { $id = $e; $mode = 'Recommended' }
-        else { $id = [string](Get-PlField $e 'id'); $mode = [string](Get-PlField $e 'mode' 'Recommended') }
+        else {
+            $id = [string](Get-PlField $e 'id')
+            $mode = [string](Get-PlField $e 'mode')
+            if (-not $mode) { $mode = 'Recommended' }
+        }
         $chk = Get-PlCheckById $id
         if ($null -ne $chk) { $sel[[string]$chk.id] = $mode }
     }
@@ -8415,9 +8616,12 @@ function ConvertTo-PlProfileJson {
 function New-PlProfileData {
     param([string]$Name, [string]$Description, [string[]]$CheckIds, [ValidateSet('Recommended', 'Default', 'Off')][string]$Mode = 'Recommended')
     $checks = New-Object System.Collections.Generic.List[object]
+    $listed = (New-PlMap)
     foreach ($id in (Get-PlUniqueStrings $CheckIds)) {
         $chk = Get-PlCheckById $id
         $cid = [string]$id; if ($null -ne $chk) { $cid = [string]$chk.id }
+        if ($listed.ContainsKey($cid)) { continue }
+        $listed[$cid] = $true
         if ($Mode -eq 'Recommended') { $checks.Add($cid) } else { $checks.Add([ordered]@{ id = $cid; mode = $Mode }) }
     }
     return [ordered]@{ format = $script:PlProfileFormat; name = $Name; description = $Description; checks = $checks.ToArray() }
@@ -9341,6 +9545,10 @@ function New-PlWatchedItem {
     foreach ($pair in @(@('normalRe', $expanded), @('normalRawRe', $text))) {
         $re = [string](Get-PlField $Entry $pair[0] '')
         if ($re -and (Test-PlRegex -Text ([string]$pair[1]) -Pattern $re)) { return }
+    }
+    foreach ($st in @(Get-PlField $Entry 'stock' @())) {
+        if ([string]::Equals([string](Get-PlField $st 'key' ''), $Key, [StringComparison]::OrdinalIgnoreCase) -and
+            [string]::Equals([string](Get-PlField $st 'data' ''), $text, [StringComparison]::OrdinalIgnoreCase)) { return }
     }
     $kind = [string]$Entry.kind
     $wow = ($Key -match '(?i)\\WOW6432Node\\')
@@ -10404,7 +10612,7 @@ function Get-PlSnapshotEntries {
                     $v = '(not installed)'
                     if ([bool](Get-PlField $s 'Exists' $false)) { $v = [string](Get-PlField $s 'Start') }
                 }
-                else { $v = Format-PlState -Target $t -State $s }
+                else { $v = Format-PlState -Target $t -State $s -Plain }
             }
             catch { }
             & $add 'Setting' (Get-PlTargetKey $t) $v (Get-PlTargetLabel $t) ([string]$c.id)
@@ -10527,7 +10735,7 @@ function Read-PlSnapshot {
     $size = (New-Object System.IO.FileInfo($Path)).Length
     if ($size -gt $script:PlMaxSnapshotBytes) { throw ('{0} is {1:N0} bytes; a reference snapshot is at most {2:N0}.' -f $Path, $size, $script:PlMaxSnapshotBytes) }
     $o = ConvertFrom-PlJson -Json ([System.IO.File]::ReadAllText($Path))
-    if ([int](Get-PlField $o 'format' 0) -ne $script:PlSnapshotFormat -or $null -eq (Get-PlField $o 'entries')) {
+    if ([int](Get-PlField $o 'format' 0) -ne $script:PlSnapshotFormat -or $null -eq (Get-PlJsonField $o 'entries')) {
         throw ('{0} is not a Palisade reference snapshot (format {1}).' -f $Path, $script:PlSnapshotFormat)
     }
     return $o
@@ -11391,7 +11599,9 @@ function Get-PlEntryCommands {
     $before = Limit-PlText -Text ([string](Get-PlField $Row 'Before' '')) -Max 160
     $after = Limit-PlText -Text ([string](Get-PlField $Row 'After' '')) -Max 160
     $loc = [string](Get-PlField $Row 'Location' '')
-    $list.Add((New-PlCommand -Id 'Restore' -Label 'Restore the value from before this change...' -Explain (('Writes back {0} to {1}. Whatever the change protected against applies again.' -f $before, $loc) + $tail) -Icon 'E7A7' -Tier 'Journal' -Why $why -Arg @{ Records = @($rec) }))
+    $undo = 'Whatever the change protected against applies again.'
+    if ([string](Get-PlField $e 'action' '') -in @('Default', 'Off', 'Restore', 'Replay')) { $undo = 'That undoes the change.' }
+    $list.Add((New-PlCommand -Id 'Restore' -Label 'Restore the value from before this change...' -Explain (('Writes back {0} to {1}. {2}' -f $before, $loc, $undo) + $tail) -Icon 'E7A7' -Tier 'Journal' -Why $why -Arg @{ Records = @($rec) }))
     $why2 = ''
     if ([string](Get-PlField (Get-PlField $e 'after') 'Data' '') -eq '<redacted>') { $why2 = 'The value was hidden in the journal because its name looked like a secret, so it cannot be written again.' }
     elseif ($Busy) { $why2 = $script:PlBusyWhy }
@@ -14897,9 +15107,9 @@ if ($run.Mode -ne 'Gui') {
             $ids = @($Check | ForEach-Object { ([string]$_).Split(',') } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
             $name = $ProfileName
             if (-not $name) { $name = [System.IO.Path]::GetFileNameWithoutExtension($SaveProfile) }
-            $desc = $ProfileDescription
-            if (-not $desc) { $desc = ('{0} checks saved from {1} on {2}.' -f $ids.Count, $env:COMPUTERNAME, (Get-Date -Format 'yyyy-MM-dd')) }
-            $rec = Save-PlProfile -Data (New-PlProfileData -Name $name -Description $desc -CheckIds $ids -Mode $Mode) -Path $SaveProfile
+            $data = New-PlProfileData -Name $name -Description $ProfileDescription -CheckIds $ids -Mode $Mode
+            if (-not $data.description) { $data.description = ('{0} checks saved from {1} on {2}.' -f @($data.checks).Count, $env:COMPUTERNAME, (Get-Date -Format 'yyyy-MM-dd')) }
+            $rec = Save-PlProfile -Data $data -Path $SaveProfile
             Write-Host ('Saved profile {0} ({1} checks) to {2}' -f $rec.Name, $rec.CheckCount, $rec.Source)
             exit 0
         }

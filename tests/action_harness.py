@@ -997,7 +997,7 @@ def main():
                'knownLsa': KNOWN_LSA, 'exact': EXACT,
                'journal': JOURNAL, 'equal': EQUAL}
         text = json.dumps(doc, indent=1, ensure_ascii=True) + '\n'
-        (HERE / 'action_corpus.json').write_text(text, encoding='ascii')
+        (HERE / 'action_corpus.json').write_bytes(text.encode('ascii'))
         print('wrote action_corpus.json: %d cases, %d bytes' % (total, len(text)))
     print('action harness: 0 problems')
     return 0

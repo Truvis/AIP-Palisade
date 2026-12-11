@@ -356,6 +356,10 @@ def watched_item(entry, key, name, typ, data, suffix, reg, sigs, env=None, verdi
     for field, subject in (('normalRe', expanded), ('normalRawRe', text)):
         if entry.get(field) and re.search(entry[field], subject):
             return None
+    if not opts.get('no_stock'):
+        for st in entry.get('stock', []):
+            if (opts.get('stock_any_key') or st['key'].lower() == key.lower()) and st['data'].lower() == text.lower():
+                return None
     kind = entry['kind']
     wow = re.search(r'(?i)\\WOW6432Node\\', key) is not None
     program = text
@@ -737,6 +741,15 @@ world('Active Setup: the entries of a stock Windows with Edge and Chrome', 'nega
       quiet=['Active Setup: {2C7339CF-2B09-4501-B3F3-F3508C9228ED}', 'Active Setup: {6BF52A52-394A-11d3-B153-00C04F79FAA6}', 'Active Setup: {89820200-ECBD-11cf-8B85-00AA005B4383}',
              'Active Setup: {89B4C1CD-B018-4511-B0A1-5476DBF70820}', 'Active Setup: {9459C573-B17A-45AE-9F64-1857B5D58CEE}', 'Active Setup: {8A69D345-D564-463c-AFF1-A69D9E530F96}',
              'Active Setup: {44BBA840-CC51-11CF-AAFA-00AA00B6015C}', 'Active Setup: {6BF52A52-394A-11d3-B153-00C04F79FAA6}'])
+# Read on Windows 10 22H2 (build 19045): two entries hold a command that names no program, so no signature vouches
+# for them. The text is accepted in its own subkey only.
+world('Active Setup: the two entries of Windows 10 22H2 that name no program', 'negative',
+      [K(AS + '\\{2C7339CF-2B09-4501-B3F3-F3508C9228ED}', S('', 'Themes Setup'), S('StubPath', '/UserInstall'), S('IsInstalled', 1, 'DWord')),
+       K(AS + '\\{89820200-ECBD-11cf-8B85-00AA005B4340}', S('', 'Windows Desktop Update'), S('StubPath', 'U'), S('IsInstalled', 1, 'DWord'))],
+      src='Windows 10 22H2 (19045), read on a stock install')
+world('Active Setup: the stub of Windows Desktop Update under a made-up component id', 'positive',
+      [K(AS + '\\{A1B2C3D4-0000-4000-8000-00000000BEEF}', S('StubPath', 'U'))],
+      flag={'Active Setup: {A1B2C3D4-0000-4000-8000-00000000BEEF}': 'Medium'}, src='T1547.014: Windows stores "U" in one component only')
 world('Active Setup: unsigned program under a made-up component id', 'positive',
       [K(AS + '\\{A1B2C3D4-0000-4000-8000-00000000BEEF}', S('StubPath', 'C:\\Windows\\System32\\svchosts.exe'))], sigs={'svchosts.exe': UNSIGNED},
       flag={'Active Setup: {A1B2C3D4-0000-4000-8000-00000000BEEF}': 'Medium'}, src='T1547.014')
@@ -986,8 +999,10 @@ CRY = 'HKLM\\SOFTWARE\\Microsoft\\Cryptography'
 G1 = '{11111111-2222-3333-4444-555555555501}'
 G2 = '{11111111-2222-3333-4444-555555555502}'
 G3 = '{11111111-2222-3333-4444-555555555503}'
+# calc.exe is in System32 on Windows 10 and 11 (a stub that starts the Calculator app); Palisade looks a bare
+# name up on the real disk, so the world has it too.
 SYSTEM32.update({'rdpclip.exe', 'systempropertiesperformance.exe', 'cleanmgr.exe', 'compattelrunner.exe', 'kernel32.dll', 'user32.dll', 'credssp.dll',
-                 'iconcodecservice.dll', 'rasadhlp.dll', 'shell32.dll', 'mscoree.dll', 'scrobj.dll'})
+                 'iconcodecservice.dll', 'rasadhlp.dll', 'shell32.dll', 'mscoree.dll', 'scrobj.dll', 'calc.exe'})
 
 
 def com(clsid, server, root=CLS_M, typ='String', **more):
@@ -1027,7 +1042,7 @@ world('Remote Desktop: the stock session program', 'negative', [K(CCS + '\\Contr
 world('Remote Desktop: a second session program after the stock one', 'positive', [K(CCS + '\\Control\\Terminal Server\\Wds\\rdpwd', S('StartupPrograms', 'rdpclip,C:\\Users\\Public\\b.exe'))],
       sigs={'b.exe': UNSIGNED}, flag={'Remote Desktop session program: C:\\Users\\Public\\b.exe': 'High'}, src='Autoruns Logon; Sigma asep currentcontrolset')
 world('Remote Desktop: the session program replaced by a Windows program', 'positive', [K(CCS + '\\Control\\Terminal Server\\Wds\\rdpwd', S('StartupPrograms', 'calc'))],
-      flag={'Remote Desktop session program: calc': 'High'}, src='Atomic Red Team T1547.001 test 18 writes "calc" here; its cleanup writes "rdpclip" back')
+      sigs={'calc.exe': WIN}, flag={'Remote Desktop session program: calc': 'High'}, src='Atomic Red Team T1547.001 test 18 writes "calc" here; its cleanup writes "rdpclip" back')
 world('Remote Desktop: session programs with spaces around the comma', 'variation', [K(CCS + '\\Control\\Terminal Server\\Wds\\rdpwd', S('StartupPrograms', ' RDPCLIP , C:\\Users\\Public\\b.exe '))],
       sigs={'b.exe': UNSIGNED}, flag={'Remote Desktop session program: C:\\Users\\Public\\b.exe': 'High'}, of='Remote Desktop: a second session program after the stock one')
 world('device connection: a program on connect', 'positive', [K('HKLM\\SOFTWARE\\Microsoft\\Windows CE Services', S('AutoStartOnConnect', 'C:\\ProgramData\\sync.exe'))],
@@ -1203,6 +1218,17 @@ world('language bar add-ins: the key without entries', 'negative', [K('HKLM\\SOF
 world('service failure command set', 'positive',
       [K(SVC + 'Spooler', S('ImagePath', '%SystemRoot%\\System32\\spoolsv.exe', 'ExpandString'), S('FailureCommand', 'C:\\ProgramData\\f.exe'))],
       flag={'Service failure command: Spooler': 'High'}, src='ATT&CK T1574.011 names the FailureCommand value')
+# Read on Windows 10 22H2 (build 19045): two services ship with a failure command that names no program.
+world('service failure commands that Windows 10 22H2 ships', 'negative',
+      [K(SVC + 'MSiSCSI', S('ImagePath', '%SystemRoot%\\System32\\svchost.exe -k netsvcs -p', 'ExpandString'), S('FailureCommand', 'customScript.cmd')),
+       K(SVC + 'WEPHOSTSVC', S('ImagePath', '%SystemRoot%\\system32\\svchost.exe -k WepHostSvcGroup', 'ExpandString'), S('FailureCommand', 'not used'))],
+      src='Windows 10 22H2 (19045), read on a stock install')
+world('service failure command: the one of MSiSCSI set on another service', 'positive',
+      [K(SVC + 'Spooler', S('ImagePath', '%SystemRoot%\\System32\\spoolsv.exe', 'ExpandString'), S('FailureCommand', 'customScript.cmd'))],
+      flag={'Service failure command: Spooler': 'High'}, src='ATT&CK T1574.011: Windows stores this command for MSiSCSI only')
+world('service failure command: MSiSCSI pointed at a program in ProgramData', 'positive',
+      [K(SVC + 'MSiSCSI', S('FailureCommand', 'C:\\ProgramData\\customScript.cmd'))],
+      flag={'Service failure command: MSiSCSI': 'High'}, src='ATT&CK T1574.011')
 world('services with no failure command and Windows counter DLLs', 'negative',
       [K(SVC + 'Spooler', S('ImagePath', '%SystemRoot%\\System32\\spoolsv.exe', 'ExpandString'), S('Start', 2, 'DWord')),
        K(SVC + 'PerfOS\\Performance', S('Library', 'perfos.dll'), S('Open', 'OpenOSObject')),
@@ -1435,6 +1461,8 @@ def wrong_variants():
         ('W16 a list is judged by its first element', {'no_each': True}), ('W17 a signed file in the user profile counts against it', {'no_anywhere': True}),
         ('W18 a handler is named by its key only', {'keyor_name_only': True}), ('W19 a script component is a Windows DLL', {'no_scriptlet': True}),
         ('W20 a bare name in a key of the user is taken for the system folder', {'bare_any_hive': True}),
+        ('W21 what Windows stores without a program is listed', {'no_stock': True}),
+        ('W22 what Windows stores in one subkey is accepted in any', {'stock_any_key': True}),
     ]
     caught = 0
     for name, opts in variants:
@@ -1561,7 +1589,7 @@ def main():
                         'with it. tests/Watched.Tests.ps1 replays the cases against the real collectors.',
                'limit': LIMIT, 'cases': records}
         text = json.dumps(doc, indent=1, ensure_ascii=True) + '\n'
-        path.write_text(text, encoding='ascii')
+        path.write_bytes(text.encode('ascii'))
         print('wrote %s: %d cases, %d bytes' % (path.name, len(records), len(text)))
     print('asep harness: 0 problems')
     return 0
