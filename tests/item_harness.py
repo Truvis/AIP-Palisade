@@ -3,7 +3,8 @@
 Item harness: the commands of a listed row (src/77_commands.ps1), the tables behind them, and the window slots
 that show them.
 
-A row of a list can be opened (double-click, Enter, right-click). What it then offers comes from pure functions:
+A row of a list can be opened (double-click, Enter, right-click), and the Hardened box of a setting ticks one of
+its commands for Review and apply. What a row offers comes from pure functions:
 a row in, command objects out. This file is their line-by-line Python port. It builds the row of every catalog
 check on a set of Windows variants in every state the combination harness can simulate (stock, hardened, Windows
 default, switched off, the default value written out explicitly, half hardened, hardened but not running yet),
@@ -29,7 +30,7 @@ computes the commands, and holds them against a port of the planner (New-PlPlan)
       and every Settings page it names is on the documented list
   J10 the details window has the slots the code fills (PlItemSlots command slots, three facts)
   J11 a recorded change: Restore is refused exactly by the entry-only rules of New-PlPlanFromJournal, in its order
-  J12 the switch of a setting (the Hardened tick box, a double-click): it names one enabled command of the row that
+  J12 the switch of a setting (what ticking its Hardened box plans): it names one enabled command of the row that
       the journal can undo, in the direction of the flip (recommended when the row does not pass; the Windows
       default or off, whichever is the only one, when it does); a row that can be hardened in one step has a
       switch; and a flip ends in the other position: after the plan of that command the row passes when it did
@@ -251,7 +252,7 @@ def switch_end(row, mode):
 
 
 def row_switch(row, is_admin=True):
-    """Port of Get-PlRowSwitch: what a click on the Hardened tick box of a setting, or a double-click, runs."""
+    """Port of Get-PlRowSwitch: what a tick in the Hardened box of a setting plans when Review and apply is clicked."""
     cmds = check_commands(row, is_admin, False, 'Checks')
     writes = [c for c in cmds if c['Id'] in ('Harden', 'Default', 'Off')]
     status = row['Status']

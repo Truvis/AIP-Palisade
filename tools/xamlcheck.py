@@ -33,6 +33,12 @@ Rules:
       itself, an element by name) names a property of that source, and a ContentPresenter's ContentSource in a
       control template names a property of the control. WPF reports neither: the popup of a combo box whose
       binding is misspelt never opens, and a tab whose ContentSource is misspelt has no label
+  X14 one look for every window. Each window defines one implicit Button style, with the same padding and
+      minimum width as the others; a Button takes its look from a style and sets none of it itself; the Icon
+      style is the same wherever it is defined; every margin and padding of a window is a step of one spacing
+      scale (SPACING, a negative step where a panel takes back the margin of the buttons in it); and the
+      content of every window and every tab sits the same distance from the edge. Nothing breaks without it,
+      which is why it is checked: the buttons of five windows drifted to three paddings and two gaps
 
 A window is built from its definition plus the base styles of the theme and, with Palisade's own controls, the
 title bar frame (src/78_theme.ps1). Every window is therefore checked twice, as New-PlWindow assembles it: with
@@ -973,7 +979,92 @@ def check_sources():
             seen.add(key)
             unique.append(f)
     FINDINGS[:] = unique
+    check_look(windows)
     return len(windows)
+
+
+# ---------------------------------------------------------------- X14: one look for every window
+
+# The steps of spacing a window may use, in device-independent pixels.
+SPACING = (0, 2, 4, 6, 8, 12, 16)
+# What the implicit Button style of every window sets, and what a Button leaves to a style.
+BUTTON_LOOK = {'Padding': '12,6', 'MinWidth': '80'}
+BUTTON_STYLED = ('Background', 'Foreground', 'BorderBrush', 'BorderThickness', 'FontWeight', 'FontSize', 'Padding', 'MinWidth', 'MinHeight', 'Height')
+# How far the content of a window, and of each tab, sits from the edge.
+CONTENT_MARGIN = '12'
+
+
+def walk(node):
+    yield node
+    for c in node.children:
+        yield from walk(c)
+
+
+def setters(style):
+    return {c.attr('Property'): c.attr('Value') for c in style.children if c.local == 'Setter'}
+
+
+def check_steps(where, line, what, value):
+    if value is None or value.startswith('{'):
+        return
+    STATS['spacing'] = STATS.get('spacing', 0) + 1
+    for part in value.split(','):
+        try:
+            n = float(part)
+        except ValueError:
+            return
+        if abs(n) not in SPACING:
+            find(where, line, 'X14', '%s is %s: %s is not a step of the spacing scale (%s)' % (what, value, part.strip(), ', '.join(str(s) for s in SPACING)))
+            return
+
+
+def check_look(windows):
+    """X14 over the window definitions as written (before the base styles are put in)."""
+    icons = []
+    for name, (wfile, wfirst, wtext) in sorted(windows.items()):
+        where = '%s %s' % (wfile, name)
+        mark = len(FINDINGS)
+        root = parse(wtext, where, wfirst)
+        if root is None:
+            del FINDINGS[mark:]
+            continue
+        res = next((c for c in root.children if c.local == 'Window.Resources'), None)
+        styles = [c for c in (res.children if res is not None else []) if c.local == 'Style']
+        implicit = [s for s in styles if s.attr('TargetType') == 'Button' and s.attr('Key', NS_X) is None]
+        if len(implicit) != 1:
+            find(where, wfirst, 'X14', 'a window defines one implicit Button style (TargetType="Button" without x:Key); this one has %d' % len(implicit))
+        for s in implicit:
+            got = setters(s)
+            for prop, want in BUTTON_LOOK.items():
+                if got.get(prop) != want:
+                    find(where, s.line, 'X14', 'the Button style sets %s to %s; the buttons of every window have %s' % (prop, got.get(prop), want))
+        for s in styles:
+            if s.attr('Key', NS_X) == 'Icon':
+                icons.append((where, s.line, tuple(sorted(setters(s).items()))))
+        for n in walk(root):
+            for ans, prop, value in n.attrs:
+                if ans == '' and prop in ('Margin', 'Padding'):
+                    check_steps(where, n.line, 'the %s of a %s' % (prop, n.local), value)
+            if n.local == 'Setter' and n.attr('Property') in ('Margin', 'Padding'):
+                check_steps(where, n.line, 'a setter of %s' % n.attr('Property'), n.attr('Value'))
+            if n.local == 'Button':
+                own = [prop for prop in BUTTON_STYLED if n.attr(prop) is not None]
+                if own:
+                    find(where, n.line, 'X14', 'a Button sets %s itself; its look comes from the Button style of the window or from a named style such as Primary' % ', '.join(own))
+        tabs = [n for n in walk(root) if n.local == 'TabItem']
+        for holder, what in ([(tab, 'a tab') for tab in tabs] or [(root, 'the window')]):
+            body = [c for c in holder.children if '.' not in c.local]
+            if body and body[0].attr('Margin') != CONTENT_MARGIN:
+                find(where, body[0].line, 'X14', 'the content of %s has the margin %s; every window and tab keeps its content %s from the edge' % (what, body[0].attr('Margin'), CONTENT_MARGIN))
+    looks = {}
+    for where, line, look in icons:
+        looks.setdefault(look, []).append((where, line))
+    if len(looks) > 1:
+        common = max(looks, key=lambda k: len(looks[k]))
+        for look, places in looks.items():
+            if look != common:
+                for where, line in places:
+                    find(where, line, 'X14', 'the Icon style differs from the one of %s: %s instead of %s' % (looks[common][0][0], dict(look), dict(common)))
 
 
 # ---------------------------------------------------------------- self-test: each rule on a seeded defect and its clean twin
@@ -1051,6 +1142,39 @@ SEEDS = [
 ]
 
 
+def look_windows(fault):
+    """Two windows that keep X14, with one part replaced by a seeded fault (key -> text)."""
+    part = {
+        'button': '<Style TargetType="Button"><Setter Property="Padding" Value="12,6"/><Setter Property="Margin" Value="8,0,0,0"/><Setter Property="MinWidth" Value="80"/></Style>',
+        'button2': '',
+        'icon': '<Style x:Key="Icon" TargetType="TextBlock"><Setter Property="FontSize" Value="14"/><Setter Property="Margin" Value="0,0,6,0"/></Style>',
+        'root': '<DockPanel Margin="12">',
+        'tab': '<Grid Margin="12">',
+        'ok': '<Button Content="OK" Style="{StaticResource Primary}"/>',
+        'gap': '<TextBlock Text="a" Margin="0,2,0,12"/>',
+    }
+    part.update(fault)
+    head = '<Window xmlns="%s" xmlns:x="%s" Title="t">' % (NS_WPF, NS_X)
+    primary = '<Style x:Key="Primary" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}"><Setter Property="FontWeight" Value="SemiBold"/></Style>'
+    one = (head + '\n<Window.Resources>\n' + part['button'] + part['button2'] + '\n' + primary + '\n' + part['icon'] + '\n</Window.Resources>\n'
+           + part['root'] + '\n' + part['gap'] + '\n' + part['ok'] + '\n</DockPanel>\n</Window>')
+    two = (head + '\n<Window.Resources>\n<Style TargetType="Button"><Setter Property="Padding" Value="12,6"/><Setter Property="Margin" Value="0,4,8,4"/><Setter Property="MinWidth" Value="80"/></Style>\n'
+           + '<Style x:Key="Icon" TargetType="TextBlock"><Setter Property="FontSize" Value="14"/><Setter Property="Margin" Value="0,0,6,0"/></Style>\n</Window.Resources>\n'
+           + '<DockPanel>\n<WrapPanel DockPanel.Dock="Top" Margin="0,-4,0,8"><Button Content="b"/></WrapPanel>\n<TabControl Margin="12">\n<TabItem Header="t">' + part['tab'] + '</Grid></TabItem>\n</TabControl>\n</DockPanel>\n</Window>')
+    return {'PlOneXaml': ('a.ps1', 10, one), 'PlTwoXaml': ('a.ps1', 40, two)}
+
+
+LOOK_SEEDS = [
+    ('a window whose buttons have another padding', {'button': '<Style TargetType="Button"><Setter Property="Padding" Value="12,7"/><Setter Property="MinWidth" Value="80"/></Style>'}),
+    ('a window with a second implicit Button style', {'button2': '<Style TargetType="Button"><Setter Property="Padding" Value="12,6"/><Setter Property="MinWidth" Value="80"/></Style>'}),
+    ('a Button that colours itself', {'ok': '<Button Content="OK" Background="{DynamicResource Pl.PrimaryBg}" FontWeight="SemiBold"/>'}),
+    ('a margin that is not a step of the scale', {'gap': '<TextBlock Text="a" Margin="0,2,0,10"/>'}),
+    ('an Icon style that differs from the other window', {'icon': '<Style x:Key="Icon" TargetType="TextBlock"><Setter Property="FontSize" Value="13"/><Setter Property="Margin" Value="0,0,6,0"/></Style>'}),
+    ('a dialog whose content sits 14 from the edge', {'root': '<DockPanel Margin="14">'}),
+    ('a tab whose content sits 14 from the edge', {'tab': '<Grid Margin="14">'}),
+]
+
+
 def selftest():
     bad = 0
     for rule, what, seeded, clean in SEEDS:
@@ -1088,11 +1212,25 @@ def selftest():
     if FINDINGS or '<Border>' in text or '<Style x:Key="B"' in text:
         bad += 1
         print('SELFTEST: the window assembled with the stock styles is wrong: %s' % [(f[2], f[3]) for f in FINDINGS])
+    look = 0
+    for what, fault in LOOK_SEEDS:
+        look += 1
+        del FINDINGS[:]
+        check_look(look_windows(fault))
+        if not any(f[2] == 'X14' for f in FINDINGS):
+            bad += 1
+            print('SELFTEST X14 not caught: %s' % what)
+    del FINDINGS[:]
+    check_look(look_windows({}))
+    if FINDINGS:
+        bad += 1
+        print('SELFTEST X14: the clean twin is reported: %s' % [(f[2], f[3]) for f in FINDINGS])
+    seeded += look
     del FINDINGS[:]
     for k in STATS:
         STATS[k] = 0
     UNCHECKED_TYPES.clear()
-    rules = sorted({s[0] for s in SEEDS} | {'X12'})
+    rules = sorted({s[0] for s in SEEDS} | {'X12', 'X14'})
     print('xamlcheck selftest: %d seeded defects over %d rules (%s), %s' % (len(SEEDS) + seeded, len(rules), ', '.join(rules), 'each caught and each clean twin passed' if not bad else '%d FAILED' % bad))
     return bad
 
@@ -1118,8 +1256,8 @@ def main():
     for where, line, rule, msg in sorted(FINDINGS, key=lambda f: (f[0], f[1])):
         print('%s line %d: %s %s' % (where, line, rule, msg))
     left = ', '.join('%s x%d' % (k.rsplit('.', 1)[-1], v) for k, v in sorted(UNCHECKED_TYPES.items(), key=lambda kv: -kv[1])[:8])
-    print('xamlcheck: %d windows, each as assembled with the own templates and with the stock styles (%d documents), %d elements, %d attributes, %d literal values checked against their type (%d of a type without a rule%s), %d markup extensions, %d setters and triggers; API of %d WPF types; %d finding(s)'
-          % (docs, STATS['documents'], STATS['elements'], STATS['attributes'], STATS['values'] - STATS['unchecked'], STATS['unchecked'], (': ' + left) if left else '', STATS['extensions'], STATS['setters'], len(TYPES), len(FINDINGS)))
+    print('xamlcheck: %d windows, each as assembled with the own templates and with the stock styles (%d documents), %d elements, %d attributes, %d literal values checked against their type (%d of a type without a rule%s), %d markup extensions, %d setters and triggers, %d margins and paddings on the spacing scale; API of %d WPF types; %d finding(s)'
+          % (docs, STATS['documents'], STATS['elements'], STATS['attributes'], STATS['values'] - STATS['unchecked'], STATS['unchecked'], (': ' + left) if left else '', STATS['extensions'], STATS['setters'], STATS.get('spacing', 0), len(TYPES), len(FINDINGS)))
     return 1 if FINDINGS else 0
 
 

@@ -13,8 +13,8 @@
 #     ToDef and ToOff flags of a check result's settings are judged the way New-PlPlan judges;
 #   - every row gets at least one way to change it, or a sentence that says who changes it and why Palisade does not;
 #   - a setting has a switch when one command flips it: the recommended value when it is off, and when it is on the
-#     one command after which the check no longer passes. The Hardened tick box of its row and a double-click run
-#     that command; the details window is for everything else;
+#     one command after which the check no longer passes. The Hardened tick box of its row ticks that command for
+#     Review and apply; the details window (a double-click or Enter) offers every command;
 #   - a command that takes the user somewhere is enabled only when there is something to show there.
 #
 # Tier says what a command does to this PC:
@@ -55,9 +55,12 @@ $script:PlSwitchText = @{
     NoOff         = 'The Windows default also meets this recommendation, so there is no off position. Open the row to see its values or to return it to the default.'
     AtDefault     = 'This is what Windows does by default, and it meets the recommendation, so there is nothing to switch off.'
     NoDefault     = 'Windows has no documented default for this setting, so there is nothing to switch back to. A change Palisade made is undone on the Changes tab.'
-    TickRec       = 'Tick to set the recommended value.'
-    UntickDefault = 'Untick to go back to the Windows default.'
-    UntickOff     = 'Untick to switch this protection off.'
+    TickRec       = 'Tick it, then Review and apply, to set the recommended value.'
+    UntickDefault = 'Untick it, then Review and apply, to go back to the Windows default.'
+    UntickOff     = 'Untick it, then Review and apply, to switch this protection off.'
+    TickedHarden  = 'Ticked: set to the recommended value when you click Review and apply. Click again to leave it as it is.'
+    TickedDefault = 'Unticked: back to the Windows default when you click Review and apply. Click again to leave it as it is.'
+    TickedOff     = 'Unticked: switched off when you click Review and apply. Click again to leave it as it is.'
 }
 # Why "Show the flagged items" has nothing to show, by the status of the check. Other: any status not named here.
 $script:PlNoItemsWhy = @{
@@ -448,8 +451,8 @@ function Get-PlSwitchEnd {
 function Get-PlRowSwitch {
     <#
     .SYNOPSIS
-        Says what a click on the Hardened tick box of a setting, or a double-click on its row, does: the one
-        command that flips it, or the reason there is none.
+        Says what the Hardened tick box of a setting can be ticked to: the one command that flips the setting,
+        or the reason there is none. A click ticks that command; Review and apply plans every ticked one.
     .DESCRIPTION
         Pure. On: every setting of the check has a value that passes (the status can still say otherwise while a
         restart is pending). A flip is the recommended value when the check is off, and, when it is on, the one
