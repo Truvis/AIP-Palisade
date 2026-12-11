@@ -731,20 +731,51 @@ function Get-PlTrustedOwnerSids {
     return @('S-1-5-32-544', 'S-1-5-18', 'S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464')
 }
 
+function Get-PlOwnerSid {
+    <#
+    .SYNOPSIS
+        Returns the SID of the owner of a file or folder; throws when the owner cannot be read.
+    .PARAMETER Path
+        File or folder to read.
+    #>
+    param([string]$Path)
+    $acl = Get-Acl -LiteralPath $Path -ErrorAction Stop
+    return [string]$acl.GetOwner([System.Security.Principal.SecurityIdentifier]).Value
+}
+
 function Test-PlTrustedOwner {
     <#
     .SYNOPSIS
         Returns $true when a file or folder is owned by one of the trusted SIDs.
+    .DESCRIPTION
+        An owner that cannot be read counts as not trusted: a journal or change file is then read as untrusted,
+        which only takes away what it may do. Moving the data folder aside is the opposite case, and
+        Initialize-PlDataDir reads the owner itself.
     .PARAMETER Path
         File or folder to check.
     #>
     param([string]$Path)
-    try {
-        $acl = Get-Acl -LiteralPath $Path -ErrorAction Stop
-        $owner = $acl.GetOwner([System.Security.Principal.SecurityIdentifier]).Value
-        return ((Get-PlTrustedOwnerSids) -contains $owner)
-    }
+    try { return ((Get-PlTrustedOwnerSids) -contains (Get-PlOwnerSid -Path $Path)) }
     catch { return $false }
+}
+
+function Test-PlOwnerToMoveAside {
+    <#
+    .SYNOPSIS
+        Returns $true when the data folder or the journal has an owner Palisade does not trust, so it is to be
+        moved aside; throws, and nothing is moved, when the owner cannot be read.
+    .DESCRIPTION
+        Only an owner that was read and is not trusted moves Palisade's data. An error while reading is not an
+        answer: in a Windows PowerShell started from PowerShell 7 with PowerShell 7's module folders (see
+        Get-PlDesktopModulePath) Get-Acl fails for every path, and the data folder, journal included, was moved
+        aside on the Windows 10 test VM, so the window opened with an empty journal.
+    .PARAMETER Path
+        The data folder or the journal.
+    #>
+    param([string]$Path)
+    try { $owner = Get-PlOwnerSid -Path $Path }
+    catch { throw ('Palisade could not read who owns {0}, so it was left as it is: {1}' -f $Path, $_.Exception.Message) }
+    return ((Get-PlTrustedOwnerSids) -notcontains $owner)
 }
 
 function Protect-PlDirectory {
@@ -797,7 +828,7 @@ function Initialize-PlDataDir {
     $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
     $root = Get-PlDataRoot
     if ($script:Pl.IsAdmin) {
-        if ((Test-Path -LiteralPath $root) -and -not (Test-PlTrustedOwner -Path $root)) {
+        if ((Test-Path -LiteralPath $root) -and (Test-PlOwnerToMoveAside -Path $root)) {
             $aside = 'Palisade.untrusted-' + $stamp
             Rename-Item -LiteralPath $root -NewName $aside -ErrorAction Stop
             Write-Warning "Existing $root was not owned by Administrators/SYSTEM and was moved aside to $aside."
@@ -805,7 +836,7 @@ function Initialize-PlDataDir {
         if (-not (Test-Path -LiteralPath $root)) { New-Item -ItemType Directory -Path $root -Force | Out-Null }
         Protect-PlDirectory -Path $root
         $journal = Join-Path $root 'changes.jsonl'
-        if ((Test-Path -LiteralPath $journal) -and -not (Test-PlTrustedOwner -Path $journal)) {
+        if ((Test-Path -LiteralPath $journal) -and (Test-PlOwnerToMoveAside -Path $journal)) {
             Rename-Item -LiteralPath $journal -NewName ('changes.untrusted-' + $stamp + '.jsonl')
             Write-Warning 'Existing change journal had an untrusted owner and was moved aside.'
         }
@@ -829,6 +860,9 @@ function Initialize-PlDataDir {
     $script:Pl.LogPath = Join-Path $script:Pl.LogDir ('palisade-' + (Get-Date -Format 'yyyyMMdd') + '.log')
     $script:Pl.JournalPath = Join-Path $root 'changes.jsonl'
     foreach ($n in @($script:Pl.StartupNotes)) { Write-PlLog $n 'Warn' }
+    if ($script:PlModulePathWas) {
+        Write-PlLog ('Windows PowerShell was started with the module folders of PowerShell 7; they were left out of the module path of this process. It was: ' + $script:PlModulePathWas) 'Info'
+    }
 }
 
 function New-PlTempPath {

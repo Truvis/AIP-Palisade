@@ -442,8 +442,8 @@ Describe 'Reference snapshots: an area that was not read' {
         # Without the lists, everything is compared as before (a snapshot saved by 1.3.1 has no "unread").
         $old = [pscustomobject]@{ format = 1; computer = 'REF'; created = '2026-12-01T00:00:00Z'; elevated = $true; os = $ref.os; entries = $ref.entries }
         @(Compare-PlSnapshot -Reference $old -Entries $cur).Count | Should -Be 3
-        # Such a reference holds no startup areas (1.10.0): those two are named as not compared, and nothing else is.
-        (Get-PlDriftSummary -Reference $old -Rows @()) | Should -Match 'NOT COMPARED: StartupItem \(not recorded in the reference[^;)]*\); StartupKey \(not recorded in the reference[^;)]*\)\. Differences'
+        # Such a reference holds no startup areas (1.10.0) and no event logs (1.11.0): those three are named as not compared, and nothing else is.
+        (Get-PlDriftSummary -Reference $old -Rows @()) | Should -Match 'NOT COMPARED: EventLog \(not recorded in the reference[^;)]*\); StartupItem \(not recorded in the reference[^;)]*\); StartupKey \(not recorded in the reference[^;)]*\)\. Differences'
     }
 
     It 'records unread areas as a flat list of area and reason' {

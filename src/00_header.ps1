@@ -242,7 +242,7 @@
     Show the version, the build, the SHA-256 of the file and where the journal and the reports are kept.
 
 .NOTES
-    Version : 1.10.1
+    Version : 1.11.0
     Builds  : Palisade.Source.ps1 is the commented build (every function documented). Palisade.ps1 is
               the production build: the same code with comments and blank lines removed, checked
               syntax node by syntax node at build time. Nothing is encoded in either.
@@ -318,5 +318,47 @@ function Get-PlLanguageModeRefusal {
 $plRefusal = Get-PlLanguageModeRefusal -Mode ([string]$ExecutionContext.SessionState.LanguageMode) -Engine:$EngineOnly
 if ($plRefusal) { throw $plRefusal }
 
-$script:PlVersion = '1.10.1'
+function Get-PlDesktopModulePath {
+    <#
+    .SYNOPSIS
+        Returns the module path for Windows PowerShell without the module folders of PowerShell 7.
+    .DESCRIPTION
+        Pure. PowerShell 7 puts its own module folders first in PSModulePath, and a Windows PowerShell 5.1 that it
+        starts with Start-Process (or that any program it started starts) inherits them. Microsoft.PowerShell.Security
+        is then loaded from PowerShell 7's folder and fails, so Get-Acl and Set-Acl do not work. Seen on the
+        Windows 10 test VM: Palisade read that as a data folder with an owner it does not trust and moved the folder
+        aside. PowerShell 7 drops these folders itself when it runs powershell.exe as a command, not through
+        Start-Process.
+        Dropped: a folder below a directory named PowerShell (Documents\PowerShell\Modules, Program Files\PowerShell\
+        Modules, Program Files\PowerShell\7\Modules) and the folders of PowerShell from the Microsoft Store
+        (WindowsApps\Microsoft.PowerShell_...). WindowsPowerShell folders are kept, in their order, each once; the
+        modules folder of Windows PowerShell itself is added at the end when it is missing.
+    .PARAMETER Path
+        The module path as the process has it.
+    .PARAMETER ShellHome
+        $PSHOME of Windows PowerShell.
+    #>
+    param([string]$Path, [string]$ShellHome)
+    $keep = New-Object System.Collections.Generic.List[string]
+    foreach ($dir in ([string]$Path).Split(';')) {
+        $d = $dir.Trim()
+        if (-not $d -or $d -match '(?i)\\PowerShell\\' -or $d -match '(?i)\\Microsoft\.PowerShell_[^\\]*\\') { continue }
+        $dup = $false
+        foreach ($k in $keep) { if ([string]::Equals($k.TrimEnd('\'), $d.TrimEnd('\'), [StringComparison]::OrdinalIgnoreCase)) { $dup = $true } }
+        if (-not $dup) { $keep.Add($d) }
+    }
+    $own = Join-Path $ShellHome 'Modules'
+    $has = $false
+    foreach ($k in $keep) { if ([string]::Equals($k.TrimEnd('\'), $own, [StringComparison]::OrdinalIgnoreCase)) { $has = $true } }
+    if (-not $has) { $keep.Add($own) }
+    return ($keep -join ';')
+}
+# Before any module loads. The window's background tasks run in this process and see the same path.
+$script:PlModulePathWas = ''
+if ($PSVersionTable.PSEdition -ne 'Core' -and $env:PSModulePath) {
+    $plModulePath = Get-PlDesktopModulePath -Path $env:PSModulePath -ShellHome $PSHOME
+    if ($plModulePath -ne $env:PSModulePath) { $script:PlModulePathWas = $env:PSModulePath; $env:PSModulePath = $plModulePath }
+}
+
+$script:PlVersion = '1.11.0'
 $script:PlToolName = 'Palisade'

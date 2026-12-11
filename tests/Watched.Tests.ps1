@@ -571,7 +571,8 @@ Describe 'Startup areas of a reference snapshot' {
         $cur = @([pscustomobject]@{ Area = 'StartupKey'; Key = 'STARTUPKEY|HKCU\X|RUN'; Label = 'Run key'; Value = 'C:\Users\Public\a.exe'; CheckId = '' })
         @(Compare-PlSnapshot -Reference $new -Entries $cur).Count | Should -Be 1
         @(Compare-PlSnapshot -Reference $old -Entries $cur).Count | Should -Be 0
-        (Get-PlDriftSummary -Reference $old -Rows @()) | Should -Match 'NOT COMPARED: StartupItem \(not recorded in the reference'
+        # The EventLog area of 1.11.0 is missing from such a reference too, and comes first in the list.
+        (Get-PlDriftSummary -Reference $old -Rows @()) | Should -Match 'NOT COMPARED: EventLog \(not recorded in the reference[^;)]*\); StartupItem \(not recorded in the reference'
     }
 
     It 'keeps one entry for each action of a task, makes a per-user service name neutral, and reports a collector that fails' {

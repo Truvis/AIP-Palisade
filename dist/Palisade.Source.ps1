@@ -242,7 +242,7 @@
     Show the version, the build, the SHA-256 of the file and where the journal and the reports are kept.
 
 .NOTES
-    Version : 1.10.1
+    Version : 1.11.0
     Builds  : Palisade.Source.ps1 is the commented build (every function documented). Palisade.ps1 is
               the production build: the same code with comments and blank lines removed, checked
               syntax node by syntax node at build time. Nothing is encoded in either.
@@ -318,7 +318,49 @@ function Get-PlLanguageModeRefusal {
 $plRefusal = Get-PlLanguageModeRefusal -Mode ([string]$ExecutionContext.SessionState.LanguageMode) -Engine:$EngineOnly
 if ($plRefusal) { throw $plRefusal }
 
-$script:PlVersion = '1.10.1'
+function Get-PlDesktopModulePath {
+    <#
+    .SYNOPSIS
+        Returns the module path for Windows PowerShell without the module folders of PowerShell 7.
+    .DESCRIPTION
+        Pure. PowerShell 7 puts its own module folders first in PSModulePath, and a Windows PowerShell 5.1 that it
+        starts with Start-Process (or that any program it started starts) inherits them. Microsoft.PowerShell.Security
+        is then loaded from PowerShell 7's folder and fails, so Get-Acl and Set-Acl do not work. Seen on the
+        Windows 10 test VM: Palisade read that as a data folder with an owner it does not trust and moved the folder
+        aside. PowerShell 7 drops these folders itself when it runs powershell.exe as a command, not through
+        Start-Process.
+        Dropped: a folder below a directory named PowerShell (Documents\PowerShell\Modules, Program Files\PowerShell\
+        Modules, Program Files\PowerShell\7\Modules) and the folders of PowerShell from the Microsoft Store
+        (WindowsApps\Microsoft.PowerShell_...). WindowsPowerShell folders are kept, in their order, each once; the
+        modules folder of Windows PowerShell itself is added at the end when it is missing.
+    .PARAMETER Path
+        The module path as the process has it.
+    .PARAMETER ShellHome
+        $PSHOME of Windows PowerShell.
+    #>
+    param([string]$Path, [string]$ShellHome)
+    $keep = New-Object System.Collections.Generic.List[string]
+    foreach ($dir in ([string]$Path).Split(';')) {
+        $d = $dir.Trim()
+        if (-not $d -or $d -match '(?i)\\PowerShell\\' -or $d -match '(?i)\\Microsoft\.PowerShell_[^\\]*\\') { continue }
+        $dup = $false
+        foreach ($k in $keep) { if ([string]::Equals($k.TrimEnd('\'), $d.TrimEnd('\'), [StringComparison]::OrdinalIgnoreCase)) { $dup = $true } }
+        if (-not $dup) { $keep.Add($d) }
+    }
+    $own = Join-Path $ShellHome 'Modules'
+    $has = $false
+    foreach ($k in $keep) { if ([string]::Equals($k.TrimEnd('\'), $own, [StringComparison]::OrdinalIgnoreCase)) { $has = $true } }
+    if (-not $has) { $keep.Add($own) }
+    return ($keep -join ';')
+}
+# Before any module loads. The window's background tasks run in this process and see the same path.
+$script:PlModulePathWas = ''
+if ($PSVersionTable.PSEdition -ne 'Core' -and $env:PSModulePath) {
+    $plModulePath = Get-PlDesktopModulePath -Path $env:PSModulePath -ShellHome $PSHOME
+    if ($plModulePath -ne $env:PSModulePath) { $script:PlModulePathWas = $env:PSModulePath; $env:PSModulePath = $plModulePath }
+}
+
+$script:PlVersion = '1.11.0'
 $script:PlToolName = 'Palisade'
 
 #region ---------------------------------------------------------------- Embedded data
@@ -5001,20 +5043,51 @@ function Get-PlTrustedOwnerSids {
     return @('S-1-5-32-544', 'S-1-5-18', 'S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464')
 }
 
+function Get-PlOwnerSid {
+    <#
+    .SYNOPSIS
+        Returns the SID of the owner of a file or folder; throws when the owner cannot be read.
+    .PARAMETER Path
+        File or folder to read.
+    #>
+    param([string]$Path)
+    $acl = Get-Acl -LiteralPath $Path -ErrorAction Stop
+    return [string]$acl.GetOwner([System.Security.Principal.SecurityIdentifier]).Value
+}
+
 function Test-PlTrustedOwner {
     <#
     .SYNOPSIS
         Returns $true when a file or folder is owned by one of the trusted SIDs.
+    .DESCRIPTION
+        An owner that cannot be read counts as not trusted: a journal or change file is then read as untrusted,
+        which only takes away what it may do. Moving the data folder aside is the opposite case, and
+        Initialize-PlDataDir reads the owner itself.
     .PARAMETER Path
         File or folder to check.
     #>
     param([string]$Path)
-    try {
-        $acl = Get-Acl -LiteralPath $Path -ErrorAction Stop
-        $owner = $acl.GetOwner([System.Security.Principal.SecurityIdentifier]).Value
-        return ((Get-PlTrustedOwnerSids) -contains $owner)
-    }
+    try { return ((Get-PlTrustedOwnerSids) -contains (Get-PlOwnerSid -Path $Path)) }
     catch { return $false }
+}
+
+function Test-PlOwnerToMoveAside {
+    <#
+    .SYNOPSIS
+        Returns $true when the data folder or the journal has an owner Palisade does not trust, so it is to be
+        moved aside; throws, and nothing is moved, when the owner cannot be read.
+    .DESCRIPTION
+        Only an owner that was read and is not trusted moves Palisade's data. An error while reading is not an
+        answer: in a Windows PowerShell started from PowerShell 7 with PowerShell 7's module folders (see
+        Get-PlDesktopModulePath) Get-Acl fails for every path, and the data folder, journal included, was moved
+        aside on the Windows 10 test VM, so the window opened with an empty journal.
+    .PARAMETER Path
+        The data folder or the journal.
+    #>
+    param([string]$Path)
+    try { $owner = Get-PlOwnerSid -Path $Path }
+    catch { throw ('Palisade could not read who owns {0}, so it was left as it is: {1}' -f $Path, $_.Exception.Message) }
+    return ((Get-PlTrustedOwnerSids) -notcontains $owner)
 }
 
 function Protect-PlDirectory {
@@ -5067,7 +5140,7 @@ function Initialize-PlDataDir {
     $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
     $root = Get-PlDataRoot
     if ($script:Pl.IsAdmin) {
-        if ((Test-Path -LiteralPath $root) -and -not (Test-PlTrustedOwner -Path $root)) {
+        if ((Test-Path -LiteralPath $root) -and (Test-PlOwnerToMoveAside -Path $root)) {
             $aside = 'Palisade.untrusted-' + $stamp
             Rename-Item -LiteralPath $root -NewName $aside -ErrorAction Stop
             Write-Warning "Existing $root was not owned by Administrators/SYSTEM and was moved aside to $aside."
@@ -5075,7 +5148,7 @@ function Initialize-PlDataDir {
         if (-not (Test-Path -LiteralPath $root)) { New-Item -ItemType Directory -Path $root -Force | Out-Null }
         Protect-PlDirectory -Path $root
         $journal = Join-Path $root 'changes.jsonl'
-        if ((Test-Path -LiteralPath $journal) -and -not (Test-PlTrustedOwner -Path $journal)) {
+        if ((Test-Path -LiteralPath $journal) -and (Test-PlOwnerToMoveAside -Path $journal)) {
             Rename-Item -LiteralPath $journal -NewName ('changes.untrusted-' + $stamp + '.jsonl')
             Write-Warning 'Existing change journal had an untrusted owner and was moved aside.'
         }
@@ -5099,6 +5172,9 @@ function Initialize-PlDataDir {
     $script:Pl.LogPath = Join-Path $script:Pl.LogDir ('palisade-' + (Get-Date -Format 'yyyyMMdd') + '.log')
     $script:Pl.JournalPath = Join-Path $root 'changes.jsonl'
     foreach ($n in @($script:Pl.StartupNotes)) { Write-PlLog $n 'Warn' }
+    if ($script:PlModulePathWas) {
+        Write-PlLog ('Windows PowerShell was started with the module folders of PowerShell 7; they were left out of the module path of this process. It was: ' + $script:PlModulePathWas) 'Info'
+    }
 }
 
 function New-PlTempPath {
@@ -14344,15 +14420,18 @@ function Get-PlInvEventLogs {
         }
         if (-not $l.Classic) {
             $tg = [pscustomobject]@{ kind = 'EventLog'; log = $name; prop = 'Enabled' }
+            # The review and the journal file the change under the check of its own that a log has, if any.
+            $checkId = 'LOG-CHANNELS'
+            if ($null -ne $w -and $w.Tier -eq 'Check') { $checkId = [string]$w.Check }
             if ($on) {
                 $note = ''
                 if ($null -ne $w) { $note = 'LOWERS PROTECTION: Switches off a log that records attack activity. ' + $w.Why }
-                $it.Actions = @([pscustomobject]@{ Label = 'Disable log'; Target = $tg; Desired = [pscustomobject]@{ Exists = $true; Value = $false }; CheckId = 'LOG-CHANNELS'; Title = 'Disable event log ' + $name; Note = $note })
+                $it.Actions = @([pscustomobject]@{ Label = 'Disable log'; Target = $tg; Desired = [pscustomobject]@{ Exists = $true; Value = $false }; CheckId = $checkId; Title = 'Disable event log ' + $name; Note = $note })
             }
             else {
                 $note = ''
                 if ($analytic) { $note = 'Enabling an analytic or debug log clears the events it holds, and such a log can write many events while it is on.' }
-                $it.Actions = @([pscustomobject]@{ Label = 'Enable log'; Target = $tg; Desired = [pscustomobject]@{ Exists = $true; Value = $true }; CheckId = 'LOG-CHANNELS'; Title = 'Enable event log ' + $name; Note = $note })
+                $it.Actions = @([pscustomobject]@{ Label = 'Enable log'; Target = $tg; Desired = [pscustomobject]@{ Exists = $true; Value = $true }; CheckId = $checkId; Title = 'Enable event log ' + $name; Note = $note })
             }
         }
         else { $it.ReasonList.Add('Classic log: Palisade does not switch it on or off') }
@@ -16876,9 +16955,10 @@ $script:PlChromeHead = @'
   <Border x:Name="PlChromeFrame" BorderBrush="{DynamicResource Pl.Line}" BorderThickness="0">
     <DockPanel>
       <Grid x:Name="PlChromeBar" DockPanel.Dock="Top" Height="32" Background="{DynamicResource Pl.Header}" Visibility="Collapsed">
-        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-        <TextBlock x:Name="TxtChromeTitle" Grid.Column="0" Margin="12,0,0,0" VerticalAlignment="Center" Foreground="{DynamicResource Pl.HeaderFg}" TextTrimming="CharacterEllipsis" Text="{Binding Title, RelativeSource={RelativeSource AncestorType=Window}}"/>
-        <StackPanel Grid.Column="1" Orientation="Horizontal">
+        <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+        <Path x:Name="ImgChromeLogo" Grid.Column="0" Width="16" Height="16" Margin="10,0,0,0" Stretch="Uniform" VerticalAlignment="Center" Fill="{DynamicResource Pl.Brand}"/>
+        <TextBlock x:Name="TxtChromeTitle" Grid.Column="1" Margin="8,0,0,0" VerticalAlignment="Center" Foreground="{DynamicResource Pl.HeaderFg}" TextTrimming="CharacterEllipsis" Text="{Binding Title, RelativeSource={RelativeSource AncestorType=Window}}"/>
+        <StackPanel Grid.Column="2" Orientation="Horizontal">
           <Button x:Name="BtnChromeMin" Style="{StaticResource PlChromeButton}" WindowChrome.IsHitTestVisibleInChrome="True" Content="&#xE921;" ToolTip="Minimize" AutomationProperties.Name="Minimize"/>
           <Button x:Name="BtnChromeMax" Style="{StaticResource PlChromeButton}" WindowChrome.IsHitTestVisibleInChrome="True" Content="&#xE922;" ToolTip="Maximize" AutomationProperties.Name="Maximize"/>
           <Button x:Name="BtnChromeClose" Style="{StaticResource PlChromeClose}" WindowChrome.IsHitTestVisibleInChrome="True" Content="&#xE8BB;" ToolTip="Close" AutomationProperties.Name="Close"/>
@@ -17146,6 +17226,62 @@ function Set-PlWindowChrome {
         Write-PlLog ('The own title bar could not be set; the title bar of Windows stays: ' + $_.Exception.Message) 'Warn'
     }
     Update-PlChromeState -Window $Window
+}
+
+# The logo: five pointed stakes joined by a rail, cut to the outline of a shield (tools/logo_src.py, which also writes
+# docs/screens/logo.svg). PlLogoPath is its outline as WPF path markup in a 24 x 24 box: the window draws it in the
+# header, the About window and Palisade's own title bar, filled with a colour of the theme. PlLogoIco is a Windows
+# icon (.ico, base64) drawn from the same outline, for the title bar Windows draws, the taskbar and Alt+Tab.
+$script:PlLogoPath = 'F1 M3.5,6.2 L4.76,4.2 L6.02,6.2 L6.02,8.6 L7.12,8.6 L7.12,4.8 L8.38,2.8 L9.64,4.8 L9.64,8.6 L10.74,8.6 L10.74,3.5 L12,1.5 L13.26,3.5 L13.26,8.6 L14.36,8.6 L14.36,4.8 L15.62,2.8 L16.88,4.8 L16.88,8.6 L17.98,8.6 L17.98,6.2 L19.24,4.2 L20.5,6.2 L20.5,11 L20.49,11.48 L20.46,11.96 L20.41,12.42 L20.34,12.88 L20.25,13.33 L20.14,13.77 L20.01,14.2 L19.86,14.62 L19.7,15.04 L19.52,15.45 L19.32,15.85 L19.1,16.24 L18.87,16.62 L18.63,17 L18.36,17.36 L17.98,17.86 L17.98,10.2 L16.88,10.2 L16.88,19.05 L16.5,19.41 L16.14,19.73 L15.77,20.04 L15.4,20.34 L15,20.63 L14.6,20.92 L14.36,21.09 L14.36,10.2 L13.26,10.2 L13.26,21.79 L12.9,22 L12.46,22.25 L12,22.5 L11.54,22.25 L11.1,22 L10.74,21.79 L10.74,10.2 L9.64,10.2 L9.64,21.09 L9.4,20.92 L9,20.63 L8.6,20.34 L8.23,20.04 L7.86,19.73 L7.5,19.41 L7.12,19.05 L7.12,10.2 L6.02,10.2 L6.02,17.86 L5.64,17.36 L5.37,17 L5.13,16.62 L4.9,16.24 L4.68,15.85 L4.48,15.45 L4.3,15.04 L4.14,14.62 L3.99,14.2 L3.86,13.77 L3.75,13.33 L3.66,12.88 L3.59,12.42 L3.54,11.96 L3.51,11.48 L3.5,11 Z'
+$script:PlLogoIco = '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'
+$script:PlLogoIcon = $null
+
+function Get-PlLogoIcon {
+    <#
+    .SYNOPSIS
+        Returns the window icon, read once from the icon file in the script; $null when it cannot be read.
+    .DESCRIPTION
+        The icon is an icon file on purpose. Given any other picture, WPF makes the icon by drawing that picture
+        off screen with RenderTargetBitmap. On the Windows 10 test VM, while its Remote Desktop session was
+        disconnected, that drew nothing: a window given the outline as a picture got icons of 16 and 32 pixels with
+        no pixel set. The frames of an icon file are used as they are: WPF picks the one that fits
+        the size Windows asks for. A failure is logged once and the window opens without an icon.
+    #>
+    if ($null -eq $script:PlLogoIcon) {
+        try {
+            $stream = New-Object System.IO.MemoryStream(, [Convert]::FromBase64String($script:PlLogoIco))
+            $decoder = New-Object System.Windows.Media.Imaging.IconBitmapDecoder($stream, [System.Windows.Media.Imaging.BitmapCreateOptions]::None,
+                [System.Windows.Media.Imaging.BitmapCacheOption]::OnLoad)
+            $script:PlLogoIcon = $decoder.Frames[0]
+        }
+        catch {
+            Write-PlLog -Level Warn -Message ('The window icon could not be read: {0}' -f $_.Exception.Message)
+            $script:PlLogoIcon = $false
+        }
+    }
+    if ($script:PlLogoIcon -is [System.Windows.Media.ImageSource]) { return $script:PlLogoIcon }
+    return $null
+}
+
+function Set-PlWindowLogo {
+    <#
+    .SYNOPSIS
+        Gives a window the icon, and the outline of the logo to each of its logo shapes (ImgLogo, ImgChromeLogo).
+    .DESCRIPTION
+        The window definitions leave the shapes empty, so the outline is written once in the script. Each shape
+        has its own fill, a named colour of the theme, so the logo follows the theme like the text beside it.
+    .PARAMETER Window
+        The window, as XamlReader.Load returned it.
+    #>
+    param($Window)
+    $icon = Get-PlLogoIcon
+    if ($null -ne $icon) { $Window.Icon = $icon }
+    $outline = [System.Windows.Media.Geometry]::Parse($script:PlLogoPath)
+    $outline.Freeze()
+    foreach ($name in @('ImgLogo', 'ImgChromeLogo')) {
+        $shape = $Window.FindName($name)
+        if ($null -ne $shape) { $shape.Data = $outline }
+    }
 }
 
 function Connect-PlChrome {
@@ -17429,10 +17565,13 @@ $script:PlMainXaml = @'
           <Button x:Name="BtnElevate" ToolTip="Restart Palisade as administrator. Needed to read some settings and to apply any change." AutomationProperties.Name="Restart as administrator" Visibility="Collapsed"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE7EF;"/><TextBlock Text="Restart as administrator" VerticalAlignment="Center"/></StackPanel></Button>
           <Button x:Name="BtnAbout" ToolTip="Show the version, the build, the SHA-256 of this file, where the data is kept and the everyday command lines." AutomationProperties.Name="About"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE946;"/><TextBlock Text="About" VerticalAlignment="Center"/></StackPanel></Button>
         </StackPanel>
-        <StackPanel Orientation="Vertical">
-          <TextBlock Text="PALISADE" Foreground="{DynamicResource Pl.Brand}" FontSize="20" FontWeight="Bold"/>
-          <TextBlock x:Name="TxtHost" Foreground="{DynamicResource Pl.HeaderFg}" TextWrapping="Wrap"/>
-        </StackPanel>
+        <DockPanel>
+          <Path x:Name="ImgLogo" DockPanel.Dock="Left" Width="32" Height="38" Margin="0,0,10,0" Stretch="Uniform" VerticalAlignment="Center" Fill="{DynamicResource Pl.Brand}"/>
+          <StackPanel Orientation="Vertical">
+            <TextBlock Text="PALISADE" Foreground="{DynamicResource Pl.Brand}" FontSize="20" FontWeight="Bold"/>
+            <TextBlock x:Name="TxtHost" Foreground="{DynamicResource Pl.HeaderFg}" TextWrapping="Wrap"/>
+          </StackPanel>
+        </DockPanel>
       </DockPanel>
     </Border>
     <Border DockPanel.Dock="Bottom" Background="{DynamicResource Pl.Bar}" Padding="8,4">
@@ -17860,10 +17999,13 @@ $script:PlAboutXaml = @'
   </Window.Resources>
   <!--PL-FRAME-HEAD-->
   <DockPanel Margin="12">
-    <StackPanel DockPanel.Dock="Top" Margin="0,0,0,8">
-      <TextBlock Text="PALISADE" Foreground="{DynamicResource Pl.Mark}" FontSize="20" FontWeight="Bold"/>
-      <TextBlock x:Name="TxtAboutSub" Foreground="{DynamicResource Pl.Muted}" TextWrapping="Wrap"/>
-    </StackPanel>
+    <DockPanel DockPanel.Dock="Top" Margin="0,0,0,10">
+      <Path x:Name="ImgLogo" DockPanel.Dock="Left" Width="44" Height="52" Margin="0,0,12,0" Stretch="Uniform" VerticalAlignment="Center" Fill="{DynamicResource Pl.Mark}"/>
+      <StackPanel VerticalAlignment="Center">
+        <TextBlock Text="PALISADE" Foreground="{DynamicResource Pl.Mark}" FontSize="20" FontWeight="Bold"/>
+        <TextBlock x:Name="TxtAboutSub" Foreground="{DynamicResource Pl.Muted}" TextWrapping="Wrap"/>
+      </StackPanel>
+    </DockPanel>
     <DockPanel DockPanel.Dock="Bottom" Margin="0,10,0,0">
       <StackPanel Orientation="Horizontal" DockPanel.Dock="Right">
         <Button x:Name="BtnAboutCopy" Margin="6,0,0,0" ToolTip="Copy this text to the clipboard, for a bug report. It names no computer and no user, apart from what the paths hold." AutomationProperties.Name="Copy"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE8C8;"/><TextBlock Text="Copy" VerticalAlignment="Center"/></StackPanel></Button>
@@ -17908,6 +18050,7 @@ function New-PlWindow {
     foreach ($m in [regex]::Matches($Xaml, 'x:Name="([^"]+)"')) { $controls[$m.Groups[1].Value] = $win.FindName($m.Groups[1].Value) }
     if ($own) { Connect-PlChrome -Window $win }
     Set-PlWindowTheme -Window $win -Theme $script:PlTheme
+    Set-PlWindowLogo -Window $win
     if ($Dialog) { $win.Add_Loaded({ Start-PlEntrance -Element $this.Content -Ms 120 -Scale 0.98 }) }
     return @{ Window = $win; C = $controls }
 }

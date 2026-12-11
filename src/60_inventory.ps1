@@ -2571,15 +2571,18 @@ function Get-PlInvEventLogs {
         }
         if (-not $l.Classic) {
             $tg = [pscustomobject]@{ kind = 'EventLog'; log = $name; prop = 'Enabled' }
+            # The review and the journal file the change under the check of its own that a log has, if any.
+            $checkId = 'LOG-CHANNELS'
+            if ($null -ne $w -and $w.Tier -eq 'Check') { $checkId = [string]$w.Check }
             if ($on) {
                 $note = ''
                 if ($null -ne $w) { $note = 'LOWERS PROTECTION: Switches off a log that records attack activity. ' + $w.Why }
-                $it.Actions = @([pscustomobject]@{ Label = 'Disable log'; Target = $tg; Desired = [pscustomobject]@{ Exists = $true; Value = $false }; CheckId = 'LOG-CHANNELS'; Title = 'Disable event log ' + $name; Note = $note })
+                $it.Actions = @([pscustomobject]@{ Label = 'Disable log'; Target = $tg; Desired = [pscustomobject]@{ Exists = $true; Value = $false }; CheckId = $checkId; Title = 'Disable event log ' + $name; Note = $note })
             }
             else {
                 $note = ''
                 if ($analytic) { $note = 'Enabling an analytic or debug log clears the events it holds, and such a log can write many events while it is on.' }
-                $it.Actions = @([pscustomobject]@{ Label = 'Enable log'; Target = $tg; Desired = [pscustomobject]@{ Exists = $true; Value = $true }; CheckId = 'LOG-CHANNELS'; Title = 'Enable event log ' + $name; Note = $note })
+                $it.Actions = @([pscustomobject]@{ Label = 'Enable log'; Target = $tg; Desired = [pscustomobject]@{ Exists = $true; Value = $true }; CheckId = $checkId; Title = 'Enable event log ' + $name; Note = $note })
             }
         }
         else { $it.ReasonList.Add('Classic log: Palisade does not switch it on or off') }
