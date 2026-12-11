@@ -266,6 +266,11 @@
 
 .NOTES
     Version : 1.13.0
+    Copyright (c) 2026 TRUValue Information Security
+    License : MIT License
+    Website : https://truv.is
+    Contact : truvis.thornton@truv.is
+    GitHub  : https://github.com/Truvis/AIP-Palisade
     Builds  : Palisade.Source.ps1 is the commented build (every function documented). Palisade.ps1 is
               the production build: the same code with comments and blank lines removed, checked
               syntax node by syntax node at build time. Nothing is encoded in either.
@@ -387,3 +392,11 @@ if ($PSVersionTable.PSEdition -ne 'Core' -and $env:PSModulePath) {
 
 $script:PlVersion = '1.13.0'
 $script:PlToolName = 'Palisade'
+# Who holds the copyright and where to find the company and the project, written as the About box of the AIP
+# Linux Control Panel writes them: the About window, -About and the script help say the same.
+$script:PlCompany = 'TRUValue Information Security'
+$script:PlCopyrightYear = '2026'
+$script:PlLicense = 'MIT License'
+$script:PlWebsite = 'https://truv.is'
+$script:PlContact = 'truvis.thornton@truv.is'
+$script:PlRepository = 'https://github.com/Truvis/AIP-Palisade'

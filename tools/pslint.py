@@ -40,6 +40,8 @@ Static checks for dist/Palisade.ps1 that do not need PowerShell:
      needs, and a collector that fails marks exactly its checks as errors
  20. Export-Csv / ConvertTo-Csv outside Export-PlCsv (cells would reach a spreadsheet without the formula
      and hidden-character handling)
+ 21. every WMI call (Get-CimInstance, Invoke-CimMethod, Remove-CimInstance) has a time limit
+     (-OperationTimeoutSec): a WMI provider that stops answering would hold the scan for good
 
 Exit code 1 on any finding. Requires: pip install tree-sitter tree-sitter-language-pack
 """
@@ -112,6 +114,7 @@ GUI_ONLY = {
     'BtnItemCopy': 'copies the text of the details window', 'BtnItemClose': 'closes the details window without changes',
     'BtnAboutCopy': 'copies the text of the About window', 'BtnAboutClose': 'closes the About window',
     'BtnReportCancel': 'closes the Export report window without writing', 'ChkReportOpen': 'opens the report when it is written',
+    'BtnStop': 'stops a scan or re-check of the window part-way; a scan from the command line stops with Ctrl+C',
 }
 # Rule 18, per command of a row (the Id given to New-PlCommand in src/77_commands.ps1).
 ITEM_CLI = {
@@ -640,6 +643,15 @@ def main():
         add(bare[:m.start()].count('\n') + 1, '$%s is reserved by PowerShell and cannot be assigned; use another name' % m.group(1))
     for m in re.finditer(r'(?i)\bforeach\s*\(\s*\$(' + reserved + r')\s+in\b', bare):
         add(bare[:m.start()].count('\n') + 1, 'foreach over $%s assigns a variable that PowerShell reserves; use another name' % m.group(1))
+
+    # 21. every WMI call has a time limit. Without -OperationTimeoutSec a provider that stops answering (a broken
+    # antivirus product in SecurityCenter2, a stuck BitLocker provider) holds the scan with no end.
+    for m in re.finditer(r'\b(?:Get-CimInstance|Invoke-CimMethod|Remove-CimInstance)\b', bare):
+        end = bare.find('\n', m.end())
+        if end < 0:
+            end = len(bare)
+        if '-OperationTimeoutSec' not in bare[m.end():end]:
+            add(bare[:m.start()].count('\n') + 1, '%s without -OperationTimeoutSec: a WMI provider that stops answering would hold the scan' % m.group(0))
 
     # 11. hex literals that do not fit in a positive Int32
     for m in re.finditer(r'(?<![\w.])0x([0-9A-Fa-f]+)(?![0-9A-Fa-fLl\w])', bare):

@@ -21,6 +21,9 @@ function Invoke-PlScan {
     param([switch]$SkipInventory, [string[]]$CheckIds, [string[]]$Collectors, [switch]$NoChecks)
     $started = Get-Date
     Clear-PlCache
+    # A file whose signature was not verified in time (Invoke-PlSignaturePrefetch) is tried again.
+    $sc = $script:Pl.SigCache
+    foreach ($k in @($sc.Keys)) { if ([string]$sc[$k].Status -eq 'TimedOut') { $sc.Remove($k) } }
     $script:Pl.Os = $null
     $os = Get-PlOsInfo
     $checks = @((Get-PlCatalog).checks)
@@ -30,14 +33,18 @@ function Invoke-PlScan {
     $post = @($checks | Where-Object { [string](Get-PlField $_ 'stage' '') -eq 'Post' })
     $results = New-Object System.Collections.Generic.List[object]
     $total = $checks.Count
-    if ($script:Pl.IsAdmin -and @($checks | Where-Object { @(Get-PlList (Get-PlField $_ 'targets')) | Where-Object { [string](Get-PlField $_ 'kind') -eq 'Feature' } }).Count -gt 0) {
+    if (-not (Test-PlStopRequested) -and $script:Pl.IsAdmin -and @($checks | Where-Object { @(Get-PlList (Get-PlField $_ 'targets')) | Where-Object { [string](Get-PlField $_ 'kind') -eq 'Feature' } }).Count -gt 0) {
         # One DISM enumeration instead of one Get-WindowsOptionalFeature call per feature target.
         Send-PlMessage -Type 'Progress' -Data @{ Phase = 'Checks'; Done = 0; Total = $total; Text = 'Reading optional features...' }
         try { Initialize-PlFeatureCache } catch { Write-PlLog ('Optional feature list unavailable, falling back to per-feature queries: ' + $_.Exception.Message) 'Warn' }
     }
     $done = 0
     Write-PlLog ('Scan started: {0} checks on {1} ({2} build {3}.{4}, {5}), elevated: {6}' -f $total, $os.ComputerName, $os.EditionId, $os.Build, $os.Ubr, $os.PSEdition, $script:Pl.IsAdmin)
+    # Stop in the window ends the scan between two checks or two parts of the inventory. A scan stopped part-way
+    # returns nothing: a part of a scan is not a scan, and the window keeps the last whole one.
+    $stopped = $false
     foreach ($c in $pre) {
+        if (Test-PlStopRequested) { $stopped = $true; break }
         $done++
         Send-PlMessage -Type 'Progress' -Data @{ Phase = 'Checks'; Done = $done; Total = $total; Text = ('Checking {0}: {1}' -f $c.id, $c.title) }
         $r = Invoke-PlCheck -Check $c -Inventory $null
@@ -48,17 +55,23 @@ function Invoke-PlScan {
     $some = $PSBoundParameters.ContainsKey('Collectors')
     $runInv = ($post.Count -gt 0)
     if ($some) { $runInv = (@($Collectors | Where-Object { $_ }).Count -gt 0) }
-    if (-not $SkipInventory -and $runInv) {
+    if (-not $stopped -and -not $SkipInventory -and $runInv) {
         if ($some) { $inv = @(Get-PlInventory -Only @($Collectors | Where-Object { $_ })) }
         else { $inv = @(Get-PlInventory) }
-        Send-PlMessage -Type 'Inventory' -Data $inv
+        if (Test-PlStopRequested) { $stopped = $true }
+        else { Send-PlMessage -Type 'Inventory' -Data $inv }
     }
     foreach ($c in $post) {
+        if ($stopped -or (Test-PlStopRequested)) { $stopped = $true; break }
         $done++
         Send-PlMessage -Type 'Progress' -Data @{ Phase = 'Checks'; Done = $done; Total = $total; Text = ('Checking {0}: {1}' -f $c.id, $c.title) }
         $r = Invoke-PlCheck -Check $c -Inventory $inv
         $results.Add($r)
         Send-PlMessage -Type 'CheckResult' -Data $r
+    }
+    if ($stopped) {
+        Write-PlLog ('Scan stopped in the window after {0} of {1} checks; nothing was changed' -f $results.Count, $total) 'Warn'
+        return $null
     }
     $arr = $results.ToArray()
     $scan = [pscustomobject]@{

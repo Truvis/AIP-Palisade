@@ -1035,8 +1035,9 @@ $script:PlAboutCommands = @(
 function Get-PlAboutInfo {
     <#
     .SYNOPSIS
-        Returns what this copy of Palisade is and where it runs: version, build, the script file and its
-        SHA-256, PowerShell, Windows, elevation, what is inside, and where the data is kept.
+        Returns what this copy of Palisade is and where it runs: version, build, copyright, license, website,
+        contact and GitHub, the script file and its SHA-256, PowerShell, Windows, elevation, what is inside, and where
+        the data is kept.
     .DESCRIPTION
         Reads only and creates nothing. Sha256 is the hash of the script file taken when Palisade started
         (StartSha256) or, without one, taken now; FileNote says so when the file on disk no longer has that
@@ -1096,6 +1097,11 @@ function Get-PlAboutInfo {
         Name         = $script:PlToolName
         Version      = $script:PlVersion
         Build        = $build
+        Copyright    = ('(c) {0} {1}' -f $script:PlCopyrightYear, $script:PlCompany)
+        License      = $script:PlLicense
+        Website      = $script:PlWebsite
+        Contact      = $script:PlContact
+        GitHub       = $script:PlRepository
         File         = (ConvertTo-PlVisibleText -Text ([string]$ScriptPath))
         Sha256       = [string]$sha
         FileNote     = $note
@@ -1133,7 +1139,14 @@ function Get-PlAboutText {
     param($Info)
     $session = 'Not elevated: a partial, read-only scan; nothing can be applied'
     if ($Info.Elevated) { $session = 'Elevated (administrator)' }
+    # Copyright, license, and where to find the company, write to it and find the project come first, in the order and words of the
+    # About of the AIP Linux Control Panel.
     $facts = @(
+        [pscustomobject]@{ K = 'Copyright'; V = [string]$Info.Copyright }
+        [pscustomobject]@{ K = 'License'; V = [string]$Info.License }
+        [pscustomobject]@{ K = 'Website'; V = [string]$Info.Website }
+        [pscustomobject]@{ K = 'Contact'; V = [string]$Info.Contact }
+        [pscustomobject]@{ K = 'GitHub'; V = [string]$Info.GitHub }
         [pscustomobject]@{ K = 'File'; V = [string]$Info.File }
         [pscustomobject]@{ K = 'SHA-256'; V = [string]$Info.Sha256 }
         [pscustomobject]@{ K = 'Note'; V = [string]$Info.FileNote }

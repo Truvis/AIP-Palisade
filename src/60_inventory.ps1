@@ -394,6 +394,11 @@ function ConvertTo-PlSignatureInfo {
     return $info
 }
 
+# How long the parallel signature check of one inventory part waits in all. A file whose verification does not
+# return (on a network share that stopped answering, or while Windows waits to fetch a revocation list) held
+# the scan with no end before 1.13.0; now it, and the files queued behind it, are shown as not verified.
+$script:PlSigTimeoutSec = 120
+
 # Runs inside a runspace pool: plain data in, plain data out (no engine functions are available there).
 $script:PlSigWorker = @'
 param([string[]]$Paths)
@@ -467,7 +472,11 @@ function Invoke-PlSignaturePrefetch {
         Verifies many files in parallel and fills the signature cache before the collectors run.
     .DESCRIPTION
         Verifies many files in parallel (runspace pool) and fills the signature cache, so the collectors
-        that follow hit the cache. Any failure falls back to the serial, on-demand path.
+        that follow hit the cache. Any failure falls back to the serial, on-demand path. Results are read as
+        they come; what is not verified within $script:PlSigTimeoutSec seconds is cached as not verified
+        (Status TimedOut, Origin Unknown), so the collector does not verify it again one file at a time, and the
+        next scan tries again. A stop asked for in the window ends the wait at once and caches nothing for
+        the files left.
     .PARAMETER Paths
         File paths to verify.
     #>
@@ -497,18 +506,51 @@ function Invoke-PlSignaturePrefetch {
             $ps = [powershell]::Create()
             $ps.RunspacePool = $pool
             [void]$ps.AddScript($script:PlSigWorker).AddArgument($slice)
-            $jobs.Add(@{ PS = $ps; Handle = $ps.BeginInvoke() })
+            # The output buffer holds each result as soon as it is written, so the files verified before one
+            # that hangs keep their answer.
+            $in = New-Object 'System.Management.Automation.PSDataCollection[psobject]'
+            $in.Complete()
+            $out = New-Object 'System.Management.Automation.PSDataCollection[psobject]'
+            $jobs.Add(@{ PS = $ps; Out = $out; Handle = $ps.BeginInvoke($in, $out); Paths = $slice })
         }
+        $deadline = [DateTime]::UtcNow.AddSeconds($script:PlSigTimeoutSec)
         foreach ($j in $jobs) {
-            foreach ($o in @($j.PS.EndInvoke($j.Handle))) {
+            while (-not $j.Handle.IsCompleted -and [DateTime]::UtcNow -lt $deadline -and -not (Test-PlStopRequested)) { [void]$j.Handle.AsyncWaitHandle.WaitOne(200) }
+        }
+        $late = New-Object System.Collections.Generic.List[string]
+        foreach ($j in $jobs) {
+            foreach ($o in @($j.Out.ReadAll())) {
                 $cache[$keyOf[[string]$o.Path]] = ConvertTo-PlSignatureInfo -Status ([string]$o.Status) -Subject ([string]$o.Subject) -IsOs ([bool]$o.IsOs) -Company ([string]$o.Company) -Failed ([bool]$o.Failed)
             }
+            if ($j.Handle.IsCompleted) { [void]$j.PS.EndInvoke($j.Handle); continue }
+            if (Test-PlStopRequested) { continue }
+            foreach ($p in $j.Paths) {
+                $k = $keyOf[$p]
+                if ($cache.ContainsKey($k)) { continue }
+                $info = ConvertTo-PlSignatureInfo -Status '' -Subject '' -IsOs $false -Company '' -Failed $true
+                $info.Status = 'TimedOut'
+                $cache[$k] = $info
+                $late.Add($p)
+            }
+        }
+        if ($late.Count -gt 0) {
+            $names = @($late | Select-Object -First 5 | ForEach-Object { Get-PlLeafName -Path $_ }) -join ', '
+            Write-PlLog ('Signatures: {0} file(s) were not verified within {1} s and are shown as not verified ({2}{3}); the next scan tries them again' -f $late.Count, $script:PlSigTimeoutSec, $names, $(if ($late.Count -gt 5) { ', ...' } else { '' })) 'Warn'
         }
     }
     catch { Write-PlLog ('Parallel signature check unavailable, continuing serially: ' + $_.Exception.Message) 'Warn' }
     finally {
-        foreach ($j in $jobs) { try { $j.PS.Dispose() } catch { } }
-        if ($null -ne $pool) { try { $pool.Close(); $pool.Dispose() } catch { } }
+        $stuck = $false
+        foreach ($j in $jobs) {
+            if ($j.Handle.IsCompleted) { try { $j.PS.Dispose() } catch { } }
+            else { $stuck = $true; try { [void]$j.PS.BeginStop($null, $null) } catch { } }
+        }
+        if ($null -ne $pool) {
+            # Close would wait for a verification that does not return: the pool is closed without waiting, and
+            # its threads end when the call they are in returns.
+            if ($stuck) { try { [void]$pool.BeginClose($null, $null) } catch { } }
+            else { try { $pool.Close(); $pool.Dispose() } catch { } }
+        }
     }
 }
 
@@ -839,7 +881,7 @@ function Get-PlInvProcesses {
     if ($script:Pl.IsAdmin) {
         try { foreach ($p in @(Get-Process -IncludeUserName -ErrorAction Stop)) { $owners[[int]$p.Id] = [string]$p.UserName } } catch { }
     }
-    $procs = @(Get-CimInstance -ClassName Win32_Process -ErrorAction Stop)
+    $procs = @(Get-CimInstance -ClassName Win32_Process -OperationTimeoutSec $script:PlCimTimeoutSec -ErrorAction Stop)
     Invoke-PlSignaturePrefetch -Paths @($procs | ForEach-Object { [string]$_.ExecutablePath })
     $byPid = (New-PlMap)
     foreach ($p in $procs) { $byPid[[int]$p.ProcessId] = $p }
@@ -1136,6 +1178,54 @@ function Get-PlInvServices {
         [void](Complete-PlInvItem $it)
         $it
     }
+    foreach ($u in @(Get-PlUnlistedServices -Known (Get-PlServiceTable))) {
+        $exe = Resolve-PlBarePath (Get-PlExecutablePath -Command $u.Image)
+        $path = $exe
+        if (Test-PlServiceHostImage -Path $exe) {
+            $dll = Get-PlServiceDll -Name $u.Name
+            if ($dll) { $path = $dll }
+        }
+        $it = New-PlInvItem -Kind 'Service' -Name ($u.Name + ' (not listed by the service manager)') -Path $path -Command $u.Image -Location $u.Key
+        $it.State = ('{0} / not listed' -f $u.Start)
+        $it.Detail = ('Image: {0}. The registry holds this service and the service manager does not list it: its security descriptor may deny reading it (sc.exe sdshow {1} shows it to an administrator), or it was written into the registry directly and starts at the next restart.' -f $u.Image, $u.Name)
+        Measure-PlInvItem -Item $it -Persistence
+        Set-PlInvMinSeverity $it 'High' 'Service the service manager does not list: hidden by its permissions, or written into the registry directly'
+        Add-PlFinding $it 'PERS-SERVICES'
+        $it.NonDefault = $true
+        [void](Complete-PlInvItem $it)
+        $it
+    }
+}
+
+function Get-PlUnlistedServices {
+    <#
+    .SYNOPSIS
+        Lists the services of programs that the registry holds and the service manager does not list.
+    .DESCRIPTION
+        A service key of a program (type 0x10 or 0x20) that Win32_Service does not list (MITRE ATT&CK T1543.003
+        and T1564): the service manager leaves out a service whose security descriptor denies reading it, and
+        it loads a service written straight into the registry only at the next restart. Per-user service
+        templates (bit 0x40) and their copies (0x80) are left out: Windows lists the copy of each signed-in
+        user, under a name of its own. A key without an ImagePath starts nothing.
+    .PARAMETER Known
+        The service table (Get-PlServiceTable), keyed by the upper-case name.
+    #>
+    param($Known)
+    $starts = @{ 0 = 'Boot'; 1 = 'System'; 2 = 'Auto'; 3 = 'Manual'; 4 = 'Disabled' }
+    $root = 'HKLM\SYSTEM\CurrentControlSet\Services'
+    foreach ($name in @(Get-PlRegSubKeyNames -Path $root)) {
+        if ($Known.ContainsKey(([string]$name).ToUpperInvariant())) { continue }
+        $key = $root + '\' + $name
+        $type = Get-PlRegValue -Path $key -Name 'Type'
+        if ($type -isnot [int]) { continue }
+        if (($type -band 0x30) -eq 0 -or ($type -band 0xC0) -ne 0) { continue }
+        $image = [string](Get-PlRegValue -Path $key -Name 'ImagePath')
+        if (-not $image) { continue }
+        $start = Get-PlRegValue -Path $key -Name 'Start'
+        $startText = 'Start ' + [string]$start
+        if ($start -is [int] -and $starts.ContainsKey($start)) { $startText = $starts[$start] }
+        [pscustomobject]@{ Name = [string]$name; Key = $key; Image = $image; Type = $type; Start = $startText }
+    }
 }
 
 function Get-PlInvDrivers {
@@ -1143,7 +1233,7 @@ function Get-PlInvDrivers {
     .SYNOPSIS
         Lists kernel drivers with signature and path checks.
     #>
-    $drv = @(Get-CimInstance -ClassName Win32_SystemDriver -ErrorAction Stop)
+    $drv = @(Get-CimInstance -ClassName Win32_SystemDriver -OperationTimeoutSec $script:PlCimTimeoutSec -ErrorAction Stop)
     Invoke-PlSignaturePrefetch -Paths @($drv | ForEach-Object { Get-PlExecutablePath -Command ([string]$_.PathName) })
     $i = 0
     foreach ($d in $drv) {
@@ -2136,10 +2226,20 @@ function Get-PlInvPersistence {
 
     # WMI permanent event subscriptions
     try {
-        $consumers = @(Get-CimInstance -Namespace 'root/subscription' -ClassName '__EventConsumer' -ErrorAction Stop)
-        $bindings = @(Get-CimInstance -Namespace 'root/subscription' -ClassName '__FilterToConsumerBinding' -ErrorAction SilentlyContinue)
+        $consumers = @(Get-CimInstance -Namespace 'root/subscription' -ClassName '__EventConsumer' -OperationTimeoutSec $script:PlCimTimeoutSec -ErrorAction Stop)
+        # Which filter starts a consumer is detail: a consumer is a finding with or without it. Before 1.13.0 a
+        # list of bindings or filters that could not be read left an empty "Bound filters: ; query:".
+        $bindings = @()
         $filters = (New-PlMap)
-        foreach ($f in @(Get-CimInstance -Namespace 'root/subscription' -ClassName '__EventFilter' -ErrorAction SilentlyContinue)) { $filters[[string]$f.Name] = [string]$f.Query }
+        $wmiUnread = ''
+        try {
+            $bindings = @(Get-CimInstance -Namespace 'root/subscription' -ClassName '__FilterToConsumerBinding' -OperationTimeoutSec $script:PlCimTimeoutSec -ErrorAction Stop)
+            foreach ($f in @(Get-CimInstance -Namespace 'root/subscription' -ClassName '__EventFilter' -OperationTimeoutSec $script:PlCimTimeoutSec -ErrorAction Stop)) { $filters[[string]$f.Name] = [string]$f.Query }
+        }
+        catch {
+            $wmiUnread = $_.Exception.Message
+            Write-PlLog ('WMI subscription bindings or filters could not be read: ' + $wmiUnread) 'Warn'
+        }
         foreach ($c in $consumers) {
             $cls = [string]$c.CimClass.CimClassName
             $name = [string]$c.Name
@@ -2165,7 +2265,9 @@ function Get-PlInvPersistence {
                 $bound.Add([string](Get-PlWmiRef -Ref (Get-PlField $b 'Filter')).Name)
             }
             $q = @($bound | ForEach-Object { $filters[$_] }) -join ' | '
-            $it = New-PlInvItem -Kind 'WMI' -Name ($cls + ' ' + $name) -Path $path -Command $cmd -Location 'root\subscription' -Detail ('Bound filters: ' + ($bound -join ', ') + '; query: ' + $q)
+            $detail = 'Bound filters: ' + ($bound -join ', ') + '; query: ' + $q
+            if ($wmiUnread) { $detail = 'Bound filters: not read (' + $wmiUnread + ')' }
+            $it = New-PlInvItem -Kind 'WMI' -Name ($cls + ' ' + $name) -Path $path -Command $cmd -Location 'root\subscription' -Detail $detail
             Measure-PlInvItem -Item $it -Persistence
             if ($cls -in @('CommandLineEventConsumer', 'ActiveScriptEventConsumer')) { Set-PlInvMinSeverity $it 'High' 'WMI subscription runs code (fileless persistence)' }
             else { Set-PlInvMinSeverity $it 'Low' 'Non-default WMI event consumer' }
@@ -2300,7 +2402,7 @@ function Get-PlInvNetwork {
     $byPid = $script:Pl.Cache['ProcByPid']
     if ($null -eq $byPid) {
         $byPid = (New-PlMap)
-        foreach ($p in @(Get-CimInstance -ClassName Win32_Process -ErrorAction SilentlyContinue)) { $byPid[[int]$p.ProcessId] = $p }
+        foreach ($p in @(Get-CimInstance -ClassName Win32_Process -OperationTimeoutSec $script:PlCimTimeoutSec -ErrorAction SilentlyContinue)) { $byPid[[int]$p.ProcessId] = $p }
     }
     $selfIds = @(Get-PlSelfProcessIds)
     try {
@@ -2791,14 +2893,16 @@ function Get-PlInvAuditPolicy {
         $it = New-PlInvItem -Kind 'Audit' -Name $s.Name -Location ('Audit policy\' + $s.Category)
         $it.Origin = 'Windows'
         $v = 0
-        if ($table.ContainsKey($s.Guid)) { $v = ([int]$table[$s.Guid]) -band 3 }
-        else { $it.ReasonList.Add('Not in what auditpol reported, so taken as no auditing') }
-        $it.State = $states[$v]
+        $read = $table.ContainsKey($s.Guid)
+        $now = 'Not reported'
+        if ($read) { $v = ([int]$table[$s.Guid]) -band 3; $now = $states[$v] }
+        else { $it.ReasonList.Add('Not in what auditpol reported: what it records is not known, so it is not changed from here') }
+        $it.State = $now
         $ids = @($s.Events | ForEach-Object { [string]$_.Id })
         if ($ids.Count -gt 0) { $it.ReasonList.Add('Events ' + ($ids -join ', ')) }
         else { $it.ReasonList.Add('Microsoft lists no events for this subcategory') }
         $lines = New-Object System.Collections.Generic.List[string]
-        $lines.Add(('Category {0}, subcategory GUID {1}. Records now: {2}. The events it writes to the Security log:' -f $s.Category, $s.Guid, $states[$v]))
+        $lines.Add(('Category {0}, subcategory GUID {1}. Records now: {2}. The events it writes to the Security log:' -f $s.Category, $s.Guid, $now))
         foreach ($e in $s.Events) {
             $m = ''
             if ($marks.ContainsKey([string]$e.Type)) { $m = $marks[[string]$e.Type] }
@@ -2811,6 +2915,8 @@ function Get-PlInvAuditPolicy {
         if ($idx.ContainsKey($key)) { $cid = [string]$idx[$key].CheckId; $it.Related = $cid }
         $tg = [pscustomobject]@{ kind = 'Audit'; guid = $s.Guid; sub = $s.Name }
         $acts = foreach ($c in $choices) {
+            # A setting that was not read offers no change: what it would lower is not known.
+            if (-not $read) { break }
             $want = [int]$c.Value
             if ($want -eq $v) { continue }
             # What is recorded now and would not be afterwards.
@@ -2947,6 +3053,7 @@ function Get-PlInventory {
     foreach ($k in $collectors.Keys) {
         $n++
         if ($Only -and $Only -notcontains $k) { continue }
+        if (Test-PlStopRequested) { Write-PlLog ('Inventory stopped in the window before ' + $k); break }
         Send-PlMessage -Type 'Progress' -Data @{ Phase = 'Inventory'; Done = $n; Total = $collectors.Count; Text = ('Inventory: ' + $k) }
         $sw = [System.Diagnostics.Stopwatch]::StartNew()
         $unread = [int]$script:Pl.RegUnreadCount
