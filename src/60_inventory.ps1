@@ -907,6 +907,7 @@ function Get-PlInvProcesses {
         Measure-PlInvItem -Item $it
         if ($path -and $it.Origin -eq 'Missing') { Add-PlReason $it 20 'Running image was deleted from disk' }
         if ($pname -match $officeRe -and $it.Name -match $shellRe) { Add-PlReason $it 40 ('Office application ' + $pname + ' started ' + $it.Name) }
+        Test-PlMasquerade -Item $it -Row $p -Parent $parent
         $it.NonDefault = ($it.Origin -ne 'Windows')
         $end = New-PlEndProcessAction -Row $p -SelfIds $selfIds
         if ($null -ne $end.Action) { $it.Actions = @($end.Action) }
@@ -1242,7 +1243,10 @@ function Get-PlInvDrivers {
         $mode = [string]$d.StartMode
         $running = ([string]$d.State -eq 'Running')
         $path = Get-PlExecutablePath -Command ([string]$d.PathName)
-        if (-not ($running -or $mode -in @('Boot', 'System', 'Auto'))) {
+        # Every driver the service manager knows is looked up in the list of known vulnerable and malicious
+        # drivers, started or not: one that is installed can be started by anyone who can start a service.
+        $vuln = Find-PlVulnDriver -Path $path
+        if ($null -eq $vuln -and -not ($running -or $mode -in @('Boot', 'System', 'Auto'))) {
             $sig = Get-PlSignatureInfo -Path $path
             if ($sig.Origin -notin @('Unsigned', 'Invalid')) { continue }
         }
@@ -1251,9 +1255,48 @@ function Get-PlInvDrivers {
         Measure-PlInvItem -Item $it
         if ($it.Origin -in @('Unsigned', 'Invalid')) { Set-PlInvMinSeverity $it 'High' 'Kernel driver without a valid signature'; Add-PlFinding $it 'PERS-DRIVERS' }
         elseif ($it.PathClass -notin @('System', 'Windows', 'ProgramFiles') -and $it.Origin -ne 'Missing') { Set-PlInvMinSeverity $it 'Medium' 'Driver loaded from an unusual location'; Add-PlFinding $it 'PERS-DRIVERS' }
+        if ($null -ne $vuln) {
+            if ($vuln.Malicious) { Set-PlInvMinSeverity $it 'Critical' ('LOLDrivers lists this driver as malicious (' + $vuln.Name + ')') }
+            elseif ($running) { Set-PlInvMinSeverity $it 'High' ('A driver known to be vulnerable is loaded (LOLDrivers: ' + $vuln.Name + ')') }
+            else { Set-PlInvMinSeverity $it 'Medium' ('A driver known to be vulnerable is installed (LOLDrivers: ' + $vuln.Name + ')') }
+            Add-PlFinding $it 'PERS-VULNDRV'
+            $it.Detail = ('Matched on its {0} in the LOLDrivers list of {1} (https://www.loldrivers.io/drivers/{2}/). An attacker with administrator rights uses such a driver to reach the kernel and switch off security tools. Update or remove the program that installed it; Microsoft''s vulnerable driver blocklist (PLAT-VDB) keeps many of these from loading. SHA-256 {3}.' -f $vuln.By, $vuln.Retrieved, $vuln.Id, $vuln.Sha256)
+        }
+        if ($running -and $it.Origin -eq 'Missing') {
+            Set-PlInvMinSeverity $it 'Medium' 'The driver runs and its file is not on disk: it was deleted after loading (some tools such as Process Explorer do this, and so do rootkits)'
+            Add-PlFinding $it 'PERS-ROOTKIT'
+        }
         $it.NonDefault = ($it.Origin -ne 'Windows')
         [void](Complete-PlInvItem $it)
         $it
+    }
+    # Filter drivers of the keyboard and the mouse classes: a driver in that place sees every key press or
+    # movement (ATT&CK T1056.001). Windows' own are left out; another maker's driver signed through Microsoft's
+    # hardware program is listed, one that is not is a finding.
+    foreach ($cls in @(@{ Guid = '{4d36e96b-e325-11ce-bfc1-08002be10318}'; What = 'keyboard'; Sees = 'every key press' }, @{ Guid = '{4d36e96f-e325-11ce-bfc1-08002be10318}'; What = 'mouse'; Sees = 'every movement and click' })) {
+        $ck = 'HKLM\SYSTEM\CurrentControlSet\Control\Class\' + $cls.Guid
+        foreach ($vn in @('UpperFilters', 'LowerFilters')) {
+            foreach ($f in @(Get-PlList (Get-PlRegValue -Path $ck -Name $vn))) {
+                $fn = ([string]$f).Trim()
+                if (-not $fn) { continue }
+                $img = [string](Get-PlRegValue -Path ('HKLM\SYSTEM\CurrentControlSet\Services\' + $fn) -Name 'ImagePath' -Default '')
+                $fpath = Join-Path ([Environment]::GetFolderPath('System')) ('drivers\' + $fn + '.sys')
+                if ($img) { $fpath = Get-PlExecutablePath -Command $img }
+                $fsig = Get-PlSignatureInfo -Path $fpath
+                if (@('Windows', 'Microsoft') -contains [string]$fsig.Origin) { continue }
+                $it = New-PlInvItem -Kind 'Driver' -Name ('{0} filter {1}' -f $cls.What, $fn) -Path $fpath -Location ($ck + ' [' + $vn + ']')
+                $it.State = 'Filter'
+                Measure-PlInvItem -Item $it
+                if (@('ThirdParty-WHQL') -notcontains [string]$it.Origin) {
+                    Set-PlInvMinSeverity $it 'High' ('A driver that Microsoft''s hardware program did not sign sits on the ' + $cls.What + ' and sees ' + $cls.Sees)
+                    Add-PlFinding $it 'PERS-DRIVERS'
+                }
+                else { $it.Detail = ('A driver of another maker sits on the ' + $cls.What + ' and sees ' + $cls.Sees + '; touchpad, keyboard and virtual machine tools put theirs there.') }
+                $it.NonDefault = $true
+                [void](Complete-PlInvItem $it)
+                $it
+            }
+        }
     }
 }
 
@@ -2185,7 +2228,7 @@ function Get-PlInvPersistence {
 
     # Boot execute (native programs run by smss.exe before Windows starts)
     $smk = 'HKLM\SYSTEM\CurrentControlSet\Control\Session Manager'
-    foreach ($vn in @('BootExecute', 'SetupExecute', 'Execute', 'S0InitialCommand')) {
+    foreach ($vn in @('BootExecute', 'BootExecuteNoPnpSync', 'SetupExecute', 'SetupExecuteNoPnpSync', 'PlatformExecute', 'Execute', 'S0InitialCommand')) {
         foreach ($entry in @(Get-PlList (Get-PlRegValue -Path $smk -Name $vn))) {
             $e = ([string]$entry).Trim()
             if (-not $e) { continue }
@@ -2221,6 +2264,46 @@ function Get-PlInvPersistence {
             $it.Detail = 'If unexpected, delete the key ' + $hk + '\' + $clsid + ' for this user.'
             $it.NonDefault = $true
             Complete-PlInvItem $it
+        }
+        # TreatAs sends the class to another class; ScriptletURL makes it run a script from an address (ATT&CK
+        # T1546.015). Neither is how a program registers a class of its own for one user.
+        $ta = [string](Get-PlRegValue -Path ($hk + '\' + $clsid + '\TreatAs') -Name '' -Default '')
+        if ($ta -and (Test-PlRegKey ('HKLM\SOFTWARE\Classes\CLSID\' + $clsid))) {
+            $it = New-PlInvItem -Kind 'Persistence' -Name ('Per-user COM TreatAs ' + $clsid) -Command $ta -Location ($hk + '\' + $clsid + '\TreatAs')
+            Set-PlInvMinSeverity $it 'High' ('A per-user TreatAs sends a machine COM class to the class ' + $ta)
+            Add-PlFinding $it 'PERS-COM'
+            $it.Detail = 'If unexpected, delete the key ' + $hk + '\' + $clsid + ' for this user.'
+            $it.NonDefault = $true
+            Complete-PlInvItem $it
+        }
+        $su = [string](Get-PlRegValue -Path ($hk + '\' + $clsid + '\ScriptletURL') -Name '' -Default '')
+        if ($su) {
+            $it = New-PlInvItem -Kind 'Persistence' -Name ('Per-user COM scriptlet ' + $clsid) -Command $su -Location ($hk + '\' + $clsid + '\ScriptletURL')
+            Set-PlInvMinSeverity $it 'High' ('The COM class runs a script from ' + $su)
+            Add-PlFinding $it 'PERS-COM'
+            $it.Detail = 'If unexpected, delete the key ' + $hk + '\' + $clsid + ' for this user.'
+            $it.NonDefault = $true
+            Complete-PlInvItem $it
+        }
+    }
+    # Per-user type libraries whose file is a script moniker, a script file or an address: every program that
+    # loads the library runs the script.
+    $tl = 'HKCU\Software\Classes\TypeLib'
+    foreach ($lib in @(Get-PlRegSubKeyNames -Path $tl)) {
+        foreach ($ver in @(Get-PlRegSubKeyNames -Path ($tl + '\' + $lib))) {
+            foreach ($lcid in @(Get-PlRegSubKeyNames -Path ($tl + '\' + $lib + '\' + $ver))) {
+                foreach ($plat in @('win32', 'win64')) {
+                    $tk = $tl + '\' + $lib + '\' + $ver + '\' + $lcid + '\' + $plat
+                    $tv = [string](Get-PlRegValue -Path $tk -Name '' -Default '')
+                    if (-not $tv -or $tv -notmatch '^(?i)\s*(?:script:|https?:|\\\\)|\.(?:sct|js|vbs|wsc)\s*$') { continue }
+                    $it = New-PlInvItem -Kind 'Persistence' -Name ('Per-user type library ' + $lib) -Command $tv -Location $tk
+                    Set-PlInvMinSeverity $it 'High' 'A per-user type library points at a script, which runs wherever the library is loaded'
+                    Add-PlFinding $it 'PERS-COM'
+                    $it.Detail = 'If unexpected, delete the key ' + $tl + '\' + $lib + ' for this user.'
+                    $it.NonDefault = $true
+                    Complete-PlInvItem $it
+                }
+            }
         }
     }
 
@@ -2833,6 +2916,13 @@ function Get-PlInvEventLogs {
         else { $it.ReasonList.Add('Classic log: Palisade does not switch it on or off') }
         Complete-PlInvItem $it
     }
+    # The times a log was cleared (LOG-CLEARED): a part of its own, so a log that cannot be read marks only
+    # that check.
+    try { Get-PlLogClearedItems }
+    catch {
+        Write-PlLog ('Cleared logs could not be read: ' + $_.Exception.Message) 'Warn'
+        Add-PlInvError -CheckIds @('LOG-CLEARED') -Message ('The events that record a cleared log could not be read: ' + $_.Exception.Message)
+    }
 }
 
 function Get-PlAuditCatalog {
@@ -2933,9 +3023,9 @@ function Get-PlInvAuditPolicy {
 # Which checks each collector feeds: when a collector fails, these checks have no answer (they must not pass).
 # tools/pslint.py compares this table with the Add-PlFinding calls in the collectors.
 $script:PlInvFeeds = [ordered]@{
-    Processes   = @('RA-RMM')
+    Processes   = @('PERS-MASQUERADE', 'RA-RMM')
     Services    = @('PERS-SERVICES', 'PRIV-SVCACL', 'PRIV-UNQUOTED', 'RA-RMM')
-    Drivers     = @('PERS-DRIVERS', 'RA-RMM')
+    Drivers     = @('PERS-DRIVERS', 'PERS-ROOTKIT', 'PERS-VULNDRV', 'RA-RMM')
     Tasks       = @('PERS-TASKS', 'PRIV-TASKACL', 'RA-RMM')
     Autoruns    = @('PERS-RUNKEYS', 'RA-RMM')
     Persistence = @('PERS-ACCESSIBILITY', 'PERS-APPINIT', 'PERS-ASEP', 'PERS-BOOTEXEC', 'PERS-COM', 'PERS-IFEO', 'PERS-LSA', 'PERS-NETSH', 'PERS-PRINT', 'PERS-ROOTCA', 'PERS-TIMEPROV', 'PERS-UNATTEND', 'PERS-WINLOGON', 'PERS-WMI', 'RA-RMM')
@@ -2943,7 +3033,9 @@ $script:PlInvFeeds = [ordered]@{
     Network     = @('FW-RULES', 'NET-SHARES', 'PERS-LISTENERS', 'RA-RMM')
     Software    = @('RA-RMM', 'UPD-EOLSOFT')
     StoreApps   = @('RA-RMM', 'UPD-EOLSOFT', 'EXEC-STOREAPPS')
-    EventLogs   = @('LOG-CHANNELS')
+    EventLogs   = @('LOG-CHANNELS', 'LOG-CLEARED')
+    Hiding      = @('PERS-ADS', 'PERS-BITS', 'PERS-BROWSEREXT', 'PERS-DLLHIJACK', 'PERS-EARLYBOOT', 'PERS-EVASION', 'PERS-HIDDENACCT', 'PERS-OFFICE', 'PERS-PIPES', 'PERS-PORTPROXY',
+                    'PERS-PSPROFILE', 'PERS-REGHIDE', 'PERS-REMOTE', 'PERS-ROOTKIT', 'PERS-SHORTCUTS', 'RA-RMM')
     AuditPolicy = @()
 }
 
@@ -3043,6 +3135,7 @@ function Get-PlInventory {
         Software    = 'Get-PlInvSoftware'
         StoreApps   = 'Get-PlInvStoreApps'
         EventLogs   = 'Get-PlInvEventLogs'
+        Hiding      = 'Get-PlInvHiding'
         AuditPolicy = 'Get-PlInvAuditPolicy'
     }
     $script:Pl.InvErrors = (New-PlMap)

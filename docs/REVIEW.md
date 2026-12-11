@@ -4,6 +4,38 @@ Scope: every feature of Palisade 1.0 (then called Bulwark) and every combination
 
 Tags follow the project convention: [VERIFIED: source], [INFERENCE: basis], [ASSUMPTION: basis], [SPECULATION].
 
+## 1.15.0: hiding places, rootkit cross-checks and the LOLDrivers list
+
+Two messages: "Is there any other security scans and checks we could do? rootkit checks? can we research forums and articles on where bad things can hide and do a scan against them?" and "include the vulnerable driver list too". `docs/RESEARCH-1.15.md` lists every place with its sources.
+
+### What changed
+
+- A part of the inventory, Hiding places (`Get-PlInvHiding`, `src/61_hiding.ps1`), of fifteen parts: BITS jobs, PowerShell profiles, shortcuts, browser extensions, port forwarding, hidden accounts, remote sign-in, alternate data streams, Office, early boot, defense tampering, phantom DLLs, named pipes, the registry and the rootkit cross-checks. Each runs in its own try/catch, so one that fails marks only its own checks as not evaluated; each answers the Stop button, and one that takes 2 s or more is logged.
+- 18 checks, all read-only, evaluated from the inventory (`Test-PlInventoryFinding`): PERS-BITS, PERS-PSPROFILE, PERS-SHORTCUTS, PERS-BROWSEREXT, PERS-PORTPROXY, PERS-HIDDENACCT, PERS-REMOTE, PERS-ADS, PERS-OFFICE, PERS-EARLYBOOT, PERS-EVASION, PERS-DLLHIJACK, PERS-PIPES, PERS-MASQUERADE, PERS-REGHIDE, PERS-VULNDRV, PERS-ROOTKIT and LOG-CLEARED. 587 checks, 249 curated.
+- Processes: a process posing as a Windows program (`Test-PlMasquerade`). Drivers: every driver the service manager knows is looked up in the LOLDrivers list by SHA-256 and by Authenticode hash (`Find-PlVulnDriver`), a running driver without its file is a PERS-ROOTKIT finding, and the keyboard and mouse filter drivers of other makers are listed. Event logs: each time a log was cleared (`Get-PlLogClearedItems`). COM: per-user TreatAs, ScriptletURL and type libraries that point at a script. Boot execute: three more Session Manager values.
+- The items whose fix is one registry value offer it on their row, journaled and restorable like any other change: removing a forced extension policy value, a port forwarding rule, the hiding value of an account, a Trust Center value, ETWEnabled or a variable that switches .NET tracing off, a registry value that holds a program or a script; putting back termsrv.dll, the Safe Mode shell and the Shadow value.
+- The build: `tools/import_loldrivers.py` and `tools/loldrivers.json` (708 drivers), packed into `gen/rules.json` as 10-byte records; the pipe names of four Sigma rules in `tools/rules_src.py`, their patterns checked like every other pattern (`check_portable`); `Get-BitsTransfer` and `Get-NetUDPEndpoint` in the cmdlet table of `tools/cmdletcheck.py`, read on Microsoft Learn.
+
+### Decided
+
+- Read-only everywhere a removal could break something: BITS jobs, profiles, shortcuts, streams, phantom DLLs, pipes and drivers are listed with what to do, not removed by Palisade.
+- The LOLDrivers list is kept as hash prefixes of 16 hex digits, not whole hashes: 55 KB of base64 in the script instead of about 190 KB. Two different files share a prefix with a chance of about 1 in 2^64 per pair, and a match names the driver's page, where the whole hash can be compared.
+- Every driver is looked up, not only those that run or start at boot: a vulnerable driver that is only installed is a step away from loading, which is how bring-your-own-vulnerable-driver attacks use it.
+- The Sigma pipe patterns are anchored at the start of the name, and those that end in a few hex digits at their end too, and the generic list of "CobaltStrike Named Pipe Patterns" is left out: unanchored, they would match the random hex names some programs give their pipes. Each item names the rule and its authors, as the Detection Rule License 1.1 asks.
+- HijackLibs (GPLv3) was used only to cross-check names of phantom DLLs; the table cites the original research for each of its eight names, and five names without such a source were left out.
+- The registry walk leaves out HKLM\SOFTWARE\Microsoft and Classes, which would take minutes, and stops at 30 s with an error on PERS-REGHIDE rather than a pass.
+- The rootkit cross-checks compare views Windows offers; they say so, and say that a rootkit that hides from all of them alike takes an offline scan.
+
+### Checked
+
+- `python tools/build.py` with lint: pslint, psbugs, xamlcheck, themecheck, netcheck, cmdletcheck and bindcheck 0 findings, every harness 0 problems (the item harness: 62,040 check rows, 587 checks), doccheck 0 findings.
+- Pester, on the PC of 1.13.0 (Windows 10 Pro 22H2, elevated), the eleven suites in each edition: 6,177 tests, 6,175 passed, R-36 skipped (it needs a session without elevation), and one failed in both, in Text.Tests: it expected nine parts of the inventory to feed RA-RMM, and Hiding places is the tenth (its items are scored by `Measure-PlInvItem`, which tags remote-access tools). The test now expects ten and names Hiding; Text.Tests then passed in both editions, 55 of 55. Windows PowerShell 5.1 took 1,629 s, PowerShell 7.7.1 451 s.
+- `tests/Hiding.Tests.ps1`, 27 tests, passed in both: the part in the inventory, the catalog entries, a failing part marking only its own checks, the Stop button, port forwarding, hidden accounts, the Safe Mode shell, the kernel start options, both process cross-checks and a connection without a process, the pipe names (19 stock names pass, nine names of attack tools are flagged with rule and authors), near names, masquerading, stored programs and scripts, the driver index, and the hashes.
+- The Authenticode hash against `Get-AppLockerFileInformation`: 27 of 27 files with the first version, and four Windows files in the tests in both editions. In PowerShell 7 the AppLocker module runs through the Windows PowerShell compatibility layer and gives its hash as the text "SHA256 0x..."; the test reads that form too.
+- A headless report of Hiding places and the Persistence and Logging categories on the PC: all 18 new checks Pass. Hiding places took 13 s in Windows PowerShell 5.1 and 9 s in PowerShell 7 (the registry walk 8 s and 4 s of that); the driver part, which now hashes every driver, 3 s for 146 items. Three Microsoft Bluetooth drivers that are flagged as unsigned under PERS-DRIVERS are flagged the same way by 1.13.0.
+- Every Microsoft and Chrome page that a check's basis calls VERIFIED was read for this release; where it did not say what the check claimed (the ExtensionInstallForcelist policy, the Windows PowerShell 5.1 profile paths, which service forwards ports), the basis says INFERENCE.
+- `docs/Palisade-RiskCatalog.md` and `.csv` written again with `tools/export_catalog.py`: they still said 1.10.0 and 565 checks.
+
 ## 1.13.0: reports of the parts you choose, in five formats, and reads that fail are said
 
 Four messages. "are there any performance improvements we could do or fall back checks? can we confirm everything is correct and right? do we have everything described right? Can we also build out the ability to generate audit reports and select category types or a full and also output in different formats.", "make sure we test all of this", and, after the first draft of this release was reviewed, "did we complete verything?" and "lets finish the rest". The second pass took the fallbacks the first had left as residual risks (R-148 to R-154). Two more came before the merge: "ok reconnected, take the pictures" and "About needs to have the same copyright style that the linux control panel has" and "add the contact email too" (R-155).

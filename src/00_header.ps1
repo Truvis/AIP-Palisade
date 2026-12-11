@@ -3,13 +3,17 @@
     Palisade - Windows 10/11 security posture scanner, hardening console and change journal.
 
 .DESCRIPTION
-    Palisade scans a Windows 10/11 workstation against 569 checks: 231 curated checks (Defender,
+    Palisade scans a Windows 10/11 workstation against 587 checks: 249 curated checks (Defender,
     ASR, firewall, network protocols, remote access, credential protection, UAC, script execution,
     logging, platform integrity, data protection, service integrity, opt-in lockdown switches)
     and 338 generated from the Microsoft Security Baseline. It also inventories what is running
     and persisting (processes, services, drivers, scheduled tasks, autostart locations, WMI
     subscriptions, listeners, software, accounts, shares, firewall rules, root certificates, policy
-    values, event logs and the audit policy). Every item is classified as Windows
+    values, event logs, the audit policy, and the places where programs, data and accounts hide: BITS
+    jobs, PowerShell profiles, shortcuts, browser extensions, port forwarding, hidden accounts, SSH
+    keys, alternate data streams, Office, early boot, phantom DLLs, named pipes, the registry and the
+    signs of a rootkit). Every installed driver is looked up in the LOLDrivers list of vulnerable
+    and malicious drivers. Every item is classified as Windows
     default, Microsoft, third-party, unsigned or suspicious.
 
     Every check says what it does and which side effects people may notice once it is applied,
@@ -93,7 +97,7 @@
     Headless mode: write a report of these parts only, and scan only what they need. A part is a check
     category by id or name (CRED, FW, "Credential protection"), a part of the inventory (Processes,
     Services, Drivers, Tasks, Autoruns, Persistence, Policies, Network, Software, StoreApps, EventLogs,
-    AuditPolicy), Checks (every category), Inventory (every part of it) or All, the full report and the
+    Hiding, AuditPolicy), Checks (every category), Inventory (every part of it) or All, the full report and the
     default. Several are separated by commas. A check that reads the inventory brings the parts of the
     inventory it reads into the scan, and the score is that of the checks in the report.
 
@@ -265,7 +269,7 @@
     Show the version, the build, the SHA-256 of the file and where the journal and the reports are kept.
 
 .NOTES
-    Version : 1.13.0
+    Version : 1.15.0
     Copyright (c) 2026 TRUValue Information Security
     License : MIT License
     Website : https://truv.is
@@ -390,7 +394,7 @@ if ($PSVersionTable.PSEdition -ne 'Core' -and $env:PSModulePath) {
     if ($plModulePath -ne $env:PSModulePath) { $script:PlModulePathWas = $env:PSModulePath; $env:PSModulePath = $plModulePath }
 }
 
-$script:PlVersion = '1.13.0'
+$script:PlVersion = '1.15.0'
 $script:PlToolName = 'Palisade'
 # Who holds the copyright and where to find the company and the project, written as the About box of the AIP
 # Linux Control Panel writes them: the About window, -About and the script help say the same.

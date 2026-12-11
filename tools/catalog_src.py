@@ -1275,6 +1275,13 @@ chk('LOG-CHANNELS', 'LOG', 'Event logs that record attack activity are not switc
     eval_='Test-PlInventoryFinding', stage='Post',
     basis='VERIFIED: wevtutil set-log /e enables or disables a log; INFERENCE: which logs record attack activity, and that Windows 10 and 11 write them by default (read on Windows 10 22H2)',
     refs=[R_WEVTUTIL, 'https://attack.mitre.org/techniques/T1685/001/'])
+chk('LOG-CLEARED', 'LOG', 'No event log was cleared', 'Medium', ['T1685.005'],
+    'Clearing the Security log, or any other, removes the record of what an attacker did before. Windows writes one event when it happens: 1102 in the Security log, 104 in the System log. They stay until the log overwrites them.',
+    'No findings', 'n/a', 'None',
+    'Read-only. Each time a log was cleared is listed on the Running & Persistence tab (kind Log cleared), with when and by which account.', N,
+    eval_='Test-PlInventoryFinding', stage='Post', admin=True,
+    basis='VERIFIED: event 1102 (The audit log was cleared, Microsoft Learn) and MITRE ATT&CK T1685.005; INFERENCE: event 104 of the Event Log provider in the System log',
+    refs=['https://attack.mitre.org/techniques/T1685/005/', 'https://learn.microsoft.com/en-us/previous-versions/windows/it-pro/windows-10/security/threat-protection/auditing/event-1102'])
 chk('LOG-DNSCLIENT', 'LOG', 'DNS client log (operational) on', 'Low', ['T1071.004', 'T1568'],
     'Malware finds its servers by name. With the DNS client operational log on, the names this PC looked up, and when, are on record for an investigation; without it, they are nowhere on the PC.',
     'Microsoft-Windows-DNS-Client/Operational enabled', 'Off', 'Low',
@@ -1444,6 +1451,98 @@ pers('PERS-UNATTEND', 'No unattend/sysprep files with stored credentials', 'High
      'Leftover Unattend.xml/sysprep files often contain local admin passwords (base64, not encrypted).', 'Test-PlUnattendFinding')
 pers('PERS-LISTENERS', 'Non-Microsoft listeners on all interfaces (review)', 'Medium', ['T1571', 'T1219'],
      'Third-party or unsigned processes listening on 0.0.0.0/:: expose services, and are how backdoors and RATs accept connections.', 'Test-PlListenersFinding')
+
+# ---- hiding places (1.15.0): the Hiding places part of the inventory, and the additions to the processes and
+# drivers parts. docs/RESEARCH-1.15.md lists each place with its sources.
+R_LOLD = 'https://www.loldrivers.io/'
+R_ATT = 'https://attack.mitre.org/techniques/'
+R_SIGMAPIPES = 'https://github.com/SigmaHQ/sigma/tree/master/rules/windows/pipe_created'
+pers('PERS-BITS', 'No BITS job starts a program when it ends', 'High', ['T1197'],
+     'A BITS transfer job survives restarts and is retried for days, and it can name a program that BITS starts when the transfer completes or fails. Malware uses that to download itself again and to come back after it was removed, from a service of Windows that firewalls let through.',
+     'Test-PlInventoryFinding', admin=True,
+     basis='VERIFIED: MITRE ATT&CK T1197 (SetNotifyCmdLine, a program run when a job completes or errors) and Get-BitsTransfer -AllUsers (Microsoft Learn); INFERENCE: a job that downloads a program into a folder users can write',
+     refs=[R_ATT + 'T1197/', 'https://learn.microsoft.com/en-us/powershell/module/bitstransfer/get-bitstransfer'])
+pers('PERS-PSPROFILE', 'No PowerShell profile runs for every user or holds malware-like commands', 'Medium', ['T1546.013'],
+     'A PowerShell profile runs at the start of every session that loads profiles. One in the folder of PowerShell runs for every account, administrators included, and a line added to an account\'s profile runs each time that account opens PowerShell.',
+     'Test-PlInventoryFinding',
+     basis='VERIFIED: the profile paths of PowerShell 7 under $PSHOME and the Documents folder (about_Profiles, Microsoft Learn) and MITRE ATT&CK T1546.013; INFERENCE: the WindowsPowerShell paths of Windows PowerShell 5.1, and which profiles to flag',
+     refs=[R_ATT + 'T1546/013/', 'https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/about/about_profiles'])
+pers('PERS-SHORTCUTS', 'Shortcuts start what their name says', 'Medium', ['T1547.009', 'T1176.001'],
+     'A shortcut on the desktop, in the Start menu or on the taskbar can be changed to start a script host with a download command, or the browser with an extension loaded from a folder, while it keeps its name and icon. Each click then runs the attacker\'s command.',
+     'Test-PlInventoryFinding',
+     basis='VERIFIED: MITRE ATT&CK T1547.009 and T1176.001; INFERENCE: the browser switches and script hosts that are flagged',
+     refs=[R_ATT + 'T1547/009/', R_ATT + 'T1176/001/'])
+pers('PERS-BROWSEREXT', 'No browser extension is forced in or loaded from a folder', 'High', ['T1176.001'],
+     'An extension sees every page the browser opens, passwords and cookies included. Malware installs its own through the ExtensionInstallForcelist policy or the Extensions registry keys, where the browser\'s page cannot remove it, or loads it unpacked from a folder.',
+     'Test-PlInventoryFinding',
+     basis='VERIFIED: the Extensions registry keys and their update_url value, which must point to the Chrome Web Store on Windows (Chrome for Developers), the install locations 4 (unpacked) and 8 (command line) of an extension (Chromium source, manifest.mojom); INFERENCE: the ExtensionInstallForcelist policy key and its entries of an id and an update address, and that the preferences keep extensions under extensions.settings',
+     refs=[R_ATT + 'T1176/001/', 'https://chromeenterprise.google/policies/#ExtensionInstallForcelist', 'https://developer.chrome.com/docs/extensions/how-to/distribute/install-extensions',
+           'https://chromium.googlesource.com/chromium/src/+/main/extensions/common/mojom/manifest.mojom'])
+pers('PERS-PORTPROXY', 'No port forwarding rules (netsh portproxy)', 'Medium', ['T1090.001'],
+     'A rule of netsh interface portproxy makes the IP Helper service listen on a port and pass every connection on: an attacker reaches other computers through this one, or puts Remote Desktop behind a harmless-looking port. A default Windows has none.',
+     'Test-PlInventoryFinding',
+     basis='VERIFIED: the v4tov4, v4tov6, v6tov4 and v6tov6 rules of netsh interface portproxy (Microsoft Learn) and MITRE ATT&CK T1090.001; INFERENCE: that the IP Helper service does the forwarding and keeps the rules under its PortProxy key',
+     refs=[R_ATT + 'T1090/001/', 'https://learn.microsoft.com/en-us/windows-server/networking/technologies/netsh/netsh-interface-portproxy'])
+pers('PERS-HIDDENACCT', 'No local account is hidden', 'High', ['T1564.002', 'T1036.010'],
+     'A value of 0 under Winlogon\\SpecialAccounts\\UserList hides an account from the sign-in screen and from Settings, and a name that ends in $ is left out by net user. An attacker keeps an administrator account that way.',
+     'Test-PlInventoryFinding',
+     basis='VERIFIED: MITRE ATT&CK T1564.002 (the SpecialAccounts\\UserList value) and T1036.010',
+     refs=[R_ATT + 'T1564/002/', R_ATT + 'T1036/010/'])
+pers('PERS-REMOTE', 'No unknown doors for signing in from elsewhere', 'High', ['T1098.004', 'T1505.005', 'T1021.001', 'T1021.004'],
+     'An SSH key in an authorized_keys file signs in without a password, a changed DefaultShell runs a program at each SSH sign-in, a replaced Remote Desktop service DLL (RDP Wrapper) and shadowing without consent let others into sessions. None of them is a program that a list of startup entries shows.',
+     'Test-PlInventoryFinding', admin=True,
+     basis='VERIFIED: the OpenSSH key files and DefaultShell (Microsoft Learn), MITRE ATT&CK T1098.004 and T1505.005; INFERENCE: the Shadow values 2 and 4 (control or view without the user\'s permission)',
+     refs=[R_ATT + 'T1098/004/', R_ATT + 'T1505/005/', 'https://learn.microsoft.com/en-us/windows-server/administration/openssh/openssh-server-configuration'])
+pers('PERS-ADS', 'Nothing is hidden in alternate data streams or as hidden program files', 'Medium', ['T1564.004', 'T1564.001'],
+     'An NTFS file or folder can hold more streams than the one Explorer shows; malware keeps a program or a script in one and starts it from there. Program files marked hidden and system are left out by Explorer and dir.',
+     'Test-PlInventoryFinding',
+     basis='VERIFIED: MITRE ATT&CK T1564.004 and T1564.001; INFERENCE: the folders read and the stream names programs write (Zone.Identifier and the like)',
+     refs=[R_ATT + 'T1564/004/', R_ATT + 'T1564/001/'])
+pers('PERS-OFFICE', 'Office loads nothing at start from files, and macros stay in check', 'Medium', ['T1137.001', 'T1137.006', 'T1137'],
+     'Word loads every template and add-in in its STARTUP folder, Excel every workbook in XLSTART, and the macros of Normal.dotm run in every document. Macro malware also turns on trust in the VBA object model, or every macro, so its next document needs no click.',
+     'Test-PlInventoryFinding',
+     basis='VERIFIED: MITRE ATT&CK T1137.001 and T1137.006; INFERENCE: the folders, the Trust Center values (AccessVBOM, VBAWarnings, Outlook Level) and LoadMacroProviderOnBoot',
+     refs=[R_ATT + 'T1137/001/', R_ATT + 'T1137/006/'])
+pers('PERS-EARLYBOOT', 'Nothing unexpected runs around the start of Windows', 'High', ['T1542.001', 'T1688', 'T1037'],
+     'SetupComplete.cmd and ErrorHandler.cmd run as SYSTEM after an installation or upgrade, the firmware can hand Windows a program to run (WPBT), a service added to Safe Mode runs where security tools do not, and a file set to replace a Windows file at the next restart gets past the protection of running files.',
+     'Test-PlInventoryFinding',
+     basis='VERIFIED: SetupComplete.cmd and ErrorHandler.cmd run with local system permissions (Microsoft Learn, Add a custom script to Windows Setup); WPBT binaries are stored in System32 and run at start (Eclypsium); MITRE ATT&CK T1542.001 and T1688; INFERENCE: the file name wpbbin.exe and which Safe Mode entries are flagged',
+     refs=['https://learn.microsoft.com/en-us/windows-hardware/manufacture/desktop/add-a-custom-script-to-windows-setup', 'https://eclypsium.com/research/everyone-gets-a-rootkit/', R_ATT + 'T1542/001/'])
+pers('PERS-EVASION', 'The tools that watch this PC are not blinded', 'High', ['T1685'],
+     'ETWEnabled = 0 or the COMPlus_ETWEnabled variable stops .NET programs from reporting to Event Tracing for Windows, which security tools read; an AMSI provider that is not signed sees every script and can let any through; a code integrity policy can keep the drivers of security tools from loading.',
+     'Test-PlInventoryFinding',
+     basis='VERIFIED: MITRE ATT&CK T1685, and that AMSI providers enroll under HKLM\\SOFTWARE\\Microsoft\\AMSI\\Providers with their COM class under HKLM\\SOFTWARE\\Classes\\CLSID (Microsoft Learn, AMSI developer audience); INFERENCE: the ETWEnabled value and variables, and the policy files of App Control',
+     refs=[R_ATT + 'T1685/', 'https://learn.microsoft.com/en-us/windows/win32/amsi/dev-audience'])
+pers('PERS-DLLHIJACK', 'No phantom DLL waits where a Windows program looks for it', 'High', ['T1574.001'],
+     'Some Windows services and programs load a DLL by name that Windows does not ship (wlbsctrl.dll, WptsExtensions.dll, TSMSISrv.dll and others). A file of that name in System32 runs inside the service, as SYSTEM, at every start.',
+     'Test-PlInventoryFinding',
+     basis='VERIFIED: MITRE ATT&CK T1574.001; the DLL names and the programs that load them, from the research each entry of docs/RESEARCH-1.15.md cites',
+     refs=[R_ATT + 'T1574/001/', 'https://itm4n.github.io/cdpsvc-dll-hijacking/', 'https://posts.specterops.io/lateral-movement-scm-and-dll-hijacking-primer-d2f61e8ab992', 'https://hijacklibs.net/'])
+pers('PERS-PIPES', 'No named pipe of an attack tool is open', 'Critical', ['T1559', 'T1055'],
+     'Cobalt Strike, Covenant, PoshC2 and other attack tools talk between their parts through named pipes, under default names that their operators often leave as they are. Such a pipe open now means the tool runs now.',
+     'Test-PlInventoryFinding',
+     basis='VERIFIED: the pipe names of four Sigma rules (SigmaHQ, Detection Rule License 1.1), named with their authors on each item',
+     refs=[R_SIGMAPIPES, 'https://github.com/SigmaHQ/Detection-Rule-License'])
+pers('PERS-MASQUERADE', 'No process poses as a Windows program', 'High', ['T1036.005'],
+     'Malware names itself svchost.exe or lsass.exe and runs from another folder, takes a name one letter away (scvhost.exe), or starts a copy that the right parent did not start, so that a glance at a process list passes over it.',
+     'Test-PlInventoryFinding',
+     basis='VERIFIED: MITRE ATT&CK T1036.005; INFERENCE: the folders and parents of the Windows programs, read on Windows 10 22H2',
+     refs=[R_ATT + 'T1036/005/'])
+pers('PERS-REGHIDE', 'No program or script is stored in the registry', 'High', ['T1027.011', 'T1112'],
+     'Fileless malware keeps its code in a registry value (a program, a program in base64, a script) and starts it with a short command elsewhere, and gives values names with a NUL that regedit cannot show. No file on disk holds it.',
+     'Test-PlInventoryFinding',
+     basis='VERIFIED: MITRE ATT&CK T1027.011 and T1112; INFERENCE: the parts of the registry walked and the markers of a program or a script',
+     refs=[R_ATT + 'T1027/011/', R_ATT + 'T1112/'])
+pers('PERS-VULNDRV', 'No known vulnerable or malicious driver is installed', 'High', ['T1068', 'T1014', 'T1543.003'],
+     'An attacker with administrator rights loads a signed driver with a known flaw to reach the kernel and switch off security tools (bring your own vulnerable driver). Programs that tune hardware install such drivers too, and some of them let any user into the kernel.',
+     'Test-PlInventoryFinding',
+     basis='VERIFIED: the SHA-256 and Authenticode SHA-256 of the known samples in the LOLDrivers list (Apache License 2.0; tools/loldrivers.json says when it was read); the Authenticode hash as AppLocker computes it, compared on this PC',
+     refs=[R_LOLD, 'https://github.com/magicsword-io/LOLDrivers', 'https://learn.microsoft.com/en-us/windows/security/application-security/application-control/app-control-for-business/design/microsoft-recommended-driver-block-rules'])
+pers('PERS-ROOTKIT', 'No sign of a rootkit', 'Critical', ['T1014', 'T1553.006'],
+     'A rootkit hides processes, files and connections from the programs it has entered. What it cannot hide as easily is that two views disagree: a process that one list shows and another does not, a connection of a process no list shows, a driver that runs without its file, its own configuration key, or a kernel started with its signature checks off.',
+     'Test-PlInventoryFinding',
+     basis='VERIFIED: MITRE ATT&CK T1014 and T1553.006, the $77 prefix and configuration key of r77 (its project page); INFERENCE: the cross-checks',
+     refs=[R_ATT + 'T1014/', 'https://github.com/bytecode77/r77-rootkit', 'https://learn.microsoft.com/en-us/windows-hardware/drivers/install/the-testsigning-boot-configuration-option'])
 
 
 # ================================================================ Microsoft Security Baseline pack

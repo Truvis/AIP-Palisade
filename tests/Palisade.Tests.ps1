@@ -754,6 +754,8 @@ Describe 'Providers added in 1.3 (features on demand, event log enablement, TPM+
 
 Describe 'Event logs (1.11.0): every log listed, switched on or off, and restored' {
     BeforeAll {
+        # Since 1.15.0 the collector also lists each time a log was cleared, read from the real logs.
+        Mock Get-PlLogClearedItems { return }
         # Rows as Get-PlEventLogTable returns them, one of each kind of log the collector treats differently.
         function script:New-TestLog([string]$Name, $Enabled, [string]$Type = 'Operational', [bool]$Classic = $false, [string]$Err = '') {
             [pscustomobject]@{ Name = $Name; Enabled = $Enabled; Type = $Type; Classic = $Classic; Mode = 'Circular'; MaxBytes = 1052672
