@@ -892,6 +892,16 @@
    "act": "remove",
    "attack": "T1547.014",
    "check": "PERS-ASEP",
+   "stock": [
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Active Setup\\Installed Components\\{2C7339CF-2B09-4501-B3F3-F3508C9228ED}",
+     "data": "/UserInstall"
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Active Setup\\Installed Components\\{89820200-ECBD-11cf-8B85-00AA005B4340}",
+     "data": "U"
+    }
+   ],
    "why": "Active Setup runs this command once for each user at sign-in, and it is not a plainly signed program",
    "ref": "https://attack.mitre.org/techniques/T1547/014/"
   },
@@ -2317,6 +2327,16 @@
    "attack": "T1574.011",
    "check": "PERS-ASEP",
    "hideStock": true,
+   "stock": [
+    {
+     "key": "HKLM\\SYSTEM\\CurrentControlSet\\Services\\MSiSCSI",
+     "data": "customScript.cmd"
+    },
+    {
+     "key": "HKLM\\SYSTEM\\CurrentControlSet\\Services\\WEPHOSTSVC",
+     "data": "not used"
+    }
+   ],
    "why": "A program that is not a Windows component is set to run whenever this service fails",
    "note": "The command is part of the recovery settings of the service. Clear it on the Recovery tab of the service, or with sc.exe failure.",
    "ref": "https://attack.mitre.org/techniques/T1574/011/"

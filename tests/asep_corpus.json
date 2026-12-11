@@ -1514,6 +1514,262 @@
    ]
   },
   {
+   "label": "Active Setup: the two entries of Windows 10 22H2 that name no program",
+   "cls": "negative",
+   "src": "Windows 10 22H2 (19045), read on a stock install",
+   "admin": true,
+   "reg": [
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Active Setup\\Installed Components\\{2C7339CF-2B09-4501-B3F3-F3508C9228ED}",
+     "values": [
+      [
+       "",
+       "String",
+       "Themes Setup"
+      ],
+      [
+       "StubPath",
+       "String",
+       "/UserInstall"
+      ],
+      [
+       "IsInstalled",
+       "DWord",
+       1
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Active Setup\\Installed Components\\{89820200-ECBD-11cf-8B85-00AA005B4340}",
+     "values": [
+      [
+       "",
+       "String",
+       "Windows Desktop Update"
+      ],
+      [
+       "StubPath",
+       "String",
+       "U"
+      ],
+      [
+       "IsInstalled",
+       "DWord",
+       1
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows\\Defrag",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows\\Defrag\\ScheduledDefrag",
+     "values": [
+      [
+       "Id",
+       "String",
+       "{2E1D1D5A-0001-4000-8000-000000000001}"
+      ],
+      [
+       "Index",
+       "DWord",
+       3
+      ],
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\GoogleUpdateTaskMachineCore",
+     "values": [
+      [
+       "Id",
+       "String",
+       "{2E1D1D5A-0002-4000-8000-000000000002}"
+      ],
+      [
+       "Index",
+       "DWord",
+       2
+      ],
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    }
+   ],
+   "sigs": {},
+   "tasks": [],
+   "errors": [],
+   "items": []
+  },
+  {
+   "label": "Active Setup: the stub of Windows Desktop Update under a made-up component id",
+   "cls": "positive",
+   "src": "T1547.014: Windows stores \"U\" in one component only",
+   "admin": true,
+   "reg": [
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Active Setup\\Installed Components\\{A1B2C3D4-0000-4000-8000-00000000BEEF}",
+     "values": [
+      [
+       "StubPath",
+       "String",
+       "U"
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows\\Defrag",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows\\Defrag\\ScheduledDefrag",
+     "values": [
+      [
+       "Id",
+       "String",
+       "{2E1D1D5A-0001-4000-8000-000000000001}"
+      ],
+      [
+       "Index",
+       "DWord",
+       3
+      ],
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\GoogleUpdateTaskMachineCore",
+     "values": [
+      [
+       "Id",
+       "String",
+       "{2E1D1D5A-0002-4000-8000-000000000002}"
+      ],
+      [
+       "Index",
+       "DWord",
+       2
+      ],
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    }
+   ],
+   "sigs": {},
+   "tasks": [],
+   "errors": [],
+   "items": [
+    {
+     "Kind": "Persistence",
+     "Name": "Active Setup: {A1B2C3D4-0000-4000-8000-00000000BEEF}",
+     "Location": "HKLM\\SOFTWARE\\Microsoft\\Active Setup\\Installed Components\\{A1B2C3D4-0000-4000-8000-00000000BEEF} [StubPath]",
+     "Command": "U",
+     "State": "",
+     "Score": 0,
+     "Severity": "Medium",
+     "FindingText": "PERS-ASEP",
+     "ActionText": "Remove value",
+     "Origin": "Unknown",
+     "PathClass": "Unknown",
+     "NonDefault": true,
+     "Action": {
+      "Path": "HKLM\\SOFTWARE\\Microsoft\\Active Setup\\Installed Components\\{A1B2C3D4-0000-4000-8000-00000000BEEF}",
+      "Name": "StubPath",
+      "Exists": false,
+      "Data": null,
+      "CheckId": "PERS-ASEP"
+     }
+    }
+   ]
+  },
+  {
    "label": "Active Setup: unsigned program under a made-up component id",
    "cls": "positive",
    "src": "T1547.014",
@@ -24446,6 +24702,369 @@
      "Name": "Service failure command: Spooler",
      "Location": "HKLM\\SYSTEM\\CurrentControlSet\\Services\\Spooler [FailureCommand]",
      "Command": "C:\\ProgramData\\f.exe",
+     "State": "",
+     "Score": 20,
+     "Severity": "High",
+     "FindingText": "PERS-ASEP",
+     "ActionText": "",
+     "Origin": "Missing",
+     "PathClass": "ProgramData",
+     "NonDefault": true,
+     "Action": null
+    }
+   ]
+  },
+  {
+   "label": "service failure commands that Windows 10 22H2 ships",
+   "cls": "negative",
+   "src": "Windows 10 22H2 (19045), read on a stock install",
+   "admin": true,
+   "reg": [
+    {
+     "key": "HKLM\\SYSTEM\\CurrentControlSet\\Services\\MSiSCSI",
+     "values": [
+      [
+       "ImagePath",
+       "ExpandString",
+       "%SystemRoot%\\System32\\svchost.exe -k netsvcs -p"
+      ],
+      [
+       "FailureCommand",
+       "String",
+       "customScript.cmd"
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SYSTEM\\CurrentControlSet\\Services\\WEPHOSTSVC",
+     "values": [
+      [
+       "ImagePath",
+       "ExpandString",
+       "%SystemRoot%\\system32\\svchost.exe -k WepHostSvcGroup"
+      ],
+      [
+       "FailureCommand",
+       "String",
+       "not used"
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows\\Defrag",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows\\Defrag\\ScheduledDefrag",
+     "values": [
+      [
+       "Id",
+       "String",
+       "{2E1D1D5A-0001-4000-8000-000000000001}"
+      ],
+      [
+       "Index",
+       "DWord",
+       3
+      ],
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\GoogleUpdateTaskMachineCore",
+     "values": [
+      [
+       "Id",
+       "String",
+       "{2E1D1D5A-0002-4000-8000-000000000002}"
+      ],
+      [
+       "Index",
+       "DWord",
+       2
+      ],
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    }
+   ],
+   "sigs": {},
+   "tasks": [],
+   "errors": [],
+   "items": []
+  },
+  {
+   "label": "service failure command: the one of MSiSCSI set on another service",
+   "cls": "positive",
+   "src": "ATT&CK T1574.011: Windows stores this command for MSiSCSI only",
+   "admin": true,
+   "reg": [
+    {
+     "key": "HKLM\\SYSTEM\\CurrentControlSet\\Services\\Spooler",
+     "values": [
+      [
+       "ImagePath",
+       "ExpandString",
+       "%SystemRoot%\\System32\\spoolsv.exe"
+      ],
+      [
+       "FailureCommand",
+       "String",
+       "customScript.cmd"
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows\\Defrag",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows\\Defrag\\ScheduledDefrag",
+     "values": [
+      [
+       "Id",
+       "String",
+       "{2E1D1D5A-0001-4000-8000-000000000001}"
+      ],
+      [
+       "Index",
+       "DWord",
+       3
+      ],
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\GoogleUpdateTaskMachineCore",
+     "values": [
+      [
+       "Id",
+       "String",
+       "{2E1D1D5A-0002-4000-8000-000000000002}"
+      ],
+      [
+       "Index",
+       "DWord",
+       2
+      ],
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    }
+   ],
+   "sigs": {},
+   "tasks": [],
+   "errors": [],
+   "items": [
+    {
+     "Kind": "Persistence",
+     "Name": "Service failure command: Spooler",
+     "Location": "HKLM\\SYSTEM\\CurrentControlSet\\Services\\Spooler [FailureCommand]",
+     "Command": "customScript.cmd",
+     "State": "",
+     "Score": 0,
+     "Severity": "High",
+     "FindingText": "PERS-ASEP",
+     "ActionText": "",
+     "Origin": "Unknown",
+     "PathClass": "Unknown",
+     "NonDefault": true,
+     "Action": null
+    }
+   ]
+  },
+  {
+   "label": "service failure command: MSiSCSI pointed at a program in ProgramData",
+   "cls": "positive",
+   "src": "ATT&CK T1574.011",
+   "admin": true,
+   "reg": [
+    {
+     "key": "HKLM\\SYSTEM\\CurrentControlSet\\Services\\MSiSCSI",
+     "values": [
+      [
+       "FailureCommand",
+       "String",
+       "C:\\ProgramData\\customScript.cmd"
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows\\Defrag",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows\\Defrag\\ScheduledDefrag",
+     "values": [
+      [
+       "Id",
+       "String",
+       "{2E1D1D5A-0001-4000-8000-000000000001}"
+      ],
+      [
+       "Index",
+       "DWord",
+       3
+      ],
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\GoogleUpdateTaskMachineCore",
+     "values": [
+      [
+       "Id",
+       "String",
+       "{2E1D1D5A-0002-4000-8000-000000000002}"
+      ],
+      [
+       "Index",
+       "DWord",
+       2
+      ],
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    }
+   ],
+   "sigs": {},
+   "tasks": [],
+   "errors": [],
+   "items": [
+    {
+     "Kind": "Persistence",
+     "Name": "Service failure command: MSiSCSI",
+     "Location": "HKLM\\SYSTEM\\CurrentControlSet\\Services\\MSiSCSI [FailureCommand]",
+     "Command": "C:\\ProgramData\\customScript.cmd",
      "State": "",
      "Score": 20,
      "Severity": "High",
