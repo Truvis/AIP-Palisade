@@ -599,13 +599,96 @@ function Set-PlSmbState {
 #endregion
 
 #region ---- Optional features
+function Test-PlDismModuleUsable {
+    <#
+    .SYNOPSIS
+        Returns $false when the DISM cmdlets cannot work in this PowerShell, so features are read and changed
+        with dism.exe instead.
+    .DESCRIPTION
+        In PowerShell 7.7 installed from the Microsoft Store (a packaged app, under WindowsApps), every DISM
+        cmdlet failed with "Class not registered" after about 133 seconds on Windows 10 22H2, while dism.exe
+        answered in under a second. Packaged PowerShell goes to dism.exe at once; elsewhere a cmdlet that has
+        failed once in this process is not tried again.
+    #>
+    if ($script:Pl.ContainsKey('DismFailed')) { return $false }
+    return (([string]$PSHOME).IndexOf('\WindowsApps\', [StringComparison]::OrdinalIgnoreCase) -lt 0)
+}
+
+function Set-PlDismFailed {
+    <#
+    .SYNOPSIS
+        Notes that a DISM cmdlet failed in this process, so the rest of it uses dism.exe.
+    .PARAMETER Message
+        The error of the cmdlet, for the log.
+    #>
+    param([string]$Message)
+    if ($script:Pl.ContainsKey('DismFailed')) { return }
+    $script:Pl['DismFailed'] = $Message
+    Write-PlLog ('The DISM cmdlets failed ({0}); optional features are read and changed with dism.exe.' -f $Message) 'Warn'
+}
+
+function Get-PlDismList {
+    <#
+    .SYNOPSIS
+        Lists every optional feature or feature on demand with dism.exe: @{ Name; State }, the state spelled as
+        the DISM cmdlets spell it.
+    .DESCRIPTION
+        Reads the table of "dism.exe /English /Online /Get-Features" (or /Get-Capabilities): one row
+        "name | state" each, under a header row and between rows of dashes. "Disabled with Payload Removed"
+        becomes DisabledWithPayloadRemoved and "Not Present" NotPresent, the names of the cmdlets' states.
+    .PARAMETER Kind
+        Features or Capabilities.
+    #>
+    param([ValidateSet('Features', 'Capabilities')][string]$Kind)
+    $r = Invoke-PlNative -FilePath (Get-PlSystemTool 'dism.exe') -Arguments @('/English', '/Online', ('/Get-' + $Kind), '/Format:Table')
+    if ($r.ExitCode -ne 0) { throw ('dism.exe /Get-{0} failed with exit code {1}: {2}' -f $Kind, $r.ExitCode, ((@($r.Output) | Where-Object { $_ }) -join ' ')) }
+    $n = 0
+    foreach ($line in @($r.Output)) {
+        $parts = ([string]$line).Split('|')
+        if ($parts.Length -ne 2) { continue }
+        $name = $parts[0].Trim(); $state = $parts[1].Trim()
+        if (-not $name -or -not $state -or $name.Trim('-') -eq '' -or $state -eq 'State') { continue }
+        $words = @($state -split ' ' | Where-Object { $_ } | ForEach-Object { $_.Substring(0, 1).ToUpperInvariant() + $_.Substring(1) })
+        $n++
+        [pscustomobject]@{ Name = $name; State = ($words -join '') }
+    }
+    if ($n -eq 0) { throw ('dism.exe /Get-{0} listed nothing.' -f $Kind) }
+}
+
+function Invoke-PlDismChange {
+    <#
+    .SYNOPSIS
+        Runs one change of dism.exe on the running Windows without restarting; exit code 3010 (restart needed)
+        is success.
+    .PARAMETER Arguments
+        The command and its options after /Online, for example /Disable-Feature /FeatureName:TFTP.
+    #>
+    param([string[]]$Arguments)
+    $r = Invoke-PlNative -FilePath (Get-PlSystemTool 'dism.exe') -Arguments (@('/English', '/Online') + $Arguments + @('/NoRestart'))
+    if ($r.ExitCode -ne 0 -and $r.ExitCode -ne 3010) { throw ('dism.exe {0} failed with exit code {1}: {2}' -f ($Arguments -join ' '), $r.ExitCode, ((@($r.Output) | Where-Object { $_ }) -join ' ')) }
+}
+
 function Initialize-PlFeatureCache {
     <#
     .SYNOPSIS
         Reads the state of all Windows optional features in one call and caches it.
+    .DESCRIPTION
+        With the DISM cmdlets where they work, else with dism.exe (Test-PlDismModuleUsable). Without elevation
+        both refuse, and the error is thrown.
     #>
     $t = (New-PlMap)
-    foreach ($f in @(Get-WindowsOptionalFeature -Online -ErrorAction Stop)) { $t[([string]$f.FeatureName).ToUpperInvariant()] = [string]$f.State }
+    if (Test-PlDismModuleUsable) {
+        try {
+            foreach ($f in @(Get-WindowsOptionalFeature -Online -ErrorAction Stop)) { $t[([string]$f.FeatureName).ToUpperInvariant()] = [string]$f.State }
+            $script:Pl.Cache['Features'] = $t
+            return
+        }
+        catch {
+            if (-not $script:Pl.IsAdmin) { throw }
+            Set-PlDismFailed -Message $_.Exception.Message
+        }
+    }
+    foreach ($f in @(Get-PlDismList -Kind Features)) { $t[([string]$f.Name).ToUpperInvariant()] = [string]$f.State }
     $script:Pl.Cache['Features'] = $t
 }
 
@@ -654,7 +737,16 @@ function Initialize-PlCapabilityCache {
         Reads all features on demand in one call and caches name and state by upper-case identity.
     #>
     $t = (New-PlMap)
-    foreach ($c in @(Get-WindowsCapability -Online -ErrorAction Stop)) {
+    $list = $null
+    if (Test-PlDismModuleUsable) {
+        try { $list = @(Get-WindowsCapability -Online -ErrorAction Stop) }
+        catch {
+            if (-not $script:Pl.IsAdmin) { throw }
+            Set-PlDismFailed -Message $_.Exception.Message
+        }
+    }
+    if ($null -eq $list) { $list = @(Get-PlDismList -Kind Capabilities) }
+    foreach ($c in $list) {
         $t[([string]$c.Name).ToUpperInvariant()] = [pscustomobject]@{ Name = [string]$c.Name; State = [string]$c.State }
     }
     $script:Pl.Cache['Capabilities'] = $t
@@ -708,7 +800,13 @@ function Set-PlCapabilityState {
     $c = Find-PlCapability -Name $Name
     $script:Pl.Cache.Remove('Capabilities')
     if ($null -eq $c) { throw "Feature on demand '$Name' is not offered on this PC." }
-    if ([string](Get-PlField $Desired 'State') -eq 'Enabled') { Add-WindowsCapability -Online -Name ([string]$c.Name) -ErrorAction Stop | Out-Null }
+    $add = ([string](Get-PlField $Desired 'State') -eq 'Enabled')
+    if (-not (Test-PlDismModuleUsable)) {
+        if ($add) { Invoke-PlDismChange -Arguments @('/Add-Capability', ('/CapabilityName:' + [string]$c.Name)) }
+        else { Invoke-PlDismChange -Arguments @('/Remove-Capability', ('/CapabilityName:' + [string]$c.Name)) }
+        return
+    }
+    if ($add) { Add-WindowsCapability -Online -Name ([string]$c.Name) -ErrorAction Stop | Out-Null }
     else { Remove-WindowsCapability -Online -Name ([string]$c.Name) -ErrorAction Stop | Out-Null }
 }
 
@@ -721,6 +819,7 @@ function Get-PlFeatureState {
     #>
     param([string]$Name)
     if (Test-PlCapabilityName $Name) { return (Get-PlCapabilityState -Name $Name) }
+    if (-not $script:Pl.Cache.ContainsKey('Features') -and -not (Test-PlDismModuleUsable)) { Initialize-PlFeatureCache }
     if ($script:Pl.Cache.ContainsKey('Features')) {
         $t = $script:Pl.Cache['Features']
         $k = $Name.ToUpperInvariant()
@@ -730,7 +829,10 @@ function Get-PlFeatureState {
     try { $f = Get-WindowsOptionalFeature -Online -FeatureName $Name -ErrorAction Stop }
     catch {
         if (-not $script:Pl.IsAdmin) { throw }
-        return [pscustomobject]@{ Exists = $false; State = $null }
+        # Elevated, the cmdlet fails only when DISM cannot be used (a name it does not know gives nothing):
+        # answering "not present" would pass a check unread. dism.exe gives the answer, or its own error.
+        Set-PlDismFailed -Message $_.Exception.Message
+        return (Get-PlFeatureState -Name $Name)
     }
     if ($null -eq $f) { return [pscustomobject]@{ Exists = $false; State = $null } }
     return [pscustomobject]@{ Exists = $true; State = (ConvertTo-PlFeatureState ([string]$f.State)) }
@@ -748,6 +850,12 @@ function Set-PlFeatureState {
     param([string]$Name, $Desired)
     if (Test-PlCapabilityName $Name) { Set-PlCapabilityState -Name $Name -Desired $Desired; return }
     $state = [string](Get-PlField $Desired 'State')
+    if (-not (Test-PlDismModuleUsable)) {
+        if ($state -eq 'Enabled') { Invoke-PlDismChange -Arguments @('/Enable-Feature', ('/FeatureName:' + $Name), '/All') }
+        elseif ($state -eq 'DisabledWithPayloadRemoved') { Invoke-PlDismChange -Arguments @('/Disable-Feature', ('/FeatureName:' + $Name), '/Remove') }
+        else { Invoke-PlDismChange -Arguments @('/Disable-Feature', ('/FeatureName:' + $Name)) }
+        return
+    }
     if ($state -eq 'Enabled') { Enable-WindowsOptionalFeature -Online -FeatureName $Name -All -NoRestart -ErrorAction Stop | Out-Null }
     elseif ($state -eq 'DisabledWithPayloadRemoved') { Disable-WindowsOptionalFeature -Online -FeatureName $Name -Remove -NoRestart -ErrorAction Stop | Out-Null }
     else { Disable-WindowsOptionalFeature -Online -FeatureName $Name -NoRestart -ErrorAction Stop | Out-Null }

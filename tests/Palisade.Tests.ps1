@@ -657,6 +657,54 @@ Describe 'Providers added in 1.3 (features on demand, event log enablement, TPM+
         try { (Get-PlCapabilityState -Name 'VBSCRIPT~~~~').State | Should -Be 'Enabled' }
         finally { $script:Pl.Cache.Remove('Capabilities') }
     }
+    It 'reads the feature tables of dism.exe, with each state spelled as the DISM cmdlets spell it' {
+        # The rows as dism.exe 10.0.19041 writes them, under its banner, header and rows of dashes.
+        Mock Invoke-PlNative {
+            $rows = @('', 'Deployment Image Servicing and Management tool', 'Version: 10.0.19041.3636', '', '------------- | ------',
+                'Feature Name  | State', '------------- | ------', 'TFTP          | Disabled', 'SMB1Protocol  | Disabled with Payload Removed',
+                'NetFx3        | Enable Pending', 'Capability Identity | State', 'SNMP.Client~~~~0.0.1.0 | Not Present', '', 'The operation completed successfully.')
+            [pscustomobject]@{ ExitCode = 0; Output = $rows }
+        }
+        $l = @(Get-PlDismList -Kind Features)
+        ($l | ForEach-Object { $_.Name + '=' + $_.State }) -join ',' | Should -Be 'TFTP=Disabled,SMB1Protocol=DisabledWithPayloadRemoved,NetFx3=EnablePending,SNMP.Client~~~~0.0.1.0=NotPresent'
+        Mock Invoke-PlNative { [pscustomobject]@{ ExitCode = 740; Output = @('Error: 740', 'Elevated permissions are required to run DISM.') } }
+        { Get-PlDismList -Kind Capabilities } | Should -Throw '*exit code 740*'
+    }
+    It 'reads a feature with dism.exe when the DISM cmdlets fail elevated, and does not call it absent' {
+        # Seen with PowerShell 7.7 from the Microsoft Store: every cmdlet failed with "Class not registered".
+        $admin = $script:Pl.IsAdmin
+        try {
+            $script:Pl.IsAdmin = $true; $script:Pl.Remove('DismFailed'); Clear-PlCache -Kind Feature
+            Mock Test-PlDismModuleUsable { -not $script:Pl.ContainsKey('DismFailed') }
+            Mock Get-WindowsOptionalFeature { throw (New-Object System.Runtime.InteropServices.COMException('Class not registered')) }
+            Mock Invoke-PlNative { [pscustomobject]@{ ExitCode = 0; Output = @('Feature Name | State', 'MicrosoftWindowsPowerShellV2Root | Enabled') } }
+            $s = Get-PlFeatureState -Name 'MicrosoftWindowsPowerShellV2Root'
+            $s.Exists | Should -BeTrue
+            $s.State | Should -Be 'Enabled'
+            $script:Pl.ContainsKey('DismFailed') | Should -BeTrue
+            (Get-PlFeatureState -Name 'TelnetClient').Exists | Should -BeFalse
+        }
+        finally { $script:Pl.IsAdmin = $admin; $script:Pl.Remove('DismFailed'); Clear-PlCache -Kind Feature }
+    }
+    It 'changes features and features on demand with dism.exe once the DISM cmdlets have failed' {
+        $script:DismArgs = New-Object System.Collections.Generic.List[string]
+        try {
+            $script:Pl['DismFailed'] = 'test'
+            Mock Invoke-PlNative { $script:DismArgs.Add(($Arguments -join ' ')); [pscustomobject]@{ ExitCode = 3010; Output = @() } }
+            Mock Find-PlCapability { [pscustomobject]@{ Name = 'SNMP.Client~~~~0.0.1.0'; State = 'Installed' } }
+            Set-PlFeatureState -Name 'TFTP' -Desired ([pscustomobject]@{ Exists = $true; State = 'Disabled' })
+            Set-PlFeatureState -Name 'SMB1Protocol' -Desired ([pscustomobject]@{ Exists = $true; State = 'DisabledWithPayloadRemoved' })
+            Set-PlFeatureState -Name 'TelnetClient' -Desired ([pscustomobject]@{ Exists = $true; State = 'Enabled' })
+            Set-PlFeatureState -Name 'SNMP.Client~~~~' -Desired ([pscustomobject]@{ Exists = $true; State = 'Disabled' })
+            (@($script:DismArgs) -join ' | ') | Should -Be ((@('/English /Online /Disable-Feature /FeatureName:TFTP /NoRestart',
+                '/English /Online /Disable-Feature /FeatureName:SMB1Protocol /Remove /NoRestart',
+                '/English /Online /Enable-Feature /FeatureName:TelnetClient /All /NoRestart',
+                '/English /Online /Remove-Capability /CapabilityName:SNMP.Client~~~~0.0.1.0 /NoRestart')) -join ' | ')
+            Mock Invoke-PlNative { [pscustomobject]@{ ExitCode = 87; Output = @('Error: 87') } }
+            { Set-PlFeatureState -Name 'TFTP' -Desired ([pscustomobject]@{ Exists = $true; State = 'Disabled' }) } | Should -Throw '*exit code 87*'
+        }
+        finally { $script:Pl.Remove('DismFailed') }
+    }
     It 'keys, labels and formats event log enablement apart from its size' {
         $e = [pscustomobject]@{ kind = 'EventLog'; log = 'Microsoft-Windows-TaskScheduler/Operational'; prop = 'Enabled' }
         $z = [pscustomobject]@{ kind = 'EventLog'; log = 'Security' }
