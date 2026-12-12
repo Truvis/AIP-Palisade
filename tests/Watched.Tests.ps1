@@ -244,6 +244,11 @@ Describe 'The rule of a watched location' {
             foreach ($key in @($e.keys)) {
                 $path = [string]$key
                 if ([string]$e.mode -in @('subkeys', 'subvalues')) { $path += '\Sample' }
+                if ([string]$e.mode -eq 'subsubkeys') {
+                    $path += '\Sample'
+                    if ([string](Get-PlField $e 'mid' '')) { $path += '\' + [string]$e.mid }
+                    $path += '\Sample2'
+                }
                 $names = @($e.names | ForEach-Object { [string]$_ })
                 if ($names.Count -eq 0) { $names = @('Sample') }
                 foreach ($n in $names) { Test-PlInvAllowed -Path $path -Name $n | Should -BeTrue -Because ('{0} [{1}]' -f $path, $n) }
@@ -255,6 +260,7 @@ Describe 'The rule of a watched location' {
         Test-PlInvAllowed -Path 'HKCU\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders' -Name 'Desktop' | Should -BeFalse
         Test-PlInvAllowed -Path 'HKCU\Control Panel\Desktop' -Name 'Wallpaper' | Should -BeFalse
         Test-PlInvAllowed -Path 'HKCU\Software\Classes\txtfile\shell\open\command' -Name '' | Should -BeFalse
+        Test-PlInvAllowed -Path 'HKCU\Software\Classes\ActivatableClasses\Package\P\Server\App' -Name 'DebugPath' | Should -BeFalse
     }
 
     It 'is fed to the checks that report it' {

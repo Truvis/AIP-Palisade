@@ -491,7 +491,7 @@ Describe 'A check for a setting that only newer Windows has does not apply to ol
     }
 
     It 'gives every setting of the first-build table a check that carries the condition' {
-        $want = @{ 22000 = 0; 22621 = 28; 26100 = 26 }
+        $want = @{ 22000 = 1; 22621 = 28; 26100 = 26 }
         foreach ($b in $want.Keys) {
             @((Get-PlCatalog).checks | Where-Object { [int](Get-PlField (Get-PlField $_ 'applies') 'minBuild' 0) -eq $b }).Count | Should -Be $want[$b] -Because ('build ' + $b)
         }

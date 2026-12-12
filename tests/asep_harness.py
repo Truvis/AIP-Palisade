@@ -437,21 +437,50 @@ def watched_places(entry, key, reg, opts=None):
     mode = entry['mode']
     if mode in ('value', 'values'):
         return [(key, '')], False
-    deep = '' if opts.get('no_deep') else entry.get('deep', '')
-    skip = entry.get('skipSubRe', '')
     places = []
+    over = False
+    if mode == 'tree':
+        level = [(key, '')]
+        if not opts.get('tree_no_root'):
+            places.append((key, ''))
+        depth = 1 if opts.get('tree_one_level') else entry.get('depth', 1)
+        for _ in range(depth):
+            nxt = []
+            for node, ntail in level:
+                subs = reg.subkeys(node)[:LIMIT + 1]
+                over = over or len(subs) > LIMIT
+                for sub in subs[:LIMIT]:
+                    if len(places) >= LIMIT:
+                        over = True
+                        break
+                    pl = (node + '\\' + sub, (ntail + '\\' + sub) if ntail else sub)
+                    places.append(pl)
+                    nxt.append(pl)
+            level = nxt
+            if not level:
+                break
+        return places, over
+    deep = '' if opts.get('no_deep') else entry.get('deep', '')
+    deep_only = entry.get('deepOnly', False) and not opts.get('no_deep_only')
+    mid = '' if opts.get('no_mid') else entry.get('mid', '')
+    skip = entry.get('skipSubRe', '')
+    only = '' if opts.get('no_only_sub') else entry.get('onlySubRe', '')
     subs = reg.subkeys(key)[:LIMIT + 1]
     over = len(subs) > LIMIT
     for sub in subs[:LIMIT]:
         if skip and re.search(skip, sub):
             continue
+        if only and not re.search(only, sub):
+            continue
         if mode == 'subsubkeys':
-            inner = reg.subkeys(key + '\\' + sub)[:LIMIT + 1]
+            at = sub + ('\\' + mid if mid else '')
+            inner = reg.subkeys(key + '\\' + at)[:LIMIT + 1]
             over = over or len(inner) > LIMIT
             for s2 in inner[:LIMIT]:
-                places.append((key + '\\' + sub + '\\' + s2, sub + '\\' + s2))
+                places.append((key + '\\' + at + '\\' + s2, at + '\\' + s2))
             continue
-        places.append((key + '\\' + sub, sub))
+        if not (deep and deep_only):
+            places.append((key + '\\' + sub, sub))
         if deep:
             places.append((key + '\\' + sub + '\\' + deep, sub + '\\' + deep))
     return places, over
@@ -508,7 +537,7 @@ def watched_content(entry, path, tail, reg, env=None, opts=None):
     for v in reg.values(path):
         vn = v['Name']
         probe = vn if opts.get('case_sensitive_names') else vn.lower()
-        if mode in ('value', 'subkeys', 'subsubkeys') and probe not in names:
+        if mode in ('value', 'subkeys', 'subsubkeys', 'tree') and probe not in names:
             continue
         if entry.get('skipNameRe') and re.search(entry['skipNameRe'], vn) and not opts.get('no_skip_name'):
             continue
@@ -1352,6 +1381,78 @@ world('Remote Desktop client add-in: an unsigned DLL', 'positive', [K(MSTSC + '\
       flag={'Remote Desktop client add-in: vc': 'High'}, src='the documented virtual channel add-in registration')
 world('Remote Desktop client: the list of recent servers', 'negative', [K(MSTSC, S('MRU0', 'server01'))])
 
+# --- 1.21.0: Windows 11 (docs/REVIEW.md, 1.21.0; stock values read on Windows 11 Enterprise 24H2)
+PKG = 'Microsoft.WindowsCalculator_11.2405.2.0_x64__8wekyb3d8bbwe'
+world('packaged app debugger: a program in a public folder', 'positive', [K('HKCU\\' + CV + '\\PackagedAppXDebug\\' + PKG, S('', 'C:\\Users\\Public\\dbg.exe -p %1'))],
+      flag={'Packaged app debugger: ' + PKG: 'High'}, src='dissect appxdebugkeys; IPackageDebugSettings::EnableDebugging')
+world('packaged app debugger: the key without a command', 'negative', [K('HKCU\\' + CV + '\\PackagedAppXDebug\\' + PKG)])
+ACT = 'HKCU\\Software\\Classes\\ActivatableClasses\\Package\\' + PKG
+world('packaged app debugger for one application', 'positive', [K(ACT + '\\DebugInformation\\App', S('DebugPath', 'C:\\Users\\alice\\AppData\\Local\\d.exe'))],
+      flag={'Packaged app debugger (activation): ' + PKG + '\\DebugInformation\\App': 'High'}, src='dissect appxdebugkeys')
+world('activatable classes of a package without debugger', 'negative',
+      [K(ACT + '\\ActivatableClassId\\App.AppX1', S('ActivationType', 0, 'DWord')), K(ACT + '\\Server\\App.AppX1', S('DebugPath', 'C:\\x.exe'), S('ExePath', 'C:\\Program Files\\WindowsApps\\' + PKG + '\\Calculator.exe'))])
+APPX = 'HKCU\\Software\\Classes\\AppXypsaf9f1qserqevf0sws76dx4k9a5206'
+world('packaged app class: open command replaced by a program in a public folder', 'positive',
+      [K(APPX, S('', 'Feedback Hub')), K(APPX + '\\Shell\\open\\command', S('', 'C:\\Users\\Public\\fb.exe'))],
+      flag={'Packaged app open command: AppXypsaf9f1qserqevf0sws76dx4k9a5206\\Shell\\open\\command': 'High'}, src='Sigma registry_event_narrator_feedback_persistance')
+world('packaged app class: open command through cmd (WSReset)', 'variation',
+      [K('HKCU\\Software\\Classes\\AppX82a6gwre4fdg3bt635tn5ctqjf8msdd2\\Shell\\open\\command', S('', 'cmd.exe /c start C:\\Users\\Public\\u.exe'), S('DelegateExecute', ''))],
+      sigs={'cmd.exe': WIN}, flag={'Packaged app open command: AppX82a6gwre4fdg3bt635tn5ctqjf8msdd2\\Shell\\open\\command': 'High'}, of='packaged app class: open command replaced by a program in a public folder')
+world('packaged app classes as Windows 11 24H2 has them', 'negative',
+      [K('HKCU\\Software\\Classes\\AppX00cxna6tr6vpyz6mbhxgnf0gkenmd6s5', S('', 'Copilot')),
+       K('HKCU\\Software\\Classes\\AppX00cxna6tr6vpyz6mbhxgnf0gkenmd6s5\\Shell\\open\\command', S('DelegateExecute', '{4ED3A719-CEA8-4BD9-910D-E252F997AFC2}')),
+       K('HKCU\\Software\\Classes\\AppX0b9ewq5xk9t9kzqzv8m1hd0prq09f1ct\\Shell\\open\\command',
+         S('', '"C:\\Program Files\\WindowsApps\\Microsoft.DesktopAppInstaller_1.27.350.0_x64__8wekyb3d8bbwe\\winget.exe" configure "%1" --wait')),
+       K('HKCU\\Software\\Classes\\AppX1ae8xbh6j0dz4m4hzynv0sr0gtb7fdyd\\Shell\\open\\command', S('', '"C:\\Windows\\SystemApps\\Microsoft.Windows.Search_cw5n1h2txyewy\\SearchApp.exe"'))])
+world('packaged app class: a WindowsApps path that climbs out', 'variation',
+      [K('HKCU\\Software\\Classes\\AppX0b9ewq5xk9t9kzqzv8m1hd0prq09f1ct\\Shell\\open\\command', S('', '"C:\\Program Files\\WindowsApps\\..\\..\\Users\\Public\\x.exe"'))],
+      flag={'Packaged app open command: AppX0b9ewq5xk9t9kzqzv8m1hd0prq09f1ct\\Shell\\open\\command': 'High'}, of='packaged app class: open command replaced by a program in a public folder')
+LXSS = 'HKLM\\' + CV + '\\Lxss\\MSI'
+world('WSL install location moved to a public folder', 'positive', [K(LXSS, S('InstallLocation', 'C:\\Users\\Public\\wsl\\'))],
+      flag={'WSL install location': 'High'}, src='Sigma registry_set_wsl_installlocation_registry_key_modification')
+world('WSL install location as WSL writes it', 'negative', [K(LXSS, S('InstallLocation', 'C:\\Program Files\\WSL\\'), S('Version', '2.6.1.0'))])
+world('WSL install location in its Store package or through a variable', 'negative',
+      [K(LXSS, S('InstallLocation', '%ProgramFiles%\\WSL', 'ExpandString'))])
+world('WSL install location: the Store package folder', 'negative',
+      [K(LXSS, S('InstallLocation', 'C:\\Program Files\\WindowsApps\\MicrosoftCorporationII.WindowsSubsystemForLinux_2.6.1.0_x64__8wekyb3d8bbwe'))])
+ATS = 'HKLM\\' + NTCV + '\\Accessibility\\ATs'
+world('assistive technology: an unsigned program', 'positive', [K(ATS + '\\Contoso_Reader_v1', S('StartExe', 'C:\\ProgramData\\reader\\reader.exe'), S('ATExe', 'reader.exe'))],
+      sigs={'reader.exe': UNSIGNED}, flag={'Assistive technology: Contoso_Reader_v1': 'High'}, src='Microsoft Learn, Assistive Technology registration; ATT&CK T1546.008')
+world('assistive technologies as Windows 11 24H2 registers them', 'negative',
+      [K(ATS + '\\Narrator', S('StartExe', '%SystemRoot%\\System32\\Narrator.exe', 'ExpandString')), K(ATS + '\\animations', S('StartExe', '13')),
+       K(ATS + '\\cursorscheme', S('StartExe', '')), K(ATS + '\\SpeechReco', S('StartExe', '%SystemRoot%\\speech\\common\\sapisvr.exe', 'ExpandString'))],
+      sigs={'narrator.exe': WIN, 'sapisvr.exe': WIN})
+world('assistive technology of a signed product', 'review', [K(ATS + '\\Vendor_ScreenReader_v2', S('StartExe', 'C:\\Program Files\\Vendor\\sr.exe'))],
+      sigs={'sr.exe': tp('Vendor Access Ltd')}, flag={'Assistive technology: Vendor_ScreenReader_v2': 'High'})
+PROV = 'HKLM\\SOFTWARE\\Microsoft\\Provisioning\\Commands'
+world('provisioning command three levels down, as LOLBAS shows it', 'positive', [K(PROV + '\\LOLBin\\dummy1', S('altitude', 1, 'DWord')), K(PROV + '\\LOLBin\\dummy1\\dummy2', S('Commandline', 'calc.exe'))],
+      flag={'Provisioning command: LOLBin\\dummy1\\dummy2': 'High'}, src='LOLBAS Provlaunch')
+world('provisioning command one level down', 'variation', [K(PROV + '\\Pkg', S('CommandLine', 'C:\\Users\\Public\\p.exe'))],
+      flag={'Provisioning command: Pkg': 'High'}, of='provisioning command three levels down, as LOLBAS shows it')
+world('provisioning commands: the key left empty', 'negative', [K(PROV + '\\Pkg\\Step1\\Sub', S('altitude', 1, 'DWord'))])
+world('WebView2 browser folder set for every program of the user', 'positive', [K(HKCU_ENV, S('WEBVIEW2_BROWSER_EXECUTABLE_FOLDER', 'C:\\Users\\Public\\wv'))],
+      flag={'WebView2 browser folder': 'Medium'}, src='Microsoft Learn, WebView2 policies (BrowserExecutableFolder)')
+world('WebView2 browser switches for the whole PC', 'positive', [K(HKLM_ENV, S('WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS', '--remote-debugging-port=9222'))],
+      flag={'WebView2 browser arguments': 'Medium'}, src='INFERENCE')
+WV2 = 'HKLM\\SOFTWARE\\Policies\\Microsoft\\Edge\\WebView2\\BrowserExecutableFolder'
+world('WebView2 browser folder policy for every app', 'positive', [K(WV2, S('*', 'C:\\Users\\Public\\wv'))],
+      flag={'WebView2 browser folder policy: *': 'Medium'}, src='Microsoft Learn, WebView2 policies')
+SYSA = 'HKLM\\SYSTEM\\CurrentControlSet\\Services\\'
+world('Sysmon driver moved off its altitude', 'positive', [K(SYSA + 'SysmonDrv\\Instances\\Sysmon Instance', S('Altitude', '385200'), S('Flags', 0, 'DWord'))],
+      flag={'Sysmon driver altitude: SysmonDrv\\Instances\\Sysmon Instance': 'High'}, src='Shhmon; Sigma registry_set_change_sysmon_driver_altitude')
+world('Sysmon driver installed under a name of its own and moved', 'variation', [K(SYSA + 'SysMonX\\Instances\\Sysmon Instance', S('Altitude', '1'))],
+      flag={'Sysmon driver altitude: SysMonX\\Instances\\Sysmon Instance': 'High'}, of='Sysmon driver moved off its altitude')
+world('Sysmon driver at its altitude, and another minifilter', 'negative',
+      [K(SYSA + 'SysmonDrv\\Instances\\Sysmon Instance', S('Altitude', '385201')), K(SYSA + 'WdFilter', S('Altitude', '328010')),
+       K(SYSA + 'WdFilter\\Instances\\WdFilter Instance', S('Altitude', '328010'))])
+CI = 'HKLM\\SYSTEM\\CurrentControlSet\\Control\\CI'
+world('memory integrity told to block the driver of a security product', 'positive', [K(CI, S('HVCIDisallowedImages', ['WdBoot.sys', 'sysmondrv.sys'], 'MultiString'))],
+      flag={'Drivers blocked by memory integrity: WdBoot.sys': 'High', 'Drivers blocked by memory integrity: sysmondrv.sys': 'High'}, src='Yarden Shafir, OffensiveCon 2023')
+world('memory integrity block list in a subkey of CI', 'variation', [K(CI + '\\Policy', S('HVCIDisallowedImages', 'edrsensor.sys'))],
+      flag={'Drivers blocked by memory integrity: Policy: edrsensor.sys': 'High'}, of='memory integrity told to block the driver of a security product')
+world('code integrity keys as Windows 11 24H2 has them', 'negative',
+      [K(CI + '\\Config', S('VulnerableDriverBlocklistEnable', 1, 'DWord')), K(CI + '\\Policy', S('VerifiedAndReputablePolicyState', 0, 'DWord')), K(CI + '\\Protected')])
+
 # Every case that has no task tree of its own gets the ordinary one, so the tasks collector has something to read.
 for _w in WORLDS:
     if not any(k['key'].lower().startswith(TREE.lower()) for k in _w['reg']) and not _w.get('notree') and 'PERS-TASKS' not in _w.get('errors', []):
@@ -1484,6 +1585,9 @@ def wrong_variants():
         ('W21 what Windows stores without a program is listed', {'no_stock': True}),
         ('W22 what Windows stores in one subkey is accepted in any', {'stock_any_key': True}),
         ('W23 the DLL a function name belongs to is not looked at (Windows 11 24H2 telemetry)', {'no_dll_value': True}),
+        ('W24 a tree is read one level down only', {'tree_one_level': True}), ('W25 a tree is read without its own key', {'tree_no_root': True}),
+        ('W26 the key itself is read beside its deep key', {'no_deep_only': True}), ('W27 the middle key of three levels is not walked', {'no_mid': True}),
+        ('W28 every subkey is read, whatever its name', {'no_only_sub': True}),
     ]
     caught = 0
     for name, opts in variants:

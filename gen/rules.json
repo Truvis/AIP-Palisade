@@ -2584,6 +2584,14 @@
   {
    "pathRe": "(?i)^HKCU\\\\Software\\\\(?:Policies\\\\)?Microsoft\\\\Office\\\\1[456]\\.0\\\\Outlook\\\\WebView\\\\[^\\\\]+$",
    "nameRe": "(?i)^URL$"
+  },
+  {
+   "pathRe": "(?i)^HKCU\\\\Software\\\\Microsoft\\\\Windows\\\\CurrentVersion\\\\PackagedAppXDebug\\\\[^\\\\]+$",
+   "nameRe": "(?i)^$"
+  },
+  {
+   "pathRe": "(?i)^HKCU\\\\Software\\\\Classes\\\\ActivatableClasses\\\\Package\\\\[^\\\\]+\\\\DebugInformation\\\\[^\\\\]+$",
+   "nameRe": "(?i)^DebugPath$"
   }
  ],
  "asep": [
@@ -4490,6 +4498,240 @@
    "why": "An add-in that is not validly signed is registered for the Remote Desktop client, which loads it in every connection",
    "note": "It is removed by uninstalling the product that registered it. By hand, its entry is deleted in Registry Editor at the location shown.",
    "ref": ""
+  },
+  {
+   "id": "appxdebugger",
+   "label": "Packaged app debugger",
+   "keys": [
+    "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\PackagedAppXDebug"
+   ],
+   "mode": "subkeys",
+   "names": [
+    ""
+   ],
+   "kind": "cmd",
+   "trust": "none",
+   "sev": "High",
+   "act": "remove",
+   "attack": "T1546",
+   "check": "PERS-ASEP",
+   "why": "A debugger is set for a packaged app of this user; Windows starts that program every time the app starts, and sets none by itself",
+   "ref": "https://docs.dissect.tools/en/stable/plugins/appxdebugkeys.html"
+  },
+  {
+   "id": "appxdebugpath",
+   "label": "Packaged app debugger (activation)",
+   "keys": [
+    "HKCU\\Software\\Classes\\ActivatableClasses\\Package"
+   ],
+   "mode": "subsubkeys",
+   "mid": "DebugInformation",
+   "names": [
+    "DebugPath"
+   ],
+   "kind": "cmd",
+   "trust": "none",
+   "sev": "High",
+   "act": "remove",
+   "attack": "T1546",
+   "check": "PERS-ASEP",
+   "why": "A debugger is set for an application of a packaged app; Windows starts that program when the application is activated, and sets none by itself",
+   "ref": "https://docs.dissect.tools/en/stable/plugins/appxdebugkeys.html"
+  },
+  {
+   "id": "appxshell",
+   "label": "Packaged app open command",
+   "keys": [
+    "HKCU\\Software\\Classes"
+   ],
+   "mode": "subkeys",
+   "onlySubRe": "(?i)^AppX[0-9a-z]{32}$",
+   "deep": "Shell\\open\\command",
+   "deepOnly": true,
+   "names": [
+    ""
+   ],
+   "normalRe": "(?i)^\"[a-z]:\\\\(?:program files\\\\windowsapps|windows\\\\systemapps)\\\\(?![^\"]*\\\\\\.\\.\\\\)[^\"]+\\.exe\"(?:\\s[^\"]*(?:\"[^\"]*\"[^\"]*)*)?$",
+   "kind": "cmd",
+   "trust": "none",
+   "sev": "High",
+   "act": "none",
+   "attack": "T1546",
+   "check": "PERS-ASEP",
+   "why": "The open command of a packaged app class of this user runs a program outside the folders of packaged apps; Windows runs it in place of the app (the Feedback Hub and WSReset hijacks)",
+   "note": "Delete the (default) value of the command key in Registry Editor; when the key has no DelegateExecute value left, reinstalling or repairing the app puts it back.",
+   "ref": "https://detection.fyi/sigmahq/sigma/windows/registry/registry_event/registry_event_narrator_feedback_persistance/"
+  },
+  {
+   "id": "wslinstall",
+   "label": "WSL install location",
+   "keys": [
+    "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Lxss\\MSI"
+   ],
+   "mode": "value",
+   "names": [
+    "InstallLocation"
+   ],
+   "normalRe": "(?i)^[a-z]:\\\\program files\\\\(?:wsl|windowsapps\\\\microsoftcorporationii\\.windowssubsystemforlinux_[^\\\\]+)\\\\?$",
+   "normalRawRe": "(?i)^%ProgramFiles%\\\\(?:wsl|windowsapps\\\\microsoftcorporationii\\.windowssubsystemforlinux_[^\\\\]+)\\\\?$",
+   "kind": "path",
+   "trust": "none",
+   "sev": "High",
+   "act": "none",
+   "attack": "T1202",
+   "check": "PERS-ASEP",
+   "why": "WSL is registered as installed somewhere other than its own folder; the wsl.exe in System32 runs the wsl.exe it finds there",
+   "note": "Repair or reinstall WSL (wsl --update, or the Windows Subsystem for Linux app), which writes its own folder back.",
+   "ref": "https://detection.fyi/sigmahq/sigma/windows/registry/registry_set/registry_set_wsl_installlocation_registry_key_modification/"
+  },
+  {
+   "id": "assistivetech",
+   "label": "Assistive technology",
+   "keys": [
+    "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Accessibility\\ATs"
+   ],
+   "mode": "subkeys",
+   "names": [
+    "StartExe"
+   ],
+   "normalRe": "^\\d+$",
+   "kind": "cmd",
+   "trust": "windows",
+   "sev": "High",
+   "act": "none",
+   "attack": "T1546.008",
+   "check": "PERS-ASEP",
+   "hideStock": true,
+   "why": "An assistive technology that is not a Windows component is registered; Windows starts it at sign-in and on the sign-in screen when a user turns it on",
+   "note": "An assistive technology is removed by uninstalling its product. By hand, delete its subkey in Registry Editor at the location shown.",
+   "ref": "https://learn.microsoft.com/en-us/windows/win32/winauto/ease-of-access---assistive-technology-registration"
+  },
+  {
+   "id": "provcommand",
+   "label": "Provisioning command",
+   "keys": [
+    "HKLM\\SOFTWARE\\Microsoft\\Provisioning\\Commands"
+   ],
+   "mode": "tree",
+   "depth": 3,
+   "names": [
+    "CommandLine"
+   ],
+   "kind": "cmd",
+   "trust": "none",
+   "sev": "High",
+   "act": "none",
+   "attack": "T1202",
+   "check": "PERS-ASEP",
+   "why": "A command is registered for provlaunch.exe, a signed Windows program that runs it on request; a provisioning package deletes its commands once they have run",
+   "note": "A default Windows has no such value. Delete it in Registry Editor at the location shown once you know what set it.",
+   "ref": "https://lolbas-project.github.io/lolbas/Binaries/Provlaunch/"
+  },
+  {
+   "id": "webview2folder",
+   "label": "WebView2 browser folder",
+   "keys": [
+    "HKCU\\Environment",
+    "HKLM\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Environment"
+   ],
+   "mode": "value",
+   "names": [
+    "WEBVIEW2_BROWSER_EXECUTABLE_FOLDER"
+   ],
+   "kind": "path",
+   "trust": "none",
+   "sev": "Medium",
+   "act": "none",
+   "attack": "T1574",
+   "check": "PERS-ASEP",
+   "why": "Every program of this scope that shows web content through WebView2 is told to load the browser from this folder instead of the installed WebView2 runtime",
+   "note": "Expected only with a fixed-version WebView2 runtime that your organization deploys. Delete the variable under System, Advanced system settings, Environment Variables.",
+   "ref": "https://learn.microsoft.com/en-us/deployedge/microsoft-edge-webview-policies"
+  },
+  {
+   "id": "webview2args",
+   "label": "WebView2 browser arguments",
+   "keys": [
+    "HKCU\\Environment",
+    "HKLM\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Environment"
+   ],
+   "mode": "value",
+   "names": [
+    "WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"
+   ],
+   "kind": "text",
+   "trust": "none",
+   "sev": "Medium",
+   "act": "none",
+   "attack": "T1185",
+   "check": "PERS-ASEP",
+   "why": "Extra browser switches are given to every WebView2 browser of this scope; switches such as a remote debugging port or an extension to load let another program read and drive what the app shows",
+   "note": "Delete the variable under System, Advanced system settings, Environment Variables once you know what set it.",
+   "ref": "https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/webview-features-flags"
+  },
+  {
+   "id": "webview2policy",
+   "label": "WebView2 browser folder policy",
+   "mode": "values",
+   "names": [],
+   "keys": [
+    "HKLM\\SOFTWARE\\Policies\\Microsoft\\Edge\\WebView2\\BrowserExecutableFolder",
+    "HKCU\\Software\\Policies\\Microsoft\\Edge\\WebView2\\BrowserExecutableFolder"
+   ],
+   "kind": "path",
+   "trust": "none",
+   "sev": "Medium",
+   "act": "none",
+   "attack": "T1574",
+   "check": "PERS-ASEP",
+   "why": "A policy makes the apps it names load the WebView2 browser from this folder instead of the installed runtime",
+   "note": "Expected only with a fixed-version WebView2 runtime that your organization deploys; the policy is changed where it is set (Group Policy or Intune).",
+   "ref": "https://learn.microsoft.com/en-us/deployedge/microsoft-edge-webview-policies"
+  },
+  {
+   "id": "sysmonaltitude",
+   "label": "Sysmon driver altitude",
+   "keys": [
+    "HKLM\\SYSTEM\\CurrentControlSet\\Services"
+   ],
+   "mode": "subkeys",
+   "deep": "Instances\\Sysmon Instance",
+   "deepOnly": true,
+   "names": [
+    "Altitude"
+   ],
+   "normalRe": "^385201$",
+   "kind": "text",
+   "trust": "none",
+   "sev": "High",
+   "act": "none",
+   "attack": "T1685",
+   "check": "PERS-ASEP",
+   "why": "The Sysmon driver is registered at an altitude other than its own (385201), so it fails to load when Windows starts and Sysmon records nothing",
+   "note": "Install Sysmon again (sysmon -u, then sysmon -i with your configuration), which writes its altitude back.",
+   "ref": "https://github.com/trustedsec/SysmonCommunityGuide/blob/master/chapters/the-sysmon-driver.md"
+  },
+  {
+   "id": "hvcidisallowed",
+   "label": "Drivers blocked by memory integrity",
+   "keys": [
+    "HKLM\\SYSTEM\\CurrentControlSet\\Control\\CI"
+   ],
+   "mode": "tree",
+   "depth": 2,
+   "names": [
+    "HVCIDisallowedImages"
+   ],
+   "each": ",;",
+   "kind": "text",
+   "trust": "none",
+   "sev": "High",
+   "act": "none",
+   "attack": "T1685",
+   "check": "PERS-ASEP",
+   "why": "Memory integrity is told to block a driver by its file name, a setting Microsoft does not document and Windows does not set; it is used to stop the drivers of security products from loading",
+   "note": "A default Windows has no such value. Delete it in Registry Editor at the location shown once you know what set it.",
+   "ref": "https://github.com/yardenshafir/conference_talks"
   }
  ],
  "asepExtra": [
@@ -4992,6 +5234,68 @@
   }
  ],
  "procDefenderRe": "(?i)^[a-z]:\\\\(?:programdata\\\\microsoft|program files)\\\\windows defender(?: advanced threat protection)?\\\\",
+ "wfpSecurityPrograms": [
+  "amsvc.exe",
+  "cb.exe",
+  "coreserviceshell.exe",
+  "crssvc.exe",
+  "csfalconcontainer.exe",
+  "csfalconservice.exe",
+  "cybereasonav.exe",
+  "cybereasonransomfree.exe",
+  "cylancesvc.exe",
+  "cyserver.exe",
+  "cytray.exe",
+  "cyvrfsrv.exe",
+  "ds_agent.exe",
+  "eiconnector.exe",
+  "ekrn.exe",
+  "elastic-agent.exe",
+  "elastic-endpoint.exe",
+  "endpointbasecamp.exe",
+  "executionpreventionsvc.exe",
+  "filebeat.exe",
+  "fortiedr.exe",
+  "hurukai.exe",
+  "logprocessorservice.exe",
+  "mpdefendercoreservice.exe",
+  "msmpeng.exe",
+  "mssense.exe",
+  "nissrv.exe",
+  "ntrtscan.exe",
+  "qualysagent.exe",
+  "repcli.exe",
+  "repmgr.exe",
+  "repux.exe",
+  "repwav.exe",
+  "repwsc.exe",
+  "securityhealthservice.exe",
+  "sedservice.exe",
+  "sensecncproxy.exe",
+  "senseir.exe",
+  "sensendr.exe",
+  "sensesampleuploader.exe",
+  "sentinelagent.exe",
+  "sentinelagentworker.exe",
+  "sentinelbrowsernativehost.exe",
+  "sentinelhelperservice.exe",
+  "sentinelservicehost.exe",
+  "sentinelstaticengine.exe",
+  "sentinelstaticenginescanner.exe",
+  "sophoshealth.exe",
+  "sspservice.exe",
+  "sysmon.exe",
+  "sysmon64.exe",
+  "taniumclient.exe",
+  "taniumcx.exe",
+  "taniumdetectengine.exe",
+  "tmbmsrv.exe",
+  "tmccsf.exe",
+  "tmlisten.exe",
+  "traps.exe",
+  "winlogbeat.exe",
+  "xagt.exe"
+ ],
  "severityBands": [
   {
    "min": 60,

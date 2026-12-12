@@ -99,6 +99,17 @@ function Read-PlTextHead {
     finally { if ($null -ne $fs) { $fs.Dispose() } }
 }
 
+function Remove-PlJsonComments {
+    <#
+    .SYNOPSIS
+        Returns a JSON text with its // and /* */ comments taken out, the strings left as they are.
+    .PARAMETER Text
+        JSON with comments, as Windows Terminal and Visual Studio Code write their settings.
+    #>
+    param([string]$Text)
+    return [regex]::Replace($Text, '("(?:[^"\\]|\\.)*")|//[^\n]*|/\*[\s\S]*?\*/', '$1')
+}
+
 function Get-PlProfileDirs {
     <#
     .SYNOPSIS
@@ -826,6 +837,33 @@ function Get-PlHideEarlyBoot {
         [void](Complete-PlInvItem $it)
         $it
     }
+    # Reset this PC runs the scripts that ResetConfig.xml in C:\Recovery\OEM names, and keeps that folder, so what is
+    # there survives a reset (docs/REVIEW.md, 1.21.0). Only administrators can open C:\Recovery.
+    $oem = Join-Path ($win.Substring(0, 3)) 'Recovery\OEM'
+    $rcf = Join-Path $oem 'ResetConfig.xml'
+    if ($script:Pl.IsAdmin -and (Test-PlOnDisk -Path $rcf)) {
+        $xml = Read-PlTextHead -Path $rcf -Max 65536
+        foreach ($m in [regex]::Matches($xml, '(?is)<Run\b[^>]*?\bPhase\s*=\s*"([^"]*)"[^>]*>(.*?)</Run>')) {
+            $phase = $m.Groups[1].Value.Trim()
+            $pm = [regex]::Match($m.Groups[2].Value, '(?is)<Path>\s*(.*?)\s*</Path>')
+            $rel = ''
+            if ($pm.Success) { $rel = $pm.Groups[1].Value }
+            $file = ''
+            $text = ''
+            if ($rel) {
+                $file = Join-Path $oem $rel
+                if (Test-PlOnDisk -Path $file) { $text = Read-PlTextHead -Path $file -Max 16384 }
+            }
+            $it = New-PlInvItem -Kind 'Boot' -Name ('Reset this PC script ({0}): {1}' -f $phase, $rel) -Path $file -Command $text -Location $rcf
+            [void](Add-PlTextHits -Item $it -Text $text)
+            Set-PlInvMinSeverity $it 'Medium' 'Reset this PC runs this script while it puts Windows back, and the folder it is in survives the reset'
+            Add-PlFinding $it 'PERS-EARLYBOOT'
+            $it.Detail = 'PC makers put scripts here to install their tools again after a reset. One that is not the maker''s brings malware back after the PC is reset: delete its Run element from ResetConfig.xml, and the script.'
+            $it.NonDefault = $true
+            [void](Complete-PlInvItem $it)
+            $it
+        }
+    }
     $wp = Join-Path $sys 'wpbbin.exe'
     if (Test-PlOnDisk -Path $wp) {
         $it = New-PlInvItem -Kind 'Boot' -Name 'wpbbin.exe (program from the firmware)' -Path $wp -Location $sys
@@ -953,6 +991,41 @@ function Get-PlHideEvasion {
         $it.NonDefault = ([string]$it.Origin -ne 'Windows')
         [void](Complete-PlInvItem $it)
         $it
+    }
+    # Persistent Windows Filtering Platform filters that cut a security product off from the network, as EDRSilencer
+    # and tools like it add. The filtering service keeps each one as a binary value, which holds the name of the
+    # filter and the program it matches as a lowercase device path in UTF-16 (docs/REVIEW.md, 1.21.0). Only
+    # administrators can read the key.
+    if ($script:Pl.IsAdmin) {
+        $wfp = 'HKLM\SYSTEM\CurrentControlSet\Services\BFE\Parameters\Policy\Persistent\Filter'
+        $sec = @((Get-PlRules).wfpSecurityPrograms)
+        foreach ($v in @(Get-PlRegValues -Path $wfp)) {
+            $b = $v.Expanded -as [byte[]]
+            if ($null -eq $b -or $b.Length -lt 8) { continue }
+            $text = ''
+            foreach ($off in 0, 1) {
+                $len = $b.Length - $off
+                $len -= $len % 2
+                $text += [System.Text.Encoding]::Unicode.GetString($b, $off, $len) + "`n"
+            }
+            $silencer = $text.Contains('Custom Outbound Filter')
+            $seen = New-PlMap
+            foreach ($m in [regex]::Matches($text, '(?i)\\device\\[^\x00-\x1f"*<>|]{1,400}?\.exe(?![a-z0-9])')) {
+                $dev = $m.Value.ToLowerInvariant()
+                if ($seen.ContainsKey($dev)) { continue }
+                $seen[$dev] = $true
+                $leaf = Get-PlLeafName -Path $dev
+                if (-not $silencer -and $sec -notcontains $leaf) { continue }
+                $it = New-PlInvItem -Kind 'Defense' -Name ('Network blocked for ' + $leaf) -Command $dev -Location ($wfp + ' [' + $v.Name + ']')
+                if ($sec -contains $leaf) { Set-PlInvMinSeverity $it 'High' ('A filter that stays after a restart cuts ' + $leaf + ', a program of a security product, off from the network: it keeps running but can no longer report or get updates') }
+                else { Set-PlInvMinSeverity $it 'High' 'A filter that stays after a restart cuts a program off from the network, and has the name EDRSilencer gives its filters' }
+                Add-PlFinding $it 'PERS-EVASION'
+                $it.Detail = 'EDRSilencer and tools like it add these filters so that security products stop reporting without being stopped. netsh wfp show filters verbose=on lists them; the Windows Filtering Platform API removes one, or delete this value and restart Windows.'
+                $it.NonDefault = $true
+                [void](Complete-PlInvItem $it)
+                $it
+            }
+        }
     }
     $ci = Join-Path ([Environment]::GetFolderPath('System')) 'CodeIntegrity'
     $sip = Join-Path $ci 'SiPolicy.p7b'

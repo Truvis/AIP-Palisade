@@ -2169,6 +2169,107 @@ Describe 'Reads that fail are said, never taken as safe (1.13.0)' {
         $r = Invoke-PlCheck -Check (Get-PlCheckById $Id) -Inventory $null
         if ($Status -eq 'NotPass') { $r.Status | Should -BeIn @('Warn', 'Fail') } else { $r.Status | Should -Be $Status }
     }
+    It 'reads the 1.20 registry settings as their pages state: <Id> <Value> is <Status>' -TestCases @(
+        @{ Id = 'CRED-RESTRICTDELEG'; Value = $null; Status = 'NotPass' }
+        @{ Id = 'CRED-RESTRICTDELEG'; Value = 0; Status = 'NotPass' }
+        @{ Id = 'CRED-RESTRICTDELEG'; Value = 1; Status = 'Pass' }
+        @{ Id = 'NET-KERBARMOR'; Value = $null; Status = 'NotPass' }
+        @{ Id = 'NET-KERBARMOR'; Value = 1; Status = 'Pass' }
+        @{ Id = 'EXEC-WSLKERNEL'; Value = $null; Status = 'NotPass' }
+        @{ Id = 'EXEC-WSLKERNEL'; Value = 1; Status = 'NotPass' }
+        @{ Id = 'EXEC-WSLKERNEL'; Value = 0; Status = 'Pass' }
+        @{ Id = 'EXEC-SANDBOXVGPU'; Value = $null; Status = 'NotPass' }
+        @{ Id = 'EXEC-SANDBOXVGPU'; Value = 1; Status = 'NotPass' }
+        @{ Id = 'EXEC-SANDBOXVGPU'; Value = 0; Status = 'Pass' }
+    ) {
+        param($Id, $Value, $Status)
+        $script:NewVal = $Value
+        $script:NewOs = [pscustomobject]@{ Build = 26100; Ubr = 4946; Family = 'Enterprise'; EditionId = 'Enterprise'; DomainJoined = $true; EntraJoined = $false; FactErrors = ''; IsAdmin = $true; ProductType = 1; IsVirtualMachine = $false }
+        Mock Get-PlOsInfo { $script:NewOs }
+        Mock Get-PlRegState { if ($null -eq $script:NewVal) { return [pscustomobject]@{ Exists = $false; KeyExists = $true; Type = $null; Data = $null } }; [pscustomobject]@{ Exists = $true; KeyExists = $true; Type = 'DWord'; Data = $script:NewVal } }
+        $r = Invoke-PlCheck -Check (Get-PlCheckById $Id) -Inventory $null
+        if ($Status -eq 'NotPass') { $r.Status | Should -BeIn @('Warn', 'Fail') } else { $r.Status | Should -Be $Status }
+        @((Get-PlCheckById $Id).refs) | Should -Not -BeNullOrEmpty
+    }
+    It 'fails EXEC-WSLKERNEL while one of its four values still allows' {
+        $script:NewOs = [pscustomobject]@{ Build = 26100; Ubr = 4946; Family = 'Enterprise'; EditionId = 'Enterprise'; DomainJoined = $false; EntraJoined = $false; FactErrors = ''; IsAdmin = $true; ProductType = 1; IsVirtualMachine = $false }
+        Mock Get-PlOsInfo { $script:NewOs }
+        Mock Get-PlRegState { $d = 0; if ($Name -eq 'AllowDebugShell') { $d = 1 }; [pscustomobject]@{ Exists = $true; KeyExists = $true; Type = 'DWord'; Data = $d } }
+        (Invoke-PlCheck -Check (Get-PlCheckById 'EXEC-WSLKERNEL') -Inventory $null).Status | Should -BeIn @('Warn', 'Fail')
+        @((Get-PlCheckById 'EXEC-WSLKERNEL').targets).Count | Should -Be 4
+        @((Get-PlCheckById 'EXEC-WSLKERNEL').targets | Where-Object { $_.path -ne 'HKLM\SOFTWARE\Policies\WSL' }).Count | Should -Be 0
+    }
+    It 'applies the 1.20 checks where their pages say: <Id> on <Family> <Build> is <Applies>' -TestCases @(
+        @{ Id = 'CRED-RESTRICTDELEG'; Family = 'Home'; Build = 26100; Domain = $false; Applies = $false }
+        @{ Id = 'CRED-RESTRICTDELEG'; Family = 'Professional'; Build = 22631; Domain = $false; Applies = $true }
+        @{ Id = 'EXEC-SANDBOXVGPU'; Family = 'Home'; Build = 26100; Domain = $false; Applies = $false }
+        @{ Id = 'EXEC-SANDBOXVGPU'; Family = 'Enterprise'; Build = 19045; Domain = $false; Applies = $false }
+        @{ Id = 'EXEC-SANDBOXVGPU'; Family = 'Education'; Build = 22000; Domain = $false; Applies = $true }
+        @{ Id = 'NET-KERBARMOR'; Family = 'Enterprise'; Build = 26100; Domain = $false; Applies = $false }
+        @{ Id = 'NET-KERBARMOR'; Family = 'Enterprise'; Build = 26100; Domain = $true; Applies = $true }
+        @{ Id = 'EXEC-WSLKERNEL'; Family = 'Home'; Build = 26100; Domain = $false; Applies = $true }
+    ) {
+        param($Id, $Family, $Build, $Domain, $Applies)
+        $script:NewOs = [pscustomobject]@{ Build = $Build; Ubr = 1; Family = $Family; EditionId = $Family; DomainJoined = $Domain; EntraJoined = $false; FactErrors = ''; IsAdmin = $true; ProductType = 1; IsVirtualMachine = $false }
+        Mock Get-PlOsInfo { $script:NewOs }
+        (Test-PlApplies -Check (Get-PlCheckById $Id)).Applies | Should -Be $Applies
+    }
+    It 'reads the default threat actions of Defender: <Case> is <Status>' -TestCases @(
+        @{ Case = 'nothing set'; Sev = @{}; Ids = @(); Acts = @(); Status = 'Pass' }
+        @{ Case = 'severe threats quarantined'; Sev = @{ Severe = 2 }; Ids = @(); Acts = @(); Status = 'Pass' }
+        @{ Case = 'high threats allowed'; Sev = @{ High = 6 }; Ids = @(); Acts = @(); Status = 'Fail' }
+        @{ Case = 'low threats left alone'; Sev = @{ Low = 9 }; Ids = @(); Acts = @(); Status = 'Fail' }
+        @{ Case = 'unknown threats given None'; Sev = @{ Unknown = 11 }; Ids = @(); Acts = @(); Status = 'Fail' }
+        @{ Case = 'one threat allowed on this device'; Sev = @{}; Ids = @(2147519003); Acts = @(6); Status = 'Warn' }
+        @{ Case = 'one threat removed'; Sev = @{}; Ids = @(2147519003); Acts = @(3); Status = 'Pass' }
+    ) {
+        param($Case, $Sev, $Ids, $Acts, $Status)
+        $h = [ordered]@{ LowThreatDefaultAction = 0; ModerateThreatDefaultAction = 0; HighThreatDefaultAction = 0; SevereThreatDefaultAction = 0; UnknownThreatDefaultAction = 0; ThreatIDDefaultAction_Ids = $Ids; ThreatIDDefaultAction_Actions = $Acts }
+        foreach ($k in $Sev.Keys) { $h[$k + 'ThreatDefaultAction'] = $Sev[$k] }
+        $script:NewMp = [pscustomobject]$h
+        Mock Get-PlMpPreference { $script:NewMp }
+        $r = Test-PlThreatActions -Check (Get-PlCheckById 'AV-THREATACTIONS') -Inventory $null
+        $r.Status | Should -Be $Status
+        if ($Status -eq 'Fail') { $r.Detail | Should -Match '^\[HIGH\]' }
+    }
+    It 'passes AV-THREATACTIONS on a Defender platform that has no such properties' {
+        $script:NewMp = [pscustomobject]@{ ExclusionPath = $null }
+        Mock Get-PlMpPreference { $script:NewMp }
+        (Test-PlThreatActions -Check (Get-PlCheckById 'AV-THREATACTIONS') -Inventory $null).Status | Should -Be 'Pass'
+    }
+    It 'compares the VBS services configured with those running: <Case> is <Status>' -TestCases @(
+        @{ Case = 'none configured'; Conf = @(0); Run = @(0); Status = 'Pass'; Count = '' }
+        @{ Case = 'only Credential Guard and memory integrity'; Conf = @(1, 2); Run = @(); Status = 'Pass'; Count = '' }
+        @{ Case = 'Secure Launch running'; Conf = @(3); Run = @(2, 3); Status = 'Pass'; Count = '1 configured' }
+        @{ Case = 'Secure Launch not running'; Conf = @(1, 3); Run = @(1); Status = 'Warn'; Count = '1 of 1' }
+        @{ Case = 'stack protection in audit mode only'; Conf = @(5, 7); Run = @(6, 7); Status = 'Warn'; Count = '1 of 2' }
+    ) {
+        param($Case, $Conf, $Run, $Status, $Count)
+        $script:NewDg = [pscustomobject]@{ SecurityServicesConfigured = $Conf; SecurityServicesRunning = $Run; VirtualizationBasedSecurityStatus = 2 }
+        Mock Get-PlDeviceGuard { $script:NewDg }
+        $r = Test-PlSecurityServices -Check (Get-PlCheckById 'PLAT-SECSVC') -Inventory $null
+        $r.Status | Should -Be $Status
+        if ($Count) { $r.Current | Should -BeLike ($Count + '*') }
+    }
+    It 'reviews the exclusions of attack surface reduction, controlled folder access and the network protections: <Prop> <Value> is <Status>' -TestCases @(
+        @{ Prop = 'AttackSurfaceReductionOnlyExclusions'; Value = 'C:\Program Files\Vendor\app.exe'; Status = 'Warn' }
+        @{ Prop = 'AttackSurfaceReductionOnlyExclusions'; Value = 'C:\Users\Public\x'; Status = 'Fail' }
+        @{ Prop = 'AttackSurfaceReductionRules_RuleSpecificExclusions'; Value = 'C:\*'; Status = 'Fail' }
+        @{ Prop = 'ControlledFolderAccessAllowedApplications'; Value = 'C:\Program Files\Backup\agent.exe'; Status = 'Warn' }
+        @{ Prop = 'ControlledFolderAccessAllowedApplications'; Value = 'C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe'; Status = 'Fail' }
+        @{ Prop = 'BruteForceProtectionExclusions'; Value = '10.0.0.5'; Status = 'Warn' }
+        @{ Prop = 'RemoteEncryptionProtectionExclusions'; Value = '10.0.0.0/24'; Status = 'Warn' }
+    ) {
+        param($Prop, $Value, $Status)
+        $h = [ordered]@{ ExclusionPath = $null; ExclusionExtension = $null; ExclusionProcess = $null; ExclusionIpAddress = $null; AttackSurfaceReductionOnlyExclusions = $null
+            AttackSurfaceReductionRules_RuleSpecificExclusions = $null; ControlledFolderAccessAllowedApplications = $null; BruteForceProtectionExclusions = $null; RemoteEncryptionProtectionExclusions = $null }
+        $h[$Prop] = @($Value)
+        $script:NewMp = [pscustomobject]$h
+        Mock Get-PlMpPreference { $script:NewMp }
+        $r = Test-PlDefenderExclusions -Check (Get-PlCheckById 'AV-EXCL') -Inventory $null
+        $r.Status | Should -Be $Status
+        $r.Detail | Should -Match ([regex]::Escape($Prop))
+    }
     It 'fails PLAT-MITIGATIONS when heap validation is switched off system-wide' {
         Mock Get-ProcessMitigation { [pscustomobject]@{ DEP = [pscustomobject]@{ Enable = 'NOTSET' }; ASLR = [pscustomobject]@{ BottomUp = 'NOTSET'; HighEntropy = 'NOTSET' }; SEHOP = [pscustomobject]@{ Enable = 'NOTSET' }; CFG = [pscustomobject]@{ Enable = 'NOTSET' }; Heap = [pscustomobject]@{ TerminateOnError = 'OFF' } } }
         $r = Test-PlSystemMitigations -Check (Get-PlCheckById 'PLAT-MITIGATIONS') -Inventory $null

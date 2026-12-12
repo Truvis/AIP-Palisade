@@ -78,6 +78,13 @@ R_LSPCSP = 'https://learn.microsoft.com/en-us/windows/client-management/mdm/poli
 R_REMOVED = 'https://learn.microsoft.com/en-us/windows/whats-new/removed-features'
 R_DNSCLIENTCSP = 'https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-admx-dnsclient'
 R_BASE26POST = 'https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-26h2-security-baseline/4560382'
+R_CREDSSPCSP = 'https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-admx-credssp'
+R_RCG = 'https://learn.microsoft.com/en-us/windows/security/identity-protection/remote-credential-guard'
+R_KERBCSP = 'https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-kerberos'
+R_WSLPOL = 'https://learn.microsoft.com/en-us/windows/wsl/intune'
+R_WSLADMX = 'https://github.com/microsoft/WSL/blob/master/intune/WSL.admx'
+R_SANDBOXCSP = 'https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-windowssandbox'
+R_SYSGUARD = 'https://learn.microsoft.com/en-us/windows/security/hardware-security/system-guard/configure'
 R_REMOTESAM = 'https://learn.microsoft.com/en-us/windows/security/threat-protection/security-policy-settings/network-access-restrict-clients-allowed-to-make-remote-sam-calls'
 R_SMARTSCREEN = 'https://learn.microsoft.com/en-us/windows/security/operating-system-security/virus-and-threat-protection/microsoft-defender-smartscreen/'
 R_SECUREBOOT = 'https://learn.microsoft.com/en-us/windows-hardware/design/device-experiences/oem-secure-boot'
@@ -391,11 +398,12 @@ chk('AV-SIGAGE', 'AV', 'Defender security intelligence is current', 'High', ['T1
     'Antivirus signature age <= 3 days', 'Updated several times a day', 'None', 'Read-only. Run Update-MpSignature or Windows Update.', N,
     eval_='Test-PlSignatureAge', applies=DEFENDER, basis='INFERENCE: Get-MpComputerStatus AntivirusSignatureAge')
 chk('AV-EXCL', 'AV', 'No broad or suspicious Defender exclusions', 'High', ['T1685', 'T1564.012'],
-    'Attackers add exclusions (whole drives, %TEMP%, user profiles, .exe/.ps1 extensions, powershell.exe) so their tooling is never scanned. Any exclusion is non-default and deserves review.',
+    'Attackers add exclusions (whole drives, %TEMP%, user profiles, .exe/.ps1 extensions, powershell.exe) so their tooling is never scanned. The exclusions of attack surface reduction rules, the programs allowed through controlled folder access, and the exclusions of brute-force and remote encryption protection open the same kind of hole in those protections. Any exclusion is non-default and deserves review.',
     'No exclusions, or only narrow, documented application paths.', 'None configured', 'None',
     'Read-only here; remove unneeded exclusions in Windows Security or with Remove-MpPreference after review.', N,
     eval_='Test-PlDefenderExclusions', admin=True, applies=DEFENDER,
-    basis='INFERENCE: Get-MpPreference Exclusion* plus policy Exclusions keys; non-admins cannot read exclusions')
+    basis='INFERENCE: Get-MpPreference Exclusion* plus policy Exclusions keys; non-admins cannot read exclusions. VERIFIED (1.21.0): AttackSurfaceReductionOnlyExclusions and ControlledFolderAccessAllowedApplications (Set-MpPreference); INFERENCE: AttackSurfaceReductionRules_RuleSpecificExclusions, BruteForceProtectionExclusions and RemoteEncryptionProtectionExclusions, named only in the Defender WMI class and CSP',
+    refs=[R_MPPREF])
 chk('AV-POLICYOFF', 'AV', 'Defender not disabled through policy registry values', 'Critical', ['T1685'],
     'Values such as DisableAntiSpyware or the Real-Time Protection policy keys are classic tampering. Current Defender platforms ignore some of them when Tamper Protection is on, but their presence still means something tried to switch Defender off.',
     'Policy disable values absent or 0.', 'Not configured', 'Low',
@@ -1473,6 +1481,47 @@ chk('NET-NTLMV1SSO', 'NET', 'NTLMv1 derived credentials blocked for single sign-
     'Apps that still use NTLMv1 single sign-on, such as MS-CHAPv2 VPNs and Wi-Fi without Credential Guard, ask for credentials or fail.', E,
     targets=[reg(HK_LSA + r'\MSV1_0', 'BlockNtlmv1SSO', 1, eff=None, cmp='in', ok=[1], absentStatus='Info')], applies={'minBuild': 26100},
     basis='VERIFIED: KB5066470 (BlockNtlmv1SSO under HKLM\\SYSTEM\\CurrentControlSet\\Control\\Lsa\\MSV1_0; 0 audit, 1 enforce; enforce becomes the default from the October 2026 security update on Windows 11 24H2 and later)', refs=[R_NTLM1])
+# 1.21.0: Windows 11 group 1 (docs/REVIEW.md, 1.21.0)
+chk('AV-THREATACTIONS', 'AV', 'Defender default threat actions do not let threats through', 'High', ['T1685'],
+    'Defender acts on what it finds by severity. Setting a severity, or one threat, to Allow (6), NoAction (9) or None (11) means Defender finds the malware and leaves it running: a quiet way to switch protection off that the Defender status still shows as on.',
+    'No severity set to Allow, NoAction or None; per-threat overrides reviewed', 'Not set (0): the action the security intelligence gives', 'None',
+    'Read-only. Remove the overrides with Set-MpPreference or at their source (Group Policy, Intune).', N,
+    eval_='Test-PlThreatActions', applies=DEFENDER,
+    basis='VERIFIED: Set-MpPreference ThreatAction values (0 default, 1 Clean, 2 Quarantine, 3 Remove, 6 Allow, 8 UserDefined, 9 NoAction, 10 Block, 11 None; 6 and 11 cannot be set while Tamper Protection is on); Policy CSP Defender ThreatSeverityDefaultAction', refs=[R_MPPREF, R_DEFCSP])
+chk('CRED-RESTRICTDELEG', 'CRED', 'Credentials not handed to remote servers (Restricted Admin or Remote Credential Guard required)', 'Medium', ['T1003.001', 'T1550.002', 'T1021.001'],
+    'A plain Remote Desktop connection hands the reusable password and tickets to the server, so a compromised server collects the credentials of every administrator who connects. The policy makes connections use Restricted Admin or Remote Credential Guard, which keep them on this PC.',
+    'Restrict delegation of credentials to remote servers enabled (RestrictedRemoteAdministration = 1)', 'Not configured: neither mode is enforced', 'Medium',
+    'Connections to servers that support neither mode fail, and with Restricted Admin the session reaches network resources as the server, not as the user.', N,
+    targets=[reg(r'HKLM\SOFTWARE\Policies\Microsoft\Windows\CredentialsDelegation', 'RestrictedRemoteAdministration', 1, eff=0, readonly=True)], applies=NOTHOME,
+    basis='VERIFIED: Policy CSP ADMX_CredSsp RestrictedRemoteAdministration (CredentialsDelegation key; not configured: not enforced). Read-only: the value that holds the mode (Restricted Admin, Remote Credential Guard, either) is not documented by Microsoft, so Palisade does not write half a policy',
+    refs=[R_CREDSSPCSP, R_RCG])
+chk('NET-KERBARMOR', 'NET', 'Kerberos client asks for claims, compound authentication and armoring', 'Low', ['T1558', 'T1557'],
+    'Kerberos armoring (FAST) wraps the sign-in exchange in a protected channel, which hides it from offline password guessing (AS-REP roasting) and lets domain controllers send signed errors. Clients ask for it only when this policy is on.',
+    'EnableCbacAndArmor = 1', 'Not configured: the client asks for neither', 'Low',
+    'Nothing changes with domains that do not support it; domain controllers that do support it start armoring this PC\'s requests.', S,
+    targets=[reg(HK_POL_SYS + r'\Kerberos\Parameters', 'EnableCbacAndArmor', 1, eff=0)], applies=DOMAIN,
+    basis='VERIFIED: Policy CSP Kerberos KerberosClientSupportsClaimsCompoundArmor (EnableCbacAndArmor under Policies\\System\\Kerberos\\Parameters; disabled or not configured: the client does not request claims or armor). INFERENCE: the enabled value is DWORD 1, as in every other ADMX of that key',
+    refs=[R_KERBCSP])
+chk('PLAT-SECSVC', 'PLAT', 'Configured VBS security services are running', 'Medium', ['T1068', 'T1014', 'T1542'],
+    'A service of virtualization-based security that is configured but not running (System Guard Secure Launch, SMM firmware measurement, kernel-mode stack protection, hypervisor-enforced paging translation) protects nothing, and the policy that asked for it still reads as compliant. Firmware, missing hardware support or an incompatible driver are the usual reasons.',
+    'Every service from 3 to 7 in SecurityServicesConfigured is also in SecurityServicesRunning (Credential Guard and memory integrity have checks of their own)', 'None configured on most PCs', 'None',
+    'Read-only. Windows Security > Device security > Core isolation, and the System Information page (msinfo32), say why a service is not running.', N,
+    eval_='Test-PlSecurityServices',
+    basis='VERIFIED: Enable memory integrity (Win32_DeviceGuard SecurityServicesConfigured and SecurityServicesRunning: 1 Credential Guard, 2 memory integrity, 3 System Guard Secure Launch, 4 SMM firmware measurement, 5 kernel-mode hardware-enforced stack protection, 6 the same in audit mode, 7 hypervisor-enforced paging translation)',
+    refs=[R_HVCI, R_SYSGUARD])
+WSL_POL = r'HKLM\SOFTWARE\Policies\WSL'
+chk('EXEC-WSLKERNEL', 'EXEC', 'WSL users cannot load their own kernel or debug the WSL virtual machine', 'Low', ['T1202', 'T1564.006'],
+    'WSL 2 runs a Linux kernel in a virtual machine. A user who can name their own kernel or kernel command line in .wslconfig, or open the debug shell, can run code beside every Linux distribution with nothing on the Windows side seeing it.',
+    'AllowKernelUserSetting, AllowKernelCommandLineUserSetting, AllowKernelDebugUserSetting and AllowDebugShell = 0', 'Not configured: allowed', 'Low',
+    'Users cannot use a custom kernel or kernel options from .wslconfig or the WSL debug shell. The settings apply to WSL from the Microsoft Store only.', S,
+    targets=[reg(WSL_POL, n, 0, eff=1) for n in ('AllowKernelUserSetting', 'AllowKernelCommandLineUserSetting', 'AllowKernelDebugUserSetting', 'AllowDebugShell')],
+    basis='VERIFIED: Microsoft WSL ADMX (HKLM\\SOFTWARE\\Policies\\WSL, DWORD 1 allowed, 0 disabled) and Intune settings for WSL (Microsoft recommends Disabled; applies only to Store WSL). INFERENCE: not configured is allowed, as WSL behaves without the policy',
+    refs=[R_WSLPOL, R_WSLADMX])
+chk('EXEC-SANDBOXVGPU', 'EXEC', 'Windows Sandbox does not share the graphics card', 'Low', ['T1611'],
+    'With virtualized GPU the sandbox renders through the GPU driver of the host, which is code running on the host that the sandbox can reach. Without it the sandbox renders in software and cannot touch the host GPU.',
+    'AllowVGPU = 0', 'Not configured: allowed (1)', 'Low', 'Graphics in Windows Sandbox are slower; 3D programs may not run in it.', S,
+    targets=[reg(r'HKLM\SOFTWARE\Policies\Microsoft\Windows\Sandbox', 'AllowVGPU', 0, eff=1)], applies={'notFamilies': ['Home'], 'minBuild': 22000},
+    basis='VERIFIED: Policy CSP WindowsSandbox AllowVGPU (0 not allowed, 1 allowed, default 1; Pro, Enterprise, Education; Windows 11 21H2 and later)', refs=[R_SANDBOXCSP])
 chk('NET-RPCEPAUTH', 'NET', 'RPC clients authenticate to the endpoint mapper', 'Low', ['T1046'],
     'Without it, RPC clients query the endpoint mapper anonymously even when the call carries credentials, which leaves room for anonymous RPC interface discovery.',
     'EnableAuthEpResolution = 1', 'Disabled', 'Low', 'Windows NT4 endpoint mappers cannot handle it. Restart required.', S,
@@ -1709,8 +1758,8 @@ pers('PERS-RUNKEYS', 'Run keys and Startup folders contain no suspicious entries
 pers('PERS-ASEP', 'Startup and load locations hold nothing beyond what a default Windows has', 'High',
      ['T1037.001', 'T1547.014', 'T1547.001', 'T1546.001', 'T1546.002', 'T1546.011', 'T1137.002', 'T1574.012', 'T1574.014', 'T1556.008',
       'T1547', 'T1546', 'T1546.012', 'T1546.015', 'T1574.001', 'T1574.007', 'T1574.011', 'T1547.005', 'T1547.008', 'T1547.012', 'T1053.005',
-      'T1553.003', 'T1137.004', 'T1137.006', 'T1176'],
-     'Windows starts programs and loads DLLs by itself from many more places than the Run keys: logon scripts, Active Setup, policy and legacy run values, Group Policy scripts, crash and verifier debuggers, the commands for program file types, the known DLL list, shell extensions, LSA and security provider lists, Winsock, print and codec providers, the handlers that verify signatures, Office add-ins and more. A default Windows leaves each of them empty, with one known value, or with its own components only, so a file or command beyond that stands out. The check follows the autostart categories of Sysinternals Autoruns.',
+      'T1553.003', 'T1137.004', 'T1137.006', 'T1176', 'T1546.008', 'T1202', 'T1574', 'T1185'],
+     'Windows starts programs and loads DLLs by itself from many more places than the Run keys: logon scripts, Active Setup, policy and legacy run values, Group Policy scripts, crash and verifier debuggers, the commands for program file types, the known DLL list, shell extensions, LSA and security provider lists, Winsock, print and codec providers, the handlers that verify signatures, Office add-ins, the debuggers and open commands of packaged apps, assistive technologies, provisioning commands, the install folder of WSL, the browser of WebView2, Windows Terminal started at sign-in with commands of its own, a Linux kernel of its own for WSL 2 and more. A default Windows leaves each of them empty, with one known value, or with its own components only, so a file or command beyond that stands out. The check follows the autostart categories of Sysinternals Autoruns.',
      'Test-PlWatchedFinding',
      basis='VERIFIED: the Autoruns categories (Microsoft Learn) and, for the rows that name one, the location and its reported use per the MITRE ATT&CK technique page; INFERENCE: what a default Windows holds in each location, written from memory and cross-checked against the default values that public Sigma autostart rules filter out, until a snapshot of a clean installation is compared (docs/RESEARCH-1.5.md and docs/RESEARCH-1.10.md list each row)',
      refs=['https://learn.microsoft.com/en-us/sysinternals/downloads/autoruns', 'https://attack.mitre.org/techniques/T1547/001/', 'https://attack.mitre.org/techniques/T1037/001/',
@@ -1794,15 +1843,17 @@ pers('PERS-OFFICE', 'Office loads nothing at start from files, and macros stay i
      basis='VERIFIED: MITRE ATT&CK T1137.001 and T1137.006; INFERENCE: the folders, the Trust Center values (AccessVBOM, VBAWarnings, Outlook Level) and LoadMacroProviderOnBoot',
      refs=[R_ATT + 'T1137/001/', R_ATT + 'T1137/006/'])
 pers('PERS-EARLYBOOT', 'Nothing unexpected runs around the start of Windows', 'High', ['T1542.001', 'T1688', 'T1037'],
-     'SetupComplete.cmd and ErrorHandler.cmd run as SYSTEM after an installation or upgrade, the firmware can hand Windows a program to run (WPBT), a service added to Safe Mode runs where security tools do not, and a file set to replace a Windows file at the next restart gets past the protection of running files.',
+     'SetupComplete.cmd and ErrorHandler.cmd run as SYSTEM after an installation or upgrade, Reset this PC runs the scripts ResetConfig.xml names and keeps them through the reset, the firmware can hand Windows a program to run (WPBT), a service added to Safe Mode runs where security tools do not, and a file set to replace a Windows file at the next restart gets past the protection of running files.',
      'Test-PlInventoryFinding',
      basis='VERIFIED: SetupComplete.cmd and ErrorHandler.cmd run with local system permissions (Microsoft Learn, Add a custom script to Windows Setup); WPBT binaries are stored in System32 and run at start (Eclypsium); MITRE ATT&CK T1542.001 and T1688; INFERENCE: the file name wpbbin.exe and which Safe Mode entries are flagged',
-     refs=['https://learn.microsoft.com/en-us/windows-hardware/manufacture/desktop/add-a-custom-script-to-windows-setup', 'https://eclypsium.com/research/everyone-gets-a-rootkit/', R_ATT + 'T1542/001/'])
+     refs=['https://learn.microsoft.com/en-us/windows-hardware/manufacture/desktop/add-a-custom-script-to-windows-setup', 'https://eclypsium.com/research/everyone-gets-a-rootkit/', R_ATT + 'T1542/001/',
+           'https://learn.microsoft.com/en-us/windows-hardware/manufacture/desktop/resetconfig-xml-reference-s14'])
 pers('PERS-EVASION', 'The tools that watch this PC are not blinded', 'High', ['T1685'],
-     'ETWEnabled = 0 or the COMPlus_ETWEnabled variable stops .NET programs from reporting to Event Tracing for Windows, which security tools read; an AMSI provider that is not signed sees every script and can let any through; a code integrity policy can keep the drivers of security tools from loading.',
+     'ETWEnabled = 0 or the COMPlus_ETWEnabled variable stops .NET programs from reporting to Event Tracing for Windows, which security tools read; an AMSI provider that is not signed sees every script and can let any through; a code integrity policy, or the undocumented HVCIDisallowedImages list, can keep the drivers of security tools from loading; Sysmon moved off its altitude does not load; a persistent network filter (EDRSilencer) cuts a security product off from the network while it keeps running.',
      'Test-PlInventoryFinding',
-     basis='VERIFIED: MITRE ATT&CK T1685, and that AMSI providers enroll under HKLM\\SOFTWARE\\Microsoft\\AMSI\\Providers with their COM class under HKLM\\SOFTWARE\\Classes\\CLSID (Microsoft Learn, AMSI developer audience); INFERENCE: the ETWEnabled value and variables, and the policy files of App Control',
-     refs=[R_ATT + 'T1685/', 'https://learn.microsoft.com/en-us/windows/win32/amsi/dev-audience'])
+     basis='VERIFIED: MITRE ATT&CK T1685, and that AMSI providers enroll under HKLM\\SOFTWARE\\Microsoft\\AMSI\\Providers with their COM class under HKLM\\SOFTWARE\\Classes\\CLSID (Microsoft Learn, AMSI developer audience); INFERENCE: the ETWEnabled value and variables, and the policy files of App Control; 1.21.0: the persistent filters of EDRSilencer (its source) and how the filtering service stores them (seen on Windows 11 24H2, docs/REVIEW.md)',
+     refs=[R_ATT + 'T1685/', 'https://learn.microsoft.com/en-us/windows/win32/amsi/dev-audience', 'https://github.com/netero1010/EDRSilencer',
+           'https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/netsh-wfp'])
 pers('PERS-DLLHIJACK', 'No phantom DLL waits where a Windows program looks for it', 'High', ['T1574.001'],
      'Some Windows services and programs load a DLL by name that Windows does not ship (wlbsctrl.dll, WptsExtensions.dll, TSMSISrv.dll and others). A file of that name in System32 runs inside the service, as SYSTEM, at every start.',
      'Test-PlInventoryFinding',

@@ -217,6 +217,9 @@ INV_ALLOW = [
     {'pathRe': r'(?i)^HKCU\\Software\\Classes\\(?:mscfile|ms-settings|htafile|jsfile|jsefile|vbsfile|vbefile|wsffile|wshfile|regfile)\\shell\\open\\command$', 'nameRe': r'(?i)^$'},
     {'pathRe': r'(?i)^HKCU\\Software\\Classes\\\.(?:exe|com|bat|cmd|scr|pif)$', 'nameRe': r'(?i)^$'},
     {'pathRe': r'(?i)^HKCU\\Software\\(?:Policies\\)?Microsoft\\Office\\1[456]\.0\\Outlook\\WebView\\[^\\]+$', 'nameRe': r'(?i)^URL$'},
+    # 1.21.0: packaged app debuggers
+    {'pathRe': r'(?i)^HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\PackagedAppXDebug\\[^\\]+$', 'nameRe': r'(?i)^$'},
+    {'pathRe': r'(?i)^HKCU\\Software\\Classes\\ActivatableClasses\\Package\\[^\\]+\\DebugInformation\\[^\\]+$', 'nameRe': r'(?i)^DebugPath$'},
 ]
 
 # Autostart locations that are empty, or hold one known content, on a stock Windows. Anything else found there is
@@ -388,6 +391,16 @@ ASEP = [
 #   dllValue          with mode subkeys and kind cmd: when the subkey also holds this value, it names the DLL that
 #                     runs (a bare name stands for the file in the system folder) and the value read names a
 #                     function in it; the DLL is judged, as kind dll. Without it the value read is the command
+# 1.21.0:
+#   onlySubRe         with a mode that reads subkeys: only the subkeys of the first level whose name matches are read
+#                     (the per-user classes of packaged apps among all the per-user classes)
+#   deepOnly          with deep: only the subkey deep of every subkey is read, not the subkey itself (where the
+#                     subkey itself holds a value of the same name that is not a command, as a class's display name)
+#   deep              may name a subkey below a subkey (Shell\open\command)
+#   mid               with mode subsubkeys: the second level is read in this subkey of every subkey
+#                     (Package\<package>\DebugInformation\<application>)
+#   mode tree, depth  the values "names" of the key and of every key below it, down to depth levels (1 to 4), breadth first;
+#                     for places whose layout the program that reads them leaves open (provisioning commands)
 CCS = r'HKLM\SYSTEM\CurrentControlSet'
 SESSMGR = CCS + r'\Control\Session Manager'
 EXPLORER = 'HKLM\\' + CV + '\\Explorer'
@@ -699,6 +712,77 @@ ASEP += [
      'kind': 'dll', 'trust': 'signed', 'sev': 'Medium', 'sevWritable': 'High', 'act': 'none', 'attack': 'T1546', 'check': 'PERS-ASEP', 'hideStock': True, 'signedAnywhere': True,
      'why': 'An add-in that is not validly signed is registered for the Remote Desktop client, which loads it in every connection',
      'note': NOTE_PRODUCT, 'ref': ''},
+    # ---- 1.21.0: Windows 11 group 1 (docs/REVIEW.md, 1.21.0, has the source of each row)
+    {'id': 'appxdebugger', 'label': 'Packaged app debugger', 'keys': [r'HKCU\Software\Microsoft\Windows\CurrentVersion\PackagedAppXDebug'],
+     'mode': 'subkeys', 'names': [''],
+     'kind': 'cmd', 'trust': 'none', 'sev': 'High', 'act': 'remove', 'attack': 'T1546', 'check': 'PERS-ASEP',
+     'why': 'A debugger is set for a packaged app of this user; Windows starts that program every time the app starts, and sets none by itself',
+     'ref': 'https://docs.dissect.tools/en/stable/plugins/appxdebugkeys.html'},
+    {'id': 'appxdebugpath', 'label': 'Packaged app debugger (activation)', 'keys': [r'HKCU\Software\Classes\ActivatableClasses\Package'],
+     'mode': 'subsubkeys', 'mid': 'DebugInformation', 'names': ['DebugPath'],
+     'kind': 'cmd', 'trust': 'none', 'sev': 'High', 'act': 'remove', 'attack': 'T1546', 'check': 'PERS-ASEP',
+     'why': 'A debugger is set for an application of a packaged app; Windows starts that program when the application is activated, and sets none by itself',
+     'ref': 'https://docs.dissect.tools/en/stable/plugins/appxdebugkeys.html'},
+    # A stock Windows 11 24H2 has about a hundred of these classes: most hold only DelegateExecute, some a quoted
+    # program inside WindowsApps. A command anywhere else is what the Narrator Feedback Hub and WSReset hijacks write.
+    {'id': 'appxshell', 'label': 'Packaged app open command', 'keys': [r'HKCU\Software\Classes'],
+     'mode': 'subkeys', 'onlySubRe': r'(?i)^AppX[0-9a-z]{32}$', 'deep': 'Shell\\open\\command', 'deepOnly': True, 'names': [''],
+     'normalRe': r'(?i)^"[a-z]:\\(?:program files\\windowsapps|windows\\systemapps)\\(?![^"]*\\\.\.\\)[^"]+\.exe"(?:\s[^"]*(?:"[^"]*"[^"]*)*)?$',
+     'kind': 'cmd', 'trust': 'none', 'sev': 'High', 'act': 'none', 'attack': 'T1546', 'check': 'PERS-ASEP',
+     'why': 'The open command of a packaged app class of this user runs a program outside the folders of packaged apps; Windows runs it in place of the app (the Feedback Hub and WSReset hijacks)',
+     'note': 'Delete the (default) value of the command key in Registry Editor; when the key has no DelegateExecute value left, reinstalling or repairing the app puts it back.',
+     'ref': 'https://detection.fyi/sigmahq/sigma/windows/registry/registry_event/registry_event_narrator_feedback_persistance/'},
+    {'id': 'wslinstall', 'label': 'WSL install location', 'keys': [r'HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Lxss\MSI'],
+     'mode': 'value', 'names': ['InstallLocation'],
+     'normalRe': r'(?i)^[a-z]:\\program files\\(?:wsl|windowsapps\\microsoftcorporationii\.windowssubsystemforlinux_[^\\]+)\\?$',
+     'normalRawRe': r'(?i)^%ProgramFiles%\\(?:wsl|windowsapps\\microsoftcorporationii\.windowssubsystemforlinux_[^\\]+)\\?$',
+     'kind': 'path', 'trust': 'none', 'sev': 'High', 'act': 'none', 'attack': 'T1202', 'check': 'PERS-ASEP',
+     'why': 'WSL is registered as installed somewhere other than its own folder; the wsl.exe in System32 runs the wsl.exe it finds there',
+     'note': 'Repair or reinstall WSL (wsl --update, or the Windows Subsystem for Linux app), which writes its own folder back.',
+     'ref': 'https://detection.fyi/sigmahq/sigma/windows/registry/registry_set/registry_set_wsl_installlocation_registry_key_modification/'},
+    # On Windows 11 24H2 most registrations are settings whose StartExe is a number, not a program.
+    {'id': 'assistivetech', 'label': 'Assistive technology', 'keys': ['HKLM\\' + NTCV + r'\Accessibility\ATs'],
+     'mode': 'subkeys', 'names': ['StartExe'], 'normalRe': r'^\d+$',
+     'kind': 'cmd', 'trust': 'windows', 'sev': 'High', 'act': 'none', 'attack': 'T1546.008', 'check': 'PERS-ASEP', 'hideStock': True,
+     'why': 'An assistive technology that is not a Windows component is registered; Windows starts it at sign-in and on the sign-in screen when a user turns it on',
+     'note': 'An assistive technology is removed by uninstalling its product. By hand, delete its subkey in Registry Editor at the location shown.',
+     'ref': 'https://learn.microsoft.com/en-us/windows/win32/winauto/ease-of-access---assistive-technology-registration'},
+    {'id': 'provcommand', 'label': 'Provisioning command', 'keys': [r'HKLM\SOFTWARE\Microsoft\Provisioning\Commands'],
+     'mode': 'tree', 'depth': 3, 'names': ['CommandLine'],
+     'kind': 'cmd', 'trust': 'none', 'sev': 'High', 'act': 'none', 'attack': 'T1202', 'check': 'PERS-ASEP',
+     'why': 'A command is registered for provlaunch.exe, a signed Windows program that runs it on request; a provisioning package deletes its commands once they have run',
+     'note': NOTE_ABSENT,
+     'ref': 'https://lolbas-project.github.io/lolbas/Binaries/Provlaunch/'},
+    {'id': 'webview2folder', 'label': 'WebView2 browser folder', 'keys': ENV_KEYS, 'mode': 'value', 'names': ['WEBVIEW2_BROWSER_EXECUTABLE_FOLDER'],
+     'kind': 'path', 'trust': 'none', 'sev': 'Medium', 'act': 'none', 'attack': 'T1574', 'check': 'PERS-ASEP',
+     'why': 'Every program of this scope that shows web content through WebView2 is told to load the browser from this folder instead of the installed WebView2 runtime',
+     'note': 'Expected only with a fixed-version WebView2 runtime that your organization deploys. Delete the variable under System, Advanced system settings, Environment Variables.',
+     'ref': 'https://learn.microsoft.com/en-us/deployedge/microsoft-edge-webview-policies'},
+    {'id': 'webview2args', 'label': 'WebView2 browser arguments', 'keys': ENV_KEYS, 'mode': 'value', 'names': ['WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS'],
+     'kind': 'text', 'trust': 'none', 'sev': 'Medium', 'act': 'none', 'attack': 'T1185', 'check': 'PERS-ASEP',
+     'why': 'Extra browser switches are given to every WebView2 browser of this scope; switches such as a remote debugging port or an extension to load let another program read and drive what the app shows',
+     'note': 'Delete the variable under System, Advanced system settings, Environment Variables once you know what set it.',
+     'ref': 'https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/webview-features-flags'},
+    {'id': 'webview2policy', 'label': 'WebView2 browser folder policy', 'mode': 'values', 'names': [],
+     'keys': [r'HKLM\SOFTWARE\Policies\Microsoft\Edge\WebView2\BrowserExecutableFolder', r'HKCU\Software\Policies\Microsoft\Edge\WebView2\BrowserExecutableFolder'],
+     'kind': 'path', 'trust': 'none', 'sev': 'Medium', 'act': 'none', 'attack': 'T1574', 'check': 'PERS-ASEP',
+     'why': 'A policy makes the apps it names load the WebView2 browser from this folder instead of the installed runtime',
+     'note': 'Expected only with a fixed-version WebView2 runtime that your organization deploys; the policy is changed where it is set (Group Policy or Intune).',
+     'ref': 'https://learn.microsoft.com/en-us/deployedge/microsoft-edge-webview-policies'},
+    # Sysmon registers its minifilter at altitude 385201; another altitude stops it loading at boot (Shhmon). The
+    # driver can be renamed, so every service is looked at for the instance Sysmon creates.
+    {'id': 'sysmonaltitude', 'label': 'Sysmon driver altitude', 'keys': [CCS + r'\Services'],
+     'mode': 'subkeys', 'deep': 'Instances\\Sysmon Instance', 'deepOnly': True, 'names': ['Altitude'], 'normalRe': r'^385201$',
+     'kind': 'text', 'trust': 'none', 'sev': 'High', 'act': 'none', 'attack': 'T1685', 'check': 'PERS-ASEP',
+     'why': 'The Sysmon driver is registered at an altitude other than its own (385201), so it fails to load when Windows starts and Sysmon records nothing',
+     'note': 'Install Sysmon again (sysmon -u, then sysmon -i with your configuration), which writes its altitude back.',
+     'ref': 'https://github.com/trustedsec/SysmonCommunityGuide/blob/master/chapters/the-sysmon-driver.md'},
+    {'id': 'hvcidisallowed', 'label': 'Drivers blocked by memory integrity', 'keys': [CCS + r'\Control\CI'],
+     'mode': 'tree', 'depth': 2, 'names': ['HVCIDisallowedImages'], 'each': ',;',
+     'kind': 'text', 'trust': 'none', 'sev': 'High', 'act': 'none', 'attack': 'T1685', 'check': 'PERS-ASEP',
+     'why': 'Memory integrity is told to block a driver by its file name, a setting Microsoft does not document and Windows does not set; it is used to stop the drivers of security products from loading',
+     'note': NOTE_ABSENT,
+     'ref': 'https://github.com/yardenshafir/conference_talks'},
 ]
 
 # Places that code of their own in src/60_inventory.ps1 reads and judges. They are listed here only so that a
@@ -726,7 +810,7 @@ ASEP_EXTRA = [
      'keys': [CCS + r'\Control\NetworkProvider\HwOrder']},
     {'id': 'x-usercom', 'label': 'Per-user COM class', 'mode': 'subsubkeys', 'names': [''], 'keys': [r'HKCU\Software\Classes\CLSID']},
 ]
-ASEP_MODES = ('value', 'values', 'subkeys', 'subvalues', 'subsubkeys', 'special')
+ASEP_MODES = ('value', 'values', 'subkeys', 'subvalues', 'subsubkeys', 'tree', 'special')
 ASEP_DATUM = ('data', 'name', 'key', 'keyor')
 ASEP_KINDS = ('cmd', 'dll', 'path', 'clsid', 'text')
 ASEP_TRUST = ('none', 'windows', 'signed')
@@ -898,6 +982,29 @@ PIPES = {
              [{'re': r'(?i)^demoagent_(?:11|22)$', 'tool': 'Cobalt Strike', 'rule': 3}],
 }
 
+
+# Programs of security products that EDRSilencer and tools like it cut off from the network with a persistent
+# Windows Filtering Platform filter (PERS-EVASION, 1.21.0). The names are the targets EDRSilencer lists
+# (https://github.com/netero1010/EDRSilencer) plus the agents of CrowdStrike, Sophos and Sysmon. A persistent filter
+# stores the program it matches as a lowercase device path in UTF-16 (seen on Windows 11 24H2; docs/REVIEW.md, 1.21.0).
+WFP_SECURITY_PROGRAMS = sorted({
+    'msmpeng.exe', 'mssense.exe', 'senseir.exe', 'sensendr.exe', 'sensecncproxy.exe', 'sensesampleuploader.exe', 'nissrv.exe',
+    'mpdefendercoreservice.exe', 'securityhealthservice.exe',
+    'elastic-agent.exe', 'elastic-endpoint.exe', 'filebeat.exe', 'winlogbeat.exe',
+    'xagt.exe', 'qualysagent.exe',
+    'sentinelagent.exe', 'sentinelagentworker.exe', 'sentinelservicehost.exe', 'sentinelstaticengine.exe', 'logprocessorservice.exe',
+    'sentinelstaticenginescanner.exe', 'sentinelhelperservice.exe', 'sentinelbrowsernativehost.exe',
+    'cylancesvc.exe',
+    'amsvc.exe', 'crssvc.exe', 'executionpreventionsvc.exe', 'cybereasonav.exe', 'cybereasonransomfree.exe',
+    'cb.exe', 'repmgr.exe', 'repux.exe', 'repwsc.exe', 'repwav.exe', 'repcli.exe',
+    'taniumclient.exe', 'taniumcx.exe', 'taniumdetectengine.exe',
+    'traps.exe', 'cyserver.exe', 'cytray.exe', 'cyvrfsrv.exe',
+    'fortiedr.exe', 'eiconnector.exe', 'ekrn.exe', 'hurukai.exe',
+    'tmlisten.exe', 'ntrtscan.exe', 'tmbmsrv.exe', 'tmccsf.exe', 'ds_agent.exe', 'coreserviceshell.exe', 'endpointbasecamp.exe',
+    'csfalconservice.exe', 'csfalconcontainer.exe', 'sophoshealth.exe', 'sedservice.exe', 'sspservice.exe',
+    'sysmon.exe', 'sysmon64.exe',
+})
+
 RULES = {
     'schema': 1,
     'vulnDrivers': VULN_DRIVERS, 'pipes': PIPES,
@@ -912,6 +1019,7 @@ RULES = {
     'privExpected': PRIV_EXPECTED, 'privServiceSidPrefixes': PRIV_SERVICE_SID_PREFIXES,
     'defaultSharesRe': DEFAULT_SHARES_RE, 'keepSharesRe': KEEP_SHARES_RE, 'listenRisk': WELLKNOWN_LISTEN_RISK,
     'procProtected': PROC_PROTECTED, 'procDefenderRe': PROC_DEFENDER_RE,
+    'wfpSecurityPrograms': WFP_SECURITY_PROGRAMS,
     'severityBands': [{'min': 60, 'sev': 'High'}, {'min': 35, 'sev': 'Medium'}, {'min': 15, 'sev': 'Low'}],
 }
 
@@ -1010,9 +1118,9 @@ def asep_removals(a):
     for k in a.get('keys', []):
         paths = [k]
         if a.get('mode') == 'subsubkeys':
-            paths = [k + '\\Sample\\Sample']
+            paths = [k + '\\Sample\\' + (a['mid'] + '\\' if a.get('mid') else '') + 'Sample']
         elif a.get('mode') in ('subkeys', 'subvalues'):
-            paths = [k + '\\Sample']
+            paths = [] if a.get('deepOnly') else [k + '\\Sample']
             if a.get('deep'):
                 paths.append(k + '\\Sample\\' + a['deep'])
         names = a.get('names') or ['Sample']
@@ -1034,7 +1142,8 @@ def validate_asep():
             if f not in a: errs.append('%s: field %s is missing' % (tag, f))
         unknown = set(a) - {'id', 'label', 'keys', 'mode', 'names', 'deep', 'split', 'kind', 'trust', 'sev', 'sevSigned', 'sevWritable',
                             'normalRe', 'normalRawRe', 'skipSubRe', 'act', 'reset', 'note', 'attack', 'check', 'why', 'ref',
-                            'datum', 'each', 'skipNameRe', 'packed', 'hideStock', 'bare', 'signedAnywhere', 'stock', 'dllValue'}
+                            'datum', 'each', 'skipNameRe', 'packed', 'hideStock', 'bare', 'signedAnywhere', 'stock', 'dllValue',
+                            'onlySubRe', 'deepOnly', 'mid', 'depth'}
         if unknown: errs.append('%s: unknown fields %s' % (tag, sorted(unknown)))
         mode, kind, trust, act = a.get('mode'), a.get('kind'), a.get('trust'), a.get('act')
         if 'dllValue' in a and (mode != 'subkeys' or kind != 'cmd' or act != 'none' or 'each' in a or 'split' in a or a.get('datum', 'data') != 'data'
@@ -1050,10 +1159,14 @@ def validate_asep():
         if 'sevWritable' in a and (a['sevWritable'] not in ('High', 'Critical') or kind not in ('cmd', 'dll', 'clsid')):
             errs.append('%s: sevWritable %r needs a kind with a file' % (tag, a['sevWritable']))
         if trust != 'none' and kind not in ('cmd', 'dll', 'clsid'): errs.append('%s: trust %s needs a kind with a signature' % (tag, trust))
-        if mode in ('value', 'subkeys', 'subsubkeys', 'special') and not a.get('names'): errs.append('%s: mode %s needs names' % (tag, mode))
+        if mode in ('value', 'subkeys', 'subsubkeys', 'tree', 'special') and not a.get('names'): errs.append('%s: mode %s needs names' % (tag, mode))
         if mode in ('values', 'subvalues') and a.get('names'): errs.append('%s: mode %s reads every value, names must be empty' % (tag, mode))
         if len(set(n.lower() for n in a.get('names', []))) != len(a.get('names', [])): errs.append('%s: duplicate names' % tag)
-        if 'deep' in a and (mode not in ('subvalues', 'subkeys') or not re.match(r'^[A-Za-z0-9 ]+$', a['deep'])): errs.append('%s: deep %r' % (tag, a['deep']))
+        if 'deep' in a and (mode not in ('subvalues', 'subkeys') or not re.match(r'^[A-Za-z0-9 ]+(?:\\[A-Za-z0-9 ]+){0,2}$', a['deep'])): errs.append('%s: deep %r' % (tag, a['deep']))
+        if 'deepOnly' in a and (a['deepOnly'] is not True or 'deep' not in a): errs.append('%s: deepOnly needs deep' % tag)
+        if 'mid' in a and (mode != 'subsubkeys' or not re.match(r'^[A-Za-z0-9 ]+$', a['mid'])): errs.append('%s: mid %r needs mode subsubkeys' % (tag, a['mid']))
+        if (mode == 'tree') != ('depth' in a) or ('depth' in a and a['depth'] not in (1, 2, 3, 4)): errs.append('%s: mode tree and a depth of 1 to 4 go together' % tag)
+        if mode == 'tree' and act != 'none': errs.append('%s: mode tree needs act none (its keys have no fixed layout to journal)' % tag)
         datum = a.get('datum', 'data')
         if datum not in ASEP_DATUM: errs.append('%s: datum %r' % (tag, datum))
         if datum == 'name' and mode not in ('values', 'subvalues'): errs.append('%s: datum name needs a mode that reads every value' % tag)
@@ -1088,7 +1201,8 @@ def validate_asep():
             if not re.match(r'^HK(LM|CU)\\[^\\].*[^\\]$', k): errs.append('%s: key %r' % (tag, k))
         if len(set(k.lower() for k in a.get('keys', []))) != len(a.get('keys', [])): errs.append('%s: duplicate keys' % tag)
         if 'skipSubRe' in a and mode not in ('subkeys', 'subvalues'): errs.append('%s: skipSubRe needs a mode that reads subkeys' % tag)
-        for f in ('normalRe', 'normalRawRe', 'skipSubRe', 'skipNameRe'):
+        if 'onlySubRe' in a and mode not in ('subkeys', 'subvalues', 'subsubkeys'): errs.append('%s: onlySubRe needs a mode that reads subkeys' % tag)
+        for f in ('normalRe', 'normalRawRe', 'skipSubRe', 'skipNameRe', 'onlySubRe'):
             if f in a:
                 e = check_portable(a[f])
                 if e: errs.append('%s: %s: %s' % (tag, e, a[f]))
@@ -1118,7 +1232,7 @@ def validate_asep():
     for a in ASEP + ASEP_EXTRA:
         for k in a.get('keys', []):
             for n in (a.get('names') or ['*']):
-                depth = {'subkeys': 1, 'subvalues': 1, 'subsubkeys': 2}.get(a.get('mode'), 0)
+                depth = {'subkeys': 1, 'subvalues': 1, 'subsubkeys': 2, 'tree': 10 + a.get('depth', 0)}.get(a.get('mode'), 0)
                 key = (k.lower(), depth, n.lower())
                 if key in claimed: errs.append('asep %s and %s both read %s [%s]' % (claimed[key], a['id'], k, n))
                 claimed[key] = a['id']
