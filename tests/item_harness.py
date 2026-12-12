@@ -1238,7 +1238,7 @@ def write_corpus(check_cases, items, entries, batches, drifts):
 def main():
     t0 = time.time()
     glyphs = set(pslint.ICON_GLYPHS)
-    os_variants = [{'build': b, 'family': fam, 'domain': dom, 'defender': True, 'winfw': True, 'mdm': False}
+    os_variants = [{'build': b, 'ubr': 6466 if b == 19045 else 99999, 'family': fam, 'domain': dom, 'defender': True, 'winfw': True, 'mdm': False}
                    for b in (19045, 26100, 26200) for fam in ('Home', 'Enterprise') for dom in (False, True)]
     picked = {}
 

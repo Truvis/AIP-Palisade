@@ -6,7 +6,7 @@ Tags follow the project convention: [VERIFIED: source], [INFERENCE: basis], [ASS
 
 ## How it was assessed
 
-1. Benchmark lists. The Microsoft Security Baseline for Windows 11 25H2, the CIS Microsoft Windows 11 Enterprise 24H2 benchmark and the DISA Windows 10 STIG v2r1, all in the HardeningKitty finding-list format (scipag/HardeningKitty, commit da09760, July 2026). `tools/measure_coverage.py` matched each row against the settings Palisade reads; nothing from the CIS or STIG lists is copied into Palisade. [VERIFIED: https://github.com/scipag/HardeningKitty/tree/master/lists]
+1. Benchmark lists. The Microsoft Security Baseline for Windows 11 25H2, the CIS Microsoft Windows 11 Enterprise 24H2 benchmark and the DISA Windows 10 STIG v2r1, all in the HardeningKitty finding-list format (scipag/HardeningKitty, commit da09760, July 2026; for 1.14 also the CIS Windows 10 22H2, DISA Defender and Firewall and BSI SiSyPHuS lists, and the CIS 24H2 list again, from the master of December 2026). `tools/measure_coverage.py` matched each row against the settings Palisade reads; nothing from the CIS or STIG lists is copied into Palisade. [VERIFIED: https://github.com/scipag/HardeningKitty/tree/master/lists]
 2. MITRE Enterprise ATT&CK v20.1 (released 2026-11-05). The numbers were computed from `enterprise-attack-20.1.json` in mitre-attack/attack-stix-data. [VERIFIED: https://github.com/mitre-attack/attack-stix-data]
 3. The CISA Known Exploited Vulnerabilities catalog (version 2026.11.30), for Windows CVEs that depend on configuration and that a settings scanner can detect. [VERIFIED: https://www.cisa.gov/known-exploited-vulnerabilities-catalog]
 4. Microsoft's own documentation for each control (Learn, KB and MSRC pages), cited per check in `docs/Palisade-RiskCatalog.md`.
@@ -19,10 +19,17 @@ A benchmark row counts as covered when Palisade reads the same setting: same reg
 |---|---|---|
 | Microsoft Security Baseline, Windows 11 25H2, computer | 438 | 432 (99%) |
 | Microsoft Security Baseline, Windows 11 25H2, user | 5 | 5 (100%) |
-| CIS Microsoft Windows 11 Enterprise 24H2, computer | 647 | 299 (46%); 290 (45%) in 1.2 |
+| Microsoft Security Baseline, Windows 10 22H2, computer | 388 | 374 (96%) in 1.14; 372 before. The 14 not read: the 6 below, legacy LAPS `AdmPwdEnabled`, and 7 rows of Edge Legacy, which Windows 10 no longer has (`docs/RESEARCH-1.14.md`, section 5) |
+| Microsoft Security Baseline, Windows 10 22H2, user | 5 | 5 (100%) |
+| CIS Microsoft Windows 11 Enterprise 24H2, computer | 647 | 312 (48%) in 1.14; 299 (46%) before, 290 (45%) in 1.2 |
 | CIS Microsoft Windows 11 Enterprise 24H2, user | 13 | 4 (31%) |
-| DISA Windows 10 STIG v2r1, computer | 393 | 158 (40%); 158 of 201 (79%) without the per-application exploit protection rows |
+| DISA Windows 10 STIG v2r1, computer | 393 | 164 (42%) in 1.14, 158 in 1.13; 164 of 201 (82%) without the per-application exploit protection rows |
 | DISA Windows 10 STIG v2r1, user | 4 | 2 (50%) |
+| DISA Microsoft Defender Antivirus STIG v2r1 | 31 | 20 (65%); 21 counting AV-EMAILSCAN, which reads the effective preference and so does not match the policy row by key |
+| DISA Windows Firewall STIG v1r7 | 18 | 18 (100%) |
+| CIS Microsoft Windows 10 Enterprise 22H2 3.0.0, computer | 612 | 289 (47%) in 1.14; 277 (45%) before |
+| CIS Microsoft Windows 10 Enterprise 22H2 3.0.0, user | 12 | 4 (33%) |
+| BSI SiSyPHuS Windows 10, normal protection, computer | 324 | 202 (62%) in 1.14; 193 (60%) before (`docs/RESEARCH-1.14.md`, section 11.1) |
 
 [VERIFIED: measured with tools/measure_coverage.py against the lists above]
 
@@ -53,7 +60,7 @@ Two rules make the generated checks safe to apply:
 
 ### Where the lists disagree
 
-Where Palisade and another list read the same registry value and both values are comparable, they agree on 193 of 195 CIS rows and 91 of 93 STIG rows. In all four disagreements Palisade follows Microsoft, whose value is the same or stricter:
+Where Palisade and another list read the same registry value and both values are comparable, they agree on 212 of 214 CIS rows and 96 of 98 STIG rows (measured again in 1.14). In all four disagreements Palisade follows Microsoft, whose value is the same or stricter:
 
 | Setting | Palisade (Microsoft 25H2) | Other list |
 |---|---|---|

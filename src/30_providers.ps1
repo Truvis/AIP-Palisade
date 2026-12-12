@@ -2407,20 +2407,17 @@ function Format-PlState {
     return [string](Get-PlField $State 'Value')
 }
 
-function Select-PlRuleValue {
+function Select-PlRule {
     <#
     .SYNOPSIS
-        Picks the value of the first rule that matches this OS build and edition family.
+        Returns the first rule that matches this OS build, update revision and edition family, or $null.
     .DESCRIPTION
-        First rule matching this OS (build window and edition family) wins.
+        A rule may name minBuild, maxBuild, families, notFamilies and minUpdate (see Test-PlMinUpdate);
+        a rule that names none matches every PC.
     .PARAMETER Rules
-        Rules with build and edition conditions (defRules or effRules of a target).
-    .PARAMETER Field
-        Name of the rule field to return.
-    .PARAMETER Fallback
-        Value returned when no rule matches.
+        Rules with build and edition conditions (defRules, effRules or recRules of a target).
     #>
-    param($Rules, [string]$Field, $Fallback)
+    param($Rules)
     $os = Get-PlOsInfo
     foreach ($r in @(Get-PlList $Rules)) {
         $min = Get-PlField $r 'minBuild'
@@ -2431,9 +2428,66 @@ function Select-PlRuleValue {
         if ($fams.Count -gt 0 -and $fams -notcontains $os.Family) { continue }
         $nf = @(Get-PlList (Get-PlField $r 'notFamilies'))
         if ($nf -contains $os.Family) { continue }
-        return (Get-PlField $r $Field)
+        $mu = Get-PlField $r 'minUpdate'
+        if ($null -ne $mu -and -not (Test-PlMinUpdate -Condition $mu -Build ([int]$os.Build) -Ubr ([int]$os.Ubr)).Ok) { continue }
+        return $r
     }
-    return $Fallback
+    return $null
+}
+
+function Select-PlRuleValue {
+    <#
+    .SYNOPSIS
+        Picks the value of the first rule that matches this OS build and edition family.
+    .DESCRIPTION
+        First rule matching this OS (build window, update revision and edition family) wins.
+    .PARAMETER Rules
+        Rules with build and edition conditions (defRules or effRules of a target).
+    .PARAMETER Field
+        Name of the rule field to return.
+    .PARAMETER Fallback
+        Value returned when no rule matches.
+    #>
+    param($Rules, [string]$Field, $Fallback)
+    $r = Select-PlRule -Rules $Rules
+    if ($null -eq $r) { return $Fallback }
+    return (Get-PlField $r $Field)
+}
+
+function Get-PlTargetRec {
+    <#
+    .SYNOPSIS
+        Returns the recommended value of a target for this OS.
+    .DESCRIPTION
+        A target whose recommended value depends on the release carries recRules: the first rule that matches
+        this PC gives rec (and ok, see Get-PlTargetOk). LSA protection, for example, is recommended as 2 (no
+        UEFI lock) on Windows 11 22H2 and later and as 1 before, because Windows 10 does not enforce 2.
+    .PARAMETER Target
+        The target definition: its kind plus the location fields of that kind.
+    #>
+    param($Target)
+    $rules = Get-PlField $Target 'recRules'
+    if ($null -ne $rules) {
+        $r = Select-PlRule -Rules $rules
+        if ($null -ne $r) { return (Get-PlField $r 'rec') }
+    }
+    return (Get-PlField $Target 'rec')
+}
+
+function Get-PlTargetOk {
+    <#
+    .SYNOPSIS
+        Returns the list of accepted values of a target for this OS (see Get-PlTargetRec).
+    .PARAMETER Target
+        The target definition: its kind plus the location fields of that kind.
+    #>
+    param($Target)
+    $rules = Get-PlField $Target 'recRules'
+    if ($null -ne $rules) {
+        $r = Select-PlRule -Rules $rules
+        if ($null -ne $r) { return @(Get-PlList (Get-PlField $r 'ok')) }
+    }
+    return @(Get-PlList (Get-PlField $Target 'ok'))
 }
 
 function Get-PlTargetDefault {
@@ -2522,7 +2576,7 @@ function Test-PlTargetPass {
     $exists = [bool](Get-PlField $State 'Exists' $false)
     if ($kind -eq 'Service' -or $kind -eq 'Feature') {
         if (-not $exists) { if ([bool](Get-PlField $Target 'absentOk' $false)) { return 'Pass' }; return 'Fail' }
-        $okList = @(Get-PlList (Get-PlField $Target 'ok'))
+        $okList = @(Get-PlTargetOk $Target)
         if ($kind -eq 'Feature') {
             if ($okList -contains [string](Get-PlField $State 'State')) { return 'Pass' }
             return 'Fail'
@@ -2543,8 +2597,8 @@ function Test-PlTargetPass {
         return 'Fail'
     }
     if ($null -eq $value) { return [string](Get-PlField $Target 'absentStatus' 'Warn') }
-    $rec = Get-PlField $Target 'rec'
-    $ok = @(Get-PlList (Get-PlField $Target 'ok'))
+    $rec = Get-PlTargetRec $Target
+    $ok = @(Get-PlTargetOk $Target)
     $pass = $false
     if ($cmp -eq 'eq') { $pass = Test-PlValueEqual $value $rec }
     elseif ($cmp -eq 'in') { foreach ($o in $ok) { if (Test-PlValueEqual $value $o) { $pass = $true; break } } }
@@ -2588,7 +2642,7 @@ function Get-PlDesiredState {
     param($Target, [ValidateSet('Recommended', 'Default', 'Off')][string]$Mode)
     $kind = [string](Get-PlField $Target 'kind')
     if ([bool](Get-PlField $Target 'readonly' $false)) { return $null }
-    if ($Mode -eq 'Recommended') { $val = Get-PlField $Target 'rec' }
+    if ($Mode -eq 'Recommended') { $val = Get-PlTargetRec $Target }
     elseif ($Mode -eq 'Off') {
         if ($null -eq $Target.PSObject.Properties['off'] -and -not ($Target -is [System.Collections.IDictionary] -and $Target.Contains('off'))) { return $null }
         $val = Get-PlField $Target 'off'

@@ -93,6 +93,7 @@ WINDOWS = {
                                  'INFERENCE: the common DISM parameters, as read for Add-WindowsCapability'),
     'Get-AppLockerPolicy': (['Domain', 'Effective', 'Ldap', 'Local', 'Xml'], 'VERIFIED: ' + L + 'applocker/get-applockerpolicy'),
     'Get-ProcessMitigation': (['FullPolicy', 'Id', 'Name', 'RegistryConfigFilePath', 'RunningProcesses', 'System'], 'VERIFIED: ' + L + 'processmitigations/get-processmitigation'),
+    'Get-BitsTransfer': (['AllUsers', 'JobId', 'Name'], 'VERIFIED: Get-Command Get-BitsTransfer in Windows PowerShell 5.1 (BitsTransfer 2.0.0.0) on the Windows 10 22H2 test PC, read 2026-12-11'),
 }
 # Parameters that only PowerShell 7 has, and the test the code makes before it uses them.
 GUARDED = {

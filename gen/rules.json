@@ -550,6 +550,15 @@
    "why": "Defender exclusion set by policy"
   },
   {
+   "keyRe": "(?i)\\\\policies\\\\microsoft\\\\windows defender$",
+   "name": "DisableRoutinelyTakingAction",
+   "bad": [
+    1
+   ],
+   "sev": "High",
+   "why": "Defender waits for the user instead of removing detected threats (routine remediation off by policy)"
+  },
+  {
    "keyRe": "(?i)\\\\policies\\\\microsoft\\\\windows defender\\\\spynet$",
    "name": "SpynetReporting",
    "bad": [
@@ -629,6 +638,33 @@
    ],
    "sev": "Critical",
    "why": "MSI packages install as SYSTEM for everyone"
+  },
+  {
+   "keyRe": "(?i)\\\\policies\\\\microsoft\\\\windows\\\\installer$",
+   "name": "SafeForScripting",
+   "bad": [
+    1
+   ],
+   "sev": "Medium",
+   "why": "Web pages can run Windows Installer scripts without the security prompt"
+  },
+  {
+   "keyRe": "(?i)\\\\policies\\\\microsoft\\\\windows\\\\credentialsdelegation$",
+   "name": "AllowDefCredentialsWhenNTLMOnly",
+   "bad": [
+    1
+   ],
+   "sev": "High",
+   "why": "Signed-in credentials are handed to servers authenticated only with NTLM"
+  },
+  {
+   "keyRe": "(?i)\\\\policies\\\\microsoft\\\\windows\\\\credentialsdelegation$",
+   "name": "AllowDefaultCredentials",
+   "bad": [
+    1
+   ],
+   "sev": "Medium",
+   "why": "Signed-in credentials are handed to the servers in the delegation list (check the list)"
   },
   {
    "keyRe": "(?i)\\\\policies\\\\microsoft\\\\windows\\\\lanmanworkstation$",

@@ -38,6 +38,21 @@ BeforeAll {
         $script:Store = @{}
     }
 
+    function Use-TestOsFor {
+        <#
+            Keeps the test OS when the check applies to it. Otherwise moves the test PC to the newest revision of
+            its build, then to Windows 10 22H2, so a check made for one release (EXEC-IE11 for Windows 10, a
+            baseline setting that came with a monthly update) still runs through every step. $false when none fits.
+        #>
+        param($Check)
+        if ((Test-PlApplies -Check $Check).Applies) { return $true }
+        $script:Pl.Os.Ubr = 99999
+        if ((Test-PlApplies -Check $Check).Applies) { return $true }
+        $script:Pl.Os.Build = 19045; $script:Pl.Os.DisplayVersion = '22H2'
+        if ((Test-PlApplies -Check $Check).Applies) { return $true }
+        return $false
+    }
+
     function Get-TestFailingValue {
         <# A value that does not satisfy the target's recommendation, so hardening has work to do. #>
         param($Target)
@@ -168,7 +183,7 @@ Describe 'Every catalog check through plan, apply, verify, journal, restore and 
     It '<Id>: hardening applies, verifies and is journaled; restore and replay round-trip' -ForEach $script:CheckCases {
         Reset-TestEnv -Name $Id
         $chk = Get-PlCheckById $Id
-        if (-not (Test-PlApplies -Check $chk).Applies) { Set-ItResult -Skipped -Because 'does not apply to the test OS'; return }
+        if (-not (Use-TestOsFor -Check $chk)) { Set-ItResult -Skipped -Because 'applies to none of the test OS versions'; return }
         $targets = @(Get-PlCheckTargets -Check $chk | Where-Object { -not [bool](Get-PlField $_ 'readonly' $false) -and $null -ne (Get-PlDesiredState -Target $_ -Mode Recommended) })
         $original = @{}
         foreach ($t in $targets) { $original[(Get-PlTargetKey $t)] = Get-PlTargetState $t }
@@ -220,7 +235,7 @@ Describe 'Every catalog check through plan, apply, verify, journal, restore and 
     It '<Id>: Default and Off plans apply without failures' -ForEach $script:CheckCases {
         Reset-TestEnv -Name ($Id + '-modes')
         $chk = Get-PlCheckById $Id
-        if (-not (Test-PlApplies -Check $chk).Applies) { Set-ItResult -Skipped -Because 'does not apply to the test OS'; return }
+        if (-not (Use-TestOsFor -Check $chk)) { Set-ItResult -Skipped -Because 'applies to none of the test OS versions'; return }
         [void](Invoke-PlPlan -Items @(New-PlPlan -CheckIds @($Id) -Mode Recommended) -Label 'harden')
         foreach ($mode in @('Default', 'Off')) {
             $p = @(New-PlPlan -CheckIds @($Id) -Mode $mode)
@@ -237,7 +252,7 @@ Describe 'Every catalog check through plan, apply, verify, journal, restore and 
         # and the real planner must agree, from the first read, after hardening and after returning to defaults.
         Reset-TestEnv -Name ($Id + '-commands')
         $chk = Get-PlCheckById $Id
-        if (-not (Test-PlApplies -Check $chk).Applies) { Set-ItResult -Skipped -Because 'does not apply to the test OS'; return }
+        if (-not (Use-TestOsFor -Check $chk)) { Set-ItResult -Skipped -Because 'applies to none of the test OS versions'; return }
         foreach ($phase in @('as found', 'hardened', 'back to defaults')) {
             if ($phase -eq 'hardened') { [void](Invoke-PlPlan -Items @(New-PlPlan -CheckIds @($Id) -Mode Recommended) -Label 'harden') }
             if ($phase -eq 'back to defaults') { [void](Invoke-PlPlan -Items @(New-PlPlan -CheckIds @($Id) -Mode Default) -Label 'default') }
@@ -263,7 +278,7 @@ Describe 'Every catalog check through plan, apply, verify, journal, restore and 
         # check that can be ticked is also unticked when it has an off position, and ticked once more.
         Reset-TestEnv -Name ($Id + '-switch')
         $chk = Get-PlCheckById $Id
-        if (-not (Test-PlApplies -Check $chk).Applies) { Set-ItResult -Skipped -Because 'does not apply to the test OS'; return }
+        if (-not (Use-TestOsFor -Check $chk)) { Set-ItResult -Skipped -Because 'applies to none of the test OS versions'; return }
         $modes = @{ Harden = 'Recommended'; Default = 'Default'; Off = 'Off' }
         $flips = 0
         for ($step = 1; $step -le 3; $step++) {
@@ -320,7 +335,7 @@ Describe 'Every catalog check through plan, apply, verify, journal, restore and 
         # default too. The Quick hardening list now uses the switch of the check, and so does this test.
         Reset-TestEnv -Name ($Id + '-toggle')
         $chk = Get-PlCheckById $Id
-        if (-not (Test-PlApplies -Check $chk).Applies) { Set-ItResult -Skipped -Because 'does not apply to the test OS'; return }
+        if (-not (Use-TestOsFor -Check $chk)) { Set-ItResult -Skipped -Because 'applies to none of the test OS versions'; return }
         $row = Invoke-PlCheck -Check $chk -Inventory $null
         $sw = Get-PlRowSwitch -Row $row -IsAdmin $true
         if (-not $sw.On) {
@@ -350,7 +365,7 @@ Describe 'Every catalog check through plan, apply, verify, journal, restore and 
     It 'the command line still plans the off value or the Windows default for -ToggleOff "<Toggle>"' -ForEach $script:ToggleCases {
         Reset-TestEnv -Name ($Id + '-toggleoff')
         $chk = Get-PlCheckById $Id
-        if (-not (Test-PlApplies -Check $chk).Applies) { Set-ItResult -Skipped -Because 'does not apply to the test OS'; return }
+        if (-not (Use-TestOsFor -Check $chk)) { Set-ItResult -Skipped -Because 'applies to none of the test OS versions'; return }
         $on = Invoke-PlPlan -Items @(New-PlTogglePlan -Toggle $Toggle -On $true) -Label 'on'
         $on.Failed | Should -Be 0
         $off = @(New-PlTogglePlan -Toggle $Toggle -On $false)

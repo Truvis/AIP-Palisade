@@ -296,6 +296,35 @@ def check_releases():
             problem('T5', 'build %s: the IoT LTSC date needs an LTSC date that is not later' % r.get('Build'))
         if hp.weekday() != 1 or ee.weekday() != 1:
             problem('T5', 'build %s: servicing ends on a Tuesday (%s, %s)' % (r.get('Build'), hp, ee))
+        # Extended Security Updates: the dates follow the servicing they extend, and a revision that marks ESU
+        # updates needs the program it belongs to.
+        known = {'Build', 'Name', 'HomePro', 'EntEdu', 'Ltsc', 'IotLtsc', 'EsuEnd', 'EsuConsumerEnd', 'EsuYears',
+                 'EsuAfterUbr', 'LtscEsuEnd', 'LtscEsuAfterUbr'}
+        for k in sorted(set(r) - known):
+            problem('T5', 'build %s: unknown column %s' % (r.get('Build'), k))
+        esu, cons, lesu = day(r, 'EsuEnd'), day(r, 'EsuConsumerEnd'), day(r, 'LtscEsuEnd')
+        for col, d in (('EsuEnd', esu), ('EsuConsumerEnd', cons), ('LtscEsuEnd', lesu)):
+            if d and d.weekday() != 1:
+                problem('T5', 'build %s: %s is not a Tuesday (%s)' % (r.get('Build'), col, d))
+        if esu and esu <= max(hp, ee):
+            problem('T5', 'build %s: ESU ends before the servicing it extends' % r.get('Build'))
+        if cons and (not esu or cons > esu or cons <= hp):
+            problem('T5', 'build %s: consumer ESU needs an ESU end that is not earlier, and has to follow Home and Pro' % r.get('Build'))
+        if lesu and (not lt or lesu <= lt):
+            problem('T5', 'build %s: LTSC ESU needs an LTSC date that is earlier' % r.get('Build'))
+        years = [x for x in (r.get('EsuYears') or '').split(',') if x]
+        if years:
+            try:
+                ys = [datetime.date.fromisoformat(x) for x in years]
+            except ValueError:
+                problem('T5', 'build %s: EsuYears %r are not dates' % (r.get('Build'), r.get('EsuYears')))
+                ys = []
+            if ys and (ys != sorted(ys) or ys[-1] != esu or ys[0] <= max(hp, ee) or any(y.weekday() != 1 for y in ys)):
+                problem('T5', 'build %s: EsuYears must be Tuesdays in order after servicing ends, the last one EsuEnd' % r.get('Build'))
+        if 'EsuAfterUbr' in r and (not esu or not isinstance(r['EsuAfterUbr'], int)):
+            problem('T5', 'build %s: EsuAfterUbr needs EsuEnd and a number' % r.get('Build'))
+        if 'LtscEsuAfterUbr' in r and (not lesu or not isinstance(r['LtscEsuAfterUbr'], int)):
+            problem('T5', 'build %s: LtscEsuAfterUbr needs LtscEsuEnd and a number' % r.get('Build'))
     return rows
 
 

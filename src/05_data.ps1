@@ -15,16 +15,20 @@ __PROFILES_JSON__
 '@
 
 # Windows client servicing table. Dates are end of security updates (yyyy-MM-dd), from Microsoft's
-# release-health and lifecycle pages (docs/WINDOWS-VERSIONS.md has the sources and the date each was read).
-# HomePro covers Home, Pro, Pro Education and Pro for Workstations; EntEdu covers Enterprise, Education and
-# IoT Enterprise (GA channel); Ltsc covers Enterprise LTSC/LTSB; IotLtsc, where it differs, covers IoT
-# Enterprise LTSC, which Microsoft services for ten years. Every Windows 10 and 11 release is listed, so an
-# old build is reported as out of support with its date and not as unknown.
+# release-health and lifecycle pages (docs/RESEARCH-1.5.md and docs/RESEARCH-1.14.md have the sources and the date
+# each was read). HomePro covers Home, Pro, Pro Education and Pro for Workstations; EntEdu covers Enterprise,
+# Education, IoT Enterprise (GA channel) and Enterprise multi-session; Ltsc covers Enterprise LTSC/LTSB; IotLtsc,
+# where it differs, covers IoT Enterprise LTSC, which Microsoft services for ten years. Every Windows 10 and 11
+# release is listed, so an old build is reported as out of support with its date and not as unknown.
+# Paid Extended Security Updates (ESU), where Microsoft sells them past those dates: EsuEnd is the last day of the
+# longest program for the GA editions, EsuConsumerEnd that of the consumer program, EsuYears the end of each
+# commercial year (comma-separated), EsuAfterUbr the last revision Microsoft released to devices without ESU (a
+# higher revision means ESU updates are installed); LtscEsuEnd and LtscEsuAfterUbr the same for the LTSC edition.
 # Update this table when Microsoft publishes new releases or lifecycle changes.
 $script:PlReleaseTable = @(
     @{ Build = 10240; Name = 'Windows 10 1507 / LTSB 2015'; HomePro = '2017-05-09'; EntEdu = '2017-05-09'; Ltsc = '2025-10-14' }
-    @{ Build = 10586; Name = 'Windows 10 1511'; HomePro = '2017-10-10'; EntEdu = '2017-10-10'; Ltsc = '' }
-    @{ Build = 14393; Name = 'Windows 10 1607 / LTSB 2016'; HomePro = '2018-04-10'; EntEdu = '2019-04-09'; Ltsc = '2026-10-13' }
+    @{ Build = 10586; Name = 'Windows 10 1511'; HomePro = '2017-10-10'; EntEdu = '2018-04-10'; Ltsc = '' }
+    @{ Build = 14393; Name = 'Windows 10 1607 / LTSB 2016'; HomePro = '2018-04-10'; EntEdu = '2019-04-09'; Ltsc = '2026-10-13'; LtscEsuEnd = '2029-10-09'; LtscEsuAfterUbr = 9612 }
     @{ Build = 15063; Name = 'Windows 10 1703'; HomePro = '2018-10-09'; EntEdu = '2019-10-08'; Ltsc = '' }
     @{ Build = 16299; Name = 'Windows 10 1709'; HomePro = '2019-04-09'; EntEdu = '2020-10-13'; Ltsc = '' }
     @{ Build = 17134; Name = 'Windows 10 1803'; HomePro = '2019-11-12'; EntEdu = '2021-05-11'; Ltsc = '' }
@@ -34,8 +38,8 @@ $script:PlReleaseTable = @(
     @{ Build = 19041; Name = 'Windows 10 2004'; HomePro = '2021-12-14'; EntEdu = '2021-12-14'; Ltsc = '' }
     @{ Build = 19042; Name = 'Windows 10 20H2'; HomePro = '2022-05-10'; EntEdu = '2023-05-09'; Ltsc = '' }
     @{ Build = 19043; Name = 'Windows 10 21H1'; HomePro = '2022-12-13'; EntEdu = '2022-12-13'; Ltsc = '' }
-    @{ Build = 19044; Name = 'Windows 10 21H2 / LTSC 2021'; HomePro = '2023-06-13'; EntEdu = '2024-06-11'; Ltsc = '2027-01-12'; IotLtsc = '2032-01-13' }
-    @{ Build = 19045; Name = 'Windows 10 22H2'; HomePro = '2025-10-14'; EntEdu = '2025-10-14'; Ltsc = ''; Esu = 'Consumer ESU through 2027-10-12; commercial ESU up to 2028-10-10' }
+    @{ Build = 19044; Name = 'Windows 10 21H2 / LTSC 2021'; HomePro = '2023-06-13'; EntEdu = '2024-06-11'; Ltsc = '2027-01-12'; IotLtsc = '2032-01-13'; LtscEsuEnd = '2030-01-08' }
+    @{ Build = 19045; Name = 'Windows 10 22H2'; HomePro = '2025-10-14'; EntEdu = '2025-10-14'; Ltsc = ''; EsuEnd = '2028-10-10'; EsuConsumerEnd = '2027-10-12'; EsuYears = '2026-10-13,2027-10-12,2028-10-10'; EsuAfterUbr = 6466 }
     @{ Build = 22000; Name = 'Windows 11 21H2'; HomePro = '2023-10-10'; EntEdu = '2024-10-08'; Ltsc = '' }
     @{ Build = 22621; Name = 'Windows 11 22H2'; HomePro = '2024-10-08'; EntEdu = '2025-10-14'; Ltsc = '' }
     @{ Build = 22631; Name = 'Windows 11 23H2'; HomePro = '2025-11-11'; EntEdu = '2026-11-10'; Ltsc = '' }

@@ -995,7 +995,8 @@ function Get-PlEditionFamily {
     if ($e -match '^(?:Enterprise|IoTEnterprise|ServerRdsh)') { return 'Enterprise' }
     if ($e -match '^Education') { return 'Education' }
     if ($e -match '^Server') { return 'Server' }
-    if ($e -match '^Cloud') { return 'Home' }
+    # Windows 10 S (Cloud, CloudN) and Windows 11 SE (CloudEdition) are built on Pro.
+    if ($e -match '^Cloud') { return 'Pro' }
     return 'Other'
 }
 
@@ -1009,6 +1010,44 @@ function Get-PlReleaseInfo {
     param([int]$Build)
     foreach ($r in $script:PlReleaseTable) { if ($r.Build -eq $Build) { return $r } }
     return $null
+}
+
+function Test-PlMinUpdate {
+    <#
+    .SYNOPSIS
+        Tells whether this Windows has the monthly update that brought a setting, by build and update revision.
+    .DESCRIPTION
+        Windows 10 got some settings (Windows LAPS, the lockout of the Administrator account) through a monthly
+        cumulative update, not a feature release, so the build number alone does not tell. The condition lists,
+        for each build that received the update, the first update revision (UBR) that has it. A listed build
+        needs at least that revision. A build that is not listed and is older than the newest listed one never
+        received the update (it was out of support by then). A newer build has it.
+    .PARAMETER Condition
+        The minUpdate condition: date (yyyy-MM-dd of the update) and builds, a list of build, ubr and kb.
+    .PARAMETER Build
+        Windows build number.
+    .PARAMETER Ubr
+        Update revision of that build (the fourth part of the version).
+    #>
+    param($Condition, [int]$Build, [int]$Ubr)
+    $date = [string](Get-PlField $Condition 'date' '')
+    $newest = 0
+    $entry = $null
+    foreach ($e in @(Get-PlList (Get-PlField $Condition 'builds'))) {
+        $b = [int](Get-PlField $e 'build' 0)
+        if ($b -gt $newest) { $newest = $b }
+        if ($b -eq $Build) { $entry = $e }
+    }
+    if ($Build -gt $newest) { return @{ Ok = $true; Reason = '' } }
+    if ($null -eq $entry) {
+        return @{ Ok = $false; Reason = ('Build {0} never received the update of {1} that brought this setting' -f $Build, $date) }
+    }
+    $need = [int](Get-PlField $entry 'ubr' 0)
+    if ($Ubr -ge $need) { return @{ Ok = $true; Reason = '' } }
+    $kb = [string](Get-PlField $entry 'kb' '')
+    $what = '{0}.{1}' -f $Build, $need
+    if ($kb) { $what += ', ' + $kb }
+    return @{ Ok = $false; Reason = ('Requires the update of {0} ({1}) or later; this PC runs {2}.{3}' -f $date, $what, $Build, $Ubr) }
 }
 
 function Get-PlOsInfo {

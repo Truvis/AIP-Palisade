@@ -30,13 +30,14 @@ BeforeAll {
 
     function Set-TestOs {
         <# A fixed computer: Windows 11 24H2 Enterprise unless the test says otherwise. #>
-        param([int]$Build = 26100, [string]$Family = 'Enterprise', [string]$EditionId = 'Enterprise', [int]$ProductType = 1)
+        param([int]$Build = 26100, [string]$Family = 'Enterprise', [string]$EditionId = 'Enterprise', [int]$ProductType = 1,
+            [int]$Ubr = 1000, $DomainJoined = $false, [bool]$MdmEnrolled = $false, [bool]$EntraJoined = $false)
         Initialize-PlState
         $script:Pl.IsAdmin = $true
         $script:Pl.Os = [pscustomobject]@{
-            ComputerName = 'TESTPC'; Build = $Build; Ubr = 1000; DisplayVersion = ''; EditionId = $EditionId; Family = $Family
-            Caption = 'Test'; ProductType = $ProductType; Arch = 'AMD64'; DomainJoined = $false; Domain = ''; EntraJoined = $false
-            MdmEnrolled = $false; ConsoleUser = ''; CurrentUser = 'TESTPC\admin'; CurrentUserSid = 'S-1-5-21-11-22-33-1001'
+            ComputerName = 'TESTPC'; Build = $Build; Ubr = $Ubr; DisplayVersion = ''; EditionId = $EditionId; Family = $Family
+            Caption = 'Test'; ProductType = $ProductType; Arch = 'AMD64'; DomainJoined = $DomainJoined; Domain = ''; EntraJoined = $EntraJoined
+            MdmEnrolled = $MdmEnrolled; ConsoleUser = ''; CurrentUser = 'TESTPC\admin'; CurrentUserSid = 'S-1-5-21-11-22-33-1001'
             RemoteDesktop = $false; RemotePS = $false; IsAdmin = $true; PSVersion = '5.1'; PSEdition = 'Desktop'; LastBoot = $null
             Release = (Get-PlReleaseInfo -Build $Build)
         }
@@ -193,7 +194,12 @@ Describe 'Installed programs past their end of support' {
 }
 
 Describe 'Windows releases and their end of security updates' {
-    BeforeEach { Mock Get-Date { [datetime]'2026-12-03T10:00:00' } }
+    BeforeEach {
+        Mock Get-Date { [datetime]'2026-12-03T10:00:00' }
+        # No ESU license and no consumer enrollment unless a test says otherwise.
+        Mock Get-CimInstance { @() }
+        Mock Get-PlRegValue { $Default }
+    }
 
     It 'knows every row: a name, dates that parse, builds listed once' {
         $rows = @($script:PlReleaseTable)
@@ -217,7 +223,11 @@ Describe 'Windows releases and their end of security updates' {
         @{ Build = 19044; Family = 'LTSC'; EditionId = 'EnterpriseS'; Status = 'Warn'; Match = 'support ends 2027-01-12 \(40 days\)' }
         @{ Build = 19044; Family = 'LTSC'; EditionId = 'IoTEnterpriseS'; Status = 'Pass'; Match = 'supported until 2032-01-13' }
         @{ Build = 19044; Family = 'LTSC'; EditionId = 'IoTEnterpriseSK'; Status = 'Pass'; Match = 'supported until 2032-01-13' }
-        @{ Build = 19045; Family = 'Pro'; EditionId = 'Professional'; Status = 'Fail'; Match = 'unsupported since 2025-10-14' }
+        @{ Build = 19045; Family = 'Pro'; EditionId = 'Professional'; Status = 'Fail'; Match = 'unsupported since 2025-10-14; not enrolled in ESU' }
+        @{ Build = 19045; Family = 'Enterprise'; EditionId = 'ServerRdsh'; Status = 'Fail'; Match = 'unsupported since 2025-10-14; not enrolled in ESU' }
+        @{ Build = 14393; Family = 'LTSC'; EditionId = 'EnterpriseS'; Status = 'Fail'; Match = 'unsupported since 2026-10-13; not enrolled in ESU' }
+        @{ Build = 14393; Family = 'LTSC'; EditionId = 'IoTEnterpriseS'; Status = 'Fail'; Match = 'unsupported since 2026-10-13$' }
+        @{ Build = 10586; Family = 'Education'; EditionId = 'Education'; Status = 'Fail'; Match = 'unsupported since 2018-04-10$' }
         @{ Build = 18363; Family = 'Home'; EditionId = 'Core'; Status = 'Fail'; Match = 'Windows 10 1909.*unsupported since 2021-05-11' }
         @{ Build = 18363; Family = 'Enterprise'; EditionId = 'Enterprise'; Status = 'Fail'; Match = 'unsupported since 2022-05-10' }
         @{ Build = 10240; Family = 'LTSC'; EditionId = 'EnterpriseS'; Status = 'Fail'; Match = 'unsupported since 2025-10-14' }
@@ -225,17 +235,53 @@ Describe 'Windows releases and their end of security updates' {
         @{ Build = 28000; Family = 'Pro'; EditionId = 'Professional'; Status = 'Pass'; Match = 'supported until 2028-03-14' }
         @{ Build = 26300; Family = 'Home'; EditionId = 'Core'; Status = 'Pass'; Match = 'supported until 2028-10-10' }
     ) {
-        Set-TestOs -Build $Build -Family $Family -EditionId $EditionId
+        $pt = 1
+        if ($EditionId -eq 'ServerRdsh') { $pt = 3 }
+        Set-TestOs -Build $Build -Family $Family -EditionId $EditionId -ProductType $pt
         $r = Test-PlOsSupport -Check $null -Inventory $null
         $r.Status | Should -Be $Status
         $r.Current | Should -Match $Match
     }
 
-    It 'names the extended updates for Windows 10 22H2 without claiming the PC has them' {
-        Set-TestOs -Build 19045 -Family 'Pro' -EditionId 'Professional'
+    It 'names the extended updates for Windows 10 22H2 and says what this PC has: <Case>' -ForEach @(
+        @{ Case = 'nothing'; Ubr = 6466; Lic = @(); Consumer = $null; Status = 'Fail'; Match = 'not enrolled in ESU$'; Detail = 'Revision 19045\.6466 is the last update for devices without ESU; no ESU update is installed\.' }
+        @{ Case = 'older than the last update without ESU'; Ubr = 6093; Lic = @(); Consumer = $null; Status = 'Fail'; Match = 'not enrolled in ESU$'; Detail = 'Revision 19045\.6093 is older than 19045\.6466' }
+        @{ Case = 'ESU updates installed'; Ubr = 7943; Lic = @(); Consumer = $null; Status = 'Pass'; Match = 'covered by Extended Security Updates$'; Detail = 'later than 19045\.6466' }
+        @{ Case = 'year 2 key and updates'; Ubr = 7943; Lic = @('Windows(R), Client-ESU-Year2 add-on for Client'); Consumer = $null; Status = 'Pass'; Match = 'until 2027-10-12 \(313 days\)'; Detail = 'Client-ESU-Year2 add-on for Client, which covers updates until 2027-10-12' }
+        @{ Case = 'year 1 key only'; Ubr = 7943; Lic = @('Windows(R), Client-ESU-Year1 add-on for Client'); Consumer = $null; Status = 'Fail'; Match = 'coverage found ended 2026-10-13'; Detail = 'Year1' }
+        @{ Case = 'consumer enrolled, no update yet'; Ubr = 6466; Lic = @(); Consumer = 3; Status = 'Warn'; Match = 'enrolled in ESU, but no ESU update is installed yet'; Detail = 'consumer ESU covers updates until 2027-10-12' }
+        @{ Case = 'eligible'; Ubr = 6466; Lic = @(); Consumer = 2; Status = 'Fail'; Match = 'not enrolled in ESU \(eligible\)'; Detail = 'Enroll in Settings' }
+    ) {
+        Set-TestOs -Build 19045 -Family 'Pro' -EditionId 'Professional' -Ubr $Ubr
+        $names = $Lic
+        Mock Get-CimInstance { foreach ($n in $names) { [pscustomobject]@{ Name = $n; LicenseStatus = 1 } } } -ParameterFilter { $ClassName -eq 'SoftwareLicensingProduct' }
+        $cv = $Consumer
+        Mock Get-PlRegValue { $cv } -ParameterFilter { $Name -eq 'ESUEligibility' }
         $r = Test-PlOsSupport -Check $null -Inventory $null
-        $r.Detail | Should -Match 'ESU through 2027-10-12'
-        $r.Detail | Should -Match 'cannot verify'
+        $r.Status | Should -Be $Status
+        $r.Current | Should -Match $Match
+        $r.Detail | Should -Match 'Extended Security Updates \(ESU\) for it until 2028-10-10'
+        $r.Detail | Should -Match $Detail
+    }
+
+    It 'notes an ESU key that is installed but not activated, and stops at the last day of ESU' {
+        Set-TestOs -Build 19045 -Family 'Pro' -EditionId 'Professional' -Ubr 6466
+        Mock Get-CimInstance { [pscustomobject]@{ Name = 'Windows(R), Client-ESU-Year2 add-on for Client'; LicenseStatus = 5 } } -ParameterFilter { $ClassName -eq 'SoftwareLicensingProduct' }
+        $r = Test-PlOsSupport -Check $null -Inventory $null
+        $r.Status | Should -Be 'Fail'
+        $r.Detail | Should -Match 'installed but not activated: .*Year2.*license status 5'
+        Set-TestOs -Build 19045 -Family 'Pro' -EditionId 'Professional' -Ubr 9999
+        Mock Get-Date { [datetime]'2028-10-11T10:00:00' }
+        $r = Test-PlOsSupport -Check $null -Inventory $null
+        $r.Status | Should -Be 'Fail'
+        $r.Current | Should -Match 'ESU ended 2028-10-10'
+    }
+
+    It 'counts ESU updates on LTSB 2016 by the last revision for devices without ESU' {
+        Set-TestOs -Build 14393 -Family 'LTSC' -EditionId 'EnterpriseS' -Ubr 9700
+        $r = Test-PlOsSupport -Check $null -Inventory $null
+        $r.Status | Should -Be 'Pass'
+        $r.Detail | Should -Match 'later than 14393\.9612'
     }
 
     It 'says a build above the newest release is newer than it knows, and another unknown build is not a release' {
@@ -253,6 +299,57 @@ Describe 'Windows releases and their end of security updates' {
         Set-TestOs -Build 26100 -Family 'Server' -EditionId 'ServerStandard' -ProductType 3
         (Test-PlOsSupport -Check $null -Inventory $null).Status | Should -Be 'Info'
     }
+
+    It 'maps Enterprise multi-session and the Windows S editions to their servicing family' {
+        Get-PlEditionFamily -EditionId 'ServerRdsh' | Should -Be 'Enterprise'
+        Get-PlEditionFamily -EditionId 'Cloud' | Should -Be 'Pro'
+        Get-PlEditionFamily -EditionId 'CloudN' | Should -Be 'Pro'
+        Get-PlEditionFamily -EditionId 'ProfessionalWorkstation' | Should -Be 'Pro'
+        Get-PlEditionFamily -EditionId 'IoTEnterpriseS' | Should -Be 'LTSC'
+    }
+}
+
+Describe 'The date of the last cumulative update' {
+    It 'takes the cumulative update from the servicing store, not a later small package' {
+        Mock Get-Date { [datetime]'2026-12-03T10:00:00' }
+        $root = 'HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\Packages'
+        Mock Get-PlRegSubKeyNames { @('Package_for_KB5126256~31bf3856ad364e35~amd64~~19041.6400.1.2', 'Package_for_RollupFix~31bf3856ad364e35~amd64~~19041.6466.1.0', 'Package_for_RollupFix~31bf3856ad364e35~amd64~~19041.6456.1.0') } -ParameterFilter { $Path -eq $root }
+        # 2025-11-11 22:24:04 UTC as a FILETIME, split into two DWORDs as the registry keeps them (the low half negative).
+        $ft = [datetime]::new(2025, 11, 11, 22, 24, 4, [DateTimeKind]::Utc).ToFileTimeUtc()
+        $hi = [int][math]::Floor($ft / 4294967296)
+        $low = $ft - ([long]$hi * 4294967296)
+        if ($low -ge 2147483648) { $low -= 4294967296 }
+        $lo = [int]$low
+        Mock Get-PlRegValue {
+            if ($Path -like '*19041.6456*' -and $Name -eq 'CurrentState') { return 5 }
+            switch ($Name) {
+                'CurrentState' { 112 }
+                'InstallTimeHigh' { $hi }
+                'InstallTimeLow' { $lo }
+                'InstallLocation' { '\\?\C:\Windows\SoftwareDistribution\Download\x\Windows10.0-KB5071959-x64.cab' }
+                default { $Default }
+            }
+        }
+        Mock Get-HotFix { [pscustomobject]@{ HotFixID = 'KB5126256'; InstalledOn = [datetime]'2026-11-23'; Description = 'Update' } }
+        $lcu = Get-PlLastCumulativeUpdate
+        $lcu.Kb | Should -Be 'KB5071959'
+        $lcu.Version | Should -Be '19041.6466'
+        $lcu.Installed.ToUniversalTime() | Should -Be ([datetime]::new(2025, 11, 11, 22, 24, 4, [DateTimeKind]::Utc))
+        $r = Test-PlPatchRecency -Check $null -Inventory $null
+        $r.Status | Should -Be 'Fail'
+        $r.Current | Should -Match '^KB5071959 \(cumulative update 19041\.6466\) installed 2025-11-1[12]'
+        $r.Detail | Should -Match 'KB5126256'
+    }
+
+    It 'falls back to the newest update of any kind when the store has no cumulative update' {
+        Mock Get-Date { [datetime]'2026-12-03T10:00:00' }
+        Mock Get-PlRegSubKeyNames { @() }
+        Mock Get-HotFix { [pscustomobject]@{ HotFixID = 'KB5000001'; InstalledOn = [datetime]'2026-11-20'; Description = 'Security Update' } }
+        $r = Test-PlPatchRecency -Check $null -Inventory $null
+        $r.Status | Should -Be 'Pass'
+        $r.Current | Should -Match '^KB5000001 installed 2026-11-20'
+        $r.Detail | Should -Match 'No cumulative update package'
+    }
 }
 
 Describe 'A check for a setting that only newer Windows has does not apply to older Windows' {
@@ -264,9 +361,20 @@ Describe 'A check for a setting that only newer Windows has does not apply to ol
         @{ Id = 'MSB-11034'; Build = 22000; Applies = $false; Match = 'Requires Windows 11 22H2 \(build 22621\) or later' }
         @{ Id = 'MSB-11034'; Build = 22621; Applies = $true; Match = '' }
         @{ Id = 'MSB-10735'; Build = 19045; Applies = $false; Match = 'build 22621' }
-        @{ Id = 'MSB-10657'; Build = 19045; Applies = $false; Match = 'Requires Windows 11 21H2 \(build 22000\) or later' }
+        @{ Id = 'MSB-10657'; Build = 19045; Applies = $false; Match = 'Requires Windows 11 22H2 \(build 22621\) or later' }
         @{ Id = 'MSB-10701'; Build = 17134; Applies = $false; Match = 'Requires Windows 10 1809 / LTSC 2019 \(build 17763\) or later' }
-        @{ Id = 'MSB-10701'; Build = 19045; Applies = $true; Match = '' }
+        @{ Id = 'MSB-10701'; Build = 19045; Ubr = 2846; Applies = $true; Match = '' }
+        @{ Id = 'MSB-10701'; Build = 19045; Ubr = 2845; Applies = $false; Match = '^Requires the update of 2023-04-11 \(19045\.2846, KB5025221\) or later; this PC runs 19045\.2845\.' }
+        @{ Id = 'MSB-10701'; Build = 19043; Ubr = 9999; Applies = $false; Match = '^Build 19043 never received the update of 2023-04-11 that brought this setting\.' }
+        @{ Id = 'MSB-10701'; Build = 22631; Ubr = 1; Applies = $true; Match = '' }
+        @{ Id = 'MSB-10003'; Build = 19044; Ubr = 2129; Applies = $false; Match = 'update of 2022-10-11 \(19044\.2130, KB5018410\)' }
+        @{ Id = 'MSB-10932'; Build = 26100; Ubr = 5073; Applies = $false; Match = 'KB5064081' }
+        @{ Id = 'MSB-10932'; Build = 26200; Ubr = 1; Applies = $true; Match = '' }
+        @{ Id = 'EXEC-WMIC'; Build = 19045; Applies = $false; Match = 'build 22621\) or later; this PC runs build 19045\. On this release wmic\.exe is part of Windows and cannot be removed' }
+        @{ Id = 'PLAT-SAC'; Build = 19045; Applies = $false; Match = 'Smart App Control is part of Windows 11 22H2 and later only' }
+        @{ Id = 'PLAT-VDB'; Build = 19045; Applies = $false; Match = 'enforced only while memory integrity \(HVCI\) is on' }
+        @{ Id = 'AV-CFA'; Build = 15063; Applies = $false; Match = 'Requires Windows 10 1709 \(build 16299\) or later' }
+        @{ Id = 'ACCT-SECQUESTIONS'; Build = 17763; Applies = $false; Match = 'build 18362' }
         @{ Id = 'ASR-WMIPERSIST'; Build = 17763; Applies = $false; Match = 'Requires Windows 10 1903 \(build 18362\) or later; this PC runs build 17763' }
         @{ Id = 'ASR-WMIPERSIST'; Build = 19044; Applies = $true; Match = '' }
         @{ Id = 'ASR-ADOBECHILD'; Build = 17134; Applies = $false; Match = 'build 17763' }
@@ -274,11 +382,13 @@ Describe 'A check for a setting that only newer Windows has does not apply to ol
         @{ Id = 'ASR-OFFICECHILD'; Build = 16299; Applies = $true; Match = '' }
         @{ Id = 'ASR-OFFICECHILD'; Build = 15063; Applies = $false; Match = 'Requires Windows 10 1709 \(build 16299\) or later' }
     ) {
-        Set-TestOs -Build $Build
+        $u = 1000
+        if ($null -ne $Ubr) { $u = $Ubr }
+        Set-TestOs -Build $Build -Ubr $u
         $r = Test-PlApplies -Check (Get-PlCheckById $Id)
         if ($Applies) {
             # Other conditions (Defender, the firewall) are not what this test is about: only the build must not refuse.
-            [string]$r.Reason | Should -Not -Match 'Requires .* or later'
+            [string]$r.Reason | Should -Not -Match 'Requires .* or later|never received'
         }
         else {
             $r.Applies | Should -BeFalse
@@ -287,10 +397,68 @@ Describe 'A check for a setting that only newer Windows has does not apply to ol
     }
 
     It 'gives every setting of the first-build table a check that carries the condition' {
-        $want = @{ 22000 = 2; 22621 = 22; 26100 = 22 }
+        $want = @{ 22000 = 0; 22621 = 27; 26100 = 23 }
         foreach ($b in $want.Keys) {
             @((Get-PlCatalog).checks | Where-Object { [int](Get-PlField (Get-PlField $_ 'applies') 'minBuild' 0) -eq $b }).Count | Should -Be $want[$b] -Because ('build ' + $b)
         }
+    }
+
+    It 'limits a setting that only some editions or managed PCs honour: <Id> on <EditionId>' -ForEach @(
+        @{ Id = 'MSB-10760'; Family = 'Pro'; EditionId = 'Professional'; Joined = $false; Mdm = $false; Applies = $false; Match = '^Applies to Enterprise/Education/LTSC editions only; this PC runs Professional\.$' }
+        @{ Id = 'MSB-10760'; Family = 'Education'; EditionId = 'Education'; Joined = $false; Mdm = $false; Applies = $true; Match = '' }
+        @{ Id = 'MSB-10674'; Family = 'Pro'; EditionId = 'ProfessionalWorkstation'; Joined = $false; Mdm = $false; Applies = $false; Match = 'this PC runs ProfessionalWorkstation' }
+        @{ Id = 'EXEC-EDGESS'; Family = 'Pro'; EditionId = 'Professional'; Joined = $false; Mdm = $false; Applies = $false; Match = '^Enforced only on PCs joined to a domain or to Microsoft Entra ID, or enrolled in device management \(MDM\); this PC is none of these\. Microsoft Edge ignores' }
+        @{ Id = 'EXEC-EDGESS'; Family = 'Pro'; EditionId = 'Professional'; Joined = $true; Mdm = $false; Applies = $true; Match = '' }
+        @{ Id = 'EXEC-EDGESS'; Family = 'Home'; EditionId = 'Core'; Joined = $false; Mdm = $true; Applies = $true; Match = '' }
+        @{ Id = 'RA-RDPTLS'; Family = 'Home'; EditionId = 'Core'; Joined = $false; Mdm = $false; Applies = $false; Match = 'Home editions cannot accept Remote Desktop connections' }
+        @{ Id = 'ASR-OFFICECHILD'; Family = 'Home'; EditionId = 'Core'; Joined = $false; Mdm = $false; Applies = $true; Match = '' }
+    ) {
+        Set-TestOs -Build 19045 -Ubr 6466 -Family $Family -EditionId $EditionId -DomainJoined $Joined -MdmEnrolled $Mdm
+        Mock Get-PlThirdPartyAv { '' }
+        Mock Get-PlMpStatus { [pscustomobject]@{ AMRunningMode = 'Normal' } }
+        $r = Test-PlApplies -Check (Get-PlCheckById $Id)
+        $r.Applies | Should -Be $Applies
+        if (-not $Applies) { [string]$r.Reason | Should -Match $Match }
+    }
+
+    It 'recommends the LSA protection value that this release enforces' {
+        $t = @((Get-PlCheckById 'CRED-LSAPPL').targets)[0]
+        Set-TestOs -Build 19045 -Ubr 6466
+        Get-PlTargetRec $t | Should -Be 1
+        @(Get-PlTargetOk $t) | Should -Be @(1)
+        Test-PlTargetPass -Target $t -State ([pscustomobject]@{ Exists = $true; Data = 2 }) | Should -Be 'Fail'
+        (Get-PlDesiredState -Target $t -Mode 'Recommended').Data | Should -Be 1
+        Set-TestOs -Build 22621 -Ubr 1
+        Get-PlTargetRec $t | Should -Be 2
+        @(Get-PlTargetOk $t) | Should -Be @(1, 2)
+        Test-PlTargetPass -Target $t -State ([pscustomobject]@{ Exists = $true; Data = 2 }) | Should -Be 'Pass'
+    }
+
+    It 'says why a value fails on this release: LSA protection 2 on Windows 10' {
+        $chk = Get-PlCheckById 'CRED-LSAPPL'
+        Mock Get-PlTargetState { [pscustomobject]@{ Exists = $true; KeyExists = $true; Type = 'DWord'; Data = 2 } }
+        Mock Get-WinEvent { throw 'no events' }
+        Set-TestOs -Build 19045 -Ubr 6466
+        $r = Invoke-PlCheck -Check $chk -Inventory $null
+        $r.Status | Should -Be 'Fail'
+        $r.Detail | Should -Match 'On this release only 1 turns LSA protection on'
+        Mock Get-PlTargetState { [pscustomobject]@{ Exists = $true; KeyExists = $true; Type = 'DWord'; Data = 1 } }
+        $r = Invoke-PlCheck -Check $chk -Inventory $null
+        $r.Detail | Should -Not -Match 'On this release'
+        Set-TestOs -Build 26100 -Ubr 1000
+        Mock Get-PlTargetState { [pscustomobject]@{ Exists = $true; KeyExists = $true; Type = 'DWord'; Data = 0 } }
+        $r = Invoke-PlCheck -Check $chk -Inventory $null
+        $r.Status | Should -Be 'Fail'
+        $r.Detail | Should -Not -Match 'On this release' -Because 'the rule for Windows 10 does not apply to 24H2'
+    }
+
+    It 'reads a monthly update condition: a listed build needs the revision, an older unlisted one never had it, a newer one has it' {
+        $c = [pscustomobject]@{ date = '2023-04-11'; builds = @([pscustomobject]@{ build = 19045; ubr = 2846; kb = 'KB5025221' }, [pscustomobject]@{ build = 22621; ubr = 1555 }) }
+        (Test-PlMinUpdate -Condition $c -Build 19045 -Ubr 2846).Ok | Should -BeTrue
+        (Test-PlMinUpdate -Condition $c -Build 19045 -Ubr 2845).Reason | Should -Be 'Requires the update of 2023-04-11 (19045.2846, KB5025221) or later; this PC runs 19045.2845'
+        (Test-PlMinUpdate -Condition $c -Build 22621 -Ubr 1554).Reason | Should -Be 'Requires the update of 2023-04-11 (22621.1555) or later; this PC runs 22621.1554'
+        (Test-PlMinUpdate -Condition $c -Build 19044 -Ubr 9999).Ok | Should -BeFalse
+        (Test-PlMinUpdate -Condition $c -Build 22631 -Ubr 1).Ok | Should -BeTrue
     }
 
     It 'keeps the checks every supported Windows has free of a build condition' {
