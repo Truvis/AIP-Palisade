@@ -70,6 +70,8 @@ R_BLCSP = 'https://learn.microsoft.com/en-us/windows/client-management/mdm/polic
 R_UACSET = 'https://learn.microsoft.com/en-us/windows/security/application-security/application-control/user-account-control/settings-and-configuration'
 R_TLSREG = 'https://learn.microsoft.com/en-us/windows-server/security/tls/tls-registry-settings'
 R_EDGEPOL = 'https://learn.microsoft.com/en-us/deployedge/microsoft-edge-browser-policies/'
+# Test-PlEdgeInstalled: the Chromium Edge, which the policies under Policies\Microsoft\Edge are for.
+NO_EDGE_TEXT = 'Microsoft Edge is not installed on this PC (Windows 10 LTSC 2019 and the earlier LTSB releases come without it).'
 R_DEFCFGCSP = 'https://learn.microsoft.com/en-us/windows/client-management/mdm/defender-csp'
 R_RDSCSP = 'https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-remotedesktopservices'
 R_AUDWFP = 'https://learn.microsoft.com/en-us/previous-versions/windows/it-pro/windows-10/security/threat-protection/auditing/audit-filtering-platform-connection'
@@ -477,6 +479,7 @@ ASR_FIRST_BUILD = {
     '9e6c4e1f-7d60-472f-ba1a-a39ef669e4b2': 17134, 'e6db77e5-3df2-4cf1-b95a-636979351e5b': 18362, '7674ba52-37eb-4a4f-a9a1-f0f9a1619a2c': 17763,
     '01443614-cd74-433a-b99e-2ecdc07bfc25': 17134, 'd1e49aac-8f56-4280-b9ba-993a6d77406c': 17134, 'c1db55ab-c21a-4637-bb3f-a12568109d35': 17134,
 }
+ASR_GUIDS = {r[0].lower(): r[1] for r in ASR_RULES}
 for guid, short, name, sevr, att, rec, ok, prof, imp, note in ASR_RULES:
     chk('ASR-' + short, 'ASR', 'ASR: ' + name, sevr, att,
         'Attack surface reduction rule "%s" (GUID %s).' % (name, guid),
@@ -987,7 +990,7 @@ chk('EXEC-EDGESS', 'EXEC', 'Microsoft Edge SmartScreen enforced', 'Medium', ['T1
     'Edge SmartScreenEnabled = 1, PreventSmartScreenPromptOverride = 1', 'On, override allowed', 'Low', 'Users cannot bypass SmartScreen warnings in Edge.', E,
     targets=[reg(r'HKLM\SOFTWARE\Policies\Microsoft\Edge', 'SmartScreenEnabled', 1, eff=1),
              reg(r'HKLM\SOFTWARE\Policies\Microsoft\Edge', 'PreventSmartScreenPromptOverride', 1, eff=0)],
-    applies={'managed': True, 'why': 'Microsoft Edge ignores these two policies elsewhere; EXEC-SMARTSCREEN and EXEC-SMARTSCREENBLOCK cover SmartScreen in Windows itself.'},
+    applies={'managed': True, 'requiresFn': 'Test-PlEdgeInstalled', 'requiresText': NO_EDGE_TEXT, 'why': 'Microsoft Edge ignores these two policies elsewhere; EXEC-SMARTSCREEN and EXEC-SMARTSCREENBLOCK cover SmartScreen in Windows itself.'},
     basis='VERIFIED: Microsoft Edge policy reference (SmartScreenEnabled and PreventSmartScreenPromptOverride are available only on Windows joined to Active Directory or Microsoft Entra ID, or enrolled for device management)',
     refs=['https://learn.microsoft.com/en-us/deployedge/microsoft-edge-policies#smartscreenenabled'])
 chk('EXEC-MOTW', 'EXEC', 'Downloaded files keep Mark-of-the-Web zone information', 'High', ['T1553.005'],
@@ -1004,19 +1007,21 @@ chk('EXEC-AUTORUN', 'EXEC', 'AutoRun and AutoPlay disabled', 'Medium', ['T1091']
              reg(r'HKLM\SOFTWARE\Policies\Microsoft\Windows\Explorer', 'NoAutoplayfornonVolume', 1, eff=0)],
     toggle='AutoRun / AutoPlay off', basis='INFERENCE: CIS AutoPlay policies')
 OFFICE_APPS = ('word', 'excel', 'powerpoint')
+# Test-PlOfficeInstalled finds Microsoft 365 Apps (Click-to-Run) and the MSI Office of version 16.0.
+NO_OFFICE = 'Microsoft Office (Microsoft 365 Apps, or Office 2016 or later) is not installed on this PC.'
 chk('EXEC-OFFICEMACRO', 'EXEC', 'Office blocks macros in files from the internet', 'High', ['T1566.001', 'T1204.002'],
     'VBA macros in downloaded documents are a long-running initial-access vector. Current Microsoft 365 Apps block them by default, and the explicit policy makes that independent of channel and version.',
     'blockcontentexecutionfrominternet = 1 for Word, Excel and PowerPoint', 'Blocked by default in current Microsoft 365 Apps; policy not set', 'Low',
     'Users cannot enable macros in internet-sourced files. Trusted locations or unblocking the file still work.', E,
     targets=[reg(r'HKCU\Software\Policies\Microsoft\Office\16.0\%s\Security' % app, 'blockcontentexecutionfrominternet', 1, eff=None, absentStatus='Warn')
              for app in OFFICE_APPS],
-    applies={'requiresFn': 'Test-PlOfficeInstalled'}, basis='VERIFIED: Office internet macro blocking; DISA STIG value', refs=[R_MACRO])
+    applies={'requiresFn': 'Test-PlOfficeInstalled', 'requiresText': NO_OFFICE}, basis='VERIFIED: Office internet macro blocking; DISA STIG value', refs=[R_MACRO])
 chk('EXEC-OFFICEVBA', 'EXEC', 'Office VBA macros disabled except digitally signed', 'Medium', ['T1566.001', 'T1204.002'],
     'Restricting VBA to signed macros removes the user\'s ability to enable arbitrary macro code.',
     'VBAWarnings = 3 (signed only) or 4 (all disabled)', '2 (disable with notification)', 'High', 'Breaks unsigned business macros.', S,
     targets=[reg(r'HKCU\Software\Policies\Microsoft\Office\16.0\%s\Security' % app, 'VBAWarnings', 3, eff=2, cmp='in', ok=[3, 4])
              for app in OFFICE_APPS],
-    applies={'requiresFn': 'Test-PlOfficeInstalled'}, basis='INFERENCE: Office Trust Center VBA policy values')
+    applies={'requiresFn': 'Test-PlOfficeInstalled', 'requiresText': NO_OFFICE}, basis='INFERENCE: Office Trust Center VBA policy values')
 
 # =========================================================== LOG
 HK_PSPOL = r'HKLM\SOFTWARE\Policies\Microsoft\Windows\PowerShell'
@@ -1217,9 +1222,11 @@ chk('SVC-WU', 'SVC', 'Windows Update service not disabled', 'High', ['T1685'],
     basis='INFERENCE: service name')
 chk('SVC-SENSE', 'SVC', 'Defender for Endpoint sensor running (if onboarded)', 'High', ['T1685'],
     'If the MDE sensor is installed but not running, the device is dark to the SOC.',
-    'Sense Running', 'Not installed unless onboarded', 'None', 'Reported only.', N,
+    'Sense Running', 'Present and stopped until the PC is onboarded', 'None', 'Reported only.', N,
     targets=[svc('Sense', 'Automatic', 'Running', okStart=['Automatic', 'AutomaticDelayed', 'Manual'], okStatus=['Running'], absentOk=True, readonly=True)],
-    basis='INFERENCE: MDE sensor service name')
+    applies={'requiresFn': 'Test-PlMdeOnboarded', 'requiresText': 'This PC is not onboarded to Microsoft Defender for Endpoint, so its sensor (the Sense service) is not meant to run.'},
+    basis='INFERENCE: MDE sensor service name; VERIFIED: OnboardingState = 1 under HKLM\\SOFTWARE\\Microsoft\\Windows Advanced Threat Protection\\Status is the compliance rule Microsoft gives for an onboarded device; INFERENCE: the OnboardingInfo policy, which onboards it, counts as set up to be',
+    refs=['https://learn.microsoft.com/en-us/defender-endpoint/configure-endpoints-sccm', 'https://learn.microsoft.com/en-us/defender-endpoint/troubleshoot-onboarding'])
 HK_GPREG = r'HKLM\Software\Policies\Microsoft\Windows\Group Policy\{35378EAC-683F-11D2-A89A-00C04FBBCFA2}'
 chk('SVC-GPREAPPLY', 'SVC', 'Group Policy reapplies registry policies even when unchanged', 'Low', ['T1112'],
     'By default Windows applies the registry part of Group Policy only when a GPO changes, so a policy value that a local administrator, a tool or malware changes (turning off Defender or the firewall, for example) stays changed until someone edits the GPO. Reprocessing at every background refresh puts the domain values back within about 90 minutes.',
@@ -1335,7 +1342,7 @@ chk('LOG-PS7SBL', 'LOG', 'PowerShell 7 script block logging on', 'High', ['T1059
     'PowerShellCore EnableScriptBlockLogging = 1', 'Off (only suspicious blocks are auto-logged)', 'Low',
     'Increases PowerShellCore/Operational log volume; run RegisterManifest.ps1 from the PowerShell 7 folder if that log is missing.', E,
     targets=[reg(r'HKLM\SOFTWARE\Policies\Microsoft\PowerShellCore\ScriptBlockLogging', 'EnableScriptBlockLogging', 1, eff=0)],
-    toggle='PowerShell 7 script block logging on', applies={'requiresFn': 'Test-PlPwsh7Installed'},
+    toggle='PowerShell 7 script block logging on', applies={'requiresFn': 'Test-PlPwsh7Installed', 'requiresText': 'PowerShell 7 (pwsh.exe) is not installed on this PC.'},
     basis='VERIFIED: about_Logging_Windows (PowerShellCore policy key, PowerShellCore/Operational log, event provider registration)', refs=[R_PSLOG])
 chk('LOG-TASKSCHED', 'LOG', 'Task Scheduler history (operational log) on', 'Medium', ['T1053.005'],
     'Scheduled tasks are a top persistence and lateral-movement tool. With the Task Scheduler operational log off there is no record of which task ran, when, or what it started.',
@@ -1426,8 +1433,8 @@ chk('NET-TLSKEYMIN', 'NET', 'TLS clients refuse Diffie-Hellman and RSA keys shor
 chk('DATA-BLPINEXCEPT', 'DATA', 'Devices cannot opt out of the BitLocker startup PIN', 'Medium', ['T1005', 'T1200'],
     'The policy "Allow devices compliant with InstantGo or HSTI to opt out of pre-boot PIN" overrides a startup PIN that the BitLocker policy requires, so a stolen laptop unlocks with the TPM alone.',
     'OSEnablePreBootPinExceptionOnDECapableDevice absent or 0', 'Not set', 'Low', 'Devices that qualify keep asking for the startup PIN that the BitLocker policy requires.', E,
-    targets=[reg(r'HKLM\SOFTWARE\Policies\Microsoft\FVE', 'OSEnablePreBootPinExceptionOnDECapableDevice', 0, eff=0)], applies={'notFamilies': ['Home']},
-    basis='VERIFIED: Policy CSP BitLocker (OSEnablePreBootPinExceptionOnDECapableDevice; overrides the "Require startup PIN with TPM" options; Windows 11 21H2 and later, Pro, Enterprise, Education)', refs=[R_BLCSP])
+    targets=[reg(r'HKLM\SOFTWARE\Policies\Microsoft\FVE', 'OSEnablePreBootPinExceptionOnDECapableDevice', 0, eff=0)], applies={'notFamilies': ['Home'], 'minBuild': 15063},
+    basis='VERIFIED: Policy CSP BitLocker (OSEnablePreBootPinExceptionOnDECapableDevice; overrides the "Require startup PIN with TPM" options; Windows 11 21H2 and later, Pro, Enterprise, Education); VERIFIED: the Group Policy template VolumeEncryption.admx of Windows 10 22H2, supportedOn "At least Windows Server 2016, Windows 10 Version 1703" (read 2026-12-12)', refs=[R_BLCSP])
 chk('DATA-RECALLEXPORT', 'DATA', 'Recall snapshots cannot be exported', 'Low', ['T1113', 'T1005'],
     'Where it is offered, exporting Recall lets a user hand their snapshots and the index to an app or website. An attacker in the session, or a user tricked into it, gets the whole history of the screen.',
     'AllowRecallExport absent or 0', 'Not allowed (0)', 'Low', 'Recall export is not offered.', E,
@@ -1438,12 +1445,14 @@ chk('EXEC-EDGESSFILES', 'EXEC', 'Microsoft Edge SmartScreen download warnings ca
     'PreventSmartScreenPromptOverrideForFiles = 1', 'Not set: users can keep unverified downloads', 'Low',
     'Users cannot keep downloads that SmartScreen warns about. Edge honours the policy only on devices joined to a domain, joined to Microsoft Entra ID or enrolled in device management.', E,
     targets=[reg(r'HKLM\SOFTWARE\Policies\Microsoft\Edge', 'PreventSmartScreenPromptOverrideForFiles', 1, eff=0)],
+    applies={'managed': True, 'requiresFn': 'Test-PlEdgeInstalled', 'requiresText': NO_EDGE_TEXT, 'why': 'Microsoft Edge ignores this policy elsewhere; EXEC-SMARTSCREEN covers SmartScreen in Windows itself.'},
     basis='VERIFIED: Microsoft Edge policy PreventSmartScreenPromptOverrideForFiles (REG_DWORD; enabled, users cannot ignore SmartScreen warnings about downloads; available only on managed Windows devices)', refs=[R_EDGEPOL + 'preventsmartscreenpromptoverrideforfiles'])
 chk('EXEC-EDGEPUA', 'EXEC', 'Microsoft Edge SmartScreen blocks potentially unwanted apps', 'Low', ['T1204.002'],
     'Edge can block downloads of potentially unwanted apps (bundleware, adware, crypto-miners); left to the user, it is off.',
     'SmartScreenPuaEnabled = 1', 'Not set: users choose, off unless they turn it on', 'Low',
     'Some free-software installers with bundled offers are blocked in Edge. Edge honours the policy only on devices joined to a domain, joined to Microsoft Entra ID or enrolled in device management.', E,
     targets=[reg(r'HKLM\SOFTWARE\Policies\Microsoft\Edge', 'SmartScreenPuaEnabled', 1, eff=0)],
+    applies={'managed': True, 'requiresFn': 'Test-PlEdgeInstalled', 'requiresText': NO_EDGE_TEXT, 'why': 'Microsoft Edge ignores this policy elsewhere; AV-PUA blocks potentially unwanted apps in Microsoft Defender itself.'},
     basis='VERIFIED: Microsoft Edge policy SmartScreenPuaEnabled (REG_DWORD; enabled, PUA blocking on; not configured, users choose; available only on managed Windows devices)', refs=[R_EDGEPOL + 'smartscreenpuaenabled'])
 chk('LOG-AUD-WFP', 'LOG', 'Audit: blocked network connections (Filtering Platform Connection)', 'Medium', ['T1686.003', 'T1046'],
     'Failure events of Filtering Platform Connection (5157, 5031) record every connection the firewall blocked, with the program and both addresses, which shows scans and blocked command-and-control traffic.',
@@ -1515,7 +1524,8 @@ chk('EXEC-WSLKERNEL', 'EXEC', 'WSL users cannot load their own kernel or debug t
     'AllowKernelUserSetting, AllowKernelCommandLineUserSetting, AllowKernelDebugUserSetting and AllowDebugShell = 0', 'Not configured: allowed', 'Low',
     'Users cannot use a custom kernel or kernel options from .wslconfig or the WSL debug shell. The settings apply to WSL from the Microsoft Store only.', S,
     targets=[reg(WSL_POL, n, 0, eff=1) for n in ('AllowKernelUserSetting', 'AllowKernelCommandLineUserSetting', 'AllowKernelDebugUserSetting', 'AllowDebugShell')],
-    basis='VERIFIED: Microsoft WSL ADMX (HKLM\\SOFTWARE\\Policies\\WSL, DWORD 1 allowed, 0 disabled) and Intune settings for WSL (Microsoft recommends Disabled; applies only to Store WSL). INFERENCE: not configured is allowed, as WSL behaves without the policy',
+    applies={'requiresFn': 'Test-PlWslStoreInstalled', 'requiresText': 'WSL from the Microsoft Store is not installed on this PC; the WSL that is part of Windows does not read these policies.'},
+    basis='VERIFIED: Microsoft WSL ADMX (HKLM\\SOFTWARE\\Policies\\WSL, DWORD 1 allowed, 0 disabled) and Intune settings for WSL (Microsoft recommends Disabled; applies only to Store WSL). INFERENCE: not configured is allowed, as WSL behaves without the policy; Store WSL is found by Program Files\\WSL\\wsl.exe or its package',
     refs=[R_WSLPOL, R_WSLADMX])
 chk('EXEC-SANDBOXVGPU', 'EXEC', 'Windows Sandbox does not share the graphics card', 'Low', ['T1611'],
     'With virtualized GPU the sandbox renders through the GPU driver of the host, which is code running on the host that the sandbox can reach. Without it the sandbox renders in software and cannot touch the host GPU.',
@@ -1932,7 +1942,7 @@ chk('LOCK-OFFICEADDINS', 'LOCK', 'Office loads signed add-ins from trusted publi
     'RequireAddinSig = 1 for Word, Excel and PowerPoint ("Require that application add-ins are signed by Trusted Publisher")', 'Not set: add-ins are loaded without a signature check', 'High',
     'Add-ins without a signature, or signed by a publisher that is not trusted on this PC, stop loading. Users are asked about each one until its publisher is trusted.', N,
     targets=[reg(r'HKCU\Software\Policies\Microsoft\Office\16.0\%s\Security' % app, 'RequireAddinSig', 1, eff=None, absentStatus='Info') for app in OFFICE_APPS],
-    applies={'requiresFn': 'Test-PlOfficeInstalled'},
+    applies={'requiresFn': 'Test-PlOfficeInstalled', 'requiresText': NO_OFFICE},
     basis='VERIFIED: the policy and its value name are part of the Microsoft 365 Apps security baseline (read from an audit file of that baseline); INFERENCE: the key path, by the pattern of the other Trust Center policies of this catalog',
     refs=[R_M365BASELINE])
 chk('LOCK-USBEXEC', 'LOCK', 'Programs cannot be started from removable disks', 'Medium', ['T1091'],
@@ -2012,6 +2022,14 @@ MSB_FIRST_BUILD = [
      17763, 'VERIFIED: Windows LAPS overview: Windows 10 and Windows Server 2019 from the update of April 11, 2023 on (see MSB_CONDITIONS for the update)', R_LAPS),
     (r'HKLM\SOFTWARE\Policies\Microsoft\Windows\AppPrivacy', ['LetAppsActivateWithVoiceAboveLock'],
      18362, 'VERIFIED: Policy CSP Privacy LetAppsActivateWithVoiceAboveLock, Windows 10 1903 and later', R_CSP + 'privacy'),
+    (r'HKLM\Software\Policies\Microsoft\Windows Defender\Windows Defender Exploit Guard\ASR', ['ExploitGuard_ASR_Rules'],
+     16299, 'VERIFIED: supportedOn of ExploitGuard_ASR_Rules in WindowsDefender.admx of Windows 10 22H2, "At least Windows Server 2016, Windows 10 Version 1709"; Policy CSP Defender AttackSurfaceReductionRules', R_DEFCSP),
+    (r'HKLM\SOFTWARE\Policies\Microsoft\Windows Defender\Windows Defender Exploit Guard\Network Protection', ['EnableNetworkProtection'],
+     16299, 'VERIFIED: supportedOn of ExploitGuard_EnableNetworkProtection in WindowsDefender.admx of Windows 10 22H2, "At least Windows Server 2016, Windows 10 Version 1709"; Policy CSP Defender EnableNetworkProtection', R_DEFCSP),
+    (r'HKLM\Software\Policies\Microsoft\Windows\CredentialsDelegation', ['AllowProtectedCreds'],
+     15063, 'VERIFIED: supportedOn of AllowProtectedCreds in CredSsp.admx of Windows 10 22H2, "At least Windows Server 2016, Windows 10 Version 1703" (the Policy CSP, which sets it by MDM, lists 1803)', R_CSP + 'credentialsdelegation'),
+    (r'HKLM\Software\Policies\Microsoft\FVE', ['DisableExternalDMAUnderLock'],
+     15063, 'VERIFIED: supportedOn of DisableExternalDMAUnderLock_Name in VolumeEncryption.admx of Windows 10 22H2, "At least Windows Server 2016, Windows 10 Version 1703"; the BitLocker settings page lists it as a Group Policy setting with no CSP', 'https://learn.microsoft.com/en-us/windows/security/operating-system-security/data-protection/bitlocker/configure'),
     (r'HKLM\Software\Policies\Microsoft\Internet Explorer\Main', ['DisableInternetExplorerLaunchViaCOM'],
      26100, 'VERIFIED: added to Windows 11 24H2 with the update of August 29, 2025 (KB5064081); Windows 10 has no such policy', 'https://support.microsoft.com/help/5064081'),
 ]
@@ -2027,6 +2045,8 @@ _LAPS_2023_04 = {'date': '2023-04-11', 'builds': [
 _LAPS_WHY = ('VERIFIED: Windows LAPS overview and the April 11, 2023 release notes (Windows LAPS arrived with that update; '
              '20H2 and 21H1 Enterprise were the only Windows 10 releases left out)')
 _ENT_EDU = ['Enterprise', 'Education', 'LTSC']
+R_SMB1DEF = 'https://learn.microsoft.com/en-us/windows-server/storage/file-server/troubleshoot/smbv1-not-installed-by-default-in-windows'
+R_SVCGUIDE = 'https://learn.microsoft.com/en-us/windows-server/security/windows-services/security-guidelines-for-disabling-system-services-in-windows-server'
 MSB_CONDITIONS = {
     '10701': ({'minUpdate': _LAPS_2023_04}, _LAPS_WHY, R_LAPS),
     '10702': ({'minUpdate': _LAPS_2023_04}, _LAPS_WHY, R_LAPS),
@@ -2050,6 +2070,17 @@ MSB_CONDITIONS = {
     '10674': ({'families': _ENT_EDU}, 'VERIFIED: Configure Credential Guard (Enterprise and Education only)',
         'https://learn.microsoft.com/en-us/windows/security/identity-protection/credential-guard/configure'),
 }
+_XBOX = {'11050': ('XboxGipSvc', 'Xbox Accessory Management'), '11052': ('XblAuthManager', 'Xbox Live Auth Manager'),
+         '11054': ('XblGameSave', 'Xbox Live Game Save'), '11056': ('XboxNetApiSvc', 'Xbox Live Networking')}
+# A service that the baseline switches off and that a PC may not have: one that is not installed has nothing to
+# switch off, and setting its start type would only create an empty service key.
+for _hid, (_svc, _name) in _XBOX.items():
+    MSB_CONDITIONS[_hid] = ({'service': _svc, 'requiresText': 'The %s service (%s) is not installed on this PC, so there is nothing to switch off.' % (_name, _svc)},
+                            'INFERENCE: a service that is not installed has no start type to set (editions without the Xbox apps may not have it)',
+                            R_SVCGUIDE)
+MSB_CONDITIONS['10621'] = ({'service': 'MrxSmb10', 'requiresText': 'The SMB 1.0 client (the MrxSmb10 driver) is not installed on this PC, so there is nothing to switch off.'},
+                           'VERIFIED: SMBv1 is not installed by default from Windows 10 1709 on (the page says which editions keep the client and for how long); INFERENCE: the driver is registered only while the SMB 1.0/CIFS client feature is installed',
+                           R_SMB1DEF)
 MSB_CONDITIONS_USED = set()
 MSB_FIRST = {}
 for _path, _items, _build, _basis, _ref in MSB_FIRST_BUILD:
@@ -2147,6 +2178,13 @@ def build_msb():
         first = MSB_FIRST.get((t['path'].upper(), t['name'].upper())) if t['kind'] == 'Registry' else None
         if first:
             MSB_FIRST_USED.add((t['path'].upper(), t['name'].upper()))
+        elif t['kind'] == 'Registry' and t['path'].upper().endswith('\\WINDOWS DEFENDER EXPLOIT GUARD\\ASR\\RULES'):
+            # A rule of the baseline: the first build of the curated check of the same rule (ASR_FIRST_BUILD).
+            g = t['name'].lower()
+            if g not in ASR_GUIDS:
+                sys.exit('baseline ASR rule %s has no curated check, so its first build is not known' % g)
+            first = (ASR_FIRST_BUILD.get(g, 16299), 'the first Windows 10 version of the rule in the ASR rules reference, as for ASR-' + ASR_GUIDS[g], R_ASR)
+        if first:
             applies['minBuild'] = first[0]
         cond = MSB_CONDITIONS.get(hid)
         if cond:
@@ -2228,7 +2266,7 @@ ATTACK_ACTIVE = ATTACK_DB['techniques']
 
 FAMILIES = {'Home', 'Pro', 'Enterprise', 'Education', 'LTSC', 'Server', 'Other'}
 APPLIES_KEYS = {'minBuild', 'maxBuild', 'minUbr', 'minUpdate', 'families', 'notFamilies', 'domainJoined', 'managed',
-                'joined', 'defender', 'windowsFirewall', 'requiresFn', 'why'}
+                'joined', 'defender', 'windowsFirewall', 'requiresFn', 'service', 'requiresText', 'why'}
 RULE_KEYS = {'minBuild', 'maxBuild', 'minUpdate', 'families', 'notFamilies'}
 
 
@@ -2264,6 +2302,13 @@ def check_conditions(where, cond, extra):
     if 'families' in cond and 'notFamilies' in cond: errs.append(where + ': families and notFamilies together')
     if 'minUpdate' in cond: errs += check_min_update(where, cond['minUpdate'])
     if 'why' in cond and not (isinstance(cond['why'], str) and cond['why'].endswith('.')): errs.append(where + ': why must be a sentence')
+    # What is missing when a program or service a check needs is not there: a sentence that names it.
+    if 'requiresFn' in cond and 'requiresText' not in cond: errs.append(where + ': requiresFn without requiresText (name what is missing)')
+    if 'requiresText' in cond:
+        if 'requiresFn' not in cond and 'service' not in cond: errs.append(where + ': requiresText without requiresFn or service')
+        if not (isinstance(cond['requiresText'], str) and cond['requiresText'].endswith('.') and 'not' in cond['requiresText']):
+            errs.append(where + ': requiresText must be a sentence that says what is not there')
+    if 'service' in cond and not re.match(r'^[A-Za-z0-9_.-]+$', str(cond['service'])): errs.append(where + ': bad service name')
     return errs
 
 

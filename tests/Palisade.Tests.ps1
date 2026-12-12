@@ -2131,8 +2131,10 @@ Describe 'Reads that fail are said, never taken as safe (1.13.0)' {
     ) {
         param($Id, $Value, $Status)
         $script:NewVal = $Value
-        $script:NewOs = [pscustomobject]@{ Build = 26100; Ubr = 4946; Family = 'Enterprise'; EditionId = 'Enterprise'; DomainJoined = $false; EntraJoined = $false; FactErrors = ''; IsAdmin = $true; ProductType = 1; IsVirtualMachine = $false }
+        # Enrolled in MDM with Edge installed, where Edge enforces its SmartScreen policies (1.23.0).
+        $script:NewOs = [pscustomobject]@{ Build = 26100; Ubr = 4946; Family = 'Enterprise'; EditionId = 'Enterprise'; DomainJoined = $false; EntraJoined = $false; MdmEnrolled = $true; FactErrors = ''; IsAdmin = $true; ProductType = 1; IsVirtualMachine = $false }
         Mock Get-PlOsInfo { $script:NewOs }
+        Mock Test-PlEdgeInstalled { $true }
         Mock Get-PlRegState { if ($null -eq $script:NewVal) { return [pscustomobject]@{ Exists = $false; KeyExists = $true; Type = $null; Data = $null } }; [pscustomobject]@{ Exists = $true; KeyExists = $true; Type = 'DWord'; Data = $script:NewVal } }
         $r = Invoke-PlCheck -Check (Get-PlCheckById $Id) -Inventory $null
         if ($Status -eq 'NotPass') { $r.Status | Should -BeIn @('Warn', 'Fail') } else { $r.Status | Should -Be $Status }
@@ -2187,6 +2189,7 @@ Describe 'Reads that fail are said, never taken as safe (1.13.0)' {
         $script:NewVal = $Value
         $script:NewOs = [pscustomobject]@{ Build = 26100; Ubr = 4946; Family = 'Enterprise'; EditionId = 'Enterprise'; DomainJoined = $true; EntraJoined = $false; FactErrors = ''; IsAdmin = $true; ProductType = 1; IsVirtualMachine = $false }
         Mock Get-PlOsInfo { $script:NewOs }
+        Mock Test-PlWslStoreInstalled { $true }
         Mock Get-PlRegState { if ($null -eq $script:NewVal) { return [pscustomobject]@{ Exists = $false; KeyExists = $true; Type = $null; Data = $null } }; [pscustomobject]@{ Exists = $true; KeyExists = $true; Type = 'DWord'; Data = $script:NewVal } }
         $r = Invoke-PlCheck -Check (Get-PlCheckById $Id) -Inventory $null
         if ($Status -eq 'NotPass') { $r.Status | Should -BeIn @('Warn', 'Fail') } else { $r.Status | Should -Be $Status }
@@ -2195,6 +2198,7 @@ Describe 'Reads that fail are said, never taken as safe (1.13.0)' {
     It 'fails EXEC-WSLKERNEL while one of its four values still allows' {
         $script:NewOs = [pscustomobject]@{ Build = 26100; Ubr = 4946; Family = 'Enterprise'; EditionId = 'Enterprise'; DomainJoined = $false; EntraJoined = $false; FactErrors = ''; IsAdmin = $true; ProductType = 1; IsVirtualMachine = $false }
         Mock Get-PlOsInfo { $script:NewOs }
+        Mock Test-PlWslStoreInstalled { $true }
         Mock Get-PlRegState { $d = 0; if ($Name -eq 'AllowDebugShell') { $d = 1 }; [pscustomobject]@{ Exists = $true; KeyExists = $true; Type = 'DWord'; Data = $d } }
         (Invoke-PlCheck -Check (Get-PlCheckById 'EXEC-WSLKERNEL') -Inventory $null).Status | Should -BeIn @('Warn', 'Fail')
         @((Get-PlCheckById 'EXEC-WSLKERNEL').targets).Count | Should -Be 4
@@ -2213,6 +2217,7 @@ Describe 'Reads that fail are said, never taken as safe (1.13.0)' {
         param($Id, $Family, $Build, $Domain, $Applies)
         $script:NewOs = [pscustomobject]@{ Build = $Build; Ubr = 1; Family = $Family; EditionId = $Family; DomainJoined = $Domain; EntraJoined = $false; FactErrors = ''; IsAdmin = $true; ProductType = 1; IsVirtualMachine = $false }
         Mock Get-PlOsInfo { $script:NewOs }
+        Mock Test-PlWslStoreInstalled { $true }
         (Test-PlApplies -Check (Get-PlCheckById $Id)).Applies | Should -Be $Applies
     }
     It 'reads the default threat actions of Defender: <Case> is <Status>' -TestCases @(
@@ -2767,5 +2772,163 @@ foreach ($p in $Paths) {
             $types[1].Data.Text | Should -BeExactly 'Re-check stopped after 1 of 3 checks. Nothing was changed; the others keep their earlier answers.'
         }
         finally { $script:Pl.Sync = $null }
+    }
+}
+
+Describe 'What a check needs that this Windows 10 may not have: N/A with the reason (1.23.0)' {
+    BeforeAll {
+        $script:W10 = @(14393, 15063, 16299, 17134, 17763, 18362, 18363, 19041, 19042, 19043, 19044, 19045)
+        $script:Ltsc = @(14393, 17763, 19044)
+        $script:Fams = @{ Home = 'Core'; Pro = 'Professional'; Enterprise = 'Enterprise'; Education = 'Education'; LTSC = 'EnterpriseS' }
+    }
+    It 'says why on every release and edition of Windows 10 where a check does not apply' {
+        Mock Get-PlThirdPartyAv { $null }
+        Mock Get-PlThirdPartyFirewall { $null }
+        Mock Get-PlMpStatus { [pscustomobject]@{ AMRunningMode = 'Normal' } }
+        Mock Get-PlMissingMpPrefs { @() }
+        Mock Test-PlServiceInstalled { $true }
+        foreach ($fn in @('Test-PlOfficeInstalled', 'Test-PlPwsh7Installed', 'Test-PlEdgeInstalled', 'Test-PlMdeOnboarded', 'Test-PlWslStoreInstalled')) { Mock $fn { $true } }
+        $checks = @((Get-PlCatalog).checks)
+        $na = 0
+        foreach ($b in $script:W10) {
+            foreach ($f in $script:Fams.Keys) {
+                if ($f -eq 'LTSC' -and $script:Ltsc -notcontains $b) { continue }
+                $script:NewOs = [pscustomobject]@{ Build = $b; Ubr = 99999; Family = $f; EditionId = $script:Fams[$f]; DomainJoined = $false; EntraJoined = $false; MdmEnrolled = $false; FactErrors = ''; IsAdmin = $true; ProductType = 1 }
+                Mock Get-PlOsInfo { $script:NewOs }
+                foreach ($c in $checks) {
+                    $ap = Test-PlApplies -Check $c
+                    if ($ap.Applies) { continue }
+                    $na++
+                    [string]$ap.Reason | Should -Not -BeNullOrEmpty -Because ('{0} on {1} {2}' -f $c.id, $f, $b)
+                    $mb = Get-PlField (Get-PlField $c 'applies') 'minBuild'
+                    if ($null -ne $mb -and $b -lt [int]$mb) { [string]$ap.Reason | Should -Match ('this PC runs build ' + $b) -Because $c.id }
+                }
+            }
+        }
+        $na | Should -BeGreaterThan 1000
+    }
+    It 'names what is missing: <Id> without <Fn>' -TestCases @(
+        @{ Id = 'EXEC-OFFICEMACRO'; Fn = 'Test-PlOfficeInstalled'; Text = 'Microsoft Office (Microsoft 365 Apps, or Office 2016 or later) is not installed on this PC.' }
+        @{ Id = 'LOG-PS7SBL'; Fn = 'Test-PlPwsh7Installed'; Text = 'PowerShell 7 (pwsh.exe) is not installed on this PC.' }
+        @{ Id = 'EXEC-EDGESSFILES'; Fn = 'Test-PlEdgeInstalled'; Text = 'Microsoft Edge is not installed on this PC*' }
+        @{ Id = 'EXEC-EDGEPUA'; Fn = 'Test-PlEdgeInstalled'; Text = 'Microsoft Edge is not installed on this PC*' }
+        @{ Id = 'SVC-SENSE'; Fn = 'Test-PlMdeOnboarded'; Text = 'This PC is not onboarded to Microsoft Defender for Endpoint*' }
+        @{ Id = 'EXEC-WSLKERNEL'; Fn = 'Test-PlWslStoreInstalled'; Text = 'WSL from the Microsoft Store is not installed on this PC*' }
+    ) {
+        param($Id, $Fn, $Text)
+        $script:NewOs = [pscustomobject]@{ Build = 19045; Ubr = 6466; Family = 'Enterprise'; EditionId = 'Enterprise'; DomainJoined = $true; EntraJoined = $false; MdmEnrolled = $false; FactErrors = ''; IsAdmin = $true; ProductType = 1 }
+        Mock Get-PlOsInfo { $script:NewOs }
+        Mock $Fn { $false }
+        $r = Invoke-PlCheck -Check (Get-PlCheckById $Id) -Inventory $null
+        $r.Status | Should -Be 'N/A'
+        $r.Current | Should -BeLike $Text
+        Mock $Fn { $true }
+        (Test-PlApplies -Check (Get-PlCheckById $Id)).Applies | Should -BeTrue
+    }
+    It 'keeps the Edge checks N/A on a PC that is not managed, whether or not Edge is there' {
+        $script:NewOs = [pscustomobject]@{ Build = 19045; Ubr = 6466; Family = 'Pro'; EditionId = 'Professional'; DomainJoined = $false; EntraJoined = $false; MdmEnrolled = $false; FactErrors = ''; IsAdmin = $true; ProductType = 1 }
+        Mock Get-PlOsInfo { $script:NewOs }
+        Mock Test-PlEdgeInstalled { $true }
+        foreach ($id in @('EXEC-EDGESS', 'EXEC-EDGESSFILES', 'EXEC-EDGEPUA')) { (Test-PlApplies -Check (Get-PlCheckById $id)).Reason | Should -BeLike 'Enforced only on PCs joined to a domain*' -Because $id }
+    }
+    It 'leaves a baseline service that is not installed: <Id>' -TestCases @(
+        @{ Id = 'MSB-10621'; Svc = 'MrxSmb10'; Text = 'The SMB 1.0 client (the MrxSmb10 driver) is not installed on this PC, so there is nothing to switch off.' }
+        @{ Id = 'MSB-11050'; Svc = 'XboxGipSvc'; Text = 'The Xbox Accessory Management service (XboxGipSvc) is not installed on this PC, so there is nothing to switch off.' }
+        @{ Id = 'MSB-11056'; Svc = 'XboxNetApiSvc'; Text = 'The Xbox Live Networking service (XboxNetApiSvc) is not installed on this PC, so there is nothing to switch off.' }
+    ) {
+        param($Id, $Svc, $Text)
+        $script:NewOs = [pscustomobject]@{ Build = 19045; Ubr = 6466; Family = 'LTSC'; EditionId = 'EnterpriseS'; DomainJoined = $false; EntraJoined = $false; MdmEnrolled = $false; FactErrors = ''; IsAdmin = $true; ProductType = 1 }
+        Mock Get-PlOsInfo { $script:NewOs }
+        $script:SvcName = $Svc
+        # The key may be there and empty (a value written and removed again); without Type it is no service.
+        Mock Get-PlRegValue { $null } -ParameterFilter { $Path -eq ('HKLM\SYSTEM\CurrentControlSet\Services\' + $script:SvcName) -and $Name -eq 'Type' }
+        $a = Test-PlApplies -Check (Get-PlCheckById $Id)
+        $a.Applies | Should -BeFalse
+        $a.Reason | Should -BeExactly $Text
+        Mock Get-PlRegValue { 1 } -ParameterFilter { $Path -eq ('HKLM\SYSTEM\CurrentControlSet\Services\' + $script:SvcName) -and $Name -eq 'Type' }
+        (Test-PlApplies -Check (Get-PlCheckById $Id)).Applies | Should -BeTrue
+    }
+    It 'gives the baseline its first builds: <Id> from <Build>' -TestCases @(
+        @{ Id = 'MSB-10977'; Build = 16299 }
+        @{ Id = 'MSB-10993'; Build = 16299 }
+        @{ Id = 'MSB-10671'; Build = 15063 }
+        @{ Id = 'MSB-10756'; Build = 15063 }
+        @{ Id = 'MSB-10987'; Build = 17134 }
+        @{ Id = 'MSB-10992'; Build = 18362 }
+        @{ Id = 'MSB-10991'; Build = 17763 }
+        @{ Id = 'DATA-BLPINEXCEPT'; Build = 15063 }
+    ) {
+        param($Id, $Build)
+        [int](Get-PlCheckById $Id).applies.minBuild | Should -Be $Build
+        $script:NewOs = [pscustomobject]@{ Build = 14393; Ubr = 9999; Family = 'LTSC'; EditionId = 'EnterpriseS'; DomainJoined = $false; EntraJoined = $false; MdmEnrolled = $false; FactErrors = ''; IsAdmin = $true; ProductType = 1 }
+        Mock Get-PlOsInfo { $script:NewOs }
+        Mock Get-PlThirdPartyAv { $null }
+        Mock Get-PlMpStatus { [pscustomobject]@{ AMRunningMode = 'Normal' } }
+        (Test-PlApplies -Check (Get-PlCheckById $Id)).Reason | Should -BeLike '*this PC runs build 14393.*'
+    }
+    It 'gives every baseline ASR rule the first build of the curated check of the same rule' {
+        $curated = @{}
+        foreach ($c in @((Get-PlCatalog).checks | Where-Object { $_.cat -eq 'ASR' })) { $curated[([string]@($c.targets)[0].id).ToLowerInvariant()] = [int]$c.applies.minBuild }
+        $n = 0
+        foreach ($c in @((Get-PlCatalog).checks | Where-Object { $_.id -like 'MSB-*' })) {
+            foreach ($t in @($c.targets)) {
+                if ([string]$t.kind -ne 'Registry' -or [string]$t.path -notmatch '(?i)\\ASR\\rules$') { continue }
+                [int]$c.applies.minBuild | Should -Be $curated[([string]$t.name).ToLowerInvariant()] -Because $c.id
+                $n++
+            }
+        }
+        $n | Should -BeGreaterThan 10
+    }
+    It 'leaves a Defender setting this Defender platform does not have: <Case>' -TestCases @(
+        @{ Case = 'none of them'; Props = @{ ExclusionPath = $null }; Id = 'AV-BRUTEFORCE'; Applies = $false }
+        @{ Case = 'the setting is there'; Props = @{ BruteForceProtectionConfiguredState = 0 }; Id = 'AV-BRUTEFORCE'; Applies = $true }
+        @{ Case = 'some of ten parsers'; Props = @{ DisableTlsParsing = $false }; Id = 'AV-NISPARSERS'; Applies = $true }
+    ) {
+        param($Case, $Props, $Id, $Applies)
+        $script:NewOs = [pscustomobject]@{ Build = 19045; Ubr = 6466; Family = 'Pro'; EditionId = 'Professional'; DomainJoined = $false; EntraJoined = $false; MdmEnrolled = $false; FactErrors = ''; IsAdmin = $true; ProductType = 1 }
+        Mock Get-PlOsInfo { $script:NewOs }
+        Mock Get-PlThirdPartyAv { $null }
+        Mock Get-PlMpStatus { [pscustomobject]@{ AMRunningMode = 'Normal' } }
+        $script:NewMp = [pscustomobject]$Props
+        Mock Get-PlMpPreference { $script:NewMp }
+        $a = Test-PlApplies -Check (Get-PlCheckById $Id)
+        $a.Applies | Should -Be $Applies
+        if (-not $Applies) { $a.Reason | Should -BeLike 'Microsoft Defender on this PC does not have the setting BruteForceProtectionConfiguredState; a newer Defender platform*' }
+        Mock Get-PlMpPreference { throw 'Defender is not running' }
+        (Test-PlApplies -Check (Get-PlCheckById $Id)).Applies | Should -BeTrue -Because 'a Defender that cannot be read is said by the check itself'
+    }
+    It 'says N/A for Tamper Protection when this Defender does not report it' {
+        Mock Get-PlMpStatus { [pscustomobject]@{ AMRunningMode = 'Normal' } }
+        $r = Test-PlTamperProtection -Check (Get-PlCheckById 'AV-TAMPER') -Inventory $null
+        $r.Status | Should -Be 'N/A'
+        $r.Current | Should -BeLike 'Microsoft Defender on this PC does not report Tamper Protection; it needs Defender platform 4.18.1906.3*'
+        Mock Get-PlMpStatus { [pscustomobject]@{ AMRunningMode = 'Normal'; IsTamperProtected = $false; TamperProtectionSource = '' } }
+        (Test-PlTamperProtection -Check (Get-PlCheckById 'AV-TAMPER') -Inventory $null).Status | Should -Be 'Fail'
+    }
+    It 'tells an installed service by its Type value' {
+        Mock Get-PlRegValue { 2 } -ParameterFilter { $Name -eq 'Type' }
+        Test-PlServiceInstalled -Name 'MrxSmb10' | Should -BeTrue
+        Mock Get-PlRegValue { $null } -ParameterFilter { $Name -eq 'Type' }
+        Test-PlServiceInstalled -Name 'MrxSmb10' | Should -BeFalse
+    }
+    It 'greys a route to a console or Settings page this PC does not have, with the reason' {
+        $script:NewOs = [pscustomobject]@{ Build = 14393; Ubr = 9999; Family = 'Home'; EditionId = 'Core'; DomainJoined = $false; EntraJoined = $false; MdmEnrolled = $false; FactErrors = ''; IsAdmin = $true; ProductType = 1 }
+        Mock Get-PlOsInfo { $script:NewOs }
+        Mock Test-Path { $false } -ParameterFilter { $LiteralPath -like '*\secpol.msc' -or $LiteralPath -like '*\gpedit.msc' }
+        $abs = Get-PlAbsentRoutes
+        $abs['secpol.msc'] | Should -BeLike 'This edition of Windows (Core) does not have secpol.msc.*'
+        $abs['gpedit.msc'] | Should -Not -BeNullOrEmpty
+        $abs['control:Microsoft.BitLockerDriveEncryption'] | Should -BeLike '*does not have BitLocker Drive Encryption*'
+        $abs['ms-settings:startupapps'] | Should -BeLike 'This Settings page came with Windows 10 1803 (build 17134); this PC runs build 14393*'
+        $abs.ContainsKey('services.msc') | Should -BeFalse
+        $keep = $script:PlAbsentRoutes
+        try {
+            $script:PlAbsentRoutes = $abs
+            $cmd = New-PlRouteCommand -Route @{ l = 'Open Local Security Policy'; t = 'secpol.msc'; x = 'Change it there.' }
+            $cmd.Enabled | Should -BeFalse
+            $cmd.Why | Should -BeExactly $abs['secpol.msc']
+            (New-PlRouteCommand -Route @{ l = 'Open Services'; t = 'services.msc'; x = 'Change it there.' }).Enabled | Should -BeTrue
+        }
+        finally { $script:PlAbsentRoutes = $keep }
     }
 }

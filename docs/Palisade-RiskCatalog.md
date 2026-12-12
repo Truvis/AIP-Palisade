@@ -1,6 +1,6 @@
 # Palisade risk catalog
 
-Palisade 1.22.0. 622 checks across 17 categories. Severity reflects the risk of the insecure state; Impact reflects the likelihood that the recommended setting breaks something. Technique IDs are validated against MITRE Enterprise ATT&CK v20.1.
+Palisade 1.23.0. 622 checks across 17 categories. Severity reflects the risk of the insecure state; Impact reflects the likelihood that the recommended setting breaks something. Technique IDs are validated against MITRE Enterprise ATT&CK v20.1.
 
 | Category | Checks |
 |---|---|
@@ -3420,7 +3420,7 @@ Palisade 1.22.0. 622 checks across 17 categories. Severity reflects the risk of 
 
 **ATT&CK:** T1202 Indirect Command Execution; T1564.006 Run Virtual Instance
 
-**Basis:** VERIFIED: Microsoft WSL ADMX (HKLM\SOFTWARE\Policies\WSL, DWORD 1 allowed, 0 disabled) and Intune settings for WSL (Microsoft recommends Disabled; applies only to Store WSL). INFERENCE: not configured is allowed, as WSL behaves without the policy
+**Basis:** VERIFIED: Microsoft WSL ADMX (HKLM\SOFTWARE\Policies\WSL, DWORD 1 allowed, 0 disabled) and Intune settings for WSL (Microsoft recommends Disabled; applies only to Store WSL). INFERENCE: not configured is allowed, as WSL behaves without the policy; Store WSL is found by Program Files\WSL\wsl.exe or its package
 - https://learn.microsoft.com/en-us/windows/wsl/intune
 - https://github.com/microsoft/WSL/blob/master/intune/WSL.admx
 - https://attack.mitre.org/techniques/T1202/
@@ -4459,7 +4459,7 @@ Palisade 1.22.0. 622 checks across 17 categories. Severity reflects the risk of 
 
 **ATT&CK:** T1005 Data from Local System; T1200 Hardware Additions
 
-**Basis:** VERIFIED: Policy CSP BitLocker (OSEnablePreBootPinExceptionOnDECapableDevice; overrides the "Require startup PIN with TPM" options; Windows 11 21H2 and later, Pro, Enterprise, Education)
+**Basis:** VERIFIED: Policy CSP BitLocker (OSEnablePreBootPinExceptionOnDECapableDevice; overrides the "Require startup PIN with TPM" options; Windows 11 21H2 and later, Pro, Enterprise, Education); VERIFIED: the Group Policy template VolumeEncryption.admx of Windows 10 22H2, supportedOn "At least Windows Server 2016, Windows 10 Version 1703" (read 2026-12-12)
 - https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-bitlocker
 - https://attack.mitre.org/techniques/T1005/
 - https://attack.mitre.org/techniques/T1200/
@@ -4512,7 +4512,7 @@ Palisade 1.22.0. 622 checks across 17 categories. Severity reflects the risk of 
 | SVC-EVENTLOG | Critical | Windows Event Log service running | T1685.001, T1685.005 | EventLog Automatic and Running | Automatic, Running | None |  |
 | SVC-WSC | High | Security Center and Security Health services running | T1685 | wscsvc and SecurityHealthService running | Running | None |  |
 | SVC-WU | High | Windows Update service not disabled | T1685 | wuauserv start type not Disabled | Manual (trigger start) | Low | Essential, Strict |
-| SVC-SENSE | High | Defender for Endpoint sensor running (if onboarded) | T1685 | Sense Running | Not installed unless onboarded | None |  |
+| SVC-SENSE | High | Defender for Endpoint sensor running (if onboarded) | T1685 | Sense Running | Present and stopped until the PC is onboarded | None |  |
 | SVC-GPREAPPLY | Low | Group Policy reapplies registry policies even when unchanged | T1112 | NoGPOListChanges = 0 (process even if the Group Policy objects have not changed), NoBackgroundPolicy = 0 (apply during background processing) | Not configured: registry policy is applied in the background, but only when a GPO changed | Low |  |
 
 ### SVC-DEFENDER - Microsoft Defender Antivirus service running
@@ -4604,7 +4604,9 @@ Palisade 1.22.0. 622 checks across 17 categories. Severity reflects the risk of 
 
 **ATT&CK:** T1685 Disable or Modify Tools
 
-**Basis:** INFERENCE: MDE sensor service name
+**Basis:** INFERENCE: MDE sensor service name; VERIFIED: OnboardingState = 1 under HKLM\SOFTWARE\Microsoft\Windows Advanced Threat Protection\Status is the compliance rule Microsoft gives for an onboarded device; INFERENCE: the OnboardingInfo policy, which onboards it, counts as set up to be
+- https://learn.microsoft.com/en-us/defender-endpoint/configure-endpoints-sccm
+- https://learn.microsoft.com/en-us/defender-endpoint/troubleshoot-onboarding
 - https://attack.mitre.org/techniques/T1685/
 
 ### SVC-GPREAPPLY - Group Policy reapplies registry policies even when unchanged
@@ -6789,9 +6791,10 @@ Palisade 1.22.0. 622 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value; VERIFIED: SMBv1 is not installed by default from Windows 10 1709 on (the page says which editions keep the client and for how long); INFERENCE: the driver is registered only while the SMB 1.0/CIFS client feature is installed
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
+- https://learn.microsoft.com/en-us/windows-server/storage/file-server/troubleshoot/smbv1-not-installed-by-default-in-windows
 
 ### MSB-10622 - Configure SMB v1 server
 
@@ -7238,9 +7241,10 @@ Palisade 1.22.0. 622 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value; first Windows build VERIFIED: supportedOn of AllowProtectedCreds in CredSsp.admx of Windows 10 22H2, "At least Windows Server 2016, Windows 10 Version 1703" (the Policy CSP, which sets it by MDM, lists 1803)
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
+- https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-credentialsdelegation
 
 ### MSB-10672 - Device Guard: Turn On Virtualization Based Security (Policy)
 
@@ -7799,9 +7803,10 @@ Palisade 1.22.0. 622 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value; first Windows build VERIFIED: supportedOn of DisableExternalDMAUnderLock_Name in VolumeEncryption.admx of Windows 10 22H2, "At least Windows Server 2016, Windows 10 Version 1703"; the BitLocker settings page lists it as a Group Policy setting with no CSP
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
+- https://learn.microsoft.com/en-us/windows/security/operating-system-security/data-protection/bitlocker/configure
 
 ### MSB-10757 - BitLocker Drive Encryption: Operating System Drives: Allow enhanced PINs for startup
 
@@ -10325,9 +10330,10 @@ Palisade 1.22.0. 622 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value; first Windows build VERIFIED: supportedOn of ExploitGuard_ASR_Rules in WindowsDefender.admx of Windows 10 22H2, "At least Windows Server 2016, Windows 10 Version 1709"; Policy CSP Defender AttackSurfaceReductionRules
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
+- https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-defender
 
 ### MSB-10978 - Microsoft Defender Antivirus: Microsoft Defender Exploit Guard: ASR: Block executable content from email client and webmail (Policy)
 
@@ -10341,9 +10347,10 @@ Palisade 1.22.0. 622 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value; first Windows build the first Windows 10 version of the rule in the ASR rules reference, as for ASR-EMAILEXE
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
+- https://learn.microsoft.com/en-us/defender-endpoint/attack-surface-reduction-rules-reference
 
 ### MSB-10979 - Microsoft Defender Antivirus: Microsoft Defender Exploit Guard: ASR: Block all Office applications from creating child processes (Policy)
 
@@ -10357,9 +10364,10 @@ Palisade 1.22.0. 622 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value; first Windows build the first Windows 10 version of the rule in the ASR rules reference, as for ASR-OFFICECHILD
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
+- https://learn.microsoft.com/en-us/defender-endpoint/attack-surface-reduction-rules-reference
 
 ### MSB-10980 - Microsoft Defender Antivirus: Microsoft Defender Exploit Guard: ASR: Block Office applications from creating executable content (Policy)
 
@@ -10373,9 +10381,10 @@ Palisade 1.22.0. 622 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value; first Windows build the first Windows 10 version of the rule in the ASR rules reference, as for ASR-OFFICEEXE
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
+- https://learn.microsoft.com/en-us/defender-endpoint/attack-surface-reduction-rules-reference
 
 ### MSB-10981 - Microsoft Defender Antivirus: Microsoft Defender Exploit Guard: ASR: Block Office applications from injecting code into other processes (...
 
@@ -10390,9 +10399,10 @@ Palisade 1.22.0. 622 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value; first Windows build the first Windows 10 version of the rule in the ASR rules reference, as for ASR-OFFICEINJ
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
+- https://learn.microsoft.com/en-us/defender-endpoint/attack-surface-reduction-rules-reference
 
 ### MSB-10982 - Microsoft Defender Antivirus: Microsoft Defender Exploit Guard: ASR: Block JavaScript or VBScript from launching downloaded executable co...
 
@@ -10407,9 +10417,10 @@ Palisade 1.22.0. 622 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value; first Windows build the first Windows 10 version of the rule in the ASR rules reference, as for ASR-JSVBSDL
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
+- https://learn.microsoft.com/en-us/defender-endpoint/attack-surface-reduction-rules-reference
 
 ### MSB-10983 - Microsoft Defender Antivirus: Microsoft Defender Exploit Guard: ASR: Block execution of potentially obfuscated scripts (Policy)
 
@@ -10423,9 +10434,10 @@ Palisade 1.22.0. 622 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value; first Windows build the first Windows 10 version of the rule in the ASR rules reference, as for ASR-OBFUSCATED
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
+- https://learn.microsoft.com/en-us/defender-endpoint/attack-surface-reduction-rules-reference
 
 ### MSB-10984 - Microsoft Defender Antivirus: Microsoft Defender Exploit Guard: ASR: Block Win32 API calls from Office macros (Policy)
 
@@ -10439,9 +10451,10 @@ Palisade 1.22.0. 622 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value; first Windows build the first Windows 10 version of the rule in the ASR rules reference, as for ASR-WIN32API
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
+- https://learn.microsoft.com/en-us/defender-endpoint/attack-surface-reduction-rules-reference
 
 ### MSB-10986 - Microsoft Defender Antivirus: Microsoft Defender Exploit Guard: ASR: Use advanced protection against ransomware (Policy)
 
@@ -10455,9 +10468,10 @@ Palisade 1.22.0. 622 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value; first Windows build the first Windows 10 version of the rule in the ASR rules reference, as for ASR-RANSOM
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
+- https://learn.microsoft.com/en-us/defender-endpoint/attack-surface-reduction-rules-reference
 
 ### MSB-10987 - Microsoft Defender Antivirus: Microsoft Defender Exploit Guard: ASR: Block credential stealing from the Windows local security authority ...
 
@@ -10472,9 +10486,10 @@ Palisade 1.22.0. 622 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value; first Windows build the first Windows 10 version of the rule in the ASR rules reference, as for ASR-LSASS
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
+- https://learn.microsoft.com/en-us/defender-endpoint/attack-surface-reduction-rules-reference
 
 ### MSB-10989 - Microsoft Defender Antivirus: Microsoft Defender Exploit Guard: ASR: Block untrusted and unsigned processes that run from USB (Policy)
 
@@ -10488,9 +10503,10 @@ Palisade 1.22.0. 622 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value; first Windows build the first Windows 10 version of the rule in the ASR rules reference, as for ASR-USB
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
+- https://learn.microsoft.com/en-us/defender-endpoint/attack-surface-reduction-rules-reference
 
 ### MSB-10990 - Microsoft Defender Antivirus: Microsoft Defender Exploit Guard: ASR: Block Office communication application from creating child processes...
 
@@ -10504,9 +10520,10 @@ Palisade 1.22.0. 622 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value; first Windows build the first Windows 10 version of the rule in the ASR rules reference, as for ASR-OFFICECOMM
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
+- https://learn.microsoft.com/en-us/defender-endpoint/attack-surface-reduction-rules-reference
 
 ### MSB-10991 - Microsoft Defender Antivirus: Microsoft Defender Exploit Guard: ASR: Block Adobe Reader from creating child processes (Policy)
 
@@ -10520,9 +10537,10 @@ Palisade 1.22.0. 622 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value; first Windows build the first Windows 10 version of the rule in the ASR rules reference, as for ASR-ADOBECHILD
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
+- https://learn.microsoft.com/en-us/defender-endpoint/attack-surface-reduction-rules-reference
 
 ### MSB-10992 - Microsoft Defender Antivirus: Microsoft Defender Exploit Guard: ASR: Block persistence through WMI event subscription (Policy)
 
@@ -10536,9 +10554,10 @@ Palisade 1.22.0. 622 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value; first Windows build the first Windows 10 version of the rule in the ASR rules reference, as for ASR-WMIPERSIST
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
+- https://learn.microsoft.com/en-us/defender-endpoint/attack-surface-reduction-rules-reference
 
 ### MSB-11032 - Microsoft Defender Antivirus: Microsoft Defender Exploit Guard: ASR: Block abuse of exploited vulnerable signed drivers (Policy)
 
@@ -10552,9 +10571,10 @@ Palisade 1.22.0. 622 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value; first Windows build the first Windows 10 version of the rule in the ASR rules reference, as for ASR-VULNDRV
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
+- https://learn.microsoft.com/en-us/defender-endpoint/attack-surface-reduction-rules-reference
 
 ### MSB-11044 - Microsoft Defender Antivirus: Microsoft Defender Exploit Guard: ASR: Block process creations originating from PSExec and WMI commands (Po...
 
@@ -10568,9 +10588,10 @@ Palisade 1.22.0. 622 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value; first Windows build the first Windows 10 version of the rule in the ASR rules reference, as for ASR-PSEXECWMI
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
+- https://learn.microsoft.com/en-us/defender-endpoint/attack-surface-reduction-rules-reference
 
 ### MSB-10993 - Microsoft Defender Antivirus: Microsoft Defender Exploit Guard: Network Protection: Prevent users and apps from accessing dangerous websites
 
@@ -10584,9 +10605,10 @@ Palisade 1.22.0. 622 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value; first Windows build VERIFIED: supportedOn of ExploitGuard_EnableNetworkProtection in WindowsDefender.admx of Windows 10 22H2, "At least Windows Server 2016, Windows 10 Version 1709"; Policy CSP Defender EnableNetworkProtection
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
+- https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-defender
 
 ### MSB-11062 - Microsoft Defender Antivirus: MpEngine: Configure extended cloud check
 
@@ -10968,9 +10990,10 @@ Palisade 1.22.0. 622 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value; INFERENCE: a service that is not installed has no start type to set (editions without the Xbox apps may not have it)
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
+- https://learn.microsoft.com/en-us/windows-server/security/windows-services/security-guidelines-for-disabling-system-services-in-windows-server
 
 ### MSB-11051 - Xbox Accessory Management Service (XboxGipSvc) (Service Startup type)
 
@@ -10996,9 +11019,10 @@ Palisade 1.22.0. 622 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value; INFERENCE: a service that is not installed has no start type to set (editions without the Xbox apps may not have it)
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
+- https://learn.microsoft.com/en-us/windows-server/security/windows-services/security-guidelines-for-disabling-system-services-in-windows-server
 
 ### MSB-11053 - Xbox Live Auth Manager (XblAuthManager) (Service Startup type)
 
@@ -11024,9 +11048,10 @@ Palisade 1.22.0. 622 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value; INFERENCE: a service that is not installed has no start type to set (editions without the Xbox apps may not have it)
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
+- https://learn.microsoft.com/en-us/windows-server/security/windows-services/security-guidelines-for-disabling-system-services-in-windows-server
 
 ### MSB-11055 - Xbox Live Game Save (XblGameSave) (Service Startup type)
 
@@ -11052,9 +11077,10 @@ Palisade 1.22.0. 622 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value; INFERENCE: a service that is not installed has no start type to set (editions without the Xbox apps may not have it)
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
+- https://learn.microsoft.com/en-us/windows-server/security/windows-services/security-guidelines-for-disabling-system-services-in-windows-server
 
 ### MSB-11057 - Xbox Live Networking Service (XboxNetApiSvc) (Service Startup type)
 

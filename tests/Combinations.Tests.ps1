@@ -116,7 +116,10 @@ Describe 'Every catalog check through plan, apply, verify, journal, restore and 
             $off = Get-PlField (Read-TestState -Key 'MpPref|DisableRealtimeMonitoring' -Kind 'MpPref') 'Value'
             [pscustomobject]@{ AMRunningMode = 'Normal'; RealTimeProtectionEnabled = (-not [bool]$off) }
         }
-        Mock Test-PlOfficeInstalled { $true }
+        # The programs and services a check needs are taken as installed, and the Defender of the test PC as having
+        # every setting: this suite is about writing and restoring, and Palisade.Tests.ps1 covers the conditions.
+        foreach ($fn in @('Test-PlOfficeInstalled', 'Test-PlPwsh7Installed', 'Test-PlEdgeInstalled', 'Test-PlWslStoreInstalled', 'Test-PlMdeOnboarded', 'Test-PlServiceInstalled')) { Mock $fn { $true } }
+        Mock Get-PlMissingMpPrefs { @() }
         Mock Get-PlRunningDependents { @() }
         Mock Get-PlDeviceGuard { [pscustomobject]@{ SecurityServicesRunning = @(1, 2); VirtualizationBasedSecurityStatus = 2 } }
 

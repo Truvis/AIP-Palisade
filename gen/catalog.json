@@ -7223,6 +7223,8 @@
    ],
    "applies": {
     "managed": true,
+    "requiresFn": "Test-PlEdgeInstalled",
+    "requiresText": "Microsoft Edge is not installed on this PC (Windows 10 LTSC 2019 and the earlier LTSB releases come without it).",
     "why": "Microsoft Edge ignores these two policies elsewhere; EXEC-SMARTSCREEN and EXEC-SMARTSCREENBLOCK cover SmartScreen in Windows itself."
    },
    "does": "Enforces Microsoft Edge SmartScreen and prevents bypassing its warnings.",
@@ -7411,7 +7413,8 @@
     }
    ],
    "applies": {
-    "requiresFn": "Test-PlOfficeInstalled"
+    "requiresFn": "Test-PlOfficeInstalled",
+    "requiresText": "Microsoft Office (Microsoft 365 Apps, or Office 2016 or later) is not installed on this PC."
    },
    "does": "Makes Office block macros in files that came from the internet.",
    "effects": "Users cannot enable macros in downloaded or emailed files; save trusted files to a trusted location or unblock them.",
@@ -7487,7 +7490,8 @@
     }
    ],
    "applies": {
-    "requiresFn": "Test-PlOfficeInstalled"
+    "requiresFn": "Test-PlOfficeInstalled",
+    "requiresText": "Microsoft Office (Microsoft 365 Apps, or Office 2016 or later) is not installed on this PC."
    },
    "does": "Disables Office VBA macros except digitally signed ones.",
    "effects": "Unsigned business macros and templates stop working until they are signed with a trusted certificate.",
@@ -9293,14 +9297,16 @@
    ],
    "risk": "If the MDE sensor is installed but not running, the device is dark to the SOC.",
    "recText": "Sense Running",
-   "defText": "Not installed unless onboarded",
+   "defText": "Present and stopped until the PC is onboarded",
    "impact": "None",
    "impactNote": "Reported only.",
    "profiles": [],
    "reboot": false,
    "admin": false,
-   "basis": "INFERENCE: MDE sensor service name",
+   "basis": "INFERENCE: MDE sensor service name; VERIFIED: OnboardingState = 1 under HKLM\\SOFTWARE\\Microsoft\\Windows Advanced Threat Protection\\Status is the compliance rule Microsoft gives for an onboarded device; INFERENCE: the OnboardingInfo policy, which onboards it, counts as set up to be",
    "refs": [
+    "https://learn.microsoft.com/en-us/defender-endpoint/configure-endpoints-sccm",
+    "https://learn.microsoft.com/en-us/defender-endpoint/troubleshoot-onboarding",
     "https://attack.mitre.org/techniques/T1685/"
    ],
    "targets": [
@@ -9324,6 +9330,10 @@
      "readonly": true
     }
    ],
+   "applies": {
+    "requiresFn": "Test-PlMdeOnboarded",
+    "requiresText": "This PC is not onboarded to Microsoft Defender for Endpoint, so its sensor (the Sense service) is not meant to run."
+   },
    "does": "Checks that the Defender for Endpoint sensor runs on onboarded devices.",
    "effects": "Read-only. While the sensor is stopped the device stops reporting to Defender for Endpoint.",
    "effBasis": "INFERENCE",
@@ -10065,7 +10075,8 @@
    ],
    "toggle": "PowerShell 7 script block logging on",
    "applies": {
-    "requiresFn": "Test-PlPwsh7Installed"
+    "requiresFn": "Test-PlPwsh7Installed",
+    "requiresText": "PowerShell 7 (pwsh.exe) is not installed on this PC."
    },
    "does": "Turns on script block logging for PowerShell 7 (pwsh.exe) through its own policy key.",
    "effects": "Script content run by PowerShell 7 is written to the PowerShellCore/Operational log (event 4104), which grows that log and can capture secrets in scripts. Windows only shows these events once the PowerShell 7 event provider is registered with RegisterManifest.ps1.",
@@ -10704,7 +10715,7 @@
    ],
    "reboot": false,
    "admin": false,
-   "basis": "VERIFIED: Policy CSP BitLocker (OSEnablePreBootPinExceptionOnDECapableDevice; overrides the \"Require startup PIN with TPM\" options; Windows 11 21H2 and later, Pro, Enterprise, Education)",
+   "basis": "VERIFIED: Policy CSP BitLocker (OSEnablePreBootPinExceptionOnDECapableDevice; overrides the \"Require startup PIN with TPM\" options; Windows 11 21H2 and later, Pro, Enterprise, Education); VERIFIED: the Group Policy template VolumeEncryption.admx of Windows 10 22H2, supportedOn \"At least Windows Server 2016, Windows 10 Version 1703\" (read 2026-12-12)",
    "refs": [
     "https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-bitlocker",
     "https://attack.mitre.org/techniques/T1005/",
@@ -10725,7 +10736,8 @@
    "applies": {
     "notFamilies": [
      "Home"
-    ]
+    ],
+    "minBuild": 15063
    },
    "does": "Removes the policy that lets devices compliant with InstantGo or HSTI skip the BitLocker startup PIN.",
    "effects": "Where the BitLocker policy requires a startup PIN, devices that qualified for the exception ask for it at startup again. Where no PIN is required, nothing changes.",
@@ -10821,6 +10833,12 @@
      "cmp": "eq"
     }
    ],
+   "applies": {
+    "managed": true,
+    "requiresFn": "Test-PlEdgeInstalled",
+    "requiresText": "Microsoft Edge is not installed on this PC (Windows 10 LTSC 2019 and the earlier LTSB releases come without it).",
+    "why": "Microsoft Edge ignores this policy elsewhere; EXEC-SMARTSCREEN covers SmartScreen in Windows itself."
+   },
    "does": "Stops users keeping downloads that Microsoft Defender SmartScreen warns about in Microsoft Edge.",
    "effects": "A download SmartScreen flags as unverified cannot be kept from the Edge downloads list. Edge applies the policy only on devices joined to a domain or Microsoft Entra ID, or enrolled in device management.",
    "effBasis": "VERIFIED",
@@ -10864,6 +10882,12 @@
      "cmp": "eq"
     }
    ],
+   "applies": {
+    "managed": true,
+    "requiresFn": "Test-PlEdgeInstalled",
+    "requiresText": "Microsoft Edge is not installed on this PC (Windows 10 LTSC 2019 and the earlier LTSB releases come without it).",
+    "why": "Microsoft Edge ignores this policy elsewhere; AV-PUA blocks potentially unwanted apps in Microsoft Defender itself."
+   },
    "does": "Turns on blocking of potentially unwanted app downloads by SmartScreen in Microsoft Edge.",
    "effects": "Edge blocks downloads that SmartScreen classes as potentially unwanted, such as bundled installers, and the user can no longer turn the setting off in Edge. Edge applies the policy only on managed devices.",
    "effBasis": "VERIFIED",
@@ -11433,7 +11457,7 @@
    ],
    "reboot": false,
    "admin": false,
-   "basis": "VERIFIED: Microsoft WSL ADMX (HKLM\\SOFTWARE\\Policies\\WSL, DWORD 1 allowed, 0 disabled) and Intune settings for WSL (Microsoft recommends Disabled; applies only to Store WSL). INFERENCE: not configured is allowed, as WSL behaves without the policy",
+   "basis": "VERIFIED: Microsoft WSL ADMX (HKLM\\SOFTWARE\\Policies\\WSL, DWORD 1 allowed, 0 disabled) and Intune settings for WSL (Microsoft recommends Disabled; applies only to Store WSL). INFERENCE: not configured is allowed, as WSL behaves without the policy; Store WSL is found by Program Files\\WSL\\wsl.exe or its package",
    "refs": [
     "https://learn.microsoft.com/en-us/windows/wsl/intune",
     "https://github.com/microsoft/WSL/blob/master/intune/WSL.admx",
@@ -11482,6 +11506,10 @@
      "cmp": "eq"
     }
    ],
+   "applies": {
+    "requiresFn": "Test-PlWslStoreInstalled",
+    "requiresText": "WSL from the Microsoft Store is not installed on this PC; the WSL that is part of Windows does not read these policies."
+   },
    "does": "Stops WSL users from setting their own Linux kernel, kernel command line or kernel debugging, and from opening the WSL debug shell.",
    "effects": "Developers who build or test their own kernel cannot use it in WSL; distributions run on the kernel Microsoft ships. Applies to WSL from the Microsoft Store.",
    "effBasis": "VERIFIED",
@@ -14243,7 +14271,8 @@
     }
    ],
    "applies": {
-    "requiresFn": "Test-PlOfficeInstalled"
+    "requiresFn": "Test-PlOfficeInstalled",
+    "requiresText": "Microsoft Office (Microsoft 365 Apps, or Office 2016 or later) is not installed on this PC."
    },
    "does": "Makes Word, Excel and PowerPoint load an add-in only when it is signed by a publisher on the trusted list.",
    "effects": "Unsigned add-ins, and add-ins whose publisher is not trusted on this PC, are disabled with a notice. In-house add-ins need to be signed and their certificate trusted first.",
@@ -17569,10 +17598,11 @@
    ],
    "reboot": false,
    "admin": false,
-   "basis": "INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value",
+   "basis": "INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value; VERIFIED: SMBv1 is not installed by default from Windows 10 1709 on (the page says which editions keep the client and for how long); INFERENCE: the driver is registered only while the SMB 1.0/CIFS client feature is installed",
    "refs": [
     "https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231",
-    "https://github.com/scipag/HardeningKitty/tree/master/lists"
+    "https://github.com/scipag/HardeningKitty/tree/master/lists",
+    "https://learn.microsoft.com/en-us/windows-server/storage/file-server/troubleshoot/smbv1-not-installed-by-default-in-windows"
    ],
    "targets": [
     {
@@ -17592,7 +17622,9 @@
    "applies": {
     "notFamilies": [
      "Home"
-    ]
+    ],
+    "service": "MrxSmb10",
+    "requiresText": "The SMB 1.0 client (the MrxSmb10 driver) is not installed on this PC, so there is nothing to switch off."
    },
    "does": "Disables the SMBv1 client driver.",
    "effects": "This PC can no longer open shares on devices that only speak SMBv1, such as old NAS boxes, printers and media players. A restart is needed.",
@@ -18964,10 +18996,11 @@
    ],
    "reboot": false,
    "admin": false,
-   "basis": "INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value",
+   "basis": "INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value; first Windows build VERIFIED: supportedOn of AllowProtectedCreds in CredSsp.admx of Windows 10 22H2, \"At least Windows Server 2016, Windows 10 Version 1703\" (the Policy CSP, which sets it by MDM, lists 1803)",
    "refs": [
     "https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231",
-    "https://github.com/scipag/HardeningKitty/tree/master/lists"
+    "https://github.com/scipag/HardeningKitty/tree/master/lists",
+    "https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-credentialsdelegation"
    ],
    "targets": [
     {
@@ -18987,7 +19020,8 @@
    "applies": {
     "notFamilies": [
      "Home"
-    ]
+    ],
+    "minBuild": 15063
    },
    "does": "Lets this PC accept delegated non-exportable credentials as a remote host (Remote Credential Guard and Restricted Admin).",
    "effects": "Nothing visible; it enables safer Remote Desktop sign-in modes when clients ask for them.",
@@ -20847,10 +20881,11 @@
    ],
    "reboot": false,
    "admin": false,
-   "basis": "INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value",
+   "basis": "INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value; first Windows build VERIFIED: supportedOn of DisableExternalDMAUnderLock_Name in VolumeEncryption.admx of Windows 10 22H2, \"At least Windows Server 2016, Windows 10 Version 1703\"; the BitLocker settings page lists it as a Group Policy setting with no CSP",
    "refs": [
     "https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231",
-    "https://github.com/scipag/HardeningKitty/tree/master/lists"
+    "https://github.com/scipag/HardeningKitty/tree/master/lists",
+    "https://learn.microsoft.com/en-us/windows/security/operating-system-security/data-protection/bitlocker/configure"
    ],
    "targets": [
     {
@@ -20870,7 +20905,8 @@
    "applies": {
     "notFamilies": [
      "Home"
-    ]
+    ],
+    "minBuild": 15063
    },
    "does": "Blocks new DMA-capable devices, such as Thunderbolt devices, while the PC is locked.",
    "effects": "Docks and devices plugged in while the PC is locked start only after it is unlocked.",
@@ -28242,10 +28278,11 @@
    ],
    "reboot": false,
    "admin": false,
-   "basis": "INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value",
+   "basis": "INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value; first Windows build VERIFIED: supportedOn of ExploitGuard_ASR_Rules in WindowsDefender.admx of Windows 10 22H2, \"At least Windows Server 2016, Windows 10 Version 1709\"; Policy CSP Defender AttackSurfaceReductionRules",
    "refs": [
     "https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231",
-    "https://github.com/scipag/HardeningKitty/tree/master/lists"
+    "https://github.com/scipag/HardeningKitty/tree/master/lists",
+    "https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-defender"
    ],
    "targets": [
     {
@@ -28266,6 +28303,7 @@
     "notFamilies": [
      "Home"
     ],
+    "minBuild": 16299,
     "defender": true
    },
    "does": "Turns on configuring attack surface reduction rules through Group Policy.",
@@ -28291,10 +28329,11 @@
    ],
    "reboot": false,
    "admin": false,
-   "basis": "INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value",
+   "basis": "INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value; first Windows build the first Windows 10 version of the rule in the ASR rules reference, as for ASR-EMAILEXE",
    "refs": [
     "https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231",
-    "https://github.com/scipag/HardeningKitty/tree/master/lists"
+    "https://github.com/scipag/HardeningKitty/tree/master/lists",
+    "https://learn.microsoft.com/en-us/defender-endpoint/attack-surface-reduction-rules-reference"
    ],
    "targets": [
     {
@@ -28315,6 +28354,7 @@
     "notFamilies": [
      "Home"
     ],
+    "minBuild": 16299,
     "defender": true
    },
    "does": "Group Policy form of the ASR rule: blocks executables and scripts started from Outlook or from files downloaded out of webmail.",
@@ -28340,10 +28380,11 @@
    ],
    "reboot": false,
    "admin": false,
-   "basis": "INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value",
+   "basis": "INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value; first Windows build the first Windows 10 version of the rule in the ASR rules reference, as for ASR-OFFICECHILD",
    "refs": [
     "https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231",
-    "https://github.com/scipag/HardeningKitty/tree/master/lists"
+    "https://github.com/scipag/HardeningKitty/tree/master/lists",
+    "https://learn.microsoft.com/en-us/defender-endpoint/attack-surface-reduction-rules-reference"
    ],
    "targets": [
     {
@@ -28364,6 +28405,7 @@
     "notFamilies": [
      "Home"
     ],
+    "minBuild": 16299,
     "defender": true
    },
    "does": "Group Policy form of the ASR rule: stops Word, Excel, PowerPoint, OneNote and Access from starting other programs.",
@@ -28389,10 +28431,11 @@
    ],
    "reboot": false,
    "admin": false,
-   "basis": "INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value",
+   "basis": "INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value; first Windows build the first Windows 10 version of the rule in the ASR rules reference, as for ASR-OFFICEEXE",
    "refs": [
     "https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231",
-    "https://github.com/scipag/HardeningKitty/tree/master/lists"
+    "https://github.com/scipag/HardeningKitty/tree/master/lists",
+    "https://learn.microsoft.com/en-us/defender-endpoint/attack-surface-reduction-rules-reference"
    ],
    "targets": [
     {
@@ -28413,6 +28456,7 @@
     "notFamilies": [
      "Home"
     ],
+    "minBuild": 16299,
     "defender": true
    },
    "does": "Group Policy form of the ASR rule: stops Office apps from writing executable files such as EXE, DLL or script files to disk.",
@@ -28438,10 +28482,11 @@
    ],
    "reboot": false,
    "admin": false,
-   "basis": "INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value",
+   "basis": "INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value; first Windows build the first Windows 10 version of the rule in the ASR rules reference, as for ASR-OFFICEINJ",
    "refs": [
     "https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231",
-    "https://github.com/scipag/HardeningKitty/tree/master/lists"
+    "https://github.com/scipag/HardeningKitty/tree/master/lists",
+    "https://learn.microsoft.com/en-us/defender-endpoint/attack-surface-reduction-rules-reference"
    ],
    "targets": [
     {
@@ -28462,6 +28507,7 @@
     "notFamilies": [
      "Home"
     ],
+    "minBuild": 16299,
     "defender": true
    },
    "does": "Group Policy form of the ASR rule: stops Office apps from injecting code into other processes.",
@@ -28488,10 +28534,11 @@
    ],
    "reboot": false,
    "admin": false,
-   "basis": "INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value",
+   "basis": "INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value; first Windows build the first Windows 10 version of the rule in the ASR rules reference, as for ASR-JSVBSDL",
    "refs": [
     "https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231",
-    "https://github.com/scipag/HardeningKitty/tree/master/lists"
+    "https://github.com/scipag/HardeningKitty/tree/master/lists",
+    "https://learn.microsoft.com/en-us/defender-endpoint/attack-surface-reduction-rules-reference"
    ],
    "targets": [
     {
@@ -28512,6 +28559,7 @@
     "notFamilies": [
      "Home"
     ],
+    "minBuild": 16299,
     "defender": true
    },
    "does": "Group Policy form of the ASR rule: stops JavaScript or VBScript from starting executables they have just downloaded.",
@@ -28538,10 +28586,11 @@
    ],
    "reboot": false,
    "admin": false,
-   "basis": "INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value",
+   "basis": "INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value; first Windows build the first Windows 10 version of the rule in the ASR rules reference, as for ASR-OBFUSCATED",
    "refs": [
     "https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231",
-    "https://github.com/scipag/HardeningKitty/tree/master/lists"
+    "https://github.com/scipag/HardeningKitty/tree/master/lists",
+    "https://learn.microsoft.com/en-us/defender-endpoint/attack-surface-reduction-rules-reference"
    ],
    "targets": [
     {
@@ -28562,6 +28611,7 @@
     "notFamilies": [
      "Home"
     ],
+    "minBuild": 16299,
     "defender": true
    },
    "does": "Group Policy form of the ASR rule: blocks scripts that look obfuscated, such as encoded or packed PowerShell, VBScript and JavaScript.",
@@ -28587,10 +28637,11 @@
    ],
    "reboot": false,
    "admin": false,
-   "basis": "INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value",
+   "basis": "INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value; first Windows build the first Windows 10 version of the rule in the ASR rules reference, as for ASR-WIN32API",
    "refs": [
     "https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231",
-    "https://github.com/scipag/HardeningKitty/tree/master/lists"
+    "https://github.com/scipag/HardeningKitty/tree/master/lists",
+    "https://learn.microsoft.com/en-us/defender-endpoint/attack-surface-reduction-rules-reference"
    ],
    "targets": [
     {
@@ -28611,6 +28662,7 @@
     "notFamilies": [
      "Home"
     ],
+    "minBuild": 16299,
     "defender": true
    },
    "does": "Group Policy form of the ASR rule: blocks Office VBA macros from calling Win32 APIs.",
@@ -28636,10 +28688,11 @@
    ],
    "reboot": false,
    "admin": false,
-   "basis": "INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value",
+   "basis": "INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value; first Windows build the first Windows 10 version of the rule in the ASR rules reference, as for ASR-RANSOM",
    "refs": [
     "https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231",
-    "https://github.com/scipag/HardeningKitty/tree/master/lists"
+    "https://github.com/scipag/HardeningKitty/tree/master/lists",
+    "https://learn.microsoft.com/en-us/defender-endpoint/attack-surface-reduction-rules-reference"
    ],
    "targets": [
     {
@@ -28660,6 +28713,7 @@
     "notFamilies": [
      "Home"
     ],
+    "minBuild": 17134,
     "defender": true
    },
    "does": "Group Policy form of the ASR rule: uses cloud heuristics to block files that resemble ransomware.",
@@ -28685,10 +28739,11 @@
    ],
    "reboot": false,
    "admin": false,
-   "basis": "INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value",
+   "basis": "INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value; first Windows build the first Windows 10 version of the rule in the ASR rules reference, as for ASR-LSASS",
    "refs": [
     "https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231",
-    "https://github.com/scipag/HardeningKitty/tree/master/lists"
+    "https://github.com/scipag/HardeningKitty/tree/master/lists",
+    "https://learn.microsoft.com/en-us/defender-endpoint/attack-surface-reduction-rules-reference"
    ],
    "targets": [
     {
@@ -28709,6 +28764,7 @@
     "notFamilies": [
      "Home"
     ],
+    "minBuild": 17134,
     "defender": true
    },
    "does": "Group Policy form of the ASR rule: blocks other processes from opening LSASS memory to read credentials.",
@@ -28735,10 +28791,11 @@
    ],
    "reboot": false,
    "admin": false,
-   "basis": "INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value",
+   "basis": "INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value; first Windows build the first Windows 10 version of the rule in the ASR rules reference, as for ASR-USB",
    "refs": [
     "https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231",
-    "https://github.com/scipag/HardeningKitty/tree/master/lists"
+    "https://github.com/scipag/HardeningKitty/tree/master/lists",
+    "https://learn.microsoft.com/en-us/defender-endpoint/attack-surface-reduction-rules-reference"
    ],
    "targets": [
     {
@@ -28759,6 +28816,7 @@
     "notFamilies": [
      "Home"
     ],
+    "minBuild": 16299,
     "defender": true
    },
    "does": "Group Policy form of the ASR rule: blocks unsigned or untrusted programs from running directly from USB drives.",
@@ -28784,10 +28842,11 @@
    ],
    "reboot": false,
    "admin": false,
-   "basis": "INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value",
+   "basis": "INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value; first Windows build the first Windows 10 version of the rule in the ASR rules reference, as for ASR-OFFICECOMM",
    "refs": [
     "https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231",
-    "https://github.com/scipag/HardeningKitty/tree/master/lists"
+    "https://github.com/scipag/HardeningKitty/tree/master/lists",
+    "https://learn.microsoft.com/en-us/defender-endpoint/attack-surface-reduction-rules-reference"
    ],
    "targets": [
     {
@@ -28808,6 +28867,7 @@
     "notFamilies": [
      "Home"
     ],
+    "minBuild": 16299,
     "defender": true
    },
    "does": "Group Policy form of the ASR rule: stops Outlook from starting other programs.",
@@ -28833,10 +28893,11 @@
    ],
    "reboot": false,
    "admin": false,
-   "basis": "INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value",
+   "basis": "INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value; first Windows build the first Windows 10 version of the rule in the ASR rules reference, as for ASR-ADOBECHILD",
    "refs": [
     "https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231",
-    "https://github.com/scipag/HardeningKitty/tree/master/lists"
+    "https://github.com/scipag/HardeningKitty/tree/master/lists",
+    "https://learn.microsoft.com/en-us/defender-endpoint/attack-surface-reduction-rules-reference"
    ],
    "targets": [
     {
@@ -28857,6 +28918,7 @@
     "notFamilies": [
      "Home"
     ],
+    "minBuild": 17763,
     "defender": true
    },
    "does": "Group Policy form of the ASR rule: stops Adobe Reader from starting other programs.",
@@ -28882,10 +28944,11 @@
    ],
    "reboot": false,
    "admin": false,
-   "basis": "INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value",
+   "basis": "INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value; first Windows build the first Windows 10 version of the rule in the ASR rules reference, as for ASR-WMIPERSIST",
    "refs": [
     "https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231",
-    "https://github.com/scipag/HardeningKitty/tree/master/lists"
+    "https://github.com/scipag/HardeningKitty/tree/master/lists",
+    "https://learn.microsoft.com/en-us/defender-endpoint/attack-surface-reduction-rules-reference"
    ],
    "targets": [
     {
@@ -28906,6 +28969,7 @@
     "notFamilies": [
      "Home"
     ],
+    "minBuild": 18362,
     "defender": true
    },
    "does": "Group Policy form of the ASR rule: blocks creating permanent WMI event subscriptions, a fileless way to survive reboots.",
@@ -28931,10 +28995,11 @@
    ],
    "reboot": false,
    "admin": false,
-   "basis": "INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value",
+   "basis": "INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value; first Windows build the first Windows 10 version of the rule in the ASR rules reference, as for ASR-VULNDRV",
    "refs": [
     "https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231",
-    "https://github.com/scipag/HardeningKitty/tree/master/lists"
+    "https://github.com/scipag/HardeningKitty/tree/master/lists",
+    "https://learn.microsoft.com/en-us/defender-endpoint/attack-surface-reduction-rules-reference"
    ],
    "targets": [
     {
@@ -28955,6 +29020,7 @@
     "notFamilies": [
      "Home"
     ],
+    "minBuild": 16299,
     "defender": true
    },
    "does": "Group Policy form of the ASR rule: blocks apps from writing known-vulnerable signed drivers to disk, the bring-your-own-vulnerable-driver technique.",
@@ -28980,10 +29046,11 @@
    ],
    "reboot": false,
    "admin": false,
-   "basis": "INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value",
+   "basis": "INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value; first Windows build the first Windows 10 version of the rule in the ASR rules reference, as for ASR-PSEXECWMI",
    "refs": [
     "https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231",
-    "https://github.com/scipag/HardeningKitty/tree/master/lists"
+    "https://github.com/scipag/HardeningKitty/tree/master/lists",
+    "https://learn.microsoft.com/en-us/defender-endpoint/attack-surface-reduction-rules-reference"
    ],
    "targets": [
     {
@@ -29004,6 +29071,7 @@
     "notFamilies": [
      "Home"
     ],
+    "minBuild": 17134,
     "defender": true
    },
    "does": "Group Policy form of the ASR rule: blocks processes started through PsExec or WMI, the usual routes for remote execution and lateral movement.",
@@ -29029,10 +29097,11 @@
    ],
    "reboot": false,
    "admin": false,
-   "basis": "INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value",
+   "basis": "INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value; first Windows build VERIFIED: supportedOn of ExploitGuard_EnableNetworkProtection in WindowsDefender.admx of Windows 10 22H2, \"At least Windows Server 2016, Windows 10 Version 1709\"; Policy CSP Defender EnableNetworkProtection",
    "refs": [
     "https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231",
-    "https://github.com/scipag/HardeningKitty/tree/master/lists"
+    "https://github.com/scipag/HardeningKitty/tree/master/lists",
+    "https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-defender"
    ],
    "targets": [
     {
@@ -29053,6 +29122,7 @@
     "notFamilies": [
      "Home"
     ],
+    "minBuild": 16299,
     "defender": true
    },
    "does": "Through Group Policy: turns on network protection in block mode: connections from any app to malicious or low-reputation hosts are blocked, not only in the browser.",
@@ -30238,10 +30308,11 @@
    ],
    "reboot": false,
    "admin": false,
-   "basis": "INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value",
+   "basis": "INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value; INFERENCE: a service that is not installed has no start type to set (editions without the Xbox apps may not have it)",
    "refs": [
     "https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231",
-    "https://github.com/scipag/HardeningKitty/tree/master/lists"
+    "https://github.com/scipag/HardeningKitty/tree/master/lists",
+    "https://learn.microsoft.com/en-us/windows-server/security/windows-services/security-guidelines-for-disabling-system-services-in-windows-server"
    ],
    "targets": [
     {
@@ -30261,7 +30332,9 @@
    "applies": {
     "notFamilies": [
      "Home"
-    ]
+    ],
+    "service": "XboxGipSvc",
+    "requiresText": "The Xbox Accessory Management service (XboxGipSvc) is not installed on this PC, so there is nothing to switch off."
    },
    "does": "Disables the Xbox Accessory Management Service.",
    "effects": "The Xbox Accessories app cannot configure or update controllers and headsets; basic controller input usually keeps working.",
@@ -30333,10 +30406,11 @@
    ],
    "reboot": false,
    "admin": false,
-   "basis": "INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value",
+   "basis": "INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value; INFERENCE: a service that is not installed has no start type to set (editions without the Xbox apps may not have it)",
    "refs": [
     "https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231",
-    "https://github.com/scipag/HardeningKitty/tree/master/lists"
+    "https://github.com/scipag/HardeningKitty/tree/master/lists",
+    "https://learn.microsoft.com/en-us/windows-server/security/windows-services/security-guidelines-for-disabling-system-services-in-windows-server"
    ],
    "targets": [
     {
@@ -30356,7 +30430,9 @@
    "applies": {
     "notFamilies": [
      "Home"
-    ]
+    ],
+    "service": "XblAuthManager",
+    "requiresText": "The Xbox Live Auth Manager service (XblAuthManager) is not installed on this PC, so there is nothing to switch off."
    },
    "does": "Disables Xbox Live sign-in for apps and games.",
    "effects": "Games and the Xbox app cannot sign in to the Xbox network: no achievements, multiplayer or PC Game Pass titles that need it.",
@@ -30428,10 +30504,11 @@
    ],
    "reboot": false,
    "admin": false,
-   "basis": "INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value",
+   "basis": "INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value; INFERENCE: a service that is not installed has no start type to set (editions without the Xbox apps may not have it)",
    "refs": [
     "https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231",
-    "https://github.com/scipag/HardeningKitty/tree/master/lists"
+    "https://github.com/scipag/HardeningKitty/tree/master/lists",
+    "https://learn.microsoft.com/en-us/windows-server/security/windows-services/security-guidelines-for-disabling-system-services-in-windows-server"
    ],
    "targets": [
     {
@@ -30451,7 +30528,9 @@
    "applies": {
     "notFamilies": [
      "Home"
-    ]
+    ],
+    "service": "XblGameSave",
+    "requiresText": "The Xbox Live Game Save service (XblGameSave) is not installed on this PC, so there is nothing to switch off."
    },
    "does": "Disables Xbox cloud saves for games.",
    "effects": "Games that sync saves through the Xbox network stop syncing them.",
@@ -30523,10 +30602,11 @@
    ],
    "reboot": false,
    "admin": false,
-   "basis": "INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value",
+   "basis": "INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value; INFERENCE: a service that is not installed has no start type to set (editions without the Xbox apps may not have it)",
    "refs": [
     "https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231",
-    "https://github.com/scipag/HardeningKitty/tree/master/lists"
+    "https://github.com/scipag/HardeningKitty/tree/master/lists",
+    "https://learn.microsoft.com/en-us/windows-server/security/windows-services/security-guidelines-for-disabling-system-services-in-windows-server"
    ],
    "targets": [
     {
@@ -30546,7 +30626,9 @@
    "applies": {
     "notFamilies": [
      "Home"
-    ]
+    ],
+    "service": "XboxNetApiSvc",
+    "requiresText": "The Xbox Live Networking service (XboxNetApiSvc) is not installed on this PC, so there is nothing to switch off."
    },
    "does": "Disables the Xbox Live networking service.",
    "effects": "Xbox multiplayer connectivity and party chat can fail.",

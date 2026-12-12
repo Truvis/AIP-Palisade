@@ -158,6 +158,28 @@ function Get-PlThirdPartyFirewall {
     return $script:Pl.Cache['ThirdPartyFw']
 }
 
+function Get-PlMissingMpPrefs {
+    <#
+    .SYNOPSIS
+        Returns the Defender preferences a check reads when this Defender has none of them, and nothing otherwise.
+    .DESCRIPTION
+        Get-MpPreference lists every setting the installed Defender platform knows. A check whose settings are all
+        missing from it judges a feature this Defender does not have. When only some are missing the check is
+        judged on the rest, and when Get-MpPreference cannot be read nothing is decided here: the check then says
+        what went wrong.
+    .PARAMETER Check
+        The catalog check, as parsed from the embedded catalog JSON.
+    #>
+    param($Check)
+    $names = @(@(Get-PlList (Get-PlField $Check 'targets')) | Where-Object { [string](Get-PlField $_ 'kind') -eq 'MpPref' } | ForEach-Object { [string](Get-PlField $_ 'name') })
+    if ($names.Count -eq 0) { return @() }
+    try { $p = Get-PlMpPreference } catch { return @() }
+    if ($null -eq $p) { return @() }
+    $gone = @($names | Where-Object { $null -eq $p.PSObject.Properties[$_] })
+    if ($gone.Count -lt $names.Count) { return @() }
+    return $gone
+}
+
 function Test-PlApplies {
     <#
     .SYNOPSIS
@@ -230,13 +252,33 @@ function Test-PlApplies {
             if ($mode -match '(?i)passive') { return @{ Applies = $false; Reason = "Defender running mode: $mode" } }
         }
         catch { }
+        # A setting that this Defender does not have yet: Defender's platform is updated apart from Windows, and the
+        # newer settings (brute-force protection, the network inspection parsers) come with a platform update.
+        $gone = @(Get-PlMissingMpPrefs -Check $Check)
+        if ($gone.Count -gt 0) {
+            return @{ Applies = $false; Reason = ('Microsoft Defender on this PC does not have {0} {1}; a newer Defender platform, which Windows Update installs, brings it.' -f $(if ($gone.Count -eq 1) { 'the setting' } else { 'the settings' }), ($gone -join ', ')) }
+        }
     }
     if ([bool](Get-PlField $a 'windowsFirewall' $false)) {
         $fw = Get-PlThirdPartyFirewall
         if ($fw) { return @{ Applies = $false; Reason = "Third-party firewall is registered and enabled ($fw)" } }
     }
+    # What is missing is named (requiresText), so a check that does not apply says which program, service or
+    # enrolment it needs, as the conditions above name the release or the edition. The sentence is the whole reason:
+    # why says what a release or an edition does instead, which is not what a missing program is about.
+    $need = [string](Get-PlField $a 'requiresText' '')
+    $svc = [string](Get-PlField $a 'service' '')
+    if ($svc -and -not (Test-PlServiceInstalled -Name $svc)) {
+        if (-not $need) { $need = ('The {0} service is not installed on this PC.' -f $svc) }
+        return @{ Applies = $false; Reason = $need }
+    }
     $fn = [string](Get-PlField $a 'requiresFn')
-    if ($fn) { if (-not [bool](& $fn)) { return @{ Applies = $false; Reason = 'Required component not present' } } }
+    if ($fn) {
+        if (-not [bool](& $fn)) {
+            if (-not $need) { $need = 'A program this check needs is not installed on this PC.' }
+            return @{ Applies = $false; Reason = $need }
+        }
+    }
     return @{ Applies = $true; Reason = '' }
 }
 
@@ -855,6 +897,10 @@ function Test-PlTamperProtection {
     #>
     param($Check, $Inventory)
     $s = Get-PlMpStatus
+    # An older Defender does not report the property at all: it has no Tamper Protection to turn on.
+    if ($null -ne $s -and $null -eq $s.PSObject.Properties['IsTamperProtected']) {
+        return (New-PlEval 'N/A' 'Microsoft Defender on this PC does not report Tamper Protection; it needs Defender platform 4.18.1906.3 or later, which Windows Update installs.')
+    }
     $src = [string](Get-PlField $s 'TamperProtectionSource' '')
     if ([bool](Get-PlField $s 'IsTamperProtected' $false)) { return (New-PlEval 'Pass' ('On' + $(if ($src) { " (source: $src)" } else { '' }))) }
     return (New-PlEval 'Fail' 'Off' 'Turn on in Windows Security > Virus & threat protection settings > Tamper Protection, or through Intune.')
@@ -1126,6 +1172,72 @@ function Test-PlOfficeInstalled {
     if (Test-PlRegKey 'HKLM\SOFTWARE\Microsoft\Office\ClickToRun\Configuration') { return $true }
     if (Test-PlRegKey 'HKLM\SOFTWARE\Microsoft\Office\16.0\Common\InstallRoot') { return $true }
     return $false
+}
+
+function Test-PlServiceInstalled {
+    <#
+    .SYNOPSIS
+        Returns $true when a service or driver is registered on this PC.
+    .DESCRIPTION
+        Registered means its key under HKLM\SYSTEM\CurrentControlSet\Services has the Type value that every
+        installed service and driver has. Removing a Windows feature removes that, while a key left empty (by a
+        tool that wrote a single value there, for one) is not an installed service.
+    .PARAMETER Name
+        Service or driver name.
+    #>
+    param([string]$Name)
+    return ($null -ne (Get-PlRegValue -Path ('HKLM\SYSTEM\CurrentControlSet\Services\' + $Name) -Name 'Type' -Default $null))
+}
+
+function Test-PlEdgeInstalled {
+    <#
+    .SYNOPSIS
+        Returns $true when Microsoft Edge (the Chromium browser) is installed.
+    .DESCRIPTION
+        Looks for msedge.exe where its installer registers it (App Paths) and in its two install folders.
+        Windows 10 Enterprise LTSC 2019 and earlier LTSB releases come without it.
+    #>
+    $p = [string](Get-PlRegValue -Path 'HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\msedge.exe' -Name '' -Default '')
+    if ($p -and (Test-Path -LiteralPath $p.Trim('"') -PathType Leaf)) { return $true }
+    foreach ($root in @(${env:ProgramFiles(x86)}, $env:ProgramFiles)) {
+        if ($root -and (Test-Path -LiteralPath (Join-Path $root 'Microsoft\Edge\Application\msedge.exe') -PathType Leaf)) { return $true }
+    }
+    return $false
+}
+
+function Test-PlWslStoreInstalled {
+    <#
+    .SYNOPSIS
+        Returns $true when WSL from the Microsoft Store (the WSL package, not the Windows feature) is installed.
+    .DESCRIPTION
+        Only that package reads the WSL policies under HKLM\SOFTWARE\Policies\WSL. It installs wsl.exe under
+        Program Files\WSL and registers the package MicrosoftCorporationII.WindowsSubsystemForLinux; the
+        wsl.exe in System32 belongs to Windows and is there without it.
+    #>
+    foreach ($root in @($env:ProgramFiles, ${env:ProgramW6432})) {
+        if ($root -and (Test-Path -LiteralPath (Join-Path $root 'WSL\wsl.exe') -PathType Leaf)) { return $true }
+    }
+    $repo = 'HKLM\SOFTWARE\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\PackageRepository\Packages'
+    foreach ($n in @(Get-PlRegSubKeyNames -Path $repo)) {
+        if ([string]$n -match '(?i)^MicrosoftCorporationII\.WindowsSubsystemForLinux_') { return $true }
+    }
+    return $false
+}
+
+function Test-PlMdeOnboarded {
+    <#
+    .SYNOPSIS
+        Returns $true when this PC is onboarded to Microsoft Defender for Endpoint, or set up to be.
+    .DESCRIPTION
+        Onboarded: OnboardingState 1 under Windows Advanced Threat Protection\Status. Set up to be: the
+        onboarding policy (OnboardingInfo) is there, written by Group Policy, Intune or the onboarding script; a PC
+        with it whose sensor does not run is the case SVC-SENSE is for. The Sense service itself is part of
+        Windows 10 and stays stopped on a PC that is not onboarded.
+    #>
+    $st = Get-PlRegValue -Path 'HKLM\SOFTWARE\Microsoft\Windows Advanced Threat Protection\Status' -Name 'OnboardingState' -Default $null
+    if ($null -ne $st -and [string]$st -eq '1') { return $true }
+    $info = [string](Get-PlRegValue -Path 'HKLM\SOFTWARE\Policies\Microsoft\Windows Advanced Threat Protection' -Name 'OnboardingInfo' -Default '')
+    return [bool]$info
 }
 
 function Test-PlPwsh7Installed {

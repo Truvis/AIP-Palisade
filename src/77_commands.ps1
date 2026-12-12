@@ -1,6 +1,6 @@
 #region ---------------------------------------------------------------- Commands of a listed row
-# What can be done with one row of a list. Pure functions: a row and two facts about the session go in, command
-# objects come out. Nothing here reads or changes the system. The window (80_gui.ps1) shows the commands in the
+# What can be done with one row of a list. Pure functions: a row and three facts about the session go in (IsAdmin,
+# Busy and $script:PlAbsentRoutes), command objects come out. Nothing here reads or changes the system. The window (80_gui.ps1) shows the commands in the
 # row's details window and in its context menu, and runs a chosen one through the same background jobs as the
 # toolbar buttons. tests/item_harness.py is the Python port with the invariants; tests/Items.Tests.ps1 replays
 # its corpus against these functions.
@@ -25,6 +25,10 @@
 #   None     nothing to run: Why says where the change is made instead
 
 $script:PlBusyWhy = 'Another task is running. Wait for it to finish.'
+# The route targets this PC does not have (Home leaves Local Security Policy out, an older release lacks a Settings
+# page), each with the sentence that says so. The window fills it once at start (Get-PlAbsentRoutes, 80_gui.ps1):
+# the third fact about the session, beside IsAdmin and Busy.
+$script:PlAbsentRoutes = (New-PlMap)
 $script:PlTierNotes = @{
     Journal = 'A review opens first; what you apply is journaled and can be restored.'
     Once    = 'A review opens first. This cannot be undone from Palisade.'
@@ -146,6 +150,9 @@ function New-PlRouteCommand {
     $label = [string](Get-PlField $Route 'l' '')
     $target = [string](Get-PlField $Route 't' '')
     $text = [string](Get-PlField $Route 'x' '')
+    # A console or Settings page this edition or release of Windows does not have is listed, not enabled, with why.
+    $absent = [string]$script:PlAbsentRoutes[$target]
+    if ($absent) { return (New-PlCommand -Id 'Route' -Label $label -Explain ($text + ' ' + $script:PlTierNotes['Windows']) -Icon 'E8E5' -Tier 'Windows' -Why $absent -Arg @{ Target = $target }) }
     if ($target -eq 'none') { return (New-PlCommand -Id 'None' -Label $label -Explain $text -Icon 'E711' -Tier 'None' -Why $text) }
     if ($target -eq 'tab:inventory') {
         $why = ''
