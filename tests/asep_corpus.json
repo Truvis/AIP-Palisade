@@ -25705,6 +25705,452 @@
    ]
   },
   {
+   "label": "compatibility telemetry: the Windows 11 24H2 entries, a DLL and the function it runs",
+   "cls": "negative",
+   "src": "",
+   "admin": true,
+   "reg": [
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\AppCompatFlags\\TelemetryController\\Appraiser",
+     "values": [
+      [
+       "Binary",
+       "String",
+       "appraiser.dll"
+      ],
+      [
+       "Command",
+       "String",
+       "DoScheduledTelemetryRun"
+      ],
+      [
+       "Network",
+       "DWord",
+       1
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\AppCompatFlags\\TelemetryController\\AppInv",
+     "values": [
+      [
+       "Binary",
+       "String",
+       "aeinv.dll"
+      ],
+      [
+       "Command",
+       "String",
+       "UpdateSoftwareInventoryW invsvc"
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\AppCompatFlags\\TelemetryController\\GenTel",
+     "values": [
+      [
+       "Binary",
+       "String",
+       "GeneralTel.dll"
+      ],
+      [
+       "Command",
+       "String",
+       "RunGeneralTelemetry"
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\AppCompatFlags\\TelemetryController\\MareBackup",
+     "values": [
+      [
+       "Binary",
+       "String",
+       "aemarebackup.dll"
+      ],
+      [
+       "Command",
+       "String",
+       "BackupMareData"
+      ],
+      [
+       "Nightly",
+       "DWord",
+       1
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows\\Defrag",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows\\Defrag\\ScheduledDefrag",
+     "values": [
+      [
+       "Id",
+       "String",
+       "{2E1D1D5A-0001-4000-8000-000000000001}"
+      ],
+      [
+       "Index",
+       "DWord",
+       3
+      ],
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\GoogleUpdateTaskMachineCore",
+     "values": [
+      [
+       "Id",
+       "String",
+       "{2E1D1D5A-0002-4000-8000-000000000002}"
+      ],
+      [
+       "Index",
+       "DWord",
+       2
+      ],
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    }
+   ],
+   "sigs": {
+    "appraiser.dll": [
+     "Windows",
+     "Microsoft Windows",
+     "Microsoft Corporation"
+    ],
+    "aeinv.dll": [
+     "Windows",
+     "Microsoft Windows",
+     "Microsoft Corporation"
+    ],
+    "generaltel.dll": [
+     "Windows",
+     "Microsoft Windows",
+     "Microsoft Corporation"
+    ],
+    "aemarebackup.dll": [
+     "Windows",
+     "Microsoft Windows",
+     "Microsoft Corporation"
+    ]
+   },
+   "tasks": [],
+   "errors": [],
+   "items": []
+  },
+  {
+   "label": "compatibility telemetry: a DLL that is not part of Windows, with a function name",
+   "cls": "positive",
+   "src": "Sigma telemetry_persistence; the Windows 11 24H2 layout of the key",
+   "admin": true,
+   "reg": [
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\AppCompatFlags\\TelemetryController\\Upd",
+     "values": [
+      [
+       "Binary",
+       "String",
+       "C:\\ProgramData\\t.dll"
+      ],
+      [
+       "Command",
+       "String",
+       "Run"
+      ],
+      [
+       "Nightly",
+       "DWord",
+       1
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows\\Defrag",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows\\Defrag\\ScheduledDefrag",
+     "values": [
+      [
+       "Id",
+       "String",
+       "{2E1D1D5A-0001-4000-8000-000000000001}"
+      ],
+      [
+       "Index",
+       "DWord",
+       3
+      ],
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\GoogleUpdateTaskMachineCore",
+     "values": [
+      [
+       "Id",
+       "String",
+       "{2E1D1D5A-0002-4000-8000-000000000002}"
+      ],
+      [
+       "Index",
+       "DWord",
+       2
+      ],
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    }
+   ],
+   "sigs": {
+    "t.dll": [
+     "Unsigned",
+     "",
+     ""
+    ]
+   },
+   "tasks": [],
+   "errors": [],
+   "items": [
+    {
+     "Kind": "Persistence",
+     "Name": "Compatibility telemetry command: Upd",
+     "Location": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\AppCompatFlags\\TelemetryController\\Upd [Binary]",
+     "Command": "C:\\ProgramData\\t.dll",
+     "State": "",
+     "Score": 35,
+     "Severity": "High",
+     "FindingText": "PERS-ASEP",
+     "ActionText": "",
+     "Origin": "Unsigned",
+     "PathClass": "ProgramData",
+     "NonDefault": true,
+     "Action": null
+    }
+   ]
+  },
+  {
+   "label": "compatibility telemetry: a bare DLL name in the system folder that Windows did not sign",
+   "cls": "positive",
+   "src": "the Windows 11 24H2 layout of the key",
+   "admin": true,
+   "reg": [
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\AppCompatFlags\\TelemetryController\\Upd2",
+     "values": [
+      [
+       "Binary",
+       "String",
+       "upd.dll"
+      ],
+      [
+       "Command",
+       "String",
+       "Go"
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows\\Defrag",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows\\Defrag\\ScheduledDefrag",
+     "values": [
+      [
+       "Id",
+       "String",
+       "{2E1D1D5A-0001-4000-8000-000000000001}"
+      ],
+      [
+       "Index",
+       "DWord",
+       3
+      ],
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\GoogleUpdateTaskMachineCore",
+     "values": [
+      [
+       "Id",
+       "String",
+       "{2E1D1D5A-0002-4000-8000-000000000002}"
+      ],
+      [
+       "Index",
+       "DWord",
+       2
+      ],
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    }
+   ],
+   "sigs": {
+    "upd.dll": [
+     "Unsigned",
+     "",
+     ""
+    ]
+   },
+   "tasks": [],
+   "errors": [],
+   "items": [
+    {
+     "Kind": "Persistence",
+     "Name": "Compatibility telemetry command: Upd2",
+     "Location": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\AppCompatFlags\\TelemetryController\\Upd2 [Binary]",
+     "Command": "upd.dll",
+     "State": "",
+     "Score": 25,
+     "Severity": "High",
+     "FindingText": "PERS-ASEP",
+     "ActionText": "",
+     "Origin": "Unsigned",
+     "PathClass": "System",
+     "NonDefault": true,
+     "Action": null
+    }
+   ]
+  },
+  {
    "label": "Winsock namespace providers: a Windows one",
    "cls": "negative",
    "src": "",

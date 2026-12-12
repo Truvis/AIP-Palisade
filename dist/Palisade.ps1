@@ -5043,6 +5043,7 @@ $script:PlRulesJson = @'
    "names": [
     "Command"
    ],
+   "dllValue": "Binary",
    "kind": "cmd",
    "trust": "windows",
    "sev": "High",
@@ -11494,10 +11495,10 @@ function Get-PlSignatureInfo {
     if (-not $Path) { return [pscustomobject]@{ Origin = 'Unknown'; Signer = ''; Status = 'NoPath'; Company = '' } }
     $key = Get-PlSigKey -Path $Path
     $cache = $script:Pl.SigCache
-    if ($null -ne $key -and $cache.ContainsKey($key)) { return $cache[$key] }
     if ($null -eq $key) {
         return [pscustomobject]@{ Origin = 'Missing'; Signer = ''; Status = 'Missing'; Company = '' }
     }
+    if ($cache.ContainsKey($key)) { $info = $cache[$key] }
     else {
         $st = ''; $subject = ''; $isOs = $false; $company = ''; $failed = $false
         try {
@@ -11509,6 +11510,10 @@ function Get-PlSignatureInfo {
         catch { $failed = $true }
         try { $company = [string](Get-Item -LiteralPath $Path -ErrorAction Stop).VersionInfo.CompanyName } catch { }
         $info = ConvertTo-PlSignatureInfo -Status $st -Subject $subject -IsOs $isOs -Company $company -Failed $failed
+    }
+    if ([string]$info.Origin -eq 'Unsigned') {
+        $pkg = Get-PlPackageSignatureInfo -Path $Path
+        if ($null -ne $pkg) { $pkg.Company = [string]$info.Company; $info = $pkg }
     }
     $cache[$key] = $info
     return $info
@@ -11967,14 +11972,42 @@ function Get-PlInvServices {
         }
         $it = New-PlInvItem -Kind 'Service' -Name ($u.Name + ' (not listed by the service manager)') -Path $path -Command $u.Image -Location $u.Key
         $it.State = ('{0} / not listed' -f $u.Start)
-        $it.Detail = ('Image: {0}. The registry holds this service and the service manager does not list it: its security descriptor may deny reading it (sc.exe sdshow {1} shows it to an administrator), or it was written into the registry directly and starts at the next restart.' -f $u.Image, $u.Name)
+        $scm = Get-PlServiceManagerState -Name $u.Name
         Measure-PlInvItem -Item $it -Persistence
-        Set-PlInvMinSeverity $it 'High' 'Service the service manager does not list: hidden by its permissions, or written into the registry directly'
-        Add-PlFinding $it 'PERS-SERVICES'
-        $it.NonDefault = $true
+        if ($scm -eq 'Known' -and $path -ne $exe -and $it.Origin -eq 'Windows' -and [int]$it.Score -lt 15) {
+            $it.Detail = ('Image: {0}. The service manager knows this service but does not show it to this account: its security descriptor keeps it from accounts that are not administrators (sc.exe sdshow {1} shows it to an administrator). Its program is part of Windows.' -f $u.Image, $u.Name)
+            $it.ReasonList.Add('A Windows service that its own permissions keep from this account')
+            $it.NonDefault = $false
+        }
+        else {
+            $why = 'Service the service manager does not list: hidden by its permissions, or written into the registry directly'
+            $more = 'its security descriptor may deny reading it (sc.exe sdshow {1} shows it to an administrator), or it was written into the registry directly and starts at the next restart'
+            if ($scm -eq 'Known') {
+                $why = 'Service the service manager hides from this account by its permissions'
+                $more = 'the service manager knows it, and its security descriptor keeps it from this account (sc.exe sdshow {1} shows it to an administrator)'
+            }
+            elseif ($scm -eq 'NotInstalled') {
+                $why = 'Service written into the registry directly: the service manager does not know it'
+                $more = 'the service manager does not know it, so it was written into the registry directly and starts at the next restart (sc.exe query {1} answers 1060)'
+            }
+            $it.Detail = ('Image: {0}. The registry holds this service and the service manager does not list it: ' + $more + '.') -f $u.Image, $u.Name
+            Set-PlInvMinSeverity $it 'High' $why
+            Add-PlFinding $it 'PERS-SERVICES'
+            $it.NonDefault = $true
+        }
         [void](Complete-PlInvItem $it)
         $it
     }
+}
+function Get-PlServiceManagerState {
+    param([string]$Name)
+    try {
+        $r = Invoke-PlNative -FilePath (Get-PlSystemTool 'sc.exe') -Arguments @('query', $Name) -TimeoutSec 15
+        if ($r.ExitCode -in @(0, 5)) { return 'Known' }
+        if ($r.ExitCode -eq 1060) { return 'NotInstalled' }
+    }
+    catch { Write-PlLog ('Service manager query for {0} failed: {1}' -f $Name, $_.Exception.Message) 'Warn' }
+    return 'Unknown'
 }
 function Get-PlUnlistedServices {
     param($Known)
@@ -12313,7 +12346,7 @@ function Get-PlWatchedVerdict {
     return [pscustomobject]@{ Flag = $false; Severity = ''; Why = '' }
 }
 function New-PlWatchedItem {
-    param($Entry, [string]$Key, [string]$Name, [string]$Type, $Data, [string]$Suffix = '')
+    param($Entry, [string]$Key, [string]$Name, [string]$Type, $Data, [string]$Suffix = '', [switch]$AsDll)
     $text = ((@($Data) | ForEach-Object { [string]$_ }) -join ' ').Trim()
     if (-not $text) { return }
     $expanded = ([string](Expand-PlEnv $text)).Trim()
@@ -12326,6 +12359,8 @@ function New-PlWatchedItem {
             [string]::Equals([string](Get-PlField $st 'data' ''), $text, [StringComparison]::OrdinalIgnoreCase)) { return }
     }
     $kind = [string]$Entry.kind
+    $bare = [string](Get-PlField $Entry 'bare' '')
+    if ($AsDll) { $kind = 'dll'; $bare = 'system' }
     $wow = ($Key -match '(?i)\\WOW6432Node\\')
     $program = $text
     $sep = [string](Get-PlField $Entry 'split' '')
@@ -12342,7 +12377,7 @@ function New-PlWatchedItem {
         $clsid = Resolve-PlClassId -Text $text
         if ($clsid) { $path = Resolve-PlBarePath (Get-PlComServerPath -ClassId $clsid -Wow:$wow) -Wow:$wow }
     }
-    if ($kind -eq 'dll' -and $path -and -not $path.Contains('\') -and [string](Get-PlField $Entry 'bare' '') -eq 'system' -and (Test-PlPathChars -Path $path) -and
+    if ($kind -eq 'dll' -and $path -and -not $path.Contains('\') -and $bare -eq 'system' -and (Test-PlPathChars -Path $path) -and
         $Key.StartsWith('HKLM\', [StringComparison]::OrdinalIgnoreCase)) {
         $sysDir = [Environment]::GetFolderPath('System')
         if ($wow) { $sysDir = Join-Path $env:SystemRoot 'SysWOW64' }
@@ -12498,6 +12533,14 @@ function Get-PlWatchedItems {
                     $seen++
                     if ($seen -gt $limit) { $over = $true; break }
                     if (-not $each) {
+                        $dllName = [string](Get-PlField $e 'dllValue' '')
+                        if ($dllName) {
+                            $dll = ([string](Get-PlRegValue -Path ([string]$c.Key) -Name $dllName -Default '')).Trim()
+                            if ($dll) {
+                                New-PlWatchedItem -Entry $e -Key ([string]$c.Key) -Name $dllName -Type 'String' -Data $dll -Suffix ([string]$c.Suffix) -AsDll
+                                continue
+                            }
+                        }
                         New-PlWatchedItem -Entry $e -Key ([string]$c.Key) -Name ([string]$c.Name) -Type ([string]$c.Type) -Data $c.Data -Suffix ([string]$c.Suffix)
                         continue
                     }
@@ -12918,7 +12961,7 @@ function Get-PlInvPersistence {
     Get-PlNetworkProviderItems
 }
 function Get-PlInvPolicies {
-    $roots = @('HKLM\SOFTWARE\Policies', 'HKLM\SOFTWARE\WOW6432Node\Policies', 'HKCU\SOFTWARE\Policies')
+    $roots = @('HKLM\SOFTWARE\Policies', 'HKCU\SOFTWARE\Policies')
     $queue = New-Object System.Collections.Generic.Queue[object]
     foreach ($r in $roots) { $queue.Enqueue(@($r, 0)) }
     $seen = 0
@@ -13053,10 +13096,12 @@ function Get-PlInvNetwork {
             $xf = $addrs[$id]; if ($null -eq $xf) { $xf = $r | Get-NetFirewallAddressFilter -ErrorAction SilentlyContinue }
             if ($null -eq $af -or $null -eq $pf -or $null -eq $xf) { $unreadRules++ }
             $prog = 'Unknown'; if ($null -ne $af) { $prog = 'Any'; if ($af.Program) { $prog = Expand-PlEnv ([string]$af.Program) } }
+            $pfn = ([string](Get-PlField $r 'PackageFamilyName' '')).Trim()
+            if ($pfn -and $prog -eq 'Any') { $prog = 'App package ' + $pfn }
             $lport = 'Unknown'; $proto = 'Unknown'
             if ($null -ne $pf) { $lport = (@($pf.LocalPort) -join ','); $proto = [string]$pf.Protocol }
             $raddr = 'Unknown'; if ($null -ne $xf) { $raddr = (@($xf.RemoteAddress) -join ',') }
-            $path = ''; if ($prog -notin @('Any', 'System', 'Unknown')) { $path = $prog }
+            $path = ''; if ($prog -notin @('Any', 'System', 'Unknown') -and -not $prog.StartsWith('App package ', [StringComparison]::Ordinal)) { $path = $prog }
             $it = New-PlInvItem -Kind 'FirewallRule' -Name ([string]$r.DisplayName) -Path $path -Location ('Profile: ' + $r.Profile) -Detail ('{0} port {1} from {2}; program {3}' -f $proto, $lport, $raddr, $prog)
             $it.State = 'Inbound allow'
             Measure-PlInvItem -Item $it
@@ -13147,7 +13192,7 @@ function New-PlStoreAppItem {
     }
     Complete-PlInvItem $it
 }
-function Get-PlInvStoreApps {
+function Read-PlAppxPackages {
     $scope = '-AllUsers'
     if (-not $script:Pl.IsAdmin) { $scope = '' }
     $cmd = '$ErrorActionPreference = ''Stop''; $p = @(Get-AppxPackage __SCOPE__ | Select-Object Name, PackageFullName, Publisher, @{ n = ''Version''; e = { [string]$_.Version } }, @{ n = ''SignatureKind''; e = { [string]$_.SignatureKind } }, IsFramework, IsResourcePackage, NonRemovable, IsDevelopmentMode, InstallLocation); $j = ConvertTo-Json -InputObject $p -Compress -Depth 3; [regex]::Replace($j, ''[^\x20-\x7E]'', { param($m) ''\u{0:x4}'' -f [int][char]$m.Value })'
@@ -13155,8 +13200,47 @@ function Get-PlInvStoreApps {
     if ($r.ExitCode -ne 0) { throw ('Get-AppxPackage failed ({0}): {1}' -f $r.ExitCode, ((@($r.Output) | Where-Object { $_ } | Select-Object -First 3) -join ' ')) }
     $json = ((@($r.Output) | Where-Object { $_ }) -join '').Trim()
     if (-not $json) { return }
+    foreach ($pkg in @(ConvertFrom-PlJson -Json $json)) { if ($null -ne $pkg) { $pkg } }
+}
+function Get-PlPackageSignatureInfo {
+    param([string]$Path)
+    if ($Path -notmatch '(?i)\\WindowsApps\\[^\\]+\\.') { return $null }
+    $c = $script:Pl.Cache['AppxPackages']
+    if ($null -eq $c) {
+        try { $c = [pscustomobject]@{ Packages = @(Read-PlAppxPackages); Error = '' } }
+        catch {
+            $c = [pscustomobject]@{ Packages = $null; Error = $_.Exception.Message }
+            Write-PlLog ('App packages not read, so packaged files without a signature of their own stay unsigned: ' + $c.Error) 'Warn'
+        }
+        $script:Pl.Cache['AppxPackages'] = $c
+    }
+    foreach ($pkg in @($c.Packages)) {
+        if ($null -eq $pkg) { continue }
+        $root = ([string](Get-PlField $pkg 'InstallLocation' '')).TrimEnd('\')
+        if (-not $root -or $root -notmatch '(?i)\\WindowsApps\\[^\\]+$' -or [bool](Get-PlField $pkg 'IsDevelopmentMode' $false)) { continue }
+        if (-not $Path.StartsWith($root + '\', [System.StringComparison]::OrdinalIgnoreCase)) { continue }
+        $publisher = [string](Get-PlField $pkg 'Publisher' '')
+        $cn = ''
+        $m = [regex]::Match($publisher, '(?:^|,\s*)CN=("[^"]+"|[^,]+)')
+        if ($m.Success) { $cn = $m.Groups[1].Value.Trim('"') }
+        $origin = ''
+        switch ([string](Get-PlField $pkg 'SignatureKind' '')) {
+            'System' { $origin = 'Windows' }
+            'Store' { if ($publisher -match '(?:^|,\s*)O=Microsoft Corporation(?:,|$)') { $origin = 'Microsoft' } else { $origin = 'ThirdParty' } }
+            'Enterprise' { $origin = 'ThirdParty' }
+            'Developer' { $origin = 'ThirdParty' }
+        }
+        if (-not $origin) { return $null }
+        return [pscustomobject]@{ Origin = $origin; Signer = $cn; Status = 'PackageSigned'; Company = '' }
+    }
+    return $null
+}
+function Get-PlInvStoreApps {
+    $cached = $script:Pl.Cache['AppxPackages']
+    if ($null -ne $cached -and $null -ne $cached.Packages) { $list = @($cached.Packages) }
+    else { $list = @(Read-PlAppxPackages) }
     $seen = (New-PlMap)
-    foreach ($pkg in @(ConvertFrom-PlJson -Json $json)) {
+    foreach ($pkg in $list) {
         if ($null -eq $pkg) { continue }
         $id = ([string](Get-PlField $pkg 'PackageFullName' '')).ToUpperInvariant()
         if (-not $id -or $seen.ContainsKey($id)) { continue }
@@ -14422,6 +14506,10 @@ function Get-PlProcessIdSet {
     }
     return $m
 }
+function Get-PlPidOrder {
+    param($Keys)
+    return @(@($Keys) | Sort-Object -Property @{ Expression = { $n = [long]-1; [void][long]::TryParse([string]$_, [ref]$n); $n } }, @{ Expression = { [string]$_ } })
+}
 function Get-PlHideRootkit {
     $cfg = 'HKLM\SOFTWARE\$77config'
     if (Test-PlRegKey -Path $cfg) {
@@ -14439,7 +14527,7 @@ function Get-PlHideRootkit {
     $w1 = Get-PlProcessIdSet -Source 'Wmi'
     $w2 = Get-PlProcessIdSet -Source 'Wmi'
     $g2 = Get-PlProcessIdSet -Source 'Process'
-    foreach ($procId in @($w1.Keys)) {
+    foreach ($procId in @(Get-PlPidOrder $w1.Keys)) {
         if (@('0', '4') -contains $procId) { continue }
         if (-not $w2.ContainsKey($procId) -or $w1[$procId] -ne $w2[$procId] -or $g1.ContainsKey($procId) -or $g2.ContainsKey($procId)) { continue }
         $it = New-PlInvItem -Kind 'Rootkit' -Name ('{0} (PID {1})' -f $w1[$procId], $procId) -Location ('PID ' + $procId)
@@ -14449,7 +14537,7 @@ function Get-PlHideRootkit {
         [void](Complete-PlInvItem $it)
         $it
     }
-    foreach ($procId in @($g1.Keys)) {
+    foreach ($procId in @(Get-PlPidOrder $g1.Keys)) {
         if (@('0', '4') -contains $procId) { continue }
         if (-not $g2.ContainsKey($procId) -or $g1[$procId] -ne $g2[$procId] -or $w1.ContainsKey($procId) -or $w2.ContainsKey($procId)) { continue }
         $it = New-PlInvItem -Kind 'Rootkit' -Name ('{0} (PID {1})' -f $g1[$procId], $procId) -Location ('PID ' + $procId)
@@ -14462,7 +14550,7 @@ function Get-PlHideRootkit {
     $owners = (New-PlMap)
     foreach ($c in @(Get-NetTCPConnection -ErrorAction Stop)) { if ([string]$c.State -ne 'TimeWait') { $owners[[string]$c.OwningProcess] = ('TCP {0}:{1}' -f $c.LocalAddress, $c.LocalPort) } }
     foreach ($c in @(Get-NetUDPEndpoint -ErrorAction Stop)) { $owners[[string]$c.OwningProcess] = ('UDP {0}:{1}' -f $c.LocalAddress, $c.LocalPort) }
-    $odd = @($owners.Keys | Where-Object { @('0', '4') -notcontains $_ -and -not ($w1.ContainsKey($_) -or $w2.ContainsKey($_) -or $g1.ContainsKey($_) -or $g2.ContainsKey($_)) })
+    $odd = @(Get-PlPidOrder $owners.Keys | Where-Object { @('0', '4') -notcontains $_ -and -not ($w1.ContainsKey($_) -or $w2.ContainsKey($_) -or $g1.ContainsKey($_) -or $g2.ContainsKey($_)) })
     if ($odd.Count -gt 0) {
         $g3 = Get-PlProcessIdSet -Source 'Process'
         $w3 = Get-PlProcessIdSet -Source 'Wmi'
