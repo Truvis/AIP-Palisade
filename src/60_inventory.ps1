@@ -2963,6 +2963,7 @@ function Get-PlWatchedLogTable {
     & $keep 'Microsoft-Windows-AppLocker/MSI and Script' 'Records which installers and scripts AppLocker allowed or blocked.'
     & $keep 'Microsoft-Windows-Shell-Core/Operational' 'Records the commands Windows starts from the Run and RunOnce keys at sign-in.'
     & $keep 'Microsoft-Windows-Sysmon/Operational' 'Sysmon writes everything it records here.'
+    & $keep 'Microsoft-Windows-Windows Defender/Operational' 'Records what Microsoft Defender Antivirus detected and did, and changes to its settings (events 1116, 5001, 5007); ransomware switches it off (SigmaHQ, LockBit 3.0).'
     & $check 'Microsoft-Windows-TaskScheduler/Operational' 'Records every scheduled task start, action and result.' 'LOG-TASKSCHED'
     & $check 'Microsoft-Windows-DNS-Client/Operational' 'Records the names this PC looks up in DNS.' 'LOG-DNSCLIENT'
     & $check 'Microsoft-Windows-DriverFrameworks-UserMode/Operational' 'Records USB and other devices handled by user-mode drivers being connected.' 'LOG-USBDEVICES'

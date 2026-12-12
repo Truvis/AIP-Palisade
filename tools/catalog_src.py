@@ -66,6 +66,18 @@ R_EXPLOIT = 'https://learn.microsoft.com/en-us/defender-endpoint/exploit-protect
 R_SYSMON = 'https://learn.microsoft.com/en-us/sysinternals/downloads/sysmon'
 R_FW = 'https://learn.microsoft.com/en-us/windows/security/operating-system-security/network-security/windows-firewall/'
 R_BITLOCKER = 'https://learn.microsoft.com/en-us/windows/security/operating-system-security/data-protection/bitlocker/'
+R_BLCSP = 'https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-bitlocker'
+R_UACSET = 'https://learn.microsoft.com/en-us/windows/security/application-security/application-control/user-account-control/settings-and-configuration'
+R_TLSREG = 'https://learn.microsoft.com/en-us/windows-server/security/tls/tls-registry-settings'
+R_EDGEPOL = 'https://learn.microsoft.com/en-us/deployedge/microsoft-edge-browser-policies/'
+R_DEFCFGCSP = 'https://learn.microsoft.com/en-us/windows/client-management/mdm/defender-csp'
+R_RDSCSP = 'https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-remotedesktopservices'
+R_AUDWFP = 'https://learn.microsoft.com/en-us/previous-versions/windows/it-pro/windows-10/security/threat-protection/auditing/audit-filtering-platform-connection'
+R_EXPLOITCUST = 'https://learn.microsoft.com/en-us/defender-endpoint/customize-exploit-protection'
+R_LSPCSP = 'https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-localpoliciessecurityoptions'
+R_REMOVED = 'https://learn.microsoft.com/en-us/windows/whats-new/removed-features'
+R_DNSCLIENTCSP = 'https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-admx-dnsclient'
+R_BASE26POST = 'https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-26h2-security-baseline/4560382'
 R_REMOTESAM = 'https://learn.microsoft.com/en-us/windows/security/threat-protection/security-policy-settings/network-access-restrict-clients-allowed-to-make-remote-sam-calls'
 R_SMARTSCREEN = 'https://learn.microsoft.com/en-us/windows/security/operating-system-security/virus-and-threat-protection/microsoft-defender-smartscreen/'
 R_SECUREBOOT = 'https://learn.microsoft.com/en-us/windows-hardware/design/device-experiences/oem-secure-boot'
@@ -455,8 +467,8 @@ for guid, short, name, sevr, att, rec, ok, prof, imp, note in ASR_RULES:
     chk('ASR-' + short, 'ASR', 'ASR: ' + name, sevr, att,
         'Attack surface reduction rule "%s" (GUID %s).' % (name, guid),
         {1: 'Block (1)', 2: 'Audit (2)'}[rec], 'Not configured (off)', imp, note, prof,
-        targets=[asr(guid, rec, ok)], applies={'defender': True, 'notFamilies': ['Home'], 'minBuild': ASR_FIRST_BUILD.get(guid, 16299)},
-        basis='VERIFIED: ASR rules reference (GUID, first Windows 10 version); modes 0 off, 1 block, 2 audit, 5 not configured, 6 warn',
+        targets=[asr(guid, rec, ok)], applies={'defender': True, 'minBuild': ASR_FIRST_BUILD.get(guid, 16299)},
+        basis='VERIFIED: ASR rules reference (GUID, first Windows 10 version) and ASR overview (available on any edition with Microsoft Defender Antivirus, for example Windows 11 Home); modes 0 off, 1 block, 2 audit, 5 not configured, 6 warn',
         refs=[R_ASR, R_ASRCFG])
 
 # =========================================================== FW
@@ -528,10 +540,10 @@ chk('NET-LLMNR', 'NET', 'LLMNR (multicast name resolution) disabled', 'High', ['
     basis='INFERENCE: "Turn off multicast name resolution" policy value; Microsoft is ramping LLMNR down', refs=[R_NBNS])
 chk('NET-NBTNS', 'NET', 'NetBIOS name resolution disabled in the DNS client', 'High', ['T1557.001'],
     'NBT-NS broadcast queries are the second protocol Responder poisons. Windows 11 lets the DNS client stop issuing them.',
-    'EnableNetbios = 0', 'Allowed (1)', 'Low', 'Legacy name resolution of devices without DNS entries stops working.', E,
-    targets=[reg(r'HKLM\SYSTEM\CurrentControlSet\Services\Dnscache\Parameters', 'EnableNetbios', 0, eff=1)],
+    'EnableNetbios = 0', 'Not set: off on public networks, used on others (as 2)', 'Low', 'Legacy name resolution of devices without DNS entries stops working.', E,
+    targets=[reg(r'HKLM\SYSTEM\CurrentControlSet\Services\Dnscache\Parameters', 'EnableNetbios', 0, eff=2)],
     toggle='NetBIOS name resolution off', applies={'minBuild': 22000},
-    basis='VERIFIED: Microsoft Networking blog (0 disabled, 1 allowed, 2 disabled on public networks)', refs=[R_NBNS])
+    basis='VERIFIED: Microsoft Networking blog (0 disabled, 1 allowed, 2 disabled on public networks); Policy CSP ADMX_DnsClient DNS_Netbios (by default the DNS client disables NetBIOS name resolution on public networks)', refs=[R_NBNS, R_DNSCLIENTCSP])
 chk('NET-NETBT', 'NET', 'NetBIOS over TCP/IP disabled on every interface', 'Medium', ['T1557.001', 'T1046'],
     'NetBT keeps UDP 137/138 and TCP 139 open and answers name queries. Disabling it per interface removes the listener and the poisoning surface.',
     'NetbiosOptions = 2 on every Tcpip_{GUID} interface', '0 (use DHCP setting)', 'Medium',
@@ -643,7 +655,7 @@ chk('NET-NTLMV2', 'NET', 'LAN Manager authentication: NTLMv2 only, refuse LM and
     'LM/NTLMv1 responses can be cracked or relayed trivially. Level 5 makes this host send NTLMv2 only and refuse LM/NTLMv1 when acting as a server. NTLMv1 is removed from 24H2+, but the policy still governs older peers.',
     'LmCompatibilityLevel = 5', 'Not defined (behaves as 3: send NTLMv2 only)', 'Low', 'Breaks only devices that require LM/NTLMv1.', E,
     targets=[reg(HK_LSA, 'LmCompatibilityLevel', 5, eff=3)],
-    basis='VERIFIED: NTLMv1 removal (KB5066470); Microsoft guidance sets LmCompatibilityLevel 5', refs=[R_NTLM1])
+    basis='VERIFIED: removed features list (NTLMv1 removed from Windows 11 24H2); INFERENCE: Microsoft guidance and baselines set LmCompatibilityLevel 5', refs=[R_REMOVED])
 chk('NET-NTLMSEC', 'NET', 'NTLM SSP minimum session security: NTLMv2 + 128-bit', 'Medium', ['T1557.001'],
     'Requiring NTLMv2 session security and 128-bit encryption prevents downgrade of NTLM-based sessions.',
     'NTLMMinClientSec = NTLMMinServerSec = 537395200', '536870912 (128-bit only)', 'Low', 'Breaks only very old clients.', E,
@@ -767,7 +779,7 @@ chk('RA-RMM', 'RA', 'Remote access / RMM / tunneling tools present (review)', 'M
 # =========================================================== CRED
 chk('CRED-LSAPPL', 'CRED', 'LSA protection (LSASS as a protected process)', 'High', ['T1003.001'],
     'Running LSASS as PPL blocks non-protected processes (Mimikatz, procdump, most credential dumpers) from opening LSASS memory and loading unsigned plug-ins.',
-    'RunAsPPL = 1 (UEFI lock) or 2 (no lock)', 'On for new Windows 11 installs (22H2+); on all devices from 24H2', 'Medium',
+    'RunAsPPL = 1 (UEFI lock) or 2 (no lock)', 'On for new installs of Windows 11 22H2 and later that are joined to a domain or Microsoft Entra ID and can run memory integrity; otherwise off', 'Medium',
     'Third-party LSA plug-ins/drivers that do not meet Microsoft signing requirements fail to load (some smart-card and SSO agents). Restart required. Turning it off (RunAsPPL = 0) has no effect while the UEFI lock (value 1) is in place; that needs Microsoft\'s LSA protected process opt-out tool.', E,
     targets=[reg(HK_LSA, 'RunAsPPL', 2, eff=None, cmp='in', ok=[1, 2], absentStatus='Warn', noDefault=True, off=0)],
     toggle='LSA protection on', reboot=True, runtimeFn='Get-PlLsaPplRuntime',
@@ -886,9 +898,9 @@ chk('PRIV-LATFP', 'PRIV', 'Remote UAC token filtering applies to local accounts'
 chk('PRIV-ADMINPROT', 'PRIV', 'Administrator protection (Windows 11)', 'Medium', ['T1548.002'],
     'Administrator protection replaces split-token UAC with a separate isolated admin account and Windows Hello authorization for every elevation, which eliminates token-sharing UAC bypasses. It reached general availability in 2026 and is part of the 24H2-26H2 baselines.',
     'TypeOfAdminApprovalMode = 2', 'Legacy Admin Approval Mode', 'Medium',
-    'Every elevation needs Windows Hello or credential authorization. Test app compatibility and review Microsoft guidance for LAPS-managed and built-in admin accounts. Restart required.', S,
+    'Every elevation needs Windows Hello or credential authorization. Microsoft does not recommend it for devices managed with Windows LAPS, Cloud PCs or devices that depend on Hyper-V; test app compatibility first. Restart required.', S,
     targets=[reg(HK_POL_SYS, 'TypeOfAdminApprovalMode', 2, eff=1)], applies={'minBuild': 26100}, reboot=True,
-    basis='VERIFIED: Windows 11 26H2 security baseline (GA); registry value per Microsoft forum/press', refs=[R_BASE26, R_ADMINPROT, R_ADMINPROTBLOG])
+    basis='VERIFIED: Policy CSP LocalPoliciesSecurityOptions UserAccountControl_TypeOfAdminApprovalMode (1 default legacy, 2 Administrator protection); Windows 11 26H2 security baseline; INFERENCE: registry value name from the 24H2 baseline GPO as quoted on the baseline post', refs=[R_BASE26, R_ADMINPROT, R_LSPCSP, R_ADMINPROTBLOG])
 chk('PRIV-AIE', 'PRIV', 'AlwaysInstallElevated disabled', 'Critical', ['T1548'],
     'With both HKLM and HKCU AlwaysInstallElevated = 1, any user can install an MSI as SYSTEM. It is a one-step privilege escalation.',
     'AlwaysInstallElevated absent or 0 (HKLM and HKCU)', 'Absent', 'Low', 'No expected breakage.', E,
@@ -1094,7 +1106,7 @@ chk('PLAT-HVCI', 'PLAT', 'Memory integrity (HVCI) enabled', 'High', ['T1068', 'T
     basis='VERIFIED: Enable memory integrity (registry method)', refs=[R_HVCI])
 chk('PLAT-CG', 'PLAT', 'Credential Guard running', 'High', ['T1003.001', 'T1550.002', 'T1550.003'],
     'Credential Guard isolates NTLM hashes and Kerberos TGTs in VBS, so dumping LSASS no longer yields reusable domain credentials.',
-    'LsaCfgFlags = 1 or 2 and running, or not set and running by default', 'On by default for Enterprise/Education 22H2+ on capable hardware', 'Medium',
+    'LsaCfgFlags = 1 or 2 and running, or not set and running by default', 'On by default from Windows 11 22H2 on Enterprise/Education devices that meet the requirements (Microsoft\'s overview says domain-joined)', 'Medium',
     'Blocks NTLMv1, MS-CHAPv2 (PEAP), unconstrained delegation and saved domain credentials in some apps. Restart required.', S,
     targets=[reg(HK_LSA, 'LsaCfgFlags', 2, eff=None, cmp='in', ok=[1, 2], absentStatus='Warn', noDefault=True),
              reg(r'HKLM\SYSTEM\CurrentControlSet\Control\DeviceGuard', 'EnableVirtualizationBasedSecurity', 1, eff=0, noDefault=True)],
@@ -1118,9 +1130,9 @@ chk('PLAT-BCD', 'PLAT', 'Boot configuration not weakened (signing, debug, recove
     eval_='Test-PlBcd', admin=True, basis='VERIFIED: ATT&CK T1490 lists bcdedit recoveryenabled no / bootstatuspolicy ignoreallfailures; INFERENCE: element names are not localized, Yes/No values are',
     refs=[R_T1490])
 chk('PLAT-MITIGATIONS', 'PLAT', 'System-wide exploit mitigations not disabled', 'High', ['T1211', 'T1068'],
-    'DEP, ASLR, SEHOP and CFG turned off system-wide make memory-corruption exploits reliable again.',
+    'DEP, ASLR, SEHOP, CFG and heap validation turned off system-wide make memory-corruption exploits reliable again.',
     'No system mitigation set to OFF', 'NOTSET/ON', 'None', 'Read-only. Reset in Windows Security > App & browser control > Exploit protection.', N,
-    eval_='Test-PlSystemMitigations', basis='INFERENCE: Get-ProcessMitigation -System')
+    eval_='Test-PlSystemMitigations', basis='VERIFIED: Customize exploit protection (system-level mitigations and their PowerShell names; NOTSET means the default applies)', refs=[R_EXPLOITCUST, R_EXPLOIT])
 chk('PLAT-SEHOP', 'PLAT', 'SEHOP enabled', 'Low', ['T1211'],
     'Structured Exception Handler Overwrite Protection breaks a classic exploitation technique.',
     'DisableExceptionChainValidation = 0', 'On', 'Low', 'Restart required.', E,
@@ -1238,13 +1250,15 @@ chk('LOG-MININT', 'LOG', 'MiniNt key absent (event logging not suppressed)', 'Cr
     'Key absent', 'Absent', 'None', 'Read-only. Delete the key, restart, and find out who created it (registry auditing, Sysmon event 12).', N,
     eval_='Test-PlMiniNt',
     basis='VERIFIED: MITRE ATT&CK T1685.001 and CAR-2022-03-001 (MiniNt key creation disables event logging after a reboot)', refs=[R_CARMININT])
-chk('LOG-AUTOLOGGER', 'LOG', 'Event Log autologger sessions enabled (Application, System, Security)', 'High', ['T1685.001'],
-    'Setting Start = 0 on the EventLog-* autologger sessions stops those logs from being written after the next restart, without touching the Event Log service or the audit policy.',
-    'Start = 1 for EventLog-Application, EventLog-System and EventLog-Security', '1', 'None', 'Restart required for a change to take effect.', E,
+chk('LOG-AUTOLOGGER', 'LOG', 'Event Log and Defender autologger sessions enabled', 'High', ['T1685.001'],
+    'Setting Start = 0 on the EventLog-* autologger sessions stops those logs from being written after the next restart, without touching the Event Log service or the audit policy. The same value on DefenderApiLogger and DefenderAuditLogger silences the trace sessions that record Defender activity.',
+    'Start = 1 for EventLog-Application, EventLog-System, EventLog-Security, DefenderApiLogger and DefenderAuditLogger', '1', 'None', 'Restart required for a change to take effect.', E,
     targets=[reg('HKLM\\SYSTEM\\CurrentControlSet\\Control\\WMI\\Autologger\\EventLog-' + n, 'Start', 1, def_=1, eff=None, absentStatus='Warn')
-             for n in ('Application', 'System', 'Security')],
+             for n in ('Application', 'System', 'Security')] +
+            [reg('HKLM\\SYSTEM\\CurrentControlSet\\Control\\WMI\\Autologger\\' + n, 'Start', 1, def_=1, eff=None, absentStatus='Info')
+             for n in ('DefenderApiLogger', 'DefenderAuditLogger')],
     reboot=True, admin=True,
-    basis='VERIFIED: MITRE ATT&CK T1685.001 (autologger Start value); INFERENCE: default value 1')
+    basis='VERIFIED: MITRE ATT&CK T1685.001 (autologger Start value); INFERENCE: default value 1 (read on Windows 10 22H2 and Windows 11 24H2); the Defender sessions after the SigmaHQ rule on disabled autologger sessions, a missing Defender session reads as Info')
 chk('NET-SPOOLRPC', 'NET', 'Print Spooler RPC packet privacy enforced (CVE-2021-1678)', 'Medium', ['T1557'],
     'RpcAuthnLevelPrivacyEnabled = 0 lowers the authentication level of the IRemoteWinspool RPC interface and reopens the relay path fixed for CVE-2021-1678.',
     'RpcAuthnLevelPrivacyEnabled absent or 1', 'Enforced (1) since the September 14, 2021 updates', 'Low',
@@ -1274,13 +1288,13 @@ NETFX = [r'HKLM\SOFTWARE\Microsoft\.NETFramework\v4.0.30319', r'HKLM\SOFTWARE\WO
          r'HKLM\SOFTWARE\Microsoft\.NETFramework\v2.0.50727', r'HKLM\SOFTWARE\WOW6432Node\Microsoft\.NETFramework\v2.0.50727']
 chk('EXEC-WINGET', 'EXEC', 'App Installer link installs and winget safety overrides blocked', 'Medium', ['T1204.002', 'T1566.002', 'T1105'],
     'The ms-appinstaller link handler lets a web page start an MSIX install directly; several ransomware-linked groups used it in late 2023 to get past SmartScreen and download warnings. The winget overrides let a user skip installer hash validation and the malware scan of archives.',
-    'EnableMSAppInstallerProtocol = 0, EnableHashOverride = 0, EnableLocalArchiveMalwareScanOverride = 0',
-    'Link installs blocked by App Installer 1.21.3421.0 and later; users may turn on the hash override; archive scan override follows winget admin settings',
+    'EnableMSAppInstallerProtocol = 0, EnableHashOverride = 0, EnableLocalArchiveMalwareScanOverride = 0, EnableLocalManifestFiles = 0',
+    'Link installs blocked by App Installer 1.21.3421.0 and later; users may turn on the hash override and install from local manifests; archive scan override follows winget admin settings',
     'Low', 'Websites can no longer open App Installer directly; download the .msix or .appinstaller file and open it instead.', E,
     targets=[reg(HK_APPINST, 'EnableMSAppInstallerProtocol', 0, eff=0), reg(HK_APPINST, 'EnableHashOverride', 0, eff=1),
-             reg(HK_APPINST, 'EnableLocalArchiveMalwareScanOverride', 0, eff=0)],
+             reg(HK_APPINST, 'EnableLocalArchiveMalwareScanOverride', 0, eff=0), reg(HK_APPINST, 'EnableLocalManifestFiles', 0, eff=1)],
     toggle='App Installer link installs and winget overrides blocked',
-    basis='VERIFIED: Policy CSP DesktopAppInstaller (not configured: link installs blocked, hash override allowed) and MSRC App Installer advisory; INFERENCE: winget admin settings keep the archive scan override off when the policy is not configured',
+    basis='VERIFIED: Policy CSP DesktopAppInstaller (not configured: link installs blocked, hash override and local manifests allowed; local manifests from Windows 11 22H2) and MSRC App Installer advisory; INFERENCE: winget admin settings keep the archive scan override off when the policy is not configured',
     refs=[R_APPINST, R_APPINSTABUSE])
 chk('LOG-PS7SBL', 'LOG', 'PowerShell 7 script block logging on', 'High', ['T1059.001', 'T1027'],
     'PowerShell 7 (pwsh.exe) has its own policy key, so turning on script block logging for Windows PowerShell does not cover it. An attacker who finds pwsh.exe installed can run code that LOG-SBL never records.',
@@ -1361,6 +1375,78 @@ chk('NET-IPPS', 'NET', 'IPP printers installed only when they support IPPS', 'Lo
     applies={'minBuild': 26100, 'minUbr': 4770},
     basis='VERIFIED: Policy CSP Printers, RequireIppsPolicy (0 default, Disabled; 1, only IPP printers which support IPPS can be installed; Windows 11, version 24H2 with KB5062660 [10.0.26100.4770] and later)',
     refs=[R_PRINTERSCSP])
+# ================================================================ 1.19 additions (Windows 11 security gap research, 2026-12-11)
+# Each was read on the Microsoft page in its refs; docs/REVIEW.md (1.19.0) lists what was looked at and left out.
+chk('PRIV-UIADESKTOP', 'PRIV', 'UIAccess programs cannot switch off the secure desktop for elevation', 'Medium', ['T1548.002'],
+    'With EnableUIADesktopToggle = 1, a program that has UIAccess (an accessibility tool, or anything that can pass as one) turns off the secure desktop for elevation prompts, so other programs on the desktop can see the prompt and send input to it.',
+    'EnableUIADesktopToggle = 0', 'Disabled (0)', 'Low', 'Remote assistance tools that answer elevation prompts for the user stop doing so; the user answers them on the secure desktop.', E,
+    targets=[reg(HK_POL_SYS, 'EnableUIADesktopToggle', 0, eff=0)],
+    basis='VERIFIED: UAC settings and configuration ("Allow UIAccess applications to prompt for elevation without using the secure desktop": EnableUIADesktopToggle, 0 default disabled, 1 enabled)', refs=[R_UACSET])
+chk('NET-TLSKEYMIN', 'NET', 'TLS clients refuse Diffie-Hellman and RSA keys shorter than 2048 bits', 'Low', ['T1557'],
+    'Unless told otherwise, Schannel accepts 1024-bit Diffie-Hellman and RSA keys from servers. Keys that short are within reach of a well-funded attacker, and Microsoft has deprecated RSA keys under 2048 bits for TLS.',
+    'ClientMinKeyBitLength >= 2048 for Diffie-Hellman and PKCS', 'Not set: 1024 bits minimum', 'Medium',
+    'TLS connections to servers that still use 1024-bit keys fail; such servers are rare but turn up on old appliances and printers.', S,
+    targets=[reg(r'HKLM\SYSTEM\CurrentControlSet\Control\SecurityProviders\SCHANNEL\KeyExchangeAlgorithms\Diffie-Hellman', 'ClientMinKeyBitLength', 2048, eff=1024, cmp='ge'),
+             reg(r'HKLM\SYSTEM\CurrentControlSet\Control\SecurityProviders\SCHANNEL\KeyExchangeAlgorithms\PKCS', 'ClientMinKeyBitLength', 2048, eff=1024, cmp='ge')],
+    basis='VERIFIED: TLS registry settings (ClientMinKeyBitLength under KeyExchangeAlgorithms\\Diffie-Hellman and \\PKCS; if not configured, 1024 bits is the minimum; added in Windows 10 1507)', refs=[R_TLSREG])
+chk('DATA-BLPINEXCEPT', 'DATA', 'Devices cannot opt out of the BitLocker startup PIN', 'Medium', ['T1005', 'T1200'],
+    'The policy "Allow devices compliant with InstantGo or HSTI to opt out of pre-boot PIN" overrides a startup PIN that the BitLocker policy requires, so a stolen laptop unlocks with the TPM alone.',
+    'OSEnablePreBootPinExceptionOnDECapableDevice absent or 0', 'Not set', 'Low', 'Devices that qualify keep asking for the startup PIN that the BitLocker policy requires.', E,
+    targets=[reg(r'HKLM\SOFTWARE\Policies\Microsoft\FVE', 'OSEnablePreBootPinExceptionOnDECapableDevice', 0, eff=0)], applies={'notFamilies': ['Home']},
+    basis='VERIFIED: Policy CSP BitLocker (OSEnablePreBootPinExceptionOnDECapableDevice; overrides the "Require startup PIN with TPM" options; Windows 11 21H2 and later, Pro, Enterprise, Education)', refs=[R_BLCSP])
+chk('DATA-RECALLEXPORT', 'DATA', 'Recall snapshots cannot be exported', 'Low', ['T1113', 'T1005'],
+    'Where it is offered, exporting Recall lets a user hand their snapshots and the index to an app or website. An attacker in the session, or a user tricked into it, gets the whole history of the screen.',
+    'AllowRecallExport absent or 0', 'Not allowed (0)', 'Low', 'Recall export is not offered.', E,
+    targets=[reg(r'HKLM\SOFTWARE\Policies\Microsoft\Windows\WindowsAI', 'AllowRecallExport', 0, eff=0)], applies={'minBuild': 26100},
+    basis='VERIFIED: Policy CSP WindowsAI AllowRecallExport (0 default, not allowed; 1 allowed; Enterprise and Education in the European Economic Area)', refs=[R_WINAI])
+chk('EXEC-EDGESSFILES', 'EXEC', 'Microsoft Edge SmartScreen download warnings cannot be bypassed', 'Medium', ['T1204.002', 'T1566.002'],
+    'EXEC-EDGESS stops users clicking past SmartScreen warnings about sites. Downloads have a policy of their own: without it, a user can still keep a file that SmartScreen flagged as unverified.',
+    'PreventSmartScreenPromptOverrideForFiles = 1', 'Not set: users can keep unverified downloads', 'Low',
+    'Users cannot keep downloads that SmartScreen warns about. Edge honours the policy only on devices joined to a domain, joined to Microsoft Entra ID or enrolled in device management.', E,
+    targets=[reg(r'HKLM\SOFTWARE\Policies\Microsoft\Edge', 'PreventSmartScreenPromptOverrideForFiles', 1, eff=0)],
+    basis='VERIFIED: Microsoft Edge policy PreventSmartScreenPromptOverrideForFiles (REG_DWORD; enabled, users cannot ignore SmartScreen warnings about downloads; available only on managed Windows devices)', refs=[R_EDGEPOL + 'preventsmartscreenpromptoverrideforfiles'])
+chk('EXEC-EDGEPUA', 'EXEC', 'Microsoft Edge SmartScreen blocks potentially unwanted apps', 'Low', ['T1204.002'],
+    'Edge can block downloads of potentially unwanted apps (bundleware, adware, crypto-miners); left to the user, it is off.',
+    'SmartScreenPuaEnabled = 1', 'Not set: users choose, off unless they turn it on', 'Low',
+    'Some free-software installers with bundled offers are blocked in Edge. Edge honours the policy only on devices joined to a domain, joined to Microsoft Entra ID or enrolled in device management.', E,
+    targets=[reg(r'HKLM\SOFTWARE\Policies\Microsoft\Edge', 'SmartScreenPuaEnabled', 1, eff=0)],
+    basis='VERIFIED: Microsoft Edge policy SmartScreenPuaEnabled (REG_DWORD; enabled, PUA blocking on; not configured, users choose; available only on managed Windows devices)', refs=[R_EDGEPOL + 'smartscreenpuaenabled'])
+chk('LOG-AUD-WFP', 'LOG', 'Audit: blocked network connections (Filtering Platform Connection)', 'Medium', ['T1686.003', 'T1046'],
+    'Failure events of Filtering Platform Connection (5157, 5031) record every connection the firewall blocked, with the program and both addresses, which shows scans and blocked command-and-control traffic.',
+    'Filtering Platform Connection: Failure', 'No Auditing', 'Low',
+    'On a PC that blocks a lot of inbound traffic this fills the Security log quickly. Size the Security log accordingly (LOG-SIZESEC).', S,
+    targets=[aud('{0CCE9226' + G, 'Filtering Platform Connection', 2)], admin=True,
+    basis='VERIFIED: Audit Filtering Platform Connection (workstations: Failure yes; failure events are much more important than success events); subcategory GUID per Ntsecapi auditing constants', refs=[R_AUDWFP, R_AUDGUID])
+chk('AV-BRUTEFORCE', 'AV', 'Defender brute-force protection not switched off', 'Medium', ['T1110', 'T1021.001'],
+    'Brute-force protection detects and blocks attempts to force sign-ins and sessions (RDP, SMB) from other devices. Switching it off (4) is a step an attacker takes before guessing passwords over the network.',
+    'BruteForceProtectionConfiguredState = 1 (block); 0 (engine default) and 2 (audit) accepted', 'Not configured (0): the engine default applies', 'Low',
+    'Repeated failed sign-ins from one address get that address blocked for a while.', E,
+    targets=[mp('BruteForceProtectionConfiguredState', 1, ok=[0, 1, 2], def_=0)], applies=DEFENDER,
+    basis='VERIFIED: Defender CSP BehavioralNetworkBlocks/BruteForceProtection (0 not configured, engine default; 1 block; 2 audit; 4 off); Set-MpPreference -BruteForceProtectionConfiguredState', refs=[R_DEFCFGCSP, R_MPPREF])
+chk('AV-REMOTEENC', 'AV', 'Defender remote encryption protection not switched off', 'Medium', ['T1486'],
+    'Remote encryption protection detects and blocks attempts from another device to replace local files with encrypted copies over the network, which is how ransomware on one PC encrypts the shares of others.',
+    'RemoteEncryptionProtectionConfiguredState = 1 (block); 0 (engine default) and 2 (audit) accepted', 'Not configured (0): the engine default applies', 'Low',
+    'A device that writes encrypted copies over files on this PC can be blocked from connecting for a while.', E,
+    targets=[mp('RemoteEncryptionProtectionConfiguredState', 1, ok=[0, 1, 2], def_=0)], applies=DEFENDER,
+    basis='VERIFIED: Defender CSP BehavioralNetworkBlocks/RemoteEncryptionProtection (0 not configured, 1 block, 2 audit, 4 off); Set-MpPreference -RemoteEncryptionProtectionConfiguredState', refs=[R_DEFCFGCSP, R_MPPREF])
+NIS_PARSERS = ['DisableTlsParsing', 'DisableHttpParsing', 'DisableDnsParsing', 'DisableDnsOverTcpParsing', 'DisableSshParsing',
+               'DisableRdpParsing', 'DisableFtpParsing', 'DisableSmtpParsing', 'DisableDatagramProcessing', 'DisableInboundConnectionFiltering']
+chk('AV-NISPARSERS', 'AV', 'Network protection inspects every protocol it supports', 'Medium', ['T1071.001', 'T1685'],
+    'Network protection and the network inspection system read TLS, HTTP, DNS, SSH, RDP, FTP and SMTP traffic and UDP datagrams. Each can be switched off on its own, which leaves that traffic unchecked while network protection still reads as on.',
+    ', '.join(NIS_PARSERS) + ' all False', 'All False (inspected)', 'Low', 'Inspection costs a little network throughput.', E,
+    targets=[mp(n, False, def_=False) for n in NIS_PARSERS], applies=DEFENDER,
+    basis='VERIFIED: Set-MpPreference (network protection inspects TLS traffic by default; DisableDatagramProcessing, UDP inspection) and Defender CSP (each parsing setting, 0 default enabled); DisableQuicParsing and EnableDnsSinkhole are deprecated and left out', refs=[R_MPPREF, R_DEFCFGCSP])
+chk('RA-RDPLOCKDISC', 'RA', 'A locked Remote Desktop session is disconnected', 'Low', ['T1021.001', 'T1563.002'],
+    'When a remote session signed in with a password locks, Windows normally shows the lock screen of the remote PC, which anyone at the client can keep trying to unlock. Disconnecting the session instead ends it at the client and makes a sign-in with credentials necessary again.',
+    'fDisconnectOnLockLegacy = 1', 'Not set: the remote lock screen is shown', 'Low', 'Locking a remote session disconnects it; signing in again reconnects to the same session.', S,
+    targets=[reg(HK_TSPOL, 'fDisconnectOnLockLegacy', 1, eff=0)], applies={'minBuild': 22621, 'minUbr': 3593},
+    basis='VERIFIED: Policy CSP RemoteDesktopServices DisconnectOnLockLegacyAuthn (fDisconnectOnLockLegacy; Windows 11 24H2, and 22H2 with KB5037771 [10.0.22621.3593])', refs=[R_RDSCSP])
+chk('NET-NTLMV1SSO', 'NET', 'NTLMv1 derived credentials blocked for single sign-on', 'Medium', ['T1557.001', 'T1003'],
+    'Even with NTLMv1 removed, credentials derived for NTLMv1 can still be used for single sign-on through MS-CHAPv2 and some legacy protocols, which gives an attacker a crackable hash. BlockNtlmv1SSO = 0 keeps that path open (audit only).',
+    'BlockNtlmv1SSO absent or 1', 'Not set: enforced (1) from the October 13, 2026 update where Credential Guard is off', 'Low',
+    'Apps that still use NTLMv1 single sign-on, such as MS-CHAPv2 VPNs and Wi-Fi without Credential Guard, ask for credentials or fail.', E,
+    targets=[reg(HK_LSA + r'\MSV1_0', 'BlockNtlmv1SSO', 1, eff=None, cmp='in', ok=[1], absentStatus='Info')], applies={'minBuild': 26100},
+    basis='VERIFIED: KB5066470 (BlockNtlmv1SSO under HKLM\\SYSTEM\\CurrentControlSet\\Control\\Lsa\\MSV1_0; 0 audit, 1 enforce; enforce becomes the default from the October 2026 security update on Windows 11 24H2 and later)', refs=[R_NTLM1])
 chk('NET-RPCEPAUTH', 'NET', 'RPC clients authenticate to the endpoint mapper', 'Low', ['T1046'],
     'Without it, RPC clients query the endpoint mapper anonymously even when the call carries credentials, which leaves room for anonymous RPC interface discovery.',
     'EnableAuthEpResolution = 1', 'Disabled', 'Low', 'Windows NT4 endpoint mappers cannot handle it. Restart required.', S,
@@ -1402,7 +1488,7 @@ chk('PLAT-BLPIN', 'PLAT', 'BitLocker asks for a PIN before Windows starts (TPM+P
     basis='VERIFIED: BitLocker countermeasures (preboot authentication) and Win32_EncryptableVolume GetKeyProtectors (types 4 and 6)', refs=[R_BLCOUNTER, R_BLKEYPROT])
 chk('EXEC-WMIC', 'EXEC', 'WMIC command-line tool removed', 'Low', ['T1047'],
     'wmic.exe starts processes, queries and changes the system locally and on other PCs, and is one of the most used built-in tools in intrusions. Microsoft has deprecated it and removed it from current Windows 11.',
-    'WMIC capability not installed', 'Installed on Windows 10 and on Windows 11 before 24H2', 'Low',
+    'WMIC capability not installed', 'Installed on Windows 10 and on Windows 11 before 24H2; removed from 24H2 and later (removed features list, August 2026)', 'Low',
     'Scripts and management tools that call wmic.exe fail; PowerShell (Get-CimInstance) does the same work.', N,
     targets=[feat('WMIC~~~~')], admin=True,
     basis='VERIFIED: Windows deprecated features list (WMIC deprecated, removed and no longer offered as a feature on demand on Windows 11 24H2 and later); INFERENCE: capability name',
@@ -1606,6 +1692,10 @@ MSB_ACCEPT = {
         {'cmp': 'in', 'ok': [0, 1], 'why': 'Microsoft sets "Require Encryption" to Disabled; requiring SMB client encryption (1) is stricter.', 'ref': R_SMBHARD},
     ('HKLM\\SOFTWARE\\POLICIES\\MICROSOFT\\WINDOWSINKWORKSPACE', 'ALLOWWINDOWSINKWORKSPACE'):
         {'cmp': 'le', 'eff': 2, 'why': '0 turns Ink Workspace off, which is stricter than 1 (on, not above the lock screen); the Windows default is 2 (on above the lock screen), not 1 as transcribed.', 'ref': R_INKCSP},
+    ('HKLM\\SOFTWARE\\MICROSOFT\\WINDOWS\\CURRENTVERSION\\POLICIES\\SYSTEM', 'CONSENTPROMPTBEHAVIORENHANCEDADMIN'):
+        {'cmp': 'in', 'ok': [1, 2], 'rec': 1, 'why': 'The 26H2 baseline and the refreshed 24H2 and 25H2 baselines (October 2026) set 1, prompt for credentials on the secure desktop, which is also the Policy CSP default; the transcription has 2 (prompt for consent), which is still accepted.', 'ref': R_BASE26POST},
+    ('HKLM\\SOFTWARE\\POLICIES\\MICROSOFT\\WINDOWS\\CURRENTVERSION\\INTERNET SETTINGS', 'SECUREPROTOCOLS'):
+        {'cmp': 'in', 'ok': [2560, 10240], 'why': 'The 26H2 baseline changes "Turn off encryption support" to TLS 1.2 and TLS 1.3 (10240, 0x2800, per inetres.admx), because TLS 1.1 is obsolete; 25H2 sets TLS 1.1 and 1.2 (2560).', 'ref': R_BASE26POST},
 }
 MSB_ACCEPT_USED = set()
 BASELINE_KEYS = {}
@@ -1759,6 +1849,7 @@ def build_msb():
                 MSB_ACCEPT_USED.add((path.upper(), it['RegistryItem'].upper()))
                 cmp, ok = acc['cmp'], acc.get('ok')
                 if 'eff' in acc: eff = acc['eff']
+                if 'rec' in acc: rec = acc['rec']
             # The transcribed Windows defaults are unverified (one was found wrong), so a generated check
             # passes only when the value is set, as Microsoft's Policy Analyzer compares baselines.
             t = reg(path, it['RegistryItem'], rec, type=typ, eff=eff, cmp=cmp, ok=ok,
@@ -1829,8 +1920,14 @@ def build_msb():
         shown_def = def_raw
         if acc:
             relation = {'ge': ' or higher', 'le': ' or lower', 'in': ' (also accepted: %s)' % ', '.join(str(x) for x in (acc.get('ok') or []) if x != t['rec'])}[acc['cmp']]
-            risk += ' Palisade also accepts stricter values: ' + acc['why']
-            basis += '; stricter values accepted per Microsoft documentation'
+            if 'rec' in acc:
+                # A later baseline changed the value: Palisade recommends the new one and still accepts the old.
+                rv = str(acc['rec'])
+                risk += ' Palisade recommends %s instead: %s' % (rv, acc['why'])
+                basis += '; recommended value from a later Microsoft baseline'
+            else:
+                risk += ' Palisade also accepts stricter values: ' + acc['why']
+                basis += '; stricter values accepted per Microsoft documentation'
             refs.append(acc['ref'])
             if 'eff' in acc: shown_def = str(acc['eff'])
         if first:
