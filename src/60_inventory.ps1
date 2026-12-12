@@ -438,7 +438,9 @@ function Get-PlSignatureInfo {
     .SYNOPSIS
         Returns the cached signature information of a file, verifying it on first use.
     .DESCRIPTION
-        Cached per file version (see Get-PlSigKey). Missing files get Origin 'Missing'.
+        Cached per file version (see Get-PlSigKey). Missing files get Origin 'Missing'. A file without a
+        signature of its own in an app package that was signed takes the package signature (Status
+        PackageSigned, see Get-PlPackageSignatureInfo).
     .PARAMETER Path
         File path.
     #>
@@ -446,10 +448,10 @@ function Get-PlSignatureInfo {
     if (-not $Path) { return [pscustomobject]@{ Origin = 'Unknown'; Signer = ''; Status = 'NoPath'; Company = '' } }
     $key = Get-PlSigKey -Path $Path
     $cache = $script:Pl.SigCache
-    if ($null -ne $key -and $cache.ContainsKey($key)) { return $cache[$key] }
     if ($null -eq $key) {
         return [pscustomobject]@{ Origin = 'Missing'; Signer = ''; Status = 'Missing'; Company = '' }
     }
+    if ($cache.ContainsKey($key)) { $info = $cache[$key] }
     else {
         $st = ''; $subject = ''; $isOs = $false; $company = ''; $failed = $false
         try {
@@ -461,6 +463,11 @@ function Get-PlSignatureInfo {
         catch { $failed = $true }
         try { $company = [string](Get-Item -LiteralPath $Path -ErrorAction Stop).VersionInfo.CompanyName } catch { }
         $info = ConvertTo-PlSignatureInfo -Status $st -Subject $subject -IsOs $isOs -Company $company -Failed $failed
+    }
+    # Also for an answer the parallel prefetch cached: it knows nothing of packages.
+    if ([string]$info.Origin -eq 'Unsigned') {
+        $pkg = Get-PlPackageSignatureInfo -Path $Path
+        if ($null -ne $pkg) { $pkg.Company = [string]$info.Company; $info = $pkg }
     }
     $cache[$key] = $info
     return $info
@@ -1187,14 +1194,57 @@ function Get-PlInvServices {
         }
         $it = New-PlInvItem -Kind 'Service' -Name ($u.Name + ' (not listed by the service manager)') -Path $path -Command $u.Image -Location $u.Key
         $it.State = ('{0} / not listed' -f $u.Start)
-        $it.Detail = ('Image: {0}. The registry holds this service and the service manager does not list it: its security descriptor may deny reading it (sc.exe sdshow {1} shows it to an administrator), or it was written into the registry directly and starts at the next restart.' -f $u.Image, $u.Name)
+        $scm = Get-PlServiceManagerState -Name $u.Name
         Measure-PlInvItem -Item $it -Persistence
-        Set-PlInvMinSeverity $it 'High' 'Service the service manager does not list: hidden by its permissions, or written into the registry directly'
-        Add-PlFinding $it 'PERS-SERVICES'
-        $it.NonDefault = $true
+        if ($scm -eq 'Known' -and $it.Origin -eq 'Windows') {
+            # Windows 11 24H2 ships services, such as ZTHELPER, whose security descriptor keeps them from accounts
+            # that are not administrators: the service manager knows them, and the program is part of Windows.
+            $it.Detail = ('Image: {0}. The service manager knows this service but does not show it to this account: its security descriptor keeps it from accounts that are not administrators (sc.exe sdshow {1} shows it to an administrator). Its program is part of Windows.' -f $u.Image, $u.Name)
+            $it.ReasonList.Add('A Windows service that its own permissions keep from this account')
+            $it.NonDefault = $false
+        }
+        else {
+            $why = 'Service the service manager does not list: hidden by its permissions, or written into the registry directly'
+            $more = 'its security descriptor may deny reading it (sc.exe sdshow {1} shows it to an administrator), or it was written into the registry directly and starts at the next restart'
+            if ($scm -eq 'Known') {
+                $why = 'Service the service manager hides from this account by its permissions'
+                $more = 'the service manager knows it, and its security descriptor keeps it from this account (sc.exe sdshow {1} shows it to an administrator)'
+            }
+            elseif ($scm -eq 'NotInstalled') {
+                $why = 'Service written into the registry directly: the service manager does not know it'
+                $more = 'the service manager does not know it, so it was written into the registry directly and starts at the next restart (sc.exe query {1} answers 1060)'
+            }
+            $it.Detail = ('Image: {0}. The registry holds this service and the service manager does not list it: ' + $more + '.') -f $u.Image, $u.Name
+            Set-PlInvMinSeverity $it 'High' $why
+            Add-PlFinding $it 'PERS-SERVICES'
+            $it.NonDefault = $true
+        }
         [void](Complete-PlInvItem $it)
         $it
     }
+}
+
+function Get-PlServiceManagerState {
+    <#
+    .SYNOPSIS
+        Asks the service manager whether it knows a service: Known, NotInstalled or Unknown.
+    .DESCRIPTION
+        sc.exe query answers with the Windows error code as its exit code, in every language: 0 when the
+        service manager shows the service, 5 (access denied) when it knows the service and its security
+        descriptor keeps it from this account, and 1060 when no such service is installed, which is what a
+        service written into the registry directly gets until the next restart. Anything else, or a query
+        that fails, is Unknown.
+    .PARAMETER Name
+        Name of the service key.
+    #>
+    param([string]$Name)
+    try {
+        $r = Invoke-PlNative -FilePath (Get-PlSystemTool 'sc.exe') -Arguments @('query', $Name) -TimeoutSec 15
+        if ($r.ExitCode -in @(0, 5)) { return 'Known' }
+        if ($r.ExitCode -eq 1060) { return 'NotInstalled' }
+    }
+    catch { Write-PlLog ('Service manager query for {0} failed: {1}' -f $Name, $_.Exception.Message) 'Warn' }
+    return 'Unknown'
 }
 
 function Get-PlUnlistedServices {
@@ -1643,8 +1693,11 @@ function New-PlWatchedItem {
         Data of the value, not expanded.
     .PARAMETER Suffix
         The subkey or value name that tells this item from its siblings; added to the item name.
+    .PARAMETER Kind
+        'dll' when the data is the DLL named by the "dllValue" of the row rather than the content of the row; a
+        bare name then stands for the file in the system folder. '' for the kind of the row.
     #>
-    param($Entry, [string]$Key, [string]$Name, [string]$Type, $Data, [string]$Suffix = '')
+    param($Entry, [string]$Key, [string]$Name, [string]$Type, $Data, [string]$Suffix = '', [string]$Kind = '')
     $text = ((@($Data) | ForEach-Object { [string]$_ }) -join ' ').Trim()
     if (-not $text) { return }
     $expanded = ([string](Expand-PlEnv $text)).Trim()
@@ -1660,6 +1713,8 @@ function New-PlWatchedItem {
             [string]::Equals([string](Get-PlField $st 'data' ''), $text, [StringComparison]::OrdinalIgnoreCase)) { return }
     }
     $kind = [string]$Entry.kind
+    $bare = [string](Get-PlField $Entry 'bare' '')
+    if ($Kind -eq 'dll') { $kind = 'dll'; $bare = 'system' }
     $wow = ($Key -match '(?i)\\WOW6432Node\\')
     $program = $text
     $sep = [string](Get-PlField $Entry 'split' '')
@@ -1676,7 +1731,7 @@ function New-PlWatchedItem {
         $clsid = Resolve-PlClassId -Text $text
         if ($clsid) { $path = Resolve-PlBarePath (Get-PlComServerPath -ClassId $clsid -Wow:$wow) -Wow:$wow }
     }
-    if ($kind -eq 'dll' -and $path -and -not $path.Contains('\') -and [string](Get-PlField $Entry 'bare' '') -eq 'system' -and (Test-PlPathChars -Path $path) -and
+    if ($kind -eq 'dll' -and $path -and -not $path.Contains('\') -and $bare -eq 'system' -and (Test-PlPathChars -Path $path) -and
         $Key.StartsWith('HKLM\', [StringComparison]::OrdinalIgnoreCase)) {
         # The list is one whose bare names Windows loads from the system folder. A name with no file there
         # loads nothing; written out, it is judged as a file missing from a folder only administrators write to.
@@ -1911,6 +1966,16 @@ function Get-PlWatchedItems {
                     $seen++
                     if ($seen -gt $limit) { $over = $true; break }
                     if (-not $each) {
+                        $dllName = [string](Get-PlField $e 'dllValue' '')
+                        if ($dllName) {
+                            # The value read names a function of the DLL in this value (Windows 11 24H2's
+                            # compatibility telemetry): the DLL is what runs, so it is judged.
+                            $dll = ([string](Get-PlRegValue -Path ([string]$c.Key) -Name $dllName -Default '')).Trim()
+                            if ($dll) {
+                                New-PlWatchedItem -Entry $e -Key ([string]$c.Key) -Name $dllName -Type 'String' -Data $dll -Suffix ([string]$c.Suffix) -Kind 'dll'
+                                continue
+                            }
+                        }
                         New-PlWatchedItem -Entry $e -Key ([string]$c.Key) -Name ([string]$c.Name) -Type ([string]$c.Type) -Data $c.Data -Suffix ([string]$c.Suffix)
                         continue
                     }
@@ -2347,9 +2412,11 @@ function Get-PlInvPolicies {
     .SYNOPSIS
         Walks policy keys for values that weaken security.
     .DESCRIPTION
-        Walks policy keys for values that weaken security (rules.policyWeak).
+        Walks policy keys for values that weaken security (rules.policyWeak). HKLM\SOFTWARE\Policies is shared
+        between the 64-bit and 32-bit views (Registry Keys Affected by WOW64, Microsoft Learn), so its
+        WOW6432Node path is the same key and is not read: before 1.16.0 every policy value was listed twice.
     #>
-    $roots = @('HKLM\SOFTWARE\Policies', 'HKLM\SOFTWARE\WOW6432Node\Policies', 'HKCU\SOFTWARE\Policies')
+    $roots = @('HKLM\SOFTWARE\Policies', 'HKCU\SOFTWARE\Policies')
     $queue = New-Object System.Collections.Generic.Queue[object]
     foreach ($r in $roots) { $queue.Enqueue(@($r, 0)) }
     $seen = 0
@@ -2506,10 +2573,14 @@ function Get-PlInvNetwork {
             # count the rule as open to any program on any port.
             if ($null -eq $af -or $null -eq $pf -or $null -eq $xf) { $unreadRules++ }
             $prog = 'Unknown'; if ($null -ne $af) { $prog = 'Any'; if ($af.Program) { $prog = Expand-PlEnv ([string]$af.Program) } }
+            # A rule an app package declares (Store, Xbox, Teams and the like on Windows 11) carries the package
+            # family name: it admits that package's app container only, not any program.
+            $pfn = ([string](Get-PlField $r 'PackageFamilyName' '')).Trim()
+            if ($pfn -and $prog -eq 'Any') { $prog = 'App package ' + $pfn }
             $lport = 'Unknown'; $proto = 'Unknown'
             if ($null -ne $pf) { $lport = (@($pf.LocalPort) -join ','); $proto = [string]$pf.Protocol }
             $raddr = 'Unknown'; if ($null -ne $xf) { $raddr = (@($xf.RemoteAddress) -join ',') }
-            $path = ''; if ($prog -notin @('Any', 'System', 'Unknown')) { $path = $prog }
+            $path = ''; if ($prog -notin @('Any', 'System', 'Unknown') -and -not $prog.StartsWith('App package ', [StringComparison]::Ordinal)) { $path = $prog }
             $it = New-PlInvItem -Kind 'FirewallRule' -Name ([string]$r.DisplayName) -Path $path -Location ('Profile: ' + $r.Profile) -Detail ('{0} port {1} from {2}; program {3}' -f $proto, $lport, $raddr, $prog)
             $it.State = 'Inbound allow'
             Measure-PlInvItem -Item $it
@@ -2633,11 +2704,11 @@ function New-PlStoreAppItem {
     Complete-PlInvItem $it
 }
 
-function Get-PlInvStoreApps {
+function Read-PlAppxPackages {
     <#
     .SYNOPSIS
-        Lists Store packages (MSIX and Appx) with how each was signed, and flags sideloaded, unsigned and
-        retired ones.
+        Lists the Store packages (MSIX and Appx) of this computer with how each was signed; throws when they
+        cannot be listed.
     .DESCRIPTION
         The package cmdlets exist only in Windows PowerShell, so one child process lists the packages as JSON
         made of ASCII characters (a publisher name may hold others, and the console code page would garble
@@ -2650,8 +2721,71 @@ function Get-PlInvStoreApps {
     if ($r.ExitCode -ne 0) { throw ('Get-AppxPackage failed ({0}): {1}' -f $r.ExitCode, ((@($r.Output) | Where-Object { $_ } | Select-Object -First 3) -join ' ')) }
     $json = ((@($r.Output) | Where-Object { $_ }) -join '').Trim()
     if (-not $json) { return }
+    foreach ($pkg in @(ConvertFrom-PlJson -Json $json)) { if ($null -ne $pkg) { $pkg } }
+}
+
+function Get-PlPackageSignatureInfo {
+    <#
+    .SYNOPSIS
+        Returns the signature information of the app package a file belongs to, or $null when the file lies in
+        no installed package that was signed.
+    .DESCRIPTION
+        A file of an MSIX or Appx package needs no signature of its own: the package signature covers it (its
+        block map holds a hash of every file, checked when the package is installed; MSIX and code signing,
+        Microsoft Learn), and its folder under WindowsApps is written only by the deployment service. For such
+        a file Get-AuthenticodeSignature answers NotSigned (WidgetService.exe of Microsoft's Widgets Platform
+        Runtime on Windows 11). The package list is read once a scan, and only when such a file turns up.
+        A package registered from a folder in development mode is not under WindowsApps and does not count.
+    .PARAMETER Path
+        Full path of the file.
+    #>
+    param([string]$Path)
+    if ($Path -notmatch '(?i)\\WindowsApps\\[^\\]+\\.') { return $null }
+    $c = $script:Pl.Cache['AppxPackages']
+    if ($null -eq $c) {
+        try { $c = [pscustomobject]@{ Packages = @(Read-PlAppxPackages); Error = '' } }
+        catch {
+            $c = [pscustomobject]@{ Packages = $null; Error = $_.Exception.Message }
+            Write-PlLog ('App packages not read, so packaged files without a signature of their own stay unsigned: ' + $c.Error) 'Warn'
+        }
+        $script:Pl.Cache['AppxPackages'] = $c
+    }
+    foreach ($pkg in @($c.Packages)) {
+        if ($null -eq $pkg) { continue }
+        $root = ([string](Get-PlField $pkg 'InstallLocation' '')).TrimEnd('\')
+        if (-not $root -or $root -notmatch '(?i)\\WindowsApps\\[^\\]+$' -or [bool](Get-PlField $pkg 'IsDevelopmentMode' $false)) { continue }
+        if (-not $Path.StartsWith($root + '\', [System.StringComparison]::OrdinalIgnoreCase)) { continue }
+        $publisher = [string](Get-PlField $pkg 'Publisher' '')
+        $cn = ''
+        $m = [regex]::Match($publisher, '(?:^|,\s*)CN=("[^"]+"|[^,]+)')
+        if ($m.Success) { $cn = $m.Groups[1].Value.Trim('"') }
+        $origin = ''
+        switch ([string](Get-PlField $pkg 'SignatureKind' '')) {
+            'System' { $origin = 'Windows' }
+            'Store' { if ($publisher -match '(?:^|,\s*)O=Microsoft Corporation(?:,|$)') { $origin = 'Microsoft' } else { $origin = 'ThirdParty' } }
+            'Enterprise' { $origin = 'ThirdParty' }
+            'Developer' { $origin = 'ThirdParty' }
+        }
+        if (-not $origin) { return $null }
+        return [pscustomobject]@{ Origin = $origin; Signer = $cn; Status = 'PackageSigned'; Company = '' }
+    }
+    return $null
+}
+
+function Get-PlInvStoreApps {
+    <#
+    .SYNOPSIS
+        Lists Store packages (MSIX and Appx) with how each was signed, and flags sideloaded, unsigned and
+        retired ones.
+    .DESCRIPTION
+        The packages come from Read-PlAppxPackages, or from this scan's cache when the signature of a packaged
+        file already needed them (Get-PlPackageSignatureInfo).
+    #>
+    $cached = $script:Pl.Cache['AppxPackages']
+    if ($null -ne $cached -and $null -ne $cached.Packages) { $list = @($cached.Packages) }
+    else { $list = @(Read-PlAppxPackages) }
     $seen = (New-PlMap)
-    foreach ($pkg in @(ConvertFrom-PlJson -Json $json)) {
+    foreach ($pkg in $list) {
         if ($null -eq $pkg) { continue }
         # One line per package: the same package installed for several users is one item.
         $id = ([string](Get-PlField $pkg 'PackageFullName' '')).ToUpperInvariant()

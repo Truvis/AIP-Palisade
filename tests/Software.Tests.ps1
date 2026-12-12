@@ -150,6 +150,19 @@ Describe 'Store packages agree with the model' {
         { Get-PlInvStoreApps } | Should -Throw -ExpectedMessage '*Get-AppxPackage failed*'
     }
 
+    It 'takes the package list this scan already read for a packaged file instead of listing the packages again' {
+        Set-TestOs
+        $script:Pl.Cache['AppxPackages'] = [pscustomobject]@{ Error = ''; Packages = @([pscustomobject]@{ Name = 'Microsoft.WindowsCalculator'; PackageFullName = 'Microsoft.WindowsCalculator_11.0_x64__8wekyb3d8bbwe'; Publisher = 'CN=Microsoft Corporation, O=Microsoft Corporation, C=US'; Version = '11.0'; SignatureKind = 'Store'; IsFramework = $false; IsResourcePackage = $false; NonRemovable = $false; IsDevelopmentMode = $false; InstallLocation = 'C:\Program Files\WindowsApps\Microsoft.WindowsCalculator_11.0_x64__8wekyb3d8bbwe' }) }
+        Mock Invoke-PlWinPS { throw 'not called' }
+        @(Get-PlInvStoreApps).Name | Should -Be 'Microsoft.WindowsCalculator'
+        Should -Invoke Invoke-PlWinPS -Times 0 -Exactly
+        # A list that could not be read is read again here, where a failure stops the collector with its reason.
+        $script:Pl.Cache['AppxPackages'] = [pscustomobject]@{ Error = 'refused'; Packages = $null }
+        Mock Invoke-PlWinPS { [pscustomobject]@{ ExitCode = 0; Output = @('[]') } }
+        @(Get-PlInvStoreApps).Count | Should -Be 0
+        Should -Invoke Invoke-PlWinPS -Times 1 -Exactly
+    }
+
     It 'is a collector of its own that feeds the three checks it can tag' {
         @($script:PlInvFeeds['StoreApps']) | Should -Be @('RA-RMM', 'UPD-EOLSOFT', 'EXEC-STOREAPPS')
         @($script:PlInvFeeds['Software']) | Should -Contain 'UPD-EOLSOFT'
@@ -161,6 +174,72 @@ Describe 'Store packages agree with the model' {
         $script:PlKindRoutes.ContainsKey('StoreApp') | Should -BeTrue
         @(Get-PlInvCollectorsFor -CheckIds @('EXEC-STOREAPPS')) | Should -Be @('StoreApps')
         @(Get-PlInvCollectorsFor -CheckIds @('UPD-EOLSOFT')) | Should -Be @('Software', 'StoreApps')
+    }
+}
+
+Describe 'A file of an app package without a signature of its own' {
+    BeforeEach {
+        Set-TestOs
+        $script:WA = 'C:\Program Files\WindowsApps\'
+        function New-TestPackage {
+            param([string]$Folder, [string]$Kind, [string]$Publisher = 'CN=Microsoft Corporation, O=Microsoft Corporation, L=Redmond, S=Washington, C=US', [bool]$Dev = $false, [string]$Root = '')
+            if (-not $Root) { $Root = $script:WA + $Folder }
+            [pscustomobject]@{ Name = $Folder; PackageFullName = $Folder; Publisher = $Publisher; SignatureKind = $Kind; IsDevelopmentMode = $Dev; InstallLocation = $Root }
+        }
+        $script:Packages = @(
+            (New-TestPackage 'Microsoft.WidgetsPlatformRuntime_1.6.19.0_x64__8wekyb3d8bbwe' 'Store'),
+            (New-TestPackage 'MicrosoftWindows.Client.CBS_1000.26100.0_x64__cw5n1h2txyewy' 'System' 'CN=Microsoft Windows, O=Microsoft Corporation, L=Redmond, S=Washington, C=US'),
+            (New-TestPackage 'Vendor.App_1.0.0.0_x64__abcdefghjkmnp' 'Store' 'CN=1A2B3C4D-0000-1111-2222-333344445555'),
+            (New-TestPackage 'Contoso.Line_1.0.0.0_x64__qrstvwxyz0123' 'Enterprise' 'CN=Contoso Ltd, O=Contoso Ltd, C=US'),
+            (New-TestPackage 'Fake.App_1.0.0.0_x64__fake00000fake0' 'None' 'CN=Fake'),
+            (New-TestPackage 'Dev.App_1.0.0.0_x64__dev0000000dev0' 'Developer' 'CN=Dev' $true ($env:TEMP + '\Dev.App')))
+        Mock Read-PlAppxPackages { $script:Packages }
+        Mock Write-PlLog { }
+    }
+
+    It '<Path> takes origin <Origin>' -ForEach @(
+        @{ Path = 'Microsoft.WidgetsPlatformRuntime_1.6.19.0_x64__8wekyb3d8bbwe\WidgetService\WidgetService.exe'; Origin = 'Microsoft'; Signer = 'Microsoft Corporation' }
+        @{ Path = 'MicrosoftWindows.Client.CBS_1000.26100.0_x64__cw5n1h2txyewy\a.exe'; Origin = 'Windows'; Signer = 'Microsoft Windows' }
+        @{ Path = 'Vendor.App_1.0.0.0_x64__abcdefghjkmnp\app.exe'; Origin = 'ThirdParty'; Signer = '1A2B3C4D-0000-1111-2222-333344445555' }
+        @{ Path = 'Contoso.Line_1.0.0.0_x64__qrstvwxyz0123\line.exe'; Origin = 'ThirdParty'; Signer = 'Contoso Ltd' }
+        @{ Path = 'Fake.App_1.0.0.0_x64__fake00000fake0\fake.exe'; Origin = ''; Signer = '' }
+        @{ Path = 'Microsoft.WidgetsPlatformRuntime_1.6.19.0_x64__8wekyb3d8bbweX\x.exe'; Origin = ''; Signer = '' }
+    ) {
+        $info = Get-PlPackageSignatureInfo -Path ($script:WA + $Path)
+        if (-not $Origin) { $info | Should -BeNullOrEmpty; return }
+        $info.Origin | Should -Be $Origin
+        $info.Signer | Should -Be $Signer
+        $info.Status | Should -Be 'PackageSigned'
+    }
+
+    It 'leaves a file outside WindowsApps and a package in development mode alone, and lists the packages once' {
+        Get-PlPackageSignatureInfo -Path 'C:\Program Files\Vendor\WindowsApps.exe' | Should -BeNullOrEmpty
+        Get-PlPackageSignatureInfo -Path 'C:\Users\u\AppData\Local\Temp\WindowsApps\x\y.exe' | Should -BeNullOrEmpty
+        Should -Invoke Read-PlAppxPackages -Times 1 -Exactly
+        Get-PlPackageSignatureInfo -Path ($env:TEMP + '\Dev.App\dev.exe') | Should -BeNullOrEmpty
+        (Get-PlPackageSignatureInfo -Path ($script:WA + 'Vendor.App_1.0.0.0_x64__abcdefghjkmnp\b.dll')).Origin | Should -Be 'ThirdParty'
+        Should -Invoke Read-PlAppxPackages -Times 1 -Exactly
+    }
+
+    It 'keeps a packaged file unsigned when the packages cannot be listed, and tries once a scan' {
+        Mock Read-PlAppxPackages { throw 'Get-AppxPackage failed (1): denied' }
+        Get-PlPackageSignatureInfo -Path ($script:WA + 'Vendor.App_1.0.0.0_x64__abcdefghjkmnp\app.exe') | Should -BeNullOrEmpty
+        Get-PlPackageSignatureInfo -Path ($script:WA + 'Vendor.App_1.0.0.0_x64__abcdefghjkmnp\b.exe') | Should -BeNullOrEmpty
+        Should -Invoke Read-PlAppxPackages -Times 1 -Exactly
+        Should -Invoke Write-PlLog -Times 1 -Exactly -ParameterFilter { $Message -match 'denied' }
+    }
+
+    It 'gives an unsigned packaged file the package signature, also when the prefetch cached it, and keeps its company' {
+        $file = $script:WA + 'Microsoft.WidgetsPlatformRuntime_1.6.19.0_x64__8wekyb3d8bbwe\WidgetService\WidgetService.exe'
+        Mock Get-PlSigKey { 'KEY|' + $Path }
+        $script:Pl.SigCache['KEY|' + $file] = [pscustomobject]@{ Origin = 'Unsigned'; Signer = ''; Status = 'NotSigned'; Company = 'Microsoft Corporation' }
+        $info = Get-PlSignatureInfo -Path $file
+        $info.Origin | Should -Be 'Microsoft'
+        $info.Company | Should -Be 'Microsoft Corporation'
+        $script:Pl.SigCache['KEY|' + $file].Status | Should -Be 'PackageSigned'
+        # An unsigned file anywhere else stays unsigned.
+        $script:Pl.SigCache['KEY|C:\Tools\x.exe'] = [pscustomobject]@{ Origin = 'Unsigned'; Signer = ''; Status = 'NotSigned'; Company = '' }
+        (Get-PlSignatureInfo -Path 'C:\Tools\x.exe').Origin | Should -Be 'Unsigned'
     }
 }
 

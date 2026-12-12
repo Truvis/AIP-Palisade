@@ -381,6 +381,9 @@ ASEP = [
 #   bare              system: a bare DLL name stands for the file of that name in the system folder (in a key of the
 #                     computer only; in a key of the user it stays an unknown file)
 #   signedAnywhere    for a validly signed target, lying in the user profile does not count against it
+#   dllValue          with mode subkeys and kind cmd: when the subkey also holds this value, it names the DLL that
+#                     runs (a bare name stands for the file in the system folder) and the value read names a
+#                     function in it; the DLL is judged, as kind dll. Without it the value read is the command
 CCS = r'HKLM\SYSTEM\CurrentControlSet'
 SESSMGR = CCS + r'\Control\Session Manager'
 EXPLORER = 'HKLM\\' + CV + '\\Explorer'
@@ -611,7 +614,11 @@ ASEP += [
      'kind': 'dll', 'trust': 'signed', 'sev': 'Medium', 'sevWritable': 'High', 'act': 'none', 'attack': 'T1574.011', 'check': 'PERS-ASEP', 'hideStock': True, 'bare': 'system',
      'why': 'A performance counter DLL that is not validly signed is registered; Windows loads it wherever counters are read',
      'note': NOTE_PRODUCT, 'ref': 'https://attack.mitre.org/techniques/T1574/011/'},
+    # Windows 10 stores a command line here (CompatTelRunner.exe -m:appraiser.dll -f:...). Windows 11 24H2 stores
+    # the DLL in Binary (a bare name, loaded from the system folder) and the function it runs in Command, which then
+    # names no program: the DLL is judged instead.
     {'id': 'telemetrycmd', 'label': 'Compatibility telemetry command', 'keys': ['HKLM\\' + NTCV + '\\AppCompatFlags\\TelemetryController'], 'mode': 'subkeys', 'names': ['Command'],
+     'dllValue': 'Binary',
      'kind': 'cmd', 'trust': 'windows', 'sev': 'High', 'act': 'none', 'attack': 'T1053.005', 'check': 'PERS-ASEP', 'hideStock': True,
      'why': 'The compatibility telemetry task is set to run a program that is not a Windows component',
      'note': NOTE_ABSENT, 'ref': ''},
@@ -966,9 +973,12 @@ def validate_asep():
             if f not in a: errs.append('%s: field %s is missing' % (tag, f))
         unknown = set(a) - {'id', 'label', 'keys', 'mode', 'names', 'deep', 'split', 'kind', 'trust', 'sev', 'sevSigned', 'sevWritable',
                             'normalRe', 'normalRawRe', 'skipSubRe', 'act', 'reset', 'note', 'attack', 'check', 'why', 'ref',
-                            'datum', 'each', 'skipNameRe', 'packed', 'hideStock', 'bare', 'signedAnywhere', 'stock'}
+                            'datum', 'each', 'skipNameRe', 'packed', 'hideStock', 'bare', 'signedAnywhere', 'stock', 'dllValue'}
         if unknown: errs.append('%s: unknown fields %s' % (tag, sorted(unknown)))
         mode, kind, trust, act = a.get('mode'), a.get('kind'), a.get('trust'), a.get('act')
+        if 'dllValue' in a and (mode != 'subkeys' or kind != 'cmd' or act != 'none' or 'each' in a or 'split' in a or a.get('datum', 'data') != 'data'
+                                or not re.match(r'^[A-Za-z0-9]+$', str(a['dllValue'])) or a['dllValue'].lower() in [n.lower() for n in a.get('names', [])]):
+            errs.append('%s: dllValue %r needs mode subkeys, kind cmd, act none, no each or split, and a value name of its own' % (tag, a['dllValue']))
         if mode not in ASEP_MODES: errs.append('%s: mode %r' % (tag, mode))
         if kind not in ASEP_KINDS: errs.append('%s: kind %r' % (tag, kind))
         if trust not in ASEP_TRUST: errs.append('%s: trust %r' % (tag, trust))

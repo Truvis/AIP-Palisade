@@ -2375,6 +2375,7 @@
    "names": [
     "Command"
    ],
+   "dllValue": "Binary",
    "kind": "cmd",
    "trust": "windows",
    "sev": "High",

@@ -346,7 +346,7 @@ def remove_action(key, name, typ, check, title):
     return {'Label': 'Remove value', 'Path': key, 'Name': name, 'Type': typ, 'Exists': False, 'Data': None, 'CheckId': check, 'Title': title}
 
 
-def watched_item(entry, key, name, typ, data, suffix, reg, sigs, env=None, verdict_fn=verdict, opts=None):
+def watched_item(entry, key, name, typ, data, suffix, reg, sigs, env=None, verdict_fn=verdict, opts=None, kind_over=''):
     opts = opts or {}
     parts = data if isinstance(data, list) else [data]
     text = ' '.join(str(x) for x in parts).strip()
@@ -361,6 +361,9 @@ def watched_item(entry, key, name, typ, data, suffix, reg, sigs, env=None, verdi
             if (opts.get('stock_any_key') or st['key'].lower() == key.lower()) and st['data'].lower() == text.lower():
                 return None
     kind = entry['kind']
+    bare = entry.get('bare', '')
+    if kind_over == 'dll':
+        kind, bare = 'dll', 'system'
     wow = re.search(r'(?i)\\WOW6432Node\\', key) is not None
     program = text
     if entry.get('split'):
@@ -379,7 +382,7 @@ def watched_item(entry, key, name, typ, data, suffix, reg, sigs, env=None, verdi
         clsid = resolve_class_id(text, reg, env)
         if clsid:
             path = resolve_bare_path(com_server_path(clsid, reg, env, wow), wow)
-    if (kind == 'dll' and path and '\\' not in path and entry.get('bare') == 'system' and path_chars_ok(path) and not opts.get('no_bare')
+    if (kind == 'dll' and path and '\\' not in path and bare == 'system' and path_chars_ok(path) and not opts.get('no_bare')
             and (key.upper().startswith('HKLM\\') or opts.get('bare_any_hive'))):
         if not re.search(r'\.[A-Za-z0-9]{2,4}$', path):
             path += '.dll'
@@ -539,7 +542,11 @@ def watched_items(reg, sigs, errors, env=None, opts=None):
                         over = True
                         break
                     if not each:
-                        it = watched_item(e, c['Key'], c['Name'], c['Type'], c['Data'], c['Suffix'], reg, sigs, env, vf, opts)
+                        dll = str(reg.value(c['Key'], e['dllValue'], '') or '').strip() if e.get('dllValue') and not opts.get('no_dll_value') else ''
+                        if dll:
+                            it = watched_item(e, c['Key'], e['dllValue'], 'String', dll, c['Suffix'], reg, sigs, env, vf, opts, kind_over='dll')
+                        else:
+                            it = watched_item(e, c['Key'], c['Name'], c['Type'], c['Data'], c['Suffix'], reg, sigs, env, vf, opts)
                         if it is not None:
                             out.append(it)
                         continue
@@ -1243,6 +1250,19 @@ world('compatibility telemetry: the stock command', 'negative',
       [K(TC + '\\Appraiser', S('Command', '%windir%\\system32\\CompatTelRunner.exe -m:appraiser.dll -f:DoScheduledTelemetryRun', 'ExpandString'))], sigs={'compattelrunner.exe': WIN})
 world('compatibility telemetry: an added command', 'positive', [K(TC + '\\Upd', S('Command', 'C:\\ProgramData\\t.exe'), S('Nightly', 1, 'DWord'))],
       flag={'Compatibility telemetry command: Upd': 'High'}, src='Sigma telemetry_persistence')
+# Read on Windows 11 24H2 (build 26100.4946): every stock subkey holds the DLL in Binary and a function in Command.
+world('compatibility telemetry: the Windows 11 24H2 entries, a DLL and the function it runs', 'negative',
+      [K(TC + '\\Appraiser', S('Binary', 'appraiser.dll'), S('Command', 'DoScheduledTelemetryRun'), S('Network', 1, 'DWord')),
+       K(TC + '\\AppInv', S('Binary', 'aeinv.dll'), S('Command', 'UpdateSoftwareInventoryW invsvc')),
+       K(TC + '\\GenTel', S('Binary', 'GeneralTel.dll'), S('Command', 'RunGeneralTelemetry')),
+       K(TC + '\\MareBackup', S('Binary', 'aemarebackup.dll'), S('Command', 'BackupMareData'), S('Nightly', 1, 'DWord'))],
+      sigs={'appraiser.dll': WIN, 'aeinv.dll': WIN, 'generaltel.dll': WIN, 'aemarebackup.dll': WIN})
+world('compatibility telemetry: a DLL that is not part of Windows, with a function name', 'positive',
+      [K(TC + '\\Upd', S('Binary', 'C:\\ProgramData\\t.dll'), S('Command', 'Run'), S('Nightly', 1, 'DWord'))], sigs={'t.dll': UNSIGNED},
+      flag={'Compatibility telemetry command: Upd': 'High'}, src='Sigma telemetry_persistence; the Windows 11 24H2 layout of the key')
+world('compatibility telemetry: a bare DLL name in the system folder that Windows did not sign', 'positive',
+      [K(TC + '\\Upd2', S('Binary', 'upd.dll'), S('Command', 'Go'))], sigs={'upd.dll': UNSIGNED},
+      flag={'Compatibility telemetry command: Upd2': 'High'}, src='the Windows 11 24H2 layout of the key')
 # --- Winsock
 NSP = WS2 + '\\NameSpace_Catalog5\\Catalog_Entries64'
 LSP = WS2 + '\\Protocol_Catalog9\\Catalog_Entries64'
@@ -1463,6 +1483,7 @@ def wrong_variants():
         ('W20 a bare name in a key of the user is taken for the system folder', {'bare_any_hive': True}),
         ('W21 what Windows stores without a program is listed', {'no_stock': True}),
         ('W22 what Windows stores in one subkey is accepted in any', {'stock_any_key': True}),
+        ('W23 the DLL a function name belongs to is not looked at (Windows 11 24H2 telemetry)', {'no_dll_value': True}),
     ]
     caught = 0
     for name, opts in variants:
