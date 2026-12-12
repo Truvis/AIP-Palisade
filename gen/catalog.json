@@ -5500,10 +5500,9 @@
    ],
    "reboot": true,
    "admin": false,
-   "basis": "VERIFIED: Configuring additional LSA protection; Windows 11 security book (24H2 default)",
+   "basis": "VERIFIED: Configure added LSA protection (RunAsPPL 1 with UEFI lock, 2 without; on by default for new installs of Windows 11 22H2 and later that are joined to a domain or Microsoft Entra ID and can run memory integrity)",
    "refs": [
     "https://learn.microsoft.com/en-us/windows-server/security/credentials-protection-and-management/configuring-additional-lsa-protection",
-    "https://learn.microsoft.com/en-us/windows/security/book/identity-protection-advanced-credential-protection",
     "https://attack.mitre.org/techniques/T1003/001/"
    ],
    "targets": [
@@ -5817,24 +5816,25 @@
     "T1078.003"
    ],
    "risk": "Without LAPS, local admin passwords are often identical across a fleet, so one dumped hash gives pass-the-hash access everywhere.",
-   "recText": "Windows LAPS (or legacy LAPS) policy present",
+   "recText": "The policy in force backs the password up to Microsoft Entra ID or Active Directory, as this device is joined (or legacy LAPS manages it)",
    "defText": "Not configured",
    "impact": "None",
    "impactNote": "Read-only. Configure through Intune or Group Policy.",
    "profiles": [],
    "reboot": false,
    "admin": false,
-   "basis": "INFERENCE: Windows LAPS policy registry roots",
+   "basis": "VERIFIED: Windows LAPS policy settings (the four policy roots, the first that holds a value in force; BackupDirectory 0 or absent is Disabled) and the Windows LAPS overview (backup by join state)",
    "refs": [
     "https://learn.microsoft.com/en-us/windows-server/identity/laps/laps-overview",
+    "https://learn.microsoft.com/en-us/windows-server/identity/laps/laps-management-policy-settings",
     "https://attack.mitre.org/techniques/T1550/002/",
     "https://attack.mitre.org/techniques/T1078/003/"
    ],
    "eval": "Test-PlLaps",
    "applies": {
-    "domainJoined": true
+    "joined": true
    },
-   "does": "Checks that Windows LAPS manages the local administrator password.",
+   "does": "Checks that the Windows LAPS policy in force backs the local administrator password up to Microsoft Entra ID or Active Directory.",
    "effects": "Read-only. Once LAPS manages the account its password changes regularly, so retrieve it from Intune, Entra ID or Active Directory.",
    "effBasis": "INFERENCE",
    "effRefs": [],
@@ -6169,9 +6169,9 @@
    ],
    "reboot": false,
    "admin": true,
-   "basis": "VERIFIED: Windows 11 security book (default threshold 10 attempts)",
+   "basis": "VERIFIED: Account lockout policy (Windows 11: 10 failed sign-ins by default, locked out for 10 minutes, counter reset after 10 minutes)",
    "refs": [
-    "https://learn.microsoft.com/en-us/windows/security/book/identity-protection-advanced-credential-protection",
+    "https://learn.microsoft.com/en-us/windows/security/identity-protection/account-lockout-policy",
     "https://attack.mitre.org/techniques/T1110/001/",
     "https://attack.mitre.org/techniques/T1110/003/"
    ],
@@ -8342,6 +8342,7 @@
     "https://attack.mitre.org/techniques/T1542/001/"
    ],
    "eval": "Test-PlSecureBoot",
+   "vmNote": "Secure Boot is a setting of the virtual machine on its host: UEFI firmware (Hyper-V generation 2, OVMF on QEMU and KVM) with Secure Boot on. A machine that boots through a BIOS cannot have it without being created again.",
    "does": "Checks that UEFI Secure Boot is on.",
    "effects": "Read-only. Turning it on in firmware can stop unsigned boot loaders, some dual-boot setups and old option ROMs from loading.",
    "effBasis": "INFERENCE",
@@ -8375,6 +8376,7 @@
     "https://attack.mitre.org/techniques/T1542/"
    ],
    "eval": "Test-PlTpm",
+   "vmNote": "A virtual machine gets its TPM from its host: a virtual TPM switched on in the settings of the machine.",
    "does": "Checks that a TPM is present, enabled and ready.",
    "effects": "Read-only. Clearing a TPM destroys its keys (BitLocker, Windows Hello), so have recovery keys first.",
    "effBasis": "INFERENCE",
@@ -8411,6 +8413,7 @@
     "https://attack.mitre.org/techniques/T1068/"
    ],
    "eval": "Test-PlVbs",
+   "vmNote": "VBS in a virtual machine depends on what its host gives it: UEFI firmware with Secure Boot, a virtual TPM, and virtualization-based security for guests (nested virtualization on some hosts). Check the settings of the virtual machine on its host.",
    "does": "Checks that virtualization-based security is running.",
    "effects": "Read-only. VBS reserves some memory and can cost performance on older CPUs, and other hypervisors run on top of Hyper-V.",
    "effBasis": "INFERENCE",
@@ -8495,7 +8498,7 @@
     "T1550.003"
    ],
    "risk": "Credential Guard isolates NTLM hashes and Kerberos TGTs in VBS, so dumping LSASS no longer yields reusable domain credentials.",
-   "recText": "LsaCfgFlags = 1 or 2 and running",
+   "recText": "LsaCfgFlags = 1 or 2 and running, or not set and running by default",
    "defText": "On by default for Enterprise/Education 22H2+ on capable hardware",
    "impact": "Medium",
    "impactNote": "Blocks NTLMv1, MS-CHAPv2 (PEAP), unconstrained delegation and saved domain credentials in some apps. Restart required.",
@@ -8504,7 +8507,7 @@
    ],
    "reboot": true,
    "admin": false,
-   "basis": "VERIFIED: Configure Credential Guard (LsaCfgFlags 1 UEFI lock, 2 no lock; Enterprise/Education only)",
+   "basis": "VERIFIED: Configure Credential Guard (LsaCfgFlags 1 UEFI lock, 2 no lock; Enterprise/Education only; on by default from Windows 11 22H2 on devices that meet the requirements, without UEFI lock; explicitly configured values overwrite the default after a restart)",
    "refs": [
     "https://learn.microsoft.com/en-us/windows/security/identity-protection/credential-guard/",
     "https://learn.microsoft.com/en-us/windows/security/identity-protection/credential-guard/configure",
@@ -8549,6 +8552,8 @@
     ]
    },
    "runtimeFn": "Get-PlCredGuardRuntime",
+   "runtimeDefault": true,
+   "vmNote": "VBS in a virtual machine depends on what its host gives it: UEFI firmware with Secure Boot, a virtual TPM, and virtualization-based security for guests (nested virtualization on some hosts). Check the settings of the virtual machine on its host.",
    "does": "Turns on Credential Guard, which isolates domain credential secrets with virtualization-based security.",
    "effects": "NTLMv1, MS-CHAPv2 (PEAP Wi-Fi and VPN), Digest and CredSSP lose single sign-on; saved Windows credentials in Remote Desktop fail with \"Logon attempt failed\"; Kerberos unconstrained delegation and DES stop working.",
    "effBasis": "VERIFIED",
@@ -9365,6 +9370,7 @@
      "Home"
     ]
    },
+   "vmNote": "A virtual machine has no Thunderbolt or other external PCIe ports of its own: Kernel DMA Protection matters on the computer that hosts it.",
    "does": "Sets Kernel DMA Protection to block all external devices whose drivers do not support DMA remapping.",
    "effects": "By default such Thunderbolt or USB4 devices start only after sign-in or unlock; with this setting they never start, so older docks, eGPUs and capture devices stop working until the vendor updates the driver.",
    "effBasis": "VERIFIED",
@@ -9802,7 +9808,7 @@
    "basis": "VERIFIED: Policy CSP DesktopAppInstaller (not configured: link installs blocked, hash override allowed) and MSRC App Installer advisory; INFERENCE: winget admin settings keep the archive scan override off when the policy is not configured",
    "refs": [
     "https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-desktopappinstaller",
-    "https://msrc.microsoft.com/blog/2023/12/microsoft-addresses-app-installer-abuse",
+    "https://www.microsoft.com/en-us/msrc/blog/2023/12/microsoft-addresses-app-installer-abuse",
     "https://attack.mitre.org/techniques/T1204/002/",
     "https://attack.mitre.org/techniques/T1566/002/",
     "https://attack.mitre.org/techniques/T1105/"
@@ -18240,11 +18246,11 @@
    ],
    "reboot": false,
    "admin": false,
-   "basis": "INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value; first Windows build INFERENCE: first in the Windows 11 22H2 baseline and in no Windows 10 baseline; the Policy CSP page for it could not be read",
+   "basis": "INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value; first Windows build VERIFIED: LocalSecurityAuthority Policy CSP, AllowCustomSSPsAPs: Windows 11, version 22H2 [10.0.22621] and later",
    "refs": [
     "https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231",
     "https://github.com/scipag/HardeningKitty/tree/master/lists",
-    "https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-localsecurityauthority"
+    "https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-lsa"
    ],
    "targets": [
     {

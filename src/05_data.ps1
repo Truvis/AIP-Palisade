@@ -15,7 +15,7 @@ __PROFILES_JSON__
 '@
 
 # Windows client servicing table. Dates are end of security updates (yyyy-MM-dd), from Microsoft's
-# release-health and lifecycle pages (docs/WINDOWS-VERSIONS.md has the sources and the date each was read).
+# release-health and lifecycle pages (docs/RESEARCH-1.5.md, section 1.1, has the sources).
 # HomePro covers Home, Pro, Pro Education and Pro for Workstations; EntEdu covers Enterprise, Education and
 # IoT Enterprise (GA channel); Ltsc covers Enterprise LTSC/LTSB; IotLtsc, where it differs, covers IoT
 # Enterprise LTSC, which Microsoft services for ten years. Every Windows 10 and 11 release is listed, so an

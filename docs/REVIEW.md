@@ -4,6 +4,30 @@ Scope: every feature of Palisade 1.0 (then called Bulwark) and every combination
 
 Tags follow the project convention: [VERIFIED: source], [INFERENCE: basis], [ASSUMPTION: basis], [SPECULATION].
 
+## 1.17.0: the variants of Windows 11: LAPS as Windows applies it, multi-session, Credential Guard on by default, virtual machines
+
+The same two messages as 1.16.0 ("we want to also consider all the different variations of windows 11 as well") and "ok keep going". A read of the code against the editions, join states and machines Windows 11 runs on, each point checked on Microsoft Learn before it was changed.
+
+### What changed
+
+- R-165 (fixed). CRED-LAPS passed when any value stood under one of three policy roots, `BackupDirectory` 0 included, which is Disabled: the password is not backed up and every other setting is ignored. It also left out the local configuration root and did not apply to a PC joined to Microsoft Entra ID only. `Test-PlLaps` now does what Windows LAPS does (Windows LAPS policy settings, Microsoft Learn): the first of the four roots (CSP, Group Policy, `LAPS\Config`, legacy Microsoft LAPS) that holds a value is in force and the others are ignored, and the result names both. `BackupDirectory` 1 passes on a PC joined to Microsoft Entra ID, 2 on one joined to a domain; 0, not set, another value, or a directory the PC is not joined to is a Warn that says which. A legacy policy passes when `AdmPwdEnabled` is 1 on a PC joined to a domain. The check applies to a PC joined to a domain or to Microsoft Entra ID: a new key of `applies`, `joined`, in `Test-PlApplies` and in the model of `tests/combo_harness.py`.
+- R-166 (fixed). Windows Enterprise multi-session reports product type 3, the value of Windows Server (Windows Enterprise multi-session FAQ, Microsoft Learn), so UPD-SUPPORT said "Server SKU" and judged nothing. Edition `ServerRdsh`, which Palisade already counts as Enterprise, is now judged by the Enterprise dates.
+- R-167 (fixed). From Windows 11 22H2 Windows turns Credential Guard on by default on Enterprise and Education devices that meet the requirements, without UEFI lock (Configure Credential Guard, Microsoft Learn). PLAT-CG read only `LsaCfgFlags` and `EnableVirtualizationBasedSecurity`, and asked whether Credential Guard runs only after they passed, so such a device warned or failed. A check may now carry `runtimeDefault`: when every value that does not pass is not set, its runtime test is asked, and a protection that runs passes as "Not set, and running: on by default". A value that is set to something else does not pass this way, as explicitly configured values replace the default at the next restart. In `Invoke-PlCheck` and in the model of `tests/item_harness.py`, whose "stock" world now has both runtime answers for such a check.
+- R-168 (fixed). PLAT-VBS named running services 1 to 4 and showed 5 to 7 as "Service 5". They are now named as "Enable memory integrity" (Microsoft Learn) lists them: kernel-mode hardware-enforced stack protection, the same in audit mode, and hypervisor-enforced paging translation.
+- R-169 (fixed). An edition Palisade does not know (family `Other`: Surface Hub, HoloLens and the like) was judged by the dates of Home and Pro without saying so. UPD-SUPPORT now warns, names the edition and gives the Home and Pro date as a hint.
+- R-170 (fixed). The Windows line of a report took its architecture from the PowerShell process: x86 in a 32-bit PowerShell on 64-bit Windows, AMD64 in an x64 PowerShell on Arm. `Get-PlOsArch` reads the system environment, which names the architecture of Windows.
+- Virtual machines: `Get-PlOsInfo` tells one from the maker and model (`Test-PlVirtualModel`; `HypervisorPresent` is also true on a physical PC that runs Hyper-V or VBS). Five checks whose fix on a virtual machine is a setting on its host (PLAT-SECUREBOOT, PLAT-TPM, PLAT-VBS, PLAT-CG, PLAT-DMA) carry a note, `vmNote`, added to the detail when they fail or warn there. No status changes.
+- R-171 (fixed). Links: of the 284 links of the catalog, read from this PC, one answered 404 (the Policy CSP page of the local security authority, now `policy-csp-lsa`, which also confirms that AllowCustomSSPsAPs needs Windows 11 22H2, so that basis is VERIFIED), the MSRC post on App Installer abuse led to the blog's index (it moved to microsoft.com/msrc), and the "Windows 11 security book" link of ACCT-LOCKOUT and CRED-LSAPPL led to a general page, so neither stated what the basis claimed. ACCT-LOCKOUT now cites "Account lockout policy" (10 attempts, 10 minutes by default on Windows 11) and CRED-LSAPPL "Configure added LSA protection" alone. `docs/COVERAGE.md` said Redirection Guard was not covered; MSB-10660 covers it. A comment of `src/05_data.ps1` named a `docs/WINDOWS-VERSIONS.md` that never existed; the sources of the release table are in `docs/RESEARCH-1.5.md`.
+
+### Decided
+
+- S mode is not detected: Windows in S mode runs only apps from the Store, so Palisade cannot run there at all.
+- Memory integrity and LSA protection are not given `runtimeDefault`: Microsoft's pages do not say that Windows leaves their values unset when it turns them on by default, and a pass on that ground would be a guess.
+- The baseline checks of LAPS (MSB-10701 to MSB-10703) still read the Group Policy root only: they compare the baseline GPO, as Policy Analyzer does. Reading the CSP root of a PC managed by Intune is part of reading MDM policy in general, which is left for a release of its own.
+- A virtual machine's checks are not N/A: a guest can have Secure Boot, a TPM and VBS, and one without them lacks the protection all the same.
+
+### Checked
+
 ## 1.15.0: hiding places, rootkit cross-checks and the LOLDrivers list
 
 Two messages: "Is there any other security scans and checks we could do? rootkit checks? can we research forums and articles on where bad things can hide and do a scan against them?" and "include the vulnerable driver list too". `docs/RESEARCH-1.15.md` lists every place with its sources.

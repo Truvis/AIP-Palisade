@@ -18,7 +18,7 @@ R_SMBHARD = 'https://learn.microsoft.com/en-us/windows-server/storage/file-serve
 R_SMBSIGN = 'https://learn.microsoft.com/en-us/windows-server/storage/file-server/smb-signing'
 R_SMBGUEST = 'https://learn.microsoft.com/en-us/windows-server/storage/file-server/enable-insecure-guest-logons-smb2-and-smb3'
 R_LSA = 'https://learn.microsoft.com/en-us/windows-server/security/credentials-protection-and-management/configuring-additional-lsa-protection'
-R_SECBOOK = 'https://learn.microsoft.com/en-us/windows/security/book/identity-protection-advanced-credential-protection'
+R_LOCKOUT = 'https://learn.microsoft.com/en-us/windows/security/identity-protection/account-lockout-policy'
 R_CG = 'https://learn.microsoft.com/en-us/windows/security/identity-protection/credential-guard/'
 R_CGCFG = 'https://learn.microsoft.com/en-us/windows/security/identity-protection/credential-guard/configure'
 R_VDB_KB = 'https://support.microsoft.com/help/5020779'
@@ -55,6 +55,7 @@ R_ACSC = 'https://www.cyber.gov.au/publication/hardening-microsoft-windows-11-wo
 R_GPSB = 'https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-gpsb/958053ae-5397-4f96-977f-b7700ee461ec'
 R_UACPROMPT = 'https://learn.microsoft.com/en-us/windows/device-security/security-policy-settings/user-account-control-behavior-of-the-elevation-prompt-for-administrators-in-admin-approval-mode'
 R_LAPS = 'https://learn.microsoft.com/en-us/windows-server/identity/laps/laps-overview'
+R_LAPS_POLICY = 'https://learn.microsoft.com/en-us/windows-server/identity/laps/laps-management-policy-settings'
 R_26H2 = 'https://support.microsoft.com/kb/5121794'
 # Verified with WebFetch on 2026-12-02 (page titles confirmed)
 R_PSLOG = 'https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/about/about_logging_windows'
@@ -89,7 +90,7 @@ R_WSUS = 'https://learn.microsoft.com/en-us/windows-server/administration/window
 R_T1490 = 'https://attack.mitre.org/techniques/T1490/'
 # Verified with WebFetch/WebSearch on 2026-12-03 (1.3 gap research against CIS Windows 11 and Microsoft docs)
 R_APPINST = 'https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-desktopappinstaller'
-R_APPINSTABUSE = 'https://msrc.microsoft.com/blog/2023/12/microsoft-addresses-app-installer-abuse'
+R_APPINSTABUSE = 'https://www.microsoft.com/en-us/msrc/blog/2023/12/microsoft-addresses-app-installer-abuse'
 R_DOTNETTLS = 'https://learn.microsoft.com/en-us/dotnet/framework/network-programming/tls'
 R_SMBNTLM = 'https://learn.microsoft.com/en-us/windows-server/storage/file-server/smb-ntlm-blocking'
 R_WPP = 'https://learn.microsoft.com/en-us/windows/modern-print/windows-protected-print-mode/windows-protected-print-mode'
@@ -193,7 +194,7 @@ CHECKS = []
 def chk(id, cat, title, sev, attack, risk, rec_text, def_text, impact, impact_note, profiles,
         targets=None, eval_=None, targetsFn=None, toggle=None, reboot=False, admin=False,
         applies=None, basis='INFERENCE', refs=None, stage=None, runtimeFn=None,
-        dynAllow=None, info=False, data=None):
+        dynAllow=None, info=False, data=None, runtimeDefault=False, vmNote=None):
     c = {'id': id, 'cat': cat, 'title': title, 'sev': sev, 'attack': attack, 'risk': risk,
          'recText': rec_text, 'defText': def_text, 'impact': impact, 'impactNote': impact_note,
          'profiles': profiles, 'reboot': reboot, 'admin': admin, 'basis': basis,
@@ -205,7 +206,17 @@ def chk(id, cat, title, sev, attack, risk, rec_text, def_text, impact, impact_no
     if applies: c['applies'] = applies
     if stage: c['stage'] = stage
     if runtimeFn: c['runtimeFn'] = runtimeFn
+    # runtimeDefault: Windows may turn the protection on by default without setting the values the check reads.
+    # When every value that does not pass is not set and runtimeFn says it runs, the check passes.
+    if runtimeDefault:
+        assert runtimeFn and targets, id + ': runtimeDefault needs runtimeFn and targets'
+        c['runtimeDefault'] = True
     if dynAllow: c['dynAllow'] = dynAllow
+    # vmNote: added to the detail when the check fails or warns on a virtual machine, where the fix is a setting
+    # of the machine on its host.
+    if vmNote:
+        assert vmNote.isascii() and vmNote.endswith('.'), id + ': vmNote is a sentence of ASCII'
+        c['vmNote'] = vmNote
     if info: c['info'] = True
     if data is not None: c['data'] = data
     CHECKS.append(c)
@@ -216,6 +227,7 @@ N = []
 DEFENDER = {'defender': True}
 NOTHOME = {'notFamilies': ['Home']}
 DOMAIN = {'domainJoined': True}
+JOINED = {'joined': True}  # joined to a domain or to Microsoft Entra ID
 WINFW = {'windowsFirewall': True}
 
 HK_POL_SYS = r'HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System'
@@ -753,7 +765,7 @@ chk('CRED-LSAPPL', 'CRED', 'LSA protection (LSASS as a protected process)', 'Hig
     'Third-party LSA plug-ins/drivers that do not meet Microsoft signing requirements fail to load (some smart-card and SSO agents). Restart required. Turning it off (RunAsPPL = 0) has no effect while the UEFI lock (value 1) is in place; that needs Microsoft\'s LSA protected process opt-out tool.', E,
     targets=[reg(HK_LSA, 'RunAsPPL', 2, eff=None, cmp='in', ok=[1, 2], absentStatus='Warn', noDefault=True, off=0)],
     toggle='LSA protection on', reboot=True, runtimeFn='Get-PlLsaPplRuntime',
-    basis='VERIFIED: Configuring additional LSA protection; Windows 11 security book (24H2 default)', refs=[R_LSA, R_SECBOOK])
+    basis='VERIFIED: Configure added LSA protection (RunAsPPL 1 with UEFI lock, 2 without; on by default for new installs of Windows 11 22H2 and later that are joined to a domain or Microsoft Entra ID and can run memory integrity)', refs=[R_LSA])
 chk('CRED-WDIGEST', 'CRED', 'WDigest cleartext credential caching disabled', 'Critical', ['T1003.001', 'T1112'],
     'UseLogonCredential = 1 makes LSASS keep cleartext passwords for WDigest. Attackers set it, then wait for the next logon to harvest cleartext.',
     'UseLogonCredential absent or 0', 'Absent (off since Windows 8.1)', 'Low', 'No expected breakage.', E,
@@ -786,8 +798,8 @@ chk('CRED-AUTOLOGON', 'CRED', 'No automatic logon with a stored cleartext passwo
     basis='INFERENCE: Winlogon AutoAdminLogon/DefaultPassword')
 chk('CRED-LAPS', 'CRED', 'Windows LAPS manages a local administrator password', 'Medium', ['T1550.002', 'T1078.003'],
     'Without LAPS, local admin passwords are often identical across a fleet, so one dumped hash gives pass-the-hash access everywhere.',
-    'Windows LAPS (or legacy LAPS) policy present', 'Not configured', 'None', 'Read-only. Configure through Intune or Group Policy.', N,
-    eval_='Test-PlLaps', applies=DOMAIN, basis='INFERENCE: Windows LAPS policy registry roots', refs=[R_LAPS])
+    'The policy in force backs the password up to Microsoft Entra ID or Active Directory, as this device is joined (or legacy LAPS manages it)', 'Not configured', 'None', 'Read-only. Configure through Intune or Group Policy.', N,
+    eval_='Test-PlLaps', applies=JOINED, basis='VERIFIED: Windows LAPS policy settings (the four policy roots, the first that holds a value in force; BackupDirectory 0 or absent is Disabled) and the Windows LAPS overview (backup by join state)', refs=[R_LAPS, R_LAPS_POLICY])
 chk('CRED-URA', 'CRED', 'Sensitive privileges held only by expected principals', 'High', ['T1134', 'T1068', 'T1003'],
     'Extra holders of SeDebug, SeImpersonate, SeLoadDriver, SeBackup/Restore, SeTakeOwnership, SeTcb or SeCreateToken can escalate to SYSTEM or read any file. Unexpected grants are a persistence trick.',
     'Only Windows default holders', 'Administrators and built-in service SIDs', 'None', 'Read-only. Review with secpol.msc > User Rights Assignment.', N,
@@ -827,7 +839,7 @@ chk('ACCT-LOCKOUT', 'ACCT', 'Account lockout after 10 or fewer failed attempts',
     'LockoutBadCount 1-10; LockoutDuration >= 15; ResetLockoutCount >= 15', '10 attempts / 10 minutes on new Windows 11 installs', 'Low', 'Locked-out users wait out the duration.', E,
     targets=[sp('LockoutBadCount', 10, cmp='range', ok=[1, 10], def_=10), sp('LockoutDuration', 15, cmp='ge', def_=10),
              sp('ResetLockoutCount', 15, cmp='ge', def_=10)], admin=True,
-    basis='VERIFIED: Windows 11 security book (default threshold 10 attempts)', refs=[R_SECBOOK])
+    basis='VERIFIED: Account lockout policy (Windows 11: 10 failed sign-ins by default, locked out for 10 minutes, counter reset after 10 minutes)', refs=[R_LOCKOUT])
 chk('ACCT-INACTIVITY', 'ACCT', 'Screen locks after 15 minutes of inactivity', 'Low', ['T1078'],
     'An unlocked, unattended session gives anyone at the keyboard the user\'s full access.',
     'InactivityTimeoutSecs 1-900', 'Not configured', 'Low', 'The session locks after idle time.', E,
@@ -1055,15 +1067,17 @@ chk('LOG-SYSMON', 'LOG', 'Sysmon telemetry present', 'Info', ['T1059', 'T1055'],
 chk('PLAT-SECUREBOOT', 'PLAT', 'UEFI Secure Boot enabled', 'High', ['T1542.003', 'T1542.001'],
     'Secure Boot stops unsigned bootloaders and bootkits (BlackLotus-class) from loading before the OS and its defenses.',
     'Secure Boot on', 'On for Windows 11-certified hardware', 'None', 'Read-only. Enable in UEFI firmware settings.', N,
+    vmNote='Secure Boot is a setting of the virtual machine on its host: UEFI firmware (Hyper-V generation 2, OVMF on QEMU and KVM) with Secure Boot on. A machine that boots through a BIOS cannot have it without being created again.',
     eval_='Test-PlSecureBoot', basis='INFERENCE: SecureBoot\\State UEFISecureBootEnabled value')
 chk('PLAT-TPM', 'PLAT', 'TPM present and ready', 'Medium', ['T1542'],
     'The TPM anchors BitLocker, Credential Guard, Windows Hello and measured boot.',
     'TPM 2.0 enabled and activated', 'Required by Windows 11', 'None', 'Read-only (firmware).', N, eval_='Test-PlTpm', admin=True,
+    vmNote='A virtual machine gets its TPM from its host: a virtual TPM switched on in the settings of the machine.',
     basis='INFERENCE: Win32_Tpm (root\\CIMV2\\Security\\MicrosoftTpm)')
 chk('PLAT-VBS', 'PLAT', 'Virtualization-based security running', 'Medium', ['T1003.001', 'T1068'],
     'VBS hosts Credential Guard and memory integrity in a hypervisor-isolated environment the kernel cannot tamper with.',
     'VirtualizationBasedSecurityStatus = 2 (running)', 'Running on many new Windows 11 devices', 'None', 'Read-only; enabled by HVCI or Credential Guard below.', N,
-    eval_='Test-PlVbs', basis='VERIFIED: Enable memory integrity (Win32_DeviceGuard fields)', refs=[R_HVCI])
+    eval_='Test-PlVbs', basis='VERIFIED: Enable memory integrity (Win32_DeviceGuard fields)', refs=[R_HVCI], vmNote='VBS in a virtual machine depends on what its host gives it: UEFI firmware with Secure Boot, a virtual TPM, and virtualization-based security for guests (nested virtualization on some hosts). Check the settings of the virtual machine on its host.')
 chk('PLAT-HVCI', 'PLAT', 'Memory integrity (HVCI) enabled', 'High', ['T1068', 'T1014', 'T1543.003'],
     'HVCI enforces kernel code integrity from the hypervisor, which blocks unsigned and many vulnerable drivers and kernel code injection.',
     'HypervisorEnforcedCodeIntegrity Enabled = 1 and running', 'On for many new Windows 11 installs on capable hardware', 'Medium',
@@ -1074,12 +1088,12 @@ chk('PLAT-HVCI', 'PLAT', 'Memory integrity (HVCI) enabled', 'High', ['T1068', 'T
     basis='VERIFIED: Enable memory integrity (registry method)', refs=[R_HVCI])
 chk('PLAT-CG', 'PLAT', 'Credential Guard running', 'High', ['T1003.001', 'T1550.002', 'T1550.003'],
     'Credential Guard isolates NTLM hashes and Kerberos TGTs in VBS, so dumping LSASS no longer yields reusable domain credentials.',
-    'LsaCfgFlags = 1 or 2 and running', 'On by default for Enterprise/Education 22H2+ on capable hardware', 'Medium',
+    'LsaCfgFlags = 1 or 2 and running, or not set and running by default', 'On by default for Enterprise/Education 22H2+ on capable hardware', 'Medium',
     'Blocks NTLMv1, MS-CHAPv2 (PEAP), unconstrained delegation and saved domain credentials in some apps. Restart required.', S,
     targets=[reg(HK_LSA, 'LsaCfgFlags', 2, eff=None, cmp='in', ok=[1, 2], absentStatus='Warn', noDefault=True),
              reg(r'HKLM\SYSTEM\CurrentControlSet\Control\DeviceGuard', 'EnableVirtualizationBasedSecurity', 1, eff=0, noDefault=True)],
-    reboot=True, runtimeFn='Get-PlCredGuardRuntime', applies={'families': ['Enterprise', 'Education', 'LTSC']},
-    basis='VERIFIED: Configure Credential Guard (LsaCfgFlags 1 UEFI lock, 2 no lock; Enterprise/Education only)', refs=[R_CG, R_CGCFG])
+    reboot=True, runtimeFn='Get-PlCredGuardRuntime', runtimeDefault=True, vmNote='VBS in a virtual machine depends on what its host gives it: UEFI firmware with Secure Boot, a virtual TPM, and virtualization-based security for guests (nested virtualization on some hosts). Check the settings of the virtual machine on its host.', applies={'families': ['Enterprise', 'Education', 'LTSC']},
+    basis='VERIFIED: Configure Credential Guard (LsaCfgFlags 1 UEFI lock, 2 no lock; Enterprise/Education only; on by default from Windows 11 22H2 on devices that meet the requirements, without UEFI lock; explicitly configured values overwrite the default after a restart)', refs=[R_CG, R_CGCFG])
 chk('PLAT-VDB', 'PLAT', 'Microsoft vulnerable driver blocklist enabled', 'High', ['T1068', 'T1014'],
     'Blocks known-vulnerable signed drivers that BYOVD attacks load to kill EDR or gain kernel code execution.',
     'VulnerableDriverBlocklistEnable = 1', 'On by default from Windows 11 22H2', 'Low', 'Rarely blocks an old hardware driver. Restart required.', E,
@@ -1179,7 +1193,8 @@ chk('PLAT-DMA', 'PLAT', 'Kernel DMA Protection blocks incompatible external devi
     'DeviceEnumerationPolicy = 0 (block all incompatible devices)', '1: incompatible devices start only after sign-in or unlock', 'Medium',
     'Docks, eGPUs and capture devices whose drivers lack DMA remapping stop working until the vendor ships a compatible driver. Only effective where the firmware supports Kernel DMA Protection.', S,
     targets=[reg(r'HKLM\SOFTWARE\Policies\Microsoft\Windows\Kernel DMA Protection', 'DeviceEnumerationPolicy', 0, eff=1, cmp='in', ok=[0])],
-    applies=NOTHOME, basis='VERIFIED: Policy CSP DmaGuard DeviceEnumerationPolicy (0 block all, 1 default, 2 allow all; Pro and above, build 17763+)', refs=[R_DMA])
+    applies=NOTHOME, basis='VERIFIED: Policy CSP DmaGuard DeviceEnumerationPolicy (0 block all, 1 default, 2 allow all; Pro and above, build 17763+)', refs=[R_DMA],
+    vmNote='A virtual machine has no Thunderbolt or other external PCIe ports of its own: Kernel DMA Protection matters on the computer that hosts it.')
 chk('PLAT-SPECEXEC', 'PLAT', 'Spectre/Meltdown kernel mitigations not disabled', 'High', ['T1212', 'T1068'],
     'FeatureSettingsOverride with bit 0 or 1 set turns off the Windows mitigations for CVE-2017-5715 (Spectre variant 2) and CVE-2017-5754 (Meltdown), so unprivileged code can read kernel or other-process memory on affected CPUs. It is usually set to win back performance.',
     'FeatureSettingsOverride bits 0 and 1 clear (or the values absent)', 'Absent: mitigations on for client Windows', 'None',
@@ -1683,7 +1698,7 @@ MSB_FIRST_BUILD = [
     (r'HKLM\SOFTWARE\Policies\Microsoft\Windows\DeviceGuard', ['ConfigureKernelShadowStacksLaunch'],
      22621, 'VERIFIED: Kernel-mode Hardware-enforced Stack Protection needs the Windows 11 2022 update or newer', R_KSS),
     (r'HKLM\Software\Policies\Microsoft\Windows\System', ['AllowCustomSSPsAPs'],
-     22621, 'INFERENCE: first in the Windows 11 22H2 baseline and in no Windows 10 baseline; the Policy CSP page for it could not be read', R_CSP + 'localsecurityauthority'),
+     22621, 'VERIFIED: LocalSecurityAuthority Policy CSP, AllowCustomSSPsAPs: Windows 11, version 22H2 [10.0.22621] and later', R_CSP + 'lsa'),
     (r'HKLM\Software\Policies\Microsoft\Windows NT\DNSClient', ['EnableNetbios'],
      22000, 'VERIFIED: Microsoft Networking blog, a setting of the Windows 11 DNS client', R_NBNS),
     (r'HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\LAPS', ['BackupDirectory', 'ADBackupDSRMPassword', 'ADPasswordEncryptionEnabled'],

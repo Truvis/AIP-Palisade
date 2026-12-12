@@ -253,6 +253,21 @@ Describe 'Windows releases and their end of security updates' {
         Set-TestOs -Build 26100 -Family 'Server' -EditionId 'ServerStandard' -ProductType 3
         (Test-PlOsSupport -Check $null -Inventory $null).Status | Should -Be 'Info'
     }
+
+    It 'warns about an edition whose servicing it does not know instead of taking the dates of Home and Pro for it' {
+        Set-TestOs -Build 26100 -Family 'Other' -EditionId 'PPIPro'
+        $r = Test-PlOsSupport -Check $null -Inventory $null
+        $r.Status | Should -Be 'Warn'
+        $r.Current | Should -Match 'edition PPIPro is not one whose servicing Palisade knows'
+        $r.Detail | Should -Match '^Home and Pro of this release get security updates until \d{4}-\d{2}-\d{2}\.'
+    }
+
+    It 'judges Windows Enterprise multi-session, which reports product type 3, by the Enterprise column' {
+        Set-TestOs -Build 26100 -Family 'Enterprise' -EditionId 'ServerRdsh' -ProductType 3
+        $r = Test-PlOsSupport -Check $null -Inventory $null
+        $r.Status | Should -Not -Be 'Info'
+        $r.Current | Should -Match '\(Enterprise\), build 26100'
+    }
 }
 
 Describe 'A check for a setting that only newer Windows has does not apply to older Windows' {

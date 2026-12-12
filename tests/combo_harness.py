@@ -699,6 +699,8 @@ def applies(check, os):
         return False
     if a.get('domainJoined') and not os['domain']:
         return False
+    if a.get('joined') and not (os['domain'] or os.get('entra')):
+        return False
     if a.get('defender') and not os['defender']:
         return False
     if a.get('windowsFirewall') and not os['winfw']:

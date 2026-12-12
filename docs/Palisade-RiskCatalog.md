@@ -1,6 +1,6 @@
 # Palisade risk catalog
 
-Palisade 1.15.0. 587 checks across 17 categories. Severity reflects the risk of the insecure state; Impact reflects the likelihood that the recommended setting breaks something. Technique IDs are validated against MITRE Enterprise ATT&CK v20.1.
+Palisade 1.17.0. 587 checks across 17 categories. Severity reflects the risk of the insecure state; Impact reflects the likelihood that the recommended setting breaks something. Technique IDs are validated against MITRE Enterprise ATT&CK v20.1.
 
 | Category | Checks |
 |---|---|
@@ -1981,7 +1981,7 @@ Palisade 1.15.0. 587 checks across 17 categories. Severity reflects the risk of 
 | CRED-CACHED | Medium | Cached domain logons limited | T1003.005 | CachedLogonsCount <= 4 (ACSC: 1) | 10 | Medium | Essential, Strict |
 | CRED-CREDSSP | Medium | CredSSP encryption oracle remediation: force updated clients | T1557 | AllowEncryptionOracle = 0 | Mitigated (1) | Low | Essential, Strict, Baseline |
 | CRED-AUTOLOGON | Critical | No automatic logon with a stored cleartext password | T1552.002 | DefaultPassword absent; AutoAdminLogon = 0 | Absent | Medium | Essential, Strict |
-| CRED-LAPS | Medium | Windows LAPS manages a local administrator password | T1550.002, T1078.003 | Windows LAPS (or legacy LAPS) policy present | Not configured | None |  |
+| CRED-LAPS | Medium | Windows LAPS manages a local administrator password | T1550.002, T1078.003 | The policy in force backs the password up to Microsoft Entra ID or Active Directory, as this device is joined (or legacy LAPS manages it) | Not configured | None |  |
 | CRED-URA | High | Sensitive privileges held only by expected principals | T1134, T1068, T1003 | Only Windows default holders | Administrators and built-in service SIDs | None |  |
 | CRED-DENYNET | High | Local accounts denied network logon (domain-joined) | T1550.002, T1021.002 | SeDenyNetworkLogonRight includes *S-1-5-113 | Not configured | High |  |
 | CRED-ARSO | Low | No automatic sign-in after restarts (ARSO) | T1003.004 | DisableAutomaticRestartSignOn = 1 | Not configured: ARSO on for client editions | Low | Essential, Strict, Baseline |
@@ -2004,9 +2004,8 @@ Palisade 1.15.0. 587 checks across 17 categories. Severity reflects the risk of 
 
 **ATT&CK:** T1003.001 LSASS Memory
 
-**Basis:** VERIFIED: Configuring additional LSA protection; Windows 11 security book (24H2 default)
+**Basis:** VERIFIED: Configure added LSA protection (RunAsPPL 1 with UEFI lock, 2 without; on by default for new installs of Windows 11 22H2 and later that are joined to a domain or Microsoft Entra ID and can run memory integrity)
 - https://learn.microsoft.com/en-us/windows-server/security/credentials-protection-and-management/configuring-additional-lsa-protection
-- https://learn.microsoft.com/en-us/windows/security/book/identity-protection-advanced-credential-protection
 - https://attack.mitre.org/techniques/T1003/001/
 
 ### CRED-WDIGEST - WDigest cleartext credential caching disabled
@@ -2112,7 +2111,7 @@ Palisade 1.15.0. 587 checks across 17 categories. Severity reflects the risk of 
 
 **Risk.** Without LAPS, local admin passwords are often identical across a fleet, so one dumped hash gives pass-the-hash access everywhere.
 
-**What it does.** Checks that Windows LAPS manages the local administrator password.
+**What it does.** Checks that the Windows LAPS policy in force backs the local administrator password up to Microsoft Entra ID or Active Directory.
 
 **Side effects (inferred).** Read-only. Once LAPS manages the account its password changes regularly, so retrieve it from Intune, Entra ID or Active Directory.
 
@@ -2120,8 +2119,9 @@ Palisade 1.15.0. 587 checks across 17 categories. Severity reflects the risk of 
 
 **ATT&CK:** T1550.002 Pass the Hash; T1078.003 Local Accounts
 
-**Basis:** INFERENCE: Windows LAPS policy registry roots
+**Basis:** VERIFIED: Windows LAPS policy settings (the four policy roots, the first that holds a value in force; BackupDirectory 0 or absent is Disabled) and the Windows LAPS overview (backup by join state)
 - https://learn.microsoft.com/en-us/windows-server/identity/laps/laps-overview
+- https://learn.microsoft.com/en-us/windows-server/identity/laps/laps-management-policy-settings
 - https://attack.mitre.org/techniques/T1550/002/
 - https://attack.mitre.org/techniques/T1078/003/
 
@@ -2339,8 +2339,8 @@ Palisade 1.15.0. 587 checks across 17 categories. Severity reflects the risk of 
 
 **ATT&CK:** T1110.001 Password Guessing; T1110.003 Password Spraying
 
-**Basis:** VERIFIED: Windows 11 security book (default threshold 10 attempts)
-- https://learn.microsoft.com/en-us/windows/security/book/identity-protection-advanced-credential-protection
+**Basis:** VERIFIED: Account lockout policy (Windows 11: 10 failed sign-ins by default, locked out for 10 minutes, counter reset after 10 minutes)
+- https://learn.microsoft.com/en-us/windows/security/identity-protection/account-lockout-policy
 - https://attack.mitre.org/techniques/T1110/001/
 - https://attack.mitre.org/techniques/T1110/003/
 
@@ -2924,7 +2924,7 @@ Palisade 1.15.0. 587 checks across 17 categories. Severity reflects the risk of 
 
 **Basis:** VERIFIED: Policy CSP DesktopAppInstaller (not configured: link installs blocked, hash override allowed) and MSRC App Installer advisory; INFERENCE: winget admin settings keep the archive scan override off when the policy is not configured
 - https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-desktopappinstaller
-- https://msrc.microsoft.com/blog/2023/12/microsoft-addresses-app-installer-abuse
+- https://www.microsoft.com/en-us/msrc/blog/2023/12/microsoft-addresses-app-installer-abuse
 - https://attack.mitre.org/techniques/T1204/002/
 - https://attack.mitre.org/techniques/T1566/002/
 - https://attack.mitre.org/techniques/T1105/
@@ -3476,7 +3476,7 @@ Palisade 1.15.0. 587 checks across 17 categories. Severity reflects the risk of 
 | PLAT-TPM | Medium | TPM present and ready | T1542 | TPM 2.0 enabled and activated | Required by Windows 11 | None |  |
 | PLAT-VBS | Medium | Virtualization-based security running | T1003.001, T1068 | VirtualizationBasedSecurityStatus = 2 (running) | Running on many new Windows 11 devices | None |  |
 | PLAT-HVCI | High | Memory integrity (HVCI) enabled | T1068, T1014, T1543.003 | HypervisorEnforcedCodeIntegrity Enabled = 1 and running | On for many new Windows 11 installs on capable hardware | Medium | Strict |
-| PLAT-CG | High | Credential Guard running | T1003.001, T1550.002, T1550.003 | LsaCfgFlags = 1 or 2 and running | On by default for Enterprise/Education 22H2+ on capable hardware | Medium | Strict |
+| PLAT-CG | High | Credential Guard running | T1003.001, T1550.002, T1550.003 | LsaCfgFlags = 1 or 2 and running, or not set and running by default | On by default for Enterprise/Education 22H2+ on capable hardware | Medium | Strict |
 | PLAT-VDB | High | Microsoft vulnerable driver blocklist enabled | T1068, T1014 | VulnerableDriverBlocklistEnable = 1 | On by default from Windows 11 22H2 | Low | Essential, Strict |
 | PLAT-SAC | Info | Smart App Control state | T1204.002 | On (1) where usable | Evaluation on clean installs | None |  |
 | PLAT-BCD | Critical | Boot configuration not weakened (signing, debug, recovery) | T1553.006, T1014, T1542, T1490 | testsigning/nointegritychecks/debug not set; recovery enabled; boot status policy not IgnoreAllFailures | Not set / recovery enabled | None |  |
@@ -3574,7 +3574,7 @@ Palisade 1.15.0. 587 checks across 17 categories. Severity reflects the risk of 
 
 **ATT&CK:** T1003.001 LSASS Memory; T1550.002 Pass the Hash; T1550.003 Pass the Ticket
 
-**Basis:** VERIFIED: Configure Credential Guard (LsaCfgFlags 1 UEFI lock, 2 no lock; Enterprise/Education only)
+**Basis:** VERIFIED: Configure Credential Guard (LsaCfgFlags 1 UEFI lock, 2 no lock; Enterprise/Education only; on by default from Windows 11 22H2 on devices that meet the requirements, without UEFI lock; explicitly configured values overwrite the default after a restart)
 - https://learn.microsoft.com/en-us/windows/security/identity-protection/credential-guard/
 - https://learn.microsoft.com/en-us/windows/security/identity-protection/credential-guard/configure
 - https://attack.mitre.org/techniques/T1003/001/
@@ -6890,10 +6890,10 @@ Palisade 1.15.0. 587 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value; first Windows build INFERENCE: first in the Windows 11 22H2 baseline and in no Windows 10 baseline; the Policy CSP page for it could not be read
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value; first Windows build VERIFIED: LocalSecurityAuthority Policy CSP, AllowCustomSSPsAPs: Windows 11, version 22H2 [10.0.22621] and later
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
-- https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-localsecurityauthority
+- https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-lsa
 
 ### MSB-10686 - Logon: Enumerate local users on domain-joined computers
 

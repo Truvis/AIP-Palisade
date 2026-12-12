@@ -2014,6 +2014,112 @@ Describe 'Reads that fail are said, never taken as safe (1.13.0)' {
         Mock Get-PlOsInfo { [pscustomobject]@{ Build = 19045; Family = 'Professional'; DomainJoined = $false; FactErrors = '' } }
         (Test-PlApplies -Check (Get-PlCheckById 'NET-LDAPSIGN')).Reason | Should -BeExactly 'Domain-joined devices only'
     }
+    It 'applies LAPS to a device joined to a domain or to Microsoft Entra ID, and to nothing else' -TestCases @(
+        @{ Ad = $true; Entra = $false; Applies = $true; Reason = '' }
+        @{ Ad = $false; Entra = $true; Applies = $true; Reason = '' }
+        @{ Ad = $true; Entra = $true; Applies = $true; Reason = '' }
+        @{ Ad = $false; Entra = $false; Applies = $false; Reason = 'Devices joined to a domain or to Microsoft Entra ID only' }
+        @{ Ad = $null; Entra = $true; Applies = $true; Reason = '' }
+        @{ Ad = $null; Entra = $false; Applies = $false; Reason = 'For devices joined to a domain or to Microsoft Entra ID; whether this one is joined to a domain could not be read (WMI down)' }
+    ) {
+        param($Ad, $Entra, $Applies, $Reason)
+        $script:JoinOs = [pscustomobject]@{ Build = 26100; Family = 'Enterprise'; DomainJoined = $Ad; EntraJoined = $Entra; FactErrors = 'WMI down' }
+        Mock Get-PlOsInfo { $script:JoinOs }
+        $a = Test-PlApplies -Check (Get-PlCheckById 'CRED-LAPS')
+        $a.Applies | Should -Be $Applies
+        $a.Reason | Should -BeExactly $Reason
+    }
+    It 'passes LAPS only where the policy in force backs the password up as this device can: <Case>' -TestCases @(
+        @{ Case = 'no policy'; Roots = @{}; Ad = $true; Entra = $false; Status = 'Warn'; Text = '^No LAPS policy found$' }
+        @{ Case = 'Group Policy, Active Directory'; Roots = @{ GPO = @{ BackupDirectory = 2 } }; Ad = $true; Entra = $false; Status = 'Pass'; Text = '^Windows LAPS \(Group Policy\): the password is backed up to Active Directory \(BackupDirectory 2\)\.$' }
+        @{ Case = 'Group Policy, Active Directory, not joined'; Roots = @{ GPO = @{ BackupDirectory = 2 } }; Ad = $false; Entra = $true; Status = 'Warn'; Text = 'not joined to a domain' }
+        @{ Case = 'CSP, Entra ID'; Roots = @{ CSP = @{ BackupDirectory = 1 } }; Ad = $false; Entra = $true; Status = 'Pass'; Text = 'Microsoft Entra ID \(BackupDirectory 1\)' }
+        @{ Case = 'CSP, Entra ID, not joined'; Roots = @{ CSP = @{ BackupDirectory = 1 } }; Ad = $true; Entra = $false; Status = 'Warn'; Text = 'not joined to Microsoft Entra ID' }
+        @{ Case = 'BackupDirectory 0'; Roots = @{ GPO = @{ BackupDirectory = 0; PasswordLength = 20 } }; Ad = $true; Entra = $false; Status = 'Warn'; Text = 'BackupDirectory is 0 \(Disabled\)' }
+        @{ Case = 'BackupDirectory not set'; Roots = @{ GPO = @{ PasswordLength = 20 } }; Ad = $true; Entra = $false; Status = 'Warn'; Text = 'BackupDirectory is not set \(Disabled\)' }
+        @{ Case = 'an unknown BackupDirectory'; Roots = @{ GPO = @{ BackupDirectory = 7 } }; Ad = $true; Entra = $false; Status = 'Warn'; Text = 'BackupDirectory 7 is not one of the values' }
+        @{ Case = 'CSP wins over Group Policy'; Roots = @{ CSP = @{ PasswordLength = 20 }; GPO = @{ BackupDirectory = 2 } }; Ad = $true; Entra = $false; Status = 'Warn'; Text = '^Windows LAPS \(MDM/CSP\): BackupDirectory is not set.*Also set, and ignored while this one is: Windows LAPS \(Group Policy\)\.$' }
+        @{ Case = 'local configuration'; Roots = @{ Local = @{ BackupDirectory = 2 } }; Ad = $true; Entra = $false; Status = 'Pass'; Text = '^Windows LAPS \(local configuration\)' }
+        @{ Case = 'Windows LAPS wins over legacy'; Roots = @{ GPO = @{ BackupDirectory = 0 }; Legacy = @{ AdmPwdEnabled = 1 } }; Ad = $true; Entra = $false; Status = 'Warn'; Text = 'ignored while this one is: Legacy Microsoft LAPS' }
+        @{ Case = 'legacy, on'; Roots = @{ Legacy = @{ AdmPwdEnabled = 1 } }; Ad = $true; Entra = $false; Status = 'Pass'; Text = '^Legacy Microsoft LAPS: password management on' }
+        @{ Case = 'legacy, off'; Roots = @{ Legacy = @{ PasswordLength = 14 } }; Ad = $true; Entra = $false; Status = 'Warn'; Text = 'AdmPwdEnabled is not set' }
+        @{ Case = 'legacy, not joined to a domain'; Roots = @{ Legacy = @{ AdmPwdEnabled = 1 } }; Ad = $false; Entra = $true; Status = 'Warn'; Text = 'Active Directory only' }
+    ) {
+        param($Case, $Roots, $Ad, $Entra, $Status, $Text)
+        $paths = @{ CSP = 'HKLM\SOFTWARE\Microsoft\Policies\LAPS'; GPO = 'HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\LAPS'
+            Local = 'HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\LAPS\Config'; Legacy = 'HKLM\SOFTWARE\Policies\Microsoft Services\AdmPwd' }
+        $script:LapsReg = @{}
+        foreach ($k in $Roots.Keys) { $script:LapsReg[$paths[$k]] = $Roots[$k] }
+        $script:JoinOs = [pscustomobject]@{ Build = 26100; Family = 'Enterprise'; DomainJoined = $Ad; EntraJoined = $Entra; FactErrors = '' }
+        Mock Get-PlOsInfo { $script:JoinOs }
+        Mock Get-PlRegValues { $v = $script:LapsReg[$Path]; if ($null -eq $v) { return }; foreach ($n in $v.Keys) { [pscustomobject]@{ Name = $n; Type = 'DWord'; Data = $v[$n] } } }
+        Mock Get-PlRegValue { $v = $script:LapsReg[$Path]; if ($null -ne $v -and $v.ContainsKey($Name)) { return $v[$Name] }; return $Default }
+        $r = Test-PlLaps -Check (Get-PlCheckById 'CRED-LAPS') -Inventory $null
+        $r.Status | Should -Be $Status
+        $r.Current | Should -Match $Text
+    }
+    It 'names the architecture of Windows, not that of the PowerShell it runs in' {
+        Mock Get-PlRegValue { if ($Name -eq 'PROCESSOR_ARCHITECTURE' -and $Path -like '*\Session Manager\Environment') { 'ARM64' } else { $Default } }
+        Get-PlOsArch | Should -BeExactly 'ARM64'
+        Mock Get-PlRegValue { throw 'denied' }
+        Get-PlOsArch | Should -BeExactly $(if ($env:PROCESSOR_ARCHITEW6432) { $env:PROCESSOR_ARCHITEW6432 } else { [string]$env:PROCESSOR_ARCHITECTURE })
+    }
+    It 'tells a virtual machine from its maker and model: <Mk> <Md> is <Vm>' -TestCases @(
+        @{ Mk = 'Microsoft Corporation'; Md = 'Virtual Machine'; Vm = $true }
+        @{ Mk = 'Microsoft Corporation'; Md = 'Surface Laptop 7'; Vm = $false }
+        @{ Mk = 'VMware, Inc.'; Md = 'VMware20,1'; Vm = $true }
+        @{ Mk = 'innotek GmbH'; Md = 'VirtualBox'; Vm = $true }
+        @{ Mk = 'QEMU'; Md = 'Standard PC (i440FX + PIIX, 1996)'; Vm = $true }
+        @{ Mk = 'Red Hat'; Md = 'KVM'; Vm = $true }
+        @{ Mk = 'Xen'; Md = 'HVM domU'; Vm = $true }
+        @{ Mk = 'Parallels International GmbH.'; Md = 'Parallels ARM Virtual Machine'; Vm = $true }
+        @{ Mk = 'Amazon EC2'; Md = 'm5.large'; Vm = $true }
+        @{ Mk = 'Google'; Md = 'Google Compute Engine'; Vm = $true }
+        @{ Mk = 'Dell Inc.'; Md = 'Latitude 7450'; Vm = $false }
+        @{ Mk = 'LENOVO'; Md = '21KCS0A900'; Vm = $false }
+    ) {
+        param($Mk, $Md, $Vm)
+        Test-PlVirtualModel -Manufacturer $Mk -Model $Md | Should -Be $Vm
+    }
+    It 'adds the note for a virtual machine to a check that fails there, and nowhere else' {
+        $check = Get-PlCheckById 'PLAT-VBS'
+        $check.vmNote | Should -Match '^VBS in a virtual machine depends on what its host gives it'
+        Mock Get-PlDeviceGuard { [pscustomobject]@{ SecurityServicesRunning = @(0); VirtualizationBasedSecurityStatus = 0 } }
+        foreach ($vm in @($true, $false)) {
+            $script:VmOs = [pscustomobject]@{ Build = 26100; Ubr = 1000; Family = 'Enterprise'; EditionId = 'Enterprise'; DomainJoined = $false; EntraJoined = $false; FactErrors = ''; IsAdmin = $true; ProductType = 1; IsVirtualMachine = $vm }
+            Mock Get-PlOsInfo { $script:VmOs }
+            $r = Invoke-PlCheck -Check $check -Inventory $null
+            $r.Status | Should -Be 'Fail'
+            ($r.Detail -match 'On a virtual machine: VBS in a virtual machine') | Should -Be $vm
+        }
+        Mock Get-PlDeviceGuard { [pscustomobject]@{ SecurityServicesRunning = @(2); VirtualizationBasedSecurityStatus = 2 } }
+        $script:VmOs.IsVirtualMachine = $true
+        (Invoke-PlCheck -Check $check -Inventory $null).Detail | Should -Not -Match 'On a virtual machine'
+    }
+    It 'names every VBS service Microsoft documents, 1 to 7' {
+        Mock Get-PlDeviceGuard { [pscustomobject]@{ SecurityServicesRunning = @(1, 2, 5, 7, 9); VirtualizationBasedSecurityStatus = 2 } }
+        $r = Test-PlVbs -Check $null -Inventory $null
+        $r.Status | Should -Be 'Pass'
+        $r.Detail | Should -BeExactly 'Running VBS services: Credential Guard, Memory integrity (HVCI), Kernel-mode hardware-enforced stack protection, Hypervisor-enforced paging translation, Service 9'
+    }
+    It 'passes Credential Guard that Windows runs by default with its values not set, and only then: <Case>' -TestCases @(
+        @{ Case = 'not set, running'; Lsa = $null; Vbs = $null; Running = @(1); Status = 'Pass'; Current = 'Not set, and running: on by default' }
+        @{ Case = 'not set, not running'; Lsa = $null; Vbs = $null; Running = @(); Status = 'NotPass'; Current = '' }
+        @{ Case = 'switched off, still running until the restart'; Lsa = 0; Vbs = $null; Running = @(1); Status = 'NotPass'; Current = '' }
+        @{ Case = 'set, running'; Lsa = 2; Vbs = 1; Running = @(1); Status = 'Pass'; Current = '2 of 2 settings compliant' }
+        @{ Case = 'set, not running'; Lsa = 2; Vbs = 1; Running = @(); Status = 'Warn'; Current = '2 of 2 settings compliant' }
+    ) {
+        param($Case, $Lsa, $Vbs, $Running, $Status, $Current)
+        $script:CgReg = @{ 'LsaCfgFlags' = $Lsa; 'EnableVirtualizationBasedSecurity' = $Vbs }
+        $script:CgRun = $Running
+        $script:JoinOs = [pscustomobject]@{ Build = 26100; Ubr = 1000; Family = 'Enterprise'; EditionId = 'Enterprise'; DomainJoined = $true; EntraJoined = $false; FactErrors = ''; IsAdmin = $true; ProductType = 1 }
+        Mock Get-PlOsInfo { $script:JoinOs }
+        Mock Get-PlRegState { $v = $script:CgReg[$Name]; if ($null -eq $v) { return [pscustomobject]@{ Exists = $false; KeyExists = $true; Type = $null; Data = $null } }; [pscustomobject]@{ Exists = $true; KeyExists = $true; Type = 'DWord'; Data = $v } }
+        Mock Get-PlDeviceGuard { [pscustomobject]@{ SecurityServicesRunning = $script:CgRun; VirtualizationBasedSecurityStatus = 2 } }
+        $r = Invoke-PlCheck -Check (Get-PlCheckById 'PLAT-CG') -Inventory $null
+        if ($Status -eq 'NotPass') { $r.Status | Should -BeIn @('Warn', 'Fail') } else { $r.Status | Should -Be $Status }
+        if ($Current) { $r.Current | Should -BeExactly $Current }
+    }
     It 'names the user of a Remote Desktop session by the owner of its Explorer' {
         $script:TestSid = [System.Diagnostics.Process]::GetCurrentProcess().SessionId
         Mock Get-CimInstance { [pscustomobject]@{ SessionId = [uint32]($script:TestSid + 1); Name = 'explorer.exe' }; [pscustomobject]@{ SessionId = [uint32]$script:TestSid; Name = 'explorer.exe' } }
