@@ -1,4 +1,4 @@
-# Palisade review: bugs, safety and performance (1.1), side effects and builds (1.2), profiles and command line (1.3), combinations and plan safety (1.3.1), sequences, outside text and model fidelity (1.3.2), changing one listed item and how actions are found (1.4.0), startup locations, apps and Windows versions (1.5.0), every listed kind changeable, what counts as part of Windows, and which release has which setting (1.6.0), an About button, checks against the published API, and what a theme would cost (1.7.0), Light and Graphite themes that follow Windows, and motion (1.8.0), switching a setting from its list, and commands that arrive where they point (1.9.0), every place that starts code against a default Windows, the snapshot of those places, and six locks (1.10.0), the first run on Windows (1.10.1), every event log, a logo, and a data folder that stays where it is (1.11.0), the audit policy and its event ids, what starts a process, marks, themes and room (1.12.0), reports of the parts you choose in five formats, with reads that fail said (1.13.0), and ticks reviewed together, details on a double-click, and one spacing scale (1.14.0)
+# Palisade review: bugs, safety and performance (1.1), side effects and builds (1.2), profiles and command line (1.3), combinations and plan safety (1.3.1), sequences, outside text and model fidelity (1.3.2), changing one listed item and how actions are found (1.4.0), startup locations, apps and Windows versions (1.5.0), every listed kind changeable, what counts as part of Windows, and which release has which setting (1.6.0), an About button, checks against the published API, and what a theme would cost (1.7.0), Light and Graphite themes that follow Windows, and motion (1.8.0), switching a setting from its list, and commands that arrive where they point (1.9.0), every place that starts code against a default Windows, the snapshot of those places, and six locks (1.10.0), the first run on Windows (1.10.1), every event log, a logo, and a data folder that stays where it is (1.11.0), the audit policy and its event ids, what starts a process, marks, themes and room (1.12.0), reports of the parts you choose in five formats, with reads that fail said (1.13.0), three playful themes (1.13.1), and ticks reviewed together, details on a double-click, and one spacing scale (1.14.0)
 
 Scope: every feature of Palisade 1.0 (then called Bulwark) and every combination the engine can produce: each catalog check and target, each mode (Recommended, Default, Off), each quick toggle in both directions, restore and replay of each journaled change, and the Windows variants that change behaviour (build, edition, domain join, Defender active or passive, Windows Firewall or a third-party firewall). The 1.1 features (Microsoft baseline pack, reference snapshots) were reviewed the same way, and the baseline pack was cross-checked against the CIS and DISA STIG lists.
 
@@ -49,6 +49,26 @@ The PC is the one of 1.13.0: a Windows 10 Pro 22H2 VM, elevated, Windows PowerSh
 
 - The cells of a list read their row again when a tick changes (the data context is set again), because the rows do not raise change notifications. A cell that WPF builds later reads the row then, so nothing is lost, but a list with very many realized rows refreshes each cell of the changed check one by one.
 - A tick does not follow a setting changed outside Palisade between the scan and Review and apply: the plan is made from what is there then, so the review shows the real change, or none.
+## 1.13.1: three playful themes, Cyberpunk, Starship and Phosphor
+
+One message: "lets also build more themes like cyberpunk and startrek".
+
+### What changed
+
+- Three dark themes with Palisade's own controls and title bar: Cyberpunk (night violet surfaces, cyan text and icons, a hot pink wordmark, a signal-yellow Scan button), Starship (a bridge console: black panels, orange and peach readouts, lavender buttons with black labels, pale blue icons) and Phosphor (a green-screen terminal: phosphor green on black-green). Each is a column of the colour table (`$script:PlThemeTable`) and a row of `$script:PlThemeInfo`; nothing else in the code knows a theme by name.
+- The status colours keep their meaning in every theme: red for Fail and High, amber for Warn, green for Pass, blue for Info, violet for NeedsAdmin. In Phosphor, where the text itself is green, Pass is a lighter green and the others stay what they are.
+- `-Theme` takes the three names, the Theme box lists them after Forest, and the help and README count nine themes.
+
+### Decided
+
+- "startrek" became Starship. Star Trek and the look of its consoles (LCARS) are trademarks of their owner, and Palisade is a public repository under the MIT License: the theme takes the colours of a starship console (orange, peach, lavender, pale blue on black) without the name or the shapes.
+- A theme is colours only, as the six before it. A font per theme (a monospaced one for Phosphor) would change the width of every column and button, and was left out.
+
+### Checked
+
+- `tools/themecheck.py`: 54 contrast pairs in each of the nine enforced themes, 0 findings. The three new columns were measured against the same pairs before they were written (a scratch script that imports the pairs of the tool).
+- Drawn off screen at 125 % with a real scan of the test PC (the script of 1.13.0's pictures): the Overview and Security settings tabs in each new theme. The three pictures in the README come from that run; the check for private names passed on each.
+- Tests: the theme tests list the three names (the parameter, the Theme box, the variant and the dark title bar of each, and the window switching to each while open). The full suite passed in Windows PowerShell 5.1 and in PowerShell 7: 6,077 of 6,078 tests in each, the one skipped being R-36, which needs a session without elevation.
 
 ## 1.13.0: reports of the parts you choose, in five formats, and reads that fail are said
 

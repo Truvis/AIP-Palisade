@@ -36,9 +36,9 @@
     where it is changed and opens that Windows page, and every command that shows items elsewhere in the
     window selects them there.
 
-    The window comes in six themes, three light (Light, Sand, Ocean) and three dark (Graphite, Midnight,
-    Forest), and takes Light or Graphite after the Windows app mode (-Theme or the list in the window
-    chooses another). A Windows contrast theme is followed with the system colours.
+    The window comes in nine themes, three light (Light, Sand, Ocean) and six dark (Graphite, Midnight,
+    Forest, and the playful Cyberpunk, Starship and Phosphor), and takes Light or Graphite after the Windows
+    app mode (-Theme or the list in the window chooses another). A Windows contrast theme is followed with the system colours.
 
     Every kind of listed item has a way to change it from Palisade: a running process can be ended, a WMI
     event subscription removed, a folder unshared, and a file taken out of a Startup folder into a
@@ -104,9 +104,9 @@
 .PARAMETER Theme
     GUI mode: the look of the window. Auto (the default) follows Windows: Graphite when the Windows app mode
     is dark, Light when it is light or not set, and the system colours with the Windows controls when a
-    Windows contrast theme is on. Light, Sand and Ocean (light) and Graphite, Midnight and Forest (dark) ask
-    for that theme whatever Windows says; Classic is the look of version 1.7 with the Windows controls. The
-    window can switch between the six while it is open; that choice lasts until Palisade closes.
+    Windows contrast theme is on. Light, Sand and Ocean (light) and Graphite, Midnight, Forest, Cyberpunk,
+    Starship and Phosphor (dark) ask for that theme whatever Windows says; Classic is the look of version 1.7
+    with the Windows controls. The window can switch between the nine while it is open; that choice lasts until Palisade closes.
 
 .PARAMETER Snapshot
     Save a reference snapshot (every setting Palisade can read) to this JSON file and exit. Run it on a
@@ -288,7 +288,7 @@ param(
     [string]$Format = 'Markdown',
     [switch]$SkipInventory,
     [switch]$NoElevate,
-    [ValidateSet('Auto', 'Light', 'Graphite', 'Sand', 'Ocean', 'Midnight', 'Forest', 'Classic')]
+    [ValidateSet('Auto', 'Light', 'Graphite', 'Sand', 'Ocean', 'Midnight', 'Forest', 'Cyberpunk', 'Starship', 'Phosphor', 'Classic')]
     [string]$Theme = 'Auto',
     [string]$Snapshot,
     [string]$CompareTo,

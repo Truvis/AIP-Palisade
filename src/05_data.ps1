@@ -51,7 +51,7 @@ $script:PlReleaseTable = @(
 # is #RRGGBB, or #AARRGGBB for the two tints that lie over a control while the pointer is on it. tools/themecheck.py
 # reads the names and this table, and fails the build when a pair of colours that carries text or meaning falls
 # below its WCAG 2.2 contrast in any theme but Classic.
-$script:PlThemeNames = @('Classic', 'Light', 'Graphite', 'Sand', 'Ocean', 'Midnight', 'Forest', 'Contrast')
+$script:PlThemeNames = @('Classic', 'Light', 'Graphite', 'Sand', 'Ocean', 'Midnight', 'Forest', 'Cyberpunk', 'Starship', 'Phosphor', 'Contrast')
 
 # What each theme is. Own: Palisade's control templates (the window can switch between these while it is open);
 # Stock: the Windows controls. Dark: Palisade draws its own title bar, because Windows gives a desktop program a light
@@ -64,49 +64,52 @@ $script:PlThemeInfo = [ordered]@{
     Ocean    = @{ Variant = 'Own'; Dark = $false; Pick = $true }
     Midnight = @{ Variant = 'Own'; Dark = $true; Pick = $true }
     Forest   = @{ Variant = 'Own'; Dark = $true; Pick = $true }
+    Cyberpunk = @{ Variant = 'Own'; Dark = $true; Pick = $true }
+    Starship = @{ Variant = 'Own'; Dark = $true; Pick = $true }
+    Phosphor = @{ Variant = 'Own'; Dark = $true; Pick = $true }
     Classic  = @{ Variant = 'Stock'; Dark = $false; Pick = $false }
     Contrast = @{ Variant = 'Stock'; Dark = $false; Pick = $false }
 }
 $script:PlThemeTable = @(
 
-    'Win|#F4F4F4|#F3F3F2|#1E1F22|#F5F0E6|#F2F5F8|#141A26|#161D19|Window'
-    'Header|#2E2E2E|#2B2B2B|#141517|#3B2F25|#1B2A3A|#0B1019|#0E1411|Window'
-    'HeaderFg|#DDDDDD|#E6E6E6|#D8DADD|#F2E9DC|#E6EEF6|#D6DEEA|#D5E2D9|WindowText'
-    'Brand|#E87024|#F08236|#F08236|#F08236|#F08236|#F08236|#F08236|HotTrack'
-    'Mark|#C75A12|#B4510E|#F08236|#A24E12|#B4510E|#F08236|#F08236|HotTrack'
-    'Surface|#FFFFFF|#FFFFFF|#26282C|#FFFDF8|#FFFFFF|#1B2333|#1D2621|Window'
-    'Alt|#FAFAFA|#F8F8F7|#2B2D32|#FAF5EC|#F6F9FC|#202A3C|#222D27|Window'
-    'Line|#E4E4E4|#DEDEDC|#3A3D43|#E3D9C8|#D9E2EC|#2F3B52|#33413A|WindowText'
-    'Text|#000000|#1A1A1A|#E8E9EB|#2A2118|#14202B|#E6ECF5|#E5EEE8|WindowText'
-    'Muted|#555555|#595959|#A7ABB1|#6B5D4F|#52606D|#9AA8BC|#9DB0A4|WindowText'
-    'Accent|#E87024|#B4510E|#F08236|#A24E12|#1F5FA8|#6CA8FF|#6FCF97|HotTrack'
-    'PrimaryBg|#E87024|#E87024|#E87024|#D9772F|#1F6FC5|#3D8BFF|#4CAF7A|Highlight'
-    'PrimaryFg|#FFFFFF|#1A1A1A|#1A1A1A|#1F1610|#FFFFFF|#0B1019|#0E1411|HighlightText'
-    'PrimaryBorder|#C2591A|#9A440B|#F5A26B|#8F4410|#174F8C|#8FBCFF|#8FDDB3|HighlightText'
-    'BtnBg|#DDDDDD|#FFFFFF|#33363B|#FFFDF8|#FFFFFF|#263149|#27332D|Control'
-    'BtnFg|#000000|#1A1A1A|#E8E9EB|#2A2118|#14202B|#E6ECF5|#E5EEE8|ControlText'
-    'BtnBorder|#707070|#767676|#7D828A|#857563|#71808E|#7686A0|#7A8E82|ControlText'
-    'Sel|#0078D7|#FBE2D0|#5A3516|#F3DEC4|#D6E8FA|#24446E|#2C5A40|Highlight'
-    'SelFg|#FFFFFF|#1A1A1A|#FFFFFF|#2A2118|#14202B|#FFFFFF|#FFFFFF|HighlightText'
-    'Fail|#B71C1C|#A31515|#FF8A80|#A31515|#A31515|#FF8A80|#FF8A80|WindowText'
-    'High|#C62828|#A31515|#FF8A80|#A31515|#A31515|#FF8A80|#FF8A80|WindowText'
-    'Warn|#A85F00|#8A4B00|#FFB74D|#8A4B00|#8A4B00|#FFB74D|#FFB74D|WindowText'
-    'Pass|#1B5E20|#1B5E20|#81C784|#2E6B1F|#1B5E20|#81C784|#81C784|WindowText'
-    'NA|#8A8A8A|#666666|#9AA0A6|#666058|#5F6B76|#9AA3AE|#9DA69F|GrayText'
-    'NeedsAdmin|#6A1B9A|#6A1B9A|#CE93D8|#6A1B9A|#6A1B9A|#CE93D8|#CE93D8|WindowText'
-    'Error|#5D4037|#5D4037|#D7B8A8|#5D4037|#5D4037|#D7B8A8|#D7B8A8|WindowText'
-    'Info|#0B5394|#0B5394|#8AB4F8|#0B5394|#0B5394|#8AB4F8|#8AB4F8|WindowText'
-    'Untrusted|#FFF3E0|#FFF1DC|#3B2C14|#FBEBD2|#FFF1DC|#3B2C14|#3B2C14|Window'
-    'Focus|#000000|#1A1A1A|#FFFFFF|#2A2118|#14202B|#FFFFFF|#FFFFFF|Highlight'
-    'FocusEdge|#FFFFFF|#FFFFFF|#1A1A1A|#FFFFFF|#FFFFFF|#0B1019|#0E1411|HighlightText'
-    'Card|#FFFFFF|#F8F8F7|#2B2D32|#FFFDF8|#F8FAFC|#202A3C|#222D27|Window'
-    'Bar|#E6E6E6|#E9E9E8|#18191B|#EDE5D6|#E4EBF2|#0F1520|#111814|Window'
-    'Split|#D6D6D6|#8A8A88|#7D828A|#857563|#71808E|#7686A0|#7A8E82|WindowText'
-    'Thumb|#C1C1C1|#8A8A88|#7D828A|#857563|#71808E|#7686A0|#7A8E82|ControlText'
-    'CloseBg|#C42B1C|#C42B1C|#C42B1C|#C42B1C|#C42B1C|#C42B1C|#C42B1C|Highlight'
-    'CloseFg|#FFFFFF|#FFFFFF|#FFFFFF|#FFFFFF|#FFFFFF|#FFFFFF|#FFFFFF|HighlightText'
-    'Hover|#00000000|#14000000|#1FFFFFFF|#14000000|#14000000|#1FFFFFFF|#1FFFFFFF|Transparent'
-    'Pressed|#00000000|#29000000|#33FFFFFF|#29000000|#29000000|#33FFFFFF|#33FFFFFF|Transparent'
+    'Win|#F4F4F4|#F3F3F2|#1E1F22|#F5F0E6|#F2F5F8|#141A26|#161D19|#0C0A14|#030308|#020A04|Window'
+    'Header|#2E2E2E|#2B2B2B|#141517|#3B2F25|#1B2A3A|#0B1019|#0E1411|#06050B|#000000|#000000|Window'
+    'HeaderFg|#DDDDDD|#E6E6E6|#D8DADD|#F2E9DC|#E6EEF6|#D6DEEA|#D5E2D9|#9FF4FF|#FFCC99|#6CFF8E|WindowText'
+    'Brand|#E87024|#F08236|#F08236|#F08236|#F08236|#F08236|#F08236|#FF2BD6|#FF9900|#33FF66|HotTrack'
+    'Mark|#C75A12|#B4510E|#F08236|#A24E12|#B4510E|#F08236|#F08236|#FF2BD6|#FF9900|#33FF66|HotTrack'
+    'Surface|#FFFFFF|#FFFFFF|#26282C|#FFFDF8|#FFFFFF|#1B2333|#1D2621|#13101E|#0B0B16|#06140A|Window'
+    'Alt|#FAFAFA|#F8F8F7|#2B2D32|#FAF5EC|#F6F9FC|#202A3C|#222D27|#191526|#11111F|#0A1C0F|Window'
+    'Line|#E4E4E4|#DEDEDC|#3A3D43|#E3D9C8|#D9E2EC|#2F3B52|#33413A|#3A2C5E|#2E2E4A|#1C4A28|WindowText'
+    'Text|#000000|#1A1A1A|#E8E9EB|#2A2118|#14202B|#E6ECF5|#E5EEE8|#E8F4FF|#FFE6CC|#B8FFC8|WindowText'
+    'Muted|#555555|#595959|#A7ABB1|#6B5D4F|#52606D|#9AA8BC|#9DB0A4|#A79DD0|#C3A3D6|#5ED67E|WindowText'
+    'Accent|#E87024|#B4510E|#F08236|#A24E12|#1F5FA8|#6CA8FF|#6FCF97|#00E5FF|#99CCFF|#33FF66|HotTrack'
+    'PrimaryBg|#E87024|#E87024|#E87024|#D9772F|#1F6FC5|#3D8BFF|#4CAF7A|#FCEE0A|#FF9900|#33FF66|Highlight'
+    'PrimaryFg|#FFFFFF|#1A1A1A|#1A1A1A|#1F1610|#FFFFFF|#0B1019|#0E1411|#0C0A14|#000000|#001A08|HighlightText'
+    'PrimaryBorder|#C2591A|#9A440B|#F5A26B|#8F4410|#174F8C|#8FBCFF|#8FDDB3|#FFF7A0|#FFCC99|#A6FFBA|HighlightText'
+    'BtnBg|#DDDDDD|#FFFFFF|#33363B|#FFFDF8|#FFFFFF|#263149|#27332D|#1E1934|#CC99CC|#0E2A16|Control'
+    'BtnFg|#000000|#1A1A1A|#E8E9EB|#2A2118|#14202B|#E6ECF5|#E5EEE8|#E8F4FF|#000000|#B8FFC8|ControlText'
+    'BtnBorder|#707070|#767676|#7D828A|#857563|#71808E|#7686A0|#7A8E82|#00A9BD|#9999FF|#2FBF55|ControlText'
+    'Sel|#0078D7|#FBE2D0|#5A3516|#F3DEC4|#D6E8FA|#24446E|#2C5A40|#4A1F6E|#5C3D66|#1C5A2C|Highlight'
+    'SelFg|#FFFFFF|#1A1A1A|#FFFFFF|#2A2118|#14202B|#FFFFFF|#FFFFFF|#FFFFFF|#FFFFFF|#FFFFFF|HighlightText'
+    'Fail|#B71C1C|#A31515|#FF8A80|#A31515|#A31515|#FF8A80|#FF8A80|#FF5C8A|#FF7A7A|#FF6B6B|WindowText'
+    'High|#C62828|#A31515|#FF8A80|#A31515|#A31515|#FF8A80|#FF8A80|#FF6E9C|#FF8C66|#FF8A6B|WindowText'
+    'Warn|#A85F00|#8A4B00|#FFB74D|#8A4B00|#8A4B00|#FFB74D|#FFB74D|#FFD23F|#FFCC66|#FFC94D|WindowText'
+    'Pass|#1B5E20|#1B5E20|#81C784|#2E6B1F|#1B5E20|#81C784|#81C784|#3DFF9A|#99DD99|#7CFF9B|WindowText'
+    'NA|#8A8A8A|#666666|#9AA0A6|#666058|#5F6B76|#9AA3AE|#9DA69F|#9089AE|#9C9CB8|#7FA88A|GrayText'
+    'NeedsAdmin|#6A1B9A|#6A1B9A|#CE93D8|#6A1B9A|#6A1B9A|#CE93D8|#CE93D8|#D59CFF|#CC99FF|#D4A5FF|WindowText'
+    'Error|#5D4037|#5D4037|#D7B8A8|#5D4037|#5D4037|#D7B8A8|#D7B8A8|#E3BBA8|#DDBBAA|#DDBBAA|WindowText'
+    'Info|#0B5394|#0B5394|#8AB4F8|#0B5394|#0B5394|#8AB4F8|#8AB4F8|#7DF3FF|#99CCFF|#66E0FF|WindowText'
+    'Untrusted|#FFF3E0|#FFF1DC|#3B2C14|#FBEBD2|#FFF1DC|#3B2C14|#3B2C14|#3A1232|#2E1C08|#2A2108|Window'
+    'Focus|#000000|#1A1A1A|#FFFFFF|#2A2118|#14202B|#FFFFFF|#FFFFFF|#FFFFFF|#FFFFFF|#FFFFFF|Highlight'
+    'FocusEdge|#FFFFFF|#FFFFFF|#1A1A1A|#FFFFFF|#FFFFFF|#0B1019|#0E1411|#0C0A14|#000000|#000000|HighlightText'
+    'Card|#FFFFFF|#F8F8F7|#2B2D32|#FFFDF8|#F8FAFC|#202A3C|#222D27|#191526|#11111F|#0A1C0F|Window'
+    'Bar|#E6E6E6|#E9E9E8|#18191B|#EDE5D6|#E4EBF2|#0F1520|#111814|#07060D|#000000|#000000|Window'
+    'Split|#D6D6D6|#8A8A88|#7D828A|#857563|#71808E|#7686A0|#7A8E82|#7A68B8|#7A7AB8|#3E8F55|WindowText'
+    'Thumb|#C1C1C1|#8A8A88|#7D828A|#857563|#71808E|#7686A0|#7A8E82|#7A68B8|#7A7AB8|#3E8F55|ControlText'
+    'CloseBg|#C42B1C|#C42B1C|#C42B1C|#C42B1C|#C42B1C|#C42B1C|#C42B1C|#C42B1C|#C42B1C|#C42B1C|Highlight'
+    'CloseFg|#FFFFFF|#FFFFFF|#FFFFFF|#FFFFFF|#FFFFFF|#FFFFFF|#FFFFFF|#FFFFFF|#FFFFFF|#FFFFFF|HighlightText'
+    'Hover|#00000000|#14000000|#1FFFFFFF|#14000000|#14000000|#1FFFFFFF|#1FFFFFFF|#1FFFFFFF|#1FFFFFFF|#1FFFFFFF|Transparent'
+    'Pressed|#00000000|#29000000|#33FFFFFF|#29000000|#29000000|#33FFFFFF|#33FFFFFF|#33FFFFFF|#33FFFFFF|#33FFFFFF|Transparent'
 )
 # The advanced audit policy: its 60 subcategories (GUID|category|name), as auditpol /list /subcategory:* /v lists them
 # on Windows 10 22H2, and the security log events each one writes (subcategory|event id|S, F or SF|title), from the

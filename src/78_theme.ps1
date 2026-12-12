@@ -2,7 +2,7 @@
 # The look of the window. Colours have names ($script:PlThemeTable in 05_data.ps1) and the window definitions refer
 # to them as {DynamicResource Pl.<name>}; this file turns a theme into brushes, picks the theme from the Windows app
 # mode, and holds the control templates of the themes with Palisade's own controls (Light, Graphite, Sand, Ocean,
-# Midnight, Forest: $script:PlThemeInfo in 05_data.ps1). Classic keeps the stock Windows controls
+# Midnight, Forest, Cyberpunk, Starship, Phosphor: $script:PlThemeInfo in 05_data.ps1). Classic keeps the stock Windows controls
 # with the colours of version 1.7, and a Windows contrast theme gets the stock controls with the system colours.
 # Motion is three short entrances, switched off where Windows says not to animate.
 
