@@ -2123,7 +2123,7 @@ $script:PlBulkMenus = @{
 
 # The consoles and tools a route may open (the route tables of the catalog and of 77_commands.ps1 name no others;
 # tests/item_harness.py checks that).
-$script:PlRouteTools = @('services.msc', 'devmgmt.msc', 'taskschd.msc', 'certlm.msc', 'fsmgmt.msc', 'wf.msc', 'secpol.msc', 'gpedit.msc', 'tpm.msc', 'eventvwr.msc', 'taskmgr.exe', 'resmon.exe', 'regedit.exe')
+$script:PlRouteTools = @('services.msc', 'devmgmt.msc', 'taskschd.msc', 'certlm.msc', 'fsmgmt.msc', 'wf.msc', 'secpol.msc', 'gpedit.msc', 'tpm.msc', 'eventvwr.msc', 'lusrmgr.msc', 'taskmgr.exe', 'resmon.exe', 'regedit.exe')
 
 function Start-PlRoute {
     <#

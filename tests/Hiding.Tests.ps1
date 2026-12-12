@@ -301,7 +301,7 @@ Describe 'Hiding places on this PC (1.15.0, reads only)' -Tag 'Windows' -Skip:(-
     }
 }
 
-Describe 'Windows 11 detections in the hiding places and user files (1.20.0)' {
+Describe 'Windows 11 detections in the hiding places and user files (1.21.0)' {
     BeforeAll {
         $script:WasAdmin = $script:Pl.IsAdmin
         # The value of a persistent filter as the filtering service stores it (Windows 11 24H2): binary data with the

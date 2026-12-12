@@ -2044,8 +2044,15 @@ Describe 'Reads that fail are said, never taken as safe (1.13.0)' {
         @{ Case = 'legacy, on'; Roots = @{ Legacy = @{ AdmPwdEnabled = 1 } }; Ad = $true; Entra = $false; Status = 'Pass'; Text = '^Legacy Microsoft LAPS: password management on' }
         @{ Case = 'legacy, off'; Roots = @{ Legacy = @{ PasswordLength = 14 } }; Ad = $true; Entra = $false; Status = 'Warn'; Text = 'AdmPwdEnabled is not set' }
         @{ Case = 'legacy, not joined to a domain'; Roots = @{ Legacy = @{ AdmPwdEnabled = 1 } }; Ad = $false; Entra = $true; Status = 'Warn'; Text = 'Active Directory only' }
+        @{ Case = 'Windows LAPS policy without laps.dll'; Roots = @{ GPO = @{ BackupDirectory = 2 } }; Ad = $true; Entra = $false; WinLaps = $false; LegacyCse = $false; Status = 'Warn'; Text = '^Policy present but nothing on this PC applies it: Windows LAPS \(Group Policy\)$' }
+        @{ Case = 'legacy policy without either client'; Roots = @{ Legacy = @{ AdmPwdEnabled = 1 } }; Ad = $true; Entra = $false; WinLaps = $false; LegacyCse = $false; Status = 'Warn'; Text = 'nothing on this PC applies it: Legacy Microsoft LAPS$' }
+        @{ Case = 'legacy policy with the legacy client only'; Roots = @{ Legacy = @{ AdmPwdEnabled = 1 } }; Ad = $true; Entra = $false; WinLaps = $false; LegacyCse = $true; Status = 'Pass'; Text = '^Legacy Microsoft LAPS: password management on' }
+        @{ Case = 'legacy in force where Windows LAPS is missing'; Roots = @{ GPO = @{ BackupDirectory = 2 }; Legacy = @{ AdmPwdEnabled = 1 } }; Ad = $true; Entra = $false; WinLaps = $false; LegacyCse = $true; Status = 'Pass'; Text = '^Legacy Microsoft LAPS: .*Also set, and ignored while this one is: Windows LAPS \(Group Policy\)\.$' }
     ) {
-        param($Case, $Roots, $Ad, $Entra, $Status, $Text)
+        param($Case, $Roots, $Ad, $Entra, $Status, $Text, $WinLaps, $LegacyCse)
+        # Which LAPS clients the PC has: Windows LAPS and not the legacy client, unless the case says otherwise.
+        $script:LapsClient = @{ WinLaps = $(if ($null -eq $WinLaps) { $true } else { [bool]$WinLaps }); LegacyCse = [bool]$LegacyCse }
+        Mock Get-PlLapsClient { $script:LapsClient }
         $paths = @{ CSP = 'HKLM\SOFTWARE\Microsoft\Policies\LAPS'; GPO = 'HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\LAPS'
             Local = 'HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\LAPS\Config'; Legacy = 'HKLM\SOFTWARE\Policies\Microsoft Services\AdmPwd' }
         $script:LapsReg = @{}
@@ -2065,8 +2072,8 @@ Describe 'Reads that fail are said, never taken as safe (1.13.0)' {
         Get-PlOsArch | Should -BeExactly $(if ($env:PROCESSOR_ARCHITEW6432) { $env:PROCESSOR_ARCHITEW6432 } else { [string]$env:PROCESSOR_ARCHITECTURE })
     }
     It 'applies a setting that came with an update only from that update on: build <Build>.<Ubr> is <Applies>' -TestCases @(
-        @{ Build = 22631; Ubr = 9000; Applies = $false; Reason = 'Requires Windows 11 24H2 / LTSC 2024 (build 26100) or later; this PC runs build 22631' }
-        @{ Build = 26100; Ubr = 4769; Applies = $false; Reason = 'Requires build 26100.4770 or later, an update of Windows 11 24H2 / LTSC 2024; this PC runs build 26100.4769' }
+        @{ Build = 22631; Ubr = 9000; Applies = $false; Reason = 'Requires Windows 11 24H2 / LTSC 2024 (build 26100) or later; this PC runs build 22631.' }
+        @{ Build = 26100; Ubr = 4769; Applies = $false; Reason = 'Requires build 26100.4770 or later, an update of Windows 11 24H2 / LTSC 2024; this PC runs build 26100.4769.' }
         @{ Build = 26100; Ubr = 4770; Applies = $true; Reason = '' }
         @{ Build = 26200; Ubr = 100; Applies = $true; Reason = '' }
         @{ Build = 28000; Ubr = 1; Applies = $true; Reason = '' }

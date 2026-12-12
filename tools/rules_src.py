@@ -148,6 +148,7 @@ POLICY_WEAK = [
     {'keyRe': r'(?i)\\policies\\microsoft\\windows defender$', 'name': 'DisableAntiVirus', 'bad': [1], 'sev': 'Critical', 'why': 'Defender AV disabled by policy'},
     {'keyRe': r'(?i)\\policies\\microsoft\\windows defender\\real-time protection$', 'name': '*', 'bad': [1], 'nameRe': r'(?i)^disable', 'sev': 'Critical', 'why': 'Defender real-time component disabled by policy'},
     {'keyRe': r'(?i)\\policies\\microsoft\\windows defender\\exclusions\\', 'name': '*', 'bad': 'any', 'sev': 'High', 'why': 'Defender exclusion set by policy'},
+    {'keyRe': r'(?i)\\policies\\microsoft\\windows defender$', 'name': 'DisableRoutinelyTakingAction', 'bad': [1], 'sev': 'High', 'why': 'Defender waits for the user instead of removing detected threats (routine remediation off by policy)'},
     {'keyRe': r'(?i)\\policies\\microsoft\\windows defender\\spynet$', 'name': 'SpynetReporting', 'bad': [0], 'sev': 'High', 'why': 'Cloud protection (MAPS) disabled by policy'},
     {'keyRe': r'(?i)\\policies\\microsoft\\windows defender\\spynet$', 'name': 'SubmitSamplesConsent', 'bad': [2], 'sev': 'Medium', 'why': 'Sample submission disabled by policy'},
     {'keyRe': r'(?i)\\policies\\microsoft\\windowsfirewall\\(?:domainprofile|privateprofile|publicprofile|standardprofile)$', 'name': 'EnableFirewall', 'bad': [0], 'sev': 'Critical', 'why': 'Firewall profile disabled by policy'},
@@ -157,6 +158,9 @@ POLICY_WEAK = [
     {'keyRe': r'(?i)\\policies\\microsoft\\edge$', 'name': 'SmartScreenEnabled', 'bad': [0], 'sev': 'Medium', 'why': 'Edge SmartScreen disabled by policy'},
     {'keyRe': r'(?i)\\policies\\microsoft\\windows\\powershell\\scriptblocklogging$', 'name': 'EnableScriptBlockLogging', 'bad': [0], 'sev': 'Medium', 'why': 'Script block logging explicitly disabled'},
     {'keyRe': r'(?i)\\policies\\microsoft\\windows\\installer$', 'name': 'AlwaysInstallElevated', 'bad': [1], 'sev': 'Critical', 'why': 'MSI packages install as SYSTEM for everyone'},
+    {'keyRe': r'(?i)\\policies\\microsoft\\windows\\installer$', 'name': 'SafeForScripting', 'bad': [1], 'sev': 'Medium', 'why': 'Web pages can run Windows Installer scripts without the security prompt'},
+    {'keyRe': r'(?i)\\policies\\microsoft\\windows\\credentialsdelegation$', 'name': 'AllowDefCredentialsWhenNTLMOnly', 'bad': [1], 'sev': 'High', 'why': 'Signed-in credentials are handed to servers authenticated only with NTLM'},
+    {'keyRe': r'(?i)\\policies\\microsoft\\windows\\credentialsdelegation$', 'name': 'AllowDefaultCredentials', 'bad': [1], 'sev': 'Medium', 'why': 'Signed-in credentials are handed to the servers in the delegation list (check the list)'},
     {'keyRe': r'(?i)\\policies\\microsoft\\windows\\lanmanworkstation$', 'name': 'AllowInsecureGuestAuth', 'bad': [1], 'sev': 'Medium', 'why': 'Insecure SMB guest logons allowed'},
     {'keyRe': r'(?i)\\policies\\microsoft\\windows\\winrm\\(?:client|service)$', 'name': 'AllowBasic', 'bad': [1], 'sev': 'Medium', 'why': 'WinRM Basic authentication allowed'},
     {'keyRe': r'(?i)\\policies\\microsoft\\windows\\winrm\\(?:client|service)$', 'name': 'AllowUnencryptedTraffic', 'bad': [1], 'sev': 'Medium', 'why': 'Unencrypted WinRM allowed'},
@@ -213,7 +217,7 @@ INV_ALLOW = [
     {'pathRe': r'(?i)^HKCU\\Software\\Classes\\(?:mscfile|ms-settings|htafile|jsfile|jsefile|vbsfile|vbefile|wsffile|wshfile|regfile)\\shell\\open\\command$', 'nameRe': r'(?i)^$'},
     {'pathRe': r'(?i)^HKCU\\Software\\Classes\\\.(?:exe|com|bat|cmd|scr|pif)$', 'nameRe': r'(?i)^$'},
     {'pathRe': r'(?i)^HKCU\\Software\\(?:Policies\\)?Microsoft\\Office\\1[456]\.0\\Outlook\\WebView\\[^\\]+$', 'nameRe': r'(?i)^URL$'},
-    # 1.20.0: packaged app debuggers
+    # 1.21.0: packaged app debuggers
     {'pathRe': r'(?i)^HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\PackagedAppXDebug\\[^\\]+$', 'nameRe': r'(?i)^$'},
     {'pathRe': r'(?i)^HKCU\\Software\\Classes\\ActivatableClasses\\Package\\[^\\]+\\DebugInformation\\[^\\]+$', 'nameRe': r'(?i)^DebugPath$'},
 ]
@@ -387,7 +391,7 @@ ASEP = [
 #   dllValue          with mode subkeys and kind cmd: when the subkey also holds this value, it names the DLL that
 #                     runs (a bare name stands for the file in the system folder) and the value read names a
 #                     function in it; the DLL is judged, as kind dll. Without it the value read is the command
-# 1.20.0:
+# 1.21.0:
 #   onlySubRe         with a mode that reads subkeys: only the subkeys of the first level whose name matches are read
 #                     (the per-user classes of packaged apps among all the per-user classes)
 #   deepOnly          with deep: only the subkey deep of every subkey is read, not the subkey itself (where the
@@ -708,7 +712,7 @@ ASEP += [
      'kind': 'dll', 'trust': 'signed', 'sev': 'Medium', 'sevWritable': 'High', 'act': 'none', 'attack': 'T1546', 'check': 'PERS-ASEP', 'hideStock': True, 'signedAnywhere': True,
      'why': 'An add-in that is not validly signed is registered for the Remote Desktop client, which loads it in every connection',
      'note': NOTE_PRODUCT, 'ref': ''},
-    # ---- 1.20.0: Windows 11 group 1 (docs/REVIEW.md, 1.20.0, has the source of each row)
+    # ---- 1.21.0: Windows 11 group 1 (docs/REVIEW.md, 1.21.0, has the source of each row)
     {'id': 'appxdebugger', 'label': 'Packaged app debugger', 'keys': [r'HKCU\Software\Microsoft\Windows\CurrentVersion\PackagedAppXDebug'],
      'mode': 'subkeys', 'names': [''],
      'kind': 'cmd', 'trust': 'none', 'sev': 'High', 'act': 'remove', 'attack': 'T1546', 'check': 'PERS-ASEP',
@@ -980,9 +984,9 @@ PIPES = {
 
 
 # Programs of security products that EDRSilencer and tools like it cut off from the network with a persistent
-# Windows Filtering Platform filter (PERS-EVASION, 1.20.0). The names are the targets EDRSilencer lists
+# Windows Filtering Platform filter (PERS-EVASION, 1.21.0). The names are the targets EDRSilencer lists
 # (https://github.com/netero1010/EDRSilencer) plus the agents of CrowdStrike, Sophos and Sysmon. A persistent filter
-# stores the program it matches as a lowercase device path in UTF-16 (seen on Windows 11 24H2; docs/REVIEW.md, 1.20.0).
+# stores the program it matches as a lowercase device path in UTF-16 (seen on Windows 11 24H2; docs/REVIEW.md, 1.21.0).
 WFP_SECURITY_PROGRAMS = sorted({
     'msmpeng.exe', 'mssense.exe', 'senseir.exe', 'sensendr.exe', 'sensecncproxy.exe', 'sensesampleuploader.exe', 'nissrv.exe',
     'mpdefendercoreservice.exe', 'securityhealthservice.exe',

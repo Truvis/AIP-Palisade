@@ -1381,7 +1381,7 @@ world('Remote Desktop client add-in: an unsigned DLL', 'positive', [K(MSTSC + '\
       flag={'Remote Desktop client add-in: vc': 'High'}, src='the documented virtual channel add-in registration')
 world('Remote Desktop client: the list of recent servers', 'negative', [K(MSTSC, S('MRU0', 'server01'))])
 
-# --- 1.20.0: Windows 11 (docs/REVIEW.md, 1.20.0; stock values read on Windows 11 Enterprise 24H2)
+# --- 1.21.0: Windows 11 (docs/REVIEW.md, 1.21.0; stock values read on Windows 11 Enterprise 24H2)
 PKG = 'Microsoft.WindowsCalculator_11.2405.2.0_x64__8wekyb3d8bbwe'
 world('packaged app debugger: a program in a public folder', 'positive', [K('HKCU\\' + CV + '\\PackagedAppXDebug\\' + PKG, S('', 'C:\\Users\\Public\\dbg.exe -p %1'))],
       flag={'Packaged app debugger: ' + PKG: 'High'}, src='dissect appxdebugkeys; IPackageDebugSettings::EnableDebugging')

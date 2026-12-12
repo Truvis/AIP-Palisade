@@ -838,7 +838,7 @@ function Get-PlHideEarlyBoot {
         $it
     }
     # Reset this PC runs the scripts that ResetConfig.xml in C:\Recovery\OEM names, and keeps that folder, so what is
-    # there survives a reset (docs/REVIEW.md, 1.20.0). Only administrators can open C:\Recovery.
+    # there survives a reset (docs/REVIEW.md, 1.21.0). Only administrators can open C:\Recovery.
     $oem = Join-Path ($win.Substring(0, 3)) 'Recovery\OEM'
     $rcf = Join-Path $oem 'ResetConfig.xml'
     if ($script:Pl.IsAdmin -and (Test-PlOnDisk -Path $rcf)) {
@@ -994,7 +994,7 @@ function Get-PlHideEvasion {
     }
     # Persistent Windows Filtering Platform filters that cut a security product off from the network, as EDRSilencer
     # and tools like it add. The filtering service keeps each one as a binary value, which holds the name of the
-    # filter and the program it matches as a lowercase device path in UTF-16 (docs/REVIEW.md, 1.20.0). Only
+    # filter and the program it matches as a lowercase device path in UTF-16 (docs/REVIEW.md, 1.21.0). Only
     # administrators can read the key.
     if ($script:Pl.IsAdmin) {
         $wfp = 'HKLM\SYSTEM\CurrentControlSet\Services\BFE\Parameters\Policy\Persistent\Filter'

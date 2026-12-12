@@ -60,7 +60,8 @@ import sys
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 CAT = json.loads((ROOT / 'gen' / 'catalog.json').read_text(encoding='ascii'))
 
-BUILDS = [19045, 22631, 26100, 26200, 28000]
+BUILDS = [17763, 19044, 19045, 22631, 26100, 26200, 28000]
+UBRS = {19045: [2006, 6466]}
 TEST_UBR = 5000  # the update number of the test PC in tests/Combinations.Tests.ps1
 FAMILIES = ['Home', 'Pro', 'Enterprise', 'Education', 'LTSC']
 FW_DEFAULTS = {'Enabled': 'True', 'DefaultInboundAction': 'Block', 'DefaultOutboundAction': 'Allow', 'AllowInboundRules': 'True',
@@ -189,7 +190,20 @@ def uint32(v):
     return n
 
 
-def select_rule(rules, field, fallback, os):
+def min_update_ok(cond, build, ubr):
+    """Test-PlMinUpdate: a listed build needs that revision; an unlisted older build never got the update."""
+    entries = cond.get('builds') or []
+    newest = max((int(e.get('build', 0)) for e in entries), default=0)
+    if build > newest:
+        return True
+    for e in entries:
+        if int(e.get('build', 0)) == build:
+            return ubr >= int(e.get('ubr', 0))
+    return False
+
+
+def pick_rule(rules, os):
+    """Select-PlRule: the first rule whose build window, edition and update conditions match."""
     for r in rules or []:
         if r.get('minBuild') is not None and os['build'] < int(r['minBuild']):
             continue
@@ -200,8 +214,27 @@ def select_rule(rules, field, fallback, os):
             continue
         if os['family'] in (r.get('notFamilies') or []):
             continue
-        return r.get(field)
-    return fallback
+        if r.get('minUpdate') is not None and not min_update_ok(r['minUpdate'], os['build'], os.get('ubr', 0)):
+            continue
+        return r
+    return None
+
+
+def select_rule(rules, field, fallback, os):
+    r = pick_rule(rules, os)
+    return fallback if r is None else r.get(field)
+
+
+def target_rec(t, os):
+    """Get-PlTargetRec: recRules give the recommended value where it depends on the release."""
+    r = pick_rule(t.get('recRules'), os)
+    return t.get('rec') if r is None else r.get('rec')
+
+
+def target_ok(t, os):
+    """Get-PlTargetOk: the accepted values of the matching recRules rule, else the target's own."""
+    r = pick_rule(t.get('recRules'), os)
+    return (t.get('ok') or []) if r is None else (r.get('ok') or [])
 
 
 def target_default(t, os):
@@ -268,7 +301,7 @@ def target_pass(t, s, os, fns):
     if k in ('Service', 'Feature'):
         if not ex:
             return 'Pass' if t.get('absentOk') else 'Fail'
-        ok = [x.casefold() for x in (t.get('ok') or [])]
+        ok = [x.casefold() for x in target_ok(t, os)]
         if k == 'Feature':
             return 'Pass' if ps_str(f(s, 'State')).casefold() in ok else 'Fail'
         if ps_str(f(s, 'Start')).casefold() not in ok:
@@ -290,8 +323,8 @@ def target_pass(t, s, os, fns):
         return 'Pass' if ''.join(ps_str(x) for x in vv).strip() == '' else 'Fail'
     if value is None:
         return t.get('absentStatus', 'Warn')
-    rec = t.get('rec')
-    ok = t.get('ok') or []
+    rec = target_rec(t, os)
+    ok = target_ok(t, os)
     passed = False
     if cmp == 'eq':
         passed = value_equal(value, rec)
@@ -322,7 +355,7 @@ def desired_state(t, mode, os):
     if t.get('readonly'):
         return None
     if mode == 'Recommended':
-        val = t.get('rec')
+        val = target_rec(t, os)
     elif mode == 'Off':
         if 'off' not in t:
             return None
@@ -701,7 +734,11 @@ def applies(check, os):
         return False
     if os['family'] in (a.get('notFamilies') or []):
         return False
+    if a.get('minUpdate') is not None and not min_update_ok(a['minUpdate'], os['build'], os.get('ubr', 0)):
+        return False
     if a.get('domainJoined') and not os['domain']:
+        return False
+    if a.get('managed') and not (os['domain'] or os['mdm'] or os.get('entra')):
         return False
     if a.get('joined') and not (os['domain'] or os.get('entra')):
         return False
@@ -769,7 +806,9 @@ def main():
     for b, fam, dom, dfn, wfw in itertools.product(BUILDS, FAMILIES, (False, True), (True, False), (True, False)):
         if b == 28000 and fam == 'LTSC':
             continue
-        os_variants.append({'build': b, 'family': fam, 'domain': dom, 'defender': dfn, 'winfw': wfw, 'mdm': False})
+        # Windows 10 22H2 twice: before the updates that brought settings (minUpdate) and at a current revision.
+        for ubr in (UBRS.get(b) or [99999]):
+            os_variants.append({'build': b, 'ubr': ubr, 'family': fam, 'domain': dom, 'defender': dfn, 'winfw': wfw, 'mdm': False})
     checks = CAT['checks']
     stock = {}
     combos = 0
@@ -780,6 +819,8 @@ def main():
             problem(cid, 'toggle without targets')
         for t in check_targets(ch):
             cmp_consistency(cid, t)
+            for r in t.get('recRules') or []:
+                cmp_consistency(cid, dict(t, rec=r.get('rec'), ok=r.get('ok', t.get('ok'))))
         applicable_somewhere = False
         for os in os_variants:
             if not applies(ch, os):

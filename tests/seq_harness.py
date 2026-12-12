@@ -48,7 +48,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import combo_harness as ch  # noqa: E402
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-OS = {'build': 26100, 'family': 'Enterprise', 'domain': True, 'defender': True, 'winfw': True, 'mdm': False}
+OS = {'build': 26100, 'ubr': 99999, 'family': 'Enterprise', 'domain': True, 'defender': True, 'winfw': True, 'mdm': False}
 CHECKS = ['NET-LLMNR', 'CRED-WDIGEST', 'EXEC-AUTORUN', 'RA-RDP']
 BY_ID = {c['id']: c for c in ch.CAT['checks']}
 ABSENT = {'Exists': False, 'KeyExists': False, 'Type': None, 'Data': None}

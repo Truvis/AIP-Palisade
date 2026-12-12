@@ -885,10 +885,25 @@ function Get-PlInvProcesses {
         Lists running processes with their owners and signatures.
     #>
     $owners = (New-PlMap)
-    if ($script:Pl.IsAdmin) {
-        try { foreach ($p in @(Get-Process -IncludeUserName -ErrorAction Stop)) { $owners[[int]$p.Id] = [string]$p.UserName } } catch { }
-    }
     $procs = @(Get-CimInstance -ClassName Win32_Process -OperationTimeoutSec $script:PlCimTimeoutSec -ErrorAction Stop)
+    if ($script:Pl.IsAdmin) {
+        # -IncludeUserName opens each process with full access (Process.Handle). On lsass.exe that is what the
+        # attack surface reduction rule "Block credential stealing from LSASS" blocks and logs (event 1121), so
+        # the real LSASS is not opened: it runs as SYSTEM.
+        $lsa = Join-Path ([Environment]::SystemDirectory) 'lsass.exe'
+        $lsaIds = (New-PlMap)
+        foreach ($q in $procs) {
+            $qp = [string]$q.ExecutablePath
+            if ([string]::Equals($qp, $lsa, [StringComparison]::OrdinalIgnoreCase) -or ((-not $qp) -and [string]::Equals([string]$q.Name, 'lsass.exe', [StringComparison]::OrdinalIgnoreCase))) { $lsaIds[[int]$q.ProcessId] = $true }
+        }
+        try {
+            $ids = @(Get-Process -ErrorAction Stop | Where-Object { ($_.Id -gt 4) -and -not $lsaIds.ContainsKey([int]$_.Id) } | ForEach-Object { [int]$_.Id })
+            if ($ids.Count -gt 0) { foreach ($p in @(Get-Process -Id $ids -IncludeUserName -ErrorAction SilentlyContinue)) { $owners[[int]$p.Id] = [string]$p.UserName } }
+        } catch { }
+        $system = ''
+        try { $system = ([System.Security.Principal.SecurityIdentifier]'S-1-5-18').Translate([System.Security.Principal.NTAccount]).Value } catch { $system = '' }
+        if ($system) { foreach ($k in @($lsaIds.Keys)) { $owners[[int]$k] = $system } }
+    }
     Invoke-PlSignaturePrefetch -Paths @($procs | ForEach-Object { [string]$_.ExecutablePath })
     $byPid = (New-PlMap)
     foreach ($p in $procs) { $byPid[[int]$p.ProcessId] = $p }
@@ -1281,6 +1296,45 @@ function Get-PlUnlistedServices {
     }
 }
 
+function Find-PlDriverStoreCopy {
+    <#
+    .SYNOPSIS
+        Returns the path of a same-named driver file in the driver store that Windows signed, or ''.
+    .DESCRIPTION
+        Windows services its own drivers (the Bluetooth audio, hands-free and modem drivers, for example) as
+        packages in DriverStore\FileRepository. A copy that an early build left in System32\drivers stays there
+        while the driver is not in use, and on Windows 10 its catalog can be gone, so the file reads as unsigned.
+        A same-named file in the driver store with a Windows signature shows that the unsigned one is such a
+        leftover. The store is listed once per scan, the first time it is needed.
+    .PARAMETER Path
+        Full path of the driver file.
+    #>
+    param([string]$Path)
+    if (-not $Path) { return '' }
+    $store = Get-PlCachedValue -Key 'DriverStoreSys' -Fetch {
+        $t = (New-PlMap)
+        $repo = Join-Path ([Environment]::GetFolderPath('System')) 'DriverStore\FileRepository'
+        try {
+            foreach ($dir in [IO.Directory]::GetDirectories($repo)) {
+                try { $files = [IO.Directory]::GetFiles($dir, '*.sys') } catch { continue }
+                foreach ($f in $files) {
+                    $n = [IO.Path]::GetFileName($f)
+                    if (-not $t.ContainsKey($n)) { $t[$n] = New-Object System.Collections.Generic.List[string] }
+                    $t[$n].Add($f)
+                }
+            }
+        }
+        catch { Write-PlLog ('Driver store not listed: ' + $_.Exception.Message) 'Info' }
+        , $t
+    }
+    $leaf = [IO.Path]::GetFileName($Path)
+    if (-not $store.ContainsKey($leaf)) { return '' }
+    foreach ($c in $store[$leaf]) {
+        if ((Get-PlSignatureInfo -Path $c).Origin -eq 'Windows') { return $c }
+    }
+    return ''
+}
+
 function Get-PlInvDrivers {
     <#
     .SYNOPSIS
@@ -1305,7 +1359,13 @@ function Get-PlInvDrivers {
         $it = New-PlInvItem -Kind 'Driver' -Name ('{0} ({1})' -f $d.DisplayName, $d.Name) -Path $path -Location ('HKLM\SYSTEM\CurrentControlSet\Services\' + $d.Name)
         $it.State = ('{0} / {1}' -f $mode, $d.State)
         Measure-PlInvItem -Item $it
-        if ($it.Origin -in @('Unsigned', 'Invalid')) { Set-PlInvMinSeverity $it 'High' 'Kernel driver without a valid signature'; Add-PlFinding $it 'PERS-DRIVERS' }
+        $copy = ''
+        if ($it.Origin -in @('Unsigned', 'Invalid') -and -not $running -and $it.PathClass -in @('System', 'Windows')) { $copy = Find-PlDriverStoreCopy -Path $path }
+        if ($copy) {
+            # A leftover of Windows servicing, not loaded: the driver Windows uses is the signed copy in the store.
+            Set-PlInvMinSeverity $it 'Low' ('Unused old copy of a Windows driver; the driver store holds a copy Windows signed: ' + $copy)
+        }
+        elseif ($it.Origin -in @('Unsigned', 'Invalid')) { Set-PlInvMinSeverity $it 'High' 'Kernel driver without a valid signature'; Add-PlFinding $it 'PERS-DRIVERS' }
         elseif ($it.PathClass -notin @('System', 'Windows', 'ProgramFiles') -and $it.Origin -ne 'Missing') { Set-PlInvMinSeverity $it 'Medium' 'Driver loaded from an unusual location'; Add-PlFinding $it 'PERS-DRIVERS' }
         if ($null -ne $vuln) {
             if ($vuln.Malicious) { Set-PlInvMinSeverity $it 'Critical' ('LOLDrivers lists this driver as malicious (' + $vuln.Name + ')') }
@@ -2110,7 +2170,7 @@ function Get-PlUserFileStarts {
     .DESCRIPTION
         Windows Terminal starts at sign-in when its settings say so (startOnUserLogin), and then runs the command
         line in startupActions; .wslconfig can make WSL 2 start a Linux kernel, kernel modules or kernel options
-        of its own (docs/REVIEW.md, 1.20.0). The settings of Windows Terminal are JSON with comments.
+        of its own (docs/REVIEW.md, 1.21.0). The settings of Windows Terminal are JSON with comments.
     #>
     foreach ($pd in @(Get-PlProfileDirs)) {
         foreach ($rel in @('AppData\Local\Packages\Microsoft.WindowsTerminal_8wekyb3d8bbwe\LocalState\settings.json',
@@ -2753,6 +2813,9 @@ function Get-PlInvNetwork {
             # family name: it admits that package's app container only, not any program.
             $pfn = ([string](Get-PlField $r 'PackageFamilyName' '')).Trim()
             if ($pfn -and $prog -eq 'Any') { $prog = 'App package ' + $pfn }
+            # A rule for a Store app may name the app's package by its AppContainer SID instead: only that app can
+            # receive the connections, which is not "any program" either.
+            if ($prog -eq 'Any' -and [string]$af.Package -match '^S-1-15-2-') { $prog = 'App package ' + [string]$af.Package }
             $lport = 'Unknown'; $proto = 'Unknown'
             if ($null -ne $pf) { $lport = (@($pf.LocalPort) -join ','); $proto = [string]$pf.Protocol }
             $raddr = 'Unknown'; if ($null -ne $xf) { $raddr = (@($xf.RemoteAddress) -join ',') }

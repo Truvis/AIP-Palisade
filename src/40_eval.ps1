@@ -170,13 +170,16 @@ function Test-PlApplies {
     $a = Get-PlField $Check 'applies'
     if ($null -eq $a) { return @{ Applies = $true; Reason = '' } }
     $os = Get-PlOsInfo
+    # What this release or edition does instead, said after the reason (WMIC is part of Windows 10, for example).
+    $why = [string](Get-PlField $a 'why' '')
+    if ($why) { $why = ' ' + $why }
     $min = Get-PlField $a 'minBuild'
     if ($null -ne $min -and $os.Build -lt [int]$min) {
         # Named as the release people know, with the build this PC runs: "Requires build 22621" alone says little.
         $rel = Get-PlReleaseInfo -Build ([int]$min)
         $what = 'build ' + [string]$min
         if ($null -ne $rel) { $what = ('{0} (build {1})' -f [string]$rel.Name, $min) }
-        return @{ Applies = $false; Reason = ('Requires {0} or later; this PC runs build {1}' -f $what, $os.Build) }
+        return @{ Applies = $false; Reason = ('Requires {0} or later; this PC runs build {1}.{2}' -f $what, $os.Build, $why) }
     }
     # minUbr: the setting came with a cumulative update of the release minBuild names; later builds have it.
     $mu = Get-PlField $a 'minUbr'
@@ -184,18 +187,34 @@ function Test-PlApplies {
         $rel = Get-PlReleaseInfo -Build ([int]$min)
         $what = ''
         if ($null -ne $rel) { $what = ', an update of ' + [string]$rel.Name }
-        return @{ Applies = $false; Reason = ('Requires build {0}.{1} or later{2}; this PC runs build {0}.{3}' -f $min, $mu, $what, $os.Ubr) }
+        return @{ Applies = $false; Reason = ('Requires build {0}.{1} or later{2}; this PC runs build {0}.{3}.{4}' -f $min, $mu, $what, $os.Ubr, $why) }
     }
     $max = Get-PlField $a 'maxBuild'
-    if ($null -ne $max -and $os.Build -gt [int]$max) { return @{ Applies = $false; Reason = "Not applicable after build $max" } }
+    if ($null -ne $max -and $os.Build -gt [int]$max) {
+        $rel = Get-PlReleaseInfo -Build ([int]$max)
+        $what = 'build ' + [string]$max
+        if ($null -ne $rel) { $what = ('{0} (build {1})' -f [string]$rel.Name, $max) }
+        return @{ Applies = $false; Reason = ('Applies up to {0}; this PC runs build {1}.{2}' -f $what, $os.Build, $why) }
+    }
+    $mu = Get-PlField $a 'minUpdate'
+    if ($null -ne $mu) {
+        $u = Test-PlMinUpdate -Condition $mu -Build ([int]$os.Build) -Ubr ([int]$os.Ubr)
+        if (-not $u.Ok) { return @{ Applies = $false; Reason = ([string]$u.Reason + '.' + $why) } }
+    }
     $fams = @(Get-PlList (Get-PlField $a 'families'))
-    if ($fams.Count -gt 0 -and $fams -notcontains $os.Family) { return @{ Applies = $false; Reason = ('Applies to ' + ($fams -join '/') + ' editions only') } }
+    if ($fams.Count -gt 0 -and $fams -notcontains $os.Family) { return @{ Applies = $false; Reason = ('Applies to ' + ($fams -join '/') + ' editions only; this PC runs ' + [string]$os.EditionId + '.' + $why) } }
     $nf = @(Get-PlList (Get-PlField $a 'notFamilies'))
-    if ($nf -contains $os.Family) { return @{ Applies = $false; Reason = ('Not supported on ' + $os.Family + ' edition') } }
+    if ($nf -contains $os.Family) { return @{ Applies = $false; Reason = ('Not supported on ' + $os.Family + ' edition.' + $why) } }
     $dj = Get-PlField $a 'domainJoined'
     if ($null -ne $dj -and [bool]$dj) {
         if ($null -eq $os.DomainJoined) { return @{ Applies = $false; Reason = ('For domain-joined devices; whether this one is could not be read (' + [string]$os.FactErrors + ')') } }
         if (-not $os.DomainJoined) { return @{ Applies = $false; Reason = 'Domain-joined devices only' } }
+    }
+    # Some programs apply a policy only on a managed PC (Microsoft Edge, for SmartScreen): elsewhere the value
+    # is written and read back, and nothing enforces it.
+    if ([bool](Get-PlField $a 'managed' $false) -and -not [bool]$os.MdmEnrolled -and -not [bool]$os.EntraJoined -and $os.DomainJoined -ne $true) {
+        if ($null -eq $os.DomainJoined) { return @{ Applies = $false; Reason = ('Enforced only on PCs joined to a domain or to Microsoft Entra ID, or enrolled in device management (MDM); whether this one is joined could not be read (' + [string]$os.FactErrors + ')') } }
+        return @{ Applies = $false; Reason = ('Enforced only on PCs joined to a domain or to Microsoft Entra ID, or enrolled in device management (MDM); this PC is none of these.' + $why) }
     }
     # Joined to Active Directory or to Microsoft Entra ID (Windows LAPS backs up to either).
     $jn = Get-PlField $a 'joined'
@@ -394,6 +413,8 @@ function Invoke-PlCheck {
             $worst = 'Pass'
             $changed = $false; $unknown = $false
             $passCount = 0
+            # Why a target fails on this release when its rule for the release says so (recRules why).
+            $relNotes = New-Object System.Collections.Generic.List[string]
             # Whether every setting that does not pass is simply not set (runtimeDefault below).
             $unset = $true
             foreach ($t in $targets) {
@@ -422,6 +443,13 @@ function Invoke-PlCheck {
                     $row.Status = Test-PlTargetPass -Target $t -State $state
                     if ([string]$row.Status -ne 'Pass' -and [bool](Get-PlField $state 'Exists' $true)) { $unset = $false }
                     $row.ToRec = ($null -ne $recState -and [string]$row.Status -ne 'Pass')
+                    $rr = Get-PlField $t 'recRules'
+                    if ($null -ne $rr -and [string]$row.Status -ne 'Pass') {
+                        $sel = Select-PlRule -Rules $rr
+                        $w = ''
+                        if ($null -ne $sel) { $w = [string](Get-PlField $sel 'why' '') }
+                        if ($w -and -not $relNotes.Contains($w)) { $relNotes.Add($w) }
+                    }
                     # A failure here must not turn a setting that was read into an error row: the flag stays unknown.
                     if ($null -ne $defState) {
                         $defTyped = $null
@@ -464,6 +492,7 @@ function Invoke-PlCheck {
             else { $res.Current = ('{0} of {1} settings compliant' -f $passCount, $rows.Count) }
             if ($changed) { $res.DefaultState = 'Changed' } elseif ($unknown) { $res.DefaultState = 'Unknown' } else { $res.DefaultState = 'Default' }
             $res.Detail = (($rows | ForEach-Object { '[{0}] {1}: {2}' -f $_.Status, $_.Location, $_.Current }) -join "`r`n")
+            if ($relNotes.Count -gt 0) { $res.Detail = $res.Detail + "`r`n" + ($relNotes -join "`r`n") }
         }
         $rtFn = [string](Get-PlField $Check 'runtimeFn' '')
         if ($rtFn -and $res.Status -eq 'Pass') {
@@ -563,15 +592,157 @@ function Test-PlOsSupport {
         return (New-PlEval 'Warn' ('{0}: edition {1} is not one whose servicing Palisade knows' -f $name, $os.EditionId) ('Home and Pro of this release get security updates until ' + $date + '. Check the Microsoft lifecycle page of this edition.'))
     }
     $end = [datetime]::ParseExact($date, 'yyyy-MM-dd', [Globalization.CultureInfo]::InvariantCulture)
-    $days = ($end - (Get-Date).Date).Days
-    $esu = [string]$rel['Esu']
+    $today = (Get-Date).Date
+    $days = ($end - $today).Days
     if ($days -lt 0) {
         $d = "Security updates for this release/edition ended $date."
-        if ($esu) { $d += " $esu. Palisade cannot verify ESU enrollment." }
-        return (New-PlEval 'Fail' ($name + ': unsupported since ' + $date) $d)
+        $esuEnd = ''
+        # The LTSC ESU offer (LTSB 2016, LTSC 2021) is not made for the IoT editions.
+        if ($col -eq 'Ltsc') { if ([string]$os.EditionId -notmatch '^IoT') { $esuEnd = [string]$rel['LtscEsuEnd'] } }
+        elseif ($col -ne 'IotLtsc') { $esuEnd = [string]$rel['EsuEnd'] }
+        if (-not $esuEnd) { return (New-PlEval 'Fail' ($name + ': unsupported since ' + $date) $d) }
+        $esuLast = [datetime]::ParseExact($esuEnd, 'yyyy-MM-dd', [Globalization.CultureInfo]::InvariantCulture)
+        $ev = Get-PlEsuEvidence -Release $rel -Ltsc:($col -eq 'Ltsc')
+        $d += (' Microsoft sells Extended Security Updates (ESU) for it until {0}.' -f $esuEnd)
+        if ($ev.Notes.Count -gt 0) { $d += "`r`n" + ($ev.Notes -join "`r`n") }
+        if ($today -gt $esuLast) { return (New-PlEval 'Fail' ($name + ': unsupported since ' + $date + '; ESU ended ' + $esuEnd) $d) }
+        $cover = $esuLast
+        if ($null -ne $ev.End) { $cover = [datetime]$ev.End }
+        $left = ($cover - $today).Days
+        if ($ev.Updates) {
+            if ($left -lt 0) { return (New-PlEval 'Fail' ($name + (': ESU updates installed, but the ESU coverage found ended {0:yyyy-MM-dd}' -f $cover)) $d) }
+            $cur = $name + ': covered by Extended Security Updates'
+            if ($null -ne $ev.End) { $cur += (' until {0:yyyy-MM-dd} ({1} days)' -f $cover, $left) }
+            if ($left -le 90) { return (New-PlEval 'Warn' $cur ($d + "`r`nRenew ESU or plan the upgrade now.")) }
+            return (New-PlEval 'Pass' $cur $d)
+        }
+        if ($ev.Enrolled -and $left -ge 0) {
+            return (New-PlEval 'Warn' ($name + ': enrolled in ESU, but no ESU update is installed yet') ($d + "`r`nRun Windows Update until an update later than the last one for devices without ESU is installed."))
+        }
+        $cur = $name + ': unsupported since ' + $date + '; not enrolled in ESU'
+        if ($ev.Eligible) { $cur += ' (eligible)' }
+        return (New-PlEval 'Fail' $cur $d)
     }
     if ($days -le 90) { return (New-PlEval 'Warn' ($name + ': support ends ' + $date + " ($days days)") 'Plan the feature update now.') }
     return (New-PlEval 'Pass' ($name + ': supported until ' + $date + " ($days days)"))
+}
+
+function Get-PlEsuEvidence {
+    <#
+    .SYNOPSIS
+        Collects what shows that this PC takes part in Extended Security Updates (ESU).
+    .DESCRIPTION
+        Three sources, read without network access:
+        - the update revision: higher than the last revision Microsoft released to devices without ESU
+          (EsuAfterUbr or LtscEsuAfterUbr of the release table) means ESU updates are installed. Only this sets
+          Updates, the evidence a passing result needs;
+        - an activated ESU license (SoftwareLicensingProduct; the commercial MAK keys are named ESU-Year1 to
+          ESU-Year3, and each year has its own end);
+        - what Windows keeps about consumer ESU for the signed-in user (ConsumerESU\ESUEligibility: 2 eligible,
+          3 enrolled for the device, 5 enrolled with a Microsoft account; these meanings come from public analyses,
+          not from Microsoft) and Windows 365 eligibility.
+        Returns Updates, Enrolled and Eligible (booleans), End (the last day the coverage found lasts, or $null)
+        and Notes (sentences for the detail).
+    .PARAMETER Release
+        The release table row of this build.
+    .PARAMETER Ltsc
+        Use the LTSC columns of the row.
+    #>
+    param($Release, [switch]$Ltsc)
+    $os = Get-PlOsInfo
+    $notes = New-Object System.Collections.Generic.List[string]
+    $res = @{ Updates = $false; Enrolled = $false; Eligible = $false; End = $null; Notes = $notes }
+    $inv = [Globalization.CultureInfo]::InvariantCulture
+    $col = 'EsuAfterUbr'
+    if ($Ltsc) { $col = 'LtscEsuAfterUbr' }
+    $after = $Release[$col]
+    if ($null -ne $after) {
+        if ([int]$os.Ubr -gt [int]$after) {
+            $res.Updates = $true
+            $res.Enrolled = $true
+            $notes.Add(('Revision {0}.{1} is later than {0}.{2}, the last update for devices without ESU: ESU updates are installed.' -f $os.Build, $os.Ubr, $after))
+        }
+        elseif ([int]$os.Ubr -eq [int]$after) { $notes.Add(('Revision {0}.{1} is the last update for devices without ESU; no ESU update is installed.' -f $os.Build, $os.Ubr)) }
+        else { $notes.Add(('Revision {0}.{1} is older than {0}.{2}, the last update for devices without ESU; no ESU update is installed.' -f $os.Build, $os.Ubr, $after)) }
+    }
+    $years = @(([string]$Release['EsuYears']).Split(',') | Where-Object { $_ })
+    $ends = New-Object System.Collections.Generic.List[datetime]
+    try {
+        # Filtered on the Windows application and an installed key: the unfiltered class takes seconds to list.
+        $lic = @(Get-CimInstance -ClassName SoftwareLicensingProduct -Filter "ApplicationID = '55c92734-d682-4d71-983e-d6ec3f16059f' AND PartialProductKey IS NOT NULL" -OperationTimeoutSec $script:PlCimTimeoutSec -ErrorAction Stop)
+        foreach ($l in $lic) {
+            $n = [string]$l.Name
+            if ($n -notmatch '(?i)\bESU\b|-ESU-') { continue }
+            if ([int]$l.LicenseStatus -ne 1) { $notes.Add(('ESU key installed but not activated: {0} (license status {1}).' -f $n, $l.LicenseStatus)); continue }
+            $res.Enrolled = $true
+            $e = ''
+            if ($n -match '(?i)ESU-Year(\d+)') {
+                $y = [int]$Matches[1]
+                if ($y -ge 1 -and $y -le $years.Count) { $e = $years[$y - 1] }
+            }
+            if ($e) {
+                $ends.Add([datetime]::ParseExact($e, 'yyyy-MM-dd', $inv))
+                $notes.Add(('Activated ESU license: {0}, which covers updates until {1}.' -f $n, $e))
+            }
+            else { $notes.Add(('Activated ESU license: {0}.' -f $n)) }
+        }
+    }
+    catch { $notes.Add('The ESU licenses could not be read: ' + $_.Exception.Message) }
+    if (-not $Ltsc) {
+        $ce = Get-PlRegValue -Path 'HKCU\Software\Microsoft\Windows NT\CurrentVersion\Windows\ConsumerESU' -Name 'ESUEligibility'
+        $cEnd = [string]$Release['EsuConsumerEnd']
+        if ($null -ne $ce) {
+            $v = [int]$ce
+            if ($v -eq 3 -or $v -eq 5) {
+                $res.Enrolled = $true
+                if ($cEnd) { $ends.Add([datetime]::ParseExact($cEnd, 'yyyy-MM-dd', $inv)) }
+                $notes.Add(('Consumer ESU: enrolled (ESUEligibility {0}); consumer ESU covers updates until {1}.' -f $v, $cEnd))
+            }
+            elseif ($v -eq 2) {
+                $res.Eligible = $true
+                $notes.Add('Consumer ESU: eligible but not enrolled (ESUEligibility 2). Enroll in Settings > Update & Security > Windows Update.')
+            }
+            else { $notes.Add(('Consumer ESU state for the signed-in user: ESUEligibility {0}.' -f $v)) }
+        }
+        $w365 = Get-PlRegValue -Path 'HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\SoftwareProtectionPlatform\ESU' -Name 'Win10CommercialW365ESUEligible'
+        if ($null -ne $w365 -and [int]$w365 -eq 1) {
+            $res.Eligible = $true
+            $notes.Add('Windows 365: this PC is eligible for ESU through a Windows 365 license (Win10CommercialW365ESUEligible 1).')
+        }
+    }
+    if ($ends.Count -gt 0) { $res.End = ($ends | Sort-Object | Select-Object -Last 1) }
+    return $res
+}
+
+function Get-PlLastCumulativeUpdate {
+    <#
+    .SYNOPSIS
+        Returns the newest installed cumulative update from the servicing store, or $null.
+    .DESCRIPTION
+        Component Based Servicing keeps one Package_for_RollupFix package per installed cumulative update;
+        CurrentState 112 is installed. The package version is the servicing build and revision (19041.6466 on
+        Windows 10 22H2), InstallTimeHigh and InstallTimeLow the time it was installed (a FILETIME, UTC), and
+        InstallLocation names the KB. Get-HotFix shows a later date for any small package (a servicing stack or
+        licensing update), which says nothing about the cumulative update.
+    #>
+    $root = 'HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\Packages'
+    $best = $null
+    foreach ($n in @(Get-PlRegSubKeyNames -Path $root)) {
+        if ([string]$n -notlike 'Package_for_RollupFix~*') { continue }
+        $p = $root + '\' + $n
+        if ([int](Get-PlRegValue -Path $p -Name 'CurrentState' -Default 0) -ne 112) { continue }
+        $hi = ConvertTo-PlUInt32Long (Get-PlRegValue -Path $p -Name 'InstallTimeHigh')
+        $lo = ConvertTo-PlUInt32Long (Get-PlRegValue -Path $p -Name 'InstallTimeLow')
+        if ($null -eq $hi -or $null -eq $lo) { continue }
+        $ft = ([long]$hi * 4294967296) + [long]$lo
+        $when = [datetime]::FromFileTimeUtc($ft).ToLocalTime()
+        $kb = ''
+        if ([string](Get-PlRegValue -Path $p -Name 'InstallLocation' -Default '') -match '(?i)\b(KB\d{6,7})\b') { $kb = $Matches[1].ToUpperInvariant() }
+        $ver = ''
+        if ([string]$n -match '~(\d+\.\d+)\.\d+\.\d+$') { $ver = $Matches[1] }
+        if ($null -eq $best -or $when -gt $best.Installed) { $best = [pscustomobject]@{ Installed = $when; Kb = $kb; Version = $ver; Package = [string]$n } }
+    }
+    return $best
 }
 
 function Test-PlPatchRecency {
@@ -584,12 +755,28 @@ function Test-PlPatchRecency {
         The inventory collected by this scan, or $null when the scan skipped it.
     #>
     param($Check, $Inventory)
-    $hf = @(Get-HotFix -ErrorAction Stop | Where-Object { $null -ne $_.InstalledOn } | Sort-Object -Property InstalledOn -Descending)
-    if ($hf.Count -eq 0) { return (New-PlEval 'Warn' 'No dated update records found') }
-    $last = $hf[0]
-    $age = ((Get-Date) - [datetime]$last.InstalledOn).Days
-    $cur = '{0} installed {1:yyyy-MM-dd} ({2} days ago)' -f $last.HotFixID, [datetime]$last.InstalledOn, $age
-    $detail = (($hf | Select-Object -First 8 | ForEach-Object { '{0}  {1:yyyy-MM-dd}  {2}' -f $_.HotFixID, [datetime]$_.InstalledOn, $_.Description }) -join "`r`n")
+    $lcu = $null
+    try { $lcu = Get-PlLastCumulativeUpdate } catch { $lcu = $null }
+    $hf = @()
+    try { $hf = @(Get-HotFix -ErrorAction Stop | Where-Object { $null -ne $_.InstalledOn } | Sort-Object -Property InstalledOn -Descending) }
+    catch { if ($null -eq $lcu) { throw } }
+    $lines = @($hf | Select-Object -First 8 | ForEach-Object { '{0}  {1:yyyy-MM-dd}  {2}' -f $_.HotFixID, [datetime]$_.InstalledOn, $_.Description })
+    if ($null -ne $lcu) {
+        # The cumulative update is what carries the security fixes; a later small package does not make it newer.
+        $age = ((Get-Date) - $lcu.Installed).Days
+        $id = 'Cumulative update'
+        if ($lcu.Kb) { $id = $lcu.Kb }
+        $cur = '{0} (cumulative update {1}) installed {2:yyyy-MM-dd} ({3} days ago)' -f $id, $lcu.Version, $lcu.Installed, $age
+        $detail = 'Newest installed cumulative update (servicing store): ' + $lcu.Package
+        if ($lines.Count -gt 0) { $detail += "`r`nUpdates by install date (Get-HotFix):`r`n" + ($lines -join "`r`n") }
+    }
+    else {
+        if ($hf.Count -eq 0) { return (New-PlEval 'Warn' 'No dated update records found') }
+        $last = $hf[0]
+        $age = ((Get-Date) - [datetime]$last.InstalledOn).Days
+        $cur = '{0} installed {1:yyyy-MM-dd} ({2} days ago)' -f $last.HotFixID, [datetime]$last.InstalledOn, $age
+        $detail = 'No cumulative update package was found in the servicing store, so the newest update of any kind is used.' + "`r`n" + ($lines -join "`r`n")
+    }
     if ($age -le 45) { return (New-PlEval 'Pass' $cur $detail) }
     if ($age -le 75) { return (New-PlEval 'Warn' $cur $detail) }
     return (New-PlEval 'Fail' $cur $detail)
@@ -713,7 +900,7 @@ function Test-PlDefenderExclusions {
     $found = New-Object System.Collections.Generic.List[string]
     $high = $false
     $riskyExt = @('exe', 'dll', 'ps1', 'psm1', 'bat', 'cmd', 'vbs', 'vbe', 'js', 'jse', 'hta', 'scr', 'msi', 'lnk', 'iso', 'img', 'zip', 'rar', '7z', 'wsf', 'sys')
-    # 1.20.0: the exclusions of attack surface reduction (all rules, and per rule), the programs allowed through
+    # 1.21.0: the exclusions of attack surface reduction (all rules, and per rule), the programs allowed through
     # controlled folder access, and the exclusions of brute-force and remote encryption protection.
     $pathProps = @('ExclusionPath', 'AttackSurfaceReductionOnlyExclusions', 'AttackSurfaceReductionRules_RuleSpecificExclusions')
     foreach ($prop in @('ExclusionPath', 'ExclusionExtension', 'ExclusionProcess', 'ExclusionIpAddress', 'AttackSurfaceReductionOnlyExclusions',
@@ -975,6 +1162,23 @@ function Test-PlKerbAesOnly {
     return ((($v -band 0x7) -eq 0) -and (($v -band 0x18) -ne 0))
 }
 
+function Get-PlLapsClient {
+    <#
+    .SYNOPSIS
+        Says which LAPS clients this Windows has: Windows LAPS (laps.dll) and the legacy Microsoft LAPS client.
+    .DESCRIPTION
+        Windows LAPS is part of Windows from the update of April 11, 2023 (laps.dll in System32). The legacy client
+        is a Group Policy extension (AdmPwd.dll) registered under Winlogon\GPExtensions with its own GUID. Kept
+        apart from Test-PlLaps so that a test can say which clients a PC has.
+    .OUTPUTS
+        A hashtable with WinLaps and LegacyCse, each $true or $false.
+    #>
+    return @{
+        WinLaps   = [bool](Test-Path -LiteralPath (Get-PlSystemTool 'laps.dll'))
+        LegacyCse = [bool](Test-PlRegKey 'HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon\GPExtensions\{D76B9641-3288-4f75-942D-087DE603E3EA}')
+    }
+}
+
 function Test-PlLaps {
     <#
     .SYNOPSIS
@@ -988,24 +1192,40 @@ function Test-PlLaps {
         can do; 2 to Active Directory, which a device joined to a domain can do. A legacy policy manages the
         password when it switches management on (AdmPwdEnabled 1), and backs it up to Active Directory only.
         Before 1.17.0 any value under three of the roots passed, BackupDirectory 0 included.
+        A root counts only where something on this PC applies it: Windows LAPS roots need laps.dll, and the
+        legacy root needs the legacy client or Windows LAPS (legacy emulation mode). Get-PlLapsClient says which.
     .PARAMETER Check
         The catalog check, as parsed from the embedded catalog JSON.
     .PARAMETER Inventory
         The inventory collected by this scan, or $null when the scan skipped it.
     #>
     param($Check, $Inventory)
+    # A policy counts only where something applies it. Windows LAPS (laps.dll) came to Windows 10 and 11 with the
+    # update of April 11, 2023, and never to 20H2 and 21H1; on an older Windows its policy is just values. Legacy
+    # Microsoft LAPS needs its own client (AdmPwd.dll, a Group Policy extension), or Windows LAPS, which applies the
+    # legacy policy itself when that client is not installed (legacy emulation mode).
+    $client = Get-PlLapsClient
+    $winLaps = [bool]$client.WinLaps
+    $legacyCse = [bool]$client.LegacyCse
     $roots = @(
-        @{ Path = 'HKLM\SOFTWARE\Microsoft\Policies\LAPS'; Name = 'Windows LAPS (MDM/CSP)'; Legacy = $false },
-        @{ Path = 'HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\LAPS'; Name = 'Windows LAPS (Group Policy)'; Legacy = $false },
-        @{ Path = 'HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\LAPS\Config'; Name = 'Windows LAPS (local configuration)'; Legacy = $false },
-        @{ Path = 'HKLM\SOFTWARE\Policies\Microsoft Services\AdmPwd'; Name = 'Legacy Microsoft LAPS'; Legacy = $true }
+        @{ Path = 'HKLM\SOFTWARE\Microsoft\Policies\LAPS'; Name = 'Windows LAPS (MDM/CSP)'; Legacy = $false; Works = $winLaps },
+        @{ Path = 'HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\LAPS'; Name = 'Windows LAPS (Group Policy)'; Legacy = $false; Works = $winLaps },
+        @{ Path = 'HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\LAPS\Config'; Name = 'Windows LAPS (local configuration)'; Legacy = $false; Works = $winLaps },
+        @{ Path = 'HKLM\SOFTWARE\Policies\Microsoft Services\AdmPwd'; Name = 'Legacy Microsoft LAPS'; Legacy = $true; Works = ($legacyCse -or $winLaps) }
     )
+    $about = 'Windows LAPS: ' + $(if ($winLaps) { 'present (laps.dll)' } else { 'not part of this Windows (it came with the update of April 11, 2023)' }) + '; legacy LAPS client: ' + $(if ($legacyCse) { 'installed' } else { 'not installed' })
     $set = @($roots | Where-Object { @(Get-PlRegValues -Path $_.Path).Count -gt 0 })
     $why = 'Without LAPS, local administrator passwords are often reused across machines.'
-    if ($set.Count -eq 0) { return (New-PlEval 'Warn' 'No LAPS policy found' $why) }
-    $active = $set[0]
+    if ($set.Count -eq 0) { return (New-PlEval 'Warn' 'No LAPS policy found' ($why + "`r`n" + $about)) }
+    # The first root that holds a value and that something on this PC applies is in force. A root nothing applies
+    # (Windows LAPS policy on a Windows without laps.dll) is only values.
+    $working = @($set | Where-Object { $_.Works })
+    if ($working.Count -eq 0) { return (New-PlEval 'Warn' ('Policy present but nothing on this PC applies it: ' + ((@($set | ForEach-Object { $_.Name })) -join ', ')) ($about + "`r`nInstall the latest cumulative update (Windows LAPS) or the legacy LAPS client.")) }
+    $active = $working[0]
+    $why = $why + "`r`n" + $about
     $more = ''
-    if ($set.Count -gt 1) { $more = ' Also set, and ignored while this one is: ' + ((@($set | Select-Object -Skip 1 | ForEach-Object { $_.Name })) -join ', ') + '.' }
+    $others = @($set | Where-Object { $_.Path -ne $active.Path })
+    if ($others.Count -gt 0) { $more = ' Also set, and ignored while this one is: ' + ((@($others | ForEach-Object { $_.Name })) -join ', ') + '.' }
     $os = Get-PlOsInfo
     $ad = [bool]$os.DomainJoined
     $entra = [bool]$os.EntraJoined
@@ -1013,16 +1233,16 @@ function Test-PlLaps {
         $on = [string](Get-PlRegValue -Path $active.Path -Name 'AdmPwdEnabled' -Default '')
         if ($on -ne '1') { return (New-PlEval 'Warn' ('{0}: AdmPwdEnabled is {1}, so the policy does not switch password management on.{2}' -f $active.Name, $(if ($on) { $on } else { 'not set' }), $more) $why) }
         if (-not $ad) { return (New-PlEval 'Warn' ('{0} is switched on, but it backs the password up to Active Directory only, and this device is not joined to a domain.{1}' -f $active.Name, $more) $why) }
-        return (New-PlEval 'Pass' ('{0}: password management on (AdmPwdEnabled 1), backed up to Active Directory.{1}' -f $active.Name, $more))
+        return (New-PlEval 'Pass' ('{0}: password management on (AdmPwdEnabled 1), backed up to Active Directory.{1}' -f $active.Name, $more) $about)
     }
     $bd = [string](Get-PlRegValue -Path $active.Path -Name 'BackupDirectory' -Default '')
     switch ($bd) {
         '1' {
-            if ($entra) { return (New-PlEval 'Pass' ('{0}: the password is backed up to Microsoft Entra ID (BackupDirectory 1).{1}' -f $active.Name, $more)) }
+            if ($entra) { return (New-PlEval 'Pass' ('{0}: the password is backed up to Microsoft Entra ID (BackupDirectory 1).{1}' -f $active.Name, $more) $about) }
             return (New-PlEval 'Warn' ('{0}: BackupDirectory 1 backs the password up to Microsoft Entra ID, and this device is not joined to Microsoft Entra ID.{1}' -f $active.Name, $more) $why)
         }
         '2' {
-            if ($ad) { return (New-PlEval 'Pass' ('{0}: the password is backed up to Active Directory (BackupDirectory 2).{1}' -f $active.Name, $more)) }
+            if ($ad) { return (New-PlEval 'Pass' ('{0}: the password is backed up to Active Directory (BackupDirectory 2).{1}' -f $active.Name, $more) $about) }
             return (New-PlEval 'Warn' ('{0}: BackupDirectory 2 backs the password up to Active Directory, and this device is not joined to a domain.{1}' -f $active.Name, $more) $why)
         }
         { $_ -in @('', '0') } {
@@ -1596,6 +1816,26 @@ function Test-PlAppControl {
         }
         catch { $lines.Add('App Control: CiTool present; policy list could not be parsed') }
     }
+    else {
+        # CiTool came with Windows 11 22H2. Elsewhere Win32_DeviceGuard says whether a code integrity policy is
+        # enforced, and the policy files show what is deployed.
+        $mode = @{ 0 = 'off'; 1 = 'audit'; 2 = 'enforced' }
+        try {
+            $dg = Get-PlDeviceGuard
+            $k = [int]$dg.CodeIntegrityPolicyEnforcementStatus
+            $u = [int]$dg.UsermodeCodeIntegrityPolicyEnforcementStatus
+            $kn = 'unknown (' + $k + ')'; if ($mode.ContainsKey($k)) { $kn = $mode[$k] }
+            $un = 'unknown (' + $u + ')'; if ($mode.ContainsKey($u)) { $un = $mode[$u] }
+            $lines.Add(('App Control: kernel-mode policy {0}, user-mode policy {1} (Win32_DeviceGuard)' -f $kn, $un))
+        }
+        catch { $lines.Add('App Control: Win32_DeviceGuard could not be read') }
+        $ciDir = Join-Path ([Environment]::GetFolderPath('System')) 'CodeIntegrity'
+        $files = New-Object System.Collections.Generic.List[string]
+        if (Test-Path -LiteralPath (Join-Path $ciDir 'SiPolicy.p7b')) { $files.Add('SiPolicy.p7b') }
+        $cip = @(Get-ChildItem -LiteralPath (Join-Path $ciDir 'CiPolicies\Active') -Filter '*.cip' -ErrorAction SilentlyContinue)
+        if ($cip.Count -gt 0) { $files.Add(('{0} file(s) in CiPolicies\Active' -f $cip.Count)) }
+        if ($files.Count -gt 0) { $lines.Add('App Control policy files: ' + ($files -join ', ')) } else { $lines.Add('App Control policy files: none deployed') }
+    }
     try {
         $x = [xml](Get-AppLockerPolicy -Effective -Xml -ErrorAction Stop)
         $enf = @($x.AppLockerPolicy.RuleCollection | Where-Object { $_.EnforcementMode -eq 'Enabled' -or $_.EnforcementMode -eq 'AuditOnly' } | ForEach-Object { $_.Type + '=' + $_.EnforcementMode })
@@ -1743,6 +1983,462 @@ function Test-PlMiniNt {
         return (New-PlEval 'Fail' 'MiniNt key present: the Event Log service stops writing after the next restart' 'Delete HKLM\SYSTEM\CurrentControlSet\Control\MiniNt, restart, and investigate who created it.' 'Changed')
     }
     return (New-PlEval 'Pass' 'Absent' '' 'Default')
+}
+
+function ConvertTo-PlFlagNumber {
+    <#
+    .SYNOPSIS
+        Reads a registry number that may be a DWORD or a string such as 0x200 or 512; $null when it is neither.
+    .PARAMETER Value
+        Registry data.
+    #>
+    param($Value)
+    if ($null -eq $Value) { return $null }
+    $s = ([string]$Value).Trim()
+    if ($s -match '^0[xX]([0-9A-Fa-f]{1,8})$') { return [long][Convert]::ToUInt32($Matches[1], 16) }
+    $n = ConvertTo-PlUInt32Long $Value
+    if ($n -is [long] -or $n -is [int]) { return [long]$n }
+    return $null
+}
+
+function Test-PlRestrictedAdmin {
+    <#
+    .SYNOPSIS
+        Evaluates whether this PC accepts Restricted Admin and Remote Credential Guard Remote Desktop logons.
+    .DESCRIPTION
+        The policy "Remote host allows delegation of non-exportable credentials" (CredentialsDelegation
+        AllowProtectedCreds) decides when it is set; otherwise Lsa DisableRestrictedAdmin = 0 turns acceptance on
+        and anything else, or no value, leaves it off. Accepted with Remote Desktop on: Fail. Accepted with Remote
+        Desktop off: Warn, because it takes effect as soon as Remote Desktop is turned on.
+    .PARAMETER Check
+        The catalog check, as parsed from the embedded catalog JSON.
+    .PARAMETER Inventory
+        The inventory collected by this scan, or $null when the scan skipped it.
+    #>
+    param($Check, $Inventory)
+    $pol = Get-PlRegState -Path 'HKLM\SOFTWARE\Policies\Microsoft\Windows\CredentialsDelegation' -Name 'AllowProtectedCreds'
+    $lsa = Get-PlRegState -Path 'HKLM\SYSTEM\CurrentControlSet\Control\Lsa' -Name 'DisableRestrictedAdmin'
+    $accepted = $false
+    $from = ''
+    if ($pol.Exists) {
+        $accepted = ((ConvertTo-PlFlagNumber $pol.Data) -eq 1)
+        $from = 'the policy AllowProtectedCreds = ' + [string]$pol.Data
+    }
+    elseif ($lsa.Exists) {
+        $accepted = ((ConvertTo-PlFlagNumber $lsa.Data) -eq 0)
+        $from = 'DisableRestrictedAdmin = ' + [string]$lsa.Data
+    }
+    if (-not $accepted) {
+        if (-not $from) { return (New-PlEval 'Pass' 'Not set: Restricted Admin logons are refused' '' 'Default') }
+        return (New-PlEval 'Pass' ('Refused ({0})' -f $from) '' 'Changed')
+    }
+    # Remote Desktop: the policy wins over the local setting; with neither, Windows refuses connections.
+    $deny = 1
+    $tsPol = Get-PlRegState -Path 'HKLM\SOFTWARE\Policies\Microsoft\Windows NT\Terminal Services' -Name 'fDenyTSConnections'
+    $tsLoc = Get-PlRegState -Path 'HKLM\SYSTEM\CurrentControlSet\Control\Terminal Server' -Name 'fDenyTSConnections'
+    if ($tsPol.Exists) { $deny = ConvertTo-PlFlagNumber $tsPol.Data }
+    elseif ($tsLoc.Exists) { $deny = ConvertTo-PlFlagNumber $tsLoc.Data }
+    $why = 'With it, a stolen NTLM hash is enough to open a Remote Desktop session to this PC (mstsc /restrictedAdmin, xfreerdp /pth). Remote Credential Guard needs the same setting: if you connect to this PC with it on purpose, this is expected.'
+    if ($deny -eq 0) { return (New-PlEval 'Fail' ('Accepted ({0}), and Remote Desktop is on' -f $from) $why 'Changed') }
+    return (New-PlEval 'Warn' ('Accepted ({0}); Remote Desktop is off now' -f $from) ($why + ' It takes effect as soon as Remote Desktop is turned on.') 'Changed')
+}
+
+function Find-PlLsassDumpFile {
+    <#
+    .SYNOPSIS
+        Lists lsass*.dmp files in a folder and its direct subfolders (SilentProcessExit writes one subfolder per dump).
+    .PARAMETER Folder
+        Folder to look in; environment variables are expanded.
+    #>
+    param([string]$Folder)
+    if (-not $Folder) { return }
+    $f = [Environment]::ExpandEnvironmentVariables($Folder)
+    if (-not (Test-Path -LiteralPath $f -PathType Container)) { return }
+    $dirs = @($f)
+    try { $dirs += @(Get-ChildItem -LiteralPath $f -Directory -Force -ErrorAction Stop | Select-Object -First 200 | ForEach-Object { $_.FullName }) } catch { }
+    foreach ($d in $dirs) {
+        try { Get-ChildItem -LiteralPath $d -Filter 'lsass*.dmp' -File -Force -ErrorAction Stop | ForEach-Object { $_.FullName } } catch { }
+    }
+}
+
+function Test-PlLsassDumpConfig {
+    <#
+    .SYNOPSIS
+        Evaluates whether crash reporting or the silent process exit monitor is set up to write a dump of LSASS.
+    .DESCRIPTION
+        Fail: a Windows Error Reporting LocalDumps key for lsass.exe, a SilentProcessExit entry for lsass.exe with
+        local dumps on (ReportingMode bit 2), or an lsass dump file in the folders those settings use. Warn: full
+        dumps for every program (LocalDumps DumpType 2), which LSASS Shtinkering needs and developers also use.
+        The GlobalFlag 0x200 of lsass.exe (the silent process exit monitor) is reported with them.
+    .PARAMETER Check
+        The catalog check, as parsed from the embedded catalog JSON.
+    .PARAMETER Inventory
+        The inventory collected by this scan, or $null when the scan skipped it.
+    #>
+    param($Check, $Inventory)
+    $fail = New-Object System.Collections.Generic.List[string]
+    $warn = New-Object System.Collections.Generic.List[string]
+    $folders = New-Object System.Collections.Generic.List[string]
+    # Dumps of system services go to the system profile (Collecting User-Mode Dumps).
+    $folders.Add((Join-Path $env:SystemRoot 'System32\config\systemprofile\AppData\Local\CrashDumps'))
+    $wer = 'HKLM\SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps'
+    $k = $wer + '\lsass.exe'
+    if (Test-PlRegKey -Path $k) {
+        $dt = Get-PlRegState -Path $k -Name 'DumpType'
+        $df = Get-PlRegState -Path $k -Name 'DumpFolder'
+        $type = '1 (mini dump, the default)'
+        if ($dt.Exists) { $type = [string]$dt.Data }
+        if ($df.Exists) { $folders.Add([string]$df.Data) }
+        $fail.Add(('Windows Error Reporting writes a dump of lsass.exe: {0} (DumpType {1})' -f $k, $type))
+    }
+    $gdt = Get-PlRegState -Path $wer -Name 'DumpType'
+    if ($gdt.Exists -and (ConvertTo-PlFlagNumber $gdt.Data) -eq 2) {
+        $gdf = Get-PlRegState -Path $wer -Name 'DumpFolder'
+        if ($gdf.Exists) { $folders.Add([string]$gdf.Data) }
+        $warn.Add(('Windows Error Reporting writes a full memory dump of every program that crashes: {0} DumpType 2. LSASS Shtinkering needs this to dump lsass.exe; developers also set it.' -f $wer))
+    }
+    $nt = 'HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
+    $spe = $nt + '\SilentProcessExit\lsass.exe'
+    $rm = Get-PlRegState -Path $spe -Name 'ReportingMode'
+    $rmv = $null
+    if ($rm.Exists) { $rmv = ConvertTo-PlFlagNumber $rm.Data }
+    if ($null -ne $rmv -and ($rmv -band 2) -ne 0) {
+        $lf = Get-PlRegState -Path $spe -Name 'LocalDumpFolder'
+        $folder = '%TEMP%\Silent Process Exit (the default)'
+        if ($lf.Exists) { $folder = [string]$lf.Data; $folders.Add($folder) }
+        else { $folders.Add((Join-Path $env:SystemRoot 'Temp\Silent Process Exit')) }
+        $fail.Add(('The silent process exit monitor writes a dump of lsass.exe: {0} (ReportingMode {1}, LocalDumpFolder {2})' -f $spe, [string]$rm.Data, $folder))
+    }
+    $gf = Get-PlRegState -Path ($nt + '\Image File Execution Options\lsass.exe') -Name 'GlobalFlag'
+    if ($gf.Exists) {
+        $gfv = ConvertTo-PlFlagNumber $gf.Data
+        if ($null -ne $gfv -and ($gfv -band 0x200) -ne 0) {
+            $line = 'Image File Execution Options turns on the silent process exit monitor for lsass.exe (GlobalFlag ' + [string]$gf.Data + ')'
+            if ($fail.Count -gt 0) { $fail.Add($line) } else { $warn.Add($line) }
+        }
+    }
+    $seen = New-PlMap
+    foreach ($f in $folders) {
+        foreach ($file in @(Find-PlLsassDumpFile -Folder $f)) {
+            if ($seen.ContainsKey($file)) { continue }
+            $seen[$file] = $true
+            $fail.Add('Dump file of lsass.exe: ' + $file)
+        }
+    }
+    $detail = ((@($fail) + @($warn)) -join "`r`n")
+    if ($fail.Count -gt 0) { return (New-PlEval 'Fail' ('{0} finding(s): a dump of lsass.exe is set up or present' -f ($fail.Count + $warn.Count)) $detail 'Changed') }
+    if ($warn.Count -gt 0) { return (New-PlEval 'Warn' 'Full memory dumps for every program that crashes' $detail 'Changed') }
+    return (New-PlEval 'Pass' 'No dump of lsass.exe is set up' '' 'Default')
+}
+
+function Test-PlHiddenAccounts {
+    <#
+    .SYNOPSIS
+        Evaluates whether accounts are hidden from the sign-in screen through Winlogon SpecialAccounts UserList.
+    .DESCRIPTION
+        Each DWORD value 0 under the UserList key hides the account of that name. An enabled local account that
+        is hidden fails; a disabled one, or a name that is no local account, is a warning.
+    .PARAMETER Check
+        The catalog check, as parsed from the embedded catalog JSON.
+    .PARAMETER Inventory
+        The inventory collected by this scan, or $null when the scan skipped it.
+    #>
+    param($Check, $Inventory)
+    $k = 'HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon\SpecialAccounts\UserList'
+    $hidden = @(Get-PlRegValues -Path $k | Where-Object { [string]$_.Type -eq 'DWord' -and (ConvertTo-PlFlagNumber $_.Data) -eq 0 })
+    if ($hidden.Count -eq 0) { return (New-PlEval 'Pass' 'No account is hidden from the sign-in screen' '' 'Default') }
+    $users = @()
+    try { $users = @(Get-PlLocalUserTable) } catch { }
+    $admins = @()
+    try { $admins = @(Get-PlAdminGroupMembers) } catch { }
+    $fail = New-Object System.Collections.Generic.List[string]
+    $warn = New-Object System.Collections.Generic.List[string]
+    foreach ($v in $hidden) {
+        $n = [string]$v.Name
+        $u = $null
+        foreach ($x in $users) { if ([string]::Equals([string]$x.Name, $n, [StringComparison]::OrdinalIgnoreCase)) { $u = $x; break } }
+        if ($null -eq $u) { $warn.Add($n + ': hidden, but no local account has this name (a leftover, or a domain or Microsoft account)'); continue }
+        $sid = [string]$u.SID
+        $isAdmin = $false
+        foreach ($m in $admins) {
+            $p = [string]$m.Path
+            if (($sid -and [string]::Equals($p, $sid, [StringComparison]::OrdinalIgnoreCase)) -or $p.EndsWith('/' + $n, [StringComparison]::OrdinalIgnoreCase)) { $isAdmin = $true; break }
+        }
+        $state = 'enabled'
+        if ([bool]$u.Disabled) { $state = 'disabled' }
+        $line = '{0} ({1}, {2})' -f $n, $sid, $state
+        if ($isAdmin) { $line += ', member of Administrators' }
+        if ([bool]$u.Disabled) { $warn.Add($line) } else { $fail.Add($line) }
+    }
+    $detail = ((@($fail) + @($warn)) -join "`r`n") + "`r`n" + 'Key: ' + $k
+    if ($fail.Count -gt 0) { return (New-PlEval 'Fail' ('{0} hidden account(s), {1} of them enabled' -f $hidden.Count, $fail.Count) $detail 'Changed') }
+    return (New-PlEval 'Warn' ('{0} hidden account(s), none enabled' -f $hidden.Count) $detail 'Changed')
+}
+
+function Test-PlPortProxy {
+    <#
+    .SYNOPSIS
+        Evaluates whether netsh interface portproxy forwards ports, from the rules kept in the registry.
+    .DESCRIPTION
+        Each rule is a value under PortProxy\<v4tov4|v4tov6|v6tov4|v6tov6>\tcp: its name is the listen address
+        and port, its data the address and port it forwards to. The IP Helper service applies them.
+    .PARAMETER Check
+        The catalog check, as parsed from the embedded catalog JSON.
+    .PARAMETER Inventory
+        The inventory collected by this scan, or $null when the scan skipped it.
+    #>
+    param($Check, $Inventory)
+    $base = 'HKLM\SYSTEM\CurrentControlSet\Services\PortProxy'
+    $rules = New-Object System.Collections.Generic.List[string]
+    foreach ($m in @('v4tov4', 'v4tov6', 'v6tov4', 'v6tov6')) {
+        foreach ($v in @(Get-PlRegValues -Path ($base + '\' + $m + '\tcp'))) {
+            $rules.Add(('{0}: listens on {1}, forwards to {2}' -f $m, [string]$v.Name, [string]$v.Data))
+        }
+    }
+    if ($rules.Count -eq 0) { return (New-PlEval 'Pass' 'No port forwarding rules' '' 'Default') }
+    $svc = $null
+    try { $svc = Get-PlServiceState -Name 'iphlpsvc' } catch { }
+    $note = 'IP Helper (iphlpsvc), which applies the rules, could not be read.'
+    if ($null -ne $svc -and [bool]$svc.Exists) {
+        $note = 'IP Helper (iphlpsvc), which applies the rules: {0}, start type {1}.' -f [string]$svc.Status, [string]$svc.Start
+        if ([string]$svc.Status -ne 'Running') { $note += ' The rules are not applied while it is stopped.' }
+    }
+    return (New-PlEval 'Warn' ('{0} port forwarding rule(s)' -f $rules.Count) (($rules -join "`r`n") + "`r`n" + $note) 'Changed')
+}
+
+function Test-PlRdpShadow {
+    <#
+    .SYNOPSIS
+        Evaluates which Remote Desktop shadowing rule applies and whether it asks the user.
+    .DESCRIPTION
+        The computer policy wins, then the user policy of the user running the scan, then the RDP-Tcp connection
+        setting; with none of them, Windows asks for the user's permission (1). Values: 0 no remote control,
+        1 full control with permission, 2 full control without, 3 view with permission, 4 view without.
+    .PARAMETER Check
+        The catalog check, as parsed from the embedded catalog JSON.
+    .PARAMETER Inventory
+        The inventory collected by this scan, or $null when the scan skipped it.
+    #>
+    param($Check, $Inventory)
+    $names = @('no remote control', 'full control with the user''s permission', 'full control without the user''s permission', 'view with the user''s permission', 'view without the user''s permission')
+    $sources = @(
+        @{ Label = 'the computer policy'; Path = 'HKLM\SOFTWARE\Policies\Microsoft\Windows NT\Terminal Services' },
+        @{ Label = 'the user policy'; Path = 'HKCU\SOFTWARE\Policies\Microsoft\Windows NT\Terminal Services' },
+        @{ Label = 'the RDP-Tcp connection setting'; Path = 'HKLM\SYSTEM\CurrentControlSet\Control\Terminal Server\WinStations\RDP-Tcp' }
+    )
+    $found = @()
+    foreach ($s in $sources) {
+        $st = Get-PlRegState -Path $s.Path -Name 'Shadow'
+        if ($st.Exists) { $found += [pscustomobject]@{ Label = $s.Label; Path = $s.Path; Value = (ConvertTo-PlFlagNumber $st.Data); Raw = [string]$st.Data } }
+    }
+    $say = { param($v) if ($null -ne $v -and $v -ge 0 -and $v -le 4) { $names[[int]$v] } else { 'unknown value' } }
+    $eff = 1
+    $from = 'the Windows default'
+    if ($found.Count -gt 0) { $eff = $found[0].Value; $from = $found[0].Label }
+    $current = '{0} ({1}, from {2})' -f $eff, (& $say $eff), $from
+    $detail = (@($found | ForEach-Object { '{0}: {1}\Shadow = {2} ({3})' -f $_.Label, $_.Path, $_.Raw, (& $say $_.Value) }) -join "`r`n")
+    if ($eff -eq 2 -or $eff -eq 4) { return (New-PlEval 'Fail' $current ($detail + "`r`n" + 'Shadowing without the user''s permission lets anyone with access watch or take over a session silently.') 'Changed') }
+    if ($null -eq $eff -or $eff -lt 0 -or $eff -gt 4) { return (New-PlEval 'Warn' $current $detail 'Changed') }
+    $later = @($found | Select-Object -Skip 1 | Where-Object { $_.Value -eq 2 -or $_.Value -eq 4 })
+    if ($later.Count -gt 0) {
+        return (New-PlEval 'Warn' $current ($detail + "`r`n" + ('{0} allows shadowing without permission; it applies as soon as the settings above it are removed.' -f $later[0].Label)) 'Changed')
+    }
+    $def = 'Changed'
+    if ($found.Count -eq 0 -or ($found.Count -eq 1 -and $found[0].Label -eq 'the RDP-Tcp connection setting' -and $eff -eq 1)) { $def = 'Default' }
+    return (New-PlEval 'Pass' $current $detail $def)
+}
+
+function Test-PlDriftSetting {
+    <#
+    .SYNOPSIS
+        Returns $true when a journal target is a setting of a check (a catalog target, or a per-interface value a
+        check lists), $false for an item of the Running & persistence list.
+    .PARAMETER Target
+        The target definition: its kind plus the location fields of that kind.
+    .PARAMETER Index
+        The catalog target index (Get-PlCatalogTargetIndex).
+    #>
+    param($Target, $Index)
+    if ($null -ne $Index -and $Index.ContainsKey((Get-PlTargetKey $Target))) { return $true }
+    if ([string](Get-PlField $Target 'kind') -ne 'Registry') { return $false }
+    $path = [string](Get-PlField $Target 'path'); $name = [string](Get-PlField $Target 'name')
+    foreach ($d in @(Get-PlDynAllowRules)) {
+        if ((Test-PlRegex -Text $path -Pattern $d.PathRe) -and [string]::Equals($name, $d.Name, [StringComparison]::OrdinalIgnoreCase)) { return $true }
+    }
+    return $false
+}
+
+function Test-PlJournalDrift {
+    <#
+    .SYNOPSIS
+        Evaluates whether the settings Palisade last changed on this computer are still as it left them.
+    .DESCRIPTION
+        Takes the latest journal entry of this computer for each setting and compares the state read back after
+        that change (verified; after when there is none) with the state now. A setting that differs has drifted:
+        Fail when the difference lowers protection (a catalog setting that passed then fails now, or a removed
+        autostart entry, service, task or firewall rule is back), Warn otherwise. An item of the Running &
+        persistence list is listed only when its change lowers protection. Not compared: entries that
+        failed or did not take effect, process entries, entries that fail the integrity check, per-user values
+        written for another user, and targets Palisade no longer knows.
+    .PARAMETER Check
+        The catalog check, as parsed from the embedded catalog JSON.
+    .PARAMETER Inventory
+        The inventory collected by this scan, or $null when the scan skipped it.
+    #>
+    param($Check, $Inventory)
+    $j = $null
+    try { $j = Read-PlJournal }
+    catch { return (New-PlEval 'Error' 'The change journal could not be read' $_.Exception.Message) }
+    if (-not $j.Exists) { return (New-PlEval 'N/A' 'Palisade has not changed this PC' ('There is no change journal at ' + $j.Path + '.')) }
+    $os = Get-PlOsInfo
+    $me = [string]$os.ComputerName
+    $user = [string]$os.CurrentUser
+    $byKey = (New-PlOrderedMap)
+    $elsewhere = 0
+    foreach ($r in @($j.Records | Sort-Object -Property @{ Expression = { [string]$_.Entry.time } }, 'Line')) {
+        if ($null -eq $r) { continue }
+        $e = $r.Entry
+        if (-not [string]::Equals([string](Get-PlField $e 'computer' ''), $me, [StringComparison]::OrdinalIgnoreCase)) { $elsewhere++; continue }
+        $k = [string](Get-PlField $e 'key' '')
+        if (-not $k -or [string](Get-PlField $e 'kind' '') -eq 'Process') { continue }
+        # The latest entry decides, trusted or not: an older entry would report a state that was changed since.
+        $byKey[$k] = $r
+    }
+    $held = 0; $notChecked = 0; $unread = 0; $untrusted = 0; $otherUser = 0; $quiet = 0
+    $idx = Get-PlCatalogTargetIndex
+    $weaker = New-Object System.Collections.Generic.List[string]
+    $other = New-Object System.Collections.Generic.List[string]
+    foreach ($k in @($byKey.Keys)) {
+        $r = $byKey[$k]
+        $e = $r.Entry
+        if (-not $r.Trusted) { $untrusted++; continue }
+        if ([string](Get-PlField $e 'result' '') -ne 'Applied') { $notChecked++; continue }
+        $jt = Get-PlField $e 'target'
+        if ($null -eq $jt) { $notChecked++; continue }
+        $allowed = Test-PlTargetAllowed -Target $jt
+        $t = $allowed.Target
+        if (-not $allowed.Allowed -or $null -eq $t) { $notChecked++; continue }
+        if ([string](Get-PlField $t 'path' '') -match '^(?i)HKCU\\' -and -not [string]::Equals([string](Get-PlField $e 'user' ''), $user, [StringComparison]::OrdinalIgnoreCase)) { $otherUser++; continue }
+        $want = Get-PlField $e 'verified'
+        if ($null -eq $want) { $want = Get-PlField $e 'after' }
+        if ($null -eq $want) { $notChecked++; continue }
+        $now = $null
+        try { $now = Get-PlTargetState $t } catch { $now = $null }
+        if ($null -eq $now) { $unread++; continue }
+        if (Test-PlStateEqual -Target $t -A $now -B $want) { $held++; continue }
+        $cid = [string](Get-PlField $e 'checkId' '')
+        if (-not $cid) { $cid = [string]$allowed.CheckId }
+        $w = ''
+        try { $w = Get-PlWeakeningNote -Target $t -Before $want -Desired $now -CheckId $cid } catch { $w = '' }
+        if (-not $w -and -not (Test-PlDriftSetting -Target $t -Index $idx)) {
+            # An item of the Running & persistence list that changed without lowering protection (an entry
+            # Palisade put back is gone again): counted, not listed. One that is back after a removal is listed.
+            $quiet++
+            continue
+        }
+        $when = [string](Get-PlField $e 'time' '')
+        if ($when.Length -ge 10) { $when = $when.Substring(0, 10) }
+        $label = [string](Get-PlField $e 'title' '')
+        if ($cid) { $label = $cid + ' ' + $label }
+        $line = '{0} ({1}): Palisade left {2} on {3}, now {4}' -f $label, [string](Get-PlField $e 'location' ''), (Format-PlState -Target $t -State $want), $when, (Format-PlState -Target $t -State $now)
+        if ($w) { $weaker.Add($line + '. Lowers protection.') } else { $other.Add($line + '.') }
+    }
+    $notes = New-Object System.Collections.Generic.List[string]
+    if (-not $j.OwnerTrusted) { $notes.Add('The journal file is not owned by Administrators or SYSTEM, so its entries were not compared.') }
+    elseif (-not $j.ChainOk) { $notes.Add(('The journal fails its integrity check from line {0} on; settings whose latest entry comes after it were not compared.' -f $j.FirstBadLine)) }
+    if ($untrusted -gt 0) { $notes.Add(('{0} setting(s) not compared: their latest entry fails the integrity check.' -f $untrusted)) }
+    if ($unread -gt 0) { $notes.Add(('{0} setting(s) could not be read now.' -f $unread)) }
+    if ($notChecked -gt 0) { $notes.Add(('{0} setting(s) not compared: their latest change failed or did not take effect, or Palisade no longer knows the setting.' -f $notChecked)) }
+    if ($otherUser -gt 0) { $notes.Add(('{0} per-user setting(s) of another user not compared.' -f $otherUser)) }
+    if ($quiet -gt 0) { $notes.Add(('{0} Running & persistence item(s) changed since Palisade acted on them without lowering protection (an entry it put back is gone again), so they are not listed.' -f $quiet)) }
+    if ($elsewhere -gt 0) { $notes.Add(('{0} journal entries of other computers (or of this one under another name) left out.' -f $elsewhere)) }
+    $lines = @($weaker) + @($other)
+    $max = 40
+    $parts = New-Object System.Collections.Generic.List[string]
+    if ($lines.Count -gt 0) { $parts.Add((@($lines | Select-Object -First $max) -join "`r`n")) }
+    if ($lines.Count -gt $max) { $parts.Add(('... and {0} more.' -f ($lines.Count - $max))) }
+    if ($notes.Count -gt 0) { $parts.Add(($notes -join "`r`n")) }
+    $detail = $parts -join "`r`n"
+    $checked = $held + $lines.Count
+    if ($weaker.Count -gt 0) { return (New-PlEval 'Fail' ('{0} of {1} settings changed since Palisade set them; {2} now protect less' -f $lines.Count, $checked, $weaker.Count) $detail 'Changed') }
+    if ($other.Count -gt 0) { return (New-PlEval 'Warn' ('{0} of {1} settings changed since Palisade set them' -f $lines.Count, $checked) $detail 'Changed') }
+    if (-not $j.OwnerTrusted -or -not $j.ChainOk) { return (New-PlEval 'Warn' ('The journal fails its integrity check; {0} settings checked still hold' -f $held) $detail) }
+    if ($checked -eq 0) { return (New-PlEval 'N/A' 'Palisade has not changed a setting on this PC' $detail) }
+    return (New-PlEval 'Pass' ('All {0} settings Palisade changed still hold' -f $held) $detail)
+}
+
+function Get-PlSafeBootEntries {
+    <#
+    .SYNOPSIS
+        Lists the services and drivers of the Safe Mode lists that start a program, with the program's path.
+    .DESCRIPTION
+        Reads the subkeys of SafeBoot\Minimal and SafeBoot\Network. A subkey names a service, a driver, a driver
+        group or a device class (a GUID); only names that are an installed service or driver with an ImagePath
+        or a ServiceDll start a program. One row per name, with the lists it is in.
+    #>
+    $root = 'HKLM\SYSTEM\CurrentControlSet\Control\SafeBoot'
+    $svcRoot = 'HKLM\SYSTEM\CurrentControlSet\Services'
+    $rows = New-PlOrderedMap
+    foreach ($list in @('Minimal', 'Network')) {
+        foreach ($name in @(Get-PlRegSubKeyNames -Path ($root + '\' + $list))) {
+            $n = [string]$name
+            if ($n.StartsWith('{', [StringComparison]::Ordinal)) { continue }
+            $k = $n.ToUpperInvariant()
+            if ($rows.Contains($k)) { $rows[$k].Lists += ', ' + $list; continue }
+            $key = $svcRoot + '\' + $n
+            if (-not (Test-PlRegKey -Path $key)) { continue }
+            $dll = [string](Get-PlRegValue -Path ($key + '\Parameters') -Name 'ServiceDll')
+            if (-not $dll) { $dll = [string](Get-PlRegValue -Path $key -Name 'ServiceDll') }
+            $image = [string](Get-PlRegValue -Path $key -Name 'ImagePath')
+            if (-not $image -and -not $dll) { continue }
+            $cmd = $image
+            if ($dll) { $cmd = $dll }
+            $file = Resolve-PlBarePath -Path (Get-PlExecutablePath -Command $cmd)
+            $rows[$k] = [pscustomobject]@{ Name = $n; Lists = $list; Key = $root + '\' + $list + '\' + $n; File = $file }
+        }
+    }
+    return @($rows.Values)
+}
+
+function Test-PlSafeBootServices {
+    <#
+    .SYNOPSIS
+        Checks that only Windows programs start in Safe Mode (ATT&CK T1688, Safe Mode Boot).
+    .DESCRIPTION
+        Fail for a service or driver in a Safe Mode list whose program is unsigned or has a broken signature;
+        Warn for one signed by another publisher (security software adds itself on purpose), one whose program
+        is missing or whose signature could not be verified; Pass when every program is part of Windows or
+        signed by Microsoft.
+    .PARAMETER Check
+        The catalog check.
+    .PARAMETER Inventory
+        Not used.
+    #>
+    param($Check, $Inventory)
+    $entries = @(Get-PlSafeBootEntries)
+    $files = @($entries | ForEach-Object { [string]$_.File } | Where-Object { $_ } | Select-Object -Unique)
+    if ($files.Count -gt 0) { try { Invoke-PlSignaturePrefetch -Paths $files } catch { } }
+    $bad = New-Object System.Collections.Generic.List[string]
+    $review = New-Object System.Collections.Generic.List[string]
+    foreach ($e in $entries) {
+        $sig = Get-PlSignatureInfo -Path ([string]$e.File)
+        $origin = [string]$sig.Origin
+        if ($origin -in @('Windows', 'Microsoft')) { continue }
+        $line = '{0} (Safe Mode list {1}): {2}' -f $e.Name, $e.Lists, $e.File
+        switch ($origin) {
+            'Unsigned' { $bad.Add($line + ' - not signed') }
+            'Invalid' { $bad.Add($line + ' - the signature is not valid') }
+            'Missing' { $review.Add($line + ' - the program is not on disk (a leftover, or removed after use)') }
+            { $_ -in @('ThirdParty', 'ThirdParty-WHQL') } { $review.Add($line + ' - signed by ' + [string]$sig.Signer) }
+            default { $review.Add($line + ' - the signature could not be verified') }
+        }
+    }
+    $lines = @($bad) + @($review)
+    if ($lines.Count -gt 0) { $lines += ('Keys under HKLM\SYSTEM\CurrentControlSet\Control\SafeBoot; {0} programs in the lists in all.' -f $entries.Count) }
+    $detail = $lines -join "`r`n"
+    if ($bad.Count -gt 0) { return (New-PlEval 'Fail' ('{0} program(s) that are not part of Windows start in Safe Mode, {1} of them unsigned or badly signed' -f ($bad.Count + $review.Count), $bad.Count) $detail 'Changed') }
+    if ($review.Count -gt 0) { return (New-PlEval 'Warn' ('{0} program(s) that are not part of Windows start in Safe Mode' -f $review.Count) $detail 'Changed') }
+    return (New-PlEval 'Pass' ('All {0} programs in the Safe Mode lists are part of Windows' -f $entries.Count) '' 'Default')
 }
 
 function Test-PlHiveAcl {
