@@ -189,6 +189,12 @@ function Test-PlApplies {
         if ($null -eq $os.DomainJoined) { return @{ Applies = $false; Reason = ('For domain-joined devices; whether this one is could not be read (' + [string]$os.FactErrors + ')') } }
         if (-not $os.DomainJoined) { return @{ Applies = $false; Reason = 'Domain-joined devices only' } }
     }
+    # Joined to Active Directory or to Microsoft Entra ID (Windows LAPS backs up to either).
+    $jn = Get-PlField $a 'joined'
+    if ($null -ne $jn -and [bool]$jn -and -not [bool]$os.EntraJoined) {
+        if ($null -eq $os.DomainJoined) { return @{ Applies = $false; Reason = ('For devices joined to a domain or to Microsoft Entra ID; whether this one is joined to a domain could not be read (' + [string]$os.FactErrors + ')') } }
+        if (-not $os.DomainJoined) { return @{ Applies = $false; Reason = 'Devices joined to a domain or to Microsoft Entra ID only' } }
+    }
     if ([bool](Get-PlField $a 'defender' $false)) {
         $av = Get-PlThirdPartyAv
         if ($av) { return @{ Applies = $false; Reason = "Third-party antivirus is primary ($av); Defender runs passive" } }
@@ -349,6 +355,7 @@ function Invoke-PlCheck {
     #>
     param($Check, $Inventory)
     $res = New-PlResult -Check $Check
+    $rows = $null; $unset = $false
     try {
         $ap = Test-PlApplies -Check $Check
         if (-not $ap.Applies) { Set-PlResultStatus $res 'N/A'; $res.Current = $ap.Reason; return $res }
@@ -379,6 +386,8 @@ function Invoke-PlCheck {
             $worst = 'Pass'
             $changed = $false; $unknown = $false
             $passCount = 0
+            # Whether every setting that does not pass is simply not set (runtimeDefault below).
+            $unset = $true
             foreach ($t in $targets) {
                 # ToRec, ToDef and ToOff: would a plan in that mode write this setting now? $null when that could not be worked
                 # out. They are judged exactly as New-PlPlan judges, so the commands of a row never offer a change that the
@@ -403,6 +412,7 @@ function Invoke-PlCheck {
                     $offState = Get-PlDesiredState -Target $t -Mode Off
                     if ($null -ne $offState) { $res.CanOff = $true }
                     $row.Status = Test-PlTargetPass -Target $t -State $state
+                    if ([string]$row.Status -ne 'Pass' -and [bool](Get-PlField $state 'Exists' $true)) { $unset = $false }
                     $row.ToRec = ($null -ne $recState -and [string]$row.Status -ne 'Pass')
                     # A failure here must not turn a setting that was read into an error row: the flag stays unknown.
                     if ($null -ne $defState) {
@@ -433,7 +443,7 @@ function Invoke-PlCheck {
                     elseif (Test-PlValueEqual $cur $defVal) { $row.DefaultState = 'Default' }
                     else { $row.DefaultState = 'Changed' }
                 }
-                catch { $row.Status = 'Error'; $row.Current = $_.Exception.Message }
+                catch { $row.Status = 'Error'; $row.Current = $_.Exception.Message; $unset = $false }
                 if ($row.DefaultState -eq 'Changed') { $changed = $true }
                 if ($row.DefaultState -eq 'Unknown') { $unknown = $true }
                 if ($row.Status -eq 'Pass') { $passCount++ }
@@ -455,7 +465,23 @@ function Invoke-PlCheck {
             $d = [string](Get-PlField $rt 'Detail' '')
             if ($d) { $res.Detail = ($res.Detail + "`r`nRuntime: " + $d).Trim() }
         }
+        elseif ($rtFn -and [bool](Get-PlField $Check 'runtimeDefault' $false) -and $null -ne $rows -and $unset -and $res.Status -in @('Warn', 'Fail')) {
+            # Windows turns some protections on by default on hardware that qualifies without writing the values
+            # the check reads (Credential Guard on Windows 11 22H2 and later). Not set, and running, is a pass; a
+            # value that is set to something else is not, as it takes effect at the next restart.
+            $rt = & $rtFn -Check $Check
+            if ([string](Get-PlField $rt 'Status' '') -eq 'Pass') {
+                Set-PlResultStatus $res 'Pass'
+                $res.Current = 'Not set, and running: on by default'
+                $res.Detail = ($res.Detail + "`r`nRuntime: " + [string](Get-PlField $rt 'Detail' '') + ' The values above are not set: Windows turned it on by default.').Trim()
+            }
+        }
         if ([bool](Get-PlField $Check 'info' $false) -and ($res.Status -eq 'Pass' -or $res.Status -eq 'Fail')) { Set-PlResultStatus $res 'Info' }
+        # On a virtual machine the firmware, the TPM and VBS are settings of the machine on its host.
+        $vmNote = [string](Get-PlField $Check 'vmNote' '')
+        if ($vmNote -and $res.Status -in @('Fail', 'Warn') -and [bool](Get-PlField (Get-PlOsInfo) 'IsVirtualMachine' $false)) {
+            $res.Detail = ($res.Detail + "`r`nOn a virtual machine: " + $vmNote).Trim()
+        }
     }
     catch {
         Set-PlResultStatus $res 'Error'
@@ -499,7 +525,9 @@ function Test-PlOsSupport {
     #>
     param($Check, $Inventory)
     $os = Get-PlOsInfo
-    if ($os.ProductType -ne 1) { return (New-PlEval 'Info' ('Server SKU build {0}; client lifecycle table not applicable' -f $os.Build)) }
+    # Windows Enterprise multi-session (edition ServerRdsh) reports product type 3 like Windows Server
+    # (Windows Enterprise multi-session FAQ, Microsoft Learn) and is serviced as Windows Enterprise.
+    if ($os.ProductType -ne 1 -and [string]$os.EditionId -ne 'ServerRdsh') { return (New-PlEval 'Info' ('Server SKU build {0}; client lifecycle table not applicable' -f $os.Build)) }
     $rel = $os.Release
     $label = 'Build {0}.{1} {2}' -f $os.Build, $os.Ubr, $os.EditionId
     if ($null -eq $rel) {
@@ -522,6 +550,10 @@ function Test-PlOsSupport {
     $date = [string]$rel[$col]
     $name = '{0} ({1}), build {2}.{3}' -f $rel.Name, $os.Family, $os.Build, $os.Ubr
     if (-not $date) { return (New-PlEval 'Warn' $name 'No end-of-servicing date is recorded for this release/edition.') }
+    if ($os.Family -eq 'Other') {
+        # Surface Hub, HoloLens, IoT Core and other editions the table has no column for.
+        return (New-PlEval 'Warn' ('{0}: edition {1} is not one whose servicing Palisade knows' -f $name, $os.EditionId) ('Home and Pro of this release get security updates until ' + $date + '. Check the Microsoft lifecycle page of this edition.'))
+    }
     $end = [datetime]::ParseExact($date, 'yyyy-MM-dd', [Globalization.CultureInfo]::InvariantCulture)
     $days = ($end - (Get-Date).Date).Days
     $esu = [string]$rel['Esu']
@@ -850,7 +882,16 @@ function Test-PlKerbAesOnly {
 function Test-PlLaps {
     <#
     .SYNOPSIS
-        Evaluates whether Windows LAPS manages a local administrator password.
+        Evaluates whether Windows LAPS (or legacy Microsoft LAPS) backs up a local administrator password.
+    .DESCRIPTION
+        Windows LAPS takes its policy from the first of four roots that holds any value, in this order: the
+        CSP, Group Policy, the local configuration key and legacy Microsoft LAPS. The roots after it are ignored,
+        and a setting the root does not hold takes its default (Windows LAPS policy settings, Microsoft Learn).
+        In a Windows LAPS root, BackupDirectory 0 or absent means Disabled: the password is not backed up and
+        every other setting is ignored. 1 backs it up to Microsoft Entra ID, which a device joined to Entra ID
+        can do; 2 to Active Directory, which a device joined to a domain can do. A legacy policy manages the
+        password when it switches management on (AdmPwdEnabled 1), and backs it up to Active Directory only.
+        Before 1.17.0 any value under three of the roots passed, BackupDirectory 0 included.
     .PARAMETER Check
         The catalog check, as parsed from the embedded catalog JSON.
     .PARAMETER Inventory
@@ -858,13 +899,41 @@ function Test-PlLaps {
     #>
     param($Check, $Inventory)
     $roots = @(
-        @{ Path = 'HKLM\SOFTWARE\Microsoft\Policies\LAPS'; Name = 'Windows LAPS (MDM/CSP)' },
-        @{ Path = 'HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\LAPS'; Name = 'Windows LAPS (Group Policy)' },
-        @{ Path = 'HKLM\SOFTWARE\Policies\Microsoft Services\AdmPwd'; Name = 'Legacy Microsoft LAPS' }
+        @{ Path = 'HKLM\SOFTWARE\Microsoft\Policies\LAPS'; Name = 'Windows LAPS (MDM/CSP)'; Legacy = $false },
+        @{ Path = 'HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\LAPS'; Name = 'Windows LAPS (Group Policy)'; Legacy = $false },
+        @{ Path = 'HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\LAPS\Config'; Name = 'Windows LAPS (local configuration)'; Legacy = $false },
+        @{ Path = 'HKLM\SOFTWARE\Policies\Microsoft Services\AdmPwd'; Name = 'Legacy Microsoft LAPS'; Legacy = $true }
     )
-    $hit = @($roots | Where-Object { @(Get-PlRegValues -Path $_.Path).Count -gt 0 } | ForEach-Object { $_.Name })
-    if ($hit.Count -gt 0) { return (New-PlEval 'Pass' ('Policy present: ' + ($hit -join ', '))) }
-    return (New-PlEval 'Warn' 'No LAPS policy found' 'Without LAPS, local administrator passwords are often reused across machines.')
+    $set = @($roots | Where-Object { @(Get-PlRegValues -Path $_.Path).Count -gt 0 })
+    $why = 'Without LAPS, local administrator passwords are often reused across machines.'
+    if ($set.Count -eq 0) { return (New-PlEval 'Warn' 'No LAPS policy found' $why) }
+    $active = $set[0]
+    $more = ''
+    if ($set.Count -gt 1) { $more = ' Also set, and ignored while this one is: ' + ((@($set | Select-Object -Skip 1 | ForEach-Object { $_.Name })) -join ', ') + '.' }
+    $os = Get-PlOsInfo
+    $ad = [bool]$os.DomainJoined
+    $entra = [bool]$os.EntraJoined
+    if ($active.Legacy) {
+        $on = [string](Get-PlRegValue -Path $active.Path -Name 'AdmPwdEnabled' -Default '')
+        if ($on -ne '1') { return (New-PlEval 'Warn' ('{0}: AdmPwdEnabled is {1}, so the policy does not switch password management on.{2}' -f $active.Name, $(if ($on) { $on } else { 'not set' }), $more) $why) }
+        if (-not $ad) { return (New-PlEval 'Warn' ('{0} is switched on, but it backs the password up to Active Directory only, and this device is not joined to a domain.{1}' -f $active.Name, $more) $why) }
+        return (New-PlEval 'Pass' ('{0}: password management on (AdmPwdEnabled 1), backed up to Active Directory.{1}' -f $active.Name, $more))
+    }
+    $bd = [string](Get-PlRegValue -Path $active.Path -Name 'BackupDirectory' -Default '')
+    switch ($bd) {
+        '1' {
+            if ($entra) { return (New-PlEval 'Pass' ('{0}: the password is backed up to Microsoft Entra ID (BackupDirectory 1).{1}' -f $active.Name, $more)) }
+            return (New-PlEval 'Warn' ('{0}: BackupDirectory 1 backs the password up to Microsoft Entra ID, and this device is not joined to Microsoft Entra ID.{1}' -f $active.Name, $more) $why)
+        }
+        '2' {
+            if ($ad) { return (New-PlEval 'Pass' ('{0}: the password is backed up to Active Directory (BackupDirectory 2).{1}' -f $active.Name, $more)) }
+            return (New-PlEval 'Warn' ('{0}: BackupDirectory 2 backs the password up to Active Directory, and this device is not joined to a domain.{1}' -f $active.Name, $more) $why)
+        }
+        { $_ -in @('', '0') } {
+            return (New-PlEval 'Warn' ('{0}: BackupDirectory is {1} (Disabled), so the password is not backed up and the other settings of this root are ignored.{2}' -f $active.Name, $(if ($bd) { '0' } else { 'not set' }), $more) $why)
+        }
+    }
+    return (New-PlEval 'Warn' ('{0}: BackupDirectory {1} is not one of the values Windows LAPS knows (0, 1, 2).{2}' -f $active.Name, $bd, $more) $why)
 }
 
 function ConvertFrom-PlPrivilegeList {
@@ -1233,7 +1302,9 @@ function Test-PlVbs {
     #>
     param($Check, $Inventory)
     $dg = Get-PlDeviceGuard
-    $names = @{ 1 = 'Credential Guard'; 2 = 'Memory integrity (HVCI)'; 3 = 'System Guard Secure Launch'; 4 = 'SMM firmware measurement' }
+    # The values of SecurityServicesRunning as "Enable memory integrity" (Microsoft Learn) lists them, 1 to 7.
+    $names = @{ 1 = 'Credential Guard'; 2 = 'Memory integrity (HVCI)'; 3 = 'System Guard Secure Launch'; 4 = 'SMM firmware measurement'
+        5 = 'Kernel-mode hardware-enforced stack protection'; 6 = 'Kernel-mode hardware-enforced stack protection (audit mode)'; 7 = 'Hypervisor-enforced paging translation' }
     $run = @(Get-PlList $dg.SecurityServicesRunning | Where-Object { [int]$_ -ne 0 } | ForEach-Object { if ($names.ContainsKey([int]$_)) { $names[[int]$_] } else { 'Service ' + $_ } })
     $detail = 'Running VBS services: ' + $(if ($run.Count) { $run -join ', ' } else { 'none' })
     $st = [int]$dg.VirtualizationBasedSecurityStatus

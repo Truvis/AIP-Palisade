@@ -117,7 +117,7 @@ The Microsoft baseline category is mostly verified because its 136 Internet Expl
 | Script and macro execution | EXEC-PSV2, EXEC-WSH, EXEC-SCRIPTASSOC, EXEC-AUTORUN, EXEC-OFFICEMACRO, EXEC-OFFICEVBA, AV-AMSIPROV, AV-AMSIWSH | LOLBin argument rules on tasks, services, Run keys | PowerShell Constrained Language Mode (depends on App Control policy, covered only indirectly). |
 | Host firewall | FW-ENABLED, FW-INBOUND, FW-LOGDROP, FW-RULES, SVC-FIREWALL, plus baseline firewall policy values | Firewall rules, listeners | Outbound filtering policy (environment-specific). |
 | Network protocols and name resolution | NET-* (36: SMB 1/signing/guest, LLMNR, NBT-NS, NetBT, mDNS, WPAD, NTLM, LDAP signing, Kerberos AES, TLS/SSL, source routing, ICMP redirects, null sessions, admin shares, UNC hardening, WebDAV, MSMQ, IIS), plus baseline SMB dialect and NetBIOS policy | Shares, listeners | DNS over HTTPS policy, IPv6 transition tunnels (low value on current builds). |
-| Printing | NET-SPOOLREMOTE, NET-POINTPRINT, NET-SPOOLRPC | Print monitors and processors (PERS-PRINT) | Redirection Guard and Windows Ready Print driver ranking: value names not confirmed from a Microsoft source. |
+| Printing | NET-SPOOLREMOTE, NET-POINTPRINT, NET-SPOOLRPC, MSB-10660 (Redirection Guard) | Print monitors and processors (PERS-PRINT) | Windows Ready Print driver ranking: no registry value is documented for it. |
 | Remote access | RA-* (11: RDP, NLA, TLS, port, Remote Assistance, WinRM, WinRM auth, SSH server, Remote Registry, Quick Assist, RMM tools) | RMM and tunnelling tools (42 signatures) | Third-party remote access configuration inside the tools themselves. |
 | Credential protection | CRED-LSAPPL, CRED-WDIGEST, CRED-LMHASH, CRED-BLANKPW, CRED-CACHED, CRED-CREDSSP, CRED-AUTOLOGON, CRED-LAPS, CRED-URA, CRED-DENYNET, CRED-ARSO, CRED-HIVEACL, PLAT-CG | Unattend files, LSA packages | Credential Manager and DPAPI vault contents (reading them would expose secrets). |
 | Accounts and password policy | ACCT-* (9), baseline password history and lockout options | Local Administrators membership | Maximum and minimum password age (CIS, STIG); Windows Hello for Business and passwordless policy (identity-provider side). |
@@ -225,7 +225,7 @@ These are real Windows risk areas that Palisade does not score, so nobody reads 
 - Per-application exploit protection settings.
 - Identity-provider controls (Conditional Access, MFA, Windows Hello for Business). They live in Entra ID or AD, not on the endpoint.
 - Third-party application patch levels. No trustworthy offline source.
-- Redirection Guard and Windows Ready Print driver ranking. Value names could not be verified, and Palisade only ships settings it can cite.
+- Windows Ready Print driver ranking. No registry value is documented for it, and Palisade only ships settings it can cite. (Redirection Guard is covered by MSB-10660, `RedirectionGuardPolicy` from the security baseline.)
 - Backup catalog and WinRE health. Tool output is localized; a parser that guesses would produce false alarms.
 - Credential Manager, DPAPI and Wi-Fi profile secrets. Inspecting them means reading secrets, which a hardening tool should not do.
 

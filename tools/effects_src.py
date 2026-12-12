@@ -333,7 +333,7 @@ I('CRED-CREDSSP', 'Sets CredSSP encryption oracle remediation to "Force updated 
   'Remote Desktop and other CredSSP connections to hosts missing the 2018 CredSSP update fail with an authentication error.')
 I('CRED-AUTOLOGON', 'Removes automatic logon that uses a password stored in cleartext (Winlogon DefaultPassword).',
   'The PC no longer signs in by itself at startup; kiosks or lab machines that relied on it need another auto-logon method.')
-I('CRED-LAPS', 'Checks that Windows LAPS manages the local administrator password.',
+I('CRED-LAPS', 'Checks that the Windows LAPS policy in force backs the local administrator password up to Microsoft Entra ID or Active Directory.',
   'Read-only. Once LAPS manages the account its password changes regularly, so retrieve it from Intune, Entra ID or Active Directory.')
 I('CRED-URA', 'Checks that powerful privileges (debug, backup, restore, take ownership, load drivers) are held only by expected groups.',
   'Read-only. Removing a privilege that a backup agent or service account needs breaks that software.')

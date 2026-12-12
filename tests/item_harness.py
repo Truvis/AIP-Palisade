@@ -500,6 +500,7 @@ def show(state):
 def build_row(check, os, states, is_admin=True, runtime='Pass'):
     res = {'Id': check['id'], 'Status': 'Error', 'Current': '', 'CanHarden': False, 'CanDefault': False, 'CanOff': False,
            'DefaultState': 'Unknown', 'Targets': []}
+    unset = False
     if not ch.applies(check, os):
         res.update(Status='N/A', Current='Requires another Windows version or edition')
         return res
@@ -515,6 +516,7 @@ def build_row(check, os, states, is_admin=True, runtime='Pass'):
             return res
         worst = 'Pass'
         changed = unknown = False
+        unset = True
         rows = []
         for t, state in zip(targets, states):
             row = {'Key': ch.label(t), 'Kind': t['kind'], 'Location': ch.label(t), 'Current': show(state), 'Recommended': '', 'Default': '',
@@ -534,6 +536,8 @@ def build_row(check, os, states, is_admin=True, runtime='Pass'):
             if off is not None:
                 res['CanOff'] = True
             row['Status'] = ch.target_pass(t, state, os, ch.FNS)
+            if row['Status'] != 'Pass' and bool(ch.f(state, 'Exists', True)):
+                unset = False
             row['ToRec'] = rec is not None and row['Status'] != 'Pass'
             if dfl is not None:
                 typed = resolve_type(t, state, dfl)
@@ -563,6 +567,10 @@ def build_row(check, os, states, is_admin=True, runtime='Pass'):
         res['DefaultState'] = 'Changed' if changed else ('Unknown' if unknown else 'Default')
     if check.get('runtimeFn') and res['Status'] == 'Pass' and runtime != 'Pass':
         res['Status'] = runtime
+    elif (check.get('runtimeFn') and check.get('runtimeDefault') and not check.get('eval') and unset
+          and res['Status'] in ('Warn', 'Fail') and runtime == 'Pass'):
+        # On by default without the values being set (Credential Guard from Windows 11 22H2): a pass.
+        res.update(Status='Pass', Current='Not set, and running: on by default')
     if check.get('info') and res['Status'] in ('Pass', 'Fail'):
         res['Status'] = 'Info'
     return res
@@ -853,7 +861,7 @@ def run_checks(os_variants, glyphs, collect=None):
         cid = check['id']
         for os in os_variants:
             for wname, states in sorted(worlds(check, os).items()):
-                for runtime in (('Pass', 'Warn') if check.get('runtimeFn') and wname == 'rec' else ('Pass',)):
+                for runtime in (('Pass', 'Warn') if check.get('runtimeFn') and (wname == 'rec' or (wname == 'stock' and check.get('runtimeDefault'))) else ('Pass',)):
                     for is_admin in (True, False):
                         row = build_row(check, os, states, is_admin=is_admin, runtime=runtime)
                         where = '%s %s/%s %s%s%s' % (cid, os['build'], os['family'], wname, '' if is_admin else ' not-admin', '' if runtime == 'Pass' else ' runtime-' + runtime)
