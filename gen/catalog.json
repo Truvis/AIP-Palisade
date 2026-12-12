@@ -18,7 +18,11 @@
   "T1021.004": "SSH",
   "T1021.006": "Windows Remote Management",
   "T1027": "Obfuscated Files or Information",
+  "T1027.011": "Fileless Storage",
   "T1036.003": "Rename Legitimate Utilities",
+  "T1036.005": "Match Legitimate Resource Name or Location",
+  "T1036.010": "Masquerade Account Name",
+  "T1037": "Boot or Logon Initialization Scripts",
   "T1037.001": "Logon Script (Windows)",
   "T1039": "Data from Network Shared Drive",
   "T1040": "Network Sniffing",
@@ -44,8 +48,10 @@
   "T1087.001": "Local Account",
   "T1087.002": "Domain Account",
   "T1090": "Proxy",
+  "T1090.001": "Internal Proxy",
   "T1091": "Replication Through Removable Media",
   "T1098": "Account Manipulation",
+  "T1098.004": "SSH Authorized Keys",
   "T1105": "Ingress Tool Transfer",
   "T1106": "Native API",
   "T1110": "Brute Force",
@@ -59,13 +65,17 @@
   "T1134": "Access Token Manipulation",
   "T1135": "Network Share Discovery",
   "T1136.001": "Local Account",
+  "T1137": "Office Application Startup",
+  "T1137.001": "Office Template Macros",
   "T1137.002": "Office Test",
   "T1137.004": "Outlook Home Page",
   "T1137.006": "Add-ins",
   "T1176": "Software Extensions",
+  "T1176.001": "Browser Extensions",
   "T1187": "Forced Authentication",
   "T1189": "Drive-by Compromise",
   "T1190": "Exploit Public-Facing Application",
+  "T1197": "BITS Jobs",
   "T1200": "Hardware Additions",
   "T1203": "Exploitation for Client Execution",
   "T1204.002": "Malicious File",
@@ -80,6 +90,7 @@
   "T1490": "Inhibit System Recovery",
   "T1498": "Network Denial of Service",
   "T1505.003": "Web Shell",
+  "T1505.005": "Terminal Services DLL",
   "T1542": "Pre-OS Boot",
   "T1542.001": "System Firmware",
   "T1542.003": "Bootkit",
@@ -94,6 +105,7 @@
   "T1546.010": "AppInit DLLs",
   "T1546.011": "Application Shimming",
   "T1546.012": "Image File Execution Options Injection",
+  "T1546.013": "PowerShell Profile",
   "T1546.015": "Component Object Model Hijacking",
   "T1547": "Boot or Logon Autostart Execution",
   "T1547.001": "Registry Run Keys / Startup Folder",
@@ -102,6 +114,7 @@
   "T1547.004": "Winlogon Helper DLL",
   "T1547.005": "Security Support Provider",
   "T1547.008": "LSASS Driver",
+  "T1547.009": "Shortcut Modification",
   "T1547.010": "Port Monitors",
   "T1547.012": "Print Processors",
   "T1547.014": "Active Setup",
@@ -125,6 +138,10 @@
   "T1557.001": "Name Resolution Poisoning and SMB Relay",
   "T1558.003": "Kerberoasting",
   "T1558.004": "AS-REP Roasting",
+  "T1559": "Inter-Process Communication",
+  "T1564.001": "Hidden Files and Directories",
+  "T1564.002": "Hidden Users",
+  "T1564.004": "NTFS File Attributes",
   "T1564.012": "File/Path Exclusions",
   "T1565.001": "Stored Data Manipulation",
   "T1566.001": "Spearphishing Attachment",
@@ -9960,6 +9977,41 @@
    ]
   },
   {
+   "id": "LOG-CLEARED",
+   "cat": "LOG",
+   "title": "No event log was cleared",
+   "sev": "Medium",
+   "attack": [
+    "T1685.005"
+   ],
+   "risk": "Clearing the Security log, or any other, removes the record of what an attacker did before. Windows writes one event when it happens: 1102 in the Security log, 104 in the System log. They stay until the log overwrites them.",
+   "recText": "No findings",
+   "defText": "n/a",
+   "impact": "None",
+   "impactNote": "Read-only. Each time a log was cleared is listed on the Running & Persistence tab (kind Log cleared), with when and by which account.",
+   "profiles": [],
+   "reboot": false,
+   "admin": true,
+   "basis": "VERIFIED: event 1102 (The audit log was cleared, Microsoft Learn) and MITRE ATT&CK T1685.005; INFERENCE: event 104 of the Event Log provider in the System log",
+   "refs": [
+    "https://attack.mitre.org/techniques/T1685/005/",
+    "https://learn.microsoft.com/en-us/previous-versions/windows/it-pro/windows-10/security/threat-protection/auditing/event-1102"
+   ],
+   "eval": "Test-PlInventoryFinding",
+   "stage": "Post",
+   "does": "Lists the times an event log was cleared, from event 1102 in the Security log and 104 in the System log.",
+   "effects": "Read-only. Reading the Security log needs an elevated Palisade; the events stay until the log overwrites them, so an old clearing may be gone from the list.",
+   "effBasis": "INFERENCE",
+   "effRefs": [],
+   "routes": [
+    {
+     "l": "Show the flagged items",
+     "t": "tab:inventory",
+     "x": "Lists the items behind this finding on the Running & persistence tab. Each item there has its own actions."
+    }
+   ]
+  },
+  {
    "id": "LOG-DNSCLIENT",
    "cat": "LOG",
    "title": "DNS client log (operational) on",
@@ -11510,6 +11562,634 @@
    "stage": "Post",
    "does": "Lists non-Microsoft processes that listen on all network interfaces.",
    "effects": "Read-only. Blocking or stopping a listener breaks what it serves (sync, game or dev servers, remote tools).",
+   "effBasis": "INFERENCE",
+   "effRefs": [],
+   "routes": [
+    {
+     "l": "Show the flagged items",
+     "t": "tab:inventory",
+     "x": "Lists the items behind this finding on the Running & persistence tab. Each item there has its own actions."
+    }
+   ]
+  },
+  {
+   "id": "PERS-BITS",
+   "cat": "PERS",
+   "title": "No BITS job starts a program when it ends",
+   "sev": "High",
+   "attack": [
+    "T1197"
+   ],
+   "risk": "A BITS transfer job survives restarts and is retried for days, and it can name a program that BITS starts when the transfer completes or fails. Malware uses that to download itself again and to come back after it was removed, from a service of Windows that firewalls let through.",
+   "recText": "No findings",
+   "defText": "n/a",
+   "impact": "None",
+   "impactNote": "Read-only. Review the items on the Running & Persistence tab, where entries can be disabled or removed with journaling.",
+   "profiles": [],
+   "reboot": false,
+   "admin": true,
+   "basis": "VERIFIED: MITRE ATT&CK T1197 (SetNotifyCmdLine, a program run when a job completes or errors) and Get-BitsTransfer -AllUsers (Microsoft Learn); INFERENCE: a job that downloads a program into a folder users can write",
+   "refs": [
+    "https://attack.mitre.org/techniques/T1197/",
+    "https://learn.microsoft.com/en-us/powershell/module/bitstransfer/get-bitstransfer"
+   ],
+   "eval": "Test-PlInventoryFinding",
+   "stage": "Post",
+   "does": "Lists the BITS transfer jobs and flags one that starts a program when it ends, or downloads a program into a folder users can write.",
+   "effects": "Read-only. Windows Update, Edge and other updaters keep BITS jobs; cancelling one of theirs only delays an update, which they start again.",
+   "effBasis": "INFERENCE",
+   "effRefs": [],
+   "routes": [
+    {
+     "l": "Show the flagged items",
+     "t": "tab:inventory",
+     "x": "Lists the items behind this finding on the Running & persistence tab. Each item there has its own actions."
+    }
+   ]
+  },
+  {
+   "id": "PERS-PSPROFILE",
+   "cat": "PERS",
+   "title": "No PowerShell profile runs for every user or holds malware-like commands",
+   "sev": "Medium",
+   "attack": [
+    "T1546.013"
+   ],
+   "risk": "A PowerShell profile runs at the start of every session that loads profiles. One in the folder of PowerShell runs for every account, administrators included, and a line added to an account's profile runs each time that account opens PowerShell.",
+   "recText": "No findings",
+   "defText": "n/a",
+   "impact": "None",
+   "impactNote": "Read-only. Review the items on the Running & Persistence tab, where entries can be disabled or removed with journaling.",
+   "profiles": [],
+   "reboot": false,
+   "admin": false,
+   "basis": "VERIFIED: the profile paths of PowerShell 7 under $PSHOME and the Documents folder (about_Profiles, Microsoft Learn) and MITRE ATT&CK T1546.013; INFERENCE: the WindowsPowerShell paths of Windows PowerShell 5.1, and which profiles to flag",
+   "refs": [
+    "https://attack.mitre.org/techniques/T1546/013/",
+    "https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/about/about_profiles"
+   ],
+   "eval": "Test-PlInventoryFinding",
+   "stage": "Post",
+   "does": "Lists the PowerShell profile scripts and flags one that runs for every account or holds commands of the kind malware uses.",
+   "effects": "Read-only. Developers keep settings and functions in their profiles; deleting one takes them away from every session.",
+   "effBasis": "INFERENCE",
+   "effRefs": [],
+   "routes": [
+    {
+     "l": "Show the flagged items",
+     "t": "tab:inventory",
+     "x": "Lists the items behind this finding on the Running & persistence tab. Each item there has its own actions."
+    }
+   ]
+  },
+  {
+   "id": "PERS-SHORTCUTS",
+   "cat": "PERS",
+   "title": "Shortcuts start what their name says",
+   "sev": "Medium",
+   "attack": [
+    "T1547.009",
+    "T1176.001"
+   ],
+   "risk": "A shortcut on the desktop, in the Start menu or on the taskbar can be changed to start a script host with a download command, or the browser with an extension loaded from a folder, while it keeps its name and icon. Each click then runs the attacker's command.",
+   "recText": "No findings",
+   "defText": "n/a",
+   "impact": "None",
+   "impactNote": "Read-only. Review the items on the Running & Persistence tab, where entries can be disabled or removed with journaling.",
+   "profiles": [],
+   "reboot": false,
+   "admin": false,
+   "basis": "VERIFIED: MITRE ATT&CK T1547.009 and T1176.001; INFERENCE: the browser switches and script hosts that are flagged",
+   "refs": [
+    "https://attack.mitre.org/techniques/T1547/009/",
+    "https://attack.mitre.org/techniques/T1176/001/"
+   ],
+   "eval": "Test-PlInventoryFinding",
+   "stage": "Post",
+   "does": "Flags shortcuts that start a script host with malware-like commands, or a browser with an extension from a folder.",
+   "effects": "Read-only. A shortcut that a tool made on purpose with such switches stops working when it is deleted.",
+   "effBasis": "INFERENCE",
+   "effRefs": [],
+   "routes": [
+    {
+     "l": "Show the flagged items",
+     "t": "tab:inventory",
+     "x": "Lists the items behind this finding on the Running & persistence tab. Each item there has its own actions."
+    }
+   ]
+  },
+  {
+   "id": "PERS-BROWSEREXT",
+   "cat": "PERS",
+   "title": "No browser extension is forced in or loaded from a folder",
+   "sev": "High",
+   "attack": [
+    "T1176.001"
+   ],
+   "risk": "An extension sees every page the browser opens, passwords and cookies included. Malware installs its own through the ExtensionInstallForcelist policy or the Extensions registry keys, where the browser's page cannot remove it, or loads it unpacked from a folder.",
+   "recText": "No findings",
+   "defText": "n/a",
+   "impact": "None",
+   "impactNote": "Read-only. Review the items on the Running & Persistence tab, where entries can be disabled or removed with journaling.",
+   "profiles": [],
+   "reboot": false,
+   "admin": false,
+   "basis": "VERIFIED: the Extensions registry keys and their update_url value, which must point to the Chrome Web Store on Windows (Chrome for Developers), the install locations 4 (unpacked) and 8 (command line) of an extension (Chromium source, manifest.mojom); INFERENCE: the ExtensionInstallForcelist policy key and its entries of an id and an update address, and that the preferences keep extensions under extensions.settings",
+   "refs": [
+    "https://attack.mitre.org/techniques/T1176/001/",
+    "https://chromeenterprise.google/policies/#ExtensionInstallForcelist",
+    "https://developer.chrome.com/docs/extensions/how-to/distribute/install-extensions",
+    "https://chromium.googlesource.com/chromium/src/+/main/extensions/common/mojom/manifest.mojom"
+   ],
+   "eval": "Test-PlInventoryFinding",
+   "stage": "Post",
+   "does": "Lists browser extensions forced in by policy or the registry, or loaded unpacked from a folder.",
+   "effects": "Removing a forced extension's policy value lets users remove it from the browser; one your organization forces in comes back with the next policy refresh.",
+   "effBasis": "INFERENCE",
+   "effRefs": [],
+   "routes": [
+    {
+     "l": "Show the flagged items",
+     "t": "tab:inventory",
+     "x": "Lists the items behind this finding on the Running & persistence tab. Each item there has its own actions."
+    }
+   ]
+  },
+  {
+   "id": "PERS-PORTPROXY",
+   "cat": "PERS",
+   "title": "No port forwarding rules (netsh portproxy)",
+   "sev": "Medium",
+   "attack": [
+    "T1090.001"
+   ],
+   "risk": "A rule of netsh interface portproxy makes the IP Helper service listen on a port and pass every connection on: an attacker reaches other computers through this one, or puts Remote Desktop behind a harmless-looking port. A default Windows has none.",
+   "recText": "No findings",
+   "defText": "n/a",
+   "impact": "None",
+   "impactNote": "Read-only. Review the items on the Running & Persistence tab, where entries can be disabled or removed with journaling.",
+   "profiles": [],
+   "reboot": false,
+   "admin": false,
+   "basis": "VERIFIED: the v4tov4, v4tov6, v6tov4 and v6tov6 rules of netsh interface portproxy (Microsoft Learn) and MITRE ATT&CK T1090.001; INFERENCE: that the IP Helper service does the forwarding and keeps the rules under its PortProxy key",
+   "refs": [
+    "https://attack.mitre.org/techniques/T1090/001/",
+    "https://learn.microsoft.com/en-us/windows-server/networking/technologies/netsh/netsh-interface-portproxy"
+   ],
+   "eval": "Test-PlInventoryFinding",
+   "stage": "Post",
+   "does": "Lists the port forwarding rules of netsh interface portproxy.",
+   "effects": "Removing a rule stops the forwarding once the IP Helper service restarts: a tool that relies on it (WSL port forwarding scripts, some lab setups) no longer reaches its target.",
+   "effBasis": "INFERENCE",
+   "effRefs": [],
+   "routes": [
+    {
+     "l": "Show the flagged items",
+     "t": "tab:inventory",
+     "x": "Lists the items behind this finding on the Running & persistence tab. Each item there has its own actions."
+    }
+   ]
+  },
+  {
+   "id": "PERS-HIDDENACCT",
+   "cat": "PERS",
+   "title": "No local account is hidden",
+   "sev": "High",
+   "attack": [
+    "T1564.002",
+    "T1036.010"
+   ],
+   "risk": "A value of 0 under Winlogon\\SpecialAccounts\\UserList hides an account from the sign-in screen and from Settings, and a name that ends in $ is left out by net user. An attacker keeps an administrator account that way.",
+   "recText": "No findings",
+   "defText": "n/a",
+   "impact": "None",
+   "impactNote": "Read-only. Review the items on the Running & Persistence tab, where entries can be disabled or removed with journaling.",
+   "profiles": [],
+   "reboot": false,
+   "admin": false,
+   "basis": "VERIFIED: MITRE ATT&CK T1564.002 (the SpecialAccounts\\UserList value) and T1036.010",
+   "refs": [
+    "https://attack.mitre.org/techniques/T1564/002/",
+    "https://attack.mitre.org/techniques/T1036/010/"
+   ],
+   "eval": "Test-PlInventoryFinding",
+   "stage": "Post",
+   "does": "Lists local accounts hidden from the sign-in screen or with a name ending in $.",
+   "effects": "Removing the hiding value shows the account on the sign-in screen again; it changes nothing else about the account.",
+   "effBasis": "INFERENCE",
+   "effRefs": [],
+   "routes": [
+    {
+     "l": "Show the flagged items",
+     "t": "tab:inventory",
+     "x": "Lists the items behind this finding on the Running & persistence tab. Each item there has its own actions."
+    }
+   ]
+  },
+  {
+   "id": "PERS-REMOTE",
+   "cat": "PERS",
+   "title": "No unknown doors for signing in from elsewhere",
+   "sev": "High",
+   "attack": [
+    "T1098.004",
+    "T1505.005",
+    "T1021.001",
+    "T1021.004"
+   ],
+   "risk": "An SSH key in an authorized_keys file signs in without a password, a changed DefaultShell runs a program at each SSH sign-in, a replaced Remote Desktop service DLL (RDP Wrapper) and shadowing without consent let others into sessions. None of them is a program that a list of startup entries shows.",
+   "recText": "No findings",
+   "defText": "n/a",
+   "impact": "None",
+   "impactNote": "Read-only. Review the items on the Running & Persistence tab, where entries can be disabled or removed with journaling.",
+   "profiles": [],
+   "reboot": false,
+   "admin": true,
+   "basis": "VERIFIED: the OpenSSH key files and DefaultShell (Microsoft Learn), MITRE ATT&CK T1098.004 and T1505.005; INFERENCE: the Shadow values 2 and 4 (control or view without the user's permission)",
+   "refs": [
+    "https://attack.mitre.org/techniques/T1098/004/",
+    "https://attack.mitre.org/techniques/T1505/005/",
+    "https://learn.microsoft.com/en-us/windows-server/administration/openssh/openssh-server-configuration",
+    "https://attack.mitre.org/techniques/T1021/001/",
+    "https://attack.mitre.org/techniques/T1021/004/"
+   ],
+   "eval": "Test-PlInventoryFinding",
+   "stage": "Post",
+   "does": "Lists SSH keys that sign in without a password, the shell of the SSH server, the DLL of the Remote Desktop service and shadowing without consent.",
+   "effects": "Putting the Remote Desktop DLL back to termsrv.dll ends RDP Wrapper's several sessions at once after the service restarts; asking before shadowing makes helpdesk tools wait for the user's yes.",
+   "effBasis": "INFERENCE",
+   "effRefs": [],
+   "routes": [
+    {
+     "l": "Show the flagged items",
+     "t": "tab:inventory",
+     "x": "Lists the items behind this finding on the Running & persistence tab. Each item there has its own actions."
+    }
+   ]
+  },
+  {
+   "id": "PERS-ADS",
+   "cat": "PERS",
+   "title": "Nothing is hidden in alternate data streams or as hidden program files",
+   "sev": "Medium",
+   "attack": [
+    "T1564.004",
+    "T1564.001"
+   ],
+   "risk": "An NTFS file or folder can hold more streams than the one Explorer shows; malware keeps a program or a script in one and starts it from there. Program files marked hidden and system are left out by Explorer and dir.",
+   "recText": "No findings",
+   "defText": "n/a",
+   "impact": "None",
+   "impactNote": "Read-only. Review the items on the Running & Persistence tab, where entries can be disabled or removed with journaling.",
+   "profiles": [],
+   "reboot": false,
+   "admin": false,
+   "basis": "VERIFIED: MITRE ATT&CK T1564.004 and T1564.001; INFERENCE: the folders read and the stream names programs write (Zone.Identifier and the like)",
+   "refs": [
+    "https://attack.mitre.org/techniques/T1564/004/",
+    "https://attack.mitre.org/techniques/T1564/001/"
+   ],
+   "eval": "Test-PlInventoryFinding",
+   "stage": "Post",
+   "does": "Lists alternate data streams and hidden program files in the folders where malware drops its files.",
+   "effects": "Read-only. A few programs keep data of their own in streams (sync clients, older security tools); removing theirs makes them build it again.",
+   "effBasis": "INFERENCE",
+   "effRefs": [],
+   "routes": [
+    {
+     "l": "Show the flagged items",
+     "t": "tab:inventory",
+     "x": "Lists the items behind this finding on the Running & persistence tab. Each item there has its own actions."
+    }
+   ]
+  },
+  {
+   "id": "PERS-OFFICE",
+   "cat": "PERS",
+   "title": "Office loads nothing at start from files, and macros stay in check",
+   "sev": "Medium",
+   "attack": [
+    "T1137.001",
+    "T1137.006",
+    "T1137"
+   ],
+   "risk": "Word loads every template and add-in in its STARTUP folder, Excel every workbook in XLSTART, and the macros of Normal.dotm run in every document. Macro malware also turns on trust in the VBA object model, or every macro, so its next document needs no click.",
+   "recText": "No findings",
+   "defText": "n/a",
+   "impact": "None",
+   "impactNote": "Read-only. Review the items on the Running & Persistence tab, where entries can be disabled or removed with journaling.",
+   "profiles": [],
+   "reboot": false,
+   "admin": false,
+   "basis": "VERIFIED: MITRE ATT&CK T1137.001 and T1137.006; INFERENCE: the folders, the Trust Center values (AccessVBOM, VBAWarnings, Outlook Level) and LoadMacroProviderOnBoot",
+   "refs": [
+    "https://attack.mitre.org/techniques/T1137/001/",
+    "https://attack.mitre.org/techniques/T1137/006/",
+    "https://attack.mitre.org/techniques/T1137/"
+   ],
+   "eval": "Test-PlInventoryFinding",
+   "stage": "Post",
+   "does": "Lists what Office loads at start from its STARTUP and XLSTART folders, macros in Normal.dotm and Outlook, and Trust Center values that let macros in.",
+   "effects": "Putting a Trust Center value back makes Office ask about macros again, or refuse programs that write macros into documents (some add-ins and document generators do).",
+   "effBasis": "INFERENCE",
+   "effRefs": [],
+   "routes": [
+    {
+     "l": "Show the flagged items",
+     "t": "tab:inventory",
+     "x": "Lists the items behind this finding on the Running & persistence tab. Each item there has its own actions."
+    }
+   ]
+  },
+  {
+   "id": "PERS-EARLYBOOT",
+   "cat": "PERS",
+   "title": "Nothing unexpected runs around the start of Windows",
+   "sev": "High",
+   "attack": [
+    "T1542.001",
+    "T1688",
+    "T1037"
+   ],
+   "risk": "SetupComplete.cmd and ErrorHandler.cmd run as SYSTEM after an installation or upgrade, the firmware can hand Windows a program to run (WPBT), a service added to Safe Mode runs where security tools do not, and a file set to replace a Windows file at the next restart gets past the protection of running files.",
+   "recText": "No findings",
+   "defText": "n/a",
+   "impact": "None",
+   "impactNote": "Read-only. Review the items on the Running & Persistence tab, where entries can be disabled or removed with journaling.",
+   "profiles": [],
+   "reboot": false,
+   "admin": false,
+   "basis": "VERIFIED: SetupComplete.cmd and ErrorHandler.cmd run with local system permissions (Microsoft Learn, Add a custom script to Windows Setup); WPBT binaries are stored in System32 and run at start (Eclypsium); MITRE ATT&CK T1542.001 and T1688; INFERENCE: the file name wpbbin.exe and which Safe Mode entries are flagged",
+   "refs": [
+    "https://learn.microsoft.com/en-us/windows-hardware/manufacture/desktop/add-a-custom-script-to-windows-setup",
+    "https://eclypsium.com/research/everyone-gets-a-rootkit/",
+    "https://attack.mitre.org/techniques/T1542/001/",
+    "https://attack.mitre.org/techniques/T1688/",
+    "https://attack.mitre.org/techniques/T1037/"
+   ],
+   "eval": "Test-PlInventoryFinding",
+   "stage": "Post",
+   "does": "Lists Windows Setup scripts, the program the firmware hands Windows, Safe Mode services of unsigned programs, the Safe Mode shell and files set to replace Windows files at restart.",
+   "effects": "Read-only, except putting the Safe Mode shell back to cmd.exe. PC makers leave Setup scripts and WPBT programs on purpose; removing theirs takes away their tools.",
+   "effBasis": "INFERENCE",
+   "effRefs": [],
+   "routes": [
+    {
+     "l": "Show the flagged items",
+     "t": "tab:inventory",
+     "x": "Lists the items behind this finding on the Running & persistence tab. Each item there has its own actions."
+    }
+   ]
+  },
+  {
+   "id": "PERS-EVASION",
+   "cat": "PERS",
+   "title": "The tools that watch this PC are not blinded",
+   "sev": "High",
+   "attack": [
+    "T1685"
+   ],
+   "risk": "ETWEnabled = 0 or the COMPlus_ETWEnabled variable stops .NET programs from reporting to Event Tracing for Windows, which security tools read; an AMSI provider that is not signed sees every script and can let any through; a code integrity policy can keep the drivers of security tools from loading.",
+   "recText": "No findings",
+   "defText": "n/a",
+   "impact": "None",
+   "impactNote": "Read-only. Review the items on the Running & Persistence tab, where entries can be disabled or removed with journaling.",
+   "profiles": [],
+   "reboot": false,
+   "admin": false,
+   "basis": "VERIFIED: MITRE ATT&CK T1685, and that AMSI providers enroll under HKLM\\SOFTWARE\\Microsoft\\AMSI\\Providers with their COM class under HKLM\\SOFTWARE\\Classes\\CLSID (Microsoft Learn, AMSI developer audience); INFERENCE: the ETWEnabled value and variables, and the policy files of App Control",
+   "refs": [
+    "https://attack.mitre.org/techniques/T1685/",
+    "https://learn.microsoft.com/en-us/windows/win32/amsi/dev-audience"
+   ],
+   "eval": "Test-PlInventoryFinding",
+   "stage": "Post",
+   "does": "Flags .NET event tracing switched off, AMSI providers that are not signed and code integrity policies.",
+   "effects": "Turning .NET event tracing back on lets security tools see .NET programs again; nothing a user does changes. An App Control policy your organization deploys is meant to be there.",
+   "effBasis": "INFERENCE",
+   "effRefs": [],
+   "routes": [
+    {
+     "l": "Show the flagged items",
+     "t": "tab:inventory",
+     "x": "Lists the items behind this finding on the Running & persistence tab. Each item there has its own actions."
+    }
+   ]
+  },
+  {
+   "id": "PERS-DLLHIJACK",
+   "cat": "PERS",
+   "title": "No phantom DLL waits where a Windows program looks for it",
+   "sev": "High",
+   "attack": [
+    "T1574.001"
+   ],
+   "risk": "Some Windows services and programs load a DLL by name that Windows does not ship (wlbsctrl.dll, WptsExtensions.dll, TSMSISrv.dll and others). A file of that name in System32 runs inside the service, as SYSTEM, at every start.",
+   "recText": "No findings",
+   "defText": "n/a",
+   "impact": "None",
+   "impactNote": "Read-only. Review the items on the Running & Persistence tab, where entries can be disabled or removed with journaling.",
+   "profiles": [],
+   "reboot": false,
+   "admin": false,
+   "basis": "VERIFIED: MITRE ATT&CK T1574.001; the DLL names and the programs that load them, from the research each entry of docs/RESEARCH-1.15.md cites",
+   "refs": [
+    "https://attack.mitre.org/techniques/T1574/001/",
+    "https://itm4n.github.io/cdpsvc-dll-hijacking/",
+    "https://posts.specterops.io/lateral-movement-scm-and-dll-hijacking-primer-d2f61e8ab992",
+    "https://hijacklibs.net/"
+   ],
+   "eval": "Test-PlInventoryFinding",
+   "stage": "Post",
+   "does": "Flags DLLs that Windows does not ship, found where a Windows service or program loads them by name.",
+   "effects": "Read-only. Deleting such a file stops what it does inside the service at the next start of that service.",
+   "effBasis": "INFERENCE",
+   "effRefs": [],
+   "routes": [
+    {
+     "l": "Show the flagged items",
+     "t": "tab:inventory",
+     "x": "Lists the items behind this finding on the Running & persistence tab. Each item there has its own actions."
+    }
+   ]
+  },
+  {
+   "id": "PERS-PIPES",
+   "cat": "PERS",
+   "title": "No named pipe of an attack tool is open",
+   "sev": "Critical",
+   "attack": [
+    "T1559",
+    "T1055"
+   ],
+   "risk": "Cobalt Strike, Covenant, PoshC2 and other attack tools talk between their parts through named pipes, under default names that their operators often leave as they are. Such a pipe open now means the tool runs now.",
+   "recText": "No findings",
+   "defText": "n/a",
+   "impact": "None",
+   "impactNote": "Read-only. Review the items on the Running & Persistence tab, where entries can be disabled or removed with journaling.",
+   "profiles": [],
+   "reboot": false,
+   "admin": false,
+   "basis": "VERIFIED: the pipe names of four Sigma rules (SigmaHQ, Detection Rule License 1.1), named with their authors on each item",
+   "refs": [
+    "https://github.com/SigmaHQ/sigma/tree/master/rules/windows/pipe_created",
+    "https://github.com/SigmaHQ/Detection-Rule-License",
+    "https://attack.mitre.org/techniques/T1559/",
+    "https://attack.mitre.org/techniques/T1055/"
+   ],
+   "eval": "Test-PlInventoryFinding",
+   "stage": "Post",
+   "does": "Flags named pipes open now under the default names of attack tools.",
+   "effects": "Read-only. A red-team exercise or a security product test may open such pipes on purpose.",
+   "effBasis": "INFERENCE",
+   "effRefs": [],
+   "routes": [
+    {
+     "l": "Show the flagged items",
+     "t": "tab:inventory",
+     "x": "Lists the items behind this finding on the Running & persistence tab. Each item there has its own actions."
+    }
+   ]
+  },
+  {
+   "id": "PERS-MASQUERADE",
+   "cat": "PERS",
+   "title": "No process poses as a Windows program",
+   "sev": "High",
+   "attack": [
+    "T1036.005"
+   ],
+   "risk": "Malware names itself svchost.exe or lsass.exe and runs from another folder, takes a name one letter away (scvhost.exe), or starts a copy that the right parent did not start, so that a glance at a process list passes over it.",
+   "recText": "No findings",
+   "defText": "n/a",
+   "impact": "None",
+   "impactNote": "Read-only. Review the items on the Running & Persistence tab, where entries can be disabled or removed with journaling.",
+   "profiles": [],
+   "reboot": false,
+   "admin": false,
+   "basis": "VERIFIED: MITRE ATT&CK T1036.005; INFERENCE: the folders and parents of the Windows programs, read on Windows 10 22H2",
+   "refs": [
+    "https://attack.mitre.org/techniques/T1036/005/"
+   ],
+   "eval": "Test-PlInventoryFinding",
+   "stage": "Post",
+   "does": "Flags processes named like Windows programs that run from another folder, are one letter away from one, or were started by the wrong parent.",
+   "effects": "Read-only. Ending such a process from its row stops it until whatever started it starts it again.",
+   "effBasis": "INFERENCE",
+   "effRefs": [],
+   "routes": [
+    {
+     "l": "Show the flagged items",
+     "t": "tab:inventory",
+     "x": "Lists the items behind this finding on the Running & persistence tab. Each item there has its own actions."
+    }
+   ]
+  },
+  {
+   "id": "PERS-REGHIDE",
+   "cat": "PERS",
+   "title": "No program or script is stored in the registry",
+   "sev": "High",
+   "attack": [
+    "T1027.011",
+    "T1112"
+   ],
+   "risk": "Fileless malware keeps its code in a registry value (a program, a program in base64, a script) and starts it with a short command elsewhere, and gives values names with a NUL that regedit cannot show. No file on disk holds it.",
+   "recText": "No findings",
+   "defText": "n/a",
+   "impact": "None",
+   "impactNote": "Read-only. Review the items on the Running & Persistence tab, where entries can be disabled or removed with journaling.",
+   "profiles": [],
+   "reboot": false,
+   "admin": false,
+   "basis": "VERIFIED: MITRE ATT&CK T1027.011 and T1112; INFERENCE: the parts of the registry walked and the markers of a program or a script",
+   "refs": [
+    "https://attack.mitre.org/techniques/T1027/011/",
+    "https://attack.mitre.org/techniques/T1112/"
+   ],
+   "eval": "Test-PlInventoryFinding",
+   "stage": "Post",
+   "does": "Walks the registry for values that hold a program or a script and for names regedit cannot show.",
+   "effects": "Removing a value takes away the code it held; the command that started it stays until it is removed too, and fails from then on.",
+   "effBasis": "INFERENCE",
+   "effRefs": [],
+   "routes": [
+    {
+     "l": "Show the flagged items",
+     "t": "tab:inventory",
+     "x": "Lists the items behind this finding on the Running & persistence tab. Each item there has its own actions."
+    }
+   ]
+  },
+  {
+   "id": "PERS-VULNDRV",
+   "cat": "PERS",
+   "title": "No known vulnerable or malicious driver is installed",
+   "sev": "High",
+   "attack": [
+    "T1068",
+    "T1014",
+    "T1543.003"
+   ],
+   "risk": "An attacker with administrator rights loads a signed driver with a known flaw to reach the kernel and switch off security tools (bring your own vulnerable driver). Programs that tune hardware install such drivers too, and some of them let any user into the kernel.",
+   "recText": "No findings",
+   "defText": "n/a",
+   "impact": "None",
+   "impactNote": "Read-only. Review the items on the Running & Persistence tab, where entries can be disabled or removed with journaling.",
+   "profiles": [],
+   "reboot": false,
+   "admin": false,
+   "basis": "VERIFIED: the SHA-256 and Authenticode SHA-256 of the known samples in the LOLDrivers list (Apache License 2.0; tools/loldrivers.json says when it was read); the Authenticode hash as AppLocker computes it, compared on this PC",
+   "refs": [
+    "https://www.loldrivers.io/",
+    "https://github.com/magicsword-io/LOLDrivers",
+    "https://learn.microsoft.com/en-us/windows/security/application-security/application-control/app-control-for-business/design/microsoft-recommended-driver-block-rules",
+    "https://attack.mitre.org/techniques/T1068/",
+    "https://attack.mitre.org/techniques/T1014/",
+    "https://attack.mitre.org/techniques/T1543/003/"
+   ],
+   "eval": "Test-PlInventoryFinding",
+   "stage": "Post",
+   "does": "Looks every installed driver up in the LOLDrivers list of known vulnerable and malicious drivers, by its file hash and its Authenticode hash.",
+   "effects": "Read-only. Removing such a driver stops the program that installed it (fan, RGB and overclocking tools, older anti-cheat) from working until it is updated.",
+   "effBasis": "INFERENCE",
+   "effRefs": [],
+   "routes": [
+    {
+     "l": "Show the flagged items",
+     "t": "tab:inventory",
+     "x": "Lists the items behind this finding on the Running & persistence tab. Each item there has its own actions."
+    }
+   ]
+  },
+  {
+   "id": "PERS-ROOTKIT",
+   "cat": "PERS",
+   "title": "No sign of a rootkit",
+   "sev": "Critical",
+   "attack": [
+    "T1014",
+    "T1553.006"
+   ],
+   "risk": "A rootkit hides processes, files and connections from the programs it has entered. What it cannot hide as easily is that two views disagree: a process that one list shows and another does not, a connection of a process no list shows, a driver that runs without its file, its own configuration key, or a kernel started with its signature checks off.",
+   "recText": "No findings",
+   "defText": "n/a",
+   "impact": "None",
+   "impactNote": "Read-only. Review the items on the Running & Persistence tab, where entries can be disabled or removed with journaling.",
+   "profiles": [],
+   "reboot": false,
+   "admin": false,
+   "basis": "VERIFIED: MITRE ATT&CK T1014 and T1553.006, the $77 prefix and configuration key of r77 (its project page); INFERENCE: the cross-checks",
+   "refs": [
+    "https://attack.mitre.org/techniques/T1014/",
+    "https://github.com/bytecode77/r77-rootkit",
+    "https://learn.microsoft.com/en-us/windows-hardware/drivers/install/the-testsigning-boot-configuration-option",
+    "https://attack.mitre.org/techniques/T1553/006/"
+   ],
+   "eval": "Test-PlInventoryFinding",
+   "stage": "Post",
+   "does": "Compares process lists read two ways, network connections with the processes, running drivers with their files, and the options the kernel started with, and looks for the configuration key of r77.",
+   "effects": "Read-only. A process that starts or ends while the lists are read is read twice to rule that out, so the cross-checks make the scan a few seconds longer.",
    "effBasis": "INFERENCE",
    "effRefs": [],
    "routes": [

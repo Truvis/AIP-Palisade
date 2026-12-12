@@ -335,7 +335,9 @@ Describe 'Hostile text in the inventory' {
         $one.Count | Should -Be 1
         $one[0] | Should -Be 'Persistence'
         $rmm = @(Get-PlInvCollectorsFor -CheckIds @('RA-RMM'))
-        $rmm.Count | Should -Be 9
+        # Ten parts score their items with Measure-PlInvItem, which tags remote-access tools; Hiding places since 1.15.0.
+        $rmm.Count | Should -Be 10
+        $rmm | Should -Contain 'Hiding'
         $rmm | Should -Not -Contain 'Policies'
         @(Get-PlInvCollectorsFor -CheckIds @('NO-SUCH')).Count | Should -Be 0
         @(Get-PlInvCollectorsFor -CheckIds @('FW-RULES', 'PERS-TASKS')) | Should -Be @('Tasks', 'Network')

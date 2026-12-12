@@ -654,6 +654,42 @@ I('PERS-ROOTCA', 'Lists trusted root certificates that are not part of Microsoft
   'Read-only. Corporate TLS inspection, VPN and developer tools add roots, and removing one breaks HTTPS for that tool.')
 I('PERS-COM', 'Lists per-user COM registrations that override machine-wide ones.',
   'Read-only. OneDrive, Teams and other per-user apps register these, and removing one breaks that app\'s integration.')
+I('PERS-BITS', 'Lists the BITS transfer jobs and flags one that starts a program when it ends, or downloads a program into a folder users can write.',
+  'Read-only. Windows Update, Edge and other updaters keep BITS jobs; cancelling one of theirs only delays an update, which they start again.')
+I('PERS-PSPROFILE', 'Lists the PowerShell profile scripts and flags one that runs for every account or holds commands of the kind malware uses.',
+  'Read-only. Developers keep settings and functions in their profiles; deleting one takes them away from every session.')
+I('PERS-SHORTCUTS', 'Flags shortcuts that start a script host with malware-like commands, or a browser with an extension from a folder.',
+  'Read-only. A shortcut that a tool made on purpose with such switches stops working when it is deleted.')
+I('PERS-BROWSEREXT', 'Lists browser extensions forced in by policy or the registry, or loaded unpacked from a folder.',
+  'Removing a forced extension\'s policy value lets users remove it from the browser; one your organization forces in comes back with the next policy refresh.')
+I('PERS-PORTPROXY', 'Lists the port forwarding rules of netsh interface portproxy.',
+  'Removing a rule stops the forwarding once the IP Helper service restarts: a tool that relies on it (WSL port forwarding scripts, some lab setups) no longer reaches its target.')
+I('PERS-HIDDENACCT', 'Lists local accounts hidden from the sign-in screen or with a name ending in $.',
+  'Removing the hiding value shows the account on the sign-in screen again; it changes nothing else about the account.')
+I('PERS-REMOTE', 'Lists SSH keys that sign in without a password, the shell of the SSH server, the DLL of the Remote Desktop service and shadowing without consent.',
+  'Putting the Remote Desktop DLL back to termsrv.dll ends RDP Wrapper\'s several sessions at once after the service restarts; asking before shadowing makes helpdesk tools wait for the user\'s yes.')
+I('PERS-ADS', 'Lists alternate data streams and hidden program files in the folders where malware drops its files.',
+  'Read-only. A few programs keep data of their own in streams (sync clients, older security tools); removing theirs makes them build it again.')
+I('PERS-OFFICE', 'Lists what Office loads at start from its STARTUP and XLSTART folders, macros in Normal.dotm and Outlook, and Trust Center values that let macros in.',
+  'Putting a Trust Center value back makes Office ask about macros again, or refuse programs that write macros into documents (some add-ins and document generators do).')
+I('PERS-EARLYBOOT', 'Lists Windows Setup scripts, the program the firmware hands Windows, Safe Mode services of unsigned programs, the Safe Mode shell and files set to replace Windows files at restart.',
+  'Read-only, except putting the Safe Mode shell back to cmd.exe. PC makers leave Setup scripts and WPBT programs on purpose; removing theirs takes away their tools.')
+I('PERS-EVASION', 'Flags .NET event tracing switched off, AMSI providers that are not signed and code integrity policies.',
+  'Turning .NET event tracing back on lets security tools see .NET programs again; nothing a user does changes. An App Control policy your organization deploys is meant to be there.')
+I('PERS-DLLHIJACK', 'Flags DLLs that Windows does not ship, found where a Windows service or program loads them by name.',
+  'Read-only. Deleting such a file stops what it does inside the service at the next start of that service.')
+I('PERS-PIPES', 'Flags named pipes open now under the default names of attack tools.',
+  'Read-only. A red-team exercise or a security product test may open such pipes on purpose.')
+I('PERS-MASQUERADE', 'Flags processes named like Windows programs that run from another folder, are one letter away from one, or were started by the wrong parent.',
+  'Read-only. Ending such a process from its row stops it until whatever started it starts it again.')
+I('PERS-REGHIDE', 'Walks the registry for values that hold a program or a script and for names regedit cannot show.',
+  'Removing a value takes away the code it held; the command that started it stays until it is removed too, and fails from then on.')
+I('PERS-VULNDRV', 'Looks every installed driver up in the LOLDrivers list of known vulnerable and malicious drivers, by its file hash and its Authenticode hash.',
+  'Read-only. Removing such a driver stops the program that installed it (fan, RGB and overclocking tools, older anti-cheat) from working until it is updated.')
+I('PERS-ROOTKIT', 'Compares process lists read two ways, network connections with the processes, running drivers with their files, and the options the kernel started with, and looks for the configuration key of r77.',
+  'Read-only. A process that starts or ends while the lists are read is read twice to rule that out, so the cross-checks make the scan a few seconds longer.')
+I('LOG-CLEARED', 'Lists the times an event log was cleared, from event 1102 in the Security log and 104 in the System log.',
+  'Read-only. Reading the Security log needs an elevated Palisade; the events stay until the log overwrites them, so an old clearing may be gone from the list.')
 I('PERS-POLICY', 'Looks for policy values that weaken Defender, updates, SmartScreen or logging.',
   'Read-only here. Values set by your organization\'s management are intentional; values left behind by debloat scripts usually are not.')
 I('PERS-UNATTEND', 'Looks for unattend and sysprep answer files that contain credentials.',

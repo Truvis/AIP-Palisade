@@ -1,6 +1,6 @@
 # Palisade risk catalog
 
-Palisade 1.10.0. 565 checks across 17 categories. Severity reflects the risk of the insecure state; Impact reflects the likelihood that the recommended setting breaks something. Technique IDs are validated against MITRE Enterprise ATT&CK v20.1.
+Palisade 1.15.0. 587 checks across 17 categories. Severity reflects the risk of the insecure state; Impact reflects the likelihood that the recommended setting breaks something. Technique IDs are validated against MITRE Enterprise ATT&CK v20.1.
 
 | Category | Checks |
 |---|---|
@@ -14,11 +14,11 @@ Palisade 1.10.0. 565 checks across 17 categories. Severity reflects the risk of 
 | Local Accounts & Password Policy | 11 |
 | Privilege & UAC | 15 |
 | Execution & Content Trust | 16 |
-| Logging & Visibility | 20 |
+| Logging & Visibility | 25 |
 | Platform & Boot Integrity | 15 |
 | Data Protection | 3 |
 | Security Service Integrity | 6 |
-| Persistence & Tampering Indicators | 20 |
+| Persistence & Tampering Indicators | 37 |
 | Lockdown (opt-in) | 6 |
 | Microsoft Security Baseline | 338 |
 
@@ -3005,6 +3005,11 @@ Palisade 1.10.0. 565 checks across 17 categories. Severity reflects the risk of 
 | LOG-AUTOLOGGER | High | Event Log autologger sessions enabled (Application, System, Security) | T1685.001 | Start = 1 for EventLog-Application, EventLog-System and EventLog-Security | 1 | None | Essential, Strict |
 | LOG-PS7SBL | High | PowerShell 7 script block logging on | T1059.001, T1027 | PowerShellCore EnableScriptBlockLogging = 1 | Off (only suspicious blocks are auto-logged) | Low | Essential, Strict |
 | LOG-TASKSCHED | Medium | Task Scheduler history (operational log) on | T1053.005 | Microsoft-Windows-TaskScheduler/Operational enabled | Off on client Windows (Task Scheduler shows "Enable All Tasks History") | Low | Essential, Strict |
+| LOG-CHANNELS | Medium | Event logs that record attack activity are not switched off | T1685.001 | No findings | n/a | None |  |
+| LOG-CLEARED | Medium | No event log was cleared | T1685.005 | No findings | n/a | None |  |
+| LOG-DNSCLIENT | Low | DNS client log (operational) on | T1071.004, T1568 | Microsoft-Windows-DNS-Client/Operational enabled | Off | Low | Strict |
+| LOG-USBDEVICES | Low | Device connection log (DriverFrameworks-UserMode) on | T1091, T1052.001, T1200 | Microsoft-Windows-DriverFrameworks-UserMode/Operational enabled | Off | Low | Strict |
+| LOG-PRINTSVC | Low | Print service log (operational) on | T1547.012, T1068 | Microsoft-Windows-PrintService/Operational enabled | Off | Low | Strict |
 
 ### LOG-SBL - PowerShell script block logging on
 
@@ -3364,6 +3369,104 @@ Palisade 1.10.0. 565 checks across 17 categories. Severity reflects the risk of 
 **Basis:** VERIFIED: wevtutil set-log /e enables or disables a log; INFERENCE: the log is disabled by default on client editions
 - https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/wevtutil
 - https://attack.mitre.org/techniques/T1053/005/
+
+### LOG-CHANNELS - Event logs that record attack activity are not switched off
+
+**Risk.** Switching off a log such as PowerShell/Operational, WMI-Activity or the Remote Desktop logs with one wevtutil command removes the record of what an attacker does next, without stopping the Event Log service or touching the audit policy.
+
+**What it does.** Lists every event log with whether it records, and flags a log that records attack activity and has been switched off.
+
+**Side effects (inferred).** Nothing changes from the check itself. Switching a log back on from its row records new events from then on; what was not recorded while it was off cannot be recovered.
+
+- https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/wevtutil
+
+**Impact (None).** Read-only. Every event log is listed on the Running & Persistence tab (kind EventLog), where each can be switched on or off with journaling.
+
+**ATT&CK:** T1685.001 Disable or Modify Windows Event Log
+
+**Basis:** VERIFIED: wevtutil set-log /e enables or disables a log; INFERENCE: which logs record attack activity, and that Windows 10 and 11 write them by default (read on Windows 10 22H2)
+- https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/wevtutil
+- https://attack.mitre.org/techniques/T1685/001/
+
+### LOG-CLEARED - No event log was cleared
+
+**Risk.** Clearing the Security log, or any other, removes the record of what an attacker did before. Windows writes one event when it happens: 1102 in the Security log, 104 in the System log. They stay until the log overwrites them.
+
+**What it does.** Lists the times an event log was cleared, from event 1102 in the Security log and 104 in the System log.
+
+**Side effects (inferred).** Read-only. Reading the Security log needs an elevated Palisade; the events stay until the log overwrites them, so an old clearing may be gone from the list.
+
+**Impact (None).** Read-only. Each time a log was cleared is listed on the Running & Persistence tab (kind Log cleared), with when and by which account.
+
+**ATT&CK:** T1685.005 Clear Windows Event Logs
+
+**Basis:** VERIFIED: event 1102 (The audit log was cleared, Microsoft Learn) and MITRE ATT&CK T1685.005; INFERENCE: event 104 of the Event Log provider in the System log
+- https://attack.mitre.org/techniques/T1685/005/
+- https://learn.microsoft.com/en-us/previous-versions/windows/it-pro/windows-10/security/threat-protection/auditing/event-1102
+
+### LOG-DNSCLIENT - DNS client log (operational) on
+
+**Risk.** Malware finds its servers by name. With the DNS client operational log on, the names this PC looked up, and when, are on record for an investigation; without it, they are nowhere on the PC.
+
+**What it does.** Turns on the DNS client operational log, which records the names this PC looks up.
+
+**Side effects (inferred).** A busy log that overwrites itself within minutes at its default size unless that size is raised. Anyone who can read the event logs can see which sites and servers the PC contacted.
+
+- https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/wevtutil
+
+**Impact (Low).** A busy log: at its default 1 MB it holds only the most recent lookups, so raise its size for a longer history. It records every name looked up, which shows where users browse.
+
+**Quick toggle:** DNS client log on
+
+**ATT&CK:** T1071.004 DNS; T1568 Dynamic Resolution
+
+**Basis:** VERIFIED: wevtutil set-log /e enables or disables a log; INFERENCE: what the log records, and that it is off by default (read on Windows 10 22H2)
+- https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/wevtutil
+- https://attack.mitre.org/techniques/T1071/004/
+- https://attack.mitre.org/techniques/T1568/
+
+### LOG-USBDEVICES - Device connection log (DriverFrameworks-UserMode) on
+
+**Risk.** USB drives and other devices are a way in and a way out. The DriverFrameworks-UserMode operational log records when such a device was connected, which the System log alone does not show for every device.
+
+**What it does.** Turns on the DriverFrameworks-UserMode operational log, which records USB and other devices being connected.
+
+**Side effects (inferred).** Nothing visible changes: a small log fills as devices are connected and removed.
+
+- https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/wevtutil
+
+**Impact (Low).** A small log (default 1 MB) that grows only when devices come and go.
+
+**Quick toggle:** Device connection log on
+
+**ATT&CK:** T1091 Replication Through Removable Media; T1052.001 Exfiltration over USB; T1200 Hardware Additions
+
+**Basis:** VERIFIED: wevtutil set-log /e enables or disables a log; INFERENCE: what the log records, and that it is off by default (read on Windows 10 22H2)
+- https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/wevtutil
+- https://attack.mitre.org/techniques/T1091/
+- https://attack.mitre.org/techniques/T1052/001/
+- https://attack.mitre.org/techniques/T1200/
+
+### LOG-PRINTSVC - Print service log (operational) on
+
+**Risk.** Printer drivers have been a way to run code as SYSTEM (PrintNightmare). The PrintService operational log records printer drivers and printers being added, which is how such an attack shows; it also records print jobs.
+
+**What it does.** Turns on the PrintService operational log, which records printer drivers and printers being added and every print job.
+
+**Side effects (inferred).** Nothing visible changes. The log holds the names of printed documents and of the users who printed them.
+
+- https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/wevtutil
+
+**Impact (Low).** A small log (default 1 MB). It records the name of every printed document and who printed it.
+
+**Quick toggle:** Print service log on
+
+**ATT&CK:** T1547.012 Print Processors; T1068 Exploitation for Privilege Escalation
+
+**Basis:** VERIFIED: wevtutil set-log /e enables or disables a log; INFERENCE: what the log records, and that it is off by default (read on Windows 10 22H2)
+- https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/wevtutil
+- https://attack.mitre.org/techniques/T1547/012/
+- https://attack.mitre.org/techniques/T1068/
 
 ## Platform & Boot Integrity
 
@@ -3844,6 +3947,23 @@ Palisade 1.10.0. 565 checks across 17 categories. Severity reflects the risk of 
 | PERS-POLICY | High | No security-weakening policy values | T1685 | No findings | n/a | None |  |
 | PERS-UNATTEND | High | No unattend/sysprep files with stored credentials | T1552.001 | No findings | n/a | None |  |
 | PERS-LISTENERS | Medium | Non-Microsoft listeners on all interfaces (review) | T1571, T1219 | No findings | n/a | None |  |
+| PERS-BITS | High | No BITS job starts a program when it ends | T1197 | No findings | n/a | None |  |
+| PERS-PSPROFILE | Medium | No PowerShell profile runs for every user or holds malware-like commands | T1546.013 | No findings | n/a | None |  |
+| PERS-SHORTCUTS | Medium | Shortcuts start what their name says | T1547.009, T1176.001 | No findings | n/a | None |  |
+| PERS-BROWSEREXT | High | No browser extension is forced in or loaded from a folder | T1176.001 | No findings | n/a | None |  |
+| PERS-PORTPROXY | Medium | No port forwarding rules (netsh portproxy) | T1090.001 | No findings | n/a | None |  |
+| PERS-HIDDENACCT | High | No local account is hidden | T1564.002, T1036.010 | No findings | n/a | None |  |
+| PERS-REMOTE | High | No unknown doors for signing in from elsewhere | T1098.004, T1505.005, T1021.001, T1021.004 | No findings | n/a | None |  |
+| PERS-ADS | Medium | Nothing is hidden in alternate data streams or as hidden program files | T1564.004, T1564.001 | No findings | n/a | None |  |
+| PERS-OFFICE | Medium | Office loads nothing at start from files, and macros stay in check | T1137.001, T1137.006, T1137 | No findings | n/a | None |  |
+| PERS-EARLYBOOT | High | Nothing unexpected runs around the start of Windows | T1542.001, T1688, T1037 | No findings | n/a | None |  |
+| PERS-EVASION | High | The tools that watch this PC are not blinded | T1685 | No findings | n/a | None |  |
+| PERS-DLLHIJACK | High | No phantom DLL waits where a Windows program looks for it | T1574.001 | No findings | n/a | None |  |
+| PERS-PIPES | Critical | No named pipe of an attack tool is open | T1559, T1055 | No findings | n/a | None |  |
+| PERS-MASQUERADE | High | No process poses as a Windows program | T1036.005 | No findings | n/a | None |  |
+| PERS-REGHIDE | High | No program or script is stored in the registry | T1027.011, T1112 | No findings | n/a | None |  |
+| PERS-VULNDRV | High | No known vulnerable or malicious driver is installed | T1068, T1014, T1543.003 | No findings | n/a | None |  |
+| PERS-ROOTKIT | Critical | No sign of a rootkit | T1014, T1553.006 | No findings | n/a | None |  |
 
 ### PERS-IFEO - No Image File Execution Options debugger or SilentProcessExit hijacks
 
@@ -4180,6 +4300,296 @@ Palisade 1.10.0. 565 checks across 17 categories. Severity reflects the risk of 
 **Basis:** INFERENCE: inventory engine heuristics
 - https://attack.mitre.org/techniques/T1571/
 - https://attack.mitre.org/techniques/T1219/
+
+### PERS-BITS - No BITS job starts a program when it ends
+
+**Risk.** A BITS transfer job survives restarts and is retried for days, and it can name a program that BITS starts when the transfer completes or fails. Malware uses that to download itself again and to come back after it was removed, from a service of Windows that firewalls let through.
+
+**What it does.** Lists the BITS transfer jobs and flags one that starts a program when it ends, or downloads a program into a folder users can write.
+
+**Side effects (inferred).** Read-only. Windows Update, Edge and other updaters keep BITS jobs; cancelling one of theirs only delays an update, which they start again.
+
+**Impact (None).** Read-only. Review the items on the Running & Persistence tab, where entries can be disabled or removed with journaling.
+
+**ATT&CK:** T1197 BITS Jobs
+
+**Basis:** VERIFIED: MITRE ATT&CK T1197 (SetNotifyCmdLine, a program run when a job completes or errors) and Get-BitsTransfer -AllUsers (Microsoft Learn); INFERENCE: a job that downloads a program into a folder users can write
+- https://attack.mitre.org/techniques/T1197/
+- https://learn.microsoft.com/en-us/powershell/module/bitstransfer/get-bitstransfer
+
+### PERS-PSPROFILE - No PowerShell profile runs for every user or holds malware-like commands
+
+**Risk.** A PowerShell profile runs at the start of every session that loads profiles. One in the folder of PowerShell runs for every account, administrators included, and a line added to an account's profile runs each time that account opens PowerShell.
+
+**What it does.** Lists the PowerShell profile scripts and flags one that runs for every account or holds commands of the kind malware uses.
+
+**Side effects (inferred).** Read-only. Developers keep settings and functions in their profiles; deleting one takes them away from every session.
+
+**Impact (None).** Read-only. Review the items on the Running & Persistence tab, where entries can be disabled or removed with journaling.
+
+**ATT&CK:** T1546.013 PowerShell Profile
+
+**Basis:** VERIFIED: the profile paths of PowerShell 7 under $PSHOME and the Documents folder (about_Profiles, Microsoft Learn) and MITRE ATT&CK T1546.013; INFERENCE: the WindowsPowerShell paths of Windows PowerShell 5.1, and which profiles to flag
+- https://attack.mitre.org/techniques/T1546/013/
+- https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/about/about_profiles
+
+### PERS-SHORTCUTS - Shortcuts start what their name says
+
+**Risk.** A shortcut on the desktop, in the Start menu or on the taskbar can be changed to start a script host with a download command, or the browser with an extension loaded from a folder, while it keeps its name and icon. Each click then runs the attacker's command.
+
+**What it does.** Flags shortcuts that start a script host with malware-like commands, or a browser with an extension from a folder.
+
+**Side effects (inferred).** Read-only. A shortcut that a tool made on purpose with such switches stops working when it is deleted.
+
+**Impact (None).** Read-only. Review the items on the Running & Persistence tab, where entries can be disabled or removed with journaling.
+
+**ATT&CK:** T1547.009 Shortcut Modification; T1176.001 Browser Extensions
+
+**Basis:** VERIFIED: MITRE ATT&CK T1547.009 and T1176.001; INFERENCE: the browser switches and script hosts that are flagged
+- https://attack.mitre.org/techniques/T1547/009/
+- https://attack.mitre.org/techniques/T1176/001/
+
+### PERS-BROWSEREXT - No browser extension is forced in or loaded from a folder
+
+**Risk.** An extension sees every page the browser opens, passwords and cookies included. Malware installs its own through the ExtensionInstallForcelist policy or the Extensions registry keys, where the browser's page cannot remove it, or loads it unpacked from a folder.
+
+**What it does.** Lists browser extensions forced in by policy or the registry, or loaded unpacked from a folder.
+
+**Side effects (inferred).** Removing a forced extension's policy value lets users remove it from the browser; one your organization forces in comes back with the next policy refresh.
+
+**Impact (None).** Read-only. Review the items on the Running & Persistence tab, where entries can be disabled or removed with journaling.
+
+**ATT&CK:** T1176.001 Browser Extensions
+
+**Basis:** VERIFIED: the Extensions registry keys and their update_url value, which must point to the Chrome Web Store on Windows (Chrome for Developers), the install locations 4 (unpacked) and 8 (command line) of an extension (Chromium source, manifest.mojom); INFERENCE: the ExtensionInstallForcelist policy key and its entries of an id and an update address, and that the preferences keep extensions under extensions.settings
+- https://attack.mitre.org/techniques/T1176/001/
+- https://chromeenterprise.google/policies/#ExtensionInstallForcelist
+- https://developer.chrome.com/docs/extensions/how-to/distribute/install-extensions
+- https://chromium.googlesource.com/chromium/src/+/main/extensions/common/mojom/manifest.mojom
+
+### PERS-PORTPROXY - No port forwarding rules (netsh portproxy)
+
+**Risk.** A rule of netsh interface portproxy makes the IP Helper service listen on a port and pass every connection on: an attacker reaches other computers through this one, or puts Remote Desktop behind a harmless-looking port. A default Windows has none.
+
+**What it does.** Lists the port forwarding rules of netsh interface portproxy.
+
+**Side effects (inferred).** Removing a rule stops the forwarding once the IP Helper service restarts: a tool that relies on it (WSL port forwarding scripts, some lab setups) no longer reaches its target.
+
+**Impact (None).** Read-only. Review the items on the Running & Persistence tab, where entries can be disabled or removed with journaling.
+
+**ATT&CK:** T1090.001 Internal Proxy
+
+**Basis:** VERIFIED: the v4tov4, v4tov6, v6tov4 and v6tov6 rules of netsh interface portproxy (Microsoft Learn) and MITRE ATT&CK T1090.001; INFERENCE: that the IP Helper service does the forwarding and keeps the rules under its PortProxy key
+- https://attack.mitre.org/techniques/T1090/001/
+- https://learn.microsoft.com/en-us/windows-server/networking/technologies/netsh/netsh-interface-portproxy
+
+### PERS-HIDDENACCT - No local account is hidden
+
+**Risk.** A value of 0 under Winlogon\SpecialAccounts\UserList hides an account from the sign-in screen and from Settings, and a name that ends in $ is left out by net user. An attacker keeps an administrator account that way.
+
+**What it does.** Lists local accounts hidden from the sign-in screen or with a name ending in $.
+
+**Side effects (inferred).** Removing the hiding value shows the account on the sign-in screen again; it changes nothing else about the account.
+
+**Impact (None).** Read-only. Review the items on the Running & Persistence tab, where entries can be disabled or removed with journaling.
+
+**ATT&CK:** T1564.002 Hidden Users; T1036.010 Masquerade Account Name
+
+**Basis:** VERIFIED: MITRE ATT&CK T1564.002 (the SpecialAccounts\UserList value) and T1036.010
+- https://attack.mitre.org/techniques/T1564/002/
+- https://attack.mitre.org/techniques/T1036/010/
+
+### PERS-REMOTE - No unknown doors for signing in from elsewhere
+
+**Risk.** An SSH key in an authorized_keys file signs in without a password, a changed DefaultShell runs a program at each SSH sign-in, a replaced Remote Desktop service DLL (RDP Wrapper) and shadowing without consent let others into sessions. None of them is a program that a list of startup entries shows.
+
+**What it does.** Lists SSH keys that sign in without a password, the shell of the SSH server, the DLL of the Remote Desktop service and shadowing without consent.
+
+**Side effects (inferred).** Putting the Remote Desktop DLL back to termsrv.dll ends RDP Wrapper's several sessions at once after the service restarts; asking before shadowing makes helpdesk tools wait for the user's yes.
+
+**Impact (None).** Read-only. Review the items on the Running & Persistence tab, where entries can be disabled or removed with journaling.
+
+**ATT&CK:** T1098.004 SSH Authorized Keys; T1505.005 Terminal Services DLL; T1021.001 Remote Desktop Protocol; T1021.004 SSH
+
+**Basis:** VERIFIED: the OpenSSH key files and DefaultShell (Microsoft Learn), MITRE ATT&CK T1098.004 and T1505.005; INFERENCE: the Shadow values 2 and 4 (control or view without the user's permission)
+- https://attack.mitre.org/techniques/T1098/004/
+- https://attack.mitre.org/techniques/T1505/005/
+- https://learn.microsoft.com/en-us/windows-server/administration/openssh/openssh-server-configuration
+- https://attack.mitre.org/techniques/T1021/001/
+- https://attack.mitre.org/techniques/T1021/004/
+
+### PERS-ADS - Nothing is hidden in alternate data streams or as hidden program files
+
+**Risk.** An NTFS file or folder can hold more streams than the one Explorer shows; malware keeps a program or a script in one and starts it from there. Program files marked hidden and system are left out by Explorer and dir.
+
+**What it does.** Lists alternate data streams and hidden program files in the folders where malware drops its files.
+
+**Side effects (inferred).** Read-only. A few programs keep data of their own in streams (sync clients, older security tools); removing theirs makes them build it again.
+
+**Impact (None).** Read-only. Review the items on the Running & Persistence tab, where entries can be disabled or removed with journaling.
+
+**ATT&CK:** T1564.004 NTFS File Attributes; T1564.001 Hidden Files and Directories
+
+**Basis:** VERIFIED: MITRE ATT&CK T1564.004 and T1564.001; INFERENCE: the folders read and the stream names programs write (Zone.Identifier and the like)
+- https://attack.mitre.org/techniques/T1564/004/
+- https://attack.mitre.org/techniques/T1564/001/
+
+### PERS-OFFICE - Office loads nothing at start from files, and macros stay in check
+
+**Risk.** Word loads every template and add-in in its STARTUP folder, Excel every workbook in XLSTART, and the macros of Normal.dotm run in every document. Macro malware also turns on trust in the VBA object model, or every macro, so its next document needs no click.
+
+**What it does.** Lists what Office loads at start from its STARTUP and XLSTART folders, macros in Normal.dotm and Outlook, and Trust Center values that let macros in.
+
+**Side effects (inferred).** Putting a Trust Center value back makes Office ask about macros again, or refuse programs that write macros into documents (some add-ins and document generators do).
+
+**Impact (None).** Read-only. Review the items on the Running & Persistence tab, where entries can be disabled or removed with journaling.
+
+**ATT&CK:** T1137.001 Office Template Macros; T1137.006 Add-ins; T1137 Office Application Startup
+
+**Basis:** VERIFIED: MITRE ATT&CK T1137.001 and T1137.006; INFERENCE: the folders, the Trust Center values (AccessVBOM, VBAWarnings, Outlook Level) and LoadMacroProviderOnBoot
+- https://attack.mitre.org/techniques/T1137/001/
+- https://attack.mitre.org/techniques/T1137/006/
+- https://attack.mitre.org/techniques/T1137/
+
+### PERS-EARLYBOOT - Nothing unexpected runs around the start of Windows
+
+**Risk.** SetupComplete.cmd and ErrorHandler.cmd run as SYSTEM after an installation or upgrade, the firmware can hand Windows a program to run (WPBT), a service added to Safe Mode runs where security tools do not, and a file set to replace a Windows file at the next restart gets past the protection of running files.
+
+**What it does.** Lists Windows Setup scripts, the program the firmware hands Windows, Safe Mode services of unsigned programs, the Safe Mode shell and files set to replace Windows files at restart.
+
+**Side effects (inferred).** Read-only, except putting the Safe Mode shell back to cmd.exe. PC makers leave Setup scripts and WPBT programs on purpose; removing theirs takes away their tools.
+
+**Impact (None).** Read-only. Review the items on the Running & Persistence tab, where entries can be disabled or removed with journaling.
+
+**ATT&CK:** T1542.001 System Firmware; T1688 Safe Mode Boot; T1037 Boot or Logon Initialization Scripts
+
+**Basis:** VERIFIED: SetupComplete.cmd and ErrorHandler.cmd run with local system permissions (Microsoft Learn, Add a custom script to Windows Setup); WPBT binaries are stored in System32 and run at start (Eclypsium); MITRE ATT&CK T1542.001 and T1688; INFERENCE: the file name wpbbin.exe and which Safe Mode entries are flagged
+- https://learn.microsoft.com/en-us/windows-hardware/manufacture/desktop/add-a-custom-script-to-windows-setup
+- https://eclypsium.com/research/everyone-gets-a-rootkit/
+- https://attack.mitre.org/techniques/T1542/001/
+- https://attack.mitre.org/techniques/T1688/
+- https://attack.mitre.org/techniques/T1037/
+
+### PERS-EVASION - The tools that watch this PC are not blinded
+
+**Risk.** ETWEnabled = 0 or the COMPlus_ETWEnabled variable stops .NET programs from reporting to Event Tracing for Windows, which security tools read; an AMSI provider that is not signed sees every script and can let any through; a code integrity policy can keep the drivers of security tools from loading.
+
+**What it does.** Flags .NET event tracing switched off, AMSI providers that are not signed and code integrity policies.
+
+**Side effects (inferred).** Turning .NET event tracing back on lets security tools see .NET programs again; nothing a user does changes. An App Control policy your organization deploys is meant to be there.
+
+**Impact (None).** Read-only. Review the items on the Running & Persistence tab, where entries can be disabled or removed with journaling.
+
+**ATT&CK:** T1685 Disable or Modify Tools
+
+**Basis:** VERIFIED: MITRE ATT&CK T1685, and that AMSI providers enroll under HKLM\SOFTWARE\Microsoft\AMSI\Providers with their COM class under HKLM\SOFTWARE\Classes\CLSID (Microsoft Learn, AMSI developer audience); INFERENCE: the ETWEnabled value and variables, and the policy files of App Control
+- https://attack.mitre.org/techniques/T1685/
+- https://learn.microsoft.com/en-us/windows/win32/amsi/dev-audience
+
+### PERS-DLLHIJACK - No phantom DLL waits where a Windows program looks for it
+
+**Risk.** Some Windows services and programs load a DLL by name that Windows does not ship (wlbsctrl.dll, WptsExtensions.dll, TSMSISrv.dll and others). A file of that name in System32 runs inside the service, as SYSTEM, at every start.
+
+**What it does.** Flags DLLs that Windows does not ship, found where a Windows service or program loads them by name.
+
+**Side effects (inferred).** Read-only. Deleting such a file stops what it does inside the service at the next start of that service.
+
+**Impact (None).** Read-only. Review the items on the Running & Persistence tab, where entries can be disabled or removed with journaling.
+
+**ATT&CK:** T1574.001 DLL
+
+**Basis:** VERIFIED: MITRE ATT&CK T1574.001; the DLL names and the programs that load them, from the research each entry of docs/RESEARCH-1.15.md cites
+- https://attack.mitre.org/techniques/T1574/001/
+- https://itm4n.github.io/cdpsvc-dll-hijacking/
+- https://posts.specterops.io/lateral-movement-scm-and-dll-hijacking-primer-d2f61e8ab992
+- https://hijacklibs.net/
+
+### PERS-PIPES - No named pipe of an attack tool is open
+
+**Risk.** Cobalt Strike, Covenant, PoshC2 and other attack tools talk between their parts through named pipes, under default names that their operators often leave as they are. Such a pipe open now means the tool runs now.
+
+**What it does.** Flags named pipes open now under the default names of attack tools.
+
+**Side effects (inferred).** Read-only. A red-team exercise or a security product test may open such pipes on purpose.
+
+**Impact (None).** Read-only. Review the items on the Running & Persistence tab, where entries can be disabled or removed with journaling.
+
+**ATT&CK:** T1559 Inter-Process Communication; T1055 Process Injection
+
+**Basis:** VERIFIED: the pipe names of four Sigma rules (SigmaHQ, Detection Rule License 1.1), named with their authors on each item
+- https://github.com/SigmaHQ/sigma/tree/master/rules/windows/pipe_created
+- https://github.com/SigmaHQ/Detection-Rule-License
+- https://attack.mitre.org/techniques/T1559/
+- https://attack.mitre.org/techniques/T1055/
+
+### PERS-MASQUERADE - No process poses as a Windows program
+
+**Risk.** Malware names itself svchost.exe or lsass.exe and runs from another folder, takes a name one letter away (scvhost.exe), or starts a copy that the right parent did not start, so that a glance at a process list passes over it.
+
+**What it does.** Flags processes named like Windows programs that run from another folder, are one letter away from one, or were started by the wrong parent.
+
+**Side effects (inferred).** Read-only. Ending such a process from its row stops it until whatever started it starts it again.
+
+**Impact (None).** Read-only. Review the items on the Running & Persistence tab, where entries can be disabled or removed with journaling.
+
+**ATT&CK:** T1036.005 Match Legitimate Resource Name or Location
+
+**Basis:** VERIFIED: MITRE ATT&CK T1036.005; INFERENCE: the folders and parents of the Windows programs, read on Windows 10 22H2
+- https://attack.mitre.org/techniques/T1036/005/
+
+### PERS-REGHIDE - No program or script is stored in the registry
+
+**Risk.** Fileless malware keeps its code in a registry value (a program, a program in base64, a script) and starts it with a short command elsewhere, and gives values names with a NUL that regedit cannot show. No file on disk holds it.
+
+**What it does.** Walks the registry for values that hold a program or a script and for names regedit cannot show.
+
+**Side effects (inferred).** Removing a value takes away the code it held; the command that started it stays until it is removed too, and fails from then on.
+
+**Impact (None).** Read-only. Review the items on the Running & Persistence tab, where entries can be disabled or removed with journaling.
+
+**ATT&CK:** T1027.011 Fileless Storage; T1112 Modify Registry
+
+**Basis:** VERIFIED: MITRE ATT&CK T1027.011 and T1112; INFERENCE: the parts of the registry walked and the markers of a program or a script
+- https://attack.mitre.org/techniques/T1027/011/
+- https://attack.mitre.org/techniques/T1112/
+
+### PERS-VULNDRV - No known vulnerable or malicious driver is installed
+
+**Risk.** An attacker with administrator rights loads a signed driver with a known flaw to reach the kernel and switch off security tools (bring your own vulnerable driver). Programs that tune hardware install such drivers too, and some of them let any user into the kernel.
+
+**What it does.** Looks every installed driver up in the LOLDrivers list of known vulnerable and malicious drivers, by its file hash and its Authenticode hash.
+
+**Side effects (inferred).** Read-only. Removing such a driver stops the program that installed it (fan, RGB and overclocking tools, older anti-cheat) from working until it is updated.
+
+**Impact (None).** Read-only. Review the items on the Running & Persistence tab, where entries can be disabled or removed with journaling.
+
+**ATT&CK:** T1068 Exploitation for Privilege Escalation; T1014 Rootkit; T1543.003 Windows Service
+
+**Basis:** VERIFIED: the SHA-256 and Authenticode SHA-256 of the known samples in the LOLDrivers list (Apache License 2.0; tools/loldrivers.json says when it was read); the Authenticode hash as AppLocker computes it, compared on this PC
+- https://www.loldrivers.io/
+- https://github.com/magicsword-io/LOLDrivers
+- https://learn.microsoft.com/en-us/windows/security/application-security/application-control/app-control-for-business/design/microsoft-recommended-driver-block-rules
+- https://attack.mitre.org/techniques/T1068/
+- https://attack.mitre.org/techniques/T1014/
+- https://attack.mitre.org/techniques/T1543/003/
+
+### PERS-ROOTKIT - No sign of a rootkit
+
+**Risk.** A rootkit hides processes, files and connections from the programs it has entered. What it cannot hide as easily is that two views disagree: a process that one list shows and another does not, a connection of a process no list shows, a driver that runs without its file, its own configuration key, or a kernel started with its signature checks off.
+
+**What it does.** Compares process lists read two ways, network connections with the processes, running drivers with their files, and the options the kernel started with, and looks for the configuration key of r77.
+
+**Side effects (inferred).** Read-only. A process that starts or ends while the lists are read is read twice to rule that out, so the cross-checks make the scan a few seconds longer.
+
+**Impact (None).** Read-only. Review the items on the Running & Persistence tab, where entries can be disabled or removed with journaling.
+
+**ATT&CK:** T1014 Rootkit; T1553.006 Code Signing Policy Modification
+
+**Basis:** VERIFIED: MITRE ATT&CK T1014 and T1553.006, the $77 prefix and configuration key of r77 (its project page); INFERENCE: the cross-checks
+- https://attack.mitre.org/techniques/T1014/
+- https://github.com/bytecode77/r77-rootkit
+- https://learn.microsoft.com/en-us/windows-hardware/drivers/install/the-testsigning-boot-configuration-option
+- https://attack.mitre.org/techniques/T1553/006/
 
 ## Lockdown (opt-in)
 

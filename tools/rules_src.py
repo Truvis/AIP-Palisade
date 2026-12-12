@@ -5,7 +5,7 @@ All regexes stay inside the common subset of .NET and Python `re` syntax (global
 the start, non-capturing groups, no named groups, no possessive quantifiers, no \\p{}), so
 tests/test_rules.py can execute the exact same patterns against a labeled corpus.
 """
-import json, pathlib, re, sys
+import base64, json, pathlib, re, sys
 
 PS_CTX = r'(?i)\b(?:powershell|pwsh)(?:_ise)?(?:\.exe)?\b'
 
@@ -710,7 +710,7 @@ ASEP_EXTRA = [
     {'id': 'x-print', 'label': 'Print monitor or processor', 'mode': 'subkeys', 'names': ['Driver'],
      'keys': [CCS + r'\Control\Print\Monitors', CCS + r'\Control\Print\Environments\Windows x64\Print Processors']},
     {'id': 'x-time', 'label': 'Time provider', 'mode': 'subkeys', 'names': ['DllName'], 'keys': [CCS + r'\Services\W32Time\TimeProviders']},
-    {'id': 'x-bootexec', 'label': 'Boot execute', 'mode': 'value', 'names': ['BootExecute', 'SetupExecute', 'Execute', 'S0InitialCommand'], 'keys': [SESSMGR]},
+    {'id': 'x-bootexec', 'label': 'Boot execute', 'mode': 'value', 'names': ['BootExecute', 'BootExecuteNoPnpSync', 'SetupExecute', 'SetupExecuteNoPnpSync', 'PlatformExecute', 'Execute', 'S0InitialCommand'], 'keys': [SESSMGR]},
     {'id': 'x-netprovider', 'label': 'Network provider order (hardware)', 'mode': 'value', 'names': ['ProviderOrder'],
      'keys': [CCS + r'\Control\NetworkProvider\HwOrder']},
     {'id': 'x-usercom', 'label': 'Per-user COM class', 'mode': 'subsubkeys', 'names': [''], 'keys': [r'HKCU\Software\Classes\CLSID']},
@@ -831,8 +831,65 @@ WELLKNOWN_LISTEN_RISK = {'3389': 'RDP', '5985': 'WinRM HTTP', '5986': 'WinRM HTT
                          '5900': 'VNC', '5938': 'TeamViewer', '7070': 'AnyDesk', '1801': 'MSMQ', '4444': 'common RAT/Metasploit',
                          '8080': 'HTTP alt', '3306': 'MySQL', '1433': 'SQL Server', '5555': 'ADB/RAT'}
 
+# Known vulnerable and malicious drivers: tools/loldrivers.json, made by tools/import_loldrivers.py from the LOLDrivers
+# list (https://github.com/magicsword-io/LOLDrivers, Apache License 2.0; docs/THIRD-PARTY-NOTICES.md). Packed for the
+# script as one record of 10 bytes per hash prefix: the first 8 bytes of a SHA-256 or of an Authenticode SHA-256 of a
+# known sample, then the index of its driver in "names" and "cats" (2 bytes, big-endian), sorted, in base64. A prefix
+# that two drivers share keeps the first. Get-PlVulnDriverIndex (src/61_hiding.ps1) unpacks it once per scan.
+LOLD = json.loads((pathlib.Path(__file__).resolve().parent / 'loldrivers.json').read_text(encoding='ascii'))
+
+
+def pack_vuln_drivers(doc):
+    recs = {}
+    for i, e in enumerate(doc['entries']):
+        for pre in e['h'] + e['a']:
+            recs.setdefault(pre, i)
+    blob = b''.join(bytes.fromhex(pre) + i.to_bytes(2, 'big') for pre, i in sorted(recs.items()))
+    return {'source': doc['source'], 'project': doc['project'], 'license': doc['license'], 'retrieved': doc['retrieved'],
+            'csvSha256': doc['csvSha256'], 'names': [e['name'] for e in doc['entries']],
+            'cats': ''.join(e['cat'] for e in doc['entries']), 'ids': [e['id'] for e in doc['entries']], 'count': len(recs),
+            'data': base64.b64encode(blob).decode('ascii')}
+
+
+VULN_DRIVERS = pack_vuln_drivers(LOLD)
+
+# Named pipes that attack tools open under their default names (PERS-PIPES), from four Sigma rules of SigmaHQ
+# (https://github.com/SigmaHQ/sigma, rules/windows/pipe_created), released under the Detection Rule License 1.1,
+# which asks that the authors of a rule be named wherever its matches are shown: each item names the rule and its
+# authors, and docs/THIRD-PARTY-NOTICES.md credits them. The patterns are matched without regard to case against
+# the name below \\.\pipe\, from its start. Where a Sigma pattern ends in a few hexadecimal digits and nothing
+# else, the end is anchored too, so a pipe with a random hexadecimal name of its own does not match by chance;
+# the generic list of "CobaltStrike Named Pipe Patterns" is left out for the same reason, its regex twin is used.
+PIPE_RULES = [
+    {'title': 'CobaltStrike Named Pipe', 'id': 'd5601f8c-b26f-4ab0-9035-69e11a8d4ad2', 'author': 'Florian Roth (Nextron Systems), Wojciech Lesicki'},
+    {'title': 'Malicious Named Pipe Created', 'id': 'fe3ac066-98bb-432a-b1e7-a5229cb39d4a', 'author': 'Florian Roth (Nextron Systems), blueteam0ps, elhoim'},
+    {'title': 'CobaltStrike Named Pipe Pattern Regex', 'id': '0e7163d4-9e19-4fa7-9be6-000c61aad77a', 'author': 'Florian Roth (Nextron Systems)'},
+    {'title': 'CobaltStrike Named Pipe Patterns', 'id': '85adeb13-4fc9-4e68-8a4a-c7cb2c336eb7', 'author': 'Florian Roth (Nextron Systems), Christian Burkard (Nextron Systems)'},
+]
+_EXACT = [('46a676ab7f179e511e30dd2dc41bd388', 'Project Sauron'), ('583da945-62af-10e8-4902-a8f205c72b2e', 'SolarWinds SUNBURST'),
+          ('6e7645c4-32c5-4fe3-aabf-e94c2f4370e7', 'LiquidSnake'), ('9f81f59bc58452127884ce513865ed20', 'Project Sauron'),
+          ('adschemerpc', 'Turla HyperStack'), ('ahexec', 'Sofacy group malware'), ('AnonymousPipe', 'Hidden Cobra Hoplight'), ('bc31a7', 'Pacifier'),
+          ('bc367', 'Pacifier'), ('bizkaz', 'Snatch ransomware'), ('csexecsvc', 'CSExec'), ('dce_3d', 'Qbot'), ('e710f28d59aa529d6792ca6ff0ca1b34', 'Project Sauron'),
+          ('gruntsvc', 'Covenant'), ('isapi_dg', 'Uroburos'), ('isapi_dg2', 'Uroburos'), ('isapi_http', 'Uroburos'), ('jaccdpqnvbrrxlaf', 'PoshC2'),
+          ('lsassw', 'Wild Neutron'), ('NamePipe_MoreWindows', 'Cloud Hopper RedLeaves'), ('pcheap_reuse', 'Equation Group malware'), ('rpchlp_3', 'Project Sauron'),
+          ('sdlrpc', 'Cobra Trojan'), ('svcctl', 'CrackMapExec smbexec'), ('testPipe', 'Emissary Panda HyperBro'), ('winsession', 'Wild Neutron')]
+PIPES = {
+    'rules': PIPE_RULES,
+    'names': [{'re': r'(?i)^MSSE-.*-server', 'tool': 'Cobalt Strike', 'rule': 0},
+              {'re': r'(?i)^(?:postex|status|msagent|mojo|interprocess|samr|netlogon|srvsvc|lsarpc|wkssvc)_', 'tool': 'Cobalt Strike', 'rule': 0}] +
+             [{'re': '(?i)^' + re.escape(n) + '$', 'tool': t, 'rule': 1} for n, t in _EXACT] +
+             [{'re': r'(?i)^Posh', 'tool': 'PoshC2', 'rule': 1}] +
+             [{'re': '(?i)^' + x, 'tool': 'Cobalt Strike', 'rule': 2} for x in (
+                 r'mojo\.5688\.8052\.(?:183894939787088877|35780273329370473)[0-9a-f]{2}', r'wkssvc_?[0-9a-f]{2}', r'ntsvcs_?[0-9a-f]{2}', r'DserNamePipe[0-9a-f]{2}',
+                 r'SearchTextHarvester[0-9a-f]{2}', r'mypipe-(?:f|h)[0-9a-f]{2}', r'windows\.update\.manager[0-9a-f]{2,3}', r'scerpc_?[0-9a-f]{2}',
+                 r'PGMessagePipe[0-9a-f]{2}', r'MsFteWds[0-9a-f]{2}', r'f4c3[0-9a-f]{2}$', r'fullduplex_[0-9a-f]{2}', r'msrpc_[0-9a-f]{4}', r'win\\msrpc_[0-9a-f]{2}',
+                 r'f53f[0-9a-f]{2}$', r'rpc_[0-9a-f]{2}', r'spoolss_[0-9a-f]{2}', r'Winsock2\\CatalogChangeListener-[0-9a-f]{3}-0,')] +
+             [{'re': r'(?i)^demoagent_(?:11|22)$', 'tool': 'Cobalt Strike', 'rule': 3}],
+}
+
 RULES = {
     'schema': 1,
+    'vulnDrivers': VULN_DRIVERS, 'pipes': PIPES,
     'argRules': ARG_RULES, 'countRules': COUNT_RULES, 'pathRules': PATH_RULES, 'bidi': BIDI,
     'userWritableClasses': USER_WRITABLE_CLASSES, 'sigWeights': SIG_WEIGHTS, 'lolbins': LOLBINS,
     'rmm': [{'name': n, 'cat': c, 're': r} for n, c, r in RMM],
@@ -879,7 +936,7 @@ def validate():
     pats = [BIDI['re']] + [r['re'] for r in ARG_RULES] + [r['ctx'] for r in ARG_RULES if 'ctx' in r] + [r['re'] for r in PATH_RULES] + \
            [r for _, _, r in RMM] + [p['keyRe'] for p in POLICY_WEAK] + [p.get('nameRe') for p in POLICY_WEAK if p.get('nameRe')] + \
            [a['pathRe'] for a in INV_ALLOW] + [a['nameRe'] for a in INV_ALLOW] + [HOSTS_VENDOR_RE, ROOTCA_BAD_RE, ROOTCA_INSPECT_RE, DEFAULT_SHARES_RE, KEEP_SHARES_RE, PROC_DEFENDER_RE] + \
-           [w['cmdRe'] for w in WMI_BENIGN if 'cmdRe' in w]
+           [w['cmdRe'] for w in WMI_BENIGN if 'cmdRe' in w] + [n['re'] for n in PIPES['names']]
     for p in pats:
         e = check_portable(p)
         if e: errs.append('%s: %s' % (e, p))
