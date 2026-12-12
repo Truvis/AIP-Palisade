@@ -754,6 +754,8 @@ Describe 'Providers added in 1.3 (features on demand, event log enablement, TPM+
 
 Describe 'Event logs (1.11.0): every log listed, switched on or off, and restored' {
     BeforeAll {
+        # Since 1.15.0 the collector also lists each time a log was cleared, read from the real logs.
+        Mock Get-PlLogClearedItems { return }
         # Rows as Get-PlEventLogTable returns them, one of each kind of log the collector treats differently.
         function script:New-TestLog([string]$Name, $Enabled, [string]$Type = 'Operational', [bool]$Classic = $false, [string]$Err = '') {
             [pscustomobject]@{ Name = $Name; Enabled = $Enabled; Type = $Type; Classic = $Classic; Mode = 'Circular'; MaxBytes = 1052672
@@ -1376,20 +1378,20 @@ Describe 'Themes: named colours, the choice of theme and the window as assembled
     It 'takes the theme that was asked for, and otherwise follows Windows: contrast theme, then the app mode, then Light' {
         foreach ($hc in @($true, $false)) {
             foreach ($apps in @($null, $true, $false, 1, 0)) {
-                foreach ($req in @('Auto', 'auto', '', 'Follow Windows', 'Contrast', 'light ', 'Light', 'LIGHT', 'graphite', 'Graphite', 'classic', 'Classic', 'sand', 'OCEAN', 'Midnight', 'forest', 'Neon')) {
+                foreach ($req in @('Auto', 'auto', '', 'Follow Windows', 'Contrast', 'light ', 'Light', 'LIGHT', 'graphite', 'Graphite', 'classic', 'Classic', 'sand', 'OCEAN', 'Midnight', 'forest', 'cyberpunk', 'STARSHIP', 'Phosphor', 'Neon')) {
                     $want = 'Light'
                     if ($hc) { $want = 'Contrast' }
                     elseif ($null -ne $apps -and -not $apps) { $want = 'Graphite' }
                     $low = $req.ToLowerInvariant()
-                    foreach ($named in @('Light', 'Graphite', 'Classic', 'Sand', 'Ocean', 'Midnight', 'Forest')) { if ($low -eq $named.ToLowerInvariant()) { $want = $named } }
+                    foreach ($named in @('Light', 'Graphite', 'Classic', 'Sand', 'Ocean', 'Midnight', 'Forest', 'Cyberpunk', 'Starship', 'Phosphor')) { if ($low -eq $named.ToLowerInvariant()) { $want = $named } }
                     Resolve-PlTheme -Requested $req -HighContrast $hc -AppsUseLight $apps | Should -BeExactly $want -Because ("requested '{0}', contrast theme {1}, apps use light {2}" -f $req, $hc, $apps)
                 }
             }
         }
         Resolve-PlTheme | Should -BeExactly 'Light'
     }
-    It 'draws its six themes with its own controls and leaves Classic and a contrast theme to the Windows controls' {
-        foreach ($t in @('Light', 'Graphite', 'Sand', 'Ocean', 'Midnight', 'Forest')) { Get-PlThemeVariant -Theme $t | Should -Be 'Own' -Because $t }
+    It 'draws its nine themes with its own controls and leaves Classic and a contrast theme to the Windows controls' {
+        foreach ($t in @('Light', 'Graphite', 'Sand', 'Ocean', 'Midnight', 'Forest', 'Cyberpunk', 'Starship', 'Phosphor')) { Get-PlThemeVariant -Theme $t | Should -Be 'Own' -Because $t }
         Get-PlThemeVariant -Theme 'Neon' | Should -Be 'Stock'
         Get-PlThemeVariant -Theme 'Classic' | Should -Be 'Stock'
         Get-PlThemeVariant -Theme 'Contrast' | Should -Be 'Stock'
@@ -1461,11 +1463,11 @@ Describe 'Themes: named colours, the choice of theme and the window as assembled
     It 'accepts only Auto and the theme names on the command line' {
         $p = (Get-Command -Name (Join-Path $script:RepoRoot 'dist/Palisade.ps1')).Parameters['Theme']
         $set = @($p.Attributes | Where-Object { $_ -is [System.Management.Automation.ValidateSetAttribute] })[0]
-        (@($set.ValidValues) -join ',') | Should -BeExactly 'Auto,Light,Graphite,Sand,Ocean,Midnight,Forest,Classic'
+        (@($set.ValidValues) -join ',') | Should -BeExactly 'Auto,Light,Graphite,Sand,Ocean,Midnight,Forest,Cyberpunk,Starship,Phosphor,Classic'
         # The command line takes exactly what can be asked for (Get-PlThemeChoices), and Auto.
         (@($set.ValidValues | Where-Object { $_ -ne 'Auto' } | Sort-Object) -join ',') | Should -BeExactly (@(Get-PlThemeChoices | Sort-Object) -join ',')
-        (@(Get-PlThemeChoices -Picked) -join ',') | Should -BeExactly 'Light,Graphite,Sand,Ocean,Midnight,Forest'
-        foreach ($t in @('Graphite', 'Midnight', 'Forest')) { Test-PlThemeDark -Theme $t | Should -BeTrue -Because $t }
+        (@(Get-PlThemeChoices -Picked) -join ',') | Should -BeExactly 'Light,Graphite,Sand,Ocean,Midnight,Forest,Cyberpunk,Starship,Phosphor'
+        foreach ($t in @('Graphite', 'Midnight', 'Forest', 'Cyberpunk', 'Starship', 'Phosphor')) { Test-PlThemeDark -Theme $t | Should -BeTrue -Because $t }
         foreach ($t in @('Light', 'Sand', 'Ocean', 'Classic', 'Contrast', '', 'Neon')) { Test-PlThemeDark -Theme $t | Should -BeFalse -Because $t }
     }
     It 'assembles <_> with the own templates and the title bar, or with the stock styles and no frame, as well-formed XML' -ForEach @('PlMainXaml', 'PlReviewXaml', 'PlItemXaml', 'PlAboutXaml') {
@@ -1703,12 +1705,12 @@ $c = $script:Ui.C
 if ($script:PlTheme -ne 'Graphite') { 'the theme is ' + $script:PlTheme }
 if ($c.CmbTheme.Visibility -ne [System.Windows.Visibility]::Visible) { 'the theme choice is hidden' }
 if ([int]$c.CmbTheme.SelectedIndex -ne 2) { 'the choice shows ' + [string]$c.CmbTheme.SelectedItem }
-if ((@($c.CmbTheme.ItemsSource) -join ',') -ne 'Follow Windows,Light,Graphite,Sand,Ocean,Midnight,Forest') { 'the list is ' + (@($c.CmbTheme.ItemsSource) -join ',') }
+if ((@($c.CmbTheme.ItemsSource) -join ',') -ne 'Follow Windows,Light,Graphite,Sand,Ocean,Midnight,Forest,Cyberpunk,Starship,Phosphor') { 'the list is ' + (@($c.CmbTheme.ItemsSource) -join ',') }
 $c.CmbTheme.SelectedIndex = 1
 if ($script:PlTheme -ne 'Light' -or $script:PlThemeRequested -ne 'Light') { 'choosing Light gave ' + $script:PlTheme }
 if ($null -ne [System.Windows.Shell.WindowChrome]::GetWindowChrome($script:Ui.Window)) { 'the own title bar stayed after choosing Light' }
 # Each further theme: its colours at once, and the own title bar exactly for the dark ones.
-foreach ($pick in @('Sand', 'Ocean', 'Midnight', 'Forest')) {
+foreach ($pick in @('Sand', 'Ocean', 'Midnight', 'Forest', 'Cyberpunk', 'Starship', 'Phosphor')) {
     $c.CmbTheme.SelectedIndex = [Array]::IndexOf([string[]]@($c.CmbTheme.ItemsSource), $pick)
     if ($script:PlTheme -ne $pick) { 'choosing ' + $pick + ' gave ' + $script:PlTheme }
     $want = '#FF' + ([string](Get-PlThemeColors -Theme $pick)['Win']).Substring(1)
@@ -2012,6 +2014,248 @@ Describe 'Reads that fail are said, never taken as safe (1.13.0)' {
         Mock Get-PlOsInfo { [pscustomobject]@{ Build = 19045; Family = 'Professional'; DomainJoined = $false; FactErrors = '' } }
         (Test-PlApplies -Check (Get-PlCheckById 'NET-LDAPSIGN')).Reason | Should -BeExactly 'Domain-joined devices only'
     }
+    It 'applies LAPS to a device joined to a domain or to Microsoft Entra ID, and to nothing else' -TestCases @(
+        @{ Ad = $true; Entra = $false; Applies = $true; Reason = '' }
+        @{ Ad = $false; Entra = $true; Applies = $true; Reason = '' }
+        @{ Ad = $true; Entra = $true; Applies = $true; Reason = '' }
+        @{ Ad = $false; Entra = $false; Applies = $false; Reason = 'Devices joined to a domain or to Microsoft Entra ID only' }
+        @{ Ad = $null; Entra = $true; Applies = $true; Reason = '' }
+        @{ Ad = $null; Entra = $false; Applies = $false; Reason = 'For devices joined to a domain or to Microsoft Entra ID; whether this one is joined to a domain could not be read (WMI down)' }
+    ) {
+        param($Ad, $Entra, $Applies, $Reason)
+        $script:JoinOs = [pscustomobject]@{ Build = 26100; Family = 'Enterprise'; DomainJoined = $Ad; EntraJoined = $Entra; FactErrors = 'WMI down' }
+        Mock Get-PlOsInfo { $script:JoinOs }
+        $a = Test-PlApplies -Check (Get-PlCheckById 'CRED-LAPS')
+        $a.Applies | Should -Be $Applies
+        $a.Reason | Should -BeExactly $Reason
+    }
+    It 'passes LAPS only where the policy in force backs the password up as this device can: <Case>' -TestCases @(
+        @{ Case = 'no policy'; Roots = @{}; Ad = $true; Entra = $false; Status = 'Warn'; Text = '^No LAPS policy found$' }
+        @{ Case = 'Group Policy, Active Directory'; Roots = @{ GPO = @{ BackupDirectory = 2 } }; Ad = $true; Entra = $false; Status = 'Pass'; Text = '^Windows LAPS \(Group Policy\): the password is backed up to Active Directory \(BackupDirectory 2\)\.$' }
+        @{ Case = 'Group Policy, Active Directory, not joined'; Roots = @{ GPO = @{ BackupDirectory = 2 } }; Ad = $false; Entra = $true; Status = 'Warn'; Text = 'not joined to a domain' }
+        @{ Case = 'CSP, Entra ID'; Roots = @{ CSP = @{ BackupDirectory = 1 } }; Ad = $false; Entra = $true; Status = 'Pass'; Text = 'Microsoft Entra ID \(BackupDirectory 1\)' }
+        @{ Case = 'CSP, Entra ID, not joined'; Roots = @{ CSP = @{ BackupDirectory = 1 } }; Ad = $true; Entra = $false; Status = 'Warn'; Text = 'not joined to Microsoft Entra ID' }
+        @{ Case = 'BackupDirectory 0'; Roots = @{ GPO = @{ BackupDirectory = 0; PasswordLength = 20 } }; Ad = $true; Entra = $false; Status = 'Warn'; Text = 'BackupDirectory is 0 \(Disabled\)' }
+        @{ Case = 'BackupDirectory not set'; Roots = @{ GPO = @{ PasswordLength = 20 } }; Ad = $true; Entra = $false; Status = 'Warn'; Text = 'BackupDirectory is not set \(Disabled\)' }
+        @{ Case = 'an unknown BackupDirectory'; Roots = @{ GPO = @{ BackupDirectory = 7 } }; Ad = $true; Entra = $false; Status = 'Warn'; Text = 'BackupDirectory 7 is not one of the values' }
+        @{ Case = 'CSP wins over Group Policy'; Roots = @{ CSP = @{ PasswordLength = 20 }; GPO = @{ BackupDirectory = 2 } }; Ad = $true; Entra = $false; Status = 'Warn'; Text = '^Windows LAPS \(MDM/CSP\): BackupDirectory is not set.*Also set, and ignored while this one is: Windows LAPS \(Group Policy\)\.$' }
+        @{ Case = 'local configuration'; Roots = @{ Local = @{ BackupDirectory = 2 } }; Ad = $true; Entra = $false; Status = 'Pass'; Text = '^Windows LAPS \(local configuration\)' }
+        @{ Case = 'Windows LAPS wins over legacy'; Roots = @{ GPO = @{ BackupDirectory = 0 }; Legacy = @{ AdmPwdEnabled = 1 } }; Ad = $true; Entra = $false; Status = 'Warn'; Text = 'ignored while this one is: Legacy Microsoft LAPS' }
+        @{ Case = 'legacy, on'; Roots = @{ Legacy = @{ AdmPwdEnabled = 1 } }; Ad = $true; Entra = $false; Status = 'Pass'; Text = '^Legacy Microsoft LAPS: password management on' }
+        @{ Case = 'legacy, off'; Roots = @{ Legacy = @{ PasswordLength = 14 } }; Ad = $true; Entra = $false; Status = 'Warn'; Text = 'AdmPwdEnabled is not set' }
+        @{ Case = 'legacy, not joined to a domain'; Roots = @{ Legacy = @{ AdmPwdEnabled = 1 } }; Ad = $false; Entra = $true; Status = 'Warn'; Text = 'Active Directory only' }
+        @{ Case = 'Windows LAPS policy without laps.dll'; Roots = @{ GPO = @{ BackupDirectory = 2 } }; Ad = $true; Entra = $false; WinLaps = $false; LegacyCse = $false; Status = 'Warn'; Text = '^Policy present but nothing on this PC applies it: Windows LAPS \(Group Policy\)$' }
+        @{ Case = 'legacy policy without either client'; Roots = @{ Legacy = @{ AdmPwdEnabled = 1 } }; Ad = $true; Entra = $false; WinLaps = $false; LegacyCse = $false; Status = 'Warn'; Text = 'nothing on this PC applies it: Legacy Microsoft LAPS$' }
+        @{ Case = 'legacy policy with the legacy client only'; Roots = @{ Legacy = @{ AdmPwdEnabled = 1 } }; Ad = $true; Entra = $false; WinLaps = $false; LegacyCse = $true; Status = 'Pass'; Text = '^Legacy Microsoft LAPS: password management on' }
+        @{ Case = 'legacy in force where Windows LAPS is missing'; Roots = @{ GPO = @{ BackupDirectory = 2 }; Legacy = @{ AdmPwdEnabled = 1 } }; Ad = $true; Entra = $false; WinLaps = $false; LegacyCse = $true; Status = 'Pass'; Text = '^Legacy Microsoft LAPS: .*Also set, and ignored while this one is: Windows LAPS \(Group Policy\)\.$' }
+    ) {
+        param($Case, $Roots, $Ad, $Entra, $Status, $Text, $WinLaps, $LegacyCse)
+        # Which LAPS clients the PC has: Windows LAPS and not the legacy client, unless the case says otherwise.
+        $script:LapsClient = @{ WinLaps = $(if ($null -eq $WinLaps) { $true } else { [bool]$WinLaps }); LegacyCse = [bool]$LegacyCse }
+        Mock Get-PlLapsClient { $script:LapsClient }
+        $paths = @{ CSP = 'HKLM\SOFTWARE\Microsoft\Policies\LAPS'; GPO = 'HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\LAPS'
+            Local = 'HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\LAPS\Config'; Legacy = 'HKLM\SOFTWARE\Policies\Microsoft Services\AdmPwd' }
+        $script:LapsReg = @{}
+        foreach ($k in $Roots.Keys) { $script:LapsReg[$paths[$k]] = $Roots[$k] }
+        $script:JoinOs = [pscustomobject]@{ Build = 26100; Family = 'Enterprise'; DomainJoined = $Ad; EntraJoined = $Entra; FactErrors = '' }
+        Mock Get-PlOsInfo { $script:JoinOs }
+        Mock Get-PlRegValues { $v = $script:LapsReg[$Path]; if ($null -eq $v) { return }; foreach ($n in $v.Keys) { [pscustomobject]@{ Name = $n; Type = 'DWord'; Data = $v[$n] } } }
+        Mock Get-PlRegValue { $v = $script:LapsReg[$Path]; if ($null -ne $v -and $v.ContainsKey($Name)) { return $v[$Name] }; return $Default }
+        $r = Test-PlLaps -Check (Get-PlCheckById 'CRED-LAPS') -Inventory $null
+        $r.Status | Should -Be $Status
+        $r.Current | Should -Match $Text
+    }
+    It 'names the architecture of Windows, not that of the PowerShell it runs in' {
+        Mock Get-PlRegValue { if ($Name -eq 'PROCESSOR_ARCHITECTURE' -and $Path -like '*\Session Manager\Environment') { 'ARM64' } else { $Default } }
+        Get-PlOsArch | Should -BeExactly 'ARM64'
+        Mock Get-PlRegValue { throw 'denied' }
+        Get-PlOsArch | Should -BeExactly $(if ($env:PROCESSOR_ARCHITEW6432) { $env:PROCESSOR_ARCHITEW6432 } else { [string]$env:PROCESSOR_ARCHITECTURE })
+    }
+    It 'applies a setting that came with an update only from that update on: build <Build>.<Ubr> is <Applies>' -TestCases @(
+        @{ Build = 22631; Ubr = 9000; Applies = $false; Reason = 'Requires Windows 11 24H2 / LTSC 2024 (build 26100) or later; this PC runs build 22631.' }
+        @{ Build = 26100; Ubr = 4769; Applies = $false; Reason = 'Requires build 26100.4770 or later, an update of Windows 11 24H2 / LTSC 2024; this PC runs build 26100.4769.' }
+        @{ Build = 26100; Ubr = 4770; Applies = $true; Reason = '' }
+        @{ Build = 26200; Ubr = 100; Applies = $true; Reason = '' }
+        @{ Build = 28000; Ubr = 1; Applies = $true; Reason = '' }
+    ) {
+        param($Build, $Ubr, $Applies, $Reason)
+        $script:UbrOs = [pscustomobject]@{ Build = $Build; Ubr = $Ubr; Family = 'Enterprise'; DomainJoined = $false; EntraJoined = $false; FactErrors = '' }
+        Mock Get-PlOsInfo { $script:UbrOs }
+        $check = Get-PlCheckById 'NET-IPPS'
+        $check.applies.minUbr | Should -Be 4770
+        $ap = Test-PlApplies -Check $check
+        $ap.Applies | Should -Be $Applies
+        if ($Reason) { $ap.Reason | Should -BeExactly $Reason }
+    }
+    It 'reads RequireIpps and PreventDeviceEncryption as their pages state: <Id> <Value> is <Status>' -TestCases @(
+        @{ Id = 'NET-IPPS'; Value = $null; Status = 'NotPass' }
+        @{ Id = 'NET-IPPS'; Value = 0; Status = 'NotPass' }
+        @{ Id = 'NET-IPPS'; Value = 1; Status = 'Pass' }
+        @{ Id = 'DATA-DEVENC'; Value = $null; Status = 'Pass' }
+        @{ Id = 'DATA-DEVENC'; Value = 0; Status = 'Pass' }
+        @{ Id = 'DATA-DEVENC'; Value = 1; Status = 'NotPass' }
+    ) {
+        param($Id, $Value, $Status)
+        $script:NewVal = $Value
+        $script:NewOs = [pscustomobject]@{ Build = 26100; Ubr = 4946; Family = 'Enterprise'; EditionId = 'Enterprise'; DomainJoined = $false; EntraJoined = $false; FactErrors = ''; IsAdmin = $true; ProductType = 1; IsVirtualMachine = $false }
+        Mock Get-PlOsInfo { $script:NewOs }
+        Mock Get-PlRegState { if ($null -eq $script:NewVal) { return [pscustomobject]@{ Exists = $false; KeyExists = $true; Type = $null; Data = $null } }; [pscustomobject]@{ Exists = $true; KeyExists = $true; Type = 'DWord'; Data = $script:NewVal } }
+        $r = Invoke-PlCheck -Check (Get-PlCheckById $Id) -Inventory $null
+        if ($Status -eq 'NotPass') { $r.Status | Should -BeIn @('Warn', 'Fail') } else { $r.Status | Should -Be $Status }
+        @((Get-PlCheckById $Id).refs) | Should -Not -BeNullOrEmpty
+    }
+    It 'reads the 1.19 registry settings as their pages state: <Id> <Value> is <Status>' -TestCases @(
+        @{ Id = 'PRIV-UIADESKTOP'; Value = $null; Status = 'Pass' }
+        @{ Id = 'PRIV-UIADESKTOP'; Value = 0; Status = 'Pass' }
+        @{ Id = 'PRIV-UIADESKTOP'; Value = 1; Status = 'NotPass' }
+        @{ Id = 'NET-TLSKEYMIN'; Value = $null; Status = 'NotPass' }
+        @{ Id = 'NET-TLSKEYMIN'; Value = 1024; Status = 'NotPass' }
+        @{ Id = 'NET-TLSKEYMIN'; Value = 2048; Status = 'Pass' }
+        @{ Id = 'NET-TLSKEYMIN'; Value = 3072; Status = 'Pass' }
+        @{ Id = 'DATA-BLPINEXCEPT'; Value = $null; Status = 'Pass' }
+        @{ Id = 'DATA-BLPINEXCEPT'; Value = 1; Status = 'NotPass' }
+        @{ Id = 'DATA-RECALLEXPORT'; Value = $null; Status = 'Pass' }
+        @{ Id = 'DATA-RECALLEXPORT'; Value = 1; Status = 'NotPass' }
+        @{ Id = 'EXEC-EDGESSFILES'; Value = $null; Status = 'NotPass' }
+        @{ Id = 'EXEC-EDGESSFILES'; Value = 1; Status = 'Pass' }
+        @{ Id = 'EXEC-EDGEPUA'; Value = $null; Status = 'NotPass' }
+        @{ Id = 'EXEC-EDGEPUA'; Value = 1; Status = 'Pass' }
+        @{ Id = 'RA-RDPLOCKDISC'; Value = $null; Status = 'NotPass' }
+        @{ Id = 'RA-RDPLOCKDISC'; Value = 1; Status = 'Pass' }
+        @{ Id = 'NET-NTLMV1SSO'; Value = $null; Status = 'Info' }
+        @{ Id = 'NET-NTLMV1SSO'; Value = 0; Status = 'NotPass' }
+        @{ Id = 'NET-NTLMV1SSO'; Value = 1; Status = 'Pass' }
+        @{ Id = 'LOG-AUTOLOGGER'; Value = 1; Status = 'Pass' }
+        @{ Id = 'LOG-AUTOLOGGER'; Value = 0; Status = 'NotPass' }
+    ) {
+        param($Id, $Value, $Status)
+        $script:NewVal = $Value
+        $script:NewOs = [pscustomobject]@{ Build = 26100; Ubr = 4946; Family = 'Enterprise'; EditionId = 'Enterprise'; DomainJoined = $false; EntraJoined = $false; FactErrors = ''; IsAdmin = $true; ProductType = 1; IsVirtualMachine = $false }
+        Mock Get-PlOsInfo { $script:NewOs }
+        Mock Get-PlRegState { if ($null -eq $script:NewVal) { return [pscustomobject]@{ Exists = $false; KeyExists = $true; Type = $null; Data = $null } }; [pscustomobject]@{ Exists = $true; KeyExists = $true; Type = 'DWord'; Data = $script:NewVal } }
+        $r = Invoke-PlCheck -Check (Get-PlCheckById $Id) -Inventory $null
+        if ($Status -eq 'NotPass') { $r.Status | Should -BeIn @('Warn', 'Fail') } else { $r.Status | Should -Be $Status }
+        @((Get-PlCheckById $Id).refs) | Should -Not -BeNullOrEmpty
+    }
+    It 'fails LOG-AUTOLOGGER when only a Defender autologger session is switched off' {
+        $script:NewOs = [pscustomobject]@{ Build = 26100; Ubr = 4946; Family = 'Enterprise'; EditionId = 'Enterprise'; DomainJoined = $false; EntraJoined = $false; FactErrors = ''; IsAdmin = $true; ProductType = 1; IsVirtualMachine = $false }
+        Mock Get-PlOsInfo { $script:NewOs }
+        Mock Get-PlRegState { $d = 1; if ($Path -like '*\DefenderAuditLogger') { $d = 0 }; [pscustomobject]@{ Exists = $true; KeyExists = $true; Type = 'DWord'; Data = $d } }
+        $r = Invoke-PlCheck -Check (Get-PlCheckById 'LOG-AUTOLOGGER') -Inventory $null
+        $r.Status | Should -BeIn @('Warn', 'Fail')
+        @((Get-PlCheckById 'LOG-AUTOLOGGER').targets | Where-Object { $_.path -like '*\Defender*Logger' }).Count | Should -Be 2
+    }
+    It 'reads the Defender network blocks and parsers: <Id> <Value> is <Status>' -TestCases @(
+        @{ Id = 'AV-BRUTEFORCE'; Prop = 'BruteForceProtectionConfiguredState'; Value = 0; Status = 'Pass' }
+        @{ Id = 'AV-BRUTEFORCE'; Prop = 'BruteForceProtectionConfiguredState'; Value = 1; Status = 'Pass' }
+        @{ Id = 'AV-BRUTEFORCE'; Prop = 'BruteForceProtectionConfiguredState'; Value = 2; Status = 'Pass' }
+        @{ Id = 'AV-BRUTEFORCE'; Prop = 'BruteForceProtectionConfiguredState'; Value = 4; Status = 'NotPass' }
+        @{ Id = 'AV-REMOTEENC'; Prop = 'RemoteEncryptionProtectionConfiguredState'; Value = 0; Status = 'Pass' }
+        @{ Id = 'AV-REMOTEENC'; Prop = 'RemoteEncryptionProtectionConfiguredState'; Value = 4; Status = 'NotPass' }
+        @{ Id = 'AV-NISPARSERS'; Prop = ''; Value = $false; Status = 'Pass' }
+        @{ Id = 'AV-NISPARSERS'; Prop = 'DisableTlsParsing'; Value = $true; Status = 'NotPass' }
+        @{ Id = 'AV-NISPARSERS'; Prop = 'DisableDatagramProcessing'; Value = $true; Status = 'NotPass' }
+    ) {
+        param($Id, $Prop, $Value, $Status)
+        $script:NewOs = [pscustomobject]@{ Build = 26100; Ubr = 4946; Family = 'Enterprise'; EditionId = 'Enterprise'; DomainJoined = $false; EntraJoined = $false; FactErrors = ''; IsAdmin = $true; ProductType = 1; IsVirtualMachine = $false }
+        Mock Get-PlOsInfo { $script:NewOs }
+        Mock Get-PlThirdPartyAv { return $null }
+        Mock Get-PlMpStatus { [pscustomobject]@{ AMRunningMode = 'Normal' } }
+        $h = [ordered]@{ BruteForceProtectionConfiguredState = 0; RemoteEncryptionProtectionConfiguredState = 0 }
+        foreach ($n in @('DisableTlsParsing', 'DisableHttpParsing', 'DisableDnsParsing', 'DisableDnsOverTcpParsing', 'DisableSshParsing', 'DisableRdpParsing', 'DisableFtpParsing', 'DisableSmtpParsing', 'DisableDatagramProcessing', 'DisableInboundConnectionFiltering')) { $h[$n] = $false }
+        if ($Prop) { $h[$Prop] = $Value }
+        $script:NewMp = [pscustomobject]$h
+        Mock Get-PlMpPreference { $script:NewMp }
+        $r = Invoke-PlCheck -Check (Get-PlCheckById $Id) -Inventory $null
+        if ($Status -eq 'NotPass') { $r.Status | Should -BeIn @('Warn', 'Fail') } else { $r.Status | Should -Be $Status }
+    }
+    It 'fails PLAT-MITIGATIONS when heap validation is switched off system-wide' {
+        Mock Get-ProcessMitigation { [pscustomobject]@{ DEP = [pscustomobject]@{ Enable = 'NOTSET' }; ASLR = [pscustomobject]@{ BottomUp = 'NOTSET'; HighEntropy = 'NOTSET' }; SEHOP = [pscustomobject]@{ Enable = 'NOTSET' }; CFG = [pscustomobject]@{ Enable = 'NOTSET' }; Heap = [pscustomobject]@{ TerminateOnError = 'OFF' } } }
+        $r = Test-PlSystemMitigations -Check (Get-PlCheckById 'PLAT-MITIGATIONS') -Inventory $null
+        $r.Status | Should -Be 'Fail'
+        $r.Current | Should -Match 'Heap validation'
+        Mock Get-ProcessMitigation { [pscustomobject]@{ DEP = [pscustomobject]@{ Enable = 'ON' }; ASLR = [pscustomobject]@{ BottomUp = 'NOTSET'; HighEntropy = 'NOTSET' }; SEHOP = [pscustomobject]@{ Enable = 'NOTSET' }; CFG = [pscustomobject]@{ Enable = 'NOTSET' }; Heap = [pscustomobject]@{ TerminateOnError = 'NOTSET' } } }
+        (Test-PlSystemMitigations -Check (Get-PlCheckById 'PLAT-MITIGATIONS') -Inventory $null).Status | Should -Be 'Pass'
+    }
+    It 'applies the ASR rules on Windows 11 Home, where Microsoft Defender Antivirus runs them' {
+        $script:NewOs = [pscustomobject]@{ Build = 26100; Ubr = 4946; Family = 'Home'; EditionId = 'Core'; DomainJoined = $false; EntraJoined = $false; FactErrors = ''; IsAdmin = $true; ProductType = 1; IsVirtualMachine = $false }
+        Mock Get-PlOsInfo { $script:NewOs }
+        Mock Get-PlThirdPartyAv { return $null }
+        Mock Get-PlMpStatus { [pscustomobject]@{ AMRunningMode = 'Normal' } }
+        foreach ($c in @((Get-PlCatalog).checks | Where-Object { $_.cat -eq 'ASR' })) { (Test-PlApplies -Check $c).Applies | Should -BeTrue -Because $c.id }
+    }
+    It 'takes the 26H2 baseline values: credentials for Administrator protection, TLS 1.2 and 1.3' {
+        $t = @((Get-PlCheckById 'MSB-10232').targets)[0]
+        $t.rec | Should -Be 1
+        @($t.ok) | Should -Be @(1, 2)
+        $t = @((Get-PlCheckById 'MSB-10815').targets)[0]
+        @($t.ok) | Should -Be @(2560, 10240)
+    }
+    It 'watches the Defender operational log among the logs that must stay on' {
+        $row = (Get-PlWatchedLogTable)['Microsoft-Windows-Windows Defender/Operational']
+        $row.Tier | Should -BeExactly 'Keep'
+    }
+    It 'writes the Filtering Platform Connection subcategory for failures only' {
+        $t = @((Get-PlCheckById 'LOG-AUD-WFP').targets)[0]
+        $t.guid | Should -BeExactly '{0CCE9226-69AE-11D9-BED3-505054503030}'
+        $t.rec | Should -Be 2
+    }
+    It 'tells a virtual machine from its maker and model: <Mk> <Md> is <Vm>' -TestCases @(
+        @{ Mk = 'Microsoft Corporation'; Md = 'Virtual Machine'; Vm = $true }
+        @{ Mk = 'Microsoft Corporation'; Md = 'Surface Laptop 7'; Vm = $false }
+        @{ Mk = 'VMware, Inc.'; Md = 'VMware20,1'; Vm = $true }
+        @{ Mk = 'innotek GmbH'; Md = 'VirtualBox'; Vm = $true }
+        @{ Mk = 'QEMU'; Md = 'Standard PC (i440FX + PIIX, 1996)'; Vm = $true }
+        @{ Mk = 'Red Hat'; Md = 'KVM'; Vm = $true }
+        @{ Mk = 'Xen'; Md = 'HVM domU'; Vm = $true }
+        @{ Mk = 'Parallels International GmbH.'; Md = 'Parallels ARM Virtual Machine'; Vm = $true }
+        @{ Mk = 'Amazon EC2'; Md = 'm5.large'; Vm = $true }
+        @{ Mk = 'Google'; Md = 'Google Compute Engine'; Vm = $true }
+        @{ Mk = 'Dell Inc.'; Md = 'Latitude 7450'; Vm = $false }
+        @{ Mk = 'LENOVO'; Md = '21KCS0A900'; Vm = $false }
+    ) {
+        param($Mk, $Md, $Vm)
+        Test-PlVirtualModel -Manufacturer $Mk -Model $Md | Should -Be $Vm
+    }
+    It 'adds the note for a virtual machine to a check that fails there, and nowhere else' {
+        $check = Get-PlCheckById 'PLAT-VBS'
+        $check.vmNote | Should -Match '^VBS in a virtual machine depends on what its host gives it'
+        Mock Get-PlDeviceGuard { [pscustomobject]@{ SecurityServicesRunning = @(0); VirtualizationBasedSecurityStatus = 0 } }
+        foreach ($vm in @($true, $false)) {
+            $script:VmOs = [pscustomobject]@{ Build = 26100; Ubr = 1000; Family = 'Enterprise'; EditionId = 'Enterprise'; DomainJoined = $false; EntraJoined = $false; FactErrors = ''; IsAdmin = $true; ProductType = 1; IsVirtualMachine = $vm }
+            Mock Get-PlOsInfo { $script:VmOs }
+            $r = Invoke-PlCheck -Check $check -Inventory $null
+            $r.Status | Should -Be 'Fail'
+            ($r.Detail -match 'On a virtual machine: VBS in a virtual machine') | Should -Be $vm
+        }
+        Mock Get-PlDeviceGuard { [pscustomobject]@{ SecurityServicesRunning = @(2); VirtualizationBasedSecurityStatus = 2 } }
+        $script:VmOs.IsVirtualMachine = $true
+        (Invoke-PlCheck -Check $check -Inventory $null).Detail | Should -Not -Match 'On a virtual machine'
+    }
+    It 'names every VBS service Microsoft documents, 1 to 7' {
+        Mock Get-PlDeviceGuard { [pscustomobject]@{ SecurityServicesRunning = @(1, 2, 5, 7, 9); VirtualizationBasedSecurityStatus = 2 } }
+        $r = Test-PlVbs -Check $null -Inventory $null
+        $r.Status | Should -Be 'Pass'
+        $r.Detail | Should -BeExactly 'Running VBS services: Credential Guard, Memory integrity (HVCI), Kernel-mode hardware-enforced stack protection, Hypervisor-enforced paging translation, Service 9'
+    }
+    It 'passes Credential Guard that Windows runs by default with its values not set, and only then: <Case>' -TestCases @(
+        @{ Case = 'not set, running'; Lsa = $null; Vbs = $null; Running = @(1); Status = 'Pass'; Current = 'Not set, and running: on by default' }
+        @{ Case = 'not set, not running'; Lsa = $null; Vbs = $null; Running = @(); Status = 'NotPass'; Current = '' }
+        @{ Case = 'switched off, still running until the restart'; Lsa = 0; Vbs = $null; Running = @(1); Status = 'NotPass'; Current = '' }
+        @{ Case = 'set, running'; Lsa = 2; Vbs = 1; Running = @(1); Status = 'Pass'; Current = '2 of 2 settings compliant' }
+        @{ Case = 'set, not running'; Lsa = 2; Vbs = 1; Running = @(); Status = 'Warn'; Current = '2 of 2 settings compliant' }
+    ) {
+        param($Case, $Lsa, $Vbs, $Running, $Status, $Current)
+        $script:CgReg = @{ 'LsaCfgFlags' = $Lsa; 'EnableVirtualizationBasedSecurity' = $Vbs }
+        $script:CgRun = $Running
+        $script:JoinOs = [pscustomobject]@{ Build = 26100; Ubr = 1000; Family = 'Enterprise'; EditionId = 'Enterprise'; DomainJoined = $true; EntraJoined = $false; FactErrors = ''; IsAdmin = $true; ProductType = 1 }
+        Mock Get-PlOsInfo { $script:JoinOs }
+        Mock Get-PlRegState { $v = $script:CgReg[$Name]; if ($null -eq $v) { return [pscustomobject]@{ Exists = $false; KeyExists = $true; Type = $null; Data = $null } }; [pscustomobject]@{ Exists = $true; KeyExists = $true; Type = 'DWord'; Data = $v } }
+        Mock Get-PlDeviceGuard { [pscustomobject]@{ SecurityServicesRunning = $script:CgRun; VirtualizationBasedSecurityStatus = 2 } }
+        $r = Invoke-PlCheck -Check (Get-PlCheckById 'PLAT-CG') -Inventory $null
+        if ($Status -eq 'NotPass') { $r.Status | Should -BeIn @('Warn', 'Fail') } else { $r.Status | Should -Be $Status }
+        if ($Current) { $r.Current | Should -BeExactly $Current }
+    }
     It 'names the user of a Remote Desktop session by the owner of its Explorer' {
         $script:TestSid = [System.Diagnostics.Process]::GetCurrentProcess().SessionId
         Mock Get-CimInstance { [pscustomobject]@{ SessionId = [uint32]($script:TestSid + 1); Name = 'explorer.exe' }; [pscustomobject]@{ SessionId = [uint32]$script:TestSid; Name = 'explorer.exe' } }
@@ -2202,6 +2446,7 @@ Describe 'Reads that hang have a limit, a read that failed is read once, and a s
         Mock Invoke-PlSignaturePrefetch { return }
         Mock Add-PlWritableChecks { return }
         Mock Get-PlSignatureInfo { [pscustomobject]@{ Origin = 'Unsigned'; Signer = ''; Status = 'NotSigned'; Company = '' } }
+        Mock Get-PlServiceManagerState { 'Unknown' }
         $items = @(Get-PlInvServices)
         $items.Count | Should -Be 2
         $h = $items | Where-Object Name -eq 'Hidden (not listed by the service manager)'
@@ -2213,6 +2458,87 @@ Describe 'Reads that hang have a limit, a read that failed is read once, and a s
         $h.Detail | Should -Match 'sc\.exe sdshow Hidden'
         $h.NonDefault | Should -BeTrue
         @($h.Actions).Count | Should -Be 0 -Because 'the service manager that would change it does not list it'
+    }
+    It 'tells a service hidden by its permissions from one written into the registry directly, and leaves a Windows service that its own permissions hide as Info' -TestCases @(
+        @{ Scm = 'NotInstalled'; Origin = 'Unsigned'; Sev = 'High'; Finding = $true; Why = 'written into the registry directly'; Detail = 'sc\.exe query Hidden answers 1060' }
+        @{ Scm = 'Known'; Origin = 'Unsigned'; Sev = 'High'; Finding = $true; Why = 'hides from this account by its permissions'; Detail = 'the service manager knows it' }
+        @{ Scm = 'Known'; Origin = 'Windows'; Sev = 'Info'; Finding = $false; Why = 'Windows service that its own permissions keep from this account'; Detail = 'Its program is part of Windows' }
+        @{ Scm = 'NotInstalled'; Origin = 'Windows'; Sev = 'High'; Finding = $true; Why = 'written into the registry directly'; Detail = 'answers 1060' }
+    ) {
+        param($Scm, $Origin, $Sev, $Finding, $Why, $Detail)
+        Mock Get-PlServiceTable { $t = New-PlMap; return $t }
+        Mock Get-PlUnlistedServices { [pscustomobject]@{ Name = 'Hidden'; Key = 'HKLM\SYSTEM\CurrentControlSet\Services\Hidden'; Image = 'C:\Windows\system32\svchost.exe -k hidden -p'; Type = 16; Start = 'Manual' } }
+        Mock Get-PlServiceDll { 'C:\Windows\System32\hidden.dll' }
+        Mock Invoke-PlSignaturePrefetch { return }
+        Mock Add-PlWritableChecks { return }
+        Mock Get-PlSignatureInfo { [pscustomobject]@{ Origin = $Origin; Signer = $(if ($Origin -eq 'Windows') { 'Microsoft Windows' } else { '' }); Status = $(if ($Origin -eq 'Windows') { 'Valid' } else { 'NotSigned' }); Company = '' } }
+        Mock Get-PlServiceManagerState { $Scm }
+        $h = @(Get-PlInvServices) | Where-Object Name -eq 'Hidden (not listed by the service manager)'
+        $h.Path | Should -BeExactly 'C:\Windows\System32\hidden.dll'
+        $h.Severity | Should -Be $Sev
+        ([string]$h.FindingText -match 'PERS-SERVICES') | Should -Be $Finding
+        $h.NonDefault | Should -Be $Finding
+        (@($h.ReasonList) -join ' | ') | Should -Match ([regex]::Escape($Why))
+        $h.Detail | Should -Match $Detail
+    }
+    It 'keeps a hidden service High when <What>, though its program is part of Windows' -TestCases @(
+        @{ What = 'it runs a Windows program with a payload'; Image = 'C:\Windows\System32\cmd.exe /c C:\ProgramData\p.exe'; Dll = ''; Path = 'C:\Windows\System32\cmd.exe' }
+        @{ What = 'the service host loads its DLL from a folder users write to'; Image = 'C:\Windows\system32\svchost.exe -k hidden -p'; Dll = 'C:\Users\Public\hidden.dll'; Path = 'C:\Users\Public\hidden.dll' }
+        @{ What = 'the service host has no DLL to judge'; Image = 'C:\Windows\system32\svchost.exe -k hidden -p'; Dll = ''; Path = 'C:\Windows\system32\svchost.exe' }
+    ) {
+        param($What, $Image, $Dll, $Path)
+        $script:HiddenImage = $Image; $script:HiddenDll = $Dll
+        Mock Get-PlServiceTable { $t = New-PlMap; return $t }
+        Mock Get-PlUnlistedServices { [pscustomobject]@{ Name = 'Hidden'; Key = 'HKLM\SYSTEM\CurrentControlSet\Services\Hidden'; Image = $script:HiddenImage; Type = 16; Start = 'Auto' } }
+        Mock Get-PlServiceDll { $script:HiddenDll }
+        Mock Invoke-PlSignaturePrefetch { return }
+        Mock Add-PlWritableChecks { return }
+        Mock Get-PlSignatureInfo { [pscustomobject]@{ Origin = 'Windows'; Signer = 'Microsoft Windows'; Status = 'Valid'; Company = 'Microsoft Corporation' } }
+        Mock Get-PlServiceManagerState { 'Known' }
+        $h = @(Get-PlInvServices) | Where-Object Name -eq 'Hidden (not listed by the service manager)'
+        $h.Path | Should -Be $Path
+        $h.Severity | Should -Be 'High'
+        [string]$h.FindingText | Should -Match 'PERS-SERVICES'
+        (@($h.ReasonList) -join ' | ') | Should -Match 'hides from this account by its permissions'
+    }
+    It 'asks sc.exe and reads its exit code: 0 and 5 are a service the service manager knows, 1060 one it does not, anything else unknown' -TestCases @(
+        @{ Code = 0; Want = 'Known' }, @{ Code = 5; Want = 'Known' }, @{ Code = 1060; Want = 'NotInstalled' }, @{ Code = 1722; Want = 'Unknown' }
+    ) {
+        param($Code, $Want)
+        Mock Invoke-PlNative { [pscustomobject]@{ ExitCode = $Code; Output = [string[]]@() } }
+        Get-PlServiceManagerState -Name 'Svc' | Should -BeExactly $Want
+        Should -Invoke Invoke-PlNative -Times 1 -Exactly -ParameterFilter { $FilePath -like '*\sc.exe' -and ($Arguments -join ' ') -eq 'query Svc' }
+    }
+    It 'takes a firewall rule an app package declares for that package, not for any program' -Tag 'Windows' -Skip:($env:OS -ne 'Windows_NT') {
+        Mock Get-CimInstance { @() }
+        Mock Get-PlSelfProcessIds { @() }
+        Mock Get-NetTCPConnection { @() }
+        Mock Get-SmbShare { @() }
+        Mock Invoke-PlSignaturePrefetch { return }
+        Mock Get-PlSignatureInfo { [pscustomobject]@{ Origin = 'Unsigned'; Signer = ''; Status = 'NotSigned'; Company = '' } }
+        Mock Get-NetFirewallRule {
+            [pscustomobject]@{ Name = 'Microsoft.WindowsStore_8wekyb3d8bbwe-In-Allow-ServerCapability'; InstanceID = 'Pkg'; DisplayName = 'Microsoft Store'; Group = 'Microsoft Store'; Profile = 'Any'; PackageFamilyName = 'Microsoft.WindowsStore_8wekyb3d8bbwe' }
+            [pscustomobject]@{ Name = 'Open'; InstanceID = 'Open'; DisplayName = 'Open rule'; Group = ''; Profile = 'Any'; PackageFamilyName = '' }
+        }
+        Mock Get-NetFirewallApplicationFilter { [pscustomobject]@{ InstanceID = 'Pkg'; Program = 'Any' }; [pscustomobject]@{ InstanceID = 'Open'; Program = 'Any' } }
+        Mock Get-NetFirewallPortFilter { [pscustomobject]@{ InstanceID = 'Pkg'; LocalPort = 'Any'; Protocol = 'Any' }; [pscustomobject]@{ InstanceID = 'Open'; LocalPort = 'Any'; Protocol = 'Any' } }
+        Mock Get-NetFirewallAddressFilter { [pscustomobject]@{ InstanceID = 'Pkg'; RemoteAddress = 'Any' }; [pscustomobject]@{ InstanceID = 'Open'; RemoteAddress = 'Any' } }
+        $items = @(Get-PlInvNetwork | Where-Object Kind -eq 'FirewallRule')
+        $items.Count | Should -Be 2
+        $pkg = $items | Where-Object Name -eq 'Microsoft Store'
+        $pkg.Detail | Should -Match 'program App package Microsoft\.WindowsStore_8wekyb3d8bbwe'
+        $pkg.Path | Should -BeNullOrEmpty
+        (@($pkg.ReasonList) -join ' | ') | Should -Not -Match 'Allows any program'
+        $pkg.Findings | Should -Not -Contain 'FW-RULES'
+        $open = $items | Where-Object Name -eq 'Open rule'
+        (@($open.ReasonList) -join ' | ') | Should -Match 'Allows any program on any port from any address'
+        $open.Findings | Should -Contain 'FW-RULES'
+    }
+    It 'says Unknown and logs when sc.exe cannot be run' {
+        Mock Invoke-PlNative { throw 'Tool not found' }
+        Mock Write-PlLog { return }
+        Get-PlServiceManagerState -Name 'Svc' | Should -BeExactly 'Unknown'
+        Should -Invoke Write-PlLog -Times 1 -Exactly
     }
     It 'stops the parallel signature check at its time limit, keeps what was verified, and marks the rest as not verified until the next scan' {
         $dir = Join-Path $TestDrive 'sig'

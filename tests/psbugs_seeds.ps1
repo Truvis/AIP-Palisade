@@ -312,3 +312,16 @@ function Seed-B24Good {
     $row = [pscustomobject]@{ IsAdmin = $true }
     if ($row.isadmin) { Write-Host 'a property of an object is found in any case' }
 }
+
+# ---- B25: a local spelled like a parameter in another letter case ----
+function Seed-B25Bad {
+    param($Entry, [string]$Kind = '')
+    $kind = [string]$Entry.kind
+    if ($Kind -eq 'dll') { Write-Host $kind }
+}
+function Seed-B25Good {
+    param($Entry, [string]$Kind = '')
+    $Kind = $Kind.Trim()
+    $rowKind = [string]$Entry.kind
+    if ($Kind -eq 'dll') { Write-Host $rowKind }
+}

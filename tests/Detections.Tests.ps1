@@ -1,13 +1,13 @@
 #Requires -Modules @{ ModuleName = 'Pester'; ModuleVersion = '5.5.0'; MaximumVersion = '5.999.999' }
 <#
-    The detections added in 1.14.0 (docs/RESEARCH-1.14.md, section 11): Restricted Admin logons, dumps of LSASS
+    The detections added in 1.20.0 (docs/RESEARCH-1.20.md, section 11): Restricted Admin logons, dumps of LSASS
     through crash reporting, accounts hidden from the sign-in screen, port forwarding rules, Remote Desktop
-    shadowing, drift of the settings Palisade applied, services that start in Safe Mode and BITS jobs that
-    start a program.
+    shadowing, drift of the settings Palisade applied and services that start in Safe Mode. BITS jobs that
+    start a program are PERS-BITS of the Hiding places part (1.15.0, tests/Hiding.Tests.ps1).
 
     The registry, the local accounts, the services and the change journal are mocked: everything here runs on
     Windows PowerShell 5.1 and PowerShell 7 and changes nothing on the PC. The same conditions were also made
-    for real on the test PC and scanned (docs/REVIEW.md, 1.14.0).
+    for real on the test PC and scanned (docs/REVIEW.md, 1.20.0).
 
         python3 tools/build.py
         Invoke-Pester -Path ./tests/Detections.Tests.ps1 -Output Detailed
@@ -457,40 +457,10 @@ Describe 'Programs that start in Safe Mode' {
     }
 }
 
-Describe 'BITS jobs that start a program' {
-    BeforeEach { Set-TestOs }
-
-    It 'passes when no job has a command' {
-        Mock Get-PlBitsJobList { @([pscustomobject]@{ Name = 'Push Notification Platform Job: 1'; Id = 'a'; Owner = 'NT AUTHORITY\SYSTEM'; State = 'Suspended'; Command = ''; FileCount = 1; FirstFile = 'x -> y' }) }
-        $r = Test-PlBitsJobs -Check $null -Inventory $null
-        $r.Status | Should -Be 'Pass'
-        $r.Current | Should -Be 'No BITS job starts a program (1 job(s))'
-    }
-
-    It 'fails for a job with a command and names its owner, command and files' {
-        Mock Get-PlBitsJobList { @(
-            [pscustomobject]@{ Name = 'updater'; Id = '{11111111-2222-3333-4444-555555555555}'; Owner = 'TESTPC\admin'; State = 'Suspended'; Command = 'C:\Windows\System32\cmd.exe /c start C:\Users\Public\x.exe'; FileCount = 1; FirstFile = 'http://198.51.100.7/x.exe -> C:\Users\Public\x.exe' },
-            [pscustomobject]@{ Name = 'other'; Id = 'b'; Owner = 'NT AUTHORITY\SYSTEM'; State = 'Transferred'; Command = ''; FileCount = 0; FirstFile = '' }) }
-        $r = Test-PlBitsJobs -Check $null -Inventory $null
-        $r.Status | Should -Be 'Fail'
-        $r.Current | Should -Be '1 BITS job(s) start a program, of 2 job(s)'
-        $r.Detail | Should -Match 'updater \(\{11111111-2222-3333-4444-555555555555\}\), owner TESTPC\\admin, Suspended: runs C:\\Windows\\System32\\cmd\.exe /c start'
-        $r.Detail | Should -Match '1 file\(s\), first http://198\.51\.100\.7/x\.exe'
-        $r.Detail | Should -Match 'Remove-BitsTransfer'
-    }
-
-    It 'says so when the jobs cannot be read' {
-        Mock Get-PlBitsJobList { throw 'The service cannot be started' }
-        $r = Test-PlBitsJobs -Check $null -Inventory $null
-        $r.Status | Should -Be 'Error'
-        $r.Detail | Should -Match 'cannot be started'
-    }
-}
-
-Describe 'The 1.14.0 checks in the catalog' {
+Describe 'The 1.20.0 checks in the catalog' {
     It '<id> has an evaluator, a side-effect note and a way to change it' -ForEach @(
         @{ id = 'CRED-RESTRICTEDADMIN' }, @{ id = 'CRED-LSADUMP' }, @{ id = 'ACCT-HIDDEN' }, @{ id = 'NET-PORTPROXY' }, @{ id = 'RA-SHADOW' }, @{ id = 'PERS-DRIFT' },
-        @{ id = 'PERS-SAFEBOOT' }, @{ id = 'PERS-BITS' }) {
+        @{ id = 'PERS-SAFEBOOT' }) {
         $c = Get-PlCheckById $id
         $c | Should -Not -BeNullOrEmpty
         Get-Command -Name ([string]$c.eval) -CommandType Function | Should -Not -BeNullOrEmpty

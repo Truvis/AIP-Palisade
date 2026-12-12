@@ -156,6 +156,7 @@ $script:PlReportAreas = [ordered]@{
     Software    = 'Installed programs'
     StoreApps   = 'Store apps'
     EventLogs   = 'Event logs'
+    Hiding      = 'Hiding places'
     AuditPolicy = 'Audit policy'
 }
 # The formats of a report, each with the extension of its file, and the ones written when none is named.

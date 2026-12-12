@@ -980,6 +980,43 @@ function New-PlTempPath {
     return (Join-Path $dir ('bw-' + [guid]::NewGuid().ToString('N') + $Extension))
 }
 
+function Test-PlVirtualModel {
+    <#
+    .SYNOPSIS
+        Tells from the maker and model Windows reports (Win32_ComputerSystem) whether this is a virtual machine.
+    .DESCRIPTION
+        HypervisorPresent does not tell: it is also true on a physical PC that runs Hyper-V or virtualization-based
+        security. The names are those Hyper-V and Azure, VMware, VirtualBox, QEMU and KVM, Xen, Parallels, Amazon EC2
+        and Google Compute Engine give their machines.
+    .PARAMETER Manufacturer
+        Win32_ComputerSystem.Manufacturer.
+    .PARAMETER Model
+        Win32_ComputerSystem.Model.
+    #>
+    param([string]$Manufacturer, [string]$Model)
+    $mk = ([string]$Manufacturer).Trim(); $md = ([string]$Model).Trim()
+    if ($mk -eq 'Microsoft Corporation' -and $md -eq 'Virtual Machine') { return $true }
+    if ($mk -match '(?i)^(?:VMware|QEMU|Xen|Parallels|innotek|Amazon EC2|Google)\b') { return $true }
+    if ($md -match '(?i)^(?:VMware|VirtualBox|KVM|HVM domU|Parallels|Google Compute Engine)\b|^Standard PC \((?:i440FX|Q35)\b') { return $true }
+    return $false
+}
+
+function Get-PlOsArch {
+    <#
+    .SYNOPSIS
+        Returns the processor architecture of Windows (AMD64, ARM64, x86), not that of this PowerShell.
+    .DESCRIPTION
+        PROCESSOR_ARCHITECTURE of a process names the architecture it runs as: x86 in a 32-bit PowerShell on 64-bit
+        Windows, AMD64 in an x64 PowerShell emulated on Arm. The system environment holds the one of Windows; the
+        SYSTEM hive is not redirected for 32-bit processes.
+    #>
+    $v = ''
+    try { $v = [string](Get-PlRegValue -Path 'HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\Environment' -Name 'PROCESSOR_ARCHITECTURE' -Default '') } catch { }
+    if ($v) { return $v.Trim() }
+    if ($env:PROCESSOR_ARCHITEW6432) { return [string]$env:PROCESSOR_ARCHITEW6432 }
+    return [string]$env:PROCESSOR_ARCHITECTURE
+}
+
 function Get-PlEditionFamily {
     <#
     .SYNOPSIS
@@ -1070,9 +1107,10 @@ function Get-PlOsInfo {
         Family         = (Get-PlEditionFamily -EditionId $edition)
         Caption        = ''
         ProductType    = 1
-        Arch           = $env:PROCESSOR_ARCHITECTURE
+        Arch           = (Get-PlOsArch)
         DomainJoined   = $false
         FactErrors     = ''
+        IsVirtualMachine = $false
         Domain         = ''
         EntraJoined    = $false
         MdmEnrolled    = $false
@@ -1097,6 +1135,7 @@ function Get-PlOsInfo {
     try {
         $cs = Get-CimInstance -ClassName Win32_ComputerSystem -OperationTimeoutSec $script:PlCimTimeoutSec -ErrorAction Stop
         $info.DomainJoined = [bool]$cs.PartOfDomain
+        $info.IsVirtualMachine = Test-PlVirtualModel -Manufacturer ([string]$cs.Manufacturer) -Model ([string]$cs.Model)
         $info.Domain = [string]$cs.Domain
         $info.ConsoleUser = [string]$cs.UserName
     }

@@ -3,13 +3,17 @@
     Palisade - Windows 10/11 security posture scanner, hardening console and change journal.
 
 .DESCRIPTION
-    Palisade scans a Windows 10/11 workstation against 589 checks: 251 curated checks (Defender,
+    Palisade scans a Windows 10/11 workstation against 620 checks: 282 curated checks (Defender,
     ASR, firewall, network protocols, remote access, credential protection, UAC, script execution,
     logging, platform integrity, data protection, service integrity, opt-in lockdown switches)
     and 338 generated from the Microsoft Security Baseline. It also inventories what is running
     and persisting (processes, services, drivers, scheduled tasks, autostart locations, WMI
     subscriptions, listeners, software, accounts, shares, firewall rules, root certificates, policy
-    values, event logs and the audit policy). Every item is classified as Windows
+    values, event logs, the audit policy, and the places where programs, data and accounts hide: BITS
+    jobs, PowerShell profiles, shortcuts, browser extensions, port forwarding, hidden accounts, SSH
+    keys, alternate data streams, Office, early boot, phantom DLLs, named pipes, the registry and the
+    signs of a rootkit). Every installed driver is looked up in the LOLDrivers list of vulnerable
+    and malicious drivers. Every item is classified as Windows
     default, Microsoft, third-party, unsigned or suspicious.
 
     Every check says what it does and which side effects people may notice once it is applied,
@@ -26,18 +30,19 @@
     the content of a default Windows. It reads scheduled tasks hidden from Task Scheduler, Store apps
     with how each was signed, and installed software that no longer gets security updates.
 
-    In the window, a setting is switched from its list: every row of the Security settings, Quick
-    hardening and Top findings lists has a Hardened tick box, and a double-click or Enter does the same as
-    the box. A review shows the one change first; after Apply the row is read again in place. A box that
-    cannot be clicked says why when the pointer is on it. Alt+Enter or a right-click opens a row of any
-    list: what it is, its current state, and every way to change it, each with the value it would write or
-    the reason it is not available now. A row Palisade only reads says where it is changed and opens that
-    Windows page. A double-click on a finding goes to the items its check flagged, and every command that
-    shows items elsewhere in the window selects them there.
+    In the window, settings are changed from their lists: every row of the Security settings, Quick
+    hardening and Top findings lists has a Hardened tick box. A click ticks or unticks it and writes
+    nothing; a bar at the bottom counts the ticks, and Review and apply shows every ticked change in one
+    review. After Apply the rows are read again in place. A box that cannot be clicked says why when the
+    pointer is on it. A double-click, Enter or Alt+Enter on a row of any list opens its details window:
+    what it is, its current state, and every way to change it, each with the value it would write or the
+    reason it is not available now; a right-click offers the same as a menu. A row Palisade only reads says
+    where it is changed and opens that Windows page, and every command that shows items elsewhere in the
+    window selects them there.
 
-    The window comes in six themes, three light (Light, Sand, Ocean) and three dark (Graphite, Midnight,
-    Forest), and takes Light or Graphite after the Windows app mode (-Theme or the list in the window
-    chooses another). A Windows contrast theme is followed with the system colours.
+    The window comes in nine themes, three light (Light, Sand, Ocean) and six dark (Graphite, Midnight,
+    Forest, and the playful Cyberpunk, Starship and Phosphor), and takes Light or Graphite after the Windows
+    app mode (-Theme or the list in the window chooses another). A Windows contrast theme is followed with the system colours.
 
     Every kind of listed item has a way to change it from Palisade: a running process can be ended, a WMI
     event subscription removed, a folder unshared, and a file taken out of a Startup folder into a
@@ -93,7 +98,7 @@
     Headless mode: write a report of these parts only, and scan only what they need. A part is a check
     category by id or name (CRED, FW, "Credential protection"), a part of the inventory (Processes,
     Services, Drivers, Tasks, Autoruns, Persistence, Policies, Network, Software, StoreApps, EventLogs,
-    AuditPolicy), Checks (every category), Inventory (every part of it) or All, the full report and the
+    Hiding, AuditPolicy), Checks (every category), Inventory (every part of it) or All, the full report and the
     default. Several are separated by commas. A check that reads the inventory brings the parts of the
     inventory it reads into the scan, and the score is that of the checks in the report.
 
@@ -103,9 +108,9 @@
 .PARAMETER Theme
     GUI mode: the look of the window. Auto (the default) follows Windows: Graphite when the Windows app mode
     is dark, Light when it is light or not set, and the system colours with the Windows controls when a
-    Windows contrast theme is on. Light, Sand and Ocean (light) and Graphite, Midnight and Forest (dark) ask
-    for that theme whatever Windows says; Classic is the look of version 1.7 with the Windows controls. The
-    window can switch between the six while it is open; that choice lasts until Palisade closes.
+    Windows contrast theme is on. Light, Sand and Ocean (light) and Graphite, Midnight, Forest, Cyberpunk,
+    Starship and Phosphor (dark) ask for that theme whatever Windows says; Classic is the look of version 1.7
+    with the Windows controls. The window can switch between the nine while it is open; that choice lasts until Palisade closes.
 
 .PARAMETER Snapshot
     Save a reference snapshot (every setting Palisade can read) to this JSON file and exit. Run it on a
@@ -265,7 +270,7 @@
     Show the version, the build, the SHA-256 of the file and where the journal and the reports are kept.
 
 .NOTES
-    Version : 1.14.0
+    Version : 1.20.0
     Copyright (c) 2026 TRUValue Information Security
     License : MIT License
     Website : https://truv.is
@@ -287,7 +292,7 @@ param(
     [string]$Format = 'Markdown',
     [switch]$SkipInventory,
     [switch]$NoElevate,
-    [ValidateSet('Auto', 'Light', 'Graphite', 'Sand', 'Ocean', 'Midnight', 'Forest', 'Classic')]
+    [ValidateSet('Auto', 'Light', 'Graphite', 'Sand', 'Ocean', 'Midnight', 'Forest', 'Cyberpunk', 'Starship', 'Phosphor', 'Classic')]
     [string]$Theme = 'Auto',
     [string]$Snapshot,
     [string]$CompareTo,
@@ -390,7 +395,7 @@ if ($PSVersionTable.PSEdition -ne 'Core' -and $env:PSModulePath) {
     if ($plModulePath -ne $env:PSModulePath) { $script:PlModulePathWas = $env:PSModulePath; $env:PSModulePath = $plModulePath }
 }
 
-$script:PlVersion = '1.14.0'
+$script:PlVersion = '1.20.0'
 $script:PlToolName = 'Palisade'
 # Who holds the copyright and where to find the company and the project, written as the About box of the AIP
 # Linux Control Panel writes them: the About window, -About and the script help say the same.

@@ -1,4 +1,6 @@
-# Palisade 1.14.0 research: the variants of Windows 10, and whether each setting works on each
+# Palisade 1.20.0 research: the variants of Windows 10, and whether each setting works on each
+
+Written for the release that was built on 1.13.0 and tested as 1.14.0 (pull request #16), and merged as 1.20.0. Where this file says 1.14.0 it means that release; its findings are numbered R-191 to R-214 in `docs/REVIEW.md` (R-191 to R-214 on its branch).
 
 Tags follow the project convention: [VERIFIED: source], [INFERENCE: basis], [ASSUMPTION: basis], [SPECULATION]. Web pages were read on 2026-12-11. The text is written from them in our own words. Sources are numbered as [S1] and so on and listed in section 11.
 
@@ -172,7 +174,7 @@ Palisade's baseline pack is generated from the Windows 11 25H2 baseline. Against
 
 ## 6. Confirmed on the test PC
 
-The full scan of 1.13.0 and of 1.14.0 on the test PC, compared check by check (569 and 570 checks; `docs/REVIEW.md`, section 1.14.0, has the run). What changed status, and nothing else:
+The full scan of 1.13.0 and of 1.14.0 on the test PC, compared check by check (569 and 570 checks; `docs/REVIEW.md`, section 1.20.0, has the run). What changed status, and nothing else:
 
 | Check | 1.13.0 | 1.14.0 |
 |---|---|---|

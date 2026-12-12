@@ -1,0 +1,11413 @@
+{
+"source": "https://www.loldrivers.io/api/drivers.csv",
+"project": "https://github.com/magicsword-io/LOLDrivers",
+"license": "Apache-2.0",
+"retrieved": "2026-12-11",
+"lastModified": "Mon, 07 Dec 2026 22:26:37 GMT",
+"csvSha256": "fdda98a23cc07b44858b4004f95bda1ef4591ed5654c186b8d19869c5a76a6ec",
+"drivers": 708,
+"malicious": 121,
+"prefixes": 4147,
+"entries": [
+{
+"id": "a5792a63-ba77-44ac-bd4a-134b24b01033",
+"name": "1.sys",
+"cat": "v",
+"verified": false,
+"h": [],
+"a": [
+"64f9e664bc6d4b8f"
+]
+},
+{
+"id": "1adc79ba-d923-4e25-9175-77fa18e10cad",
+"name": "1109.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"f154167b4b92851f"
+],
+"a": [
+"aca825f3eb50624c"
+]
+},
+{
+"id": "aaf8ce1a-e11b-4929-96e0-5ec0666cef2c",
+"name": "1fc7aeeff3ab19004d2e53eae8160ab1.sys",
+"cat": "m",
+"verified": true,
+"h": [
+"8922be14c657e603"
+],
+"a": [
+"43f88737fcdc8cd9"
+]
+},
+{
+"id": "0c0198a3-5c63-4a9b-abe9-88a810602329",
+"name": "2.sys",
+"cat": "m",
+"verified": true,
+"h": [
+"88076e98d45ed3ad"
+],
+"a": [
+"565733b6e6d8f7b9"
+]
+},
+{
+"id": "bb1f80f3-d2fd-463e-9403-57c919bd976b",
+"name": "2.sys",
+"cat": "m",
+"verified": true,
+"h": [
+"df72cb33a23ae8f6"
+],
+"a": [
+"2a82a5b833cf0373"
+]
+},
+{
+"id": "5cb0463b-cf28-56b7-b5cc-f2003c5c78d1",
+"name": "360fsflt_win10.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"08b9b779132fe1de",
+"1c738be5e36be196"
+],
+"a": [
+"30d95679de6cd2fd",
+"b2b03276fb5dcaa8"
+]
+},
+{
+"id": "d4d82af5-0ac6-4d5d-944f-cf108475aba9",
+"name": "360hvm64.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"f89d5d95b8a59e6d"
+],
+"a": [
+"a22cbe36242c9267"
+]
+},
+{
+"id": "acb5da93-1dcc-4d16-8415-6b4b221cb4a1",
+"name": "360netmon_wfp.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"3d769a5f1ad0d32f"
+],
+"a": [
+"e4df5e1852178870"
+]
+},
+{
+"id": "05d7cfea-1fb9-4559-8837-d97b713254fe",
+"name": "4.sys",
+"cat": "m",
+"verified": true,
+"h": [
+"8e035beb02a411f8"
+],
+"a": [
+"1716d4c523aeea97"
+]
+},
+{
+"id": "b32d8d7d-0dc2-4d09-a306-8efc4caf1839",
+"name": "4118b86e490aed091b1a219dba45f332.sys",
+"cat": "m",
+"verified": true,
+"h": [
+"0181d60506b1f360"
+],
+"a": [
+"d5b270ac8ca4f87b"
+]
+},
+{
+"id": "2d6c1da6-17e2-4385-ad93-1430f83bde83",
+"name": "4748696211bd56c2d93c21cab91e82a5.sys",
+"cat": "m",
+"verified": true,
+"h": [
+"888491196bd8ff52"
+],
+"a": [
+"e6a53d4cf39b4b0b"
+]
+},
+{
+"id": "75b9b0c5-dd3e-4cf3-a693-c80f2feabb6a",
+"name": "5a4fe297c7d42539303137b6d75b150d.sys",
+"cat": "m",
+"verified": true,
+"h": [
+"9a67626fb468d3f1"
+],
+"a": [
+"47bcbe0e7087cde7"
+]
+},
+{
+"id": "ddca6daf-4932-4e82-ad3c-d92d47632ea4",
+"name": "6771b13a53b9c7449d4891e427735ea2.sys",
+"cat": "m",
+"verified": true,
+"h": [
+"a2d32c28eb5945b8"
+],
+"a": [
+"b975bb2aeb265f1e"
+]
+},
+{
+"id": "54af50e5-c964-485a-9b15-d5411971a425",
+"name": "6c8a.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"8fc5300027547e0e"
+],
+"a": [
+"5a84dcef471a265c"
+]
+},
+{
+"id": "f7f88ef4-ada4-4210-a40d-9d84142ef0fb",
+"name": "7.sys",
+"cat": "m",
+"verified": true,
+"h": [
+"6839fcae98577442"
+],
+"a": [
+"3325f541c9930a32"
+]
+},
+{
+"id": "2cc3dd4f-8a1e-4f1f-9871-0a14815949b4",
+"name": "80.sys",
+"cat": "v",
+"verified": false,
+"h": [],
+"a": [
+"f08ebddc11aefcb4"
+]
+},
+{
+"id": "4137ecf0-05e7-463a-94da-47b7259d4433",
+"name": "81.sys",
+"cat": "v",
+"verified": false,
+"h": [],
+"a": [
+"b430d3a0bdb837a5"
+]
+},
+{
+"id": "66813e1f-13c8-4884-931a-62b46350c345",
+"name": "834761775.sys",
+"cat": "m",
+"verified": true,
+"h": [
+"24c900024d213549"
+],
+"a": [
+"22074c412bb82bd9"
+]
+},
+{
+"id": "c95a796a-a8f6-4cfa-bc42-4936ecb59091",
+"name": "8492937_2_driver.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"d51d00127ddd4551"
+],
+"a": [
+"331a5bf8965b6410"
+]
+},
+{
+"id": "63535f5c-9535-4bb0-ae8c-4366d40055f9",
+"name": "_xyzxbqvb.rdu_gfac_sys_x64.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"b6748d7da5759dee"
+],
+"a": [
+"82e9fc464c46b441"
+]
+},
+{
+"id": "2866bd72-a4b1-4764-a838-9ed0790c2631",
+"name": "a236e7d654cd932b7d11cb604629a2d0.sys",
+"cat": "m",
+"verified": true,
+"h": [
+"497a836693be1b33"
+],
+"a": [
+"d9d4e7d594b4b318"
+]
+},
+{
+"id": "ef6b5fe8-6c4b-4b32-8adc-c1d8a83e8558",
+"name": "a26363e7b02b13f2b8d697abb90cd5c3.sys",
+"cat": "m",
+"verified": true,
+"h": [
+"42ff11ddb46dfe5f"
+],
+"a": [
+"4225bd4ba3f5d6d5"
+]
+},
+{
+"id": "ac62e709-4aa5-41f4-87b1-b811283d70d1",
+"name": "a9df5964635ef8bd567ae487c3d214c4.sys",
+"cat": "m",
+"verified": true,
+"h": [
+"b0f1fbadc1d7a775"
+],
+"a": [
+"4e5cdf9d41843ecf"
+]
+},
+{
+"id": "d9e9fab2-6b64-4c14-b1ec-7af1923c0773",
+"name": "accellid.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"08675796b8712e0e"
+],
+"a": [
+"4592f49005ff752a"
+]
+},
+{
+"id": "ff77b58d-e143-4f61-92de-c0d9bc0af7d5",
+"name": "ace-base.sys",
+"cat": "v",
+"verified": false,
+"h": [
+"7326aefff9ea3a32"
+],
+"a": [
+"2759e2290295a81e"
+]
+},
+{
+"id": "24a64171-3bde-4c59-bf3d-4b2a1a42f180",
+"name": "acfilter64.sys",
+"cat": "v",
+"verified": false,
+"h": [
+"b8228fa1995bef01"
+],
+"a": [
+"61adef19ec313c52"
+]
+},
+{
+"id": "fd6c52b1-aeaa-4d89-8051-91acc68c3270",
+"name": "acpix86.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"c5400ae731464079"
+],
+"a": [
+"cba6ac0031f6ee2e"
+]
+},
+{
+"id": "48aeea9b-7812-4b25-9835-baaebe7dc551",
+"name": "adrmdrvsys.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"57afe716c49b1a14",
+"806b9f9967e26bee",
+"9822ecd5b19022c6",
+"a1f79a2e1441970b",
+"edac730a75ed453b",
+"fa59c670b2282d87"
+],
+"a": [
+"0e1b9e8c711b06b5",
+"2eaff8c35176b372",
+"3df5f17da8758288",
+"94f49026cb6445f9",
+"b18d0039333d3bd4",
+"cf547c9bfe616df1"
+]
+},
+{
+"id": "24fb7bab-b8c3-46ea-a370-c84d2f0ff614",
+"name": "adv64drv.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"04a85e359525d662"
+],
+"a": [
+"b2b37ef379ada79d"
+]
+},
+{
+"id": "658a906e-82d3-4c78-a63b-ddddeeb3f452",
+"name": "advcare.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"697d3e6d215d1ed6"
+],
+"a": [
+"591a22e88fbbfcae"
+]
+},
+{
+"id": "394f49b2-2d78-4d0d-b374-1399695455f3",
+"name": "afd.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"95fd266cc4541779",
+"ebf6be42d39fd5d9"
+],
+"a": [
+"765869c7c04b49e7",
+"a490a57a8f57ae27"
+]
+},
+{
+"id": "5943b267-64f3-40d4-8669-354f23dec122",
+"name": "agent64.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"05f052c64d192cf6",
+"4045ae77859b1dbf",
+"4db1e0fdc9e6cefe",
+"6948480954137987",
+"8cb62c5d41148de4",
+"b1d96233235a62db"
+],
+"a": [
+"3bc0cec99dce6873"
+]
+},
+{
+"id": "deffeb8d-c7d9-46b9-a921-7d8d096460ef",
+"name": "aida64driver.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"27375351b4a72346",
+"7790ab2136def33a",
+"eba3233869c74427"
+],
+"a": [
+"7c3328c3734cf585"
+]
+},
+{
+"id": "0eb5f4ce-12a7-4b45-b021-42b995de07c5",
+"name": "air_system10.sys",
+"cat": "m",
+"verified": true,
+"h": [
+"f461414a2596555c"
+],
+"a": [
+"9c31a9fbf833b732"
+]
+},
+{
+"id": "84a3007a-de5e-4622-bfc5-f05d927c3618",
+"name": "alinubx.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"611b3ba687b7f463"
+],
+"a": [
+"c202e7bb00135434"
+]
+},
+{
+"id": "4d365dd0-34c3-492e-a2bd-c16266796ae5",
+"name": "alsysio64.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"119c48b79735fda0",
+"7196187fb1ef8d10",
+"7a20ca8f9361eb89",
+"7f375639a0df7fe5"
+],
+"a": [
+"1c55b6620216c195",
+"ac22a7cce3795e58",
+"ca829178d01990c8",
+"d3966edd6b2291aa"
+]
+},
+{
+"id": "8dbd8d1c-aa4a-418c-9bbe-0730d37d9bb5",
+"name": "amd_rpmc_biostoolcommondriver.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"4e913a99b38abea0"
+],
+"a": [
+"9f5d946c292111b2"
+]
+},
+{
+"id": "9a4fb66e-9084-4b21-9d76-a7afbe330606",
+"name": "amdpowerprofiler.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"0af5ccb3d33a9ba9",
+"1e6f08a686be2e28",
+"5f7bf4e385cd4401"
+],
+"a": [
+"28eca097fd81f474",
+"760e04785b220ef3",
+"e1d3963c55c7ffa9"
+]
+},
+{
+"id": "13973a71-412f-4a18-a2a6-476d3853f8de",
+"name": "amdryzenmasterdriver.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"28a5194e1fe92850",
+"4a0d0034f6deabb9",
+"5c655642fd64e515",
+"7e81beae78e1ddbf",
+"909de5f21837ea2b",
+"9b1ac756e35f795d",
+"a13054f349b7baa8",
+"af1011c76a22af7b",
+"f6cd7353cb6e86e9",
+"fac8f441eb645a75",
+"ff96233172873584"
+],
+"a": [
+"001cd8b2ce1932d1",
+"0ad2d2fe1b16e42f",
+"192a27335de23a00",
+"207b6cea0c9f7e94",
+"45799bfaea64e065",
+"679de7449908838c",
+"ab1c74ed1ea4fc7a",
+"bd417be8b4db16ca",
+"ddc5ff33a19baf16"
+]
+},
+{
+"id": "1bab0fae-7908-4fae-9db7-73562c7d92cd",
+"name": "amdtools64.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"891007bc9f3b55ae",
+"eee1fb0995f19168"
+],
+"a": [
+"6d450227f24c6f90",
+"99dad42b6d9b36f4"
+]
+},
+{
+"id": "34fa6ba4-dc7c-4fd6-b947-8a0bb8ebd031",
+"name": "amifldrv64.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"20f11a64bc4548f4",
+"26ba58c9af9c8a7a",
+"2f60536b25ba8c90",
+"3482f671cb1b6414",
+"36aafa127736c722",
+"37073e42ffa03225",
+"38d87b51f4b69ba2",
+"3972159a58fd04da",
+"3cb75429944e60f6",
+"42579a759f3f95f2",
+"5e238d351e16d490",
+"5f48782952780298",
+"65c26276cadda7a3",
+"6c64688444d3e004",
+"7c94280188499905",
+"990165725debccea",
+"b95b2d9b29bd2565",
+"bc7ebd191e0991fd",
+"c2fcc0fec64d5647",
+"e7cbfb16261de1c7",
+"f06fdfe50ebc8d1d",
+"fc22977ff721b3d7",
+"fda506e2aa85dc41",
+"ffc72f0bde21ba20"
+],
+"a": [
+"038f39558035292f",
+"05e2d2f2b58da539",
+"2ee914c20b3e4a32",
+"4f35cf1f2e0fb87a",
+"5167b33a95b4db0a",
+"6999caca67b37860",
+"709ab95302bb44c7",
+"7ccc32e11372896c",
+"7e8e7bc080b4c32c",
+"846cc7c9bf2eab34",
+"8b4cbd2bc16071a1",
+"9022cdd52aa34207",
+"96cb847fab0befab",
+"a4e850e7847499e7",
+"aef3985caa213c9e",
+"af20c1b4eb703083",
+"bee62b69023212a5",
+"d052299252f0f0bd",
+"d259e9b1d04b5fa9",
+"d7841ee6dac956cc",
+"df4566edea7c02e2"
+]
+},
+{
+"id": "5c45ae9e-cb6f-4eab-a070-b0187202e080",
+"name": "amigendrv64.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"09043c51719d4bf6"
+],
+"a": [
+"e4dbc382c21b4b14"
+]
+},
+{
+"id": "ca768fc5-9b5c-4ced-90ab-fd6be9a70199",
+"name": "amp.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"cbb8239a765bf5b2"
+],
+"a": [
+"a37371c4e62f106e"
+]
+},
+{
+"id": "ea0e7351-b65c-4c5a-9863-83b9d5efcec3",
+"name": "ampa.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"01d51df682136cce"
+],
+"a": [
+"fcae081ec5093f2f"
+]
+},
+{
+"id": "bd5bc879-6602-4338-938e-0873f71bd3d0",
+"name": "ampg.sys",
+"cat": "m",
+"verified": true,
+"h": [
+"cacaf0698c6371f8"
+],
+"a": [
+"1f3723c9b29af855"
+]
+},
+{
+"id": "981210cb-8b84-4d37-b46e-b71059b8c438",
+"name": "amsdk.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"12b3d8bc5cc1ea6e"
+],
+"a": [
+"cf1bb76946253f9a"
+]
+},
+{
+"id": "a285591e-ad3c-46a3-a648-c58589ff5efc",
+"name": "amsdk.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"6f55c148bb27c144"
+],
+"a": [
+"60571dbcaec96d95"
+]
+},
+{
+"id": "a3c52cbe-90ca-432c-9520-761b60e7d9cb",
+"name": "aoddriver.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"070ff602cccaaef9",
+"33d7046a5d41f401",
+"3c11dec157125359",
+"478bcb750017cb65",
+"49ae47b6b4d5e1b7",
+"4ace6dded819e87f",
+"5a0b10a9e662a0b0",
+"5daa8fa3b5db2e62",
+"7a1105548bfc4b0a",
+"81d54ebef1716e19",
+"8a982eed9cbc724d",
+"ef438a754fd940d1",
+"f4dc11b7922bf267"
+],
+"a": [
+"129bfa559bde499f",
+"2381e9fc518488f5",
+"42f468244050bafd",
+"4ce5523dea824b2f",
+"5640179b9cffc351",
+"6fcb7131bc940fc0",
+"79247cd973878500",
+"84683c840af3440b",
+"b0e2a4bf10a94288",
+"cb3dd0482092eb01",
+"d033f5c0a764aa7e",
+"ffd548833a96c2c5"
+]
+},
+{
+"id": "29d2c408-c1c6-451a-acf6-eddd59969183",
+"name": "appshopdrv103.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"cea2313337810855"
+],
+"a": [
+"0e798af89d717eae"
+]
+},
+{
+"id": "fbd12dbb-434e-4950-887a-382b681e8a5a",
+"name": "appvkgr.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"70b47bd596e76297"
+],
+"a": [
+"8d1b302e903bcc0f"
+]
+},
+{
+"id": "9eb0156e-4c43-487f-be8c-40a7b19a4279",
+"name": "ardrv.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"07c5209bf83065fe",
+"0b4c5a2d24810748",
+"1c5129b4d63f2d52",
+"33233988d8c735fd",
+"34ad901b4fea05da",
+"4574cf50dbe2fbce",
+"4d07b6423f4d5d80",
+"551254a5e59df92e",
+"59080957de2519f5",
+"6b208ce68ba3f6c7",
+"7504887e1e195ad5",
+"75454a8583ea2a5b",
+"7b3f8fa5844d8291",
+"9f326ede322930a7",
+"d82108e6578f4866",
+"e3cb9f52a4fde53f"
+],
+"a": [
+"0a06c3ad018bf975",
+"135621810a6cf5cd",
+"2ade2faf3b070805",
+"3484d14dd304bfb2",
+"40d9ef785f836352",
+"52fc780cc73b70fd",
+"67c2bd29bc47bb2c",
+"958b3c5b647856ed",
+"9fe018578f9b53dc",
+"b8c5be860e52484d",
+"bc3171fb4293c061",
+"c23b96fdf13b4054",
+"ca94e53f4537f945",
+"f219247bdbbb8755"
+]
+},
+{
+"id": "08fbd284-7ad2-466d-b55f-6d5a7d07aca5",
+"name": "argusmonitor.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"df9b2892498c6880"
+],
+"a": [
+"8aa91af14c3af2a7"
+]
+},
+{
+"id": "dbb58de1-a1e5-4c7f-8fe0-4033502b1c63",
+"name": "asas.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"6165491e8391eac9"
+],
+"a": [
+"faa08cb609a5b7be"
+]
+},
+{
+"id": "2651f5c4-d9e1-4b06-92be-e9e7313f87c4",
+"name": "asio.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"0ee5067ce4888370",
+"1afa03118f87b62c",
+"20e52e0d7f579dc6",
+"26453afb1f808f64",
+"2d195cd4400754cc",
+"2d36642135166bbb",
+"2da330a2088409ef",
+"383df3b803ea69e1",
+"41765151df571252",
+"436ccab6f62fa2d2",
+"48891874441c6fa6",
+"506f953bbb285aeb",
+"52a90fd1546c068b",
+"5ae23f1fcf3fb735",
+"69dc478206017876",
+"707b4b5f5c458515",
+"71ff60722231c764",
+"72322fa8bba20df6",
+"7236c8ff33c0e5cf",
+"7b0f442ac0bb1839",
+"7e3b0b8d3e430074",
+"841335eeb6af68dc",
+"910479467ef17b95",
+"923ebbe8111e73d5",
+"a7860e110f7a292d",
+"b3e645e8817696fa",
+"b48a309ee0960da3",
+"b4d47ea790920a45",
+"b6fd51e1f57a0300",
+"b9893b58d3fc2d9d",
+"c344e92a6d06155a",
+"c470c9db58840149",
+"cc442919294d8140",
+"ce231637422709d9",
+"d374f143dcfc1817",
+"db73b0fa032be224",
+"dde6f28b3f7f2abb",
+"fa875178ae2d7604",
+"fbab63f19125c675"
+],
+"a": [
+"0cab01269e7f3af3",
+"0e955e57f078a2c0",
+"12af7c39519e1630",
+"191689c53195dbe8",
+"19c74ea0e0baf048",
+"24af16a81cc820f3",
+"26b8e689a13d3434",
+"54231728c29f2d20",
+"5aa7a47c7abaf134",
+"739c11fdb8673ab5",
+"79e4575854bf3936",
+"7ebc5906d7fd9c60",
+"7f75d91844b0c162",
+"80599708ce61ec5d",
+"906d8412b357379d",
+"92edd48dfac025d4",
+"9512115b60e67fa2",
+"9b1af050481bda27",
+"9c7ad854f6670452",
+"9dcfd796e244d068",
+"a7bb08f99a970148",
+"aab7fc4cc14de4ef",
+"ad0370586555ffc3",
+"c1b41d6b91448e24",
+"c3e3719ca592ba65",
+"e304e5d70d3f986f",
+"ed302ea33feb557b"
+]
+},
+{
+"id": "920e3326-e5dc-446a-9993-6ec05266e0e0",
+"name": "asio32.sys",
+"cat": "v",
+"verified": false,
+"h": [],
+"a": [
+"c1b41d6b91448e24"
+]
+},
+{
+"id": "257d425f-f660-466c-8bee-c24cccf06daa",
+"name": "asmio64.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"e4658d93544f69f5"
+],
+"a": [
+"1ca20c63d8f56c09"
+]
+},
+{
+"id": "d0048840-970f-4ad5-9a07-1d39469d721f",
+"name": "asmmap64.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"003326a58256a5bf",
+"025e7be9fcefd6a8",
+"42baccea0fceb60b",
+"5f76c140118b1814"
+],
+"a": [
+"ab300e7e0d5d5409"
+]
+},
+{
+"id": "b72f7335-6f27-42c5-85f5-ed7eb9016eac",
+"name": "asrautochkupddrv.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"2aa1b08f47fbb1e2"
+],
+"a": [
+"d3d601c77d4bb367"
+]
+},
+{
+"id": "02e4a30f-8aa8-4ff0-8e02-1bff1d0f088f",
+"name": "asrautochkupddrv_1_0_32.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"4ae42c1f11a98dee"
+],
+"a": [
+"2bb0418dcfb3fa15"
+]
+},
+{
+"id": "bd06e043-0f69-4212-be93-d069bf0de848",
+"name": "asrcddrv.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"04cc7df4077e3619"
+],
+"a": [
+"550ce92e71808dc6"
+]
+},
+{
+"id": "213676bb-ffb9-4d0d-a442-8cefee63acc1",
+"name": "asrdrv.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"4bf974f5d3489638",
+"4d03a01257e156a3",
+"53bb076e81f6104f",
+"d20d8bf80017e98b"
+],
+"a": [
+"3f44442f56f2ceb6",
+"904d8d0db7b3ed74",
+"b6bf2460e023b100",
+"e6a2ac52a35d470d"
+]
+},
+{
+"id": "0258df5c-c3c1-4ed5-ba8f-846d91526ffe",
+"name": "asrdrv10.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"ece0a900ea089e73"
+],
+"a": [
+"c767a58951191544"
+]
+},
+{
+"id": "51c342f3-0b91-4674-8f81-bc016855f30f",
+"name": "asrdrv101.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"f40435488389b4fb"
+],
+"a": [
+"fee4560f2160a951"
+]
+},
+{
+"id": "5af9abf0-d8de-4e9b-8141-e9e97a31901a",
+"name": "asrdrv102.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"a7c2e7910942dd5e"
+],
+"a": [
+"11eecf9e6e244785"
+]
+},
+{
+"id": "32ccd436-eb13-4ab3-83d4-3e5471f4e364",
+"name": "asrdrv103.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"2003b478b9fd1b3d"
+],
+"a": [
+"b6bf2460e023b100"
+]
+},
+{
+"id": "9889da50-3908-4499-a729-187295a60a0e",
+"name": "asrdrv104.sys",
+"cat": "v",
+"verified": false,
+"h": [
+"6ed35f310c96920a"
+],
+"a": [
+"5b08d996938a0ab9"
+]
+},
+{
+"id": "6a50e368-1120-434b-9232-1a0702c80437",
+"name": "asrdrv106.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"14c5576eda5a28d4",
+"3943a796cc7c5352"
+],
+"a": [
+"8d6e7e7bbc5635af",
+"ac7b3c3b74e6e282"
+]
+},
+{
+"id": "2d3178da-ea76-4f36-93f4-d76bf846c240",
+"name": "asrdrv107.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"12177d777345f60a",
+"be131e30464c7be0"
+],
+"a": [
+"31e708f95a0fd64a",
+"d7b082adddeefc2c"
+]
+},
+{
+"id": "31797996-6973-402d-a4a0-d01ce51e02c0",
+"name": "asribdrv.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"2a652de6b680d5ad"
+],
+"a": [
+"b8d748834fb982fa"
+]
+},
+{
+"id": "3f39af20-802a-4909-a5de-7f6fe7aab350",
+"name": "asromgdrv.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"950a4c0c772021ce"
+],
+"a": [
+"6c9dc878d9605070"
+]
+},
+{
+"id": "19d16518-4aee-4983-ba89-dbbe0fa8a3e7",
+"name": "asrrapidstartdrv.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"0aafa9f47acf69d4"
+],
+"a": [
+"913ab7134ea3460e"
+]
+},
+{
+"id": "19003e00-d42d-4cbe-91f3-756451bdd7da",
+"name": "asrsetupdrv103.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"9d9346e6f46f831e",
+"a0728184caead84f"
+],
+"a": [
+"399effe75d32bdab",
+"7aaf2aa194b936e4"
+]
+},
+{
+"id": "57f63efb-dc43-4dba-9413-173e3e4be750",
+"name": "asrsmartconnectdrv.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"47f08f7d30d824a8"
+],
+"a": [
+"f43d977a5fb1bdc1"
+]
+},
+{
+"id": "5904f3a1-2e0c-4746-8078-8ada66a5cb08",
+"name": "astra64.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"4a8b6b462c4271af"
+],
+"a": [
+"8a295d17092c732e"
+]
+},
+{
+"id": "8d97bb7f-e009-4dc7-ab9d-fde293e679dc",
+"name": "asupio.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"8f23313adb35782a",
+"b4d47ea790920a45",
+"b9a4e40a5d80fedd",
+"bdcacee3695583a0"
+],
+"a": [
+"70870e20f563899e",
+"7f75d91844b0c162",
+"a7c6f397f1fb2306",
+"d12acedc9a2702a1"
+]
+},
+{
+"id": "207b30f5-e3da-4eb2-829f-54b946eb526a",
+"name": "asussaio.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"0288a3e8ba6ad007",
+"0b9f24731bd6e6a8",
+"0f839f99ed811966",
+"14a38b6141aadda6",
+"1d3c1ff96c560527",
+"1ec7eb6aba695fab",
+"203fbc6e29534239",
+"2c452dfec5f153c9",
+"2d1c04a9ee1664c2",
+"30950a3d0371727c",
+"47c93f7a7a3c4658",
+"4f57decda52c2122",
+"571a731f01fad422",
+"5760f65ec8b41d28",
+"5899928ef15b45bc",
+"58fe50105ffc8481",
+"5ea091a22cc41793",
+"65438a64ffd3177f",
+"68dde5bfb0f18e8b",
+"692c018316b30e5e",
+"6b89ba6551c56eb7",
+"72783aa2433090d3",
+"809b6d2db04a627e",
+"80b18c3883c52d9e",
+"8ed37651221dc099",
+"9b500aca1801246f",
+"a78e9a8bddb042d0",
+"cfed2978ebfb9511",
+"d8215b0b4eb57225",
+"f0663d6c18c77544",
+"f43a60428e253c7e",
+"fbe45d300cd31363"
+],
+"a": [
+"15ce830a64d7158b",
+"2ff910d12c2aabee",
+"a35875c5e976f93a",
+"ad825da18a6a79a4",
+"ba967ddb4c5c9818",
+"d64c32991be47c63",
+"df4511fb094b63b0",
+"e86bc491aafddecf"
+]
+},
+{
+"id": "043773c5-120a-4c6b-8485-8f1f5c47fd3e",
+"name": "aswarpot.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"0b2ad05939b0aabb",
+"0b542e47248611a1",
+"0cd4ca3351550621",
+"0f016c80c4938fbc",
+"0f17e5cfc5bdd74a",
+"1023dcd4c80db19e",
+"1078af0c70e03ac1",
+"1273b74c3c1553ea",
+"14adbf0bc43414a7",
+"17687cba00ec2c90",
+"19d0fc91b70d7a71",
+"1a42ebde59e8f638",
+"2594b3ef3675ca3a",
+"2732050a7d836ae0",
+"2ce81759bfa23691",
+"34e0364a4952d914",
+"36e3127f045ef1fa",
+"3b6e85c8fed9e39b",
+"4da08c0681fbe028",
+"5bd41a29cbba0d24",
+"65008817eb976358",
+"6e0aa67cfdbe27a0",
+"6fb5bc9c51f6872d",
+"7ad0ab23023bc500",
+"7d43769b353d6309",
+"86a1b1bacc0c5133",
+"8cfd5b2102fbc770",
+"94911fe6f2aba968",
+"9a54ef5cfbe6db59",
+"a2f45d95d54f4e11",
+"a5a50449e2cc4d0d",
+"aaa3459bcac25423",
+"ad8ffccfde782bc2",
+"be8dd2d39a527649",
+"d5c4ff35eaa74ccd",
+"dcb815eb8e901660",
+"e2e79f1e696f27fa",
+"e4522e2cfa0b1f5d",
+"ebe2e9ec6d5d94c2"
+],
+"a": [
+"00716eab8a327712",
+"03a54ad77fc453c9",
+"0bc755f3e24023d9",
+"11f0f2395b3e7a98",
+"1faa125c9442b20c",
+"2537f2ad83f5efc8",
+"29a560a11292c422",
+"2cd8e9eb8e4754f0",
+"3b38427f167fde64",
+"47f64d6753f40388",
+"4e89a5a259699539",
+"5512aea158c30e4f",
+"596c497e7e405ceb",
+"59e004cd839611cb",
+"5af59d6ca109b5ca",
+"5eb493fc07a95731",
+"60ae64ade82e9364",
+"60f79c1b60a74b98",
+"62b89fab85cf77b1",
+"68043583bc2f3fc1",
+"6c919efdad21b7d9",
+"72f100edc998bb2f",
+"968258fe6b307a78",
+"9d736f624a306d6e",
+"9e309324897edf07",
+"9e51062d4249945e",
+"a465cfa7a0bd76df",
+"a801e12c32c0eb19",
+"c13745de817eb38a",
+"c8b5fddf52551259",
+"cd3b38875c8b727f",
+"d92b2f58c8fca3d3",
+"e27fa56ceff3fe7d",
+"e5183eda50e2c42d",
+"f2e97fb72237dbbd",
+"f6cb70c945e7b372",
+"f8e307f2af1c1ae3",
+"fab3f1dbc49bd9f0",
+"fca5f90ce2b210e6"
+]
+},
+{
+"id": "57fc510a-e649-4599-b83e-8f3605e3d1d9",
+"name": "aswarpot.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"421cb64792a32ce7",
+"4b5229b3250c8c08",
+"bf5beb8560b85454"
+],
+"a": [
+"5234c53ef95231a1",
+"b2da4e88826d1a4e",
+"c0c131bc8d6c8b5a"
+]
+},
+{
+"id": "a845a05c-5357-4b78-9783-16b4d34b2cb0",
+"name": "aswvmm.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"36505921af5a0917"
+],
+"a": [
+"a2b0b2e9e458016b"
+]
+},
+{
+"id": "f4e00816-97a8-4c2d-b990-9812f16fe3d3",
+"name": "athpexnt.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"fa0902daefbd9e71"
+],
+"a": [
+"fc22650cae4722a1"
+]
+},
+{
+"id": "347d5d79-35e6-4438-885f-57a7c95eeb89",
+"name": "atidsmxx.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"1c188041dc8e425a"
+],
+"a": [
+"9e8c7a03ba40396c"
+]
+},
+{
+"id": "10b1fc3d-c444-4885-8ca9-4b5891885507",
+"name": "atillk64.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"38bb9751a3a1f072",
+"ad40e6d0f77c0e57"
+],
+"a": [
+"2952ae305f9e206b",
+"c9b8ecd0657fda14"
+]
+},
+{
+"id": "61514cbd-6f34-4a3e-a022-9ecbccc16feb",
+"name": "atillk64.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"11a9787831ac4f06",
+"5c04c274a708c9a7",
+"6c6c5e35accc37c9",
+"be66f3bbfed7d648",
+"c825a47817399e98",
+"d2182b6ef3255c7c"
+],
+"a": [
+"126719d008d106b7",
+"2952ae305f9e206b",
+"94111de210f6b3b4",
+"c9b8ecd0657fda14",
+"fb19f241ddae74ec"
+]
+},
+{
+"id": "fb783760-cb3f-4cf4-b4ac-8edb756b9821",
+"name": "atlaccess.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"0b57569aaa0f4789"
+],
+"a": [
+"c25cb17f5879e9c2"
+]
+},
+{
+"id": "a02e1801-f6fb-41c3-a782-05fdbed44a3c",
+"name": "atomicredteamcapcom.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"33bdaf3ab141db0f"
+],
+"a": [
+"faa08cb609a5b7be"
+]
+},
+{
+"id": "643b121c-f883-5699-a032-f07c1e9eecfd",
+"name": "atoolskrnl64.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"f85af685660a28e3"
+],
+"a": [
+"613d60ec08d1383b"
+]
+},
+{
+"id": "23f11e19-0776-4dd4-9c9c-7f6b60f8553f",
+"name": "atszio.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"01e024cb14b34b6d",
+"ecb4b15a847e888d"
+],
+"a": [
+"0ff8bcc7f938ec71",
+"a7c4268ab333669a"
+]
+},
+{
+"id": "6ec5ddda-f302-4008-a73e-12814c1d571f",
+"name": "atszio.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"0da746e49fd662be",
+"1a4f7d7926efc3e3",
+"31d8fc6f5fb837d5",
+"55a1535e173c998f",
+"673bcec3d53fab5e",
+"c64d4ac416363c7a",
+"e32ab30d01dcff64",
+"ecfc52a22e4a41bf",
+"fb6b0d304433bf88"
+],
+"a": [
+"028aed97e90c5a23",
+"0ff8bcc7f938ec71",
+"1631d124bd8b2917",
+"18bea05d56bcbc0e",
+"1d5ded14ba7821a1",
+"6e64c1bbaa6b5dba",
+"8926be6aa6df3b5d",
+"e5e4dc1a918e201e"
+]
+},
+{
+"id": "4f0a65a7-9a01-40cb-8d95-0844515103e6",
+"name": "avalueio.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"a5a4a3c3d3d5a79f",
+"defde359045213ae"
+],
+"a": [
+"4eebf3fc1a508fe0",
+"7220924a787b57f7"
+]
+},
+{
+"id": "7a9d34e4-c660-4388-ab61-4fd6f6bf1ad4",
+"name": "avkiller.sys",
+"cat": "m",
+"verified": true,
+"h": [
+"b6cb163089f665c0"
+],
+"a": [
+"6365024365fb0899"
+]
+},
+{
+"id": "579a0516-1177-45ce-ad9e-45f53b28dcdc",
+"name": "b.sys",
+"cat": "v",
+"verified": false,
+"h": [],
+"a": [
+"84df20b1d9d87e30"
+]
+},
+{
+"id": "69b924ab-2e4a-4eae-8091-4151c238136e",
+"name": "b1.sys",
+"cat": "v",
+"verified": false,
+"h": [],
+"a": [
+"a3e507e713f11901"
+]
+},
+{
+"id": "adfb015a-f453-4b9e-a247-50f146209eb0",
+"name": "b3.sys",
+"cat": "v",
+"verified": false,
+"h": [],
+"a": [
+"708016fbe22c813a"
+]
+},
+{
+"id": "d1441172-cc15-4a96-b782-f440bfb681e1",
+"name": "b4.sys",
+"cat": "v",
+"verified": false,
+"h": [],
+"a": [
+"dec8a933dba04463"
+]
+},
+{
+"id": "058fb356-e0ff-4f5e-8293-319feb005db2",
+"name": "bandai.sys",
+"cat": "v",
+"verified": false,
+"h": [],
+"a": [
+"7fd788358585e0b8"
+]
+},
+{
+"id": "708650ed-c497-48be-97bc-9edd48cf2a1a",
+"name": "bdapiutil.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"32198295d2a2700b"
+],
+"a": [
+"b3811667f28da088"
+]
+},
+{
+"id": "83b78b88-3b43-41cc-a60f-cab1a7b96978",
+"name": "bdapiutil.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"d8ce0a5866178495"
+],
+"a": [
+"24ab8a064b5e3b50"
+]
+},
+{
+"id": "f8ed41ef-18f0-441c-99b8-def062214d0e",
+"name": "bdapiutil64.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"47ec51b5f0ede1e7",
+"f6ee01303cf1d680"
+],
+"a": [
+"78ccae1341d6546c",
+"a62a024b4db990e9"
+]
+},
+{
+"id": "a9ab4412-d484-459b-be97-5975f5ab8094",
+"name": "be6318413160e589080df02bb3ca6e6a.sys",
+"cat": "m",
+"verified": true,
+"h": [
+"bed4285d0f8d18f1"
+],
+"a": [
+"4a367f9af0d4995e"
+]
+},
+{
+"id": "db666d40-c9fa-4039-bfac-a5d7afd61b67",
+"name": "bedaisy.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"0a9b608461d55815",
+"0bd164da36bd637b",
+"2b120de80a5462f8",
+"3b19a7207a55d752",
+"3d8cfc9abea6d83d",
+"4ba224af60a50cad",
+"5d7bfe05792189ea",
+"7108613244f16c22",
+"773999db2f07c50a",
+"7c830ed39c9de8fe",
+"854bc946b557ed78",
+"8ae383546761069b",
+"8bf01cd6d5550283",
+"9bd8b0289955a6eb",
+"9e2622d8e7a0ec13",
+"a0e583bd88eb1985",
+"a19fc837ca342d2d",
+"af298d940b186f92",
+"b7bba82777c9912e",
+"b9ed73af3aef69dc",
+"bceaf970b60b4457",
+"c0ae3349ebaac9a9",
+"c35f3a9da8e81e75",
+"c640930c29ea3610",
+"c8ff7c9f510f7a2e",
+"cf66fcbcb8b2ea7f",
+"d2e843d9729da9b1",
+"dbebf6d463c2dbf6",
+"e89afd283d5789b8",
+"eba14a2b4cefd74e",
+"edfc38f91b5e198f",
+"f2ed6c1906663016",
+"fa21e3d2bfb9fafd",
+"ffd0358424673039"
+],
+"a": [
+"0a2d4815a03365d4",
+"0cf72a6d8c4add61",
+"1933f27ebebde559",
+"35a12d81f7062a22",
+"425406152227f499",
+"4ad2df1ae0c1ffaa",
+"55f736e288a101c0",
+"5db0fe4b16744f14",
+"6ae4d36cf42a3bd1",
+"7128d13dc4269de8",
+"74f9975737dd078c",
+"7509d30b279e3089",
+"761ca3aee052d4a3",
+"7823833a22e11345",
+"8483c5dc2323306d",
+"8be482157bdb504c",
+"93f787e33a663311",
+"9f742d827a2e203a",
+"9fb474b921371c46",
+"ac76256f8ca6608a",
+"b1ad1af005bd78e1",
+"b5603b60137fed0d",
+"bdf49774a13d717c",
+"c29e726448ad3e64",
+"d27af8f0bed1e4f4",
+"d7cc798804f07ba0",
+"dcb8df13141708f0",
+"df101558cf68e3f5",
+"e330de98db81f9b1",
+"f4222e186d23160c",
+"f8aeb50a115b4d35",
+"facc577070cf72cb",
+"fb467e8c9edf1ac9",
+"fc7d726e0e803bb3"
+]
+},
+{
+"id": "68810b7a-06c5-498a-bbdf-28fb4d5d9201",
+"name": "bin_intigua_driver64.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"e9a1c39600193c7f"
+],
+"a": [
+"12efdda661074220"
+]
+},
+{
+"id": "e6378671-986d-42a1-8e7a-717117c83751",
+"name": "biontdrv.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"174c8d771d31d70f",
+"6415b01fbe1e2694",
+"69a9c8f313413061",
+"e78f14d0adf4c559",
+"f83560719a0054cb",
+"fb0dbc3b9c897b75"
+],
+"a": [
+"015956494226d4cb",
+"0da70668222c4472",
+"0fd3e7810b7af01d",
+"7cb0ab6ed54b5191",
+"c5062c8d91eda557",
+"efde1a896c240557"
+]
+},
+{
+"id": "2d301a46-ceb6-477c-8a51-463a6ded3524",
+"name": "biostoolcommondriver.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"177227f68cc28ee7"
+],
+"a": [
+"14deaf2260590497"
+]
+},
+{
+"id": "4b047bb8-c605-4664-baed-25bb70e864a1",
+"name": "black.sys",
+"cat": "v",
+"verified": false,
+"h": [],
+"a": [
+"d5562fb90b0b3deb"
+]
+},
+{
+"id": "b9b835bd-b720-424b-9160-2442bc4d6e58",
+"name": "blackbone.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"0856a1da15b2b3e8"
+],
+"a": [
+"d25904fbf907e19f"
+]
+},
+{
+"id": "722772ee-a461-48ec-933d-f3df1578963e",
+"name": "blackbonedrv10.sys",
+"cat": "v",
+"verified": false,
+"h": [
+"f51bdb0ad9241781"
+],
+"a": [
+"a4ac619fb5317939"
+]
+},
+{
+"id": "8750b245-af35-4bc6-9af3-dc858f9db64f",
+"name": "blacklotus_driver.sys",
+"cat": "m",
+"verified": true,
+"h": [
+"749b0e8c8c8b7dda",
+"f8236fc01d4efaa4"
+],
+"a": [
+"265010deb10af808",
+"83ac9bf01c2d2ab0"
+]
+},
+{
+"id": "7cc0a40d-7902-4400-9fc4-0070053991cb",
+"name": "bootrepair.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"5ab36c116767eaae"
+],
+"a": [
+"498adc5cd35a5bab"
+]
+},
+{
+"id": "3ac0eda2-a844-4a9d-9cfa-c25a9e05d678",
+"name": "bs_def.sys",
+"cat": "v",
+"verified": false,
+"h": [
+"5f5e5f1c93d96198"
+],
+"a": [
+"410f02303292798a"
+]
+},
+{
+"id": "4a80da66-f8f1-4af9-ba56-696cfe6c1e10",
+"name": "bs_def64.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"0040153302b88bee",
+"3326e2d32bbabd69",
+"36b9e31240ab0341"
+],
+"a": [
+"3171d7af852e8b6b",
+"57e9de67e908186b",
+"eb11a4270a6980a9"
+]
+},
+{
+"id": "e299b0b6-e5e2-45b3-bf0b-c008068cebfa",
+"name": "bs_flash64.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"86a8e0aa29a5b52c"
+],
+"a": [
+"543c3f024e4affd0"
+]
+},
+{
+"id": "9c4e2e75-a8be-4d2f-b016-e2a98281c8ec",
+"name": "bs_hwmio64.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"6dafd15ee2fbce87"
+],
+"a": [
+"7ea9b2420483183c"
+]
+},
+{
+"id": "d158321b-4d56-49c5-9a18-bcff9f4a2ebe",
+"name": "bs_hwmio64.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"60c6f4f34c7319cb"
+],
+"a": [
+"3de51a3102db7297"
+]
+},
+{
+"id": "a66d0413-cc82-4f1e-bcf1-0dcf9d79f6c0",
+"name": "bs_hwmio64_w10.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"1d0397c263d51e9f"
+],
+"a": [
+"c3fa4872fd2c2869"
+]
+},
+{
+"id": "de4dd27a-1f7e-4271-98a4-55395ab6aabf",
+"name": "bs_i2c64.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"55fee54c0d0d8737"
+],
+"a": [
+"85ac17aec836d512"
+]
+},
+{
+"id": "66be9e0a-9246-4404-b5b5-7fbde351668f",
+"name": "bs_i2cio.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"42e170a7ab1d2c16"
+],
+"a": [
+"21af8e034ca42ab2"
+]
+},
+{
+"id": "ade59ea2-0935-40e7-886b-1f4df2dd0b95",
+"name": "bs_led64.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"db86e3e131a899e1"
+],
+"a": [
+"b3836a0167c7b84a"
+]
+},
+{
+"id": "0a2f2700-97b5-42b6-b121-38e5f03e9957",
+"name": "bs_rcio.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"362c4f3dadc9c393"
+],
+"a": [
+"f67e60228084151f"
+]
+},
+{
+"id": "cacf18a5-6d7d-4a63-92d4-bda386a3da18",
+"name": "bs_rcio64.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"73327429c505d8c5"
+],
+"a": [
+"0381632cd236cd94"
+]
+},
+{
+"id": "e7c958da-fd5d-40d6-975e-582c6fee7f69",
+"name": "bs_rcio64.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"7c6f16af074c3f1c",
+"d205286bffdf09bc"
+],
+"a": [
+"41e0ceb69b3725bb",
+"6991be9952aa08c0"
+]
+},
+{
+"id": "39f427b6-aad3-4cb8-b363-9113a6d53b07",
+"name": "bs_rciow1064.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"6191c20426dd9b13"
+],
+"a": [
+"545190e8b2a910e1"
+]
+},
+{
+"id": "5281b4b4-1b96-4261-8a1f-5fa22ba44d53",
+"name": "bs_rvsio64.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"a8aae612727320db"
+],
+"a": [
+"02f753c1688c4f39"
+]
+},
+{
+"id": "9905c737-83ad-4801-a573-8267f3aea924",
+"name": "bsitf.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"084645f99cdb6103",
+"16f25dcae1da2889",
+"41f604cfc56b101c",
+"506c8a63ad44737e",
+"602bef923ddbf2ea",
+"663b248cae58cc25",
+"74adbc40526354d6",
+"7d9bb305a98d4965",
+"87db5659f019a5d9",
+"91c9b881a5c1a5aa",
+"c82377f2c1b75afd",
+"f21bb1d8cf4ffc60",
+"f743bec7528848f6",
+"fecfa23abf0d2a7d"
+],
+"a": [
+"678d7d011499c579",
+"9387ad984318ffc0",
+"ae8d7bf855b35951"
+]
+},
+{
+"id": "685c38ea-6939-4b02-a250-b47dcfecf817",
+"name": "bsmem64_w10.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"bae39da5cf6f4d8e"
+],
+"a": [
+"cc11358e14e140a1"
+]
+},
+{
+"id": "9e87b6b0-00ed-4259-bcd7-05e2c924d58c",
+"name": "bsmemx64.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"f929bead59e9424a"
+],
+"a": [
+"20c87381f8f0bf95"
+]
+},
+{
+"id": "bf01915d-045f-442c-a74e-25c56182123f",
+"name": "bsmi.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"59626cac380d8fe0"
+],
+"a": [
+"df82f155376b4e95"
+]
+},
+{
+"id": "47724cc1-bf75-4ab7-a47a-355a9aa30de1",
+"name": "bsmix64.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"552f70374715e70c"
+],
+"a": [
+"15bc804877a607ba"
+]
+},
+{
+"id": "7d4439c5-1ee3-4297-99ea-bb7eab3c256c",
+"name": "btfilter.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"415bfdd549ce7f0b",
+"8544781f315c3bbb"
+],
+"a": [
+"a32a1b0d99f45e84",
+"c8dc0947e07b5c52"
+]
+},
+{
+"id": "bb20edec-ecd4-4acd-9ad2-e4559748b336",
+"name": "burntcigar.sys",
+"cat": "m",
+"verified": true,
+"h": [
+"7c5329b842cc3eaf"
+],
+"a": [
+"31ce29a3ead6b843"
+]
+},
+{
+"id": "578d4909-c2ba-4363-b6e3-98fb62d5e55c",
+"name": "bw.sys",
+"cat": "v",
+"verified": false,
+"h": [],
+"a": [
+"0ebaef662b14410c"
+]
+},
+{
+"id": "204eccdf-99ca-4f2a-a325-8ebe34fd29a1",
+"name": "bwrs.sys",
+"cat": "v",
+"verified": false,
+"h": [],
+"a": [
+"221dfbc74bbb255b"
+]
+},
+{
+"id": "974de971-1f78-47b9-8049-6c34f294acd5",
+"name": "bwrsh.sys",
+"cat": "v",
+"verified": false,
+"h": [],
+"a": [
+"37dde6bd8a7a3611"
+]
+},
+{
+"id": "404f6db5-6be8-44a9-9898-badd56f96721",
+"name": "c.sys",
+"cat": "v",
+"verified": false,
+"h": [],
+"a": [
+"cc383ad11e9d0604"
+]
+},
+{
+"id": "ddefecdd-9410-46d9-8957-e23aac1aba0c",
+"name": "c94f405c5929cfcccc8ad00b42c95083.sys",
+"cat": "m",
+"verified": true,
+"h": [
+"da70fa44290f949e"
+],
+"a": [
+"e42d8953f90e0b05"
+]
+},
+{
+"id": "b51c441a-12c7-407d-9517-559cc0030cf6",
+"name": "capcom.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"2a11b4f125d8537e",
+"2b188ae51ec3be08",
+"54488a8c7da53222",
+"ac26150bc98ee041",
+"c2562e0101cb3990",
+"d9e8be11a1969990",
+"da6ca1fb539f825c"
+],
+"a": [
+"faa08cb609a5b7be"
+]
+},
+{
+"id": "45c42e32-6261-43c1-bdbd-cab58da729d8",
+"name": "capcom2.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"6621fb2e761237d2"
+],
+"a": [
+"faa08cb609a5b7be"
+]
+},
+{
+"id": "97e3077a-ca57-4f45-ba7c-f63dc9c4ea32",
+"name": "cardio64.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"8a6265d23d30d6c4"
+],
+"a": [
+"d2210fe09378b142"
+]
+},
+{
+"id": "c08e6fc3-38f6-56fa-b937-922442dcbfba",
+"name": "ccekrnl.dat",
+"cat": "v",
+"verified": true,
+"h": [
+"bf0c3dde6b66a1ee"
+],
+"a": [
+"70e4dcfd20467a7a"
+]
+},
+{
+"id": "3e3067b0-3d74-46fe-9f57-1ae3a0293958",
+"name": "ccprotect.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"5f0cfe8357bb52b4"
+],
+"a": [
+"61b268c31404e7b7"
+]
+},
+{
+"id": "fda3ff67-12dc-488c-a4c2-603f5bf420bd",
+"name": "cg6kwin2k.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"223f61c3f443c504",
+"e054f61bb54672b3"
+],
+"a": [
+"24944dd620dc265f",
+"8c33314792854eef"
+]
+},
+{
+"id": "abcd2c10-1078-4cf9-b320-04ca38d22f98",
+"name": "chaos-rootkit.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"0ae8d1dd56a8a000"
+],
+"a": [
+"60fb851ce3da03c3"
+]
+},
+{
+"id": "de62baae-872d-4e9a-b6d9-b0ac99854c66",
+"name": "chaos-rootkit.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"bdc73f752c1353d4"
+],
+"a": [
+"23be3616a4fb4e62"
+]
+},
+{
+"id": "98b064c4-c9ff-4cac-a6b6-a24964b70923",
+"name": "chinese_cheat_driver.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"4f412f9aa89994cd"
+],
+"a": [
+"50f22cdd309f5c3d"
+]
+},
+{
+"id": "f3215c19-8053-458c-81a5-90a74c5d2e6d",
+"name": "citmdrv_amd64.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"29e0062a017a93b2",
+"45abdbcd4c0916b7",
+"50db5480d0392a7d",
+"607dc4c75ac7aef8",
+"61d6e40601fa3688",
+"74a846c61adc5369",
+"76fb4deaee57ef30",
+"81939e5c12bd627f",
+"9790a7b9d624b2b1",
+"9a1d66036b0868bb",
+"aa9ab1195dc86627",
+"af095de15a16255c",
+"d5586dc1e61796a9",
+"d8459f7d707c635e",
+"e81230217988f3e7",
+"f88ebb633406a086"
+],
+"a": [
+"5be61901f41d55e6"
+]
+},
+{
+"id": "0f21a584-6ace-4242-82cb-9766cea6973a",
+"name": "citmdrv_ia64.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"1c8dfa14888bb588",
+"22418016e980e0a4",
+"405472a8f9400a54",
+"49f75746eebe14e5",
+"4a3d4db86f580b16",
+"4ab41816abbf14d5",
+"54841d9f89e19519",
+"5ee292b605cd3751",
+"76b86543ce055400",
+"7f190f6e5ab0edaf",
+"845f1e228de249fc",
+"84bf1d0bcdf175cf",
+"8ef0ad86500094e8",
+"a56c2a2425eb3a42",
+"ac3f613d457fc4d4",
+"b1334a71cc73b3d0",
+"b47be212352d407d",
+"b9b3878ddc5dfb23",
+"db90e554ad249c2b",
+"e61a54f6d3869b43"
+],
+"a": [
+"d453110c90503204"
+]
+},
+{
+"id": "64601d77-61ea-43b7-8178-9d45dfba6022",
+"name": "cmupx.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"cdf38928a13dfe0e"
+],
+"a": [
+"0dbd363c5cf7878d"
+]
+},
+{
+"id": "2703d3dd-05f0-4ae2-83a2-2ad0939467d0",
+"name": "cndom6.sys",
+"cat": "m",
+"verified": true,
+"h": [
+"1c763af41b74c750",
+"83c4f9abe074d426",
+"8c12407a40eab287"
+],
+"a": []
+},
+{
+"id": "9bf033e4-7295-4b63-8772-638b76851741",
+"name": "computerz.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"00d9781d0823ab49",
+"03680068ec41bbe7",
+"07d0090c76155318",
+"0fc3bc6e81b04dca",
+"13ae3081393f8100",
+"182bbdb9ecd3932e",
+"26ecd3cea1392181",
+"31ffc8218a52c327",
+"348dc502ac57d736",
+"37d999df20c1a0b8",
+"386745d23a841e1c",
+"39134750f909987f",
+"3e758221506628b1",
+"3f3684a37b2645fa",
+"40eef1f52c7b8175",
+"423f052690b6b523",
+"468b087a0901d7bd",
+"47c490cc83a17ff3",
+"5aee1bae73d05696",
+"5c80dc051c4b0c62",
+"5c9e257c9740561b",
+"61e7f9a91ef25529",
+"61f3b1c026d203ce",
+"64dddd5ac53fe2c9",
+"66f851b309bada6d",
+"6d2cc7e1d95bb752",
+"71c0ce3d33352ba6",
+"7553c76b006bd2c7",
+"767ef5c831f92d92",
+"8047859a7a886bcf",
+"8781589c77df2330",
+"898e07cf276ec209",
+"8d3347c93dff62ee",
+"a34e45e5bbec861e",
+"a97b404aae301048",
+"bc453d428fc22496",
+"c186967cc4f2a0cb",
+"c586befc3fd561fc",
+"c6a5663f20e5cee2",
+"d474ea066d416ded",
+"d6801e845d380c80",
+"d9a73df5ac5c68ef",
+"dda2a604bb94a274",
+"dee384604d2d0018",
+"e502c2736825ea03",
+"e642d82c5cde2bc4",
+"ed3448152bcacf20",
+"f14da8aa5c8eea8d",
+"f93e0d776481c4de",
+"fa77a472e95c4d0a"
+],
+"a": [
+"00b3ac33836f15ea",
+"06c40abdf980ea22",
+"0a1d5ba96cde7e84",
+"0bfed811a8ae3fa6",
+"0c66ca63774f8aa6",
+"10576dad4928b01c",
+"11e76c3f091b3771",
+"19f89530b8caf720",
+"1f4647364210b9ec",
+"28bac5dbcdd887f3",
+"3eea0723a9007f5a",
+"448048bafeb3796b",
+"4d16e1f28bae42b7",
+"58d81ddb4104c372",
+"665512fdf31d8150",
+"665b45ff2a2054ff",
+"694385b46b72e656",
+"6b2f669c6fb1e839",
+"72805e13777a39b4",
+"7436cb59411572a6",
+"811f82960814c219",
+"87279855c17e3924",
+"8cc23f39380a590d",
+"91e5f702691772cd",
+"9acd27f9b7b3075e",
+"a4c9fdd68c1f70df",
+"a787df19468ba5fc",
+"a9b98a8234d3e560",
+"aac9c11490da2ad5",
+"aea066ef46a44a08",
+"b4341b5814bf1b02",
+"b6d9148792147889",
+"bbb894950dc19c80",
+"bcf3c0762d660050",
+"c2898d715a1806b6",
+"da99d80082f34920",
+"db58973c75b7cb94",
+"de8a750317ff4470",
+"df1fa63048807a93",
+"df813922fcebbcaa",
+"e160fc9d1990bc1e",
+"e1a34446a3d8b287",
+"e4f90ded38e11860",
+"f025ad896e6048a3",
+"fb3176deae544727"
+]
+},
+{
+"id": "b6873d69-affe-431b-9ba8-459391386603",
+"name": "controlcenter.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"0b12eb25db68d871"
+],
+"a": [
+"4d7dbc8ef64367eb"
+]
+},
+{
+"id": "a7c3e2d1-8f4b-4e6a-b5d9-3c1f0e7a9b82",
+"name": "cormem.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"40c855d20d497823"
+],
+"a": [
+"475df18e82d6e8ee"
+]
+},
+{
+"id": "a9d9cbb7-b5f6-4e74-97a5-29993263280e",
+"name": "corsairllaccess64.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"29a90ae1dcee6633",
+"5fad3775feb8b6f6",
+"6c264246efbfb2db",
+"a334bdf0c0ab0780",
+"f15ae970e222ce06"
+],
+"a": [
+"09bc9d0606d8b96f",
+"a52a6fe55bd1c294",
+"a88a6133e7c838f3",
+"b5606dc2a7635091",
+"cff3fc66d54279b7"
+]
+},
+{
+"id": "ff74f03e-e4ce-4242-bfe3-60601056bb34",
+"name": "corsairllaccess64.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"000547560fea0dd4",
+"01e024d3c76fb1b7"
+],
+"a": [
+"254d4c61b2784ba2",
+"e4ac5c7fbb41ee98"
+]
+},
+{
+"id": "a08ee79f-801d-4b98-996f-55f6a72ac5f7",
+"name": "cp2x72c.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"05c15a75d1833013",
+"11832c345e9898c4",
+"4b4ea21da21a1167",
+"63865f04c1150655",
+"9c8ed1506b3e35f5"
+],
+"a": [
+"054f04dc0ba1b207",
+"145b3490f5d3f45d",
+"3c03433ea3376f6f",
+"b177164100a31fd0",
+"b44dfe8ea6759107"
+]
+},
+{
+"id": "e41d5471-c4b8-48da-bdb7-e462008c2e78",
+"name": "cpqsysio64.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"4024b090cebcabaa",
+"7aff3ecf106289c4"
+],
+"a": [
+"2b4eb3695b6f7c99",
+"6dac3c94cffbd089"
+]
+},
+{
+"id": "c0645f0f-9b97-4fe9-811e-2e45c250c9ef",
+"name": "cpupress.sys",
+"cat": "v",
+"verified": false,
+"h": [],
+"a": [
+"fcdfe570e6dc6e76"
+]
+},
+{
+"id": "0f59ce3b-20ac-41ba-8010-2abc74827eb8",
+"name": "cpuz.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"019c2955e380dd58",
+"0484defcf1b5afbe",
+"0d3790af5f8e5c94",
+"0e8595217f445775",
+"11a4b08e70ebc25a",
+"11d258e05b850dcc",
+"19696fb0db3fcae2",
+"1e16a01ef44e4c56",
+"1ee59eb28688e73d",
+"1f4d4db4abe26e76",
+"2101d5e80e92c55e",
+"2298e838e3c015ae",
+"26e3bfef255efd05",
+"2a6db9facf9e13d3",
+"2a9d481ffdc5c1e2",
+"2ef7df384e939518",
+"3301b49b813427fa",
+"34bee22c18ddbddb",
+"368a9c2b6f12adbe",
+"3813c1aab1760acb",
+"3e07bb866d329a2f",
+"405a99028c99f36a",
+"40da0adf588cbb28",
+"45c3d607cb57a171",
+"49329fa09f584d19",
+"4d19ee789e101e5a",
+"4d5059ec1ebd4128",
+"5177a3b7393fb585",
+"523d1d43e896077f",
+"53bd8e8d3542fcf0",
+"572c545b5a95d3f4",
+"58cb5439e34be4ed",
+"592f56b13e7dcaa2",
+"5b3705b47dc15f2b",
+"6001c6acae09d2a9",
+"600a211965797311",
+"60b163776e7b95e0",
+"636b4c1882bcdd19",
+"65deb5dca18ee846",
+"65e3548bc09dffd5",
+"67734c7c0130dd66",
+"68671b735716ffc1",
+"69640e9209f8e2ac",
+"6befa481e8cca808",
+"6c5c6c350c8dd4ca",
+"73c03b01d5d1eb03",
+"771015b262094291",
+"78d4909491352634",
+"79440da6b8178998",
+"80eeb8c2890f3535",
+"84c5f6ddd9c90de8",
+"8688e43d94b41eec",
+"8a0702681bc51419",
+"8c95d28270a4a314",
+"8cf0cbbdc43f9b97",
+"8d57e416ea4bb855",
+"8d6febd54ce0c98e",
+"8e5aef7c66c0e92d",
+"8e92aacd60fca1f0",
+"900dd68ccc72d737",
+"922d23999a59ce0d",
+"955dac77a0148e9f",
+"9a523854fe84f15e",
+"a072197177aad26c",
+"a11cf43794ea5b51",
+"a3975db1127c331b",
+"ac1af529c9491644",
+"aebcbfca180e372a",
+"b01ebea651ec7780",
+"b0f6cd34717d0cea",
+"b4c07f7e7c87518e",
+"b738eab6f3e32cec",
+"b7aa4c17afdaff16",
+"b8ffe83919afc08a",
+"b9695940f72e3ed5",
+"bac709c49ddee363",
+"bc8cb3aebe911bd9",
+"be683cd38e642805",
+"c3e150eb7e7292f7",
+"c50f8ab8538c5579",
+"c673f2eed5d0eed3",
+"c7f64b27cd3be5af",
+"c8f0bb5d8836e21e",
+"d0543f0fdc589c92",
+"d366cbc1d5dd8863",
+"da617fe914a5f86d",
+"dbb457ae1bd07a94",
+"deecbcd260849178",
+"df0dcfb3971829af",
+"e0b5a5f8333fc121",
+"e51ec2876af3c9c3",
+"e58bbf3251906ff7",
+"eaa5dae373553024",
+"ee45fd2d7315fd03",
+"ef1abc77f4000e68",
+"f74ffd6916333662",
+"f7e0cca8ad9ea1e3",
+"f8d6ce1c86cbd616",
+"fb1183ef22ecbcc2",
+"ff987c30ce822d99"
+],
+"a": [
+"02fcbc5372c9bf31",
+"057e45b47fe0ca96",
+"08b5f31070e370fb",
+"0aa61910c3ceb765",
+"1399e65aa55c898a",
+"148ca220316fe9a0",
+"14b04931ee50e5d2",
+"157ae92541eda2f5",
+"158f9e2bcec73e82",
+"16398965e9cea179",
+"19e80663f055a038",
+"1a8a5aebf83d1fa6",
+"1cad825ef477bdba",
+"2145851bdcbf8419",
+"2274f63f88ec9b2d",
+"2815c91fe5053899",
+"2c27ad462ed0e162",
+"2e43be62587d7c4b",
+"2fb8f2a0a32f2e73",
+"313a69d8eea6a933",
+"31fcf4cbe7de8a5d",
+"330941d4b4c31081",
+"36729c2c714e05eb",
+"3966d4b1e4f5442b",
+"3b2a3b74127c7ecf",
+"3ce4a30668938fb7",
+"3e307281c9f73295",
+"3e423caaff9002b3",
+"43eeac44acc2f0ae",
+"472e29b63e1d9d44",
+"47c9323ae818bd2a",
+"4a525f5350be5a82",
+"4b5aecfecf26145a",
+"4bf6f1b49ed332b3",
+"4c03f7e808576302",
+"4d29b1c2fff1a67d",
+"506ec3e8b28e52be",
+"536333c1fb9066a1",
+"5380daf2497ed35f",
+"55054ac1fab3b2fb",
+"55a69f740a77fc07",
+"55e3b977402be076",
+"5e9099b95b2074fe",
+"6045d564286f00fc",
+"62daa7ab93684d93",
+"632d62103706b29f",
+"6522fc68fa686a54",
+"653601cf8c3c2c4b",
+"66cc007348a41fb3",
+"67b4d4995c9a054e",
+"68b0a239031b158e",
+"6b56978dd0fc6066",
+"6b9090296a10225b",
+"718e76d8cdcdf7b0",
+"72f9cb24cfa64187",
+"7699613119b25fc5",
+"7f7c6346a25d465f",
+"7f8cabb101d8ee0d",
+"81017af32ebdaf0b",
+"88671ef30520d11a",
+"8d3ed9427dcc4f79",
+"90f5962e6b2342ea",
+"942a7b2ebca0edef",
+"94f39e23194d0169",
+"98c86fcf01882228",
+"991228f3ea6c1ae8",
+"a3a6146a681d25f7",
+"ab6c6a6a4d7ae58c",
+"abf635a246752555",
+"affeec7af311ecb5",
+"b1375cb06b0e1ec4",
+"b32ef857f7603af6",
+"b46fb3ed5a7a84ef",
+"b5c8521c00f0a900",
+"b7e3bd414674a325",
+"baec06b150e02981",
+"bedb25c95cead7de",
+"c0ed71b491aec860",
+"c2159219e9986ab9",
+"c84b0dbc0024c88c",
+"c9534f8174924534",
+"cd7754a6ec6bf197",
+"d130e3e052b09dc1",
+"d1c71a98e10105fa",
+"d4e93f592a8342b0",
+"d5e671c37f0eeb43",
+"d6d5d997bbb55b23",
+"d70bfea03deeea92",
+"d8e3548efca46a3a",
+"dadbd564c4fec1cb",
+"e05b62738ebb0925",
+"e3d9b90e2a1a6e99",
+"e618c3484111ea36",
+"e650b4e4b5a95cba",
+"eb6807c46e2d4808",
+"f291f251d8ffc6c6",
+"f94c8dee30d8d349",
+"fd8d61102719afb0",
+"fed2e6e84e5f7212"
+]
+},
+{
+"id": "16d8962b-cf96-432f-8a43-d41f06828f56",
+"name": "cpuz.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"0d3790af5f8e5c94",
+"11d258e05b850dcc",
+"19696fb0db3fcae2",
+"1e16a01ef44e4c56",
+"1ee59eb28688e73d",
+"1f4d4db4abe26e76",
+"2101d5e80e92c55e",
+"26e3bfef255efd05",
+"2a6db9facf9e13d3",
+"2a9d481ffdc5c1e2",
+"2ef7df384e939518",
+"34bee22c18ddbddb",
+"3e07bb866d329a2f",
+"45c3d607cb57a171",
+"49329fa09f584d19",
+"4d19ee789e101e5a",
+"5177a3b7393fb585",
+"523d1d43e896077f",
+"592f56b13e7dcaa2",
+"5b3705b47dc15f2b",
+"600a211965797311",
+"60b163776e7b95e0",
+"67734c7c0130dd66",
+"6befa481e8cca808",
+"771015b262094291",
+"80eeb8c2890f3535",
+"8688e43d94b41eec",
+"8cf0cbbdc43f9b97",
+"8d57e416ea4bb855",
+"8e5aef7c66c0e92d",
+"900dd68ccc72d737",
+"955dac77a0148e9f",
+"9a523854fe84f15e",
+"a072197177aad26c",
+"aebcbfca180e372a",
+"bac709c49ddee363",
+"c3e150eb7e7292f7",
+"c50f8ab8538c5579",
+"dbb457ae1bd07a94",
+"deecbcd260849178",
+"df0dcfb3971829af",
+"e0b5a5f8333fc121",
+"e58bbf3251906ff7",
+"ee45fd2d7315fd03",
+"f74ffd6916333662"
+],
+"a": [
+"02fcbc5372c9bf31",
+"057e45b47fe0ca96",
+"0aa61910c3ceb765",
+"1399e65aa55c898a",
+"157ae92541eda2f5",
+"16398965e9cea179",
+"1a8a5aebf83d1fa6",
+"2fb8f2a0a32f2e73",
+"313a69d8eea6a933",
+"36729c2c714e05eb",
+"3966d4b1e4f5442b",
+"3b2a3b74127c7ecf",
+"3ce4a30668938fb7",
+"3e423caaff9002b3",
+"472e29b63e1d9d44",
+"47c9323ae818bd2a",
+"4b5aecfecf26145a",
+"536333c1fb9066a1",
+"55a69f740a77fc07",
+"55e3b977402be076",
+"5e9099b95b2074fe",
+"6045d564286f00fc",
+"62daa7ab93684d93",
+"653601cf8c3c2c4b",
+"66cc007348a41fb3",
+"68b0a239031b158e",
+"6b9090296a10225b",
+"72f9cb24cfa64187",
+"8d3ed9427dcc4f79",
+"90f5962e6b2342ea",
+"942a7b2ebca0edef",
+"94f39e23194d0169",
+"98c86fcf01882228",
+"991228f3ea6c1ae8",
+"abf635a246752555",
+"b46fb3ed5a7a84ef",
+"c0ed71b491aec860",
+"c2159219e9986ab9",
+"cd7754a6ec6bf197",
+"d1c71a98e10105fa",
+"d4e93f592a8342b0",
+"d70bfea03deeea92",
+"e650b4e4b5a95cba",
+"eb6807c46e2d4808",
+"fd8d61102719afb0"
+]
+},
+{
+"id": "fab98aaa-e4e7-4c4a-af65-c00d35cf66e9",
+"name": "cpuz141.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"ded2927f9a4e64ee"
+],
+"a": [
+"33b88ac3151f2192"
+]
+},
+{
+"id": "de003542-80e1-4aa0-9b99-ed8647a93a6e",
+"name": "cpuz_x64.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"3871e16758a17789"
+],
+"a": [
+"539aa921b5352ab3"
+]
+},
+{
+"id": "6c84d133-c619-4deb-a91a-5cf05e4cb7c2",
+"name": "csagent.sys",
+"cat": "m",
+"verified": true,
+"h": [
+"b7703a59c39a0d2f"
+],
+"a": [
+"3e7c62daf3da6ea7"
+]
+},
+{
+"id": "8e673a36-4f16-4f4c-acf7-ca95bc586384",
+"name": "csagent.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"efb642ad3fab4a2e"
+],
+"a": [
+"07736986318dbe12"
+]
+},
+{
+"id": "9974b134-7fee-4c7a-9b0d-38b3b2d7e957",
+"name": "csagent.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"6a2a0f9c56ee9bf7"
+],
+"a": [
+"3e7c62daf3da6ea7"
+]
+},
+{
+"id": "ca6455d1-b06e-496c-be33-f89c41b27540",
+"name": "csagent.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"b2ff9ef50ae037bb"
+],
+"a": [
+"17a997feed57712f"
+]
+},
+{
+"id": "1c92e1bf-103b-4545-b242-e5a9858ec9c8",
+"name": "csc.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"828c54cfecb2a088"
+],
+"a": [
+"88f36fda7dcc6d5a"
+]
+},
+{
+"id": "de365e80-45cb-48fb-af6e-0a96a5ad7777",
+"name": "ctiio64.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"2121a2bb8ebbf2e6"
+],
+"a": [
+"2b4af74d74a43801"
+]
+},
+{
+"id": "c98af16e-197f-4e66-bf94-14646bde32dd",
+"name": "cupfixerx64.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"8c748ae5dcc10614"
+],
+"a": [
+"8aba8df5a1aa3f14"
+]
+},
+{
+"id": "85f8ad5b-c5aa-468b-99f3-4b0aacfaa724",
+"name": "cyvrlpc.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"05f8f514d1367aca"
+],
+"a": [
+"44c718f75ae2a58e"
+]
+},
+{
+"id": "7a7630d6-d007-4d84-a17d-81236d9693e1",
+"name": "d.sys",
+"cat": "v",
+"verified": false,
+"h": [
+"c1c4310e5d467d24"
+],
+"a": [
+"a4ca4a0932afa09e"
+]
+},
+{
+"id": "d05a0a6c-c037-4647-99ac-c41593190223",
+"name": "d2.sys",
+"cat": "v",
+"verified": false,
+"h": [],
+"a": [
+"cb57f3a7fe9e1f8e"
+]
+},
+{
+"id": "13b2424a-d337-4bc7-ad1d-2049c79906b4",
+"name": "d3.sys",
+"cat": "v",
+"verified": false,
+"h": [],
+"a": [
+"36875562e7471363"
+]
+},
+{
+"id": "3207f14b-a66c-4d5e-a5d5-2467ffd58265",
+"name": "d39duiy9sxtdsiu4lsvs.sys",
+"cat": "m",
+"verified": true,
+"h": [
+"00833dd6f61e768e"
+],
+"a": [
+"9360e91c4183f321"
+]
+},
+{
+"id": "c2e70ee6-2f13-4d43-ad5a-c2bf033cc457",
+"name": "d4.sys",
+"cat": "v",
+"verified": false,
+"h": [],
+"a": [
+"823da894b2c73ffc"
+]
+},
+{
+"id": "c22dd43e-cf1f-4338-a109-d662198ffbe9",
+"name": "d591004.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"1da4f7f001d239a5"
+],
+"a": [
+"202f7501dbbdcd85"
+]
+},
+{
+"id": "7e80423f-8b30-4ee2-b904-9f5421826a8c",
+"name": "daxin_blank.sys",
+"cat": "m",
+"verified": true,
+"h": [
+"49c827cf48efb122"
+],
+"a": [
+"a000d211840cb8fb"
+]
+},
+{
+"id": "1bf3b155-752a-4cc7-beb0-f202e525eb1a",
+"name": "daxin_blank1.sys",
+"cat": "m",
+"verified": true,
+"h": [
+"5bc3994612624da1"
+],
+"a": [
+"389d04a947be32b4"
+]
+},
+{
+"id": "2e1531b2-d370-4543-9e2e-5319a1c13c22",
+"name": "daxin_blank2.sys",
+"cat": "m",
+"verified": true,
+"h": [
+"5c1585b1a1c956c7"
+],
+"a": [
+"4b10f4f03eaa545d"
+]
+},
+{
+"id": "9748d5c8-62dd-474b-a336-0aadb49e5ff9",
+"name": "daxin_blank3.sys",
+"cat": "m",
+"verified": true,
+"h": [
+"7a7e8df7173387ae"
+],
+"a": [
+"afb9e6b70f707149"
+]
+},
+{
+"id": "f8bddc8b-49b9-41f7-a877-d15ec3f174f9",
+"name": "daxin_blank4.sys",
+"cat": "m",
+"verified": true,
+"h": [
+"8dafe5f3d0527b66"
+],
+"a": [
+"15b081ec83a89182"
+]
+},
+{
+"id": "0590655c-baa2-481a-b909-463534bd7a5e",
+"name": "daxin_blank5.sys",
+"cat": "m",
+"verified": true,
+"h": [
+"9c2f3e9811f7d0c7"
+],
+"a": [
+"954789c665098cf4"
+]
+},
+{
+"id": "3d1439e9-9a7d-497a-8c6c-74513f825d6a",
+"name": "daxin_blank6.sys",
+"cat": "m",
+"verified": true,
+"h": [
+"e6a7b0bc01a627a7"
+],
+"a": [
+"a8c558e74ebe35a0"
+]
+},
+{
+"id": "1524a54d-520d-4fa4-a7d5-aaaa066fbfc4",
+"name": "dbk64.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"18e1707b319c279c",
+"626fae47811450d0"
+],
+"a": [
+"71dc8d678e074959",
+"d041654d8cbf189c"
+]
+},
+{
+"id": "8d14d798-338f-471e-bacb-6d9371c0f529",
+"name": "dbutil.sys",
+"cat": "v",
+"verified": false,
+"h": [],
+"a": [
+"96ee751f7c38731e",
+"fe4270a61dbed978"
+]
+},
+{
+"id": "a4eabc75-edf6-4b74-9a24-6a26187adabf",
+"name": "dbutil_2_3.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"0296e2ce999e67c7",
+"87e38e7aeaaaa96e",
+"ddbf5ecca5c8086a"
+],
+"a": [
+"56c6977777763d72",
+"96ee751f7c38731e",
+"fe4270a61dbed978"
+]
+},
+{
+"id": "bb808089-5857-4df2-8998-753a7106cb44",
+"name": "dbutildrv2.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"2e6b339597a89e87",
+"4720b202c4e6dd91",
+"71fe5af0f1564dc1"
+],
+"a": [
+"7bacb353363cc29f",
+"d7c683ef033ac2dc"
+]
+},
+{
+"id": "7cee2ce8-7881-4a9a-bb18-61587c95f4a2",
+"name": "dcprotect.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"1698ba7eeee6ff92",
+"3af9c376d43321e8",
+"55b5bcbf8fb4e1ce",
+"9dee9c925f7ea84f",
+"b2247e68386c1bdf",
+"c35cab244bd88bf0",
+"f8d45fa03f56e2ea",
+"ff55c1f308a5694e"
+],
+"a": [
+"1b14ff6a1054fa4b",
+"1ff54579dc4b76e8",
+"3f085bc766d865fa",
+"52b1c4667ef36a02",
+"68fcb5cf6723dd19",
+"9923b3d6e508aa20",
+"bf1264cf5b9ca687",
+"fcffb9cecbcefc39"
+]
+},
+{
+"id": "b1dd91b1-9ba3-4d68-a2d1-919039e18430",
+"name": "dcr.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"3c6f9917418e991e"
+],
+"a": [
+"2b60228db4f30920"
+]
+},
+{
+"id": "89643454-e38b-41cb-853d-abf649a104a5",
+"name": "dcrcvdrv.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"87e8d39db624f37d"
+],
+"a": [
+"2a7ed8d0be70e066"
+]
+},
+{
+"id": "6f6aedb9-aeaf-4c13-9d6d-37f062728c38",
+"name": "dddriver.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"51562209e16a1c02"
+],
+"a": [
+"8e7e98ceafb41275"
+]
+},
+{
+"id": "705330b3-5e2c-4c87-ab92-0f01b68b1b2d",
+"name": "dddriver64dcsa.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"1907ebc1398f8bf4",
+"1f46f7a8f414bb1a"
+],
+"a": [
+"b6d717d2497448ee"
+]
+},
+{
+"id": "fa612342-5ae0-4e69-ad9c-14d574d9fb1e",
+"name": "dellbios.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"0584520b4b3bdad1",
+"163912dfa4ad141e",
+"2288c418ddadd5a1",
+"3678ba63d62efd3b",
+"5449e4dd1b75a7d5",
+"5bf3985644308662",
+"6575ea9b319beb38",
+"700b9839fde53e91",
+"a6c11d3bec2a94c4",
+"b3a191ccd1df19cd",
+"b84dc9b885193ced"
+],
+"a": [
+"03df432d7ff56ed5",
+"419b5bca6d436508",
+"51859571d807d984",
+"7c62a659a4f8fdec",
+"8fe475d3082a0226",
+"b8e047a7c96a94eb",
+"be589c5c853c8670",
+"e2b6350e17e9b24b",
+"ee067313bd75acae",
+"f9db97bd12d2d734"
+]
+},
+{
+"id": "86b9c8d6-9c59-4fd4-befd-ab9a36a19e36",
+"name": "dellinstrumentation.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"bc2606740e4648c3"
+],
+"a": [
+"402318361c6069fc"
+]
+},
+{
+"id": "dbd78de7-f5ab-4fb7-a246-39cbcca4678c",
+"name": "deresute64.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"079842b1c4fae65b",
+"09a5ca7673f3734f",
+"1f280d67ff50607e",
+"52591fc20b01ab71",
+"64035e86735d0c01",
+"65b2956b1f1f2613",
+"740025dd6d222bc0",
+"79c2d06072e00463"
+],
+"a": [
+"0dcdeb561d4cbe26",
+"3257940a4fee0124",
+"44d64f2cbbb480f7",
+"5b0fc1bff6d7cb5d",
+"721ab86e40648e8e",
+"9fee77b87c5726fe",
+"c31a1e223df7ea4b",
+"e3f30a5653a65584"
+]
+},
+{
+"id": "d0cc79b2-a789-4cf3-9a88-25bdabb79416",
+"name": "devhost.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"ee8844ffd3879190"
+],
+"a": [
+"c3ad079fc6516504"
+]
+},
+{
+"id": "f375e53d-db7c-4149-beff-c8b9329f6f9b",
+"name": "devmemdrv.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"b93020428f6d9ca7"
+],
+"a": [
+"9a0c3c967acdacd9"
+]
+},
+{
+"id": "43d0af25-c066-471f-bb73-6ce25dc7e0eb",
+"name": "dh_kernel.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"bb50818a07b0eb1b"
+],
+"a": [
+"f5215f83138901ca"
+]
+},
+{
+"id": "dfce8b0f-d857-4808-80ef-61273c7a4183",
+"name": "dh_kernel_10.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"80cbba9f404df3e6"
+],
+"a": [
+"c786f3ca229da18b"
+]
+},
+{
+"id": "62e2a967-1f03-4225-a325-122b109208f3",
+"name": "directio.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"2b186926ed815d87",
+"31f4140c12ac31f5",
+"673b63b67345773c",
+"83f7be0a13c1fccf",
+"94be67c319a67de7",
+"bb68552936a6b0a6"
+],
+"a": [
+"15cf3ce2a0ee3248",
+"2b03a8bad9ecfcac",
+"d166b6ffd164dbea",
+"eb6f186c9bf73b0e",
+"f5c267770f18d720"
+]
+},
+{
+"id": "a2c3f6e9-25a5-4b75-8c6b-ad2d4e155822",
+"name": "directio.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"e6a7a497010579fd"
+],
+"a": [
+"43b7715e38449bf8"
+]
+},
+{
+"id": "ce2d41fd-908f-414c-b6b5-338298f425b8",
+"name": "directio.sys",
+"cat": "v",
+"verified": false,
+"h": [
+"4422851a0a102f65"
+],
+"a": [
+"129fa1795cffca99"
+]
+},
+{
+"id": "ee2d68aa-1a65-4967-8627-73590b041538",
+"name": "directio32.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"0be4912bfd7a79f6",
+"38b3eb8c86201d26",
+"3f9530c94b689f39",
+"65025741ecd0ef51",
+"72288d4978ee87ea",
+"7dfc2eb033d2e090",
+"e3b257357be41a18",
+"e4c154a0073bbad3"
+],
+"a": [
+"38fa9b5b66a11fd7",
+"507cee84e2924e81",
+"542cd21b0c835b81",
+"a8492a553ee84023",
+"c0752dc13548fe8d",
+"c3a215473d836c1d",
+"d6753d2e6cf2f119",
+"fb7cb120d51e217e"
+]
+},
+{
+"id": "7a0842ca-1a64-4ad1-9d66-25eb983d1742",
+"name": "directio32_legacy.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"035b96ff8b85d312"
+],
+"a": [
+"2fb5d7e6db01c909"
+]
+},
+{
+"id": "a254e684-f6eb-40c4-a50a-7b76feb6cc02",
+"name": "directio64.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"b147a26dad59d910",
+"d84e3e250a86227c"
+],
+"a": [
+"e219276a4068b1ee",
+"ed4e21364c3b077d"
+]
+},
+{
+"id": "afed9dff-245e-4875-a156-3c5584beed03",
+"name": "directio64.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"092349aebdac2829",
+"0bc3685b0b8adc97",
+"4324f3d1e4007f64",
+"72c0d2d699d0440d",
+"79e87b93fbed84ec",
+"8939116df1d6c8fd",
+"9778136d2441439d",
+"ac63c26ca43701dd",
+"b2ba6efeff186061",
+"bda99629ec6c522c"
+],
+"a": [
+"21a8aa12aa944658",
+"40e624bf557b5177",
+"841f965977f33d62",
+"96a5b3cd7c1a6dda",
+"9996b31234ba736f",
+"a520ff5c754a1fb6",
+"ad44cfd9c6262a6f",
+"b8bf3bd441ebc581",
+"fb5e65aec819c5a9"
+]
+},
+{
+"id": "843a028a-e998-42cb-874c-4478680af397",
+"name": "ditpio64.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"33f9f2aa566d0873"
+],
+"a": [
+"64ff3b13b33cccaa"
+]
+},
+{
+"id": "8a162702-b043-4108-bb6c-1488751a4a32",
+"name": "dkrtk.sys",
+"cat": "m",
+"verified": true,
+"h": [
+"52d5c35325ce7015"
+],
+"a": [
+"24395b622d4fd488"
+]
+},
+{
+"id": "4e7563f0-0d77-43e9-b765-a509ba121818",
+"name": "dndrv.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"e786f64dab69f2ae"
+],
+"a": [
+"fe72b01f65bf9e41"
+]
+},
+{
+"id": "741677e9-20d5-40e5-9cd2-3bf2beb76322",
+"name": "dpmemio.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"7cf6881e43337c28",
+"cd631c54fe1375e4"
+],
+"a": [
+"9dd70d3c1262b364",
+"c25c71ca670d6d27"
+]
+},
+{
+"id": "3aa6e630-59be-4a15-a30c-aaed4c1edaf0",
+"name": "driver",
+"cat": "v",
+"verified": true,
+"h": [
+"065a34b786b0ccf6",
+"0c018eaa293c03fe",
+"125e4475a5437634",
+"1336469ec0711736",
+"18047c2d45758a43",
+"212c05b487cd4e64",
+"33bc9a17a0909e32",
+"38535a0e9fc06843",
+"442f12adebf7cb16",
+"51f002ee44e46889",
+"53b9e423baf94698",
+"582b62ffbcbcdd62",
+"6297556f66cd6619",
+"680ddece32fe99f0",
+"6ef0b34649186fb9",
+"748ccadb6bf6cdf4",
+"76940e313c27c7ff",
+"8edab185e765f980",
+"90574d2c406b9738",
+"9917144b7240b1ce",
+"a188760f1bf36584",
+"b074caef2fbf7e1d",
+"b1e4455499c6a90b",
+"bac7e75745d0cb88",
+"bae4372a9284db52",
+"bd3cf8b9af255b5d",
+"c6db7f2750e74381",
+"cb59a641adb623a6",
+"d330ab003206ce5e",
+"d3b5fd13a53eee5c",
+"db0d425708ba908a",
+"dfe57c6a4ef4d249",
+"e8b51ab681714e49",
+"e9919d1546c7dfef",
+"f13f6a4bf7711216",
+"f64a78b1294e6837"
+],
+"a": [
+"058afe9e93dcc52e",
+"1126c9b043872383",
+"23440de2db935be1",
+"2418301336cd89b7",
+"2e190b58266d9f7c",
+"36d8d27d2ee91c45",
+"40ebdd21c93146a9",
+"43dc82fd548218f0",
+"4c80a2d3a0ef4ce0",
+"533b8138ab8f7760",
+"53e15b21cc69a554",
+"559ef0d415c5c3db",
+"56135fb8d5d3ed93",
+"5b63080bead00cae",
+"5fc66378fe68a380",
+"6f3a182bbeba28dd",
+"713c7a6532cbc952",
+"7690ef2838bda232",
+"77aabfc119686757",
+"88188ebb2dd61397",
+"8c20d10857c37d8e",
+"8f69fa6128acbaa8",
+"93cdc6e885459d95",
+"9e855f9d5f5f4dc9",
+"9fa699246d83356d",
+"ac7cd788581d6f80",
+"b7036cd12dc9e355",
+"bb11fe81a2d2ca86",
+"c3577eeb107de6a0",
+"d9674a1364fde6b5",
+"db0bcfb5bbd93abc",
+"f6e714528ad1b9ea",
+"fa4be68f1ea1e36a",
+"fe9c104a3bb9184a"
+]
+},
+{
+"id": "6356d7d9-3b82-4731-9d5f-cc9bc37558fc",
+"name": "driver",
+"cat": "v",
+"verified": true,
+"h": [
+"6709a2d7925248fe"
+],
+"a": [
+"0c7809ac1fa07440"
+]
+},
+{
+"id": "636d30fd-2b95-4dc2-a413-be0e43d1482c",
+"name": "driver",
+"cat": "m",
+"verified": true,
+"h": [
+"06eccd102c910595"
+],
+"a": [
+"aa65f8fcbaad5752"
+]
+},
+{
+"id": "6882f954-e69b-464a-b7cf-0cda802d3257",
+"name": "driver",
+"cat": "v",
+"verified": true,
+"h": [
+"1e87c118482101a9"
+],
+"a": [
+"a2246b6ab3feeb63"
+]
+},
+{
+"id": "6ca608ec-df2e-4a8d-8a0b-350f9e0271ab",
+"name": "driver",
+"cat": "v",
+"verified": true,
+"h": [
+"ef4e4b88df24825d"
+],
+"a": [
+"f003c8abf8a692de"
+]
+},
+{
+"id": "750a8aa9-a87c-4142-b96b-18ea139ada14",
+"name": "driver",
+"cat": "m",
+"verified": true,
+"h": [
+"89036534a3da6578"
+],
+"a": [
+"1df739ca8e776377"
+]
+},
+{
+"id": "77157886-00f9-4f6e-b217-d896813b630f",
+"name": "driver",
+"cat": "m",
+"verified": true,
+"h": [
+"e055fdfb914e3da9"
+],
+"a": [
+"d590ee21ef889c84"
+]
+},
+{
+"id": "9c4e45c8-8f99-40b4-bb73-2e1cfa813034",
+"name": "driver",
+"cat": "v",
+"verified": true,
+"h": [
+"927e3aef03a8355d"
+],
+"a": [
+"64aee13f5b8a8bec"
+]
+},
+{
+"id": "9ca73d04-3349-4c16-9384-94c43335a031",
+"name": "driver",
+"cat": "v",
+"verified": true,
+"h": [
+"1beb15c90dcf7a52"
+],
+"a": [
+"7fba2584bb4fb801"
+]
+},
+{
+"id": "a0f0d0db-15a2-48e4-af39-50967ee8b541",
+"name": "driver",
+"cat": "m",
+"verified": true,
+"h": [
+"167730744bd7cb11"
+],
+"a": [
+"65205e494d01e07c"
+]
+},
+{
+"id": "bffcac17-f20c-43cc-baf0-93fd20bc1ed5",
+"name": "driver",
+"cat": "v",
+"verified": true,
+"h": [
+"97bd65e98cdc4e93"
+],
+"a": [
+"0d7099bd4a0714a3"
+]
+},
+{
+"id": "48bc2815-85ec-4436-a51a-69810c8cb171",
+"name": "driver7-x64.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"771a8d05f1af6214"
+],
+"a": [
+"d8f7ddf5de213c6d"
+]
+},
+{
+"id": "d9f2c3d6-160c-4eb3-8547-894fcf810342",
+"name": "driver7-x86-withoutdbg.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"927c2a580d51a598"
+],
+"a": [
+"baa89ffd5255e5c7"
+]
+},
+{
+"id": "670dc258-78b5-4552-a16b-b41917c86f8d",
+"name": "driver7-x86.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"42851a01469ba97c"
+],
+"a": [
+"c67c6f1e03a466dc"
+]
+},
+{
+"id": "00561455-9da1-4f0c-8564-e4c99b716a74",
+"name": "driver_090d409f.sys",
+"cat": "m",
+"verified": true,
+"h": [
+"090d409f86430e07"
+],
+"a": [
+"77cb09dc2fc3c56f"
+]
+},
+{
+"id": "2ba1bccf-d8d7-464a-9ae1-41371c55e5e8",
+"name": "driver_099ef491.sys",
+"cat": "m",
+"verified": true,
+"h": [
+"099ef4915d7899be"
+],
+"a": [
+"345ebed68c4e68af"
+]
+},
+{
+"id": "82087b26-b649-4ad1-a353-3a225c757ff7",
+"name": "driver_0a636606.sys",
+"cat": "m",
+"verified": true,
+"h": [
+"0a6366066bc6003f"
+],
+"a": [
+"d342b077ec4b0fd3"
+]
+},
+{
+"id": "8081b0d0-e18e-474a-bdfa-8ff1956d90cb",
+"name": "driver_0ffb4081.sys",
+"cat": "m",
+"verified": true,
+"h": [
+"0ffb4081fe867c98"
+],
+"a": [
+"270bbba20190463a"
+]
+},
+{
+"id": "cea8bd08-a3c5-4ae1-a568-387b909ada67",
+"name": "driver_146b8f4f.sys",
+"cat": "m",
+"verified": true,
+"h": [
+"146b8f4fc91a4915"
+],
+"a": [
+"0058db5dab98d570"
+]
+},
+{
+"id": "af153e7c-13fa-4a40-a095-00726ad6d783",
+"name": "driver_1a74c2bd.sys",
+"cat": "m",
+"verified": true,
+"h": [
+"1a74c2bde0c9a764"
+],
+"a": [
+"44a89f82bf330355"
+]
+},
+{
+"id": "d7773616-9860-4768-b6a2-d74f32c23b4e",
+"name": "driver_1afc1d06.sys",
+"cat": "m",
+"verified": true,
+"h": [
+"1afc1d0672c14df8"
+],
+"a": [
+"cba6df77d819fc09"
+]
+},
+{
+"id": "9e0a1bae-6509-41fd-a5bf-dfe6cf388682",
+"name": "driver_206006a1.sys",
+"cat": "m",
+"verified": true,
+"h": [
+"206006a11f233b9a"
+],
+"a": [
+"ebe86f9f6c9c6639"
+]
+},
+{
+"id": "f5c1a46f-21e6-4b06-b212-2dc55b699497",
+"name": "driver_290bc782.sys",
+"cat": "m",
+"verified": true,
+"h": [
+"290bc7822da41f0b"
+],
+"a": [
+"d1598c68202647a9"
+]
+},
+{
+"id": "495f0f36-c5e0-467d-8115-b5bdbe7ff686",
+"name": "driver_312c83a9.sys",
+"cat": "m",
+"verified": true,
+"h": [
+"312c83a99928c30c"
+],
+"a": [
+"966cc215b2b8eb69"
+]
+},
+{
+"id": "e7fd8ffc-ab37-4a7b-8dc9-fc7432fbacae",
+"name": "driver_4d8bc539.sys",
+"cat": "m",
+"verified": true,
+"h": [
+"4d8bc539ca7c72e5"
+],
+"a": [
+"0dc9021f0c02e18f"
+]
+},
+{
+"id": "b660d253-2b60-46c5-b95a-c354aa5eb154",
+"name": "driver_4f9b5a2f.sys",
+"cat": "m",
+"verified": true,
+"h": [
+"4f9b5a2fe29c436a"
+],
+"a": [
+"e38eb95fd1593c73"
+]
+},
+{
+"id": "85335187-dae0-4f06-acea-209efaf74973",
+"name": "driver_4fc254af.sys",
+"cat": "m",
+"verified": true,
+"h": [
+"4fc254af8ebfa6fc"
+],
+"a": [
+"628c559f9f5de53c"
+]
+},
+{
+"id": "647f72e7-f378-4908-946c-5e45fab448e8",
+"name": "driver_5c308aed.sys",
+"cat": "m",
+"verified": true,
+"h": [
+"5c308aede12fefb8"
+],
+"a": [
+"3768122b8ab7a518"
+]
+},
+{
+"id": "0215d6d6-e0c4-4a11-bd3a-40511f89d736",
+"name": "driver_5d61e4ea.sys",
+"cat": "m",
+"verified": true,
+"h": [
+"5d61e4ea1b1294d5"
+],
+"a": [
+"f06493341f9f16b9"
+]
+},
+{
+"id": "04eefdf4-448d-45bb-87fc-93f263fc77f4",
+"name": "driver_668c5bea.sys",
+"cat": "m",
+"verified": true,
+"h": [
+"668c5bead3c7fcd9"
+],
+"a": [
+"f43b0b9a1d1445ba"
+]
+},
+{
+"id": "5fb86651-c152-404a-9a2f-0f54b0d2bb55",
+"name": "driver_77225a99.sys",
+"cat": "m",
+"verified": true,
+"h": [
+"77225a99b2e0e2b4"
+],
+"a": [
+"8e681ed97f08f8dc"
+]
+},
+{
+"id": "af8ef3c0-8686-4112-992b-86587a4a9060",
+"name": "driver_82d928c5.sys",
+"cat": "m",
+"verified": true,
+"h": [
+"82d928c586159342"
+],
+"a": [
+"79d48dd02d288dc1"
+]
+},
+{
+"id": "e1c29414-5b5b-44f4-84cc-e6f55d9a23c6",
+"name": "driver_85ca0dcd.sys",
+"cat": "m",
+"verified": true,
+"h": [
+"85ca0dcdc52709de"
+],
+"a": [
+"38050334f2043b6f"
+]
+},
+{
+"id": "4c4e7664-af86-4483-858a-f59346f3d304",
+"name": "driver_930da474.sys",
+"cat": "m",
+"verified": true,
+"h": [
+"930da474a6d1be97"
+],
+"a": [
+"16aca71339240826"
+]
+},
+{
+"id": "1106fe7a-b78b-4edf-85c0-6208979f380b",
+"name": "driver_981d03e1.sys",
+"cat": "m",
+"verified": true,
+"h": [
+"981d03e19f14de0c"
+],
+"a": [
+"e7ff6a8a70471991"
+]
+},
+{
+"id": "f694c0e1-b75d-4c41-acbd-a87b72d8abe4",
+"name": "driver_a6deeea6.sys",
+"cat": "m",
+"verified": true,
+"h": [
+"a6deeea6607a7da9"
+],
+"a": [
+"65205e494d01e07c"
+]
+},
+{
+"id": "09d2e61d-e041-4ec8-ab7b-385848456a36",
+"name": "driver_ab811ca5.sys",
+"cat": "m",
+"verified": true,
+"h": [
+"ab811ca59a8a8e92"
+],
+"a": [
+"7e82d60575309a6b"
+]
+},
+{
+"id": "51a44484-8bcc-4150-8b94-4a755cff0af8",
+"name": "driver_b4f33ffe.sys",
+"cat": "m",
+"verified": true,
+"h": [
+"b4f33ffef069c18e"
+],
+"a": [
+"ea7440064405fb9d"
+]
+},
+{
+"id": "dbfcce10-76a3-44a4-a9b8-d7126152a235",
+"name": "driver_bfcbc010.sys",
+"cat": "m",
+"verified": true,
+"h": [
+"bfcbc010432a8971"
+],
+"a": [
+"a282ba45dd372720"
+]
+},
+{
+"id": "f6c08b8a-1d25-4bf1-9d4f-5368c1f6cfe7",
+"name": "driver_c3d48ddd.sys",
+"cat": "m",
+"verified": true,
+"h": [
+"c3d48dddef790a45"
+],
+"a": [
+"28b39c57628cb12c"
+]
+},
+{
+"id": "8697785a-d088-42a7-ac25-b5c8a3b22664",
+"name": "driver_d1ea9e16.sys",
+"cat": "m",
+"verified": true,
+"h": [
+"d1ea9e16cefbec53"
+],
+"a": [
+"4143a5bbea0d303c"
+]
+},
+{
+"id": "576bb95a-f15e-4a0d-bcee-08791e1504e2",
+"name": "driver_d9f15d91.sys",
+"cat": "m",
+"verified": true,
+"h": [
+"d9f15d91397d1c8d"
+],
+"a": [
+"2559a34af1cc5cd6"
+]
+},
+{
+"id": "11a73c42-26aa-446b-8560-43eecb265091",
+"name": "driver_e1123b59.sys",
+"cat": "m",
+"verified": true,
+"h": [
+"e1123b59a801e243"
+],
+"a": [
+"4eaf2205cdd189cc"
+]
+},
+{
+"id": "14e51012-5429-483e-9423-49778c3bd1c2",
+"name": "driver_ef9d653a.sys",
+"cat": "m",
+"verified": true,
+"h": [
+"ef9d653aaa2e629b"
+],
+"a": [
+"9088392c38d6b8b7"
+]
+},
+{
+"id": "da066835-f37c-40bf-86bb-d77ad45c7f30",
+"name": "driver_fdd16a94.sys",
+"cat": "m",
+"verified": true,
+"h": [
+"fdd16a94a71644a8"
+],
+"a": [
+"75aa0f984fdc2d0e"
+]
+},
+{
+"id": "cb9f4425-66de-4371-a3df-3aeec1fda65c",
+"name": "driver_win10.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"70c9f9e8dcbba700",
+"97550af2414d6c9b",
+"c4179ed787aab61d"
+],
+"a": [
+"3daf472b3315397d",
+"76c226cbabd9c94c"
+]
+},
+{
+"id": "b3f7c8d2-4a19-4e5b-9d6c-2f8e1a3b7c04",
+"name": "driverscloud_amd64.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"2bc72d11fa0beda2"
+],
+"a": [
+"52dd5cb7c2ed6c3b"
+]
+},
+{
+"id": "399fb787-5b06-46f0-86cb-dff7374bb015",
+"name": "dsark64.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"35035495a36f8537",
+"86127dbc92e28963",
+"a22358cb2fb1aa33",
+"cd3d1a2e119cbbb4"
+],
+"a": [
+"22285768c76fc7cf",
+"6063b173d33ebb51",
+"df537edc19e05fa4",
+"e778dc770a0a85df"
+]
+},
+{
+"id": "a2177b22-0401-4c31-8ae4-40a7e2a53653",
+"name": "dtr_ec.sys",
+"cat": "v",
+"verified": false,
+"h": [
+"d6cc311cd7f82325"
+],
+"a": []
+},
+{
+"id": "847e6aa7-ce2d-4f4a-aa6c-a00c5f0ad728",
+"name": "dxiw8ez9ayxqyzgm.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"c3ea9a13da6f1372"
+],
+"a": [
+"8fc25a8624138b00"
+]
+},
+{
+"id": "c00f818c-1c90-4b47-bc29-fb949f6efb65",
+"name": "e29f6311ae87542b3d693c1f38e4e3ad.sys",
+"cat": "m",
+"verified": true,
+"h": [
+"d25b5e4d07f594c6"
+],
+"a": [
+"3db84cbf299307b1"
+]
+},
+{
+"id": "4f2edf45-b135-404f-bedc-9583f0bae574",
+"name": "e939448b28a4edc81f1f974cebf6e7d2.sys",
+"cat": "m",
+"verified": true,
+"h": [
+"29d765e29d2f06eb"
+],
+"a": [
+"5a7bde3c194e8407"
+]
+},
+{
+"id": "afb8bb46-1d13-407d-9866-1daa7c82ca63",
+"name": "echo_driver.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"1aed62a63b4802e5",
+"9165d4f3036919a9",
+"a41e9bb037cf1dc2",
+"ada2b855757c9062",
+"ea3c5569405ed02e"
+],
+"a": [
+"2e100aa891445f18",
+"4160dae22484062c",
+"48dc7fd16aacdc87",
+"92f9d73cec5ab335",
+"b3c9af8c4be8f62d"
+]
+},
+{
+"id": "0f749d4e-145e-4b8e-bea6-47003d228043",
+"name": "ecsiodriverx64.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"270547552060c6f4",
+"7de1ce434f957df7"
+],
+"a": [
+"5cbe195ef5e86f70",
+"9452b5577681c74d"
+]
+},
+{
+"id": "8c2df58f-1e02-4911-ad40-3fa4ed1f4333",
+"name": "ef0e1725aaf0c6c972593f860531a2ea.sys",
+"cat": "m",
+"verified": true,
+"h": [
+"f0474e76cfd36e37"
+],
+"a": [
+"3fb37ecca8742677"
+]
+},
+{
+"id": "f654ad84-c61d-477c-a0b2-d153b927dfcc",
+"name": "eio.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"1fac3fab8ea2137a",
+"b17507a3246020fa",
+"cf69704755ec2643",
+"f4c7e94a7c2e49b1"
+],
+"a": [
+"047c1d5bb80826a6",
+"72b36c64f0b349d7",
+"d4e7335a177e4768"
+]
+},
+{
+"id": "7a722cd5-69ec-4680-9f20-9387f249a891",
+"name": "elbycdio.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"238046cfe126a1f8",
+"2fbbc276737047cb",
+"5cfad3d473961763",
+"8137ce22d0d0fc5e",
+"82fbcb371d53b8a7",
+"8f68ca89910ebe9d",
+"9679758455c69877",
+"ada4e42bf5ef58ef",
+"c8eaa5e6d3230b93",
+"f85eb576acb5db0d"
+],
+"a": [
+"262268f21c789c2b",
+"86236392bb2cc771",
+"8907c476440abdd7",
+"911541d26b605a97",
+"a3cf1a6edd205e04",
+"c1bbe628f7952841",
+"d378162a47648bed",
+"e35d09a903d76810",
+"e85d36ca271c4d65"
+]
+},
+{
+"id": "855ade1f-8a9e-4c9d-ab8e-d7e409609852",
+"name": "elbycdio.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"033c4634ab1a43bc",
+"07af8c5659ad2932",
+"0dc4ff96d7e7db69",
+"1228d0b6b4f90738",
+"16b591cf5dc1e728",
+"1f15fd9b81092a98",
+"238046cfe126a1f8",
+"2fbbc276737047cb",
+"3e85cf32562a47d5",
+"51480eebbbfb6841",
+"5cfad3d473961763",
+"7048d90ed4c83ad5",
+"7227377a47204f8e",
+"7cf756afcaf2ce4f",
+"8137ce22d0d0fc5e",
+"828a18b16418c021",
+"82fbcb371d53b8a7",
+"83a1fabf782d5f04",
+"8f68ca89910ebe9d",
+"9679758455c69877",
+"98ec7cc994d26699",
+"9ca586b49135166e",
+"ada4e42bf5ef58ef",
+"af16c36480d806ad",
+"b11e109f6b3dbc8a",
+"b9ad7199c00d477e",
+"c8eaa5e6d3230b93",
+"d80714d87529bb0b",
+"eea53103e7a5a55d",
+"f42eb29f5b2bcb2a",
+"f85eb576acb5db0d",
+"fed0fe2489ae8079"
+],
+"a": [
+"07e8a7f0fcc8be78",
+"197896f4764d0c9e",
+"253a549a1e13a5a7",
+"262268f21c789c2b",
+"32d6b047b0489421",
+"34d55c87feec5eeb",
+"3bf4f8cb26ba38e5",
+"45b7ec74cc786519",
+"4c812acb46a9d4b2",
+"5504258361f72faa",
+"633ae4822602acd2",
+"72876e44135f9b49",
+"86236392bb2cc771",
+"8907c476440abdd7",
+"911541d26b605a97",
+"992eb53173902945",
+"a233680b53bcdfba",
+"a3cf1a6edd205e04",
+"ad5418a4b5edf1c9",
+"b7614d88ed04e2d3",
+"c155197986db77be",
+"c1bbe628f7952841",
+"c4fc8f04721363f4",
+"d378162a47648bed",
+"e35d09a903d76810",
+"e85d36ca271c4d65",
+"fe50be756c689ef5"
+]
+},
+{
+"id": "205721b7-b83b-414a-b4b5-8bacb4a37777",
+"name": "elrawdsk.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"4744df6ac02ff0a3",
+"5a826b4fa10891cf"
+],
+"a": [
+"29a2ae6439381ea2",
+"98a55dc61046f450"
+]
+},
+{
+"id": "3bec7340-bd8b-43ae-8569-d81a66f01dda",
+"name": "ene.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"16768203a471a19e",
+"175eed7a4c6de9c3",
+"810513b3f4c8d29a",
+"910aa4685c735d8c"
+],
+"a": [
+"795e5774aefd7420",
+"91b0fdd5bfc596b2",
+"995284d05f947e2d",
+"ebbaa44277a3ec6e"
+]
+},
+{
+"id": "90ecbbf7-b02f-424d-8b7d-56cc9e3b5873",
+"name": "eneio64.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"38c18db050b0b2b0",
+"9ee33ffd80611a13"
+],
+"a": [
+"795e5774aefd7420",
+"b45d78a6780f1251"
+]
+},
+{
+"id": "9b65dba4-81a0-48cc-8ff0-a4f353881062",
+"name": "eneio64.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"9fc29480407e5179"
+],
+"a": [
+"ebbaa44277a3ec6e"
+]
+},
+{
+"id": "3dc0b91e-6afe-4938-ad9a-2cdf10c2c1e6",
+"name": "energydriver.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"382cb4c37fdcb2e2",
+"6665b05e6fd430b7"
+],
+"a": [
+"2b20a6459b6ad99e",
+"ebe03e9a6e5db969"
+]
+},
+{
+"id": "d64167b6-f281-41d8-9535-6cb925e77aec",
+"name": "enetechio64.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"06bda5a1594f7121"
+],
+"a": [
+"865e4bc7290fc3b3"
+]
+},
+{
+"id": "18935808-e00c-4b75-a7fc-03e409a7570e",
+"name": "enportv.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"d42f1b420747b825"
+],
+"a": [
+"46663d7d250954a5"
+]
+},
+{
+"id": "0e8da43d-92e0-43f9-bc34-50a7d15b34bd",
+"name": "etdsupp.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"f744abb99c97d98e"
+],
+"a": [
+"c9532a354c24fd25"
+]
+},
+{
+"id": "02bbc006-a4a4-438f-9b6c-4382303f6b45",
+"name": "evga_kernel_driver-x64.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"33da2ce240b4559c"
+],
+"a": [
+"5cb98f5d5ebd97fa"
+]
+},
+{
+"id": "17a1ad58-ecf3-4dea-b1ca-336880d15256",
+"name": "f.sys",
+"cat": "m",
+"verified": true,
+"h": [
+"54942b92790dc0b8"
+],
+"a": [
+"25819a8c8f2ebcee"
+]
+},
+{
+"id": "31686f0e-3748-48c2-be09-fc8f3252e780",
+"name": "fairplaykd.sys",
+"cat": "v",
+"verified": false,
+"h": [
+"9f4ce6ab5e8d44f3"
+],
+"a": [
+"66d59e646f3965bc"
+]
+},
+{
+"id": "619953be-2115-4da2-bb59-603fcf93a3d2",
+"name": "fastdumpx64.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"9cb90643674a941b"
+],
+"a": [
+"32157838040ddbd0"
+]
+},
+{
+"id": "dc82ae79-d3e2-439a-a4c7-ec1f23e1261b",
+"name": "fbiosdrv.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"1955a346d1e414f3",
+"23a99ab2bd0ad069",
+"23b2615f9417d654",
+"25848f00e6cc7f5b",
+"444f9593bcbdaca3",
+"5c4772d82a13d416",
+"678fe5aa24a610ef",
+"6e06493619cf1358",
+"e07be5f25f16a4af"
+],
+"a": [
+"13f85a2966610799",
+"535c85ce3b60c64d",
+"af0b10dd5b8970b6",
+"ca1c24baafb81908",
+"e44bb3ab324b7278"
+]
+},
+{
+"id": "c7f76931-e24c-4d94-9e1f-5a083da581b4",
+"name": "fd3b7234419fafc9bdd533f48896ed73_b816c5cd.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"274340f7185a0cc0"
+],
+"a": [
+"cac6f11d37bf2438"
+]
+},
+{
+"id": "f650dfc3-d3a1-4a9a-8b71-c599d1f9579c",
+"name": "fdmcjhjyxziti.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"177227f68cc28ee7"
+],
+"a": [
+"14deaf2260590497"
+]
+},
+{
+"id": "8858c9c8-e570-41ed-a5cc-054d9eb51d40",
+"name": "fekern.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"009a13eeea05c09c",
+"16f68c6e527aacd8",
+"d5b353dc323c12f4"
+],
+"a": [
+"33ca5d851b35c1f9",
+"6b1c5fefca3f4ca9",
+"e410d3084e4d52c6"
+]
+},
+{
+"id": "f16f82de-1ad0-47d8-a869-2c10ed25d9f1",
+"name": "fh-ethercat_dio.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"8001d7161d662a6f",
+"ae71f40f06edda42"
+],
+"a": [
+"039f442ffbda7dec",
+"5e7b92e6a1f656a7"
+]
+},
+{
+"id": "75a933b4-82d8-4eb8-8ed5-a0a2178630a3",
+"name": "fiddrv.sys",
+"cat": "v",
+"verified": false,
+"h": [],
+"a": [
+"97b976f7e7e5df7a"
+]
+},
+{
+"id": "64f3d4b0-6d2b-4275-b3d4-15d092af4092",
+"name": "fiddrv64.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"4bf4cced4209c73a"
+],
+"a": [
+"feef191064d18b6f"
+]
+},
+{
+"id": "e6338692-90e0-41b1-9481-a47e0df144ad",
+"name": "fidpcidrv.sys",
+"cat": "v",
+"verified": false,
+"h": [],
+"a": [
+"7b7e0e1453e73305",
+"7fb0f6fc5bdd22d5"
+]
+},
+{
+"id": "a005e057-c84f-47cd-9b4b-5b1e51a06ab4",
+"name": "fidpcidrv64.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"3ac5e01689a3d745"
+],
+"a": [
+"7fb0f6fc5bdd22d5"
+]
+},
+{
+"id": "af98f6e6-f19e-4705-a7b9-e7ee7377447b",
+"name": "fildds.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"f8c07b6e2066a5a2"
+],
+"a": [
+"2d345b048fabc9d2"
+]
+},
+{
+"id": "1b169424-8871-43a6-bff1-d87209a6271f",
+"name": "filelock.sys",
+"cat": "v",
+"verified": false,
+"h": [
+"3f4c8f8ddcf28380"
+],
+"a": [
+"0849e3fa9e384d7f"
+]
+},
+{
+"id": "ba91bce3-2cf9-4c44-bbd8-1170a44d23db",
+"name": "filnk.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"ae55a0e93e5ef394"
+],
+"a": [
+"2fa50ee8ed9d5c91"
+]
+},
+{
+"id": "9d4358c3-5d6e-48a0-971e-e2ad7724c106",
+"name": "filwfp.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"490cfbb540dcd70b"
+],
+"a": [
+"d253561067550539"
+]
+},
+{
+"id": "2e47cd6a-30a2-4790-9f9c-9de7b0d7bf60",
+"name": "fjfwupgd.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"30ee861d6d34db31"
+],
+"a": [
+"0f753015dfb54e11"
+]
+},
+{
+"id": "70a7693f-2880-47a0-90f2-9703f2b4cab3",
+"name": "fortimon3.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"6f131b58dfe47cb7"
+],
+"a": [
+"47bf6eb5e5e30b73"
+]
+},
+{
+"id": "7f52f435-d217-4c13-98a4-4fdc6c8516c8",
+"name": "foxkedriver64.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"eb81e127e7a46c80"
+],
+"a": [
+"0c0e58989b97e309"
+]
+},
+{
+"id": "9543c507-9b10-4de8-89b9-42a4f24c99ec",
+"name": "fpcie2com.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"17942865680bd3d6",
+"32bd0edb9daa6017",
+"81fbc9d02ef9e056",
+"b1920889466cd505",
+"ebf0e56a1941e3a6",
+"faa7aaec1df5ef6b"
+],
+"a": [
+"0327ed69df7cb167",
+"1970400679c3ae70",
+"3f36bc2327a34da5",
+"4ea2a3a6edb3c772",
+"52478f3ddd3d0b9e",
+"65cf1a886b3e3ec8"
+]
+},
+{
+"id": "ddbd60c3-0611-4a59-894d-aec84203906f",
+"name": "full.sys",
+"cat": "v",
+"verified": false,
+"h": [],
+"a": [
+"0988d366572a57b3"
+]
+},
+{
+"id": "c1265ee4-aed4-4e65-ac54-c64deb5e3b28",
+"name": "fur.sys",
+"cat": "m",
+"verified": true,
+"h": [
+"0d10c4b2f56364b4"
+],
+"a": [
+"aab97fb324c883f1"
+]
+},
+{
+"id": "271ace20-2f68-4695-9579-0d4de8cb4fe6",
+"name": "gamedriverx64.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"2005e9afa51b7918",
+"4ea893c2da9f6059",
+"9d396b83647f5233",
+"9ddae47ff968343a",
+"b6628d201c2a68d2",
+"c0db95a62e50f3a2",
+"ca22e593362a8fa4",
+"e55bfbb979143c6d",
+"f90cab0c3b815916",
+"fd08ac9522658543"
+],
+"a": [
+"46f2db2a8012348e",
+"6fa8262990fbc2a1",
+"80ddb4d95feb9a00",
+"92d63f2677a536c8",
+"a002fde686315a74",
+"a9c149018c802d3f",
+"d579aa7b6da91da0"
+]
+},
+{
+"id": "86b520f6-cc90-4488-b343-168cad88010d",
+"name": "gameink.sys",
+"cat": "v",
+"verified": false,
+"h": [],
+"a": [
+"44a0599defea3513"
+]
+},
+{
+"id": "067589f2-4f29-4dc4-bd50-a2e2ee57b25f",
+"name": "gametersafe.sys",
+"cat": "v",
+"verified": false,
+"h": [],
+"a": [
+"3e9b62d2ea2be50a"
+]
+},
+{
+"id": "1ab1ec8c-1231-4ba4-8804-4a2cda103bb8",
+"name": "gametersafe.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"e2ec3b2a93c473d8"
+],
+"a": [
+"3e9b62d2ea2be50a"
+]
+},
+{
+"id": "2bea1bca-753c-4f09-bc9f-566ab0193f4a",
+"name": "gdrv.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"31f4cfb4c71da441",
+"88992ddcb9aaedb8",
+"ff6729518a380bf5"
+],
+"a": [
+"34da66774ba09c4a",
+"9c0e80958b907c8d"
+]
+},
+{
+"id": "613b8509-18c0-4720-b489-736776b6713e",
+"name": "gdrv.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"092d04284fdeb676",
+"0ce40a2cdd3f45c7",
+"133e542842656197",
+"17927b93b2d6ab42",
+"26c28746e9473898",
+"6f1fc8287dd8d724",
+"81aafae4c4158d0b",
+"8b92cdb91a2e2fab",
+"cfc5c585dd4e592d",
+"f4ff679066269392"
+],
+"a": [
+"1251eef40b877fd3",
+"12ae98c0f1d7209c",
+"1bd6a40e294f4f74",
+"35b1fdfa5cc9bb4a",
+"3ede3c99d8a04923",
+"9c0e80958b907c8d",
+"b213524b22aadcc2",
+"b5433ec27586bdd8",
+"bb0063e65c44da66",
+"c92d943a465e20f5"
+]
+},
+{
+"id": "e769d1f6-8a38-426f-b5e7-447241204ee1",
+"name": "gedevdrv.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"51145a3fa8258aac",
+"a369942ce8d4b70e",
+"ae73dd357e5950fa",
+"cac5dc7c3da69b68"
+],
+"a": [
+"1dcdd1efab9abc25",
+"33494ed37d4be23b",
+"8a228c751d1664b3",
+"d9cbdfc10ba743d5"
+]
+},
+{
+"id": "0fc0563c-de9f-41d8-806a-748e04d57365",
+"name": "gftkyj64.sys",
+"cat": "m",
+"verified": true,
+"h": [
+"9b1b15a3aacb0e78"
+],
+"a": [
+"cd66e893300e7e59"
+]
+},
+{
+"id": "13d67487-8c65-47bb-a3d3-d799b5f7533b",
+"name": "ggprotect64.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"0aa69aee93c6be9b"
+],
+"a": [
+"54fd07a69bd4c9a8"
+]
+},
+{
+"id": "1e69f91e-4ec5-4c6a-b4a4-2279808b6545",
+"name": "gibepext.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"912ee11b2ea9d305"
+],
+"a": [
+"59dca87987273c41"
+]
+},
+{
+"id": "50bbae3f-f6d8-4881-8fd7-a70002d52841",
+"name": "giveio.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"94c3294bb9e14b07"
+],
+"a": [
+"daf4d9df4b1e64ca"
+]
+},
+{
+"id": "52ded752-2708-499e-8f37-98e4a9adc23c",
+"name": "glckio2.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"e5b0772be02e2bc8"
+],
+"a": [
+"47489362609fa9bd"
+]
+},
+{
+"id": "868c6920-f6cb-4088-8277-095a1358abe1",
+"name": "glckio2.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"3a5ec83fe670e5e2",
+"61a1bdddd3c512e6"
+],
+"a": [
+"25a0854ef48a4dfb",
+"47dba240967fd008"
+]
+},
+{
+"id": "90df671c-a903-49bd-ac62-c124d4f6901d",
+"name": "globalvistaventures_v3.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"7ccb02b9dc8bb46e"
+],
+"a": [
+"81b5ec019957fd1b"
+]
+},
+{
+"id": "7ce8fb06-46eb-4f4f-90d5-5518a6561f15",
+"name": "gmer64.sys",
+"cat": "m",
+"verified": true,
+"h": [
+"0052aa88e42055a2",
+"18c909a2b8c5e168"
+],
+"a": [
+"3913d9754b78182a"
+]
+},
+{
+"id": "c2ed6a76-95ad-45fd-97d4-b55deefb3e32",
+"name": "gofly64.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"2fdfdd13a0c548bb"
+],
+"a": [
+"4d0f2253d787ef07"
+]
+},
+{
+"id": "6736cbe7-33ea-4488-b464-231c0b8d1049",
+"name": "gpcidrv64.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"655110646bff890c"
+],
+"a": [
+"c53b5f071de2bbc0"
+]
+},
+{
+"id": "0d6f1b0f-b94d-4254-b3bb-49de61246260",
+"name": "gpu-z.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"f9418b5e90a23533"
+],
+"a": [
+"06967882fae2160c"
+]
+},
+{
+"id": "b0dedc3f-6e4b-497a-aade-390cbf4beebb",
+"name": "gtckmdfbs.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"0abca92512fc98fe",
+"4b465faf013929ed",
+"e6023b8fd2ce4ad2",
+"e6d1ee0455068b74",
+"edbb23e74562e98b"
+],
+"a": [
+"1eff553cab0e6db5",
+"37b0aaf4e3cdc9d4",
+"5d8a10b966e30ee6",
+"cf63f518c9e45fe8"
+]
+},
+{
+"id": "56cdac8e-d87d-49c8-b281-6e096c2390d1",
+"name": "gvcidrv64.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"a2353030d4ea3ad9",
+"f85784fa8e7a7ec8"
+],
+"a": [
+"dc8a1cf5402f95d6"
+]
+},
+{
+"id": "7c83cb1a-a5ab-4ea0-aa69-0e9a1d09a82f",
+"name": "gvcidrv64.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"42f0b036687cbd77"
+],
+"a": [
+"2ff09bb919a99090"
+]
+},
+{
+"id": "24d8bef2-379c-4a27-bd2d-4f13136f3476",
+"name": "hardwaremon-x86.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"14807ce592bf8f12"
+],
+"a": [
+"6bfb88d3563e28e2"
+]
+},
+{
+"id": "9771266b-72e2-4ed3-ac14-1ac25dc5fb25",
+"name": "hax.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"6272aa047c054424",
+"7e2e727d71baa430",
+"a17b6c35f161f933",
+"b1b502bfac0509b3",
+"b68e8cd643e9d28b",
+"c5a1957b8fcdcaa1",
+"d91272678e1adede",
+"df22e797390c7cc4",
+"e6d2868eeaaf315c"
+],
+"a": [
+"3aa4f0976b805375",
+"48503feae3f95caa",
+"584f0375649c970b",
+"5983d13ccedf9d43",
+"5e39ac13f9fadb4e",
+"7dc421f6a683f5b4",
+"964cd4d1cb9a2aaf",
+"d533f5690055901f",
+"efd475a4bb291c35"
+]
+},
+{
+"id": "a2a53148-ff02-4d63-9269-e47966431c62",
+"name": "heysafe_drv.sys",
+"cat": "m",
+"verified": true,
+"h": [
+"a188993dd8cac662"
+],
+"a": [
+"46a0fd304b596f1e"
+]
+},
+{
+"id": "73bd234a-6c4f-4304-9e7d-5bc7a3f263e2",
+"name": "hlpdrv.sys",
+"cat": "m",
+"verified": true,
+"h": [
+"bd1f381e5a3db22e"
+],
+"a": [
+"a22d5d42dd0cdae0"
+]
+},
+{
+"id": "e42cd285-4dda-4086-a696-93ab1d6f17ca",
+"name": "hostnt.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"07b6d69bafcfd767"
+],
+"a": [
+"8920dedd3c5488ec"
+]
+},
+{
+"id": "da6709ab-3b7a-445d-9a47-e8b4141d4133",
+"name": "hp64vision.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"c1e11e2012216b54"
+],
+"a": [
+"96966130b8e6fd63"
+]
+},
+{
+"id": "19f13965-7078-4c19-a2e3-71ab8b77a9b7",
+"name": "hp_swtools_driver.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"bf07c46effde8b6b"
+],
+"a": [
+"6c9cf15e82c22d90"
+]
+},
+{
+"id": "080ff223-f8e0-49c0-a7b5-e97349cf81a0",
+"name": "hpportiox64.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"c5050a2017490fff"
+],
+"a": [
+"35b31c96194d78cb"
+]
+},
+{
+"id": "13637210-2e1c-45a4-9f76-fe38c3c34264",
+"name": "hpportiox64.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"a4680fabf606d658"
+],
+"a": [
+"4582adb2e67eebaf"
+]
+},
+{
+"id": "2d7c96d3-2d6c-44cd-a8a1-5239f571a24a",
+"name": "hw.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"fd388cf1df06d419"
+],
+"a": [
+"734b74798a680d2e"
+]
+},
+{
+"id": "5076e737-6744-4266-bef7-bceda65050d6",
+"name": "hw.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"0483b32f9544e9c3"
+],
+"a": [
+"b0ed869a98c4cc2f"
+]
+},
+{
+"id": "5969b6dc-b136-480e-a527-3cb2ea2f0da9",
+"name": "hw.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"4880f40f2e557cff",
+"55963284bbd5a329",
+"6a4875ae86131a59",
+"fd388cf1df06d419"
+],
+"a": [
+"25bc1b72ba609267",
+"615a7c647eba3f2d",
+"734b74798a680d2e"
+]
+},
+{
+"id": "2c7d54ff-7b49-4da8-ae77-00ac6fa2944f",
+"name": "hwauidoos2ec.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"10fb4c4b93e1a2e7",
+"13a2a2c57025c06a",
+"5abe477517f51d81",
+"90d2e9e994ed8e96"
+],
+"a": [
+"0539116b397996d7",
+"097e26ab94ce6ac3",
+"bc01d15c1c338802",
+"e6b0e121123bab1b"
+]
+},
+{
+"id": "f92f4c60-b39c-4726-ba74-dcab7f653ae2",
+"name": "hwdetectng.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"2f8b68de1e541093",
+"43136de6b77ef85b",
+"d45600f3015a54fa"
+],
+"a": [
+"39b8c4549fcf28f4",
+"c92df36fa57fd215",
+"e38c1b19e1bef9be"
+]
+},
+{
+"id": "2225128d-a23f-434a-aaee-69a88ea64fbd",
+"name": "hwinfo32.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"1b17d12076d047e7",
+"4ac08a6035cfcafd",
+"4e54e98df13110aa",
+"6701433861742c08",
+"6e9e9e0b9a23deec",
+"7125c9831a52d89d",
+"76af3f9fa111d694",
+"7702f240800528d8",
+"8dcec67a1f490398",
+"ec9bd7fb90c3a2aa",
+"ff1ccef7374a1a50"
+],
+"a": [
+"02f63773cdd991c8",
+"13d7c729c019c1c5",
+"3bf77c52cc0e6b1b",
+"3e62730949b6cbba",
+"52b9302507bccd7e",
+"742b102cc69403c6",
+"80b2c44b2cdb74ba",
+"a082cdb569b9f1f8",
+"c191c7d4ec03c4ef",
+"c44b807e14e5da43",
+"de09000bb9f5f81f"
+]
+},
+{
+"id": "080a834f-3e19-4cae-b940-a4ecf901db28",
+"name": "hwinfo64i.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"33c6c622464f80a8"
+],
+"a": [
+"548c44566d19ba09"
+]
+},
+{
+"id": "3ab0d182-6365-47a7-89f4-34121e889503",
+"name": "hwos2ec10x64.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"bb1135b51acca834",
+"c4e93449453cf67c"
+],
+"a": [
+"30de6a51d0a56e8d",
+"ab494aba56e9ea7b"
+]
+},
+{
+"id": "e4098d7e-78b3-4da1-96cb-68b27f245e02",
+"name": "hwos2ec7x64.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"b179e1ab6dc0b1ae"
+],
+"a": [
+"b78cb190a4968d06"
+]
+},
+{
+"id": "81211b5b-36a7-41d6-a6e3-8e43cf7d0405",
+"name": "hwrwdrv.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"017933be6023795e"
+],
+"a": [
+"579b30aab603eb66"
+]
+},
+{
+"id": "e4609b54-cb25-4433-a75a-7a17f43cec00",
+"name": "hwrwdrv.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"21ccdd306b5183c0"
+],
+"a": [
+"d852810a7319e324"
+]
+},
+{
+"id": "c2e98102-2055-48f0-9449-3e7a7f2c0ffe",
+"name": "idmtdi.sys",
+"cat": "m",
+"verified": true,
+"h": [
+"08c4b75a9b715647",
+"2c1b65c2988b3371",
+"2cd7a0c4e8d24404",
+"3855b2df32e0eede",
+"4421ff85aacbcc36",
+"44ebb0f534e7cdfe",
+"7af2ff5d405cf9cd",
+"94b87b1cdaf1d86c",
+"ce106afd6a9996ac"
+],
+"a": [
+"289761eef2976b00",
+"2e6b039e10d2b93f",
+"4a61add64bbb08af",
+"af5a2122b55ee9d8",
+"d40f6a680914df8c",
+"dd41e9a82e7be92a",
+"dee8dbe00a809e5e",
+"e8c5227d8827405e",
+"fa96eca78a57b779"
+]
+},
+{
+"id": "79e1e3d4-36d0-4325-8d9c-c6e69b6084da",
+"name": "immunetutildriver.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"2e270063af92a4f3"
+],
+"a": [
+"df809d2034204821"
+]
+},
+{
+"id": "45b0de20-b3cc-4604-a428-175ea092cd39",
+"name": "inetcache.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"21996ff297cfd67e"
+],
+"a": [
+"cab9f96d4a105d5d"
+]
+},
+{
+"id": "97fa88f6-3819-4d56-a82c-52a492a9e2b5",
+"name": "inpout32.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"16360ead229b13de",
+"7db320e49139f636",
+"945ee05244316ff2",
+"b8ded5e10dfc9974",
+"cfab93885e5129a8"
+],
+"a": [
+"4530235508b99dff",
+"e288439705d9be2c",
+"fb2e8e98a58329e8"
+]
+},
+{
+"id": "91ff1575-9ff2-46fd-8bfe-0bb3e3457b7f",
+"name": "inpoutx64.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"2d83ccb1ad9839c9",
+"f581decc2888ef27",
+"f8965fdce668692c"
+],
+"a": [
+"9f70169f9541c8f5",
+"d61ce5874adb89b4"
+]
+},
+{
+"id": "c08c03ff-a7b7-4282-a9fc-265ae88dc244",
+"name": "ioaccess.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"b78eb7f12ba71818",
+"b9e0c2a569ab0274"
+],
+"a": [
+"5868cb3bf5d5a923",
+"f82cde6dc693a4ac"
+]
+},
+{
+"id": "00755879-eeb3-4a70-9df6-c4e8ff561cdc",
+"name": "iobios64.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"314a51fcf6e37eb8"
+],
+"a": [
+"d73c3cac633b3a6b"
+]
+},
+{
+"id": "e368efc7-cf69-47ae-8204-f69dac000b22",
+"name": "iobitunlocker.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"0209934453e9ce60",
+"0aff83f28d70f425",
+"11bc55c0771d6922",
+"29cf2d374d7afe00",
+"2b33df9aff7cb99a",
+"2ba404c50684d59b",
+"507724d96a54f3e4",
+"5ea5f339b2e40dea",
+"698353791261d5a9",
+"7a1feb8649a5c067",
+"831b62145c215579",
+"969f73a1da331e43",
+"a38c26c0754f6c93",
+"a7416a7d9573f1d8",
+"a92d2736c8cd9919",
+"b0dd55b4dc7e561d",
+"b6ae324b84a4632c",
+"c2e1a3dd0dfb3477",
+"c79a2bb050af6436",
+"d3e95b8d8cbb0c4c",
+"d8096325bfe81b09",
+"e41d4fd99252fcf9",
+"f85cca4badff17d1",
+"faa9aa7118ecf9bb"
+],
+"a": [
+"14e6f0d5f93dc524",
+"198a4dc1c4bd7eff",
+"1fe70267698ba600",
+"3ee89c1e8738d465",
+"5f4b06327ffbec2a",
+"773dc9256c4eada1",
+"89d96210bf36a88a",
+"a298cc166fe3bac9",
+"afc1873543735d62",
+"c025ec72d4b8297e",
+"ce12d9c2996a6626",
+"e0aff24a54400fe9",
+"e35d11538406dd03",
+"e73bb03d54b40035"
+]
+},
+{
+"id": "9bf541fb-a68e-41a5-aab2-b939acc22bb1",
+"name": "iocdrv.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"b936c4ba80ccee3b"
+],
+"a": [
+"5d108befdc9c3e22"
+]
+},
+{
+"id": "a597bd2a-e3f6-5d53-bd3f-3f0b4a43defa",
+"name": "iodrv.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"266d2027a8fc9997"
+],
+"a": [
+"6601964a52268d49"
+]
+},
+{
+"id": "2ad22816-46de-45b5-999b-864944635e0a",
+"name": "iomanager.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"d7833a5d77ab2645"
+],
+"a": [
+"fb4826d8c213cd52"
+]
+},
+{
+"id": "f4990bdd-8821-4a3c-a11a-4651e645810c",
+"name": "iomap64.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"e62d0c1353a3d913",
+"ea85bbe63d6f66f7"
+],
+"a": [
+"34b3acdeac500288",
+"e6d1017bb3ef8198"
+]
+},
+{
+"id": "04d377f9-36e0-42a4-8d47-62232163dc68",
+"name": "iomem64.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"3d23bdbaf9905259",
+"dd4a1253d47de14e"
+],
+"a": [
+"46ffe559f5a8f6bd",
+"57d36936fbf87853"
+]
+},
+{
+"id": "509edc55-1881-4fac-8640-b9c516396505",
+"name": "ipctype.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"8e2acce10d704c8b"
+],
+"a": [
+"073ea5ba764b889b"
+]
+},
+{
+"id": "4dd3289c-522c-4fce-b48e-5370efc90fa1",
+"name": "iqvw64.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"19bf0d0f55d2ad33",
+"1f8168036d636aad",
+"2d2c7ee9547738a8",
+"37c637a74bf20d76",
+"4d0580c20c1ba74c",
+"57a389da784269bb",
+"5f6547e9823f94c5",
+"5f69d6b167a1eeca",
+"77c5e95b872b1d81",
+"7cb497abc44aad09",
+"a566af57d88f37fa",
+"a59c40e7470b7003",
+"b51ddcf8309c8038",
+"cff9aa9046bdfd78",
+"d1f4949f76d8ac9f",
+"d74755311d127d0e",
+"de3597ae7196ca8c",
+"f877296e8506e6a1",
+"ff115cefe624b6ca"
+],
+"a": [
+"08209cd92723526d",
+"0ae3c446e5f075e8",
+"1452103306895429",
+"46ec6310c5ea5e28",
+"6f2cf1c9502c5c50",
+"727666434d5ea292",
+"785e87bc23a1353f",
+"7cc54914473d7c75",
+"83aad7f91c4ebec8",
+"94b42f99cb2ac4db",
+"9f94d9180104c820",
+"b261d4065c03dcc7",
+"c857c2db1fe1b9c9",
+"ccc65f108ad084af",
+"dcd4d4bee76aacba",
+"e7fe1fa6d2e5502f",
+"e80597ea0d75e919",
+"ecd6e879e5521ca4",
+"ee625d1910f91fc9"
+]
+},
+{
+"id": "1d2cdef1-de44-4849-80e5-e2fa288df681",
+"name": "iqvw64e.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"4429f32db1cc7056"
+],
+"a": [
+"785e87bc23a1353f"
+]
+},
+{
+"id": "d74fdf19-b4b0-4ec2-9c29-4213b064138b",
+"name": "irec.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"dd573f23d6568180"
+],
+"a": [
+"457e2eb5ee1def0e"
+]
+},
+{
+"id": "97ed6c7b-be4c-4f60-9157-c788a555ca9f",
+"name": "iscflashx64.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"c27b8b61991079fd",
+"ce0a4430d090ba2f"
+],
+"a": [
+"4750110bb3f4bd56",
+"68105d0f74ab436d"
+]
+},
+{
+"id": "0144dbef-1da8-406c-8e35-7afee57dc471",
+"name": "isodrivep64.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"1e42c8cb410a7ed6"
+],
+"a": [
+"02576ccba2ff02ec"
+]
+},
+{
+"id": "bd6490c2-20ea-441e-803c-bc3b957dae4c",
+"name": "isodrivep64.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"c619a7fbb2794042"
+],
+"a": [
+"b87085d408c250bd"
+]
+},
+{
+"id": "b898cc81-1736-45c7-ab41-c104ab17f05d",
+"name": "iuforcedelete.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"30f5d03e37d22c7d"
+],
+"a": [
+"48b6eb343e4e6e3a"
+]
+},
+{
+"id": "c44e6197-efab-49d2-8a5f-04ae4a0f0ea0",
+"name": "jnprva.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"8dbc28fefb8cf937"
+],
+"a": [
+"9d06688123a9251a"
+]
+},
+{
+"id": "4c815256-2534-4476-b15d-7cbf24c80098",
+"name": "jokercontroller.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"f6d7faddc3a56875"
+],
+"a": [
+"25454028a4f56d3c"
+]
+},
+{
+"id": "9f88300d-e607-4e50-8626-fd799439e049",
+"name": "k7rkscan.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"5c6ce55a85f5d464"
+],
+"a": [
+"219b46c38170f469"
+]
+},
+{
+"id": "bd580aba-a804-4afc-adb3-b8ce342c78f6",
+"name": "k7rkscan.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"ae9f7fce57c7b928",
+"b16e217cdca19e00"
+],
+"a": [
+"80c6fe45459a08cb"
+]
+},
+{
+"id": "5261cacf-380c-4573-85ff-a643cbdf009a",
+"name": "kapchelper_x64.sys",
+"cat": "m",
+"verified": true,
+"h": [
+"d7c81b0f3c14844f"
+],
+"a": [
+"2a30ad675142cf41"
+]
+},
+{
+"id": "6a7d882b-3d9d-4334-be5f-2e29c6bf9ff8",
+"name": "kbdcap64.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"0b8887921e4a22e2",
+"97030f3c81906334"
+],
+"a": [
+"72b99147839bcfb0"
+]
+},
+{
+"id": "a6dd3aef-d3a7-4c72-abcd-e633e0c0706c",
+"name": "kdhacker64_ev.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"597eff2718073b11"
+],
+"a": [
+"9d49c2dbbfecf36a"
+]
+},
+{
+"id": "51808fa6-89a4-4f4d-aabc-0a7b0e99e34d",
+"name": "kdriver.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"603ccc97a198b004"
+],
+"a": [
+"0c7809ac1fa07440"
+]
+},
+{
+"id": "c7f94129-f95f-4848-b1ab-68aae24275e7",
+"name": "kernel_utility_driver64.sys",
+"cat": "m",
+"verified": true,
+"h": [
+"501ea082774f29ad",
+"962fb670510807fd"
+],
+"a": [
+"52b2a30279b38491",
+"8a9a9e4276f947cf"
+]
+},
+{
+"id": "73196456-40ae-4b6d-8562-07cf99458a7d",
+"name": "kevp64.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"09b0e07af8b17db1",
+"8e6363a6393eb423"
+],
+"a": [
+"23ab90e1990b4c52",
+"af7b9e3dca8fd4f9"
+]
+},
+{
+"id": "fe2f68e1-e459-4802-9a9a-23bb3c2fd331",
+"name": "kevp64.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"1aaa9aef39cb3c0a",
+"2a4f4400402cdc47",
+"7462b7ae48ae9469",
+"7c0f77d103015fc2",
+"97363f377aaf3c01",
+"d9500af86bf129d0",
+"e61004335dfe7349"
+],
+"a": [
+"15d44fa77f8d922b",
+"340ab79ca0f9f2c2",
+"36238dc2e5236fca",
+"7a1dfe962c0c714c",
+"be690e8bbc4b0ba4",
+"c7ba2720675aada5",
+"ecd1412340d618be"
+]
+},
+{
+"id": "1b916d35-f62b-41ef-8454-3aed20299cb0",
+"name": "kexplore.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"c71e14961ac29165"
+],
+"a": [
+"45222ddbb5e44522"
+]
+},
+{
+"id": "3e0bf6dc-791b-4170-8c40-427e7299d93d",
+"name": "kfeco10x64.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"b583414fcee28012"
+],
+"a": [
+"8bce4a327c9e7763"
+]
+},
+{
+"id": "76b5dfae-b384-45ce-8646-b2eec6b76a1e",
+"name": "kfeco11x64.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"9a91d6e83b8fdec5"
+],
+"a": [
+"a7047cee090ddbd1"
+]
+},
+{
+"id": "a0006589-a811-4341-9be0-4512eae9febb",
+"name": "kgameprotect.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"6c1d596d18213e24"
+],
+"a": [
+"abe670579d00b0db"
+]
+},
+{
+"id": "b98bc8f5-5dde-417f-a25c-41d95b867d75",
+"name": "khwmon.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"103ce48e8491684f"
+],
+"a": [
+"02d4eb48d6e2ecdf"
+]
+},
+{
+"id": "56610446-9914-41f6-a028-33640a683c9d",
+"name": "kinkajou.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"f5dd6db447868c29"
+],
+"a": [
+"c48e5dbc0726c55d"
+]
+},
+{
+"id": "459c39a0-d6bd-4d3e-91ae-a701bb0b3198",
+"name": "kkyum.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"72bd55f4459c992b"
+],
+"a": [
+"eed8f67bfdcc3c30"
+]
+},
+{
+"id": "a6340f12-b0ee-41c5-acf0-92be886d1296",
+"name": "kmwpsms.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"b045c00f3b921da2"
+],
+"a": [
+"8a7f6dbb674b86bc"
+]
+},
+{
+"id": "8347c4af-8946-4135-b890-cde3ed35fc28",
+"name": "kobjexp.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"88a9b030ab810826",
+"d93d045bb7362005"
+],
+"a": [
+"c667c465ff3aa9d5",
+"d313c49a56fbc0fc"
+]
+},
+{
+"id": "edd29861-6984-4dbe-8e7c-22e9b6cf68d0",
+"name": "kprocesshacker.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"70211a3f90376bbc",
+"c725919e6357126d"
+],
+"a": [
+"4ee2a56c1592ff0e",
+"c7b1bb39dcd7f033"
+]
+},
+{
+"id": "eada0015-c868-463c-91a6-d159ee1110d7",
+"name": "kregexp.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"5c237dcec01f5e31"
+],
+"a": [
+"a057a2e353d94358"
+]
+},
+{
+"id": "7f80bb6e-bbf6-46dd-b77d-ecef24f1c2cd",
+"name": "ksapi.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"26ed45461e62d733"
+],
+"a": [
+"b57caf226aaf1ee5"
+]
+},
+{
+"id": "fb36ebc6-fdc5-42eb-929b-a07e00c5b9db",
+"name": "ksapi.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"1cd219f58b249a2e"
+],
+"a": [
+"31ce60480166e9eb"
+]
+},
+{
+"id": "57822c56-6531-4a2e-afbf-96f77dc5fcaf",
+"name": "ksld.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"2b3195346d9b62b0",
+"d5764d24e78914ab"
+],
+"a": [
+"5bfc550dcbf7ea19"
+]
+},
+{
+"id": "8a6aebaa-34aa-46e8-a864-4189a55fd17b",
+"name": "ktapi.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"7ee17efef04bb7c9",
+"89ba754861e11d9d",
+"9ca9432b0d29204c"
+],
+"a": [
+"11101d0bf398ae06",
+"5936c769202e6280",
+"646a91c588bd5f0f"
+]
+},
+{
+"id": "809e7c77-f0fa-46fb-862c-71969ae0c032",
+"name": "ktmutil7odm.sys",
+"cat": "m",
+"verified": true,
+"h": [
+"751e9376cb7cb9de"
+],
+"a": [
+"625fce937dd4fed6"
+]
+},
+{
+"id": "a8739612-9387-4cda-8d44-d5ab9f406649",
+"name": "kvcore.sys",
+"cat": "v",
+"verified": false,
+"h": [
+"ae4abb650c7df1d3"
+],
+"a": [
+"76c2a240d2353a0e"
+]
+},
+{
+"id": "ec521bd5-8a3f-46ec-b6d3-414b79977a7e",
+"name": "l1malwarebits.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"d6d219628ab3acdc"
+],
+"a": [
+"bf92b2918557f625"
+]
+},
+{
+"id": "50de2fce-d9b5-4007-abef-22560e4e93b2",
+"name": "lallamon.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"d9dc2860ab791755"
+],
+"a": [
+"f16feb4a57df08a5"
+]
+},
+{
+"id": "d827f7a6-1832-4ddb-90dd-7a8cf1c7f25e",
+"name": "lctka.sys",
+"cat": "m",
+"verified": true,
+"h": [
+"c8f9e1ad7b8cce62"
+],
+"a": [
+"675329ef7a63a7c5"
+]
+},
+{
+"id": "47d4b71f-eebd-4775-9e7c-b031135e8f1b",
+"name": "lecomax64.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"0f2dff4116a84241"
+],
+"a": []
+},
+{
+"id": "81a73e57-2e92-4d21-97d3-1c21eb4c3aea",
+"name": "lenovodiagnosticsdriver.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"279cf7f22d08724f",
+"93cb6b6879fc9fd7",
+"b4dddea3fed5881a",
+"f05b1ee9e2f6ab70"
+],
+"a": [
+"34e6a56c60746c51",
+"54e111f07f7bdc0b",
+"970a4c44b046eff1"
+]
+},
+{
+"id": "2c3884d3-9e4f-4519-b18b-0969612621bc",
+"name": "lgcoretemp.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"93b266f38c3c3eaa",
+"e0cb07a0624ddfac"
+],
+"a": [
+"7f0eef1ed4c12783",
+"9c4db6ee983fd4fa"
+]
+},
+{
+"id": "5961e133-ccc3-4530-8f4f-5d975c41028d",
+"name": "lgdatacatcher.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"07fb2bb6c852f6a6",
+"45b07a2f387e047a",
+"516159871730b18c"
+],
+"a": [
+"df4e25990742fc8d"
+]
+},
+{
+"id": "a8e999ee-746f-4788-9102-c1d3d2914f56",
+"name": "lgdcatcher.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"0c42fe45ffa9a9c3",
+"58c071cfe72e9ee8",
+"ae5cc99f3c61c86c"
+],
+"a": [
+"13b82d81d6eac1a8",
+"350e15bf24dcfdc0",
+"3ba724dd78864cd5"
+]
+},
+{
+"id": "1c7631f0-f92f-4be5-8ba7-3eefb0601d45",
+"name": "lha.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"e75714f8e0ff4560"
+],
+"a": [
+"fe14940b5d3068b7"
+]
+},
+{
+"id": "eb07ef7e-0402-48eb-8e06-8fb76eda5b84",
+"name": "lha.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"23ba19352b1e71a9"
+],
+"a": [
+"dcd5404c83f74f0b"
+]
+},
+{
+"id": "2b949a0d-939f-456a-a34f-4589d7712227",
+"name": "libnicm.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"00c02901472d74e8",
+"0cfb7ea2cc515a7f",
+"3b7177e9a10c1392",
+"4cd80f4e33b71357",
+"66a20fc2658c70fa",
+"66f8bd2b29763acf",
+"6cf1cac0e97d30bb",
+"72b67b6b38f5e544",
+"7f84f009704bc36f",
+"8138b219a2b1be2b",
+"834a3d755b5ae798",
+"87e094214feb56a4",
+"95d50c69cdbf10c9",
+"c190e4a7f1781ec9",
+"d04c72fd31e7d36b",
+"d1c78c8ba70368e9",
+"dd2f1f7012fb1f4b",
+"e89cb7217ec1568b",
+"f27febff1be9e89e"
+],
+"a": [
+"1aee4d8a00f12658",
+"30accf1de5969ff5",
+"3ad340c8a4a6e071",
+"3b22adc61900fbdc",
+"5e789b6d535b49c6",
+"5ebfc2c2fc43fc34",
+"615c391666b0fdaa",
+"6429f89dd7e9f8f7",
+"6d4cb02a82697352",
+"83e993691aa4f5f5",
+"9ce5188745ffcb5d",
+"a1b56ae08d822bb5",
+"ae85245fcb873d6f",
+"b756d234559ee0ed",
+"bd1d579a15ec3c11",
+"d0b918d766e6ce42",
+"e03d8492926408a2",
+"e0e65416f40cf3be",
+"e2a330131ca4a949"
+]
+},
+{
+"id": "a0fbd397-64d5-4af2-844b-b096e08a1866",
+"name": "libnicm.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"ab0925398f3fa69a",
+"b37b3c6877b70289",
+"b50ffc60eaa4fb74",
+"da11e9598eef0337",
+"e16dc51c51b2df88"
+],
+"a": [
+"14ec631a3cff171b",
+"6aa427e7230a2b07",
+"c5647d315fb5ca1d",
+"fcdf0eaf9c8effa2"
+]
+},
+{
+"id": "0f50f568-bd09-4d8a-a73d-d37bdd0a1cb6",
+"name": "libwasys.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"04fda396f42384d9",
+"24a4dd32b633781c"
+],
+"a": [
+"e107cd1af84df5ac",
+"e3e7db4209966247"
+]
+},
+{
+"id": "a02ee964-a21e-4b08-9c98-a730c90bfd53",
+"name": "lmiinfo.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"453be8f63cc6b116"
+],
+"a": [
+"e466e2bf4e190edd"
+]
+},
+{
+"id": "87680018-393b-47b6-8130-6b41bed2bc7c",
+"name": "lnvmsrio.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"072ca56c765c9373",
+"245b6ab442a7d53d",
+"348e7fc97dd20b3d",
+"358b54bdda20c745",
+"7023f08c9f99076a",
+"977d3b78bdf57234",
+"9eee4b43ee454fae",
+"b529b658315577e4",
+"e76638b04f49ce7b",
+"ec18a0839ff1354d"
+],
+"a": [
+"2da75d8894499204",
+"51a3ab7dd44be6da",
+"5ea22a51f3db36d0",
+"654641f7d5e71471",
+"bcc5394705e552d0",
+"bee39425ef2cdda8",
+"cf59e0a6588061ca",
+"cf8a7fd4ab9e2dad",
+"ece308c404c03159"
+]
+},
+{
+"id": "430f94b4-69e8-4541-bea7-329be7d283b7",
+"name": "lsigetwin_sliffdriver.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"b811da59fbd212eb"
+],
+"a": [
+"f8fbc3f89b8d3d96"
+]
+},
+{
+"id": "3fb743b8-d3ed-4873-9c95-e212720dde21",
+"name": "lurker.sys",
+"cat": "v",
+"verified": false,
+"h": [],
+"a": [
+"0fd2df82341bf5eb"
+]
+},
+{
+"id": "47a351ee-8abe-40d8-bc2b-557390fa0945",
+"name": "lv561av.sys",
+"cat": "v",
+"verified": false,
+"h": [
+"e86cb77de7b6a802"
+],
+"a": [
+"c54ffa9a32cd9997"
+]
+},
+{
+"id": "cfd36b2e-cf96-498e-aeb6-ee20e7b33bbb",
+"name": "magdrvamd64.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"be54f7279e69fb76"
+],
+"a": [
+"911e01544557544d"
+]
+},
+{
+"id": "3e5c0fc4-bfe8-4af2-9613-4f56b0e3c2c8",
+"name": "malicious.sys",
+"cat": "m",
+"verified": true,
+"h": [
+"23e89fd30a1c7db3"
+],
+"a": [
+"4cfd9cb41a51b1e1"
+]
+},
+{
+"id": "cf94939a-703f-46a4-917b-d6af7e0685ef",
+"name": "mapmom.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"18b12a0944824418"
+],
+"a": [
+"faa08cb609a5b7be"
+]
+},
+{
+"id": "c2feb6de-46fe-44ab-93c2-634ea6ab83a2",
+"name": "mbamchameleon.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"d86b9b20788b6bff"
+],
+"a": [
+"69e1de5800cd3fc5"
+]
+},
+{
+"id": "ae2a6048-3896-4dd8-9eb1-a4a66104b0cf",
+"name": "memctl.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"fe9323ede771de8f"
+],
+"a": [
+"414d56461869ed3f"
+]
+},
+{
+"id": "e69e3427-97cd-43bb-aeda-f1fbbeaa75f6",
+"name": "memloadercustomize.sys",
+"cat": "m",
+"verified": true,
+"h": [
+"7b267455854a4353",
+"c6825f94cda9050a"
+],
+"a": [
+"6c7573a36b6cd7b5",
+"8bb51f044464a952"
+]
+},
+{
+"id": "57354c82-ff9c-4a54-8377-d195e4ff0a26",
+"name": "mhyprot2.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"0c512b615eac374d",
+"247aadaf17ed894f",
+"26d69e677d30bb53",
+"342cf884840fc2b4",
+"46cf46e1073b7c99",
+"509628b6d16d2428",
+"69e3fda487a5ec2e",
+"6e76764d750ebd83",
+"ad2477632b9b0758",
+"b8b94c2646b62f6a"
+],
+"a": [
+"000e984d3eebc542",
+"0c7809ac1fa07440",
+"39937d239220c1b7",
+"7bfa54943180e34a",
+"8ced17d1ee92ae72",
+"dbcad271feda00f6",
+"df3fd9fa267e12d7",
+"f18605a691056b44",
+"faa37602095f2513"
+]
+},
+{
+"id": "2aa003cd-5f36-46a6-ae3d-f5afc2c8baa3",
+"name": "mhyprot3.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"24e70c87d58fa577",
+"475e5016c9c0f5a1",
+"7fd90500b57f9ac9",
+"b531f0a11ca481d5",
+"b617a072c578cea3",
+"c3d479d7efd0f6b5"
+],
+"a": [
+"5a021532f0ac4532",
+"91793baa79b630f4",
+"aac86a3143de3e18",
+"bb29eb4651e3276b"
+]
+},
+{
+"id": "7abc873d-9c28-44c2-8f60-701a8e26af29",
+"name": "mhyprotect.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"8bdcf7457c2caf7f",
+"edeb35e4341034b2"
+],
+"a": [
+"14bd76f66fe5749d",
+"25454028a4f56d3c"
+]
+},
+{
+"id": "75a66604-f024-4f11-8ba7-fdd64a0df3bf",
+"name": "mhyprotnap.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"40263b08b3c36595"
+],
+"a": [
+"9e428c1d1cd7358e"
+]
+},
+{
+"id": "181b89e5-4bdd-4e95-b1bc-a294a4adfb29",
+"name": "mhyprotrpg.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"8bf84bed9b5fa457"
+],
+"a": [
+"8ecd15521b2c37d2"
+]
+},
+{
+"id": "ebdde780-e142-44e7-a998-504c516f4695",
+"name": "mhyprotrpg.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"f7d72d22cd4ad3e4"
+],
+"a": [
+"5195443274ee3a38"
+]
+},
+{
+"id": "87752fb8-e9f6-4235-91e2-c4343677d817",
+"name": "mimidrv.sys",
+"cat": "m",
+"verified": true,
+"h": [
+"008fa89822b7a1f9",
+"02ebf848fa618eba",
+"06ddf49ac8e06e6b",
+"0740359baef32cbb",
+"07759750fbb93c77",
+"07beac65e28ee124",
+"082a79311da64b6a",
+"083f821d90e607ed",
+"087270d57f1626f2",
+"0aab2deae90717a8",
+"0d676baac43d9e2d",
+"0f58e09651d48d2b",
+"0f7bfa10075bf5c1",
+"0f98492c92e35042",
+"10ad50fcb360dcab",
+"12b0000698b79ea3",
+"14b89298134696f2",
+"15cf366f7b3ee526",
+"19dfacea1b9f19c0",
+"1a5c08d40a5e73b9",
+"1d23ab46ad547e7e",
+"1ef7afea0cf2ef24",
+"200f98655d1f46d2",
+"21617210249d2a35",
+"2456a7921fa8ab7b",
+"26bea3b3ab2001d9",
+"26ef7b27d1afb685",
+"28f5aa194a384680",
+"29348ebe12d872c5",
+"2ce4f8089b02017c",
+"2da2b883e48e929f",
+"2faf95a3405578d0",
+"2fd43a749b5040eb",
+"30e083cd7616b1b9",
+"31b66a57fae0cc28",
+"36c65aeb255c0689",
+"3b2cd65a4fbdd784",
+"3ca5d47d076e99c3",
+"40556dd9b79b755c",
+"406b844f4b5c82ca",
+"4136f1eb11cc463a",
+"41ad660820c41fc8",
+"443c0ba980d4db92",
+"469713c76c7a8878",
+"492113a223d6a3fc",
+"4999541c47abd4a7",
+"4af8192870afe18c",
+"4b97d63ebdeda694",
+"4bca0a401b364a5c",
+"4bd4715d2a7af627",
+"4c89c907b7525b39",
+"4d42678df3917c37",
+"4dc24fd07f8fb854",
+"51805bb537befaac",
+"5295080de37d4838",
+"52f3905bbd97dcd2",
+"569fe70bedd0df85",
+"60ee78a2b070c830",
+"618b159706717001",
+"62036cdf36630975",
+"62764ddc2dce74f2",
+"627e13da6a45006f",
+"64d4370843a07e25",
+"673bbc7fa4154f7d",
+"6964a5d85639baee",
+"69866557566c5977",
+"6d68d8a71a11458d",
+"704c6ffe786bc83a",
+"7662187c23600330",
+"773b4a1efb9932dd",
+"7824931e55249a50",
+"793b78e70b3ae3bb",
+"7b846b0a717665e4",
+"80e4c83cfa9d675a",
+"818787057fc60ac8",
+"8206ce9c42582ac9",
+"822982c568b6f44b",
+"82ac05fefaa8c7ee",
+"82b7fa34ad07dbf9",
+"85b9d7344bf84734",
+"8684aec77b4c3caf",
+"897f2bbe81fc3b1a",
+"8b30b2dc36d5e8f1",
+"8b32fc8b15363915",
+"93aa3066ae831cdf",
+"94ba4bcbdb55d6fa",
+"94c71954ac0b1fd9",
+"95e5b5500e63c31c",
+"9a42fa1870472c38",
+"9dc7beb60a0a6e72",
+"9e56e96df36237e6",
+"a0931e16cf7b18d1",
+"a1e6b43153425895",
+"a32dc2218fb1f538",
+"a42f4ae69b8755a9",
+"a74e8f94d2c14064",
+"a78c9871da09fab2",
+"a7a665a695ec3c0f",
+"a85d3fd59bb492a2",
+"a906251667a103a4",
+"aaf04d89fd15bc61",
+"aafa642ca3d90613",
+"ac5fb90e88d8870c",
+"af4f42197f5ce2d1",
+"af7ca247bf229950",
+"b0a27ac1a8173413",
+"b0b80a11802b4a8c",
+"b169a5f643524d59",
+"b2486f9359c94d74",
+"b34e2d9f3d4ef59c",
+"b8c71e1844e987cd",
+"baf7fbc4743a81eb",
+"bc49cb96f3136c3e",
+"bcb774b6f6ff504d",
+"bcca03ce1dd040e6",
+"beef40f1b4ce0ff2",
+"c42c1e5c3c04163b",
+"c4c9c84b211899ce",
+"c4f041de66ec8cc5",
+"c4fb31e3f24e4074",
+"c7bccc6f38403def",
+"c7cd14c71bcac542",
+"c8ae217860f793fc",
+"cf9451c9ccc5509b",
+"d032001eab6cad4f",
+"d37996abc8efb29f",
+"d41e39215c2c1286",
+"d43520128871c83b",
+"d50cb5f4b28c6c26",
+"d7aa8abdda8a68b8",
+"ddf427ce55b36db5",
+"dfc80e0d468a2c11",
+"e4b2c0aa28aac5e1",
+"e858de280bd72d75",
+"e8743094f002239a",
+"e8ec06b1fa780f57",
+"e99580e25f419b5a",
+"eab9b5b7e5fab1c2",
+"ec96b15ce218f97e",
+"ee525b90053bb309",
+"ee7b8eb150df2788",
+"efa56907b9d0ec44",
+"f03f0fb3a26bb83e",
+"f3ec3f22639d45b3",
+"f6157e033a12520c",
+"f9b01406864ab081",
+"fefc070a5f6a9c04"
+],
+"a": [
+"00231ea698565270",
+"002616bfe5bf3b13",
+"01096e6d09cad1af",
+"028011ae3cd1d972",
+"047e4158225af627",
+"054c2b8c5e89a2bf",
+"058c84860fb9fefd",
+"0713a541b70f58bb",
+"07f962d8b90f359c",
+"0820ae4ffc5258b4",
+"0867af893422b719",
+"0895a8fa3ee38bb3",
+"09d6169da0557252",
+"0cde416accd63c33",
+"0fe7b0aaeb4b9384",
+"0feb05a7cc11793d",
+"11dc70eb8864bc00",
+"13999eb266b759e8",
+"1425075f7a3f009f",
+"14d8ec21cc6bad73",
+"16274f4d9293fff0",
+"16b6a65d569ad3d0",
+"1e0133cfe93c0e1c",
+"1f43d0680cecea2d",
+"234664ae69df63d5",
+"261969a99718fc68",
+"26908983e18b8078",
+"284bf9b08be5d4fd",
+"29a04c696d544e36",
+"29b3f3f315179d30",
+"29d6155c68ff372a",
+"2ac415873e0a8638",
+"2bff494de18fb329",
+"2c44c0464e5b0154",
+"2c5c067497a0490e",
+"2dd2620e1c844738",
+"30f9aca036adbcc1",
+"3327d9e938d4ae29",
+"34d57107b592c4d2",
+"35d552d7603a26ea",
+"36670821bb4a9d69",
+"374bb09b4d6a9f21",
+"3afd07a7775c13bf",
+"3b8401cefd1dbfb7",
+"3bafb4e11a3823b3",
+"3d73996901d2bfac",
+"3de9802a0a1f2da6",
+"40c740c6820ddc8f",
+"46aac78f7cd865d2",
+"4ab6430b72807637",
+"4b5206b5928e0392",
+"4c068b3c86f5776e",
+"4d11419d2f1d6217",
+"4f5166322f578fb1",
+"577e381b5d36faf1",
+"58ed3bafe401102d",
+"5b5590995c6bcd39",
+"5e1c7bdb1fa71145",
+"5ffba52ea8bba7ae",
+"6094d55d6c7b4fd4",
+"612aa28d12aefd2a",
+"63e9918f94a1ae5d",
+"6413aa70a5664953",
+"6416ea9d2a15899d",
+"6789e1a2e0d23528",
+"67d4654d7e78e4d0",
+"68191d76aaafb52b",
+"683936955d7e3281",
+"68ea8d1bfabf3792",
+"6b4ac66225600b3d",
+"6c9f431814cd5836",
+"6e3e09583b7bba35",
+"6e521e54a1e5a03a",
+"6f18cb98188952eb",
+"6fe18adf87e33307",
+"714ac82a4e2b971f",
+"71c0c98aa54dc88a",
+"7442192141d056ce",
+"770552bfc6598f16",
+"77280614edf2e476",
+"77586c3968ec72ad",
+"77d7a8efe05ab704",
+"785723a3afe96876",
+"7adc078521045266",
+"7af0efdd72c68fdd",
+"7b49579b74108e24",
+"7e1d32e156037b09",
+"7fe1958f35b91da7",
+"81237053f6eeaf65",
+"81e0111c82359920",
+"869f22f072f71abc",
+"89e579ccbbd834bd",
+"89ec70089d61eccb",
+"8bec85d128eb0444",
+"8c87d5f1261a3674",
+"8e1d02a67ad311f9",
+"91e64a75caa5015c",
+"931e4d6f7f04b122",
+"938e65ff5760e44f",
+"94f4bcc9b062406e",
+"951edade4ad00b18",
+"9718a5e78f5015a7",
+"9a84ad211fc549d0",
+"9b6d450b6e2b66e8",
+"9f35c5c9f95979f2",
+"9fba340eece424f3",
+"a4d7e16649ce3c7a",
+"ab5b4c34bc49b3ae",
+"ae55720475ab1c67",
+"b29cf0840f2efe39",
+"b8d3914b796832a5",
+"b9914ac1acbdc493",
+"ba467c6edee72667",
+"bdd173909efc3bb3",
+"bf2ab728d27075bf",
+"c005f1bcb549d76a",
+"c24d0fa3ec5fae87",
+"c24f503462a98f7a",
+"c6f7acc48d15f334",
+"c9cba07502b8a100",
+"cbc1543100df83a0",
+"cbf98b321670fd17",
+"ccadd6f8b6705e75",
+"d172d95afc72a8a4",
+"d5f58cbce305cbd4",
+"d67899bbb43fec01",
+"d6d56ffa4dcec362",
+"d9c3857d2959a3ef",
+"db7a15aa5b858458",
+"dc732dc22d0521fc",
+"dca34739f3935cae",
+"e0fa3fa948858335",
+"e171be5cf5cc1f74",
+"e1b3a3a67599aae1",
+"e37671575137d4e7",
+"e6745f1ac0dc8014",
+"ea318c5300b57b35",
+"ebc3a28af05f5b0b",
+"edf05640ad7caa10",
+"f2b0d70e2d55a5f6",
+"f2d3101ef507e6d9",
+"f424562623d0edf9",
+"f902d78dada1658d",
+"fa659944a59430ed",
+"fc26cebb27c76c6e",
+"fcad50a13dcf1eee",
+"fde2df81ad28f230"
+]
+},
+{
+"id": "14556074-b235-4378-b356-f58721629d72",
+"name": "mimikatz.sys",
+"cat": "m",
+"verified": true,
+"h": [
+"083a311875173f8c",
+"2c14bea0d85c9cad",
+"3033ff03e6f52372",
+"36f45a42ebf2de69",
+"47356707e610cfd0",
+"accb1a6604efb1b3",
+"b7956e31c2fcc0a8",
+"be70be9d84ae14ea",
+"c13f5bc4edfbe8f1",
+"deade507504d385d",
+"e5ddfa39540d4e7a",
+"ece76b79feafb38a"
+],
+"a": [
+"184cc3969b79f185",
+"19bfc95d74b27684",
+"36487117894ca7b9",
+"51141c22e37d6517",
+"76718b87861bf6e5",
+"8210a89ba143d927",
+"82fea578188662b4",
+"bd9386206a5dfdf6",
+"be25688313f29d7e",
+"caa87fc917ab2ccf",
+"e7a6c3a40724ba87",
+"ed8d68c07947c01c"
+]
+},
+{
+"id": "412f4aaf-5525-458c-b87e-311e504b856d",
+"name": "mjj0ge.sys",
+"cat": "m",
+"verified": true,
+"h": [
+"5f6fec8f7890d032"
+],
+"a": [
+"a720c9a95ab33b29"
+]
+},
+{
+"id": "b074dcb5-b278-4434-bdd9-14a055d724f3",
+"name": "mlgbbiicaihflrnh.sys",
+"cat": "m",
+"verified": true,
+"h": [
+"7433f14b40c674c5"
+],
+"a": [
+"faa08cb609a5b7be"
+]
+},
+{
+"id": "24cc4f8d-a88d-4b2d-a912-bc773d12a524",
+"name": "mnemosyne.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"2ccd04383dc2f1f7"
+],
+"a": [
+"79eac4cc015efad6"
+]
+},
+{
+"id": "ca415ed5-b611-4840-bfb2-6e1eacac33d1",
+"name": "monitor_win10_x64.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"e4a7da2cf59a4a21"
+],
+"a": [
+"2dec76da0b361e4e"
+]
+},
+{
+"id": "de4bebdc-0f92-4855-989a-ac2cd1224190",
+"name": "monprocesscontrol.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"0e1cc4f205ddc6b7"
+],
+"a": [
+"68ad66ec793df37a"
+]
+},
+{
+"id": "c3c083d2-e9bd-4891-8582-46086de2b2b4",
+"name": "monprocessex.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"72d0b5615b996cbb"
+],
+"a": [
+"7a2b0415957f71aa"
+]
+},
+{
+"id": "4e5064b4-48d3-418c-a7a8-f0dc7ac0a176",
+"name": "msio32.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"525d9b51a80ca0cd"
+],
+"a": [
+"7018d515a6c781ea"
+]
+},
+{
+"id": "58509acb-50b4-41a0-9de3-76c571a459e3",
+"name": "msio32.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"c7d4943ddac34e1a"
+],
+"a": [
+"0d0962db9dc68790"
+]
+},
+{
+"id": "214654eb-90c4-48c8-a183-0157e50bf07f",
+"name": "msio64.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"0f035948848432bc",
+"2270a8144dabaf15",
+"a7261f13f11c3b84",
+"ae42afa9be9aa6f6",
+"cfcf32f5662791f1",
+"d636c011b8b28965"
+],
+"a": [
+"0d0962db9dc68790",
+"555ebe7901706dbf",
+"5f39b84cb5132d4f",
+"9f3e67f9454cb009",
+"d55dd56e24df201d"
+]
+},
+{
+"id": "6d21df78-d718-44df-b722-99eec654f5b2",
+"name": "msio64.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"43ba8d96d5e8e54c"
+],
+"a": [
+"5bf00eff58e5bbe4"
+]
+},
+{
+"id": "8198f5af-4b40-4800-a22a-4a7cf957ef37",
+"name": "msqpq.sys",
+"cat": "m",
+"verified": true,
+"h": [
+"56066ed07bad3b5c"
+],
+"a": [
+"0527451d72ba02db"
+]
+},
+{
+"id": "ee6fa2de-d388-416c-862d-24385c152fad",
+"name": "msr.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"6c6a4d07e95ab421",
+"ede9a3858a12d5dd"
+],
+"a": [
+"1f8812611cf7120e",
+"d23f28169d6e5c09"
+]
+},
+{
+"id": "1a1cf88a-96d0-46cd-a24d-1535e4a5f6e3",
+"name": "msrhook.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"6de84caa2ca18673"
+],
+"a": [
+"37e33b54de1bbe4c"
+]
+},
+{
+"id": "0e94f1a2-beab-4adb-9687-eb2719a201c9",
+"name": "mst.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"bf8d3377fc083482"
+],
+"a": [
+"1822e496ba402b26"
+]
+},
+{
+"id": "3bc629e8-7bf8-40c2-965b-87eb155e0065",
+"name": "mtcbsv64.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"c9cf1d627078f63a"
+],
+"a": [
+"da8945bd5c693c05"
+]
+},
+{
+"id": "b7bfe661-591a-45be-823d-ac6dae2edeed",
+"name": "mtxc9cb.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"0414c0d5bb6ddbcc"
+],
+"a": [
+"cde6cb8bba989b5e"
+]
+},
+{
+"id": "7c766ce5-fa74-4080-907d-95f2f68d49e7",
+"name": "mtxmem.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"bd434c90eba514f5"
+],
+"a": [
+"2704a256d2f4c917"
+]
+},
+{
+"id": "b7ec29c6-e151-4a9f-a293-e61f04ee6489",
+"name": "my.sys",
+"cat": "v",
+"verified": false,
+"h": [],
+"a": [
+"d25904fbf907e19f"
+]
+},
+{
+"id": "d9e00cc7-a8f4-4390-a6dc-0f5423e97da4",
+"name": "mydrivers.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"08eb2d2aa25c5f0a",
+"a2e11d0eec70bf08"
+],
+"a": [
+"a689804c4e6e9aa0",
+"b47a2f1cf946fb14"
+]
+},
+{
+"id": "7d9fee48-82d8-4582-be9a-a46682054e3e",
+"name": "myportio_x64.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"18bf6cf0224a4105",
+"30d5e07d9e88722a"
+],
+"a": [
+"afcafa6f79a93b4d",
+"f07de42c0f052369"
+]
+},
+{
+"id": "6fc3034f-8b40-44ef-807a-f61d3ea2dece",
+"name": "nbiolib_x64.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"3f2fda9a7a9c57b7"
+],
+"a": [
+"d33f19a12cd8e864"
+]
+},
+{
+"id": "d2806397-9ceb-47c8-b5f3-3aabec182ff5",
+"name": "nchgbios2x64.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"314384b40626800b",
+"7d4ca5760b6ad2e4"
+],
+"a": [
+"85686a6dec96776c",
+"c4031eb0a40137c4"
+]
+},
+{
+"id": "8ff4ab50-05b7-4bfa-b994-1920c4ed4978",
+"name": "ncpl.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"6c7120e40fc850e4"
+],
+"a": [
+"7b68763c39b45534"
+]
+},
+{
+"id": "ca1e8664-841f-4e4b-9e67-3f515cc249c6",
+"name": "ndislan.sys",
+"cat": "m",
+"verified": true,
+"h": [
+"b0eb4d999e4e0e7c"
+],
+"a": [
+"9345c3af554c06aa"
+]
+},
+{
+"id": "d474d8ad-14d9-4664-addd-86b4a9b7a1a5",
+"name": "neacsafe64.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"1d828fe7d97620cd",
+"65447f727801e8be",
+"b1147d9b4bed22d8",
+"f79a4ba7f5656fa9"
+],
+"a": [
+"094c3832057096dd",
+"3f26c7056416b92a",
+"9a44bc8e37db8fd7",
+"caac9e1cbeaf4c1e"
+]
+},
+{
+"id": "9454a752-233e-4ba2-b585-8da242bf8f31",
+"name": "netfilter.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"0123c7f12dd7530d",
+"04a269dd0a03e32e",
+"16b6be03495a4f4c",
+"16e68d2fa75a4e04",
+"22da5a055b7b17c6",
+"23115b5b1d5511d5",
+"24ea733bae1b8722",
+"40c45c9b1c764777",
+"63d61549030fcf46",
+"8249e9c0ac0840a3",
+"93d99a5fbfc888c0",
+"bbc58fd69ce5fed6",
+"cfe2dd2cf1eb8b79",
+"e0afb8b937a5907f",
+"f3efcf47681d9f96",
+"f83c357106a7d1d0"
+],
+"a": [
+"0391107305d76eb9",
+"0988d366572a57b3",
+"221dfbc74bbb255b",
+"3d31118a2e92377e",
+"5c206b569b7059b7",
+"651ffa0c7aff7b4a",
+"72b99147839bcfb0",
+"7f1772bdf7dd81cb",
+"b430d3a0bdb837a5",
+"c56536f99207915e",
+"cc383ad11e9d0604",
+"f08ebddc11aefcb4"
+]
+},
+{
+"id": "5ad8a3b6-6d20-4c95-8fa7-9a507167ba3c",
+"name": "netfilter2.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"0eace788e09c8d3f",
+"0f3e7bf7b1036138",
+"12656fc113b178fa",
+"18b923b169b2c3c7",
+"1a0f57a4d7c8137b",
+"1cd75de5f54b799b",
+"26d67d479dafe6b3",
+"2fa78c2988f9580b",
+"47e35f474f259314",
+"5c54a5cd3386ac14",
+"62b14bb308c99132",
+"639ff79f13e40d47",
+"65a3e69854c72965",
+"6703400b490b35bc",
+"6a234a2b8eb3844f",
+"71701c5c569ef673",
+"79e7165e626c7bde",
+"7ff8fe4c220cf641",
+"8017e618b5a7aa60",
+"81bcd8a3f8c17ac6",
+"9dbc2a37f5350729",
+"db1dbb09d437d3e8",
+"edc6e32e3545f859",
+"f1718a005232d126",
+"f488500be4eaafba"
+],
+"a": [
+"44a0599defea3513",
+"5b9623da9ba8e5c8",
+"8168304169a2453c",
+"de6bf572d39e2611",
+"dfaefd06b680f9ea",
+"e94e8a87459db568",
+"e9b433a33dc72eb2",
+"fafa1bb36f0ac34b"
+]
+},
+{
+"id": "f1dcb0e4-aa53-4e62-ab09-fb7b4a356916",
+"name": "netfilterdrv.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"115034373fc0ec8f",
+"1aa8ba45f9524847",
+"5bdba1561ec5b23b",
+"70b63dfc3ed2b89a",
+"c8926e31be2d1355"
+],
+"a": [
+"0391107305d76eb9",
+"12a636449a491ef3",
+"455bc98ba32adab8",
+"7113dee11925b346",
+"84df20b1d9d87e30"
+]
+},
+{
+"id": "30d6c39c-1d93-4101-8dd3-322ff0ab7fb3",
+"name": "netflt.sys",
+"cat": "v",
+"verified": false,
+"h": [
+"760be95d4c04b10d"
+],
+"a": [
+"f8886a9c759e0426"
+]
+},
+{
+"id": "35a9afeb-18f1-4c02-a3aa-830e300138ae",
+"name": "netflt.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"cf16a2218fc8a3b6"
+],
+"a": [
+"f8886a9c759e0426"
+]
+},
+{
+"id": "c1ece07b-e92a-4050-95ee-90e03aa82120",
+"name": "netproxydriver.sys",
+"cat": "v",
+"verified": false,
+"h": [],
+"a": [
+"8111085022bda87e"
+]
+},
+{
+"id": "0e114b5b-7ec1-4fa3-ac93-e505f986547f",
+"name": "networklocker_x64.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"ff0892697771f1a9"
+],
+"a": [
+"6621a547783013c1"
+]
+},
+{
+"id": "b8339454-0e84-4a5b-92d0-6a626ced6677",
+"name": "ngiodriver.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"1072beb3ff6b191b",
+"1a450ae0c9258ab0",
+"2ad8c38f6e0ca6c9",
+"42b31b850894bf91",
+"5e3bc2d7bc569714",
+"5fae7e491b0d919f",
+"733789d0a253e8d8",
+"85fdd255c5d7add2",
+"c0c52425dd90f36d",
+"d0e4d3e1f5d5942a",
+"d1463b7fec911c10",
+"e8eb1c821dbf56bd"
+],
+"a": [
+"0afba623a3ae2726",
+"1748436f8e9c251b",
+"22901319d041f265",
+"458efd66c94cd83c",
+"783a127c470a136b",
+"8e1f3b15e4e5003a",
+"a01529ce82033d94",
+"b508921632475b1a",
+"bb3b45506d203aaf",
+"bcaeac1a4a51b210",
+"c23ac21bfcf3bd7f",
+"ec81b458b41c9732"
+]
+},
+{
+"id": "5b9a202c-0695-532e-9d92-662cedefee07",
+"name": "ngstar.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"4542b20be7adceb6"
+],
+"a": [
+"e2bc6987462f4cfe"
+]
+},
+{
+"id": "4f93e19c-4600-4e2e-943f-a986875fd7d2",
+"name": "ni.sys",
+"cat": "v",
+"verified": false,
+"h": [],
+"a": [
+"ae79e760c739d621"
+]
+},
+{
+"id": "0f8e317e-ad2b-4b02-9f96-603bb8d28604",
+"name": "nicm.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"dd4fedd5662122cb"
+],
+"a": [
+"407ca87833bd0931"
+]
+},
+{
+"id": "86cff0de-2536-4b8d-a846-a7312c569597",
+"name": "nicm.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"00b3ff11585c2527",
+"18f306b6edcfacd3",
+"1c2f1e2b0cc4da12",
+"1e9c236ed3950766",
+"3140005ce5cac039",
+"4c859b3d11d2ff00",
+"6b71b7f86e41540a",
+"6c5aef14613b8471",
+"76276c87617b836d",
+"7a2cd1dc110d0141",
+"84739539aa6a9c9c",
+"8b688dd055ead2c9",
+"94c226a530dd3cd8",
+"a15325e9e6b8e419",
+"c08581e3e4448497",
+"e279e425d906ba77",
+"e728b259113d772b",
+"ec1307356828426d"
+],
+"a": [
+"00e341c11664a633",
+"11dcfa779763dd6e",
+"16e924aa8ced646c",
+"1c4f56281d762bfa",
+"1e556fc49ab6caeb",
+"4b5ef4b48a5b2381",
+"516e39dcf7480de4",
+"677ec2df83506967",
+"714d8791e37373f9",
+"75822137b0934c21",
+"75f1bea34e2bb1d2",
+"8fca5b647af3f792",
+"aeaafcb5d6a7f035",
+"b40db5bb6a76ca9a",
+"bae01ea7b49bd090",
+"e1a6c1e23108ede9",
+"f2cf5653792f3201",
+"fe425d4ea7c8d8bc"
+]
+},
+{
+"id": "f4126206-564f-49f5-a942-2138a3131e0e",
+"name": "nicm.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"3a65d14fd3b1b598",
+"904e0f7d485a98e8",
+"cf3180f5308af002"
+],
+"a": [
+"7419b05e74733d2b",
+"98636f857235fb66",
+"ea80b4a2314e4406"
+]
+},
+{
+"id": "5ff0ca63-fff8-4c2d-ac04-bb09fc84259f",
+"name": "nipalk.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"1a6b4d5ad40c9ddf",
+"d01c734b309a4ee5"
+],
+"a": [
+"d49d6e44d1333ebe",
+"d588709e2a99d785"
+]
+},
+{
+"id": "18a842be-681a-4f32-97fd-57cb72ff5f3a",
+"name": "nlslexicons0024uvn.sys",
+"cat": "m",
+"verified": true,
+"h": [
+"7a84703552ae032a"
+],
+"a": [
+"6ce1073705194870"
+]
+},
+{
+"id": "7a5fe570-3b35-4fad-b7d6-7518bd5436a0",
+"name": "nodedriver.sys",
+"cat": "m",
+"verified": true,
+"h": [
+"05b146a48a69dd62"
+],
+"a": [
+"43374fd68dc06c84"
+]
+},
+{
+"id": "c7789f3c-b638-4f66-a890-7605682306e7",
+"name": "novawave_novabench_novabenchdriverwin10.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"b6a17c3a1ca599b9"
+],
+"a": [
+"891bc3aaad50ffa9"
+]
+},
+{
+"id": "cf9ed92d-d39b-4562-a256-b36f6560ccfa",
+"name": "npr0.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"3e73d22b534a4c59"
+],
+"a": [
+"e69e909233b99ba2"
+]
+},
+{
+"id": "61abe019-08cb-48a3-89b2-62810696f277",
+"name": "nqrmq.sys",
+"cat": "m",
+"verified": true,
+"h": [
+"ad938d15ecfd7008"
+],
+"a": [
+"16a1977a9251d6d4"
+]
+},
+{
+"id": "351ff5ca-f07b-4eb6-9300-d5d31514defb",
+"name": "nscm.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"003e61358878c7e4",
+"0cf91e8f64a7c98d",
+"14938f68957ede6e",
+"1675eedd4c7f2ec4",
+"202d9703a5b8d06c",
+"28999af32b55ddb7",
+"2e665962c827ce0a",
+"41eeeb0472c7e9c3",
+"49ef680510e3dac6",
+"5351c81b4ec5a0d7",
+"53810ca98e07a567",
+"5a661e26cfe5d8de",
+"653f6a65e0e608ca",
+"76660e91f1ff3cb8",
+"8e88cb80328c3dba",
+"a495ffa623a52201",
+"a855b6ec385b3369",
+"b0b6a410c22cc36f",
+"c6feb3f4932387df",
+"ca34f945117ec853",
+"ce23c2dae4cca477",
+"e4cf438838dc10b1",
+"e7b79fe1377b3da7",
+"f62911334068c9ed",
+"f77fe6b1e0e913ac",
+"fb81b5f8bf69637d"
+],
+"a": [
+"00dfeab446afecac",
+"0174cea1dd70b374",
+"058c4fbd3a12f0d7",
+"0e291148da43ea6a",
+"0f4ca9e950772452",
+"11b0e5d7971aaa2a",
+"1204026fdc9c8599",
+"1622ac0c618a86be",
+"1d640783395631c1",
+"234fc829bfd4d8d5",
+"253ed7f5c7115e95",
+"34f36a59ecf6174e",
+"37b9fbd6547091b8",
+"410d79a49c02da50",
+"4c21b7065cb96112",
+"5173b9240e9bcd0d",
+"5271f526b19331c7",
+"52c7b29023ac2a98",
+"748b6350472e21ba",
+"8ac341d36e1af895",
+"92ca1aec3afc90b4",
+"a363deaf1790e9c0",
+"aa1c07fc6289ddc2",
+"cdcf71696db4031f",
+"cf2ea0e4d21d3774",
+"f62282e44713d7d2"
+]
+},
+{
+"id": "90afa27c-0f67-46a6-b4a9-809f55157c71",
+"name": "nscm.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"28999af32b55ddb7",
+"2e665962c827ce0a",
+"5351c81b4ec5a0d7",
+"8e88cb80328c3dba",
+"ce23c2dae4cca477",
+"fb81b5f8bf69637d"
+],
+"a": [
+"00dfeab446afecac",
+"1622ac0c618a86be",
+"253ed7f5c7115e95",
+"34f36a59ecf6174e",
+"92ca1aec3afc90b4",
+"a363deaf1790e9c0"
+]
+},
+{
+"id": "c1143cd9-a709-4323-9678-2117285d1b47",
+"name": "nseckrnl.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"206f27ae820783b7"
+],
+"a": [
+"cf24c69123d4a724"
+]
+},
+{
+"id": "90e8600a-9b5c-4153-bb06-1d8fbe0ef232",
+"name": "nstr.sys",
+"cat": "v",
+"verified": false,
+"h": [],
+"a": [
+"455bc98ba32adab8"
+]
+},
+{
+"id": "e9b099f6-8a12-46f0-a540-40e88cf0ce17",
+"name": "nstrwsk.sys",
+"cat": "v",
+"verified": false,
+"h": [],
+"a": [
+"3390919bb28d5c36"
+]
+},
+{
+"id": "cacc48e6-6ed8-431c-abee-88ee6c2dc3c1",
+"name": "nt2.sys",
+"cat": "v",
+"verified": false,
+"h": [],
+"a": [
+"cb9890d4e303a4c0"
+]
+},
+{
+"id": "d5118882-6cdd-4b06-8bf4-e9818f16137e",
+"name": "nt3.sys",
+"cat": "v",
+"verified": false,
+"h": [],
+"a": [
+"7d8937c18d6e11a0"
+]
+},
+{
+"id": "1d4f7a3a-786b-4a74-b34f-14d44343de9e",
+"name": "nt4.sys",
+"cat": "v",
+"verified": false,
+"h": [],
+"a": [
+"d7bc7306cb489fe4"
+]
+},
+{
+"id": "193df066-c27c-4343-a4eb-ad2ac417a4cc",
+"name": "nt5.sys",
+"cat": "v",
+"verified": false,
+"h": [],
+"a": [
+"fd33fb2735cc5ef4"
+]
+},
+{
+"id": "e71f0866-e317-44d4-a456-d6f0c555aa73",
+"name": "nt6.sys",
+"cat": "v",
+"verified": false,
+"h": [],
+"a": [
+"15c53eb3a0ea44bb"
+]
+},
+{
+"id": "eef1fcf4-8c54-420b-8d38-9c5f95129dcc",
+"name": "ntbios.sys",
+"cat": "m",
+"verified": true,
+"h": [
+"96bf3ee7c6673b69"
+],
+"a": [
+"50f9323eaf7c49cf"
+]
+},
+{
+"id": "33a9c9ae-5ca3-442d-9f0f-2615637c1c57",
+"name": "ntbios_2.sys",
+"cat": "m",
+"verified": true,
+"h": [
+"c0d88db11d0f5297"
+],
+"a": [
+"59177fb7a0b11837"
+]
+},
+{
+"id": "7f9842a0-8118-462e-8860-227265ff4379",
+"name": "ntiolib.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"18776682fcc0c686",
+"7893307df2fdde25",
+"952199c28332bc90",
+"c2a4ddcc9c3b339d",
+"e3936d3356573ce2"
+],
+"a": [
+"1f5e9fc579028d5c",
+"2018ad5f36952955",
+"c0fc1c1c1ff39ea9",
+"c84806a49da944c2",
+"ee15f36881b84a2d"
+]
+},
+{
+"id": "a7bba474-815f-49be-bddc-4d76a64c866c",
+"name": "ntiolib.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"09bedbf7a41e0f8d",
+"101402d4f5d1ae41",
+"131d5490ceb9a5b2",
+"1ddfe4756f5db9fb",
+"1e8b0c1966e566a5",
+"2bbe65cbec3bb069",
+"30706f110725199e",
+"3124b0411b807760",
+"38fa0c663c868904",
+"39cfde7d401efce4",
+"3d9e83b189fcf5c3",
+"3f2fda9a7a9c57b7",
+"47f0cdaa2359a63a",
+"50d5eaa168c077ce",
+"56a3c9ac137d862a",
+"591bd5e92dfa0117",
+"5d530e111400785d",
+"6f1ff29e2e710f6d",
+"79e2d37632c41713",
+"85866e8c25d82c1e",
+"89b0017bc30cc026",
+"9254f012009d55f5",
+"9529efb1837b1005",
+"984a77e5424c6d09",
+"98b734dda78c16eb",
+"99f4994a0e5bd1bf",
+"9c10e2ec4f9ef591",
+"a961f5939088238d",
+"a9706e320179993d",
+"b7a20b5f15e1871b",
+"cc586254e9e89e88",
+"cd4a249c3ef65af2",
+"cf4b5fa853ce809f",
+"d0bd1ae72aeb5f3e",
+"d8b58f6a89a76185",
+"d92eab70bcece443",
+"e005e8d183e853a2",
+"e68d453d33385478",
+"e83908eba2501a00",
+"ef86c4e5ee1dbc4f",
+"f088b2ba27dacd5c",
+"fd8669794c67b396"
+],
+"a": [
+"051dad67cc6cb6b6",
+"1ef80a6b63766ca3",
+"1f210a62de46c5ac",
+"21a6689456d98334",
+"299f36c717c5d5d7",
+"2e5648f892460e2a",
+"48ac8ae911c490e1",
+"4a05ad47cd63932b",
+"4e92baa37cd8b665",
+"543ee203b355c4cb",
+"5a63937a6320f50c",
+"5b08a501124d1326",
+"5c22b7f65de948fd",
+"5dfb950d4771c35f",
+"5eb233ed9df3c1de",
+"61a3bf24d4e3eac5",
+"6bed7f1304c6785a",
+"6f96c129eb96bc4d",
+"7334c46a55acf8bb",
+"745273e1620bc657",
+"7af3585ca7c2dd65",
+"7fa5c326b294f4fc",
+"809403706c3669a0",
+"826e80ea5f657c75",
+"98f5cb928827e8da",
+"9a1d483d6ca99494",
+"9c513f4d4c38a10a",
+"9d734d6443a707d6",
+"a502c904a7fe4218",
+"a6bf32fafa57bcbb",
+"bb4e3aa888a77923",
+"c1795ec9d05d0efe",
+"c1c18591d7b68faf",
+"ce89124d29b5e562",
+"cf3ec8972720f84d",
+"d33f19a12cd8e864",
+"d82a938dc7b0077a",
+"e951858d5317724c",
+"eae8045d43f16e33",
+"f8ffb8a23be71c26",
+"fa861c61102cbcaa"
+]
+},
+{
+"id": "54d67d79-0268-4c5f-be7e-0f74cd20828a",
+"name": "ntiolib_x64.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"d8b58f6a89a76185"
+],
+"a": [
+"4a05ad47cd63932b"
+]
+},
+{
+"id": "837ad058-65f4-4b75-8f21-b842e48db8a5",
+"name": "nvaudio.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"b0dcdbdc62949c98"
+],
+"a": [
+"6b3196a346973837"
+]
+},
+{
+"id": "2a6a38ca-f2e6-456e-9ccf-db59d8c80c9e",
+"name": "nvflash.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"9368e51ec98e2ad2"
+],
+"a": [
+"4ae065383a4ef556"
+]
+},
+{
+"id": "d55a5955-6220-4f38-ba7d-91339330fe98",
+"name": "nvflash.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"0a89a6ab2fca4864",
+"159dcf37dc723d6d",
+"1e9ec6b3e83055ae",
+"3b2ad08123e8ed25",
+"423d58265b22504f",
+"4737750788c72d2f",
+"afdd66562dea5100",
+"f1fbec90c60ee4da"
+],
+"a": [
+"1c8cb72b9a011b60",
+"4b38c075ba652350",
+"91ee89520105ccbc",
+"b62ecd7eccde4024",
+"d4288c055c6d68b4",
+"d510b3424178f80c",
+"d9434a50e1a6252f",
+"dde12d20a00f7987"
+]
+},
+{
+"id": "c33648d7-6473-4e2b-92f6-93f195bc183f",
+"name": "nvflsh32.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"4115b7a30061d11a",
+"4710acca9c4a61e2",
+"79aa2cedd1b8415b",
+"8162811e8aae0588",
+"835733590a778f48",
+"9155470dc2444997",
+"b715d5682ab59a0c",
+"c11305fc8da85568",
+"df996d5a06a2e2ec",
+"fd94be9ac97f06ab"
+],
+"a": [
+"11e3d9aa67ef620a",
+"1e1f20ceb2bfe9f3",
+"5c58c38e4737c750",
+"7680d9b4f66fe4fe",
+"989e3234c1b61ea2",
+"ab3fe6cbd9e3d70a",
+"ae7d7d8a5bc48f2f",
+"c2f5db10a59577ae",
+"c349c8036b5ee61e",
+"e52bb23d6e4572fd"
+]
+},
+{
+"id": "d4664202-d1b9-44d4-97cc-fee2150082db",
+"name": "nvflsh64.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"0e9072759433abf3",
+"1ce9e4600859293c",
+"20dd9542d3017458",
+"50aa2b3a762abb13",
+"747a4dc509150536",
+"7c933f5d07ccb4bd",
+"7ef8949637cb947f",
+"a899b659b08fbae3",
+"c188b36f258f3819",
+"e2d6cdc3d8960a50",
+"eef68fdc5df91660",
+"f2a4ddc38e68efd2",
+"f583cfb8aab7d084",
+"fe2fb5d6cfcd64ae",
+"ffd1aef19646ffed"
+],
+"a": [
+"057e6a58e3515e56",
+"157ce9ae0d09766c",
+"372c6118541efaa8",
+"3cee638c546efe5b",
+"46cb4aabe49917be",
+"48567fa742841208",
+"51dbf446deb54beb",
+"6694435663bf283a",
+"6a95f3c5cec52da4",
+"a00b50cc1d95abc3",
+"b1b708dd7b106166",
+"cc041a5c21339d62",
+"dcef3c2fe44a6899",
+"e5a6fe0d0a3894f5",
+"e69bba9f8aae0902"
+]
+},
+{
+"id": "3d7da79b-fe34-45cd-a0c9-d4432d40611c",
+"name": "nvoclock.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"060d25126e453094",
+"0fc0644085f95670",
+"16ae28284c098399",
+"2203bd4731a8fdc2",
+"29f449fca0a41dec",
+"3cb111fdedc32f2f",
+"3d008e636e74c846",
+"4d777a9e2c61e8b5",
+"642857fc8d737e92",
+"64a8e00570c68574",
+"77da3e8c5d70978b",
+"837d3b67d3e66ef1",
+"848b150ffcf1301b",
+"87b4c5b7f653b47c",
+"909f6c4b8f779df0",
+"9bfd24947052bfe9",
+"a47555d04b375f84",
+"ae3a6a0726f66765",
+"afda5af5f2103360",
+"b2364c3cf230648d",
+"b8321471be85dc8a",
+"d54ac69c438ba77c",
+"d633055c7eda26da",
+"d7c90cf3fdbbd2f4",
+"f4e500a9ac5991da"
+],
+"a": [
+"047ce557cc7bb580",
+"0ffa2791abaa0044",
+"14a0a9fe317192b5",
+"1848cb34d16559e3",
+"221369498ae77e0f",
+"283a2e3eb9bad973",
+"2affa6b703f0491a",
+"2ddcca718ae393cf",
+"35ad05063e2b44b2",
+"5f5243c9d9638a23",
+"647f209aac750ba2",
+"6c049aff27517fe2",
+"717242ad6a3afb6f",
+"73664268a737d071",
+"7c8d7bb3a272afe7",
+"8b6251a1883c5ed0",
+"978a1e937dd4c03e",
+"abbf92203a31c93b",
+"b3183d87a902db1b",
+"ba182292c25044e9",
+"c0a60e07b0603349",
+"cec5964d7e32c524",
+"f3fc8f8dddbd471f",
+"f72dbb2a818ba47c",
+"fb79b99db91dc965"
+]
+},
+{
+"id": "6f1d7635-0778-4f17-9c97-b80deca32510",
+"name": "nxeng.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"68d698a978b8ea3b"
+],
+"a": [
+"106ce1afeb0f1177"
+]
+},
+{
+"id": "3a56286a-d6e2-4782-bd43-1e04869da8cc",
+"name": "oatoolx64.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"e8d2424037f63aa3"
+],
+"a": [
+"4e81c37afc22d3e6"
+]
+},
+{
+"id": "4364d33d-c0ef-4317-835e-b6705b94f756",
+"name": "ollama.sys",
+"cat": "m",
+"verified": false,
+"h": [
+"2515b546125d2001"
+],
+"a": [
+"663cfcc91d31898f"
+]
+},
+{
+"id": "2e4fedb0-30ed-400d-b4e1-b2b2004c1607",
+"name": "openlibsys.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"91314768da140999",
+"f0605dda1def240d"
+],
+"a": [
+"6f3937451f0170a0",
+"db68a9cbe22b22cb"
+]
+},
+{
+"id": "17cf4fac-88f1-467d-9f62-481d33accc5b",
+"name": "otipcibus.sys",
+"cat": "v",
+"verified": false,
+"h": [
+"4e3eb5b9bce2fd9f"
+],
+"a": [
+"1cda1a6e33d14d5d"
+]
+},
+{
+"id": "90239ca5-500d-422a-a3e6-6b771b55b3eb",
+"name": "p2kghmzsary1.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"4473fef2a90a3217"
+],
+"a": [
+"e127efb8513c4866"
+]
+},
+{
+"id": "5f70bde4-9f81-44a8-9d3e-c6c7cf65bfae",
+"name": "panio.sys",
+"cat": "v",
+"verified": false,
+"h": [
+"f596e64f4c5d7c37"
+],
+"a": [
+"f246b9d22b3ffe15"
+]
+},
+{
+"id": "93c84c08-4683-493d-abf7-22dc2d1cb567",
+"name": "paniox64.sys",
+"cat": "v",
+"verified": false,
+"h": [
+"6b830ea0db6546a0"
+],
+"a": [
+"13aa698c09a31d64"
+]
+},
+{
+"id": "cfdc5cb4-be5c-4dcc-a883-825fa72115b4",
+"name": "panmonflt.sys",
+"cat": "v",
+"verified": false,
+"h": [
+"7e0124fcc7c95fdc"
+],
+"a": [
+"348679f0f44eb5a5"
+]
+},
+{
+"id": "40bfb01b-d251-4c2c-952e-052a89a76f5b",
+"name": "panmonfltx64.sys",
+"cat": "v",
+"verified": false,
+"h": [
+"06508aacb4ed0a13"
+],
+"a": [
+"9544fbc011638cbc"
+]
+},
+{
+"id": "d4eb6ed4-c23f-45a9-9891-5aa8f218b863",
+"name": "pcdsrvc_x64.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"1d053020079124ac"
+],
+"a": [
+"61abb8bf6498adf3"
+]
+},
+{
+"id": "73290fcb-a0d7-481e-81a5-65a9859b50f5",
+"name": "pchunter.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"3f20ac5dac917185"
+],
+"a": [
+"81b772e718e40e8d"
+]
+},
+{
+"id": "a261cd64-0d04-4bf5-ad73-f3bb96bf83cf",
+"name": "pchunter.sys",
+"cat": "v",
+"verified": false,
+"h": [
+"1b7fb154a7b7903a"
+],
+"a": [
+"c2d209ed24002760"
+]
+},
+{
+"id": "a5ebba11-5a31-48d2-9c6d-78bba397edf1",
+"name": "pciecubed.sys",
+"cat": "m",
+"verified": true,
+"h": [
+"fd223833abffa9cd"
+],
+"a": [
+"2bbbe2ae5aa51868"
+]
+},
+{
+"id": "8f2d3be4-3e25-490f-82bc-0aca16aee101",
+"name": "pctcore64.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"c76dd87891e3e30d"
+],
+"a": [
+"f02f7cd930d656cb"
+]
+},
+{
+"id": "ed27c0b8-6177-4132-a7af-5c15bcb386f3",
+"name": "pdfwkrnl.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"6e8b49cf70bf854e",
+"e9745f1791b2a637"
+],
+"a": [
+"fc23abdcf93928e1"
+]
+},
+{
+"id": "fded7e63-0470-40fe-97ed-aa83fd027bad",
+"name": "pdfwkrnl.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"0cf84400c09582ee",
+"5df689a62003d26d",
+"6945077a6846af3e",
+"f190919f16686522"
+],
+"a": [
+"6370c82c2dbdf936",
+"b49b7bcf44242dac",
+"cd5bff03256b9892",
+"fc23abdcf93928e1"
+]
+},
+{
+"id": "1a0fab94-f4a7-48c2-a2f4-72d19c382642",
+"name": "pgpwded.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"02579d833200abb6",
+"2bb84d2b3af3d9ee",
+"435f56a1f5bf3f89",
+"5247d4ab237e8fc4",
+"6dd193dd6d60f084",
+"90c7fe509129a809",
+"fab797f9e498b078"
+],
+"a": [
+"01447fccc18760cd",
+"23354a3a8bcc7d51",
+"792f87a87cef485e",
+"7a0a29159ad02be3",
+"7a62b0aef4ffa0e0",
+"ba28cd5ddcd1cc4e",
+"c60e5c41c65ea34c"
+]
+},
+{
+"id": "82eee73e-156e-4344-b975-babbf0bc131f",
+"name": "pgrhostcontrol.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"4b0e9834dd672e4c"
+],
+"a": [
+"4cdfc6a5ad52d745"
+]
+},
+{
+"id": "be3e49ea-095e-4fdb-9529-f4c2dbb9a9fc",
+"name": "phlashnt.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"65db1b259e305a52"
+],
+"a": [
+"cde02c7db90626bc"
+]
+},
+{
+"id": "96c8fe71-3acc-41bc-9402-ebd69a961d74",
+"name": "phydmaccx64.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"f7b3112b9745b766"
+],
+"a": [
+"743302af4224d5f4"
+]
+},
+{
+"id": "1055625b-3480-48b3-9556-8628a745d8f0",
+"name": "phydmaccx86.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"23787eb342fd38da"
+],
+"a": [
+"5d10285d802fa793"
+]
+},
+{
+"id": "47fe1aaf-02cd-4a41-8bf5-0047015a2a6e",
+"name": "phymem64.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"1963d5a0e512b723",
+"4f9d38567f3a2ac4",
+"e7ecb1c259bb0e2b"
+],
+"a": [
+"206f6277ce57bd0e",
+"6ed3379d7ac1ad8b",
+"d7bbb86ccc9c1f4e"
+]
+},
+{
+"id": "2b918b1a-badb-4a85-9214-961607b21219",
+"name": "phymem_ext64.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"4ec7af309a9359c3",
+"793a26c5c4c154a4",
+"e26a21e1b79ecaee",
+"fc3e8554602c476e"
+],
+"a": [
+"d6cb3418c1a512ae"
+]
+},
+{
+"id": "268e87ba-ad44-4f3c-986f-26712cac68da",
+"name": "phymemx64.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"19a212e6fc324f4c",
+"88df37ede18bea51"
+],
+"a": [
+"a6ae7364fd188c10"
+]
+},
+{
+"id": "f4c22f4d-eff8-40c5-8b31-146abe5f17b7",
+"name": "physmem.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"c299063e3eae8ddc"
+],
+"a": [
+"03a831e18d933954"
+]
+},
+{
+"id": "354a9fcf-acf1-4151-94d2-af88116f605c",
+"name": "piddrv.sys",
+"cat": "v",
+"verified": false,
+"h": [],
+"a": [
+"4e19d4ce649c28dd"
+]
+},
+{
+"id": "aaa92ef1-5728-4e15-9fca-b054b02f0fb0",
+"name": "piddrv64.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"b03f26009de2e8ea"
+],
+"a": [
+"b97f870c501714fa"
+]
+},
+{
+"id": "03d1a3a2-e76c-4fd5-a134-55ec983fdc4c",
+"name": "plugplayservice.sys",
+"cat": "m",
+"verified": true,
+"h": [
+"08f7a991816ce500",
+"8f6d843cdec4d347"
+],
+"a": [
+"10d0c1f97625ee03"
+]
+},
+{
+"id": "ec5012bb-789a-436d-be22-b343c331f7c7",
+"name": "pmad.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"37784d01f84aa4d6"
+],
+"a": [
+"5a7228ccc80fc1f2"
+]
+},
+{
+"id": "95fc9bf0-ec86-44b3-abad-a4c922aa7742",
+"name": "pmxdrv64.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"82b30461dbf40ac1",
+"b1a8ee1222eea5f1"
+],
+"a": [
+"7a1416d03758f28d",
+"b80303d69de7ca0c"
+]
+},
+{
+"id": "fc3467c3-6109-447d-b438-7a4276c3d8e5",
+"name": "poisonx.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"103b1bbe9d257e3a",
+"1ca2f1c00d54b14f",
+"1d9ae1467e604469",
+"2d91a78e739891c9",
+"40a46b17a8ccb310",
+"4948e89b53280459",
+"50870b82104a309c",
+"63eaa6be7c2f220a",
+"6452ca681dd818a3",
+"6f24ed64cba4ed09",
+"6fbaad2f00afaa94",
+"83db6a37d9ec9923",
+"846b2f282925d7dd",
+"a5035cbd6c316162",
+"b1ec23cf04e9ea06",
+"c070b4a5614cb234",
+"cc6b4e34a4c49ce2",
+"d58df93524ead1a1",
+"db5d284b9a9c02f7"
+],
+"a": [
+"1ce001eda18c7a06"
+]
+},
+{
+"id": "25d5ebe3-e827-44a4-86fc-898844595c23",
+"name": "poortry.sys",
+"cat": "m",
+"verified": true,
+"h": [
+"6b5cf41512255237"
+],
+"a": [
+"45b9eee68266d112"
+]
+},
+{
+"id": "2740a074-1e06-4f75-9c6a-dc57a3f85189",
+"name": "poortry1.sys",
+"cat": "m",
+"verified": true,
+"h": [
+"575e58b62afab094"
+],
+"a": [
+"565733b6e6d8f7b9"
+]
+},
+{
+"id": "618fbf89-f4e3-4b2a-a4b4-cc4bf7c180e0",
+"name": "poortry2.sys",
+"cat": "m",
+"verified": true,
+"h": [
+"9bb09752cf3a4644"
+],
+"a": [
+"29bf8618816bce5f"
+]
+},
+{
+"id": "84f92ac1-1e72-420d-9cc0-65c838b90a4d",
+"name": "portwell.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"2f0b16ed90b8c15b"
+],
+"a": [
+"2c451270999882f5"
+]
+},
+{
+"id": "d6dc9b52-9918-442d-b03a-f1f614aa4cce",
+"name": "ppa_x64.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"988960e31a258ea7"
+],
+"a": [
+"5721c075bfec3ce9"
+]
+},
+{
+"id": "3bf3fd5d-dee3-42da-b8be-6a0b8b7bc88c",
+"name": "probmon.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"023d722cbbdd04e3"
+],
+"a": [
+"e8bdfab9d5b5c37f"
+]
+},
+{
+"id": "5d658b45-81f0-442e-ac43-7c249ce1d54f",
+"name": "processctr.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"d64eeb940daffdc8"
+],
+"a": [
+"03720e3f26c05577"
+]
+},
+{
+"id": "0567c6c4-282f-406f-9369-7f876b899c25",
+"name": "procexp.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"075de997497262a9",
+"16a2e578bc8683f1",
+"1b00d6e5d40b1b84",
+"30abc0cc700fdebc",
+"3503ea284b6819f9",
+"3c7e5b25a33a7805",
+"3ff39728f1c11d11",
+"440883cd9d6a76db",
+"46621554728bc554",
+"51e91dd108d974ae",
+"59b09bd69923c0b3",
+"6bfc0f425de9f4e7",
+"6e944ae1bfe43a8a",
+"77950e2a40ac0447",
+"7a48f92a9c2d95a7",
+"86721ee816109634",
+"88e2e6a705d3fb71",
+"89b9823ed974a5b7",
+"98a123b314cba2de",
+"9b6a84f7c40ea51c",
+"9d5ebd0f4585ec20",
+"bced04bdefad6a08",
+"bdbceca41e576841",
+"c089a31ac95d41ed",
+"cdfbe62ef515546f",
+"d6827cd3a8f273a6",
+"e07211224b02aaf6",
+"e3f2ee22dec15061",
+"f29073dc99cb52fa"
+],
+"a": [
+"083828dd2e4afe22",
+"0c2d8e8487de5e77",
+"120f7983011211e6",
+"17bdeeb4447f0758",
+"19d579e5a08bcb52",
+"1a902521c5f82ad9",
+"26536758c2247b62",
+"4533a11f4f190354",
+"6b3316496ab1e2d1",
+"74716032cc2f63c6",
+"76adb3fa346058e9",
+"7a4e4ee169fe0f1f",
+"8e38148ad4ed9946",
+"a4859c5456d03f79",
+"ab5324c992c75470",
+"b4f9272894f926d4",
+"c286dfac5ca413ef",
+"c5732937c3ab5e0f",
+"c7fef94e329bd9b6",
+"cd1beb64cd67169d",
+"cddd341f267a6094",
+"cee01c69cb0c06dd",
+"d28acafeb6a85294",
+"decba65bbf2232ac",
+"e2e351efd57c89bc",
+"ee24071d9a0ef38d",
+"f0fb067487580822",
+"fa959c48c055ec14"
+]
+},
+{
+"id": "8a1a4a5d-3e41-4539-80cd-0cb751f7fab3",
+"name": "procobsrvesx.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"37206b758eac2c77"
+],
+"a": [
+"a4c0e1bf3b397ebe"
+]
+},
+{
+"id": "6fe10a55-7fb8-4a9d-9ebc-1b27b6e5b833",
+"name": "prokiller64.sys",
+"cat": "m",
+"verified": true,
+"h": [
+"0440ef40c46fdd2b"
+],
+"a": [
+"cd66e893300e7e59"
+]
+},
+{
+"id": "99668140-a8f6-48f8-86d1-cf3bf693600c",
+"name": "protects.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"082d4d4d4ba1bda5",
+"c7079033659ac945"
+],
+"a": [
+"4a9093e8dbcb867e",
+"9d58f640c7295952"
+]
+},
+{
+"id": "0d0d204b-f6ce-4ce4-8d76-1724a1676c3f",
+"name": "proxy32.sys",
+"cat": "v",
+"verified": false,
+"h": [],
+"a": [
+"49ed27460730b624"
+]
+},
+{
+"id": "5d3f0b7d-7413-48e6-8d9c-7fc0bb5a66ee",
+"name": "proxy64.sys",
+"cat": "v",
+"verified": false,
+"h": [],
+"a": [
+"c60fcff9c8e5243b"
+]
+},
+{
+"id": "0e3b0052-18c7-4c8b-a064-a1332df07af2",
+"name": "proxydrv.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"0b205838a8271dae",
+"c0e74f565237c329"
+],
+"a": [
+"49ed27460730b624",
+"c60fcff9c8e5243b"
+]
+},
+{
+"id": "7789e9ca-8508-486b-9d77-7497c5c61474",
+"name": "pskd64.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"34cdbf48f5a51ca9"
+],
+"a": [
+"d53d5e1311f42580"
+]
+},
+{
+"id": "b9216fc9-860e-43ae-8db2-e970c7e76b46",
+"name": "pskmad.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"9bf3b737afa4d4f5"
+],
+"a": [
+"5fdb1e7e324f6a55"
+]
+},
+{
+"id": "c67ad48b-223e-40f8-bfc7-0cb904d0a3d7",
+"name": "pskmad_64.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"2dd05470567e6d10",
+"7f9a397038732678",
+"951fca51fce38de8",
+"db6ffb4100bd35d4"
+],
+"a": [
+"897b1107e11dab00",
+"cf92fa9fb3067b13"
+]
+},
+{
+"id": "0f64bf7a-2ef2-45ea-af7d-4e7c87d98777",
+"name": "psmounterex.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"4e99d454a56845bb"
+],
+"a": [
+"92f9341304bfb771"
+]
+},
+{
+"id": "1db2dd90-5b8e-43c3-a39b-61e0614fb2ab",
+"name": "pstrip64.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"ab01485bb7c8bc1a"
+],
+"a": [
+"fd826f76a840c23d"
+]
+},
+{
+"id": "50eec1d1-87ea-405d-a7c0-d789c29630a7",
+"name": "pwdrvio.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"0489b3dec6a33e50"
+],
+"a": [
+"354103278f131bb9"
+]
+},
+{
+"id": "c8619f49-8e23-489b-9878-53d27533da15",
+"name": "pxitrig64.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"56ece6b6b1d2da18"
+],
+"a": [
+"131e84e32dae6954"
+]
+},
+{
+"id": "be1a3216-73db-46e4-b107-87d9b7751181",
+"name": "pxscan.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"b854c4c2c860b8cf"
+],
+"a": [
+"6fac3bc346399255"
+]
+},
+{
+"id": "6eca187c-8fb2-4eae-9c80-fd9ef9d8c91e",
+"name": "qiomem.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"6abd8d0d541bcf9e"
+],
+"a": [
+"de7b59f676aadcc0"
+]
+},
+{
+"id": "3599f0ef-67fc-4130-910f-0c482612d16f",
+"name": "qu829.sys",
+"cat": "m",
+"verified": true,
+"h": [
+"46f2c93c279763a8",
+"57d7a0e5d53a7403"
+],
+"a": [
+"93ff1003c1d8aa8e",
+"c057c41b368712a5"
+]
+},
+{
+"id": "7bb4d807-9a66-48ff-9fb7-82780f3b015e",
+"name": "radhwmgr.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"00c3e86952eebb11",
+"0f30ecd4faec147a",
+"7c79e5196c2f51d2",
+"7c8ad57b3a224fdc",
+"903d6d71da64566b",
+"df96d844b967d404"
+],
+"a": [
+"5074f17c7cc4fdab",
+"66a9052d6b1d3514",
+"a60d45d46e5a3dda",
+"ba386547523c5779",
+"be62ed235421930c",
+"da5e27b18d3c1403"
+]
+},
+{
+"id": "a7d2a088-b00b-4f5c-96ca-7a98070dddd5",
+"name": "rcflctrl.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"04bdcd0c70fb07e1"
+],
+"a": [
+"7a91bee028b7db8d"
+]
+},
+{
+"id": "87593c63-9e3e-4d09-aa47-94bca0783396",
+"name": "reddriver.sys",
+"cat": "m",
+"verified": true,
+"h": [
+"82b0e1d7a27b67f0"
+],
+"a": [
+"7aa067d928404795"
+]
+},
+{
+"id": "5cbb1918-f7ac-4de8-b334-0bb4824a516b",
+"name": "rksafe.sys",
+"cat": "m",
+"verified": true,
+"h": [
+"81fbcacbc2800190"
+],
+"a": [
+"bd97725f80debb25"
+]
+},
+{
+"id": "4c9a91ff-9284-49a7-899d-dfe85a112465",
+"name": "rootlaser.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"85b69f4e518c66b8"
+],
+"a": [
+"4ada025666ff8886"
+]
+},
+{
+"id": "d9a9fd72-e789-4bba-9b96-549b123e5c40",
+"name": "rspot.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"ea8c8f834523886b"
+],
+"a": [
+"87d4a698bcc41a0e"
+]
+},
+{
+"id": "275c80c5-a67c-4536-b29e-4e481242cb01",
+"name": "rtcore64.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"03e0581432f5c8cc",
+"0466dac557ee1615",
+"077aa8ff5e017477",
+"0cf6c6c2d231eaf6",
+"1766fd66f846d9a2",
+"18712a063574bfec",
+"3c5d7069f85ec1d6",
+"3ff50c67d51553c0",
+"40061b30b1243be7",
+"4b4c925c3b8285ae",
+"53eaefba7e7dca9a",
+"5f20541f859f21b3",
+"5f7e47d728ac3301",
+"696679114f6a106e",
+"6cb6e23ba516570b",
+"7da6113183328d4f",
+"7f5dc63e5742096e",
+"8399e5afd8e3e971",
+"862d0ff27bb08614",
+"9f1025601d17945c",
+"aafb95a443911e4c",
+"ae6fb53e4d8122db",
+"b1867d13a4cab66a",
+"b61869b7945be062",
+"bb0742036c82709e",
+"bc13adeb6bf62b1e",
+"d7ddf874304556f8",
+"df0cc4e5c9802f8e",
+"e2d8dd5dacc24051",
+"e50b25d94c177193",
+"f37d609ea1f06660",
+"f84f8173242b95f9",
+"f9895458e73d4b0e"
+],
+"a": [
+"3c9829a16eb85272",
+"478c36f8af7844a8",
+"5182caf10de9cec0",
+"606beced7746cdb6",
+"61a1f530a5d47339",
+"918d2e68a724b58d",
+"b8eb26b6f79020ae"
+]
+},
+{
+"id": "e32bc3da-4db1-4858-a62c-6fbe4db6afbd",
+"name": "rtcore64.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"01aa278b07b58dc4",
+"08828990218ebb44",
+"0aca4447ee54d635",
+"0e10d3c73596e359",
+"11208bbba1487363",
+"1c425793a8ce87be",
+"1cedd5815bb6e20d",
+"22e125c284a55eb7",
+"3ac8e54be2804f5f",
+"4eb1b9f3fe3c79f2",
+"54bf602a6f1baaec",
+"5ab48bf8c099611b",
+"5da0ffe33987f8d5",
+"5de78cf5f0b1b09e",
+"5fe5a6f88fbbc85b",
+"613d6cc154586c21",
+"63af3fdb1e85949c",
+"67cd6166d791bdf7",
+"67e9d1f6f7ed58d8",
+"7149fbd191d7e494",
+"7fc01f25c4c18a6c",
+"96df0b01eeba3e6e",
+"a0dd3d43ab891777",
+"a10b4ed33a13c088",
+"a6c05b10a5c090b7",
+"ad0309c2d225d854",
+"ad215185dc833c54",
+"b749566057dee043",
+"bac1cd96ba242cdf",
+"bbbeb5020b58e694",
+"c181ce9a57e8d763",
+"cdd2a4575a46bada",
+"d21aba58222930cb",
+"d3eaf041ce5f3fd5",
+"d7a61c671eab1dfa",
+"d9a2bf0f5ba18517",
+"d9a3dc47699949c8",
+"dd2c1aa4e14c825f",
+"e6a2b1937fa27752",
+"f1c8ca232789c2f1",
+"f48f31bf9c6abbd4",
+"f9bc6b2d5822c5b3",
+"fded693528f7e6ac"
+],
+"a": [
+"3c9829a16eb85272",
+"478c36f8af7844a8",
+"5182caf10de9cec0",
+"606beced7746cdb6",
+"918d2e68a724b58d",
+"b8eb26b6f79020ae",
+"ff8d17761c1645bd"
+]
+},
+{
+"id": "b9e01a11-6395-4837-a202-0c777d717a43",
+"name": "rtcoremini64.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"bea8c6728d57d4b0"
+],
+"a": [
+"6279821bf9ecced5"
+]
+},
+{
+"id": "36227ce7-2bf6-4963-bfae-c399000a1079",
+"name": "rtif.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"0d133ced666c798e",
+"3670ccd9515d529b",
+"4ce8583768720be9",
+"9399f35b90f09b41",
+"a66b4420fa1df81a",
+"ba40b1fc798c2f78",
+"eae5c993b250dcc5"
+],
+"a": [
+"19595c3de596f8b7",
+"42b528fdde50a21a",
+"a2dee316cd07963c",
+"ba6c0c9b64fa7391",
+"c662ed197a5849cf",
+"c9aeead632435bda",
+"f46c524b79b9b1eb"
+]
+},
+{
+"id": "8d3f27bd-c3fd-48d0-913a-e2caa6fbd025",
+"name": "rtkio.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"074ae477c8c7ae76",
+"082c39fe2e321700",
+"32e1a8513eee746d",
+"3e1f592533625bf7",
+"442c18aeb09556bb",
+"478917514be37b32",
+"4ed2d2c1b00e87b9",
+"7133a461aeb03b4d",
+"8ef59605ebb2cb25",
+"916c535957a3b8cb",
+"a6f7897cd08fe9de",
+"ab8f2217e59319b8",
+"caa85c44eb511377",
+"db711ec3f4c96b60"
+],
+"a": [
+"1044ea40d459fe4c",
+"4ecb25cb7a127729",
+"64d060216cf55210",
+"8944a3f50f38d92d",
+"902b754dd302a994",
+"aff3f4d25b85b6b3",
+"bc65d8ade2e72475",
+"c6389dca278be297",
+"e46bb410c3bb95a1",
+"e657e54c341d3788",
+"ed617d4c50288921",
+"ed68f30f8246730c",
+"f3308899fc0ebdd0"
+]
+},
+{
+"id": "998ed67c-9c20-46ef-a6ba-abc606b540b9",
+"name": "rtkiow8x64.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"b205835b818d8a50"
+],
+"a": [
+"516f0bbbc1b47ec2"
+]
+},
+{
+"id": "8ecc8439-0554-40d0-9130-c02941deadbe",
+"name": "rtport.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"3c0a36990f7eef89",
+"6f806a9de79ac288",
+"71423a66165782ef",
+"8fe429c46fedbab8",
+"a29093d4d708185b",
+"c490d6c0844f59fd",
+"e3dbafce5ad2bf17",
+"ff322cd0cc30976f"
+],
+"a": [
+"31add0358eb679d7",
+"353a36d445e4ff60",
+"489c02d8102fc401",
+"74264ce2e0ed6773",
+"c3db6290145dc890",
+"ebe114a72d27b5ab",
+"fe275be26ecca4c6"
+]
+},
+{
+"id": "32155681-33e8-4d0d-b9f6-c822851e7321",
+"name": "rtsper.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"a1fa7d8275ccd14a"
+],
+"a": [
+"e060b051d0b8eca8"
+]
+},
+{
+"id": "610617d5-2566-4f55-b636-29a4ea576654",
+"name": "rtstpx.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"b19ec8330b026100"
+],
+"a": [
+"ebed044bd8045675"
+]
+},
+{
+"id": "71d930a7-3465-4d27-90d4-2a1a08bebb92",
+"name": "rtsuer.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"39171fcaff172d6b"
+],
+"a": [
+"0f78dd64abcb5a3e"
+]
+},
+{
+"id": "d1110c3d-3c4c-498e-b9ad-b8874b25841f",
+"name": "rtsupx.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"6e29c49f9e97747c"
+],
+"a": [
+"777e171b7421454f"
+]
+},
+{
+"id": "b03798af-d25a-400b-9236-4643a802846f",
+"name": "rwdrv.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"1e0eb0811a7cf1bd",
+"2470fd1b733314c9",
+"2bf29a2df52110ed",
+"3279593db91bb7ad",
+"3384f4a892f7aa72",
+"45ba688a4bded8a7",
+"d969845ef6acc8e5"
+],
+"a": [
+"0a3090ae46b3ce5f",
+"1fd7a44b042d397a",
+"a97e5c6cd926fa47",
+"aa7f25d4857a4b44",
+"d475c4fe917020d4"
+]
+},
+{
+"id": "fbdd993b-47b1-4448-8c41-24c310802398",
+"name": "rwdrv.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"83fbf5d46cff38dd",
+"bdcacb9f373b017d",
+"d15a0bc7a39bbeff",
+"ea0b9eecf4ad5ec8"
+],
+"a": [
+"1997e2a6302f3196",
+"21e6d9229f380d5e",
+"acb65f96f1d5c986",
+"b1d0fdfddddfe520"
+]
+},
+{
+"id": "adf27819-c7a0-4476-8632-5ca759202542",
+"name": "rzdev_00x10.sys",
+"cat": "m",
+"verified": true,
+"h": [
+"80f97dabef128a39"
+],
+"a": [
+"afba0119386ba096"
+]
+},
+{
+"id": "1c6e1d3b-f825-4065-9e0c-83386883e40f",
+"name": "rzpnk.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"0507d893e3fd2917",
+"0b547368c03e0a58",
+"0c925468c3376458",
+"16e2b071991b470a",
+"2665d3127ddd9411",
+"46d1dc89cc5fa327",
+"4c2d2122ef7a100e",
+"567809308cfb72d5",
+"8ed0c00920ce76e8",
+"93d873cdf23d5edc",
+"9724488ca2ba4c78",
+"9e3430d5e0e93bc4",
+"9eba5d1545fdbf37",
+"9fa120bda98633e3",
+"a66d2fb7ef7350ea",
+"ad8fd8300ed375e2",
+"d59cc3765a2a9fa5",
+"d7b743c3f98662c9",
+"dafa4459d88a8ab7",
+"e77786b21dbe73e9",
+"f15962354d370898"
+],
+"a": [
+"30d737a6da29ad2f",
+"39789a159c119625",
+"3e28142ad02a1ac6",
+"7070ee6dd615538c",
+"982ad43111d8b7a7",
+"9d61963c098b07fa",
+"a9e0f35da47fe91d",
+"af9c600edb134fb8",
+"bedb1e28fd1cdf39",
+"d2e10e17bca5e85e",
+"def61560c0650717",
+"e269b4cb9df863c3",
+"fec1c641c7151e93"
+]
+},
+{
+"id": "7d9e8ee4-6725-4216-bc6b-ac3042018d5c",
+"name": "sakdriver.sys",
+"cat": "m",
+"verified": true,
+"h": [
+"4e95aba17c1a423c"
+],
+"a": [
+"47b766019e0e1825"
+]
+},
+{
+"id": "a7628504-9e35-4e42-91f7-0c0a512549f4",
+"name": "sandra.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"3e274df646f191d2",
+"496f4a4021226fb0",
+"881bca6dc2dafe1a",
+"b019ebd77ac19cdd"
+],
+"a": [
+"18dfe852fade6625",
+"68dca726b16c56c7",
+"959860cea7a72081",
+"9ce44d1643bc4d87"
+]
+},
+{
+"id": "bc5e020a-ecff-43c8-b57b-ee17b5f65b21",
+"name": "sandra.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"0eab16c7f54b6162",
+"1284a1462a527083",
+"1aaf4c1e3cb67748",
+"cbf74bed1a4d3d58",
+"d7c79238f862b471"
+],
+"a": [
+"31867db933ed4407",
+"367035e87b8a361b",
+"752b31418053dc19",
+"75e539170a00e447",
+"b9661dd0dcf81d2e"
+]
+},
+{
+"id": "cf805b21-4611-4983-a8b6-271373a45057",
+"name": "sbiosio64.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"1e24c45ce2672ee4",
+"39336e2ce105901a",
+"442d506c1ac1f48f",
+"b3d1bdd4ad819b99"
+],
+"a": [
+"2ff73944c43821b3",
+"6208a115fc72bc90",
+"a0dbcf82dc346a49",
+"e53dabeff15be08a"
+]
+},
+{
+"id": "f1dd9c41-2608-48e5-bb3e-191d56b34591",
+"name": "sdrv_win_sliff.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"3e3a6014ae76b9ae"
+],
+"a": [
+"370844987d346794"
+]
+},
+{
+"id": "d819bee2-3bff-481f-a301-acc3d1f5fe58",
+"name": "se64a.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"6cb51ae871fbd5d0"
+],
+"a": [
+"04cfb452e1ac73fb"
+]
+},
+{
+"id": "3a9ea9a6-e5e3-439a-b892-1f78dd990099",
+"name": "seasunprotect.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"507b07b0dc0e638b"
+],
+"a": [
+"fdf15402013191f7"
+]
+},
+{
+"id": "a4aa80bc-4ecd-49ab-bc0f-0f49b07fdd7f",
+"name": "segwindrvx64.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"0452a6e8f00bae0b",
+"0d30c6c4fa0216d0",
+"38d6d90d543bf603",
+"65329dad28e92f4b",
+"7164aaff86b3b7c5",
+"b9ae1d53a464bc9b",
+"c628cda1ef43defc"
+],
+"a": [
+"61bd9a26c01371d8",
+"b06dad9821beef34",
+"ca213b79336c6912",
+"e1d2d76829640542",
+"ee8ee16198dd8eec",
+"f1f345591efe74fd",
+"f83465d2c38c20a3"
+]
+},
+{
+"id": "142453a2-a24d-4b35-8922-6d5939f1c0fc",
+"name": "semav6msr.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"648994905b29b9c4",
+"9f1229cd8dd9092c"
+],
+"a": [
+"eb71a8ecef692e74"
+]
+},
+{
+"id": "70acea34-7ed2-42d5-885c-eca3c2de640c",
+"name": "sense5ext.sys",
+"cat": "m",
+"verified": true,
+"h": [
+"42b22faa489b5de9",
+"7f4555a940ce1156"
+],
+"a": [
+"13cd99ff2120d9fd",
+"dcfab3c5f99c15cb"
+]
+},
+{
+"id": "942f58d2-1300-4957-98a0-5f8d601bf55b",
+"name": "sepdrv3_1.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"b2bc7514201727d7"
+],
+"a": [
+"abb507455dd1e23e"
+]
+},
+{
+"id": "2ada18ae-2c52-49b6-b1a0-cf3b267f6dc7",
+"name": "sfdrvx32.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"ad23d77a38655acb"
+],
+"a": [
+"f9fead3227d5cf7d"
+]
+},
+{
+"id": "6c0c60f0-895d-428a-a8ae-e10390bceb12",
+"name": "sfdrvx32.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"0bd1523a68900b80",
+"1e94d4e6d903e98f"
+],
+"a": [
+"103c1735b0ad3fc2",
+"af10796af9886b89"
+]
+},
+{
+"id": "5a03dc5a-115d-4d6f-b5b5-685f4c014a69",
+"name": "sfdrvx64.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"88fb0a846f52c3b6",
+"965d4f981b54669a",
+"f4ee803eefdb4eae"
+],
+"a": [
+"8f8956abdeb2a52b",
+"c09dfc18959fe51d",
+"d8ff25255202321b"
+]
+},
+{
+"id": "0e272ccf-81e5-4612-95d2-365e7ded6eac",
+"name": "shield.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"b11db76aeab05f29",
+"b1547490f3040b1e",
+"da3315363989b564"
+],
+"a": []
+},
+{
+"id": "3d90ea8a-2137-45c4-a97e-68e4cca48148",
+"name": "shield.sys",
+"cat": "v",
+"verified": false,
+"h": [
+"88bedb050ce323e7"
+],
+"a": [
+"d3a0df7b48a8fdbe"
+]
+},
+{
+"id": "8d23f7e6-341a-431e-9dc1-bc797773d411",
+"name": "shimano32.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"e3a1f0d967335c8a",
+"e8b1a0ddc7a4404e"
+],
+"a": [
+"41011afde89ff972",
+"bf8734d83d2b8bc9"
+]
+},
+{
+"id": "028aecb5-70d0-4423-87d7-f037a11ef1c9",
+"name": "signeddrv.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"4dc3a03a046c210a"
+],
+"a": [
+"41856176aa3af446"
+]
+},
+{
+"id": "47e08b2f-7925-40c5-9bcf-0af348c07d33",
+"name": "sioctl.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"3a24b63cce5a4b7b"
+],
+"a": [
+"2cb14666f3cf80ef"
+]
+},
+{
+"id": "31439f28-4616-4ee1-a6b7-1cf742127909",
+"name": "sivx64.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"33903e8fa9f0a2ac"
+],
+"a": [
+"fee16e6386b2626f"
+]
+},
+{
+"id": "724d7989-dfce-4bb2-9beb-dee15df5b790",
+"name": "skill.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"0c1b21978c6aef88"
+],
+"a": [
+"faa08cb609a5b7be"
+]
+},
+{
+"id": "2a7a59c1-35b8-42b6-a560-2fbf4247a584",
+"name": "smarteio64.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"3c95ebf3f1a87f67"
+],
+"a": [
+"e928948ee36fa14c"
+]
+},
+{
+"id": "19897aed-9be8-4111-a7d8-35618b9d75b3",
+"name": "smep_capcom.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"db2a9247177e8cdd"
+],
+"a": [
+"faa08cb609a5b7be"
+]
+},
+{
+"id": "cce291c8-4534-4362-af45-5f45cd32bd92",
+"name": "smep_namco.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"7ec93f34eb323823"
+],
+"a": [
+"7fd788358585e0b8"
+]
+},
+{
+"id": "09c46890-5aa1-4122-962e-7ed94754e710",
+"name": "smserl64.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"e599200c44eca5eb"
+],
+"a": [
+"c9b2be7c9a161967"
+]
+},
+{
+"id": "300cdb55-6e01-4365-83e5-5783be2f9262",
+"name": "snxpsamd.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"1eaaa7dd2f187a5f"
+],
+"a": [
+"223173a4fcf3c59b"
+]
+},
+{
+"id": "9720d49d-c20f-479e-9284-2b3ad120fdf8",
+"name": "sonixddrx64.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"85a4ce446d9ccd93"
+],
+"a": [
+"e7e162c487d9d359"
+]
+},
+{
+"id": "2a9193cc-4e7e-4c8d-9cb4-040723e81841",
+"name": "sparkio.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"5a40ee54b975ec19"
+],
+"a": [
+"89e09de9723da81e"
+]
+},
+{
+"id": "137daca4-0d7b-48aa-8574-f7eb6ad02526",
+"name": "speedfan.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"22be050955347661"
+],
+"a": [
+"641490e28b2a1ee2"
+]
+},
+{
+"id": "56b320b3-5b12-4ec6-81e2-5a16c56c7478",
+"name": "spf.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"321cc3f24a518c70"
+],
+"a": [
+"73a0ccf3e32c2621"
+]
+},
+{
+"id": "b759adfa-b353-4ca3-9dfb-8fadf7a437eb",
+"name": "spwizimgvt.sys",
+"cat": "m",
+"verified": true,
+"h": [
+"30061ef383e18e74"
+],
+"a": [
+"c9fbff8b749a1f58"
+]
+},
+{
+"id": "5c4142a6-b287-4817-864f-152be08f7c48",
+"name": "srswdrv.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"57414e532a7a10ae"
+],
+"a": [
+"c6852ea86cb52934"
+]
+},
+{
+"id": "c854b612-0b9f-4fc3-a7b8-a93bed7a291e",
+"name": "ssport.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"7cc9ba2df7b9ea6b"
+],
+"a": [
+"710639fd1eb76520"
+]
+},
+{
+"id": "f33c2e80-7b01-416b-821a-ed06db4b6511",
+"name": "stdcdrv64.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"37022838c4327e2a"
+],
+"a": [
+"59cbdc9190000b1d"
+]
+},
+{
+"id": "dc3fdbd3-601a-4d2a-bf34-d2e84c6ff1d3",
+"name": "stdcdrvws64.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"70afdc0e11db840d"
+],
+"a": [
+"53f2bfe03b5d74c9"
+]
+},
+{
+"id": "0712c54c-69fd-41f2-950a-da678ac51246",
+"name": "stprocessmonitor.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"5b4f59236a9b950b",
+"70bcec00c215fe52"
+],
+"a": [
+"0376d4554b4828a7",
+"ea80d2e65b03ea91"
+]
+},
+{
+"id": "9074a02a-b1ca-4bfb-8918-5b88e91c04a2",
+"name": "superbmc.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"1d804efc9a1a012e",
+"1deae340bf619319",
+"326b53365f8486c7",
+"a6f8aa3de5b4aea5",
+"c9c60f560440ff16",
+"f8430bdc6fd01f42"
+],
+"a": [
+"22afee6f0ec783d5",
+"2645298d84585fa9",
+"5147b0f2ca9d0bde",
+"85c5e66f38152d17",
+"8cef918675dfaeb5",
+"9c4ffe4815b5755d"
+]
+},
+{
+"id": "8d2f15a5-e71a-47ba-a391-55d1a1962368",
+"name": "svioctrlx64.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"9ade632e54c3f5e8"
+],
+"a": [
+"27ce16300ff18f62"
+]
+},
+{
+"id": "b1f406cd-117a-45bb-97db-3f9ecb44f70d",
+"name": "sxav64-v1.5.1.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"4d47e7f1c87d758d"
+],
+"a": [
+"9c246d9c611383dc"
+]
+},
+{
+"id": "62f76f62-ef82-49ea-a26f-36e5727e8d83",
+"name": "sysconp.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"dba8db472e51edd5",
+"df4c02beb039d15f"
+],
+"a": [
+"42446592b42e34bf",
+"9303894ee50d9591"
+]
+},
+{
+"id": "11d2230e-d9a4-5841-a508-ca8ffa827e56",
+"name": "sysdiag.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"5aeae04dd27ff148"
+],
+"a": [
+"33d8462183bc0c8b"
+]
+},
+{
+"id": "cf49f43c-d7b4-4c1a-a40d-1be36ea64bff",
+"name": "sysdrv3s.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"0e53b58415fa6855"
+],
+"a": [
+"97cada65b735f3ee"
+]
+},
+{
+"id": "1ce0aa79-8719-447c-908b-75547f2ccc98",
+"name": "sysfile_x64.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"5b204e0a24b5ea67"
+],
+"a": [
+"fdd8e305c7aaaf1c"
+]
+},
+{
+"id": "84ccb68d-ce34-4aa2-98d5-7f473c2e1b07",
+"name": "sysinfo.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"7049f3c939efe76a"
+],
+"a": [
+"a82d08ef67bdfccf"
+]
+},
+{
+"id": "c4eab0c0-caf2-42b9-84f1-b4690d3db0d4",
+"name": "sysinfodetectorx64.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"45e5977b8d5baec7"
+],
+"a": [
+"096e1641d26aa971"
+]
+},
+{
+"id": "1dd9bcd1-0090-4561-bfc4-481c3d139c81",
+"name": "sysinfox64.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"52c5ffd62eae04b8"
+],
+"a": [
+"807e54ac1703e334"
+]
+},
+{
+"id": "375e8de3-aae4-488d-8273-66744978b45f",
+"name": "szkg64.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"6bc0e1c104fac4a8"
+],
+"a": [
+"95ca14e045618fb3"
+]
+},
+{
+"id": "65660363-0080-4432-abd9-64368dac0283",
+"name": "t.sys",
+"cat": "v",
+"verified": false,
+"h": [],
+"a": [
+"146d77e80ca70ea5"
+]
+},
+{
+"id": "31a962ce-43ef-410f-873a-7ccc8f00332b",
+"name": "t3.sys",
+"cat": "v",
+"verified": false,
+"h": [],
+"a": [
+"4cff6e53430b81ec"
+]
+},
+{
+"id": "7196366e-04f0-4aaf-9184-ed0a0d21a75f",
+"name": "t7.sys",
+"cat": "v",
+"verified": false,
+"h": [],
+"a": [
+"be03e9541f56ac6e"
+]
+},
+{
+"id": "8c2fa9d1-b2b1-4ba1-bad9-60c44c2c20eb",
+"name": "t8.sys",
+"cat": "v",
+"verified": false,
+"h": [],
+"a": [
+"258359a7fa3d9756"
+]
+},
+{
+"id": "07c57c69-c8d7-40cf-8bcc-612671427044",
+"name": "tboflhelper.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"aa20aa2316cd6d20"
+],
+"a": [
+"ae095718a860962d"
+]
+},
+{
+"id": "408964b3-1799-425b-92bf-465c72a272d1",
+"name": "tbt_force_power_control_access64.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"4c776f34c6042d94"
+],
+"a": [
+"f1768c07fb955409"
+]
+},
+{
+"id": "12998ebb-8c74-4e44-89a2-2a71c0f6e92b",
+"name": "tcio.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"d89938a469e8e4b4",
+"e0c58531501d6176"
+],
+"a": [
+"33bdf2ede15d5fed",
+"6a7bd55c6706e69b"
+]
+},
+{
+"id": "4f47c65e-2e73-4855-813a-5a823ae845a8",
+"name": "tdeio64.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"1076504a145810df",
+"13ae4d9dcacba813"
+],
+"a": [
+"c8a34012c22a6509"
+]
+},
+{
+"id": "65458077-861e-4423-b446-2a9c7afe44b5",
+"name": "tdevflt.sys",
+"cat": "m",
+"verified": true,
+"h": [
+"8284c8676cc22c4b"
+],
+"a": [
+"fd69888d8a21fe3a"
+]
+},
+{
+"id": "933f5671-e995-4976-8392-52d34dcd4e05",
+"name": "tdklib64.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"2695390a8a744839",
+"31e2e5c3290989e8",
+"38e6d7c2787b6289",
+"39f137083e6c0200",
+"4c807bacfcf5c306",
+"506f56996fbcd34f",
+"5be106b92424b128",
+"5fbfd7c4ea3db119",
+"7277130afa0b1506",
+"797c1f883d90d25e",
+"89bc3cb4522f9b0b",
+"aa0c52cebd64a011",
+"bef87650c29faf42",
+"bfc121e93fcbf9bd",
+"cbd4f66ae09797fc",
+"dd0bd7b8fae8e883",
+"e34afe0a8c5459d1"
+],
+"a": [
+"1c0a63e8a6a335f2",
+"34f26fbfb72329cb",
+"4d7d06d2f6af50ff",
+"5c3ac6f22b3f1614",
+"5dc477cc45e4c142",
+"8866f6e762dd7dea",
+"9ff4ef4bc143cb8d",
+"bcf811040c7552a2",
+"cd57abaf2f20ea5b",
+"cf370bf2ef3fb6fd",
+"e2decc56788d257c",
+"e3a74ac9d23efaa8",
+"eb91e05733244a23"
+]
+},
+{
+"id": "0d039ee9-aaa5-49c2-a980-405d4290ee0a",
+"name": "telephonuafy.sys",
+"cat": "m",
+"verified": true,
+"h": [
+"03a0a002c1442a07",
+"87565ff08a93a8ff",
+"8d7286b8cfe28706",
+"b3439b8478a642c4",
+"e39cba0582fa3d9b"
+],
+"a": [
+"7a6b6261d365a974",
+"f929b77636026cc0",
+"fac1dd553c0ef841"
+]
+},
+{
+"id": "ef848b1c-e197-4f98-aa19-4580f41a98b8",
+"name": "termdd.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"83bfa50a528762ec"
+],
+"a": [
+"ba75dd2c8f585b32"
+]
+},
+{
+"id": "be4843ef-a2a8-4a0d-91c6-42e165800bb0",
+"name": "testbone.sys",
+"cat": "v",
+"verified": false,
+"h": [],
+"a": [
+"0de4247e72d37871"
+]
+},
+{
+"id": "500e07cb-77c6-4e83-ae3f-73f70f1c10b5",
+"name": "tfbfs3ped.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"0897935ff2e0e7cc"
+],
+"a": [
+"b8eb26b6f79020ae"
+]
+},
+{
+"id": "bd9f084e-b235-4978-bf2a-5f1dc02937df",
+"name": "tfsysmon.sys",
+"cat": "v",
+"verified": false,
+"h": [
+"15e84d040c2756b2",
+"1c1a4ca2cbac9fe5"
+],
+"a": [
+"37d07c39dc10ae82",
+"39f5d351878f7216"
+]
+},
+{
+"id": "ad693146-4adf-4407-bb20-f2505e34c226",
+"name": "tgsafe.sys",
+"cat": "v",
+"verified": false,
+"h": [],
+"a": [
+"3a95cc82173032b8"
+]
+},
+{
+"id": "4c009d0a-8dfa-49f7-b043-b9cef3b01101",
+"name": "thelper.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"7e783b0a0ff47103"
+],
+"a": [
+"014b08b368700360"
+]
+},
+{
+"id": "6e0786f5-2168-40a8-a068-e261c4eb10e7",
+"name": "throttlestop.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"16f83f056177c4ec"
+],
+"a": [
+"51ad864af75441b5"
+]
+},
+{
+"id": "705facba-b595-41dd-86a6-93aefe6a6234",
+"name": "titidrv.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"208ea38734979aa2"
+],
+"a": [
+"7afdb552a7fa25dd"
+]
+},
+{
+"id": "651d1cdc-3e13-405f-b8b3-65cc70cef5a8",
+"name": "tm_filter.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"2cea1a8d5d23a5ed",
+"e9fda504c9bdbe78"
+],
+"a": [
+"1b3a8c75a3baa3eb",
+"ba6a35ef49a3cc02"
+]
+},
+{
+"id": "22aa985b-5fdb-4e38-9382-a496220c27ec",
+"name": "tmcomm.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"cc687fe3741bbde1"
+],
+"a": [
+"d580349730ace517"
+]
+},
+{
+"id": "d35cb48d-2aca-4d7d-a194-f4566183bcd9",
+"name": "tmcomm.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"0909005d625866ef",
+"12eda8b65ed8c1d8",
+"1c1251784e6f6152",
+"2afdb3278a7b5746",
+"385485e643aa611e",
+"3c4207c90c97733f",
+"3e1d47a497babbfd",
+"3fa6379951f08ed3",
+"478d855b648ef450",
+"4bc0921ffd4acc86",
+"4e37592a2a415f52",
+"5027fce41ed60906",
+"5192ec4501d0fe0b",
+"61befeef14783eb0",
+"62f5e13b2edc0012",
+"654c5ba47f74008c",
+"6ffdde6bc6784c13",
+"76e807b6c0214e66",
+"7837cb350338c495",
+"7c731c0ea7f28671",
+"80a59ca71fc20961",
+"818e396595d08d72",
+"89108a15f009b285",
+"97b32ddf83f75637",
+"a8027daa6facf1ff",
+"a903f329b70f0078",
+"adc10de960f40fa9",
+"b773511fdb2e370d",
+"bcfc2c9883e6c1b8",
+"c082514317bf80a2",
+"c9014b03866bf37f",
+"d783ace822f8fe4e",
+"dbc604b4e01362a3",
+"e3eff841ea0f2786",
+"e4d9f037411284e9",
+"ec5fac0b6bb267a2",
+"ecd07df7ad6fee92",
+"ed2f33452ec32830",
+"ee3ff12943ced401",
+"fca10cde7d331b7f",
+"fda93c6e41212e86"
+],
+"a": [
+"03192bacd96989ba",
+"13002b14aa6e63dc",
+"14cfe7b4f7572aa3",
+"1f642b5e76572b80",
+"2175f4289f3bae19",
+"2c1b6a278ff90171",
+"2e37c0e580bf6f05",
+"2ffbb534c73106a2",
+"35a7be9b0cde8c3d",
+"3847a1ed764ba253",
+"3912c38f4c09b107",
+"3ed3d54fb8222d86",
+"44120b712e4b5ef3",
+"45624a7469927b99",
+"5b08743c8e1de834",
+"5e71106ee81d050e",
+"62d1ca62fb251b1e",
+"66539655171ddff0",
+"683f0af364f8a19f",
+"6ad7bdf11a7ce729",
+"6bdf465db8860c80",
+"6d6fe20c9f7ccfe7",
+"81c301c77dbfff44",
+"83a67b544982a2fd",
+"886b28af7d2907a6",
+"92bb92314ad69e9d",
+"9bea1a92c747c203",
+"a4a7794cdb933d71",
+"a553ba125adf00a7",
+"ab3e5217c5ec836a",
+"af45d91fefd4dfff",
+"c032e2abdf4f07ba",
+"c264c3d71a57a5df",
+"cb21a13819bf295f",
+"cf0855a8517be550",
+"d3227dc2e8f83258",
+"d33fe3bbcdf1ef7e",
+"d74599ab8960f16e",
+"dd54115ef08b1076",
+"eb14c5db83074888",
+"ef0dbc4c4735f30e"
+]
+},
+{
+"id": "1aeb1205-8b02-42b6-a563-b953ea337c19",
+"name": "tmel.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"d0eb3ba0aff471d1",
+"dd628061d6e53f3f",
+"e505569892551b2b"
+],
+"a": [
+"0e121d80264c51df",
+"3de38ef40dbda07a",
+"4bef5f5160c6a981"
+]
+},
+{
+"id": "2b1e1095-5119-4419-9790-4206b23be0b5",
+"name": "tmnciesc.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"a2071d1ed96b1176"
+],
+"a": [
+"7fb441081c1435b6"
+]
+},
+{
+"id": "afbc0243-ce03-4f2b-ace5-0a721297aaf2",
+"name": "tosrfec.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"01aa894cb84ca218"
+],
+"a": [
+"d52c4eac784ff2fb"
+]
+},
+{
+"id": "c0634ed7-840e-4a7e-8b34-33efe50405c2",
+"name": "tpwsav.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"011df46e94218cbb"
+],
+"a": [
+"8e9f3f58005d62b2"
+]
+},
+{
+"id": "f0a02666-44f6-4174-a7c6-d006481a340f",
+"name": "trixx.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"69fb21e4c8dbfcab",
+"6e7b28216c1d7f1d",
+"7d39223e7eb90271"
+],
+"a": [
+"10f4336d2e8f667e",
+"abb444b043b6cfe5",
+"f661571ddc863f0f"
+]
+},
+{
+"id": "e0e93453-1007-4799-ad02-9b461b7e0398",
+"name": "truesight.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"347acba74fdcbeac",
+"bfbfcb7cae421739",
+"bfc2ef3b404294fe"
+],
+"a": [
+"13a64ee87e5e407c",
+"891ad430e7f1d58e",
+"ecb07e72d6937ab5"
+]
+},
+{
+"id": "424a387e-735e-49d1-99de-f067dcf1c3e9",
+"name": "tsdrvx64.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"15ffa1952b4018e4",
+"9bf84b41789b3d5d"
+],
+"a": [
+"cd6153fdb448c791",
+"f4f0357629e12ff5"
+]
+},
+{
+"id": "b4f3a1c2-e8d7-4f92-a301-5c6d9e0b1a2f",
+"name": "tvicport64.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"9c9ab56c8bcf5ec9"
+],
+"a": [
+"9c9ab56c8bcf5ec9"
+]
+},
+{
+"id": "9713603a-53bf-4907-a304-b422db741fc6",
+"name": "typelibde.sys",
+"cat": "m",
+"verified": true,
+"h": [
+"4f02aed3750bc6a9"
+],
+"a": [
+"81f4258c5aee1bfe"
+]
+},
+{
+"id": "a338a9fc-9fe3-400c-9fe4-69bb7892602d",
+"name": "ucorew64.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"a7c8f4faf3cbb088"
+],
+"a": [
+"f9c290ffc007e94f"
+]
+},
+{
+"id": "886af494-4087-48c9-b48f-53e638d6f62e",
+"name": "uddb2b6.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"9af0b89c5c54eb66"
+],
+"a": [
+"9786d12616feaf13"
+]
+},
+{
+"id": "1a768bca-478e-4552-8e7d-7e4863a984d3",
+"name": "usafe.sys",
+"cat": "v",
+"verified": false,
+"h": [
+"0ee3805b8a4ddc33"
+],
+"a": [
+"a23d8338b55c76f2"
+]
+},
+{
+"id": "2da3a276-9e38-4ee6-903d-d15f7c355e7c",
+"name": "vboxdrv.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"73fddd441a764e80",
+"775000c4083c8e4d",
+"78827fa00ea48d96",
+"b50b11e220394269",
+"cf3a7d4285d65bf8",
+"d44848d3e845f829",
+"d998ea6d0051e17c"
+],
+"a": [
+"1d1bd2235d422954",
+"4ef8c776a6acd4fd",
+"597e7d5feb149d90",
+"8561c82c5ae1ab2a",
+"a2d9f91ede8aed51",
+"a5a2fe8ab935cf47",
+"b5d0849fc567c169"
+]
+},
+{
+"id": "79542852-3a0c-43bc-bfa3-3eeb0e1d7fd2",
+"name": "vboxdrv.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"26f41e4268be59f5",
+"3724b39e97936bb2",
+"7539157df91923d4",
+"9dab4b6fddc8e1ec",
+"c26b51b4c3733080",
+"c8940e2e9b069ec9",
+"cfb7af8ac67a379e"
+],
+"a": [
+"1c9c86ba5ae540bb",
+"681de794238060ec",
+"6ab14c5c89759695",
+"79e3b14b68f1fcf8",
+"7dcd81140dc57d1d",
+"7e5abe4530eff383",
+"c62bf9d0cc1edfff"
+]
+},
+{
+"id": "0baa833c-e4e1-449e-86ee-cafeb11f5fd5",
+"name": "vboxguest.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"983310cdce8397c0",
+"d53f9111a5e6c94b"
+],
+"a": [
+"bfbc382decb986b6",
+"c3fa8f5c8094a6c6"
+]
+},
+{
+"id": "ecabc507-2cc7-4011-89ab-7d9d659e6f88",
+"name": "vboxmousent.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"bbf564a02784d53b"
+],
+"a": [
+"07c0239c548fdabc"
+]
+},
+{
+"id": "f22e7230-5f32-4c4e-bc9d-9076ebf10baa",
+"name": "vboxtap.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"994f322def98c99a",
+"cfa28e2f624f927d"
+],
+"a": [
+"16c63f5ebd96caec",
+"f020137cb08f86c4"
+]
+},
+{
+"id": "5938df1d-9513-449f-8252-c442ddca0c2a",
+"name": "vboxusb.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"6071db01b50c658c"
+],
+"a": [
+"dd09931d050a354b"
+]
+},
+{
+"id": "70fa8606-c147-4c40-8b7a-980290075327",
+"name": "vboxusb.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"5b26c4678ecd37d1",
+"c509935f3812ad9b"
+],
+"a": [
+"62a17c9ec21461ba",
+"c2557b448d71c687"
+]
+},
+{
+"id": "babe348d-f160-41ec-9db9-2413b989c1f0",
+"name": "vboxusbmon.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"3d055be2671e136c",
+"8a2482e19040d591"
+],
+"a": [
+"235ab6981b521a42",
+"292ada92cd442f78"
+]
+},
+{
+"id": "5901421f-7929-487d-87bd-632f29290352",
+"name": "vdbsv64.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"91afa3de4b70ee26"
+],
+"a": [
+"d2da77e10d2fd2b8"
+]
+},
+{
+"id": "d009b5bf-d999-4d0b-a4be-1bcbe1effc15",
+"name": "vdk.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"1ca23e5a2a57522f",
+"2b5e3d36dcbae483"
+],
+"a": [
+"093f886ab11212ca",
+"3b9499627b7a87dd"
+]
+},
+{
+"id": "c3cca618-5a7f-4a51-8785-cb328fbfb0df",
+"name": "viraglt64.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"58a74dceb2022cd8"
+],
+"a": [
+"54e969dc477af9a3"
+]
+},
+{
+"id": "39742f99-2180-46d7-8538-56667c935cc3",
+"name": "viragt.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"a2096b460e314516",
+"e05eeb2b8c18ad2c"
+],
+"a": [
+"554bf34bde5e7c86",
+"9f86fc8a6eaa3b38"
+]
+},
+{
+"id": "7edb5602-239f-460a-89d6-363ff1059765",
+"name": "viragt64.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"18deed37f60b6aa8",
+"263e8f1e20612849",
+"2a6212f3b68a6f26",
+"2b4c7d3820fe0840",
+"9b2f051ac901ab47",
+"d0e25b879d830e4f",
+"e4eca7db365929ff",
+"ef6d3c00f9d0aa31"
+],
+"a": [
+"04f771d72a812fe9",
+"230fe99d425e870c",
+"401ed2d2768707b5",
+"5f353fc46843155b",
+"605e0efa14fc8443",
+"ac42c7b1d9feccd4",
+"b59ad4a1f71f8379",
+"f78e06f649bc0d88"
+]
+},
+{
+"id": "1757aa0e-0e7c-477a-b224-a73ce07b9e3b",
+"name": "virtio_rng.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"1f0ed057b98e7242"
+],
+"a": [
+"db421ce2f3379a51"
+]
+},
+{
+"id": "4cb95b41-43b4-4806-b536-ae5fd8c76b0e",
+"name": "viverraudio.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"9d5e8700a434838e"
+],
+"a": [
+"c4020e95f8a69522"
+]
+},
+{
+"id": "2ea12acc-95b6-4f91-afb7-8ded7a2fe9d9",
+"name": "vmdrv.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"5c0b429e59358144",
+"d884ca8cc4ef1826"
+],
+"a": [
+"57ae8d2d962cdde5",
+"fabe94809d90ade8"
+]
+},
+{
+"id": "fdf4f85b-47f4-4c98-a0d5-a6583463f565",
+"name": "vmdrv.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"32cccc4f24949906"
+],
+"a": [
+"99ddeba6bcdc79e5"
+]
+},
+{
+"id": "4db827b1-325b-444d-9f23-171285a4d12f",
+"name": "vproeventmonitor.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"7877c1b0e7429453"
+],
+"a": [
+"9994990c02c37472"
+]
+},
+{
+"id": "8b8bbbfe-798b-47bf-991b-21a0a0becef3",
+"name": "vsapint.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"0e674d7e96e2e2e3"
+],
+"a": [
+"7e748ee7c0caaacb"
+]
+},
+{
+"id": "87d5ec39-482e-4e78-a003-be4b662f85fc",
+"name": "vsdatant.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"1c43f33573a0815c"
+],
+"a": [
+"9b2bb2385b742eef"
+]
+},
+{
+"id": "9cb4b2fa-67fb-4415-a064-7da7bc47e105",
+"name": "wamsdk.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"0be8483c2ea42f1c",
+"5af1dae21425dda8"
+],
+"a": [
+"1c271dfdb905e1fb"
+]
+},
+{
+"id": "892292f9-b87c-40a5-80e5-8c9b02914e8b",
+"name": "wantd.sys",
+"cat": "m",
+"verified": true,
+"h": [
+"06a0ec9a316eb89c"
+],
+"a": [
+"a47b9af109988e8e"
+]
+},
+{
+"id": "aa687f89-4f3b-4b59-b64e-fee5e2ae2310",
+"name": "wantd_2.sys",
+"cat": "m",
+"verified": true,
+"h": [
+"6908ebf52eb19c67"
+],
+"a": [
+"25d16b2b53fc7b52"
+]
+},
+{
+"id": "a22104a8-126d-449f-ba3e-28678c60c587",
+"name": "wantd_3.sys",
+"cat": "m",
+"verified": true,
+"h": [
+"81c7bb39100d358f"
+],
+"a": [
+"a1ee0b8a7974f3d1"
+]
+},
+{
+"id": "72637cb1-5ca2-4ad0-a5df-20da17b231b5",
+"name": "wantd_4.sys",
+"cat": "m",
+"verified": true,
+"h": [
+"8d9a2363b757d3f1"
+],
+"a": [
+"3f55375fb70cb355"
+]
+},
+{
+"id": "3277cecc-f4b4-4a00-be01-9da83e013bcd",
+"name": "wantd_5.sys",
+"cat": "m",
+"verified": true,
+"h": [
+"b9dad0131c51e264"
+],
+"a": [
+"448a507774886c17"
+]
+},
+{
+"id": "127cde1d-905e-4c67-a2c3-04ea4deaea7d",
+"name": "wantd_6.sys",
+"cat": "m",
+"verified": true,
+"h": [
+"e7af7bcb86bd6bab"
+],
+"a": [
+"bd243e33fa80f4bd"
+]
+},
+{
+"id": "549d3563-74ce-4d84-844c-8d985886373c",
+"name": "watabe.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"42bbad0caff790db"
+],
+"a": [
+"53e17fa767d63cbc"
+]
+},
+{
+"id": "7f645b95-4374-47ae-be1a-e4415308b550",
+"name": "wcpu.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"159e7c5a12157af9"
+],
+"a": [
+"54bc506b2f0cf66d"
+]
+},
+{
+"id": "894bd2db-1d93-4b3d-8e4d-7dac29382cb9",
+"name": "wdisvhost.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"988960e31a258ea7"
+],
+"a": [
+"5721c075bfec3ce9"
+]
+},
+{
+"id": "08adabb3-7336-43de-a980-e23a55081f19",
+"name": "wdtkernel.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"0e27bec347ca0050",
+"8b695b1a430336f4"
+],
+"a": [
+"6a27a2af4b3123d2",
+"cfae2c01311fb5a6"
+]
+},
+{
+"id": "ddf661c0-7dfc-4c26-89c5-00cd6a81a139",
+"name": "wfshbr64.sys",
+"cat": "m",
+"verified": true,
+"h": [
+"89698cad598a56f9",
+"b8807e365be2813b"
+],
+"a": [
+"b0399dd3c395f84c",
+"d16a59cd7c52d1d3"
+]
+},
+{
+"id": "c366ee89-97ae-4523-b635-e05769384bd3",
+"name": "whql.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"412564937dea61ad"
+],
+"a": [
+"78c77db3e814b83f"
+]
+},
+{
+"id": "a07e5897-3835-4188-9e3e-bd810c3e34a5",
+"name": "wibukey64.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"17cf356d124df2af",
+"3e74265e10f596a8",
+"7ab52ce255f4ee1d"
+],
+"a": [
+"0a3b656fe3eaca84",
+"195c81c620c90f2a",
+"c1d7ef1165e8ecb5"
+]
+},
+{
+"id": "9c3c6e89-3916-498f-81e5-da057ab3ed42",
+"name": "windbg.sys",
+"cat": "m",
+"verified": true,
+"h": [
+"06c5ebd0371342d1",
+"139f8412a7c6fdc4",
+"32882949ea084434",
+"4734a0a5d88f44a4",
+"50819a1add4c81c0",
+"5b932eab6c67f62f",
+"6661320f779337b9",
+"6994b32e3f3357f4",
+"770f33259d6fb10f",
+"86047bb1969d1db4",
+"bb2422e96ea99300",
+"e1cb86386757b947",
+"e6f764c3b5580cd1",
+"ea50f22daade04d3",
+"f936ec4c8164cbd3",
+"f9f2091fccb289bc",
+"fa9abb3e7e06f857"
+],
+"a": [
+"223b320fb86cd4a1",
+"28d3a5a85eef4561",
+"37a1a3fa4dc14892",
+"40e0be2ed5d07d5e",
+"45b969ae1b381716",
+"6ee267fc3d0ac266",
+"79278979d9300670",
+"88b901ce8ee199bc",
+"948735962436df24",
+"9be868eb7e177ee6",
+"a0801ade5de44b65",
+"aa833c9e3bcdc33e",
+"dd759c6b9c4222c7",
+"e307ebe2d43cc8e2",
+"e7e7824d611527b6",
+"ff6108dd2017f9bc"
+]
+},
+{
+"id": "da7314dc-6cf1-4d74-a0d1-796fc08944f8",
+"name": "windbg.sys",
+"cat": "m",
+"verified": true,
+"h": [
+"06c5ebd0371342d1",
+"139f8412a7c6fdc4",
+"32882949ea084434",
+"4734a0a5d88f44a4",
+"50819a1add4c81c0",
+"5b932eab6c67f62f",
+"6661320f779337b9",
+"6994b32e3f3357f4",
+"770f33259d6fb10f",
+"86047bb1969d1db4",
+"bb2422e96ea99300",
+"e1cb86386757b947",
+"e6f764c3b5580cd1",
+"ea50f22daade04d3",
+"f936ec4c8164cbd3",
+"f9f2091fccb289bc",
+"fa9abb3e7e06f857"
+],
+"a": [
+"223b320fb86cd4a1",
+"28d3a5a85eef4561",
+"37a1a3fa4dc14892",
+"40e0be2ed5d07d5e",
+"45b969ae1b381716",
+"6ee267fc3d0ac266",
+"79278979d9300670",
+"88b901ce8ee199bc",
+"948735962436df24",
+"9be868eb7e177ee6",
+"a0801ade5de44b65",
+"aa833c9e3bcdc33e",
+"dd759c6b9c4222c7",
+"e307ebe2d43cc8e2",
+"e7e7824d611527b6",
+"ff6108dd2017f9bc"
+]
+},
+{
+"id": "45a31a17-f78d-48ec-beba-74f6bfc5f96e",
+"name": "windivert.sys",
+"cat": "m",
+"verified": true,
+"h": [
+"2f43f4251be4d72d",
+"8248306bcc5fae20",
+"8da085332782708d"
+],
+"a": [
+"49373ea79d942e82",
+"5aded75d6beb3158",
+"d35bc51acafab893"
+]
+},
+{
+"id": "e354b869-e817-4f9f-8027-a3d5bfb3689b",
+"name": "windows-memory-informer.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"4cdae25483cb73a7"
+],
+"a": [
+"7290fda4ac74e587"
+]
+},
+{
+"id": "a1d35b93-e97f-4ddd-a465-2405e804e754",
+"name": "windows-xp-64.sys",
+"cat": "v",
+"verified": false,
+"h": [],
+"a": [
+"dfaefd06b680f9ea"
+]
+},
+{
+"id": "b45a3fdf-592a-4cd9-81e2-8fe03d554cad",
+"name": "windows7-32.sys",
+"cat": "v",
+"verified": false,
+"h": [],
+"a": [
+"4941c4298f4560fc"
+]
+},
+{
+"id": "7437388f-821e-421f-a3c1-62ce2c725a6a",
+"name": "windows8-10-32.sys",
+"cat": "v",
+"verified": false,
+"h": [],
+"a": [
+"5b9623da9ba8e5c8"
+]
+},
+{
+"id": "52955eb1-8cf4-41f3-b998-5e2e6d3aa258",
+"name": "windows_cpu_temperature_component.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"3e4c9190b8c1b00e",
+"4cea52c32579869d"
+],
+"a": [
+"590822bd1b935237"
+]
+},
+{
+"id": "d2a619bb-c8c6-4c79-8b6a-8368668bbfb2",
+"name": "windrvr1251.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"072f16148483afee",
+"2421533941c9dab2",
+"7203e3a3621f5278",
+"b8d8f642ef62d278",
+"d217dbb7738ae0a9",
+"de8172a5989463de",
+"fb007d649728eace"
+],
+"a": [
+"254b14e05fd9e0ed",
+"443a8982b1bdee08",
+"6742c0ff50c1d635",
+"c7f668acffa12fc2",
+"e4e613e586ccd41d"
+]
+},
+{
+"id": "7b893f79-b5b0-4373-9d29-c53a21fe6fc3",
+"name": "winflash64.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"316a27e2bdb86222",
+"8797d9afc7a6bb09",
+"8bda0108de82ebea"
+],
+"a": [
+"63041a13d1658e22",
+"ad6360cee0b1b293",
+"bddf1750dc00725c"
+]
+},
+{
+"id": "902249eb-87cb-4c01-8da7-17675d743cd7",
+"name": "winflash64.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"677c0b1add3990fa"
+],
+"a": [
+"f2b51fbeead17f5e"
+]
+},
+{
+"id": "0f6c3a28-4d04-474b-a098-37383f984686",
+"name": "winio32.sys",
+"cat": "v",
+"verified": false,
+"h": [],
+"a": [
+"40a8fd2d1de93611"
+]
+},
+{
+"id": "1ff757df-9a40-4f78-a28a-64830440abf7",
+"name": "winio64.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"15fb486b6b8c2a2f",
+"dbe9f17313e1164f"
+],
+"a": [
+"cb5ebba562c33ef2"
+]
+},
+{
+"id": "94eb0694-29ba-4f8e-b763-86c6371db6cc",
+"name": "winio64.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"9fc29480407e5179",
+"e1980c6592e6d2d9"
+],
+"a": [
+"cb5ebba562c33ef2",
+"ebbaa44277a3ec6e"
+]
+},
+{
+"id": "96501e5b-e4f2-41a9-a8ee-d09e36d31a39",
+"name": "winio64.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"175e32800edf65d0",
+"462fdbbc7a638d51",
+"bbb7e83911abdedf",
+"be929ae99015fafa",
+"eaaed21c1788baca"
+],
+"a": [
+"48ec0783d0a2aaf4",
+"b12c8f36a9498df2"
+]
+},
+{
+"id": "b745b5da-9cd6-4b3a-badf-fbe487497705",
+"name": "winiodrv.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"3243aab18e273a9b",
+"7cfa5e10dff8a99a",
+"c9b49b52b493b53c"
+],
+"a": [
+"9199979b9f3ea210",
+"961012d06eeaabd9",
+"b3cbb2b364a494f0"
+]
+},
+{
+"id": "7bb5ff05-25f8-410d-ae99-c8e8f082d24f",
+"name": "winring0.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"11bd2c9f9e2397c9",
+"14d00976162a5d32",
+"206ee7a7c3f4d949",
+"3eb166c2117da2dd",
+"3ec5ad51e6879464",
+"47eaebc920ccf99e",
+"489c0e3a8d70037e",
+"a3e3cdbd8c781960",
+"a7b000abbcc34444",
+"d5bca2ca464a6cc9"
+],
+"a": [
+"0fffcee9a0270a81",
+"1b845e5e43ce9e9b",
+"46a02c4a9e9fd370",
+"50a6984729650cd8",
+"7188af66fe23bd8c",
+"9305f0834e67aa16",
+"93ae26aa102215c0",
+"b051e5898c715416",
+"ecf58fd2ad36e4d1"
+]
+},
+{
+"id": "93740202-930c-4ab4-8603-8ec9532c5415",
+"name": "wintapix.sys",
+"cat": "m",
+"verified": true,
+"h": [
+"1485c0ed3e875cbd",
+"8578bff36e3b02cc",
+"f6c316e2385f2694"
+],
+"a": [
+"6ca42465bf4101ff",
+"9ac6d632f61d9abe",
+"d0d8dcc01aba3ac0"
+]
+},
+{
+"id": "a4795ab6-d908-44cf-9ebf-a47db367d385",
+"name": "wirwadrv.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"d8fc8e3a1348393c"
+],
+"a": [
+"c7e5bd0090962b4f"
+]
+},
+{
+"id": "b28cc2ee-d4a2-4fe4-9acb-a7a61cad20c6",
+"name": "wiseunlo.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"358ac54be2526738",
+"48b1344e45e4de4d",
+"5e27fe26110d2b9f",
+"786f0ba14567a7e1",
+"87aae726bf7104aa",
+"9d530642aeb65246",
+"daf549a7080d384b"
+],
+"a": [
+"36861bb32abd5ba7",
+"8a844a8d993db0ee",
+"c10c70be4e36fa9c",
+"c36ace67f4e25f39"
+]
+},
+{
+"id": "baa168cd-eba2-42e4-95e9-47cb4b2f9094",
+"name": "wnbios.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"530d9223ec7e4123"
+],
+"a": [
+"f6a5ef968bd0e47e"
+]
+},
+{
+"id": "a8f2da2a-369c-4b4d-9a00-d7a892b9f7c3",
+"name": "wsdkd.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"6278bc785113831b"
+],
+"a": [
+"0cb429e6daaba891"
+]
+},
+{
+"id": "30e8d598-2c60-49e4-953b-a6f620da1371",
+"name": "wsftprm.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"252a8bb2eb9c96c5",
+"ff5dbdcf6d7ae5d9"
+],
+"a": [
+"a3b12d9f35f9acd4"
+]
+},
+{
+"id": "f93e88c2-d0e8-4347-869f-efa568955e9d",
+"name": "wyproxy64.sys",
+"cat": "v",
+"verified": false,
+"h": [],
+"a": [
+"de6bf572d39e2611",
+"fafa1bb36f0ac34b"
+]
+},
+{
+"id": "96ba5e53-6a40-4813-b6f1-ccce31a883cf",
+"name": "xhunter1.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"0d1fd685dc98d0c1",
+"e727d0753d2cd0b2"
+],
+"a": [
+"12d5000637d3894a",
+"85a3cacfb0eb01fc"
+]
+},
+{
+"id": "ed3abb66-c577-44b8-89fa-80d300c82373",
+"name": "xhunter2.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"44cefb0b3b6516e6"
+],
+"a": [
+"3c92a1df7bb856af"
+]
+},
+{
+"id": "b3fd8560-79d3-40b7-b05f-c78044176c8c",
+"name": "xjokercontroller.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"19dba69b48b085d9"
+],
+"a": [
+"25454028a4f56d3c"
+]
+},
+{
+"id": "767ed0a0-606b-4297-a858-e2af5b4a0400",
+"name": "xkpsm.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"28c5bb735f9fc38e"
+],
+"a": [
+"55b469434acef980"
+]
+},
+{
+"id": "d0de6c54-2dd8-4e32-a2a7-c6c26dcd2a0f",
+"name": "xlha.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"11c9cbc39b6e028f"
+],
+"a": [
+"c0166630f8a9453c"
+]
+},
+{
+"id": "12ccd18a-11da-495a-b4b4-98a2f2bff180",
+"name": "yyprotect64.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"dcd026fd2ff8d517"
+],
+"a": [
+"8bce2afd04ec0731"
+]
+},
+{
+"id": "e5f12b82-8d07-474e-9587-8c7b3714d60c",
+"name": "zam64.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"078e7fb479ad6f07",
+"2bbc6b9dd5e6d032",
+"3c18ae965fba56d0",
+"45f42c5d874369d6",
+"543991ca8d1c6511",
+"76614f2e372f3310",
+"7cb594af6a3655da",
+"8fe9828bea83adc8",
+"9a95a70f68144980",
+"ab2632a4d93a7f3b",
+"d7e091e0d478c342",
+"de8f8006d8ee429b",
+"e428ddf9afc9b2d1"
+],
+"a": [
+"082adcdc2d246d22",
+"196c803aa8217eb8",
+"1997b7217dfddd8f",
+"1a166e70dcaf3ef1",
+"27f5c5eb9a5fc9e0",
+"950b672d3300bcac",
+"a59ad5be59f73f2a",
+"ab1290211250af83",
+"b529550e8d2ec613",
+"ceb1bf90d8652dac",
+"dcf9bc1e511993fd",
+"de99cea1cb680816",
+"e5316670c0bddc05"
+]
+},
+{
+"id": "8fcec30c-f5ca-4aae-b2d8-77af60b78d42",
+"name": "zntport.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"c653fe66aeb61708"
+],
+"a": [
+"d9a6d18a51bfd4cb"
+]
+},
+{
+"id": "f2032ff3-9c67-4d48-981b-2479babb153d",
+"name": "zyarkit.sys",
+"cat": "v",
+"verified": true,
+"h": [
+"46883bc25c77678f"
+],
+"a": [
+"185a44e928571d88"
+]
+}
+]
+}

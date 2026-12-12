@@ -62,6 +62,7 @@ CAT = json.loads((ROOT / 'gen' / 'catalog.json').read_text(encoding='ascii'))
 
 BUILDS = [17763, 19044, 19045, 22631, 26100, 26200, 28000]
 UBRS = {19045: [2006, 6466]}
+TEST_UBR = 5000  # the update number of the test PC in tests/Combinations.Tests.ps1
 FAMILIES = ['Home', 'Pro', 'Enterprise', 'Education', 'LTSC']
 FW_DEFAULTS = {'Enabled': 'True', 'DefaultInboundAction': 'Block', 'DefaultOutboundAction': 'Allow', 'AllowInboundRules': 'True',
                'LogBlocked': 'False', 'LogAllowed': 'False', 'LogMaxSizeKilobytes': '4096', 'NotifyOnListen': 'True'}
@@ -723,6 +724,9 @@ def applies(check, os):
         return True
     if a.get('minBuild') is not None and os['build'] < a['minBuild']:
         return False
+    # minUbr: an update of the release minBuild names. The PowerShell replays run as build x.TEST_UBR.
+    if a.get('minUbr') is not None and os['build'] == a['minBuild'] and os.get('ubr', TEST_UBR) < a['minUbr']:
+        return False
     if a.get('maxBuild') is not None and os['build'] > a['maxBuild']:
         return False
     fams = a.get('families') or []
@@ -735,6 +739,8 @@ def applies(check, os):
     if a.get('domainJoined') and not os['domain']:
         return False
     if a.get('managed') and not (os['domain'] or os['mdm'] or os.get('entra')):
+        return False
+    if a.get('joined') and not (os['domain'] or os.get('entra')):
         return False
     if a.get('defender') and not os['defender']:
         return False

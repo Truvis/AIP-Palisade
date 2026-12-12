@@ -46,6 +46,18 @@ U_CLOUDLVL = 'https://learn.microsoft.com/en-us/defender-endpoint/specify-cloud-
 U_DEFCSP = 'https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-defender'
 U_WINLOGON = 'https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-windowslogon'
 U_BLCSP = 'https://learn.microsoft.com/en-us/windows/client-management/mdm/bitlocker-csp'
+U_BITLOCKER = 'https://learn.microsoft.com/en-us/windows/security/operating-system-security/data-protection/bitlocker/'
+U_PRINTERSCSP = 'https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-printers'
+U_UACSET = 'https://learn.microsoft.com/en-us/windows/security/application-security/application-control/user-account-control/settings-and-configuration'
+U_TLSREG = 'https://learn.microsoft.com/en-us/windows-server/security/tls/tls-registry-settings'
+U_BLCSP = 'https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-bitlocker'
+U_WINAICSP = 'https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-windowsai'
+U_EDGEPOL = 'https://learn.microsoft.com/en-us/deployedge/microsoft-edge-browser-policies/'
+U_AUDWFP = 'https://learn.microsoft.com/en-us/previous-versions/windows/it-pro/windows-10/security/threat-protection/auditing/audit-filtering-platform-connection'
+U_DEFCFGCSP = 'https://learn.microsoft.com/en-us/windows/client-management/mdm/defender-csp'
+U_MPPREF119 = 'https://learn.microsoft.com/en-us/powershell/module/defender/set-mppreference'
+U_RDSCSP = 'https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-remotedesktopservices'
+U_KB5066470 = 'https://support.microsoft.com/help/5066470'
 U_IEMODE = 'https://learn.microsoft.com/en-us/deployedge/edge-ie-mode'
 U_IELIFE = 'https://learn.microsoft.com/en-us/lifecycle/faq/internet-explorer-microsoft-edge'
 U_FWCSP = 'https://learn.microsoft.com/en-us/windows/client-management/mdm/firewall-csp'
@@ -333,7 +345,7 @@ I('CRED-CREDSSP', 'Sets CredSSP encryption oracle remediation to "Force updated 
   'Remote Desktop and other CredSSP connections to hosts missing the 2018 CredSSP update fail with an authentication error.')
 I('CRED-AUTOLOGON', 'Removes automatic logon that uses a password stored in cleartext (Winlogon DefaultPassword).',
   'The PC no longer signs in by itself at startup; kiosks or lab machines that relied on it need another auto-logon method.')
-I('CRED-LAPS', 'Checks that Windows LAPS manages the local administrator password.',
+I('CRED-LAPS', 'Checks that the Windows LAPS policy in force backs the local administrator password up to Microsoft Entra ID or Active Directory.',
   'Read-only. Once LAPS manages the account its password changes regularly, so retrieve it from Intune, Entra ID or Active Directory.')
 I('CRED-URA', 'Checks that powerful privileges (debug, backup, restore, take ownership, load drivers) are held only by expected groups.',
   'Read-only. Removing a privilege that a backup agent or service account needs breaks that software.')
@@ -502,6 +514,9 @@ I('PLAT-SPECEXEC', 'Checks that Spectre and Meltdown kernel mitigations are not 
   'Read-only. Re-enabling the mitigations can cost some CPU performance on older processors.')
 
 # ---- data protection
+V('DATA-DEVENC', 'Reports whether automatic device encryption is switched off with PreventDeviceEncryption = 1.',
+  'Read-only. The value stops automatic device encryption; Microsoft recommends keeping device encryption on for any system that supports it.',
+  U_BITLOCKER)
 I('DATA-BITLOCKER', 'Checks that the OS drive is encrypted with BitLocker or Device Encryption.',
   'Read-only. Encryption is transparent in daily use, but firmware, TPM or boot changes can trigger a recovery-key prompt, so back up the key.')
 I('DATA-RECALL', 'Turns off Recall snapshots on Copilot+ PCs and removes the feature.',
@@ -568,6 +583,45 @@ V('NET-DOTNETTLS', 'Makes .NET Framework apps, 64-bit and 32-bit, on both the 2.
 V('NET-SMBNTLMBLOCK', 'Makes the SMB client refuse NTLM for outbound connections, so shares must authenticate with Kerberos.',
   'Shares on servers outside an Active Directory domain stop opening, which includes most NAS boxes and other PCs with local accounts. Specific servers can be allowed with the Block NTLM Server Exception List policy, and a single mapping can opt in with NET USE /BLOCKNTLM.',
   U_SMBNTLM)
+V('PRIV-UIADESKTOP', 'Keeps programs with UIAccess from turning off the secure desktop for elevation prompts.',
+  'Elevation prompts stay on the secure desktop even when a UIAccess program, such as a remote assistance tool, is running; a helper on the other end of such a tool cannot answer the prompt for the user. This is the Windows default.',
+  U_UACSET)
+V('NET-TLSKEYMIN', 'Makes TLS clients that use Schannel refuse Diffie-Hellman and RSA keys shorter than 2048 bits from servers.',
+  'Connections to servers that still offer 1024-bit keys fail in apps that use Schannel (Edge and Chrome use their own TLS stacks for web pages). Unset, the minimum is 1024 bits.',
+  U_TLSREG)
+V('DATA-BLPINEXCEPT', 'Removes the policy that lets devices compliant with InstantGo or HSTI skip the BitLocker startup PIN.',
+  'Where the BitLocker policy requires a startup PIN, devices that qualified for the exception ask for it at startup again. Where no PIN is required, nothing changes.',
+  U_BLCSP)
+V('DATA-RECALLEXPORT', 'Keeps Recall snapshots from being exported.',
+  'Recall does not offer to export snapshots. The policy is offered only to Enterprise and Education in the European Economic Area; elsewhere nothing changes. This is the default.',
+  U_WINAICSP)
+V('EXEC-EDGESSFILES', 'Stops users keeping downloads that Microsoft Defender SmartScreen warns about in Microsoft Edge.',
+  'A download SmartScreen flags as unverified cannot be kept from the Edge downloads list. Edge applies the policy only on devices joined to a domain or Microsoft Entra ID, or enrolled in device management.',
+  U_EDGEPOL + 'preventsmartscreenpromptoverrideforfiles')
+V('EXEC-EDGEPUA', 'Turns on blocking of potentially unwanted app downloads by SmartScreen in Microsoft Edge.',
+  'Edge blocks downloads that SmartScreen classes as potentially unwanted, such as bundled installers, and the user can no longer turn the setting off in Edge. Edge applies the policy only on managed devices.',
+  U_EDGEPOL + 'smartscreenpuaenabled')
+V('LOG-AUD-WFP', 'Audits connections that the Windows Filtering Platform blocked (Filtering Platform Connection, Failure).',
+  'Every blocked connection writes event 5157 to the Security log, which can be many events a minute on a PC on a busy network; the log rolls over sooner unless it is made bigger.',
+  U_AUDWFP)
+V('AV-BRUTEFORCE', 'Sets Defender brute-force protection to block.',
+  'An address that keeps failing to sign in to this PC over the network (RDP, SMB) is blocked for a while.',
+  U_DEFCFGCSP, U_MPPREF119)
+V('AV-REMOTEENC', 'Sets Defender remote encryption protection to block.',
+  'A device that replaces files on this PC with encrypted copies over the network is blocked from connecting for a while.',
+  U_DEFCFGCSP, U_MPPREF119)
+V('AV-NISPARSERS', 'Makes network protection inspect every protocol it supports (TLS, HTTP, DNS, SSH, RDP, FTP, SMTP, UDP datagrams, inbound connections).',
+  'These are the defaults. Inspection costs a little network throughput, and a site blocked by network protection is blocked whatever protocol reaches it.',
+  U_MPPREF119, U_DEFCFGCSP)
+V('RA-RDPLOCKDISC', 'Disconnects a remote session signed in with a password when it locks, instead of showing the remote lock screen.',
+  'Locking a remote session ends the connection; the user signs in again to reconnect to the same session.',
+  U_RDSCSP)
+V('NET-NTLMV1SSO', 'Blocks single sign-on with credentials derived for NTLMv1 (BlockNtlmv1SSO = 1).',
+  'Apps that sign in with NTLMv1 derived credentials, such as MS-CHAPv2 VPN and Wi-Fi connections on PCs without Credential Guard, ask for credentials or fail. From the October 2026 update this is the default when the value is not set.',
+  U_KB5066470)
+V('NET-IPPS', 'Allows only IPP printers that support IPPS (IPP over TLS) to be installed.',
+  'Adding an IPP printer that does not support IPPS fails. The policy page says nothing about printers installed before. A related policy, Configure IPP TLS certificate policy, decides whether certificate errors of an IPPS printer are ignored, which they are by default.',
+  U_PRINTERSCSP)
 V('NET-WPP', 'Reports whether the policy that turns on Windows protected print mode is set.',
   'Read-only. Turning the mode on uninstalls printers that use third-party drivers, deletes those drivers from the driver store and blocks new ones, so only printers that work with the inbox modern print stack (Mopria certified) keep printing.',
   U_WPP)
@@ -602,7 +656,7 @@ V('EXEC-VBSCRIPT', 'Removes the VBScript feature on demand, so vbscript.dll is n
   '.vbs files and legacy HTA or web content stop running, installers that use VBScript custom actions can fail, and Office VBA projects that reference VBScript (for example its RegExp object) can show errors. Adding it back from Optional features needs Windows Update or a feature source.',
   U_VBSDEP)
 
-# ---- 1.14 additions (Windows 10 lists, sources checked 2026-12-11)
+# ---- 1.20 additions (Windows 10 lists, sources checked 2026-12-11)
 U_SECOPT = 'https://learn.microsoft.com/en-us/previous-versions/windows/it-pro/windows-10/security/threat-protection/security-policy-settings/'
 I('NET-SMBSPN', 'Makes the SMB server check the service name a client authenticated to against the names of this PC, which stops relayed sessions.',
   'A client that reaches this PC under a name the PC does not know, such as a DNS alias, is refused until the alias is added to the allowed server names.',
@@ -648,8 +702,6 @@ I('PERS-DRIFT', 'Compares each setting Palisade changed on this PC, as read back
   'Read-only. Applying a setting again that Group Policy or MDM manages lasts only until their next refresh; change it there instead.')
 I('PERS-SAFEBOOT', 'Lists the services and drivers in the Safe Mode lists (SafeBoot Minimal and Network) whose program is not part of Windows.',
   'Read-only. Deleting the key of a security product that added itself on purpose only means that product does not run in Safe Mode.')
-I('PERS-BITS', 'Lists the BITS jobs of every user that start a program when they finish or fail.',
-  'Read-only. Cancelling a job stops its download; a program that created it on purpose may create it again or report a failed update.')
 I('PRIV-SECLOGON', 'Stops and disables the Secondary Logon service.',
   'Run as different user, runas.exe and programs that start a part of themselves under another account stop working. Run as administrator (UAC) uses another service and keeps working.',
   'https://learn.microsoft.com/en-us/windows-server/security/windows-services/security-guidelines-for-disabling-system-services-in-windows-server')
@@ -709,6 +761,42 @@ I('PERS-ROOTCA', 'Lists trusted root certificates that are not part of Microsoft
   'Read-only. Corporate TLS inspection, VPN and developer tools add roots, and removing one breaks HTTPS for that tool.')
 I('PERS-COM', 'Lists per-user COM registrations that override machine-wide ones.',
   'Read-only. OneDrive, Teams and other per-user apps register these, and removing one breaks that app\'s integration.')
+I('PERS-BITS', 'Lists the BITS transfer jobs and flags one that starts a program when it ends, or downloads a program into a folder users can write.',
+  'Read-only. Windows Update, Edge and other updaters keep BITS jobs; cancelling one of theirs only delays an update, which they start again.')
+I('PERS-PSPROFILE', 'Lists the PowerShell profile scripts and flags one that runs for every account or holds commands of the kind malware uses.',
+  'Read-only. Developers keep settings and functions in their profiles; deleting one takes them away from every session.')
+I('PERS-SHORTCUTS', 'Flags shortcuts that start a script host with malware-like commands, or a browser with an extension from a folder.',
+  'Read-only. A shortcut that a tool made on purpose with such switches stops working when it is deleted.')
+I('PERS-BROWSEREXT', 'Lists browser extensions forced in by policy or the registry, or loaded unpacked from a folder.',
+  'Removing a forced extension\'s policy value lets users remove it from the browser; one your organization forces in comes back with the next policy refresh.')
+I('PERS-PORTPROXY', 'Lists the port forwarding rules of netsh interface portproxy.',
+  'Removing a rule stops the forwarding once the IP Helper service restarts: a tool that relies on it (WSL port forwarding scripts, some lab setups) no longer reaches its target.')
+I('PERS-HIDDENACCT', 'Lists local accounts hidden from the sign-in screen or with a name ending in $.',
+  'Removing the hiding value shows the account on the sign-in screen again; it changes nothing else about the account.')
+I('PERS-REMOTE', 'Lists SSH keys that sign in without a password, the shell of the SSH server, the DLL of the Remote Desktop service and shadowing without consent.',
+  'Putting the Remote Desktop DLL back to termsrv.dll ends RDP Wrapper\'s several sessions at once after the service restarts; asking before shadowing makes helpdesk tools wait for the user\'s yes.')
+I('PERS-ADS', 'Lists alternate data streams and hidden program files in the folders where malware drops its files.',
+  'Read-only. A few programs keep data of their own in streams (sync clients, older security tools); removing theirs makes them build it again.')
+I('PERS-OFFICE', 'Lists what Office loads at start from its STARTUP and XLSTART folders, macros in Normal.dotm and Outlook, and Trust Center values that let macros in.',
+  'Putting a Trust Center value back makes Office ask about macros again, or refuse programs that write macros into documents (some add-ins and document generators do).')
+I('PERS-EARLYBOOT', 'Lists Windows Setup scripts, the program the firmware hands Windows, Safe Mode services of unsigned programs, the Safe Mode shell and files set to replace Windows files at restart.',
+  'Read-only, except putting the Safe Mode shell back to cmd.exe. PC makers leave Setup scripts and WPBT programs on purpose; removing theirs takes away their tools.')
+I('PERS-EVASION', 'Flags .NET event tracing switched off, AMSI providers that are not signed and code integrity policies.',
+  'Turning .NET event tracing back on lets security tools see .NET programs again; nothing a user does changes. An App Control policy your organization deploys is meant to be there.')
+I('PERS-DLLHIJACK', 'Flags DLLs that Windows does not ship, found where a Windows service or program loads them by name.',
+  'Read-only. Deleting such a file stops what it does inside the service at the next start of that service.')
+I('PERS-PIPES', 'Flags named pipes open now under the default names of attack tools.',
+  'Read-only. A red-team exercise or a security product test may open such pipes on purpose.')
+I('PERS-MASQUERADE', 'Flags processes named like Windows programs that run from another folder, are one letter away from one, or were started by the wrong parent.',
+  'Read-only. Ending such a process from its row stops it until whatever started it starts it again.')
+I('PERS-REGHIDE', 'Walks the registry for values that hold a program or a script and for names regedit cannot show.',
+  'Removing a value takes away the code it held; the command that started it stays until it is removed too, and fails from then on.')
+I('PERS-VULNDRV', 'Looks every installed driver up in the LOLDrivers list of known vulnerable and malicious drivers, by its file hash and its Authenticode hash.',
+  'Read-only. Removing such a driver stops the program that installed it (fan, RGB and overclocking tools, older anti-cheat) from working until it is updated.')
+I('PERS-ROOTKIT', 'Compares process lists read two ways, network connections with the processes, running drivers with their files, and the options the kernel started with, and looks for the configuration key of r77.',
+  'Read-only. A process that starts or ends while the lists are read is read twice to rule that out, so the cross-checks make the scan a few seconds longer.')
+I('LOG-CLEARED', 'Lists the times an event log was cleared, from event 1102 in the Security log and 104 in the System log.',
+  'Read-only. Reading the Security log needs an elevated Palisade; the events stay until the log overwrites them, so an old clearing may be gone from the list.')
 I('PERS-POLICY', 'Looks for policy values that weaken Defender, updates, SmartScreen or logging.',
   'Read-only here. Values set by your organization\'s management are intentional; values left behind by debloat scripts usually are not.')
 I('PERS-UNATTEND', 'Looks for unattend and sysprep answer files that contain credentials.',

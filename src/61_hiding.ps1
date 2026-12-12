@@ -1,0 +1,1494 @@
+# Hiding places (1.15.0): where programs, data and accounts hide on Windows beyond the autostart locations that
+# the Persistence part reads, and the signs a rootkit leaves when two views of the same thing disagree. Each place
+# is listed with its sources in docs/RESEARCH-1.15.md. Every part here only reads; the actions it offers are
+# registry values put back, through the journal like any other change.
+
+# DLLs that a Windows program loads by name although Windows does not ship them, with the folder where the program
+# finds such a file first and what loads it there. A file of that name in that folder runs inside the program: one
+# that Microsoft did not sign is a finding of PERS-DLLHIJACK. Sources: docs/RESEARCH-1.15.md.
+$script:PlPhantomDlls = @(
+    [pscustomobject]@{ Name = 'wlbsctrl.dll'; Dir = 'System32'; By = 'the IKE and AuthIP IPsec Keying Modules service (svchost.exe, as SYSTEM)' }
+    [pscustomobject]@{ Name = 'WptsExtensions.dll'; Dir = 'System32'; By = 'the Task Scheduler service (svchost.exe, as SYSTEM)' }
+    [pscustomobject]@{ Name = 'TSMSISrv.dll'; Dir = 'System32'; By = 'the Remote Desktop Configuration service (svchost.exe, as SYSTEM)' }
+    [pscustomobject]@{ Name = 'TSVIPSrv.dll'; Dir = 'System32'; By = 'the Remote Desktop Configuration service (svchost.exe, as SYSTEM)' }
+    [pscustomobject]@{ Name = 'cdpsgshims.dll'; Dir = 'System32'; By = 'the Connected Devices Platform service (svchost.exe)' }
+    [pscustomobject]@{ Name = 'oci.dll'; Dir = 'System32'; By = 'the Distributed Transaction Coordinator (msdtc.exe)' }
+    [pscustomobject]@{ Name = 'wow64log.dll'; Dir = 'System32'; By = 'every 32-bit program, whose WOW64 layer looks for it as the program starts' }
+    [pscustomobject]@{ Name = 'fxsst.dll'; Dir = 'Windows'; By = 'Explorer: explorer.exe in the Windows folder finds it there before the copy in System32' }
+)
+
+# Programs of Windows that malware names itself after (ATT&CK T1036.005), with the folders they run from. A
+# process of one of these names that runs from elsewhere is a finding of PERS-MASQUERADE.
+$script:PlSystemProcessDirs = @{
+    'smss.exe' = @('System32'); 'csrss.exe' = @('System32'); 'wininit.exe' = @('System32'); 'winlogon.exe' = @('System32')
+    'services.exe' = @('System32'); 'lsass.exe' = @('System32'); 'lsaiso.exe' = @('System32'); 'svchost.exe' = @('System32', 'SysWOW64')
+    'spoolsv.exe' = @('System32'); 'taskhostw.exe' = @('System32'); 'sihost.exe' = @('System32'); 'fontdrvhost.exe' = @('System32')
+    'dwm.exe' = @('System32'); 'ctfmon.exe' = @('System32', 'SysWOW64'); 'conhost.exe' = @('System32'); 'dllhost.exe' = @('System32', 'SysWOW64')
+    'runtimebroker.exe' = @('System32'); 'searchindexer.exe' = @('System32'); 'audiodg.exe' = @('System32'); 'userinit.exe' = @('System32')
+    'wmiprvse.exe' = @('System32\wbem', 'SysWOW64\wbem'); 'explorer.exe' = @('Windows', 'SysWOW64')
+}
+
+# The parents these programs have on every Windows: a different parent means something started a copy of its own.
+$script:PlSystemProcessParents = @{ 'svchost.exe' = 'services.exe'; 'lsass.exe' = 'wininit.exe'; 'services.exe' = 'wininit.exe' }
+
+function Get-PlInvHiding {
+    <#
+    .SYNOPSIS
+        Lists what sits in the places where programs, data and accounts hide, and the signs of a rootkit.
+    .DESCRIPTION
+        BITS jobs, PowerShell profiles, shortcuts, browser extensions, port forwarding, hidden accounts, doors for
+        remote sign-in, alternate data streams and hidden files, the start folders of Office, early boot,
+        tampering with the tools that watch, phantom DLLs, named pipes of attack tools, programs and scripts
+        stored in the registry, and the cross-checks for a rootkit. Each place is read on its own: one that fails
+        is logged and marks only its own check as not evaluated, and the others are still read.
+    #>
+    $parts = @(
+        @{ Name = 'BITS jobs'; Ids = @('PERS-BITS'); Body = { Get-PlHideBits } }
+        @{ Name = 'PowerShell profiles'; Ids = @('PERS-PSPROFILE'); Body = { Get-PlHidePsProfiles } }
+        @{ Name = 'Shortcuts'; Ids = @('PERS-SHORTCUTS', 'PERS-BROWSEREXT'); Body = { Get-PlHideShortcuts } }
+        @{ Name = 'Browser extensions'; Ids = @('PERS-BROWSEREXT'); Body = { Get-PlHideBrowserExt } }
+        @{ Name = 'Port forwarding'; Ids = @('PERS-PORTPROXY'); Body = { Get-PlHidePortProxy } }
+        @{ Name = 'Hidden accounts'; Ids = @('PERS-HIDDENACCT'); Body = { Get-PlHideAccounts } }
+        @{ Name = 'Remote sign-in'; Ids = @('PERS-REMOTE'); Body = { Get-PlHideRemote } }
+        @{ Name = 'Streams and hidden files'; Ids = @('PERS-ADS'); Body = { Get-PlHideStreams } }
+        @{ Name = 'Office'; Ids = @('PERS-OFFICE'); Body = { Get-PlHideOffice } }
+        @{ Name = 'Early boot'; Ids = @('PERS-EARLYBOOT'); Body = { Get-PlHideEarlyBoot } }
+        @{ Name = 'Defense tampering'; Ids = @('PERS-EVASION'); Body = { Get-PlHideEvasion } }
+        @{ Name = 'Phantom DLLs'; Ids = @('PERS-DLLHIJACK'); Body = { Get-PlHidePhantomDlls } }
+        @{ Name = 'Named pipes'; Ids = @('PERS-PIPES'); Body = { Get-PlHidePipes } }
+        @{ Name = 'Registry'; Ids = @('PERS-REGHIDE'); Body = { Get-PlHideRegistry } }
+        @{ Name = 'Rootkit cross-checks'; Ids = @('PERS-ROOTKIT'); Body = { Get-PlHideRootkit } }
+    )
+    $n = 0
+    foreach ($p in $parts) {
+        $n++
+        if (Test-PlStopRequested) { Write-PlLog ('Hiding places stopped in the window before ' + $p.Name); break }
+        Send-PlMessage -Type 'Progress' -Data @{ Text = ('Hiding places: {0} ({1} of {2})' -f $p.Name, $n, $parts.Count) }
+        $sw = [System.Diagnostics.Stopwatch]::StartNew()
+        try { & $p.Body }
+        catch {
+            Write-PlLog ('Hiding places, {0}: {1}' -f $p.Name, $_.Exception.Message) 'Warn'
+            Add-PlInvError -CheckIds @($p.Ids) -Message ('Hiding places, {0}, could not be read: {1}' -f $p.Name, $_.Exception.Message)
+        }
+        if ($sw.Elapsed.TotalSeconds -ge 2) { Write-PlLog ('Hiding places, {0}: {1:N1}s' -f $p.Name, $sw.Elapsed.TotalSeconds) }
+    }
+}
+
+function Read-PlTextHead {
+    <#
+    .SYNOPSIS
+        Returns the start of a text file, at most a given number of characters, or '' when it cannot be read.
+    .DESCRIPTION
+        Opened for reading with every kind of sharing allowed, so a file another program has open (a browser's
+        settings, a log) is still read.
+    .PARAMETER Path
+        The file.
+    .PARAMETER Max
+        The most characters returned.
+    #>
+    param([string]$Path, [int]$Max = 65536)
+    $fs = $null
+    try {
+        $fs = New-Object System.IO.FileStream($Path, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, ([System.IO.FileShare]::ReadWrite -bor [System.IO.FileShare]::Delete))
+        $sr = New-Object System.IO.StreamReader($fs, $true)
+        $buf = New-Object char[] $Max
+        $got = $sr.ReadBlock($buf, 0, $Max)
+        return (New-Object string($buf, 0, $got))
+    }
+    catch { return '' }
+    finally { if ($null -ne $fs) { $fs.Dispose() } }
+}
+
+function Get-PlProfileDirs {
+    <#
+    .SYNOPSIS
+        Lists the profile folders of the local accounts, the current user's first.
+    .DESCRIPTION
+        The other accounts' folders come from the profile list of Windows and are read only when Palisade runs
+        elevated: without that their files cannot be opened. Folders of service accounts are left out.
+    #>
+    $out = New-Object System.Collections.Generic.List[string]
+    $own = [Environment]::GetFolderPath('UserProfile')
+    if ($own) { $out.Add($own.TrimEnd('\')) }
+    if (-not $script:Pl.IsAdmin) { return $out.ToArray() }
+    $pl = 'HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList'
+    foreach ($sid in @(Get-PlRegSubKeyNames -Path $pl)) {
+        if ($sid -notmatch '^S-1-5-21-') { continue }
+        $p = ([string](Get-PlRegValue -Path ($pl + '\' + $sid) -Name 'ProfileImagePath' -Default '')).TrimEnd('\')
+        if (-not $p -or -not (Test-PlOnDisk -Path $p -Container)) { continue }
+        $dup = $false
+        foreach ($o in $out.ToArray()) { if ([string]::Equals($o, $p, [StringComparison]::OrdinalIgnoreCase)) { $dup = $true } }
+        if (-not $dup) { $out.Add($p) }
+    }
+    return $out.ToArray()
+}
+
+function Add-PlTextHits {
+    <#
+    .SYNOPSIS
+        Scores the text of a script or value with the command-line rules and returns the points it added.
+    .PARAMETER Item
+        The inventory item to score.
+    .PARAMETER Text
+        The text; only its first 16,384 characters are matched.
+    #>
+    param($Item, [string]$Text)
+    if (-not $Text) { return 0 }
+    if ($Text.Length -gt 16384) { $Text = $Text.Substring(0, 16384) }
+    $sum = 0
+    foreach ($h in @(Get-PlArgHits -Command $Text)) {
+        Add-PlReason $Item ([int]$h.w) ([string]$h.why)
+        $sum += [int]$h.w
+    }
+    return $sum
+}
+
+function Get-PlHideBits {
+    <#
+    .SYNOPSIS
+        Lists the BITS transfer jobs and flags one that runs a program when it ends (ATT&CK T1197).
+    .DESCRIPTION
+        Windows keeps a BITS job across restarts and retries it for days; a job can name a program that BITS
+        starts when the transfer completes or fails, which malware uses to come back. Elevated, the jobs of
+        every account are read; otherwise only the current user's.
+    #>
+    Import-Module -Name 'BitsTransfer' -ErrorAction Stop
+    if ($script:Pl.IsAdmin) { $jobs = @(Get-BitsTransfer -AllUsers -ErrorAction Stop) }
+    else { $jobs = @(Get-BitsTransfer -ErrorAction Stop) }
+    $uw = @((Get-PlRules).userWritableClasses)
+    foreach ($j in $jobs) {
+        $notify = ((@($j.NotifyCmdLine) | Where-Object { $_ }) -join ' ').Trim()
+        $files = @($j.FileList)
+        $shown = @($files | Select-Object -First 5 | ForEach-Object { '{0} -> {1}' -f $_.RemoteName, $_.LocalName })
+        $more = ''
+        if ($files.Count -gt 5) { $more = ('; and {0} more' -f ($files.Count - 5)) }
+        $exe = ''
+        if ($notify) { $exe = Resolve-PlBarePath (Get-PlExecutablePath -Command $notify) }
+        $it = New-PlInvItem -Kind 'BITS job' -Name ([string]$j.DisplayName) -Path $exe -Command $notify -Location ('BITS job ' + [string]$j.JobId) -Detail ('Files: ' + ($shown -join '; ') + $more)
+        $it.State = [string]$j.JobState
+        $it.User = [string]$j.OwnerAccount
+        if ($notify) {
+            Measure-PlInvItem -Item $it -Persistence
+            Set-PlInvMinSeverity $it 'High' 'The BITS job starts a program when its transfer ends or fails'
+            Add-PlFinding $it 'PERS-BITS'
+        }
+        else {
+            foreach ($f in $files) {
+                $local = [string]$f.LocalName
+                if ($local -match '(?i)\.(?:exe|dll|scr|ps1|bat|cmd|vbs|js|hta|msi|sys)$' -and $uw -contains (Get-PlPathClass -Path $local)) {
+                    Set-PlInvMinSeverity $it 'Medium' ('The BITS job downloads a program into a folder users can write: ' + $local)
+                    Add-PlFinding $it 'PERS-BITS'
+                    break
+                }
+            }
+        }
+        $it.Detail += ('. Created {0}. An administrator can cancel it with Remove-BitsTransfer or bitsadmin /cancel and the job id.' -f $j.CreationTime)
+        $it.NonDefault = $true
+        [void](Complete-PlInvItem $it)
+        $it
+    }
+}
+
+function Get-PlHidePsProfiles {
+    <#
+    .SYNOPSIS
+        Lists the PowerShell profile scripts of this PC and flags those that run for every user or that hold
+        commands of the kind malware uses (ATT&CK T1546.013).
+    .DESCRIPTION
+        A profile runs at the start of every PowerShell session that loads profiles. The profiles for all users
+        sit in the folders of Windows PowerShell and of PowerShell 7; those of each account in its Documents.
+        The text of each profile is matched with the command-line rules.
+    #>
+    $win = [Environment]::GetFolderPath('Windows')
+    $names = @('profile.ps1', 'Microsoft.PowerShell_profile.ps1', 'Microsoft.PowerShellISE_profile.ps1', 'Microsoft.VSCode_profile.ps1')
+    $machine = New-Object System.Collections.Generic.List[string]
+    $machine.Add((Join-Path $win 'System32\WindowsPowerShell\v1.0'))
+    $machine.Add((Join-Path $win 'SysWOW64\WindowsPowerShell\v1.0'))
+    $pf = Join-Path ([Environment]::GetFolderPath('ProgramFiles')) 'PowerShell'
+    if (Test-PlOnDisk -Path $pf -Container) {
+        foreach ($d in @(Get-ChildItem -LiteralPath $pf -Directory -Force -ErrorAction SilentlyContinue)) { $machine.Add($d.FullName) }
+    }
+    $docs = New-Object System.Collections.Generic.List[string]
+    $myDocs = [Environment]::GetFolderPath('MyDocuments')
+    if ($myDocs) { $docs.Add($myDocs) }
+    foreach ($p in @(Get-PlProfileDirs)) {
+        $d = Join-Path $p 'Documents'
+        $dup = $false
+        foreach ($o in $docs.ToArray()) { if ([string]::Equals($o, $d, [StringComparison]::OrdinalIgnoreCase)) { $dup = $true } }
+        if (-not $dup) { $docs.Add($d) }
+    }
+    $cands = New-Object System.Collections.Generic.List[object]
+    foreach ($m in $machine) { foreach ($n in $names) { $cands.Add(@{ Path = (Join-Path $m $n); All = $true }) } }
+    foreach ($d in $docs) { foreach ($sub in @('WindowsPowerShell', 'PowerShell')) { foreach ($n in $names) { $cands.Add(@{ Path = (Join-Path (Join-Path $d $sub) $n); All = $false }) } } }
+    foreach ($c in $cands) {
+        if (-not (Test-PlOnDisk -Path $c.Path)) { continue }
+        $text = Read-PlTextHead -Path $c.Path
+        $it = New-PlInvItem -Kind 'PS profile' -Name (Split-Path -Leaf $c.Path) -Path $c.Path -Command $text -Location (Split-Path -Parent $c.Path)
+        $it.State = 'All users'
+        if (-not $c.All) { $it.State = 'One account' }
+        $pts = Add-PlTextHits -Item $it -Text $text
+        if ($c.All) {
+            Set-PlInvMinSeverity $it 'Medium' 'A profile for all users runs in every PowerShell session that loads profiles, administrators'' included'
+            Add-PlFinding $it 'PERS-PSPROFILE'
+        }
+        if ($pts -gt 0) {
+            Set-PlInvMinSeverity $it 'Medium' 'The profile holds commands of the kind malware uses'
+            Add-PlFinding $it 'PERS-PSPROFILE'
+        }
+        $it.Detail = 'PowerShell runs this file at the start of every session that loads profiles (not with -NoProfile). Read it before you delete it: developers keep settings and functions there.'
+        $it.NonDefault = $true
+        [void](Complete-PlInvItem $it)
+        $it
+    }
+}
+
+function Get-PlHideShortcuts {
+    <#
+    .SYNOPSIS
+        Flags shortcuts on the desktops, in the Start menus and on the taskbar that start a script host with
+        commands of the kind malware uses, or a browser with an extension from a folder (ATT&CK T1547.009,
+        T1176.001).
+    .DESCRIPTION
+        Only flagged shortcuts are listed: the rest are what programs install. The Startup folders are read by
+        the Run keys part.
+    #>
+    $appdata = [Environment]::GetFolderPath('ApplicationData')
+    $dirs = @(
+        [Environment]::GetFolderPath('Desktop'), [Environment]::GetFolderPath('CommonDesktopDirectory'),
+        [Environment]::GetFolderPath('Programs'), [Environment]::GetFolderPath('CommonPrograms'),
+        (Join-Path $appdata 'Microsoft\Internet Explorer\Quick Launch')
+    )
+    $rules = Get-PlRules
+    $browserRe = '^(?i)(?:chrome|msedge|brave|vivaldi|opera|chromium)\.exe$'
+    $flagRe = '(?i)--(?:load-extension|disable-extensions-except|remote-debugging-port|remote-debugging-pipe|remote-allow-origins)\b'
+    $shell = $null
+    $seen = 0
+    foreach ($d in $dirs) {
+        if (-not $d -or -not (Test-PlOnDisk -Path $d -Container)) { continue }
+        foreach ($f in @(Get-ChildItem -LiteralPath $d -Filter '*.lnk' -File -Recurse -Force -ErrorAction SilentlyContinue)) {
+            $seen++
+            if ($seen -gt 4000) { Write-PlLog 'Shortcuts: more than 4,000 shortcuts; the rest were not read' 'Warn'; return }
+            try {
+                if ($null -eq $shell) { $shell = New-Object -ComObject WScript.Shell }
+                $lnk = $shell.CreateShortcut($f.FullName)
+                $target = [string]$lnk.TargetPath
+                $args0 = ([string]$lnk.Arguments).Trim()
+            }
+            catch { continue }
+            if (-not $target -or -not $args0) { continue }
+            $leaf = Get-PlLeafName -Path $target
+            $cmd = ('"' + $target + '" ' + $args0)
+            if ($leaf -match $browserRe -and $args0 -match $flagRe) {
+                $it = New-PlInvItem -Kind 'Shortcut' -Name $f.Name -Path $target -Command $cmd -Location $f.DirectoryName
+                Measure-PlInvItem -Item $it -Persistence
+                Set-PlInvMinSeverity $it 'High' 'The shortcut starts the browser with an extension loaded from a folder, or open to remote control'
+                Add-PlFinding $it 'PERS-SHORTCUTS'
+                Add-PlFinding $it 'PERS-BROWSEREXT'
+            }
+            elseif (@($rules.lolbins) -contains $leaf.ToLowerInvariant() -and @(Get-PlArgHits -Command $cmd).Count -gt 0) {
+                $it = New-PlInvItem -Kind 'Shortcut' -Name $f.Name -Path $target -Command $cmd -Location $f.DirectoryName
+                Measure-PlInvItem -Item $it -Persistence
+                Set-PlInvMinSeverity $it 'Medium' ('The shortcut starts ' + $leaf + ' with commands of the kind malware uses')
+                Add-PlFinding $it 'PERS-SHORTCUTS'
+            }
+            else { continue }
+            $it.Detail = 'Opening this shortcut runs the command above. If you did not make it, delete the shortcut and make a new one from the program itself.'
+            $it.NonDefault = $true
+            [void](Complete-PlInvItem $it)
+            $it
+        }
+    }
+}
+
+# Browsers built on Chromium: the registry path of their policies and of extensions installed from outside the
+# store, and the folder of their profiles under LocalAppData.
+$script:PlChromiumBrowsers = @(
+    @{ Name = 'Chrome'; Policy = 'Google\Chrome'; Ext = 'Google\Chrome\Extensions'; Data = 'Google\Chrome\User Data' }
+    @{ Name = 'Edge'; Policy = 'Microsoft\Edge'; Ext = 'Microsoft\Edge\Extensions'; Data = 'Microsoft\Edge\User Data' }
+    @{ Name = 'Brave'; Policy = 'BraveSoftware\Brave'; Ext = 'BraveSoftware\Brave-Browser\Extensions'; Data = 'BraveSoftware\Brave-Browser\User Data' }
+    @{ Name = 'Chromium'; Policy = 'Chromium'; Ext = 'Chromium\Extensions'; Data = 'Chromium\User Data' }
+)
+# The update addresses of the Chrome Web Store and of Edge Add-ons.
+$script:PlStoreUpdateRe = '^(?i)https://(?:clients2\.google\.com/service/update2/crx|edge\.microsoft\.com/extensionwebstorebase/v1/crx)/?$'
+
+function New-PlExtensionItem {
+    <#
+    .SYNOPSIS
+        Creates the item of a browser extension installed by policy or by the registry, scored by where it is
+        installed from.
+    .PARAMETER Browser
+        The name of the browser.
+    .PARAMETER Id
+        The id of the extension.
+    .PARAMETER Url
+        The update address it is installed from, or '' when none is named.
+    .PARAMETER From
+        How it is installed, as a few words for the name of the item.
+    .PARAMETER Location
+        Where it was found.
+    .PARAMETER LocalPath
+        The file it is installed from, when it is one on this PC.
+    #>
+    param([string]$Browser, [string]$Id, [string]$Url, [string]$From, [string]$Location, [string]$LocalPath = '')
+    $it = New-PlInvItem -Kind 'Extension' -Name ('{0} extension {1} ({2})' -f $Browser, $Id, $From) -Path $LocalPath -Command $Url -Location $Location
+    if ($LocalPath) { Set-PlInvMinSeverity $it 'High' ('Installed from a file on this PC (' + $LocalPath + '), not from a store') }
+    elseif ($Url -and $Url -notmatch $script:PlStoreUpdateRe) { Set-PlInvMinSeverity $it 'High' ('Installed from ' + $Url + ', not from the Chrome Web Store or Edge Add-ons') }
+    else { Set-PlInvMinSeverity $it 'Medium' 'Installed from outside the browser: it cannot be removed from the browser''s own extension page' }
+    Add-PlFinding $it 'PERS-BROWSEREXT'
+    $it.Detail = ('Look the id up in the store (https://chromewebstore.google.com/detail/{0}) to see what it is. Malware installs extensions this way to read every page the browser opens.' -f $Id)
+    $it.NonDefault = $true
+    return $it
+}
+
+function Get-PlHideBrowserExt {
+    <#
+    .SYNOPSIS
+        Lists browser extensions installed by policy, by the registry or from a folder (ATT&CK T1176.001).
+    .DESCRIPTION
+        Chrome, Edge, Brave and Chromium: the ExtensionInstallForcelist and ExtensionSettings policies, the
+        Extensions keys that install an extension from outside the store, and in the current user's profiles
+        the extensions loaded unpacked from a folder or from the command line (their location in the
+        browser's preferences is 4 or 8).
+    #>
+    foreach ($b in $script:PlChromiumBrowsers) {
+        foreach ($root in @('HKLM\SOFTWARE\Policies\', 'HKCU\Software\Policies\')) {
+            $fk = $root + $b.Policy + '\ExtensionInstallForcelist'
+            foreach ($v in @(Get-PlRegValues -Path $fk)) {
+                $data = [string]$v.Data
+                $parts = $data.Split(';')
+                $url = ''
+                if ($parts.Count -gt 1) { $url = $parts[1].Trim() }
+                $it = New-PlExtensionItem -Browser $b.Name -Id $parts[0].Trim() -Url $url -From 'forced by policy' -Location ($fk + ' [' + $v.Name + ']')
+                $it.Actions = @(New-PlRemoveValueAction -Path $fk -Name ([string]$v.Name) -Type ([string]$v.Type) -CheckId 'PERS-BROWSEREXT' -Title ('Remove forced extension ' + $parts[0].Trim()))
+                [void](Complete-PlInvItem $it)
+                $it
+            }
+            $sk = $root + $b.Policy
+            $json = [string](Get-PlRegValue -Path $sk -Name 'ExtensionSettings' -Default '')
+            if ($json) {
+                try { $set = ConvertFrom-PlJson -Json $json } catch { $set = $null; Write-PlLog ('ExtensionSettings of {0} is not JSON: {1}' -f $sk, $_.Exception.Message) 'Warn' }
+                if ($null -ne $set) {
+                    foreach ($pr in @($set.PSObject.Properties)) {
+                        $mode = [string](Get-PlField $pr.Value 'installation_mode' '')
+                        if ($mode -notin @('force_installed', 'normal_installed')) { continue }
+                        $it = New-PlExtensionItem -Browser $b.Name -Id ([string]$pr.Name) -Url ([string](Get-PlField $pr.Value 'update_url' '')) -From ($mode -replace '_', ' ') -Location ($sk + ' [ExtensionSettings]')
+                        [void](Complete-PlInvItem $it)
+                        $it
+                    }
+                }
+            }
+        }
+        foreach ($root in @('HKLM\SOFTWARE\', 'HKLM\SOFTWARE\WOW6432Node\', 'HKCU\Software\')) {
+            $ek = $root + $b.Ext
+            foreach ($id in @(Get-PlRegSubKeyNames -Path $ek)) {
+                $k = $ek + '\' + $id
+                $path = [string](Get-PlRegValue -Path $k -Name 'path' -Default '')
+                $url = [string](Get-PlRegValue -Path $k -Name 'update_url' -Default '')
+                if (-not $path -and -not $url) { continue }
+                $it = New-PlExtensionItem -Browser $b.Name -Id $id -Url $url -From 'installed by the registry' -Location $k -LocalPath $path
+                [void](Complete-PlInvItem $it)
+                $it
+            }
+        }
+        $base = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) $b.Data
+        if (-not (Test-PlOnDisk -Path $base -Container)) { continue }
+        foreach ($prof in @(Get-ChildItem -LiteralPath $base -Directory -Force -ErrorAction SilentlyContinue | Where-Object { $_.Name -eq 'Default' -or $_.Name -like 'Profile *' })) {
+            $seenIds = (New-PlMap)
+            foreach ($fn in @('Secure Preferences', 'Preferences')) {
+                $pf = Join-Path $prof.FullName $fn
+                if (-not (Test-PlOnDisk -Path $pf)) { continue }
+                $len = (Get-Item -LiteralPath $pf -Force).Length
+                if ($len -gt 33554432) { Write-PlLog ('{0}: larger than 32 MB, not read' -f $pf) 'Warn'; continue }
+                $text = Read-PlTextHead -Path $pf -Max ([int]$len + 16)
+                if (-not $text) { continue }
+                try { $doc = ConvertFrom-PlJson -Json $text }
+                catch {
+                    Add-PlInvError -CheckIds @('PERS-BROWSEREXT') -Message ('The {0} preferences of {1} could not be read: {2}' -f $b.Name, $prof.Name, $_.Exception.Message)
+                    continue
+                }
+                $settings = Get-PlField (Get-PlField $doc 'extensions' $null) 'settings' $null
+                if ($null -eq $settings) { continue }
+                foreach ($pr in @($settings.PSObject.Properties)) {
+                    $loc = Get-PlField $pr.Value 'location' $null
+                    if ($null -eq $loc -or @(4, 8) -notcontains [int]$loc) { continue }
+                    if ($seenIds.ContainsKey($pr.Name)) { continue }
+                    $seenIds[$pr.Name] = $true
+                    $epath = [string](Get-PlField $pr.Value 'path' '')
+                    $ename = [string](Get-PlField (Get-PlField $pr.Value 'manifest' $null) 'name' '')
+                    $how = 'from a folder'
+                    if ([int]$loc -eq 8) { $how = 'from the command line' }
+                    $it = New-PlInvItem -Kind 'Extension' -Name (('{0} extension {1} {2}' -f $b.Name, $ename, $pr.Name) -replace '\s+', ' ') -Path $epath -Location $pf
+                    Set-PlInvMinSeverity $it 'High' ('Loaded unpacked ' + $how + ' in developer mode, not installed from a store')
+                    Add-PlFinding $it 'PERS-BROWSEREXT'
+                    $it.State = ('Profile ' + $prof.Name)
+                    $it.Detail = 'Info-stealing malware loads its extension this way. If you did not load it yourself while writing an extension, remove it on the browser''s extensions page and delete its folder.'
+                    $it.NonDefault = $true
+                    [void](Complete-PlInvItem $it)
+                    $it
+                }
+            }
+        }
+    }
+}
+
+function Get-PlHidePortProxy {
+    <#
+    .SYNOPSIS
+        Lists the port forwarding rules of netsh interface portproxy (ATT&CK T1090.001).
+    .DESCRIPTION
+        The IP Helper service listens on the port of each rule and passes every connection on to the address of
+        the rule: an attacker uses it to reach other computers through this one, or to hide a listener behind a
+        port of Windows. A default Windows has none.
+    #>
+    $root = 'HKLM\SYSTEM\CurrentControlSet\Services\PortProxy'
+    $loop = '^(?:127\.|::1$|localhost$|0:0:0:0:0:0:0:1$)'
+    foreach ($kind in @(Get-PlRegSubKeyNames -Path $root)) {
+        foreach ($proto in @(Get-PlRegSubKeyNames -Path ($root + '\' + $kind))) {
+            $k = $root + '\' + $kind + '\' + $proto
+            foreach ($v in @(Get-PlRegValues -Path $k)) {
+                $listen = [string]$v.Name
+                $to = [string]$v.Data
+                $la = $listen; $ca = $to
+                if ($listen.Contains('/')) { $la = $listen.Substring(0, $listen.LastIndexOf('/', [StringComparison]::Ordinal)) }
+                if ($to.Contains('/')) { $ca = $to.Substring(0, $to.LastIndexOf('/', [StringComparison]::Ordinal)) }
+                $it = New-PlInvItem -Kind 'Port proxy' -Name ('{0} {1}: {2} -> {3}' -f $kind, $proto, $listen, $to) -Location ($k + ' [' + $listen + ']')
+                if ($la -notmatch $loop -and $ca -notmatch $loop) { Set-PlInvMinSeverity $it 'High' 'Connections from the network are passed on to another computer: this PC is a relay' }
+                else { Set-PlInvMinSeverity $it 'Medium' 'A port forwarding rule of netsh interface portproxy' }
+                Add-PlFinding $it 'PERS-PORTPROXY'
+                $it.Detail = 'The IP Helper service (iphlpsvc) applies the rules when it starts. Removing the value takes effect when that service restarts, or at once with netsh interface portproxy delete.'
+                $it.Actions = @(New-PlRemoveValueAction -Path $k -Name $listen -Type ([string]$v.Type) -CheckId 'PERS-PORTPROXY' -Title ('Remove port forwarding ' + $listen))
+                $it.NonDefault = $true
+                [void](Complete-PlInvItem $it)
+                $it
+            }
+        }
+    }
+}
+
+function Get-PlHideAccounts {
+    <#
+    .SYNOPSIS
+        Lists local accounts hidden from the sign-in screen or from account lists (ATT&CK T1564.002, T1036.010).
+    .DESCRIPTION
+        A DWORD 0 under Winlogon\SpecialAccounts\UserList hides that account from the sign-in screen and from
+        Settings; a name that ends in $ is left out by net user. Neither is how Windows sets up an account.
+    #>
+    $users = @(Get-PlLocalUserTable)
+    $byName = (New-PlMap)
+    foreach ($u in $users) { $byName[([string]$u.Name).ToUpperInvariant()] = $u }
+    $ul = 'HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon\SpecialAccounts\UserList'
+    $hidden = (New-PlMap)
+    foreach ($v in @(Get-PlRegValues -Path $ul)) {
+        if ([string]$v.Type -ne 'DWord' -or [long]$v.Data -ne 0) { continue }
+        $u = $byName[([string]$v.Name).ToUpperInvariant()]
+        if ($null -eq $u) { continue }
+        $hidden[([string]$u.Name).ToUpperInvariant()] = $true
+        $it = New-PlInvItem -Kind 'Account' -Name ([string]$u.Name) -Location ($ul + ' [' + $v.Name + ']')
+        $it.User = [string]$u.SID
+        if ($u.Disabled) { $it.State = 'Disabled'; Set-PlInvMinSeverity $it 'Medium' 'A local account is hidden from the sign-in screen (it is disabled)' }
+        else { $it.State = 'Enabled'; Set-PlInvMinSeverity $it 'High' 'An enabled local account is hidden from the sign-in screen and from Settings' }
+        Add-PlFinding $it 'PERS-HIDDENACCT'
+        $it.Detail = 'Removing the value shows the account again. If you do not know the account, disable it in Computer Management and find out who made it.'
+        $it.Actions = @(New-PlRemoveValueAction -Path $ul -Name ([string]$v.Name) -Type ([string]$v.Type) -CheckId 'PERS-HIDDENACCT' -Title ('Show account ' + $u.Name + ' again'))
+        $it.NonDefault = $true
+        [void](Complete-PlInvItem $it)
+        $it
+    }
+    foreach ($u in $users) {
+        $name = [string]$u.Name
+        if (-not $name.EndsWith('$', [StringComparison]::Ordinal) -or $hidden.ContainsKey($name.ToUpperInvariant())) { continue }
+        $it = New-PlInvItem -Kind 'Account' -Name $name -Location 'Local accounts'
+        $it.User = [string]$u.SID
+        if ($u.Disabled) { $it.State = 'Disabled'; Set-PlInvMinSeverity $it 'Medium' 'The name of a local account ends in $, which net user leaves out (it is disabled)' }
+        else { $it.State = 'Enabled'; Set-PlInvMinSeverity $it 'High' 'The name of an enabled local account ends in $, which net user leaves out' }
+        Add-PlFinding $it 'PERS-HIDDENACCT'
+        $it.Detail = 'Names of computer accounts end in $; a local user account named so is made to pass unseen.'
+        $it.NonDefault = $true
+        [void](Complete-PlInvItem $it)
+        $it
+    }
+}
+
+function Get-PlSshKeyFingerprint {
+    <#
+    .SYNOPSIS
+        Returns the SHA256 fingerprint of an OpenSSH public key as ssh-keygen -l shows it, or '' when the key
+        text is not base64.
+    .PARAMETER Blob
+        The base64 key text of an authorized_keys line.
+    #>
+    param([string]$Blob)
+    try { $bytes = [Convert]::FromBase64String($Blob) } catch { return '' }
+    $sha = [System.Security.Cryptography.SHA256]::Create()
+    try { return ('SHA256:' + [Convert]::ToBase64String($sha.ComputeHash($bytes)).TrimEnd('=')) }
+    finally { $sha.Dispose() }
+}
+
+function Get-PlHideRemote {
+    <#
+    .SYNOPSIS
+        Lists the doors for signing in from elsewhere that leave no program behind: SSH keys, the shell of the
+        SSH server, the DLL of the Remote Desktop service and shadowing without consent (ATT&CK T1098.004,
+        T1505.005, T1021.001).
+    #>
+    $svc = Get-PlServiceTable
+    $sshd = $svc['SSHD']
+    $sshOn = ($null -ne $sshd)
+    $keyFiles = New-Object System.Collections.Generic.List[object]
+    $keyFiles.Add(@{ Path = (Join-Path ([Environment]::GetFolderPath('CommonApplicationData')) 'ssh\administrators_authorized_keys'); Admin = $true })
+    foreach ($p in @(Get-PlProfileDirs)) { $keyFiles.Add(@{ Path = (Join-Path $p '.ssh\authorized_keys'); Admin = $false }) }
+    foreach ($kf in $keyFiles) {
+        if (-not (Test-PlOnDisk -Path $kf.Path)) { continue }
+        $text = Read-PlTextHead -Path $kf.Path -Max 1048576
+        foreach ($line in @($text -split "`r?`n")) {
+            $l = $line.Trim()
+            if (-not $l -or $l.StartsWith('#', [StringComparison]::Ordinal)) { continue }
+            $m = [regex]::Match($l, '(?:^|\s)((?:ssh|ecdsa|sk)-[A-Za-z0-9@.\-]+)\s+([A-Za-z0-9+/=]{40,})(?:\s+(.*))?$')
+            if (-not $m.Success) { continue }
+            $type = $m.Groups[1].Value
+            $comment = $m.Groups[3].Value.Trim()
+            $fp = Get-PlSshKeyFingerprint -Blob $m.Groups[2].Value
+            $opts = $l.Substring(0, $m.Groups[1].Index).Trim()
+            $label = $comment
+            if (-not $label) { $label = $fp }
+            $it = New-PlInvItem -Kind 'SSH key' -Name ('{0} {1}' -f $type, $label) -Path $kf.Path -Location $kf.Path
+            $it.Detail = ('Fingerprint {0}.' -f $fp)
+            if ($opts) { $it.Detail += (' Options: ' + $opts + '.') }
+            if ($sshOn) {
+                $it.State = ('OpenSSH server ' + [string]$sshd.State)
+                if ($kf.Admin) { Set-PlInvMinSeverity $it 'High' 'The key signs in to the SSH server as an administrator, without a password' }
+                else { Set-PlInvMinSeverity $it 'Medium' 'The key signs in to the SSH server without a password' }
+                Add-PlFinding $it 'PERS-REMOTE'
+                $it.Detail += ' Remove the line from the file if you do not know whose key it is.'
+            }
+            else {
+                $it.State = 'No SSH server'
+                $it.Detail += ' The OpenSSH server is not installed, so the key opens nothing now.'
+            }
+            $it.NonDefault = $true
+            [void](Complete-PlInvItem $it)
+            $it
+        }
+    }
+    $ds = [string](Get-PlRegValue -Path 'HKLM\SOFTWARE\OpenSSH' -Name 'DefaultShell' -Default '')
+    if ($ds) {
+        $it = New-PlInvItem -Kind 'Remote access' -Name 'OpenSSH default shell' -Path (Resolve-PlBarePath (Get-PlExecutablePath -Command $ds)) -Command $ds -Location 'HKLM\SOFTWARE\OpenSSH [DefaultShell]'
+        Measure-PlInvItem -Item $it -Persistence
+        $leaf = (Get-PlLeafName -Path ([string]$it.Path)).ToLowerInvariant()
+        if (@('cmd.exe', 'powershell.exe', 'pwsh.exe', 'bash.exe', 'wsl.exe') -notcontains $leaf -or @('Windows', 'Microsoft') -notcontains [string]$it.Origin) {
+            Set-PlInvMinSeverity $it 'High' 'Every SSH sign-in starts this program instead of a Windows shell'
+            Add-PlFinding $it 'PERS-REMOTE'
+        }
+        $it.NonDefault = $true
+        [void](Complete-PlInvItem $it)
+        $it
+    }
+    $tk = 'HKLM\SYSTEM\CurrentControlSet\Services\TermService\Parameters'
+    $st = Get-PlRegState -Path $tk -Name 'ServiceDll'
+    if ($st.Exists) {
+        $dll = Expand-PlEnv ([string]$st.Data)
+        $want = Join-Path ([Environment]::GetFolderPath('System')) 'termsrv.dll'
+        if (-not [string]::Equals($dll.Trim('"'), $want, [StringComparison]::OrdinalIgnoreCase)) {
+            $it = New-PlInvItem -Kind 'Remote access' -Name 'Remote Desktop service DLL' -Path $dll.Trim('"') -Command ([string]$st.Data) -Location ($tk + ' [ServiceDll]')
+            Measure-PlInvItem -Item $it -Persistence
+            Set-PlInvMinSeverity $it 'High' 'The Remote Desktop service loads a DLL other than termsrv.dll (RDP Wrapper and its kind, which allow several sessions at once)'
+            Add-PlFinding $it 'PERS-REMOTE'
+            $it.Actions = @(New-PlRegAction -Label 'Reset to termsrv.dll' -Path $tk -Name 'ServiceDll' -Type 'ExpandString' -Desired ([pscustomobject]@{ Exists = $true; Type = 'ExpandString'; Data = '%SystemRoot%\System32\termsrv.dll' }) -CheckId 'PERS-REMOTE' -Title 'Reset the Remote Desktop service DLL to termsrv.dll' -Note 'Takes effect when the Remote Desktop service restarts.')
+            $it.NonDefault = $true
+            [void](Complete-PlInvItem $it)
+            $it
+        }
+    }
+    $shadowKeys = @(
+        @{ Key = 'HKLM\SOFTWARE\Policies\Microsoft\Windows NT\Terminal Services'; Policy = $true }
+        @{ Key = 'HKLM\SYSTEM\CurrentControlSet\Control\Terminal Server\WinStations\RDP-Tcp'; Policy = $false }
+    )
+    foreach ($sk in $shadowKeys) {
+        $sh = Get-PlRegState -Path $sk.Key -Name 'Shadow'
+        if (-not $sh.Exists -or @(2, 4) -notcontains [int]$sh.Data) { continue }
+        $what = 'take over'
+        if ([int]$sh.Data -eq 4) { $what = 'watch' }
+        $it = New-PlInvItem -Kind 'Remote access' -Name ('Remote Desktop shadowing without consent ({0})' -f $sh.Data) -Location ($sk.Key + ' [Shadow]')
+        Set-PlInvMinSeverity $it 'Medium' ('An administrator can ' + $what + ' a signed-in user''s session without asking that user')
+        Add-PlFinding $it 'PERS-REMOTE'
+        if ($sk.Policy) { $it.Actions = @(New-PlRemoveValueAction -Path $sk.Key -Name 'Shadow' -Type ([string]$sh.Type) -CheckId 'PERS-REMOTE' -Title 'Remove the shadowing policy') }
+        else { $it.Actions = @(New-PlRegAction -Label 'Ask the user first' -Path $sk.Key -Name 'Shadow' -Type 'DWord' -Desired ([pscustomobject]@{ Exists = $true; Type = 'DWord'; Data = 1 }) -CheckId 'PERS-REMOTE' -Title 'Shadow only with the user''s consent') }
+        $it.NonDefault = $true
+        [void](Complete-PlInvItem $it)
+        $it
+    }
+}
+
+# Names of alternate data streams that Windows and common programs write: the mark of a download, SmartScreen,
+# Office and Explorer properties, Dropbox, and the streams a Mac leaves on a shared folder.
+$script:PlBenignStreams = @('Zone.Identifier', 'SmartScreen', 'encryptable', 'Win32App_1', 'ms-properties', 'OECustomProperty', 'com.dropbox.attrs',
+    'com.dropbox.attributes', 'AFP_AfpInfo', 'AFP_Resource', 'favicon', '{4c8cc155-6c1e-11d1-8e41-00c04fb9386d}', 'Afp_AfpInfo')
+
+function Get-PlHideStreams {
+    <#
+    .SYNOPSIS
+        Lists alternate data streams and hidden program files in the folders where malware drops its files
+        (ATT&CK T1564.004, T1564.001).
+    .DESCRIPTION
+        The top level of the Startup folders, Public, ProgramData, the temporary folders, AppData and the profile
+        folder of the current user, and the folders themselves. A stream that holds a program or a script is
+        High; another stream of a name programs do not write is Medium. A program file marked hidden and system
+        is Medium, and High in a Startup folder.
+    #>
+    $startup = @(Get-PlStartupFolders)
+    $dirs = New-Object System.Collections.Generic.List[string]
+    foreach ($d in @($startup + @($env:PUBLIC, [Environment]::GetFolderPath('CommonApplicationData'), [System.IO.Path]::GetTempPath(),
+                (Join-Path ([Environment]::GetFolderPath('Windows')) 'Temp'), [Environment]::GetFolderPath('ApplicationData'),
+                [Environment]::GetFolderPath('LocalApplicationData'), [Environment]::GetFolderPath('UserProfile'), [Environment]::GetFolderPath('Desktop')))) {
+        if (-not $d) { continue }
+        $p = ([string]$d).TrimEnd('\')
+        if (-not (Test-PlOnDisk -Path $p -Container)) { continue }
+        $dup = $false
+        foreach ($o in $dirs.ToArray()) { if ([string]::Equals($o, $p, [StringComparison]::OrdinalIgnoreCase)) { $dup = $true } }
+        if (-not $dup) { $dirs.Add($p) }
+    }
+    $exeRe = '(?i)\.(?:exe|dll|scr|com|pif|cpl|sys|ps1|psm1|vbs|vbe|js|jse|wsf|hta|bat|cmd|lnk|msi)$'
+    foreach ($d in $dirs) {
+        $inStartup = $false
+        foreach ($s in $startup) { if ([string]::Equals($s, $d, [StringComparison]::OrdinalIgnoreCase)) { $inStartup = $true } }
+        $entries = @(Get-Item -LiteralPath $d -Force -ErrorAction SilentlyContinue) + @(Get-ChildItem -LiteralPath $d -Force -ErrorAction SilentlyContinue | Select-Object -First 3000)
+        foreach ($e in $entries) {
+            if ($null -eq $e) { continue }
+            foreach ($s in @(Get-Item -LiteralPath $e.FullName -Stream '*' -ErrorAction SilentlyContinue)) {
+                $sn = [string]$s.Stream
+                if ($sn -eq ':$DATA' -or $script:PlBenignStreams -contains $sn) { continue }
+                $head = ''
+                try { $head = ((@(Get-Content -LiteralPath $e.FullName -Stream $sn -TotalCount 20 -ErrorAction Stop)) -join "`n") } catch { }
+                $it = New-PlInvItem -Kind 'Stream' -Name ($e.Name + ':' + $sn) -Path $e.FullName -Location $d
+                $it.State = ('{0:N0} bytes' -f [long]$s.Length)
+                if ($head.StartsWith('MZ', [StringComparison]::Ordinal)) { Set-PlInvMinSeverity $it 'High' 'A program is hidden in an alternate data stream' }
+                elseif ((Add-PlTextHits -Item $it -Text $head) -gt 0 -or $sn -match $exeRe) { Set-PlInvMinSeverity $it 'High' 'A script is hidden in an alternate data stream' }
+                else { Set-PlInvMinSeverity $it 'Medium' 'Data is stored in an alternate data stream, which Explorer and dir do not show' }
+                Add-PlFinding $it 'PERS-ADS'
+                $it.Detail = ('Show it with: Get-Item -LiteralPath ''{0}'' -Stream *. Remove it with Remove-Item -Stream.' -f $e.FullName)
+                $it.NonDefault = $true
+                [void](Complete-PlInvItem $it)
+                $it
+            }
+            if ($e.PSIsContainer -or [string]$e.Name -notmatch $exeRe) { continue }
+            $attr = [int]$e.Attributes
+            $hid = (($attr -band 2) -ne 0)
+            $sys = (($attr -band 4) -ne 0)
+            if (-not ($hid -and ($sys -or $inStartup))) { continue }
+            $it = New-PlInvItem -Kind 'Hidden file' -Name $e.Name -Path $e.FullName -Location $d
+            Measure-PlInvItem -Item $it -Persistence
+            $it.State = ([string]$e.Attributes)
+            if ($inStartup) { Set-PlInvMinSeverity $it 'High' 'A hidden program in a Startup folder' }
+            else { Set-PlInvMinSeverity $it 'Medium' 'A program file marked hidden and system, which Explorer does not show' }
+            Add-PlFinding $it 'PERS-ADS'
+            $it.NonDefault = $true
+            [void](Complete-PlInvItem $it)
+            $it
+        }
+    }
+}
+
+function Test-PlZipHasEntry {
+    <#
+    .SYNOPSIS
+        Returns $true when a ZIP file (an Office document) holds an entry whose name matches a pattern.
+    .PARAMETER Path
+        The file.
+    .PARAMETER Pattern
+        A .NET regular expression for the full name of the entry.
+    #>
+    param([string]$Path, [string]$Pattern)
+    Add-Type -AssemblyName 'System.IO.Compression'
+    $fs = New-Object System.IO.FileStream($Path, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, ([System.IO.FileShare]::ReadWrite -bor [System.IO.FileShare]::Delete))
+    try {
+        $zip = New-Object System.IO.Compression.ZipArchive($fs, [System.IO.Compression.ZipArchiveMode]::Read)
+        try {
+            foreach ($en in $zip.Entries) { if ([regex]::IsMatch([string]$en.FullName, $Pattern)) { return $true } }
+            return $false
+        }
+        finally { $zip.Dispose() }
+    }
+    finally { $fs.Dispose() }
+}
+
+function Get-PlHideOffice {
+    <#
+    .SYNOPSIS
+        Lists what Office loads at start from files, and the settings that let macros in (ATT&CK T1137.001,
+        T1137.006).
+    .DESCRIPTION
+        The Word STARTUP and Excel XLSTART folders of the current user and of the Office installation, macros in
+        Word's Normal template, Outlook's macro project, and the Trust Center settings that run every macro or
+        let programs write macros (AccessVBOM). The Office test key and the add-ins are read by the startup
+        locations part (PERS-ASEP).
+    #>
+    $appdata = [Environment]::GetFolderPath('ApplicationData')
+    $folders = New-Object System.Collections.Generic.List[object]
+    $folders.Add(@{ Dir = (Join-Path $appdata 'Microsoft\Word\STARTUP'); What = 'Word loads every template and add-in in this folder when it starts' })
+    $folders.Add(@{ Dir = (Join-Path $appdata 'Microsoft\Excel\XLSTART'); What = 'Excel opens every workbook and add-in in this folder when it starts' })
+    foreach ($pfd in @([Environment]::GetFolderPath('ProgramFiles'), [Environment]::GetFolderPath('ProgramFilesX86'))) {
+        if (-not $pfd) { continue }
+        foreach ($v in @('root\Office16', 'Office16', 'root\Office15', 'Office15')) {
+            $folders.Add(@{ Dir = (Join-Path $pfd ('Microsoft Office\' + $v + '\STARTUP')); What = 'Word loads every template and add-in in this folder when it starts, for every user' })
+            $folders.Add(@{ Dir = (Join-Path $pfd ('Microsoft Office\' + $v + '\XLSTART')); What = 'Excel opens every workbook and add-in in this folder when it starts, for every user' })
+        }
+    }
+    foreach ($fo in $folders) {
+        if (-not (Test-PlOnDisk -Path $fo.Dir -Container)) { continue }
+        foreach ($f in @(Get-ChildItem -LiteralPath $fo.Dir -File -Force -ErrorAction SilentlyContinue)) {
+            $it = New-PlInvItem -Kind 'Office' -Name $f.Name -Path $f.FullName -Location $fo.Dir
+            if ($f.Extension -match '^(?i)\.(?:wll|xll)$') {
+                Measure-PlInvItem -Item $it -Persistence
+                Set-PlInvMinSeverity $it 'High' ('An add-in DLL: ' + $fo.What)
+            }
+            else { Set-PlInvMinSeverity $it 'Medium' $fo.What }
+            Add-PlFinding $it 'PERS-OFFICE'
+            $it.Detail = 'If you did not put it there, close Office and move the file out of the folder.'
+            $it.NonDefault = $true
+            [void](Complete-PlInvItem $it)
+            $it
+        }
+    }
+    $normal = Join-Path $appdata 'Microsoft\Templates\Normal.dotm'
+    if (Test-PlOnDisk -Path $normal) {
+        $mac = $false
+        try { $mac = Test-PlZipHasEntry -Path $normal -Pattern '(?i)(?:^|/)vbaProject\.bin$' } catch { Write-PlLog ('Normal.dotm could not be read: ' + $_.Exception.Message) 'Warn' }
+        if ($mac) {
+            $it = New-PlInvItem -Kind 'Office' -Name 'Normal.dotm holds macros' -Path $normal -Location (Split-Path -Parent $normal)
+            Set-PlInvMinSeverity $it 'High' 'The template every Word document starts from holds macros, which run in every document'
+            Add-PlFinding $it 'PERS-OFFICE'
+            $it.Detail = 'Look at the macros in Word (View, Macros, Organizer). If you did not write them, close Word and rename the file: Word makes a new, empty Normal.dotm.'
+            $it.NonDefault = $true
+            [void](Complete-PlInvItem $it)
+            $it
+        }
+    }
+    $vers = @('16.0', '15.0', '14.0')
+    $otm = Join-Path $appdata 'Microsoft\Outlook\VbaProject.OTM'
+    if (Test-PlOnDisk -Path $otm) {
+        $boot = $false
+        foreach ($ver in $vers) { if ([string](Get-PlRegValue -Path ('HKCU\Software\Microsoft\Office\' + $ver + '\Outlook') -Name 'LoadMacroProviderOnBoot' -Default '') -eq '1') { $boot = $true } }
+        $it = New-PlInvItem -Kind 'Office' -Name 'Outlook macro project' -Path $otm -Location (Split-Path -Parent $otm)
+        if ($boot) { Set-PlInvMinSeverity $it 'High' 'Outlook has macros and loads them when it starts (LoadMacroProviderOnBoot), so a rule or event can run them unseen' }
+        else { Set-PlInvMinSeverity $it 'Medium' 'Outlook has a macro project' }
+        Add-PlFinding $it 'PERS-OFFICE'
+        $it.NonDefault = $true
+        [void](Complete-PlInvItem $it)
+        $it
+    }
+    foreach ($ver in $vers) {
+        foreach ($app in @('Word', 'Excel', 'PowerPoint', 'Outlook')) {
+            foreach ($root in @('HKCU\Software\Microsoft\Office\', 'HKCU\Software\Policies\Microsoft\Office\')) {
+                $k = $root + $ver + '\' + $app + '\Security'
+                foreach ($chk in @(
+                        @{ Name = 'AccessVBOM'; Bad = 1; Sev = 'Medium'; Why = ($app + ' lets programs write macros into documents (Trust access to the VBA project object model)') }
+                        @{ Name = 'VBAWarnings'; Bad = 1; Sev = 'High'; Why = ($app + ' runs every macro without asking') }
+                        @{ Name = 'Level'; Bad = 1; Sev = 'High'; Why = ($app + ' runs every macro without asking (macro security level 1)') })) {
+                    if ($chk.Name -eq 'Level' -and $app -ne 'Outlook') { continue }
+                    if ($chk.Name -eq 'VBAWarnings' -and $app -eq 'Outlook') { continue }
+                    $s = Get-PlRegState -Path $k -Name $chk.Name
+                    if (-not $s.Exists -or [string]$s.Data -ne [string]$chk.Bad) { continue }
+                    $it = New-PlInvItem -Kind 'Office' -Name ('{0} {1} = {2}' -f $app, $chk.Name, $s.Data) -Location ($k + ' [' + $chk.Name + ']')
+                    Set-PlInvMinSeverity $it $chk.Sev $chk.Why
+                    Add-PlFinding $it 'PERS-OFFICE'
+                    $it.Actions = @(New-PlRemoveValueAction -Path $k -Name $chk.Name -Type ([string]$s.Type) -CheckId 'PERS-OFFICE' -Title ('Put back the default of ' + $app + ' ' + $chk.Name))
+                    $it.NonDefault = $true
+                    [void](Complete-PlInvItem $it)
+                    $it
+                }
+            }
+        }
+    }
+}
+
+function Get-PlHideEarlyBoot {
+    <#
+    .SYNOPSIS
+        Lists what runs before or around the start of Windows outside the Session Manager values: the scripts of
+        Windows Setup, the program the firmware hands Windows (WPBT), services added to Safe Mode, the shell of
+        Safe Mode, and files that replace Windows files at the next restart (ATT&CK T1542.001, T1688, T1037).
+    #>
+    $win = [Environment]::GetFolderPath('Windows')
+    $sys = [Environment]::GetFolderPath('System')
+    $uw = @((Get-PlRules).userWritableClasses)
+    foreach ($s in @(
+            @{ Name = 'SetupComplete.cmd'; Why = 'Windows runs this script as SYSTEM when an installation or a feature update completes' }
+            @{ Name = 'ErrorHandler.cmd'; Why = 'Windows runs this script as SYSTEM when Windows Setup fails' })) {
+        $p = Join-Path $win ('Setup\Scripts\' + $s.Name)
+        if (-not (Test-PlOnDisk -Path $p)) { continue }
+        $text = Read-PlTextHead -Path $p -Max 16384
+        $it = New-PlInvItem -Kind 'Boot' -Name $s.Name -Path $p -Command $text -Location (Split-Path -Parent $p)
+        [void](Add-PlTextHits -Item $it -Text $text)
+        Set-PlInvMinSeverity $it 'Medium' $s.Why
+        Add-PlFinding $it 'PERS-EARLYBOOT'
+        $it.Detail = 'PC makers and deployment tools leave these scripts; malware puts them there to survive an upgrade. Read it: if it is not your organization''s or the maker''s, delete it.'
+        $it.NonDefault = $true
+        [void](Complete-PlInvItem $it)
+        $it
+    }
+    $wp = Join-Path $sys 'wpbbin.exe'
+    if (Test-PlOnDisk -Path $wp) {
+        $it = New-PlInvItem -Kind 'Boot' -Name 'wpbbin.exe (program from the firmware)' -Path $wp -Location $sys
+        Measure-PlInvItem -Item $it -Persistence
+        if (@('Unsigned', 'Invalid') -contains [string]$it.Origin) { Set-PlInvMinSeverity $it 'High' 'The firmware hands Windows an unsigned program to run at every start (Windows Platform Binary Table)' }
+        else { Set-PlInvMinSeverity $it 'Medium' 'The firmware of this PC hands Windows a program to run at every start (Windows Platform Binary Table)' }
+        Add-PlFinding $it 'PERS-EARLYBOOT'
+        $it.Detail = 'PC makers use this to install their tools even on a clean Windows; it also survives reinstalling Windows. Updating or setting the firmware (a vendor tool option) is how it is switched off.'
+        $it.NonDefault = $true
+        [void](Complete-PlInvItem $it)
+        $it
+    }
+    $sb = 'HKLM\SYSTEM\CurrentControlSet\Control\SafeBoot'
+    foreach ($mode in @('Minimal', 'Network')) {
+        foreach ($sub in @(Get-PlRegSubKeyNames -Path ($sb + '\' + $mode))) {
+            if ($sub -match '(?i)\.sys$|^\{') { continue }
+            $sk = 'HKLM\SYSTEM\CurrentControlSet\Services\' + $sub
+            $img = [string](Get-PlRegValue -Path $sk -Name 'ImagePath' -Default '')
+            if (-not $img) { continue }
+            $path = Resolve-PlBarePath (Get-PlExecutablePath -Command $img)
+            $sig = Get-PlSignatureInfo -Path $path
+            if (@('Windows', 'Microsoft') -contains [string]$sig.Origin) { continue }
+            $it = New-PlInvItem -Kind 'Boot' -Name ('Safe Mode ({0}): {1}' -f $mode, $sub) -Path $path -Command $img -Location ($sb + '\' + $mode + '\' + $sub)
+            Measure-PlInvItem -Item $it -Persistence
+            if (@('Unsigned', 'Invalid', 'Missing') -contains [string]$it.Origin -or $uw -contains [string]$it.PathClass) {
+                Set-PlInvMinSeverity $it 'High' 'A service of a program that is not signed, or in a folder users can write, also starts in Safe Mode, where security tools do not'
+                Add-PlFinding $it 'PERS-EARLYBOOT'
+            }
+            else { $it.Detail = 'Security programs add their own service to Safe Mode; this one is signed.' }
+            $it.NonDefault = $true
+            [void](Complete-PlInvItem $it)
+            $it
+        }
+    }
+    $alt = Get-PlRegState -Path $sb -Name 'AlternateShell'
+    if ($alt.Exists -and [string]$alt.Data -notmatch '^(?i)cmd(?:\.exe)?$') {
+        $it = New-PlInvItem -Kind 'Boot' -Name 'Safe Mode with Command Prompt shell' -Path (Resolve-PlBarePath (Get-PlExecutablePath -Command ([string]$alt.Data))) -Command ([string]$alt.Data) -Location ($sb + ' [AlternateShell]')
+        Measure-PlInvItem -Item $it -Persistence
+        Set-PlInvMinSeverity $it 'High' 'Safe Mode with Command Prompt starts this program instead of cmd.exe'
+        Add-PlFinding $it 'PERS-EARLYBOOT'
+        $it.Actions = @(New-PlRegAction -Label 'Reset to cmd.exe' -Path $sb -Name 'AlternateShell' -Type 'String' -Desired ([pscustomobject]@{ Exists = $true; Type = 'String'; Data = 'cmd.exe' }) -CheckId 'PERS-EARLYBOOT' -Title 'Reset the Safe Mode shell to cmd.exe')
+        $it.NonDefault = $true
+        [void](Complete-PlInvItem $it)
+        $it
+    }
+    $smk = 'HKLM\SYSTEM\CurrentControlSet\Control\Session Manager'
+    $ops = @(Get-PlList (Get-PlRegValue -Path $smk -Name 'PendingFileRenameOperations'))
+    for ($i = 0; $i + 1 -lt $ops.Count; $i += 2) {
+        $src = ([string]$ops[$i]) -replace '^\\\?\?\\', ''
+        $dst = ([string]$ops[$i + 1]).TrimStart('!') -replace '^\\\?\?\\', ''
+        if (-not $dst -or -not $src) { continue }
+        if (-not $dst.StartsWith($win + '\', [StringComparison]::OrdinalIgnoreCase)) { continue }
+        if ($uw -notcontains (Get-PlPathClass -Path $src)) { continue }
+        $it = New-PlInvItem -Kind 'Boot' -Name ('Replace at restart: ' + (Get-PlLeafName -Path $dst)) -Path $src -Command ($src + ' -> ' + $dst) -Location ($smk + ' [PendingFileRenameOperations]')
+        Measure-PlInvItem -Item $it -Persistence
+        Set-PlInvMinSeverity $it 'High' ('At the next restart Windows replaces ' + $dst + ' with a file from a folder users can write')
+        Add-PlFinding $it 'PERS-EARLYBOOT'
+        $it.Detail = 'Windows Update and installers move files at a restart, from their own folders. One coming from a user''s folder into the Windows folder is how malware replaces a file Windows protects while it runs.'
+        $it.NonDefault = $true
+        [void](Complete-PlInvItem $it)
+        $it
+    }
+}
+
+function Get-PlHideEvasion {
+    <#
+    .SYNOPSIS
+        Lists the settings that blind the tools watching this PC: .NET reporting to Event Tracing for Windows
+        switched off, AMSI providers that are not signed, and code integrity policies (ATT&CK T1685).
+    #>
+    foreach ($k in @('HKLM\SOFTWARE\Microsoft\.NETFramework', 'HKLM\SOFTWARE\WOW6432Node\Microsoft\.NETFramework')) {
+        $s = Get-PlRegState -Path $k -Name 'ETWEnabled'
+        if (-not $s.Exists -or [string]$s.Data -ne '0') { continue }
+        $it = New-PlInvItem -Kind 'Defense' -Name '.NET event tracing off (ETWEnabled = 0)' -Location ($k + ' [ETWEnabled]')
+        Set-PlInvMinSeverity $it 'High' '.NET programs no longer report to Event Tracing for Windows, which security tools read to see .NET malware load'
+        Add-PlFinding $it 'PERS-EVASION'
+        $it.Actions = @(New-PlRemoveValueAction -Path $k -Name 'ETWEnabled' -Type ([string]$s.Type) -CheckId 'PERS-EVASION' -Title 'Turn .NET event tracing back on')
+        $it.NonDefault = $true
+        [void](Complete-PlInvItem $it)
+        $it
+    }
+    foreach ($k in @('HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\Environment', 'HKCU\Environment')) {
+        foreach ($n in @('COMPlus_ETWEnabled', 'DOTNET_ETWEnabled')) {
+            $s = Get-PlRegState -Path $k -Name $n
+            if (-not $s.Exists -or ([string]$s.Data).Trim() -ne '0') { continue }
+            $it = New-PlInvItem -Kind 'Defense' -Name ('{0} = 0' -f $n) -Location ($k + ' [' + $n + ']')
+            Set-PlInvMinSeverity $it 'High' 'An environment variable stops .NET programs from reporting to Event Tracing for Windows'
+            Add-PlFinding $it 'PERS-EVASION'
+            $it.Actions = @(New-PlRemoveValueAction -Path $k -Name $n -Type ([string]$s.Type) -CheckId 'PERS-EVASION' -Title ('Remove ' + $n))
+            $it.NonDefault = $true
+            [void](Complete-PlInvItem $it)
+            $it
+        }
+    }
+    $svcRoot = 'HKLM\SYSTEM\CurrentControlSet\Services'
+    foreach ($name in @(Get-PlRegSubKeyNames -Path $svcRoot)) {
+        $envs = @(Get-PlList (Get-PlRegValue -Path ($svcRoot + '\' + $name) -Name 'Environment'))
+        if ($envs.Count -eq 0) { continue }
+        foreach ($e in $envs) {
+            if ([string]$e -notmatch '^(?i)\s*(?:COMPlus|DOTNET)_ETWEnabled\s*=\s*0\s*$') { continue }
+            $it = New-PlInvItem -Kind 'Defense' -Name ('Service {0}: {1}' -f $name, ([string]$e).Trim()) -Location ($svcRoot + '\' + $name + ' [Environment]')
+            Set-PlInvMinSeverity $it 'High' 'The environment of a service stops its .NET code from reporting to Event Tracing for Windows'
+            Add-PlFinding $it 'PERS-EVASION'
+            $it.NonDefault = $true
+            [void](Complete-PlInvItem $it)
+            $it
+        }
+    }
+    $ap = 'HKLM\SOFTWARE\Microsoft\AMSI\Providers'
+    foreach ($clsid in @(Get-PlRegSubKeyNames -Path $ap)) {
+        $srv = [string](Get-PlRegValue -Path ('HKLM\SOFTWARE\Classes\CLSID\' + $clsid + '\InprocServer32') -Name '' -Default '')
+        $path = ''
+        if ($srv) { $path = Resolve-PlBarePath (Get-PlExecutablePath -Command $srv) }
+        $it = New-PlInvItem -Kind 'Defense' -Name ('AMSI provider ' + $clsid) -Path $path -Command $srv -Location ($ap + '\' + $clsid)
+        if ($path) { Measure-PlInvItem -Item $it -Persistence }
+        if (-not $path) {
+            Set-PlInvMinSeverity $it 'Medium' 'An AMSI provider is registered without a DLL'
+            Add-PlFinding $it 'PERS-EVASION'
+        }
+        elseif (@('Unsigned', 'Invalid', 'Missing') -contains [string]$it.Origin) {
+            Set-PlInvMinSeverity $it 'High' 'An AMSI provider that is not signed sees every script before it runs, and can let any of them through'
+            Add-PlFinding $it 'PERS-EVASION'
+        }
+        $it.Detail = 'AMSI providers are the antivirus programs that scan scripts and macros before they run.'
+        $it.NonDefault = ([string]$it.Origin -ne 'Windows')
+        [void](Complete-PlInvItem $it)
+        $it
+    }
+    $ci = Join-Path ([Environment]::GetFolderPath('System')) 'CodeIntegrity'
+    $sip = Join-Path $ci 'SiPolicy.p7b'
+    if (Test-PlOnDisk -Path $sip) {
+        $f = Get-Item -LiteralPath $sip -Force
+        $it = New-PlInvItem -Kind 'Defense' -Name 'App Control policy (SiPolicy.p7b)' -Path $sip -Location $ci
+        $it.State = ('Written {0:yyyy-MM-dd HH:mm}' -f $f.LastWriteTime)
+        Set-PlInvMinSeverity $it 'Medium' 'A code integrity (App Control for Business) policy decides which drivers and programs may load'
+        Add-PlFinding $it 'PERS-EVASION'
+        $it.Detail = 'Expected where your organization deploys App Control. On a PC nobody manages, such a policy is how an attacker keeps the drivers of security tools from loading.'
+        $it.NonDefault = $true
+        [void](Complete-PlInvItem $it)
+        $it
+    }
+    $act = Join-Path $ci 'CiPolicies\Active'
+    if (Test-PlOnDisk -Path $act -Container) {
+        foreach ($f in @(Get-ChildItem -LiteralPath $act -Filter '*.cip' -File -Force -ErrorAction SilentlyContinue)) {
+            $it = New-PlInvItem -Kind 'Defense' -Name ('App Control policy ' + $f.Name) -Path $f.FullName -Location $act
+            $it.State = ('Written {0:yyyy-MM-dd HH:mm}' -f $f.LastWriteTime)
+            $it.Detail = 'An active code integrity policy. Windows and management tools write these; one you cannot account for may be keeping security tools from loading.'
+            $it.NonDefault = $true
+            [void](Complete-PlInvItem $it)
+            $it
+        }
+    }
+}
+
+function Get-PlHidePhantomDlls {
+    <#
+    .SYNOPSIS
+        Flags a DLL that Windows programs load by name although Windows does not ship it, found where they look
+        first (ATT&CK T1574.001).
+    #>
+    foreach ($r in $script:PlPhantomDlls) {
+        $dir = [Environment]::GetFolderPath('System')
+        if ($r.Dir -eq 'Windows') { $dir = [Environment]::GetFolderPath('Windows') }
+        $p = Join-Path $dir $r.Name
+        if (-not (Test-PlOnDisk -Path $p)) { continue }
+        $it = New-PlInvItem -Kind 'Phantom DLL' -Name $r.Name -Path $p -Location $dir
+        Measure-PlInvItem -Item $it -Persistence
+        if (@('Windows', 'Microsoft') -notcontains [string]$it.Origin) {
+            Set-PlInvMinSeverity $it 'High' ('Windows does not ship this DLL here, and ' + $r.By + ' loads it')
+            Add-PlFinding $it 'PERS-DLLHIJACK'
+        }
+        $it.Detail = ('Loaded by {0}.' -f $r.By)
+        $it.NonDefault = $true
+        [void](Complete-PlInvItem $it)
+        $it
+    }
+}
+
+function Get-PlHidePipes {
+    <#
+    .SYNOPSIS
+        Flags named pipes open now under the default names of attack tools (Cobalt Strike, Covenant, PoshC2 and
+        others).
+    .DESCRIPTION
+        The names come from Sigma rules (SigmaHQ, Detection Rule License 1.1); each item names the rule and its
+        authors, as that license asks.
+    .PARAMETER Names
+        The pipe names to look at, without \\.\pipe\; when not given, the pipes open now.
+    #>
+    param([string[]]$Names)
+    $pr = Get-PlField (Get-PlRules) 'pipes' $null
+    if ($null -eq $pr) { return }
+    if ($null -eq $Names) { $Names = @([System.IO.Directory]::GetFiles('\\.\pipe\') | ForEach-Object { ([string]$_).Substring(9) }) }
+    foreach ($n in $Names) {
+        if (-not $n) { continue }
+        foreach ($p in @($pr.names)) {
+            if (-not (Test-PlRegex -Text $n -Pattern ([string]$p.re))) { continue }
+            $rule = @($pr.rules)[[int]$p.rule]
+            $it = New-PlInvItem -Kind 'Pipe' -Name $n -Location ('\\.\pipe\' + $n)
+            Set-PlInvMinSeverity $it 'High' ('A named pipe of ' + $p.tool + ' is open')
+            Add-PlFinding $it 'PERS-PIPES'
+            $it.Detail = ('{0} opens a pipe of this name by default. Matched by the Sigma rule "{1}" ({2}) by {3}, Detection Rule License 1.1. Find the process that holds it (Sysinternals handle.exe or Process Explorer) and end it.' -f $p.tool, $rule.title, $rule.id, $rule.author)
+            $it.NonDefault = $true
+            [void](Complete-PlInvItem $it)
+            $it
+            break
+        }
+    }
+}
+
+function Test-PlStoredPayload {
+    <#
+    .SYNOPSIS
+        Says what a registry value hides, or returns '' when it looks like ordinary data: a program, a program in
+        base64 or hex, a script, or a large encoded block.
+    .DESCRIPTION
+        Returns @{ Sev; Why } or $null. A program is an MZ header with a PE header where it points; a script is
+        text of 256 characters or more that the command-line rules score at 40 or more.
+    .PARAMETER Data
+        The data of the value, as .NET reads it.
+    #>
+    param($Data)
+    if ($Data -is [byte[]]) {
+        $b = [byte[]]$Data
+        if ($b.Length -ge 512 -and $b[0] -eq 0x4D -and $b[1] -eq 0x5A) {
+            $pe = [BitConverter]::ToInt32($b, 0x3C)
+            if ($pe -gt 0 -and $pe + 4 -le $b.Length -and $b[$pe] -eq 0x50 -and $b[$pe + 1] -eq 0x45) { return @{ Sev = 'High'; Why = 'A program is stored in the registry' } }
+        }
+        return $null
+    }
+    $s = ''
+    if ($Data -is [string[]]) { $s = (@($Data) -join "`n") } elseif ($Data -is [string]) { $s = [string]$Data } else { return $null }
+    if ($s.Length -lt 256) { return $null }
+    $t = $s.TrimStart()
+    if ($t.Length -ge 1024 -and $t -match '^TV[o-r][A-Za-z0-9+/]{200}') { return @{ Sev = 'High'; Why = 'A program is stored in the registry in base64' } }
+    if ($t.Length -ge 2048 -and $t -match '^(?:0x)?4[dD]5[aA][0-9A-Fa-f]{400}') { return @{ Sev = 'High'; Why = 'A program is stored in the registry in hexadecimal' } }
+    $probe = $t
+    if ($probe.Length -gt 8192) { $probe = $probe.Substring(0, 8192) }
+    $w = 0
+    foreach ($h in @(Get-PlArgHits -Command $probe)) { $w += [int]$h.w }
+    if ($w -ge 40) { return @{ Sev = 'High'; Why = 'A script of the kind malware uses is stored in the registry' } }
+    if ($t.Length -ge 65536 -and $t -match '^[A-Za-z0-9+/=\s]{65536}') { return @{ Sev = 'Medium'; Why = 'A large block of base64 text is stored in the registry' } }
+    return $null
+}
+
+function Get-PlHideRegistry {
+    <#
+    .SYNOPSIS
+        Walks the parts of the registry where fileless malware keeps its code, and flags values that hold a
+        program or a script and names that regedit cannot show (ATT&CK T1027.011, T1112).
+    .DESCRIPTION
+        HKCU\Software whole; HKLM\SOFTWARE without its Microsoft and Classes keys (whose size would take
+        minutes); the parameters of the services. A name with a control character (a NUL first, as Poweliks
+        did) is hidden from regedit. The walk stops after 30 seconds and says how far it got.
+    #>
+    $roots = @(
+        @{ Path = 'HKCU\Software'; Skip = @(); Depth = 64 }
+        @{ Path = 'HKLM\SOFTWARE'; Skip = @('MICROSOFT', 'CLASSES', 'WOW6432NODE\MICROSOFT', 'WOW6432NODE\CLASSES'); Depth = 64 }
+        @{ Path = 'HKLM\SYSTEM\CurrentControlSet\Services'; Skip = @(); Depth = 3 }
+    )
+    $sw = [System.Diagnostics.Stopwatch]::StartNew()
+    $keys = 0
+    $ctl = '[\x00-\x1F]'
+    foreach ($r in $roots) {
+        $h = Open-PlRegKey -Path $r.Path
+        try {
+            if ($null -eq $h.Key) { continue }
+            $stack = New-Object System.Collections.Generic.Stack[object]
+            $stack.Push(@{ Rel = ''; Depth = 0 })
+            while ($stack.Count -gt 0) {
+                if ($sw.Elapsed.TotalSeconds -ge 30) {
+                    Write-PlLog ('Registry walk stopped after 30 s, {0} keys read' -f $keys) 'Warn'
+                    Add-PlInvError -CheckIds @('PERS-REGHIDE') -Message ('The registry walk stopped after 30 seconds with {0:N0} keys read; the rest was not looked at.' -f $keys)
+                    return
+                }
+                $node = $stack.Pop()
+                $k = $h.Key
+                if ($node.Rel) {
+                    try { $k = $h.Key.OpenSubKey([string]$node.Rel) } catch { continue }
+                    if ($null -eq $k) { continue }
+                }
+                $keys++
+                if (($keys % 500) -eq 0 -and (Test-PlStopRequested)) { if ($node.Rel) { $k.Close() }; return }
+                $full = $r.Path
+                if ($node.Rel) { $full = $r.Path + '\' + $node.Rel }
+                try {
+                    $leaf = $node.Rel
+                    if ($leaf.Contains('\')) { $leaf = $leaf.Substring($leaf.LastIndexOf('\', [StringComparison]::Ordinal) + 1) }
+                    if ($leaf -match $ctl) {
+                        $it = New-PlInvItem -Kind 'Registry' -Name ('Key ' + $leaf) -Location $full
+                        Set-PlInvMinSeverity $it 'High' 'The name of a registry key holds a control character, which regedit cannot show'
+                        Add-PlFinding $it 'PERS-REGHIDE'
+                        $it.NonDefault = $true
+                        [void](Complete-PlInvItem $it)
+                        $it
+                    }
+                    foreach ($vn in @($k.GetValueNames())) {
+                        $kind = $k.GetValueKind($vn)
+                        $why = $null
+                        if ($vn -match $ctl) { $why = @{ Sev = 'High'; Why = 'The name of a registry value holds a control character, which regedit cannot show' } }
+                        elseif (@([Microsoft.Win32.RegistryValueKind]::String, [Microsoft.Win32.RegistryValueKind]::ExpandString, [Microsoft.Win32.RegistryValueKind]::Binary, [Microsoft.Win32.RegistryValueKind]::MultiString) -contains $kind) {
+                            $why = Test-PlStoredPayload -Data ($k.GetValue($vn, $null, [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames))
+                        }
+                        if ($null -eq $why) { continue }
+                        $label = $vn
+                        if (-not $label) { $label = '(Default)' }
+                        $it = New-PlInvItem -Kind 'Registry' -Name $label -Location ($full + ' [' + $label + ']')
+                        $it.State = [string]$kind
+                        Set-PlInvMinSeverity $it $why.Sev $why.Why
+                        Add-PlFinding $it 'PERS-REGHIDE'
+                        $it.Detail = 'Fileless malware keeps its code in the registry and starts it with a short command elsewhere (a Run value, a task). Look for that command before you remove the value.'
+                        if ($vn -notmatch $ctl) { $it.Actions = @(New-PlRemoveValueAction -Path $full -Name $vn -Type ([string]$kind) -CheckId 'PERS-REGHIDE' -Title ('Remove registry value ' + $label)) }
+                        $it.NonDefault = $true
+                        [void](Complete-PlInvItem $it)
+                        $it
+                    }
+                    if ([int]$node.Depth -lt [int]$r.Depth) {
+                        foreach ($sn in @($k.GetSubKeyNames())) {
+                            $rel = $sn
+                            if ($node.Rel) { $rel = $node.Rel + '\' + $sn }
+                            if ($r.Skip -contains $rel.ToUpperInvariant()) { continue }
+                            $stack.Push(@{ Rel = $rel; Depth = ([int]$node.Depth + 1) })
+                        }
+                    }
+                }
+                catch { Write-PlLog ('Registry walk, {0}: {1}' -f $full, $_.Exception.Message) }
+                finally { if ($node.Rel) { $k.Close() } }
+            }
+        }
+        finally { Close-PlRegKey -Handle $h }
+    }
+}
+
+function Get-PlProcessIdSet {
+    <#
+    .SYNOPSIS
+        Reads the running processes one way and returns their ids, as strings, with their names.
+    .PARAMETER Source
+        Wmi (Win32_Process, read by the WMI service) or Process (this PowerShell's own process list).
+    #>
+    param([ValidateSet('Wmi', 'Process')][string]$Source)
+    $m = (New-PlMap)
+    if ($Source -eq 'Wmi') {
+        foreach ($p in @(Get-CimInstance -ClassName Win32_Process -OperationTimeoutSec $script:PlCimTimeoutSec -ErrorAction Stop)) { $m[[string]$p.ProcessId] = [string]$p.Name }
+    }
+    else {
+        foreach ($p in @(Get-Process -ErrorAction Stop)) { $m[[string]$p.Id] = [string]$p.ProcessName }
+    }
+    return $m
+}
+
+function Get-PlPidOrder {
+    <#
+    .SYNOPSIS
+        Returns process ids, given as the keys of a map, in numeric order.
+    .DESCRIPTION
+        Pure. The order of the keys of a hashtable is not defined and differs between Windows PowerShell 5.1 and
+        PowerShell 7, so items built from them would come out in a different order on each. A key that is not a
+        number sorts first.
+    .PARAMETER Keys
+        The keys, process ids as strings.
+    #>
+    param($Keys)
+    return @(@($Keys) | Sort-Object -Property @{ Expression = { $n = [long]-1; [void][long]::TryParse([string]$_, [ref]$n); $n } }, @{ Expression = { [string]$_ } })
+}
+
+function Get-PlHideRootkit {
+    <#
+    .SYNOPSIS
+        Looks for the signs a rootkit leaves: the configuration key of r77, processes that one process list
+        shows and another does not, network connections of processes no list shows, and a kernel started with
+        its signature checks off (ATT&CK T1014, T1553.006).
+    .DESCRIPTION
+        A user-mode rootkit hides its processes by changing what the programs it has entered see; the WMI
+        service and this PowerShell read the list each in its own process, so a process that one sees twice and
+        the other misses twice was hidden from one of them. Reading each list twice keeps a process that starts
+        or ends in between from counting.
+    #>
+    $cfg = 'HKLM\SOFTWARE\$77config'
+    if (Test-PlRegKey -Path $cfg) {
+        $listed = @(Get-PlRegSubKeyNames -Path 'HKLM\SOFTWARE') -contains '$77config'
+        $it = New-PlInvItem -Kind 'Rootkit' -Name 'r77 rootkit configuration' -Location $cfg
+        Set-PlInvMinSeverity $it 'Critical' 'The configuration key of the r77 rootkit exists'
+        Add-PlFinding $it 'PERS-ROOTKIT'
+        $it.Detail = 'r77 hides every file, process, service and registry key whose name starts with $77 from the programs it has entered.'
+        if (-not $listed) { $it.Detail += ' Here the key opens by its name but is missing from the list of HKLM\SOFTWARE: the rootkit is active.' }
+        $it.NonDefault = $true
+        [void](Complete-PlInvItem $it)
+        $it
+    }
+    $g1 = Get-PlProcessIdSet -Source 'Process'
+    $w1 = Get-PlProcessIdSet -Source 'Wmi'
+    $w2 = Get-PlProcessIdSet -Source 'Wmi'
+    $g2 = Get-PlProcessIdSet -Source 'Process'
+    foreach ($procId in @(Get-PlPidOrder $w1.Keys)) {
+        if (@('0', '4') -contains $procId) { continue }
+        if (-not $w2.ContainsKey($procId) -or $w1[$procId] -ne $w2[$procId] -or $g1.ContainsKey($procId) -or $g2.ContainsKey($procId)) { continue }
+        $it = New-PlInvItem -Kind 'Rootkit' -Name ('{0} (PID {1})' -f $w1[$procId], $procId) -Location ('PID ' + $procId)
+        Set-PlInvMinSeverity $it 'High' 'WMI lists this process and this PowerShell does not: it is hidden from programs a rootkit has entered'
+        Add-PlFinding $it 'PERS-ROOTKIT'
+        $it.NonDefault = $true
+        [void](Complete-PlInvItem $it)
+        $it
+    }
+    foreach ($procId in @(Get-PlPidOrder $g1.Keys)) {
+        if (@('0', '4') -contains $procId) { continue }
+        if (-not $g2.ContainsKey($procId) -or $g1[$procId] -ne $g2[$procId] -or $w1.ContainsKey($procId) -or $w2.ContainsKey($procId)) { continue }
+        $it = New-PlInvItem -Kind 'Rootkit' -Name ('{0} (PID {1})' -f $g1[$procId], $procId) -Location ('PID ' + $procId)
+        Set-PlInvMinSeverity $it 'High' 'This PowerShell lists this process and WMI does not: it is hidden from the WMI service'
+        Add-PlFinding $it 'PERS-ROOTKIT'
+        $it.NonDefault = $true
+        [void](Complete-PlInvItem $it)
+        $it
+    }
+    $owners = (New-PlMap)
+    foreach ($c in @(Get-NetTCPConnection -ErrorAction Stop)) { if ([string]$c.State -ne 'TimeWait') { $owners[[string]$c.OwningProcess] = ('TCP {0}:{1}' -f $c.LocalAddress, $c.LocalPort) } }
+    foreach ($c in @(Get-NetUDPEndpoint -ErrorAction Stop)) { $owners[[string]$c.OwningProcess] = ('UDP {0}:{1}' -f $c.LocalAddress, $c.LocalPort) }
+    $odd = @(Get-PlPidOrder $owners.Keys | Where-Object { @('0', '4') -notcontains $_ -and -not ($w1.ContainsKey($_) -or $w2.ContainsKey($_) -or $g1.ContainsKey($_) -or $g2.ContainsKey($_)) })
+    if ($odd.Count -gt 0) {
+        $g3 = Get-PlProcessIdSet -Source 'Process'
+        $w3 = Get-PlProcessIdSet -Source 'Wmi'
+        $again = (New-PlMap)
+        foreach ($c in @(Get-NetTCPConnection -ErrorAction Stop)) { if ([string]$c.State -ne 'TimeWait') { $again[[string]$c.OwningProcess] = $true } }
+        foreach ($c in @(Get-NetUDPEndpoint -ErrorAction Stop)) { $again[[string]$c.OwningProcess] = $true }
+        foreach ($procId in $odd) {
+            if (-not $again.ContainsKey($procId) -or $g3.ContainsKey($procId) -or $w3.ContainsKey($procId)) { continue }
+            $it = New-PlInvItem -Kind 'Rootkit' -Name ('Network connection of PID {0}' -f $procId) -Location $owners[$procId]
+            Set-PlInvMinSeverity $it 'High' 'A network connection belongs to a process that no process list shows'
+            Add-PlFinding $it 'PERS-ROOTKIT'
+            $it.Detail = ('{0} is held by process {1}, which neither WMI nor this PowerShell lists, read twice each.' -f $owners[$procId], $procId)
+            $it.NonDefault = $true
+            [void](Complete-PlInvItem $it)
+            $it
+        }
+    }
+    $opts = ' ' + ([string](Get-PlRegValue -Path 'HKLM\SYSTEM\CurrentControlSet\Control' -Name 'SystemStartOptions' -Default '')).ToUpperInvariant() + ' '
+    foreach ($o in @(
+            @{ Re = '\sTESTSIGNING\s'; Sev = 'High'; Why = 'Windows was started in test-signing mode: drivers signed with any certificate load' }
+            @{ Re = '\s(?:DISABLE_INTEGRITY_CHECKS|NOINTEGRITYCHECKS)\s'; Sev = 'High'; Why = 'Windows was started with the signature checks of drivers off' }
+            @{ Re = '\sDEBUG(?:PORT=\S+)?\s'; Sev = 'Medium'; Why = 'Windows was started with kernel debugging on, which lets a debugger change the kernel' })) {
+        if ($opts -notmatch $o.Re) { continue }
+        $it = New-PlInvItem -Kind 'Rootkit' -Name ('Start options:' + $opts.TrimEnd()) -Location 'HKLM\SYSTEM\CurrentControlSet\Control [SystemStartOptions]'
+        Set-PlInvMinSeverity $it $o.Sev $o.Why
+        Add-PlFinding $it 'PERS-ROOTKIT'
+        $it.Detail = 'These are the options the running Windows started with, whatever the boot configuration says now (PLAT-BCD reads that). They hold until the next restart.'
+        $it.NonDefault = $true
+        [void](Complete-PlInvItem $it)
+        $it
+    }
+}
+
+function Get-PlPeHashes {
+    <#
+    .SYNOPSIS
+        Returns the SHA-256 of a file and, for a PE file, its Authenticode SHA-256, both as lower-case hex.
+    .DESCRIPTION
+        The Authenticode hash leaves out what signing changes (the checksum, the entry of the certificate table
+        and the certificates), so a file signed again keeps it. It is the hash AppLocker computes for a file.
+        A file larger than 256 MB is not read.
+    .PARAMETER Path
+        The file.
+    #>
+    param([string]$Path)
+    $out = @{ Sha256 = ''; Auth = '' }
+    $len = (New-Object System.IO.FileInfo($Path)).Length
+    if ($len -gt 268435456) { return $out }
+    $b = [System.IO.File]::ReadAllBytes($Path)
+    $sha = [System.Security.Cryptography.SHA256]::Create()
+    try {
+        $out.Sha256 = ([BitConverter]::ToString($sha.ComputeHash($b))).Replace('-', '').ToLowerInvariant()
+        if ($b.Length -lt 0x40 -or $b[0] -ne 0x4D -or $b[1] -ne 0x5A) { return $out }
+        $pe = [BitConverter]::ToInt32($b, 0x3C)
+        if ($pe -lt 0 -or $pe + 24 -gt $b.Length -or [BitConverter]::ToUInt32($b, $pe) -ne 0x4550) { return $out }
+        $opt = $pe + 24
+        $magic = [BitConverter]::ToUInt16($b, $opt)
+        if ($magic -eq 0x10B) { $dd = $opt + 96 } elseif ($magic -eq 0x20B) { $dd = $opt + 112 } else { return $out }
+        $ck = $opt + 64
+        $sec = $dd + 32
+        if ($sec + 8 -gt $b.Length) { return $out }
+        $certOff = [long]0; $certLen = [long]0
+        if ([BitConverter]::ToUInt32($b, $dd - 4) -gt 4) { $certOff = [long][BitConverter]::ToUInt32($b, $sec); $certLen = [long][BitConverter]::ToUInt32($b, $sec + 4) }
+        $end = [long]$b.Length
+        if ($certOff -gt $sec + 8 -and $certLen -gt 0 -and $certOff -lt $b.Length) { $end = $certOff }
+        $sha.Initialize()
+        [void]$sha.TransformBlock($b, 0, $ck, $null, 0)
+        [void]$sha.TransformBlock($b, $ck + 4, $sec - ($ck + 4), $null, 0)
+        [void]$sha.TransformBlock($b, $sec + 8, [int]($end - ($sec + 8)), $null, 0)
+        if ($end -eq $certOff -and $certOff + $certLen -lt $b.Length) { [void]$sha.TransformBlock($b, [int]($certOff + $certLen), [int]($b.Length - ($certOff + $certLen)), $null, 0) }
+        [void]$sha.TransformFinalBlock((New-Object byte[] 0), 0, 0)
+        $out.Auth = ([BitConverter]::ToString($sha.Hash)).Replace('-', '').ToLowerInvariant()
+        return $out
+    }
+    finally { $sha.Dispose() }
+}
+
+function Get-PlVulnDriverIndex {
+    <#
+    .SYNOPSIS
+        Unpacks the list of known vulnerable and malicious drivers (LOLDrivers) once per session.
+    .DESCRIPTION
+        Returns @{ Map (the first 16 hex digits of a SHA-256 or Authenticode SHA-256 to the index of its driver);
+        Names; Cats; Ids; Retrieved }, or $null when the rules carry no list.
+    #>
+    if ($null -ne $script:PlVulnDriverIndex) { return $script:PlVulnDriverIndex }
+    $vd = Get-PlField (Get-PlRules) 'vulnDrivers' $null
+    if ($null -eq $vd) { return $null }
+    $bytes = [Convert]::FromBase64String([string]$vd.data)
+    $map = (New-PlMap)
+    for ($i = 0; $i + 10 -le $bytes.Length; $i += 10) {
+        $map[([BitConverter]::ToString($bytes, $i, 8)).Replace('-', '').ToLowerInvariant()] = (([int]$bytes[$i + 8] -shl 8) -bor [int]$bytes[$i + 9])
+    }
+    $script:PlVulnDriverIndex = @{ Map = $map; Names = @($vd.names); Cats = [string]$vd.cats; Ids = @($vd.ids); Retrieved = [string]$vd.retrieved }
+    return $script:PlVulnDriverIndex
+}
+
+function Find-PlVulnDriver {
+    <#
+    .SYNOPSIS
+        Looks a driver file up in the LOLDrivers list by its SHA-256 and its Authenticode SHA-256.
+    .DESCRIPTION
+        Returns @{ Name; Malicious; Id; By; Sha256 } for a listed driver, or $null.
+    .PARAMETER Path
+        The driver file.
+    #>
+    param([string]$Path)
+    $ix = Get-PlVulnDriverIndex
+    if ($null -eq $ix -or -not $Path -or -not (Test-PlOnDisk -Path $Path)) { return $null }
+    try { $h = Get-PlPeHashes -Path $Path } catch { return $null }
+    foreach ($pair in @(@($h.Sha256, 'file hash (SHA-256)'), @($h.Auth, 'Authenticode hash'))) {
+        $hex = [string]$pair[0]
+        if ($hex.Length -lt 16) { continue }
+        $k = $hex.Substring(0, 16)
+        if (-not $ix.Map.ContainsKey($k)) { continue }
+        $i = [int]$ix.Map[$k]
+        return @{ Name = [string]$ix.Names[$i]; Malicious = ($ix.Cats[$i] -eq 'm'); Id = [string]$ix.Ids[$i]; By = [string]$pair[1]; Sha256 = $h.Sha256; Retrieved = $ix.Retrieved }
+    }
+    return $null
+}
+
+function Test-PlOneEditAway {
+    <#
+    .SYNOPSIS
+        Returns $true when two names differ by exactly one letter added, left out or changed, or by two
+        neighbouring letters swapped (scvhost.exe for svchost.exe). Letters are compared one by one, as they are.
+    .PARAMETER A
+        The first name, in lower case.
+    .PARAMETER B
+        The second name, in lower case.
+    #>
+    param([string]$A, [string]$B)
+    $o = [StringComparison]::Ordinal
+    if ([string]::Equals($A, $B, $o) -or [Math]::Abs($A.Length - $B.Length) -gt 1) { return $false }
+    $i = 0
+    while ($i -lt $A.Length -and $i -lt $B.Length -and [int]$A[$i] -eq [int]$B[$i]) { $i++ }
+    if ($A.Length -eq $B.Length) {
+        if ([string]::Equals($A.Substring($i + 1), $B.Substring($i + 1), $o)) { return $true }
+        return ($i + 1 -lt $A.Length -and [int]$A[$i] -eq [int]$B[$i + 1] -and [int]$A[$i + 1] -eq [int]$B[$i] -and [string]::Equals($A.Substring($i + 2), $B.Substring($i + 2), $o))
+    }
+    if ($A.Length -gt $B.Length) { return [string]::Equals($A.Substring($i + 1), $B.Substring($i), $o) }
+    return [string]::Equals($A.Substring($i), $B.Substring($i + 1), $o)
+}
+
+function Test-PlMasquerade {
+    <#
+    .SYNOPSIS
+        Flags a process that takes the name of a Windows program and runs from another folder, that has a name
+        one letter away from one and is not signed by Microsoft, or that a different parent started than the one
+        Windows gives it (ATT&CK T1036.005).
+    .PARAMETER Item
+        The inventory item of the process, already scored.
+    .PARAMETER Row
+        Its Win32_Process row.
+    .PARAMETER Parent
+        The Win32_Process row of its parent, or $null when the parent has ended.
+    #>
+    param($Item, $Row, $Parent)
+    $name = ([string]$Row.Name).ToLowerInvariant()
+    $path = [string]$Row.ExecutablePath
+    $win = [Environment]::GetFolderPath('Windows')
+    if ($script:PlSystemProcessDirs.ContainsKey($name)) {
+        if ($path) {
+            $dir = (Split-Path -Parent $path).TrimEnd('\')
+            $ok = $false
+            foreach ($d in $script:PlSystemProcessDirs[$name]) {
+                $want = $win
+                if ($d -ne 'Windows') { $want = Join-Path $win $d }
+                if ([string]::Equals($dir, $want, [StringComparison]::OrdinalIgnoreCase)) { $ok = $true }
+            }
+            if (-not $ok) {
+                Set-PlInvMinSeverity $Item 'High' ('A process named like the Windows program ' + $name + ' runs from ' + $dir)
+                Add-PlFinding $Item 'PERS-MASQUERADE'
+            }
+        }
+        $want = [string]$script:PlSystemProcessParents[$name]
+        if ($want -and $null -ne $Parent -and -not [string]::Equals([string]$Parent.Name, $want, [StringComparison]::OrdinalIgnoreCase)) {
+            $older = $true
+            if ($null -ne $Parent.CreationDate -and $null -ne $Row.CreationDate) { $older = ([datetime]$Parent.CreationDate -le [datetime]$Row.CreationDate) }
+            if ($older) {
+                Set-PlInvMinSeverity $Item 'High' ('{0} was started by {1}; Windows starts it from {2}' -f $name, $Parent.Name, $want)
+                Add-PlFinding $Item 'PERS-MASQUERADE'
+            }
+        }
+        return
+    }
+    if (-not $path -or @('Windows', 'Microsoft') -contains [string]$Item.Origin) { return }
+    foreach ($k in @($script:PlSystemProcessDirs.Keys)) {
+        if (([string]$k).Length -lt 9) { continue }
+        if (Test-PlOneEditAway -A $name -B ([string]$k)) {
+            Set-PlInvMinSeverity $Item 'High' ('The name is one letter away from the Windows program ' + $k + ', and Microsoft did not sign it')
+            Add-PlFinding $Item 'PERS-MASQUERADE'
+            return
+        }
+    }
+}
+
+function Get-PlLogClearedItems {
+    <#
+    .SYNOPSIS
+        Lists the times an event log was cleared: event 1102 in the Security log and event 104 in the System log
+        (ATT&CK T1685.005).
+    .DESCRIPTION
+        Read with an XPath query on the event id and the Event Log provider, so the language of Windows does not
+        matter; the account comes from the event's XML. The newest 20 of each. The Security log needs an
+        elevated Palisade and is skipped without one.
+    #>
+    $now = Get-Date
+    foreach ($q in @(@{ Log = 'Security'; Id = 1102 }, @{ Log = 'System'; Id = 104 })) {
+        if ($q.Log -eq 'Security' -and -not $script:Pl.IsAdmin) { continue }
+        $xp = ("*[System[Provider[@Name='Microsoft-Windows-Eventlog'] and (EventID={0})]]" -f $q.Id)
+        $query = New-Object System.Diagnostics.Eventing.Reader.EventLogQuery($q.Log, [System.Diagnostics.Eventing.Reader.PathType]::LogName, $xp)
+        $query.ReverseDirection = $true
+        $reader = New-Object System.Diagnostics.Eventing.Reader.EventLogReader($query)
+        try {
+            $n = 0
+            while ($n -lt 20) {
+                $ev = $reader.ReadEvent()
+                if ($null -eq $ev) { break }
+                $n++
+                try {
+                    $x = [xml]$ev.ToXml()
+                    $ud = $x.Event.UserData.FirstChild
+                    $user = ''
+                    $chan = $q.Log
+                    if ($null -ne $ud) {
+                        $user = ('{0}\{1}' -f $ud.SubjectDomainName, $ud.SubjectUserName).Trim('\')
+                        if ($ud.Channel) { $chan = [string]$ud.Channel }
+                    }
+                    $when = $ev.TimeCreated
+                    $it = New-PlInvItem -Kind 'Log cleared' -Name ('{0} log cleared' -f $chan) -Location ('{0} log, event {1}' -f $q.Log, $q.Id)
+                    $it.State = ('{0:yyyy-MM-dd HH:mm}' -f $when)
+                    $it.User = $user
+                    if ($null -ne $when -and ($now - [datetime]$when).TotalDays -le 30) { Set-PlInvMinSeverity $it 'High' 'An event log was cleared in the last 30 days' }
+                    else { Set-PlInvMinSeverity $it 'Medium' 'An event log was cleared' }
+                    Add-PlFinding $it 'LOG-CLEARED'
+                    $it.Detail = 'Clearing a log removes the record of what happened before. If neither you nor your administrators cleared it, look at what happened around that time in the other logs.'
+                    $it.Origin = 'Windows'
+                    $it.NonDefault = $true
+                    [void](Complete-PlInvItem $it)
+                    $it
+                }
+                finally { $ev.Dispose() }
+            }
+        }
+        finally { $reader.Dispose() }
+    }
+}

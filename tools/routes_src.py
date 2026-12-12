@@ -73,6 +73,8 @@ ROUTES = {
     'PLAT-APPCONTROL': [{'l': 'Not changed by Palisade', 't': 'none', 'x': 'Application control needs a policy designed and tested for this PC (App Control for Business or AppLocker). Palisade does not write one.'}],
     'DATA-BITLOCKER': [{'l': 'Open BitLocker Drive Encryption', 't': BITLOCKER, 'x': 'Turn BitLocker on for the Windows drive there (Pro, Enterprise and Education) and keep the recovery key somewhere safe.'},
                        {'l': 'Open Device encryption in Settings', 't': 'ms-settings:deviceencryption', 'x': 'Home edition: switch Device encryption on there when the PC supports it.'}],
+    'DATA-DEVENC': [{'l': 'Open Registry Editor', 't': 'regedit.exe', 'x': 'Delete the value PreventDeviceEncryption under HKLM\\SYSTEM\\CurrentControlSet\\Control\\BitLocker. If a script or a policy set it, it may set it again.'},
+                    {'l': 'Open Device encryption in Settings', 't': 'ms-settings:deviceencryption', 'x': 'Once the value is gone, switch Device encryption on there when the PC supports it.'}],
     'PLAT-BLPIN': [{'l': 'Open BitLocker Drive Encryption', 't': BITLOCKER, 'x': 'Lists how the Windows drive is unlocked at startup. A startup PIN also needs the policy that requires additional authentication at startup.'}],
     'SVC-DEFENDER': SERVICES, 'SVC-FIREWALL': SERVICES, 'SVC-EVENTLOG': SERVICES, 'SVC-WSC': SERVICES, 'SVC-SENSE': SERVICES,
     'PLAT-SPECEXEC': [{'l': 'Not changed by Palisade', 't': 'none', 'x': 'The registry values that switch these mitigations off are listed under Detail. Remove them only when you know why they were set; Palisade reports them and does not edit them.'}],
@@ -86,7 +88,6 @@ ROUTES = {
     'RA-SHADOW': [{'l': 'Open Registry Editor', 't': 'regedit.exe', 'x': 'Set Shadow to 0, 1 or 3 under HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows NT\\Terminal Services (the policy), or, with no policy, under HKLM\\SYSTEM\\CurrentControlSet\\Control\\Terminal Server\\WinStations\\RDP-Tcp.'}],
     'PERS-DRIFT': [{'l': 'Not changed from one place', 't': 'none', 'x': 'Each setting listed under Detail has its own row: apply it again there, or replay its entry on the Changes tab. If Group Policy or MDM manages the setting, change it there, or it changes back at the next refresh.'}],
     'PERS-SAFEBOOT': [{'l': 'Open Registry Editor', 't': 'regedit.exe', 'x': 'Delete the key named after the service under HKLM\\SYSTEM\\CurrentControlSet\\Control\\SafeBoot\\Minimal or Network, as Detail says, once you know it is not your security software. Palisade removes values, not whole keys.'}],
-    'PERS-BITS': [{'l': 'Not changed by Palisade', 't': 'none', 'x': 'In a prompt started as administrator, Get-BitsTransfer -AllUsers lists the jobs and Get-BitsTransfer -AllUsers -JobId <id> | Remove-BitsTransfer cancels one (bitsadmin /cancel <name> does the same).'}],
     'NET-WPP': [{'l': 'Open Printers & scanners', 't': 'ms-settings:printers', 'x': 'Windows protected print mode is switched under Printer preferences on Windows versions that have it. The check is a review.'}],
 }
 

@@ -18,7 +18,11 @@
   "T1021.004": "SSH",
   "T1021.006": "Windows Remote Management",
   "T1027": "Obfuscated Files or Information",
+  "T1027.011": "Fileless Storage",
   "T1036.003": "Rename Legitimate Utilities",
+  "T1036.005": "Match Legitimate Resource Name or Location",
+  "T1036.010": "Masquerade Account Name",
+  "T1037": "Boot or Logon Initialization Scripts",
   "T1037.001": "Logon Script (Windows)",
   "T1039": "Data from Network Shared Drive",
   "T1040": "Network Sniffing",
@@ -47,6 +51,7 @@
   "T1090.001": "Internal Proxy",
   "T1091": "Replication Through Removable Media",
   "T1098": "Account Manipulation",
+  "T1098.004": "SSH Authorized Keys",
   "T1105": "Ingress Tool Transfer",
   "T1106": "Native API",
   "T1110": "Brute Force",
@@ -61,10 +66,13 @@
   "T1134.002": "Create Process with Token",
   "T1135": "Network Share Discovery",
   "T1136.001": "Local Account",
+  "T1137": "Office Application Startup",
+  "T1137.001": "Office Template Macros",
   "T1137.002": "Office Test",
   "T1137.004": "Outlook Home Page",
   "T1137.006": "Add-ins",
   "T1176": "Software Extensions",
+  "T1176.001": "Browser Extensions",
   "T1187": "Forced Authentication",
   "T1189": "Drive-by Compromise",
   "T1190": "Exploit Public-Facing Application",
@@ -83,6 +91,7 @@
   "T1490": "Inhibit System Recovery",
   "T1498": "Network Denial of Service",
   "T1505.003": "Web Shell",
+  "T1505.005": "Terminal Services DLL",
   "T1542": "Pre-OS Boot",
   "T1542.001": "System Firmware",
   "T1542.003": "Bootkit",
@@ -97,6 +106,7 @@
   "T1546.010": "AppInit DLLs",
   "T1546.011": "Application Shimming",
   "T1546.012": "Image File Execution Options Injection",
+  "T1546.013": "PowerShell Profile",
   "T1546.015": "Component Object Model Hijacking",
   "T1547": "Boot or Logon Autostart Execution",
   "T1547.001": "Registry Run Keys / Startup Folder",
@@ -105,6 +115,7 @@
   "T1547.004": "Winlogon Helper DLL",
   "T1547.005": "Security Support Provider",
   "T1547.008": "LSASS Driver",
+  "T1547.009": "Shortcut Modification",
   "T1547.010": "Port Monitors",
   "T1547.012": "Print Processors",
   "T1547.014": "Active Setup",
@@ -129,7 +140,11 @@
   "T1557.001": "Name Resolution Poisoning and SMB Relay",
   "T1558.003": "Kerberoasting",
   "T1558.004": "AS-REP Roasting",
+  "T1559": "Inter-Process Communication",
+  "T1563.002": "RDP Hijacking",
+  "T1564.001": "Hidden Files and Directories",
   "T1564.002": "Hidden Users",
+  "T1564.004": "NTFS File Attributes",
   "T1564.012": "File/Path Exclusions",
   "T1565.001": "Stored Data Manipulation",
   "T1566.001": "Spearphishing Attachment",
@@ -1853,7 +1868,7 @@
    ],
    "reboot": false,
    "admin": false,
-   "basis": "VERIFIED: ASR rules reference (GUID, first Windows 10 version, available on any edition that includes Microsoft Defender Antivirus, Home included); modes 0 off, 1 block, 2 audit, 5 not configured, 6 warn",
+   "basis": "VERIFIED: ASR rules reference (GUID, first Windows 10 version) and ASR overview (available on any edition with Microsoft Defender Antivirus, for example Windows 11 Home); modes 0 off, 1 block, 2 audit, 5 not configured, 6 warn",
    "refs": [
     "https://learn.microsoft.com/en-us/defender-endpoint/attack-surface-reduction-rules-reference",
     "https://learn.microsoft.com/en-us/defender-endpoint/attack-surface-reduction-rules-configure",
@@ -1904,7 +1919,7 @@
    ],
    "reboot": false,
    "admin": false,
-   "basis": "VERIFIED: ASR rules reference (GUID, first Windows 10 version, available on any edition that includes Microsoft Defender Antivirus, Home included); modes 0 off, 1 block, 2 audit, 5 not configured, 6 warn",
+   "basis": "VERIFIED: ASR rules reference (GUID, first Windows 10 version) and ASR overview (available on any edition with Microsoft Defender Antivirus, for example Windows 11 Home); modes 0 off, 1 block, 2 audit, 5 not configured, 6 warn",
    "refs": [
     "https://learn.microsoft.com/en-us/defender-endpoint/attack-surface-reduction-rules-reference",
     "https://learn.microsoft.com/en-us/defender-endpoint/attack-surface-reduction-rules-configure",
@@ -1955,7 +1970,7 @@
    ],
    "reboot": false,
    "admin": false,
-   "basis": "VERIFIED: ASR rules reference (GUID, first Windows 10 version, available on any edition that includes Microsoft Defender Antivirus, Home included); modes 0 off, 1 block, 2 audit, 5 not configured, 6 warn",
+   "basis": "VERIFIED: ASR rules reference (GUID, first Windows 10 version) and ASR overview (available on any edition with Microsoft Defender Antivirus, for example Windows 11 Home); modes 0 off, 1 block, 2 audit, 5 not configured, 6 warn",
    "refs": [
     "https://learn.microsoft.com/en-us/defender-endpoint/attack-surface-reduction-rules-reference",
     "https://learn.microsoft.com/en-us/defender-endpoint/attack-surface-reduction-rules-configure",
@@ -2006,7 +2021,7 @@
    ],
    "reboot": false,
    "admin": false,
-   "basis": "VERIFIED: ASR rules reference (GUID, first Windows 10 version, available on any edition that includes Microsoft Defender Antivirus, Home included); modes 0 off, 1 block, 2 audit, 5 not configured, 6 warn",
+   "basis": "VERIFIED: ASR rules reference (GUID, first Windows 10 version) and ASR overview (available on any edition with Microsoft Defender Antivirus, for example Windows 11 Home); modes 0 off, 1 block, 2 audit, 5 not configured, 6 warn",
    "refs": [
     "https://learn.microsoft.com/en-us/defender-endpoint/attack-surface-reduction-rules-reference",
     "https://learn.microsoft.com/en-us/defender-endpoint/attack-surface-reduction-rules-configure",
@@ -2058,7 +2073,7 @@
    ],
    "reboot": false,
    "admin": false,
-   "basis": "VERIFIED: ASR rules reference (GUID, first Windows 10 version, available on any edition that includes Microsoft Defender Antivirus, Home included); modes 0 off, 1 block, 2 audit, 5 not configured, 6 warn",
+   "basis": "VERIFIED: ASR rules reference (GUID, first Windows 10 version) and ASR overview (available on any edition with Microsoft Defender Antivirus, for example Windows 11 Home); modes 0 off, 1 block, 2 audit, 5 not configured, 6 warn",
    "refs": [
     "https://learn.microsoft.com/en-us/defender-endpoint/attack-surface-reduction-rules-reference",
     "https://learn.microsoft.com/en-us/defender-endpoint/attack-surface-reduction-rules-configure",
@@ -2109,7 +2124,7 @@
    ],
    "reboot": false,
    "admin": false,
-   "basis": "VERIFIED: ASR rules reference (GUID, first Windows 10 version, available on any edition that includes Microsoft Defender Antivirus, Home included); modes 0 off, 1 block, 2 audit, 5 not configured, 6 warn",
+   "basis": "VERIFIED: ASR rules reference (GUID, first Windows 10 version) and ASR overview (available on any edition with Microsoft Defender Antivirus, for example Windows 11 Home); modes 0 off, 1 block, 2 audit, 5 not configured, 6 warn",
    "refs": [
     "https://learn.microsoft.com/en-us/defender-endpoint/attack-surface-reduction-rules-reference",
     "https://learn.microsoft.com/en-us/defender-endpoint/attack-surface-reduction-rules-configure",
@@ -2162,7 +2177,7 @@
    ],
    "reboot": false,
    "admin": false,
-   "basis": "VERIFIED: ASR rules reference (GUID, first Windows 10 version, available on any edition that includes Microsoft Defender Antivirus, Home included); modes 0 off, 1 block, 2 audit, 5 not configured, 6 warn",
+   "basis": "VERIFIED: ASR rules reference (GUID, first Windows 10 version) and ASR overview (available on any edition with Microsoft Defender Antivirus, for example Windows 11 Home); modes 0 off, 1 block, 2 audit, 5 not configured, 6 warn",
    "refs": [
     "https://learn.microsoft.com/en-us/defender-endpoint/attack-surface-reduction-rules-reference",
     "https://learn.microsoft.com/en-us/defender-endpoint/attack-surface-reduction-rules-configure",
@@ -2216,7 +2231,7 @@
    ],
    "reboot": false,
    "admin": false,
-   "basis": "VERIFIED: ASR rules reference (GUID, first Windows 10 version, available on any edition that includes Microsoft Defender Antivirus, Home included); modes 0 off, 1 block, 2 audit, 5 not configured, 6 warn",
+   "basis": "VERIFIED: ASR rules reference (GUID, first Windows 10 version) and ASR overview (available on any edition with Microsoft Defender Antivirus, for example Windows 11 Home); modes 0 off, 1 block, 2 audit, 5 not configured, 6 warn",
    "refs": [
     "https://learn.microsoft.com/en-us/defender-endpoint/attack-surface-reduction-rules-reference",
     "https://learn.microsoft.com/en-us/defender-endpoint/attack-surface-reduction-rules-configure",
@@ -2267,7 +2282,7 @@
    ],
    "reboot": false,
    "admin": false,
-   "basis": "VERIFIED: ASR rules reference (GUID, first Windows 10 version, available on any edition that includes Microsoft Defender Antivirus, Home included); modes 0 off, 1 block, 2 audit, 5 not configured, 6 warn",
+   "basis": "VERIFIED: ASR rules reference (GUID, first Windows 10 version) and ASR overview (available on any edition with Microsoft Defender Antivirus, for example Windows 11 Home); modes 0 off, 1 block, 2 audit, 5 not configured, 6 warn",
    "refs": [
     "https://learn.microsoft.com/en-us/defender-endpoint/attack-surface-reduction-rules-reference",
     "https://learn.microsoft.com/en-us/defender-endpoint/attack-surface-reduction-rules-configure",
@@ -2318,7 +2333,7 @@
    ],
    "reboot": false,
    "admin": false,
-   "basis": "VERIFIED: ASR rules reference (GUID, first Windows 10 version, available on any edition that includes Microsoft Defender Antivirus, Home included); modes 0 off, 1 block, 2 audit, 5 not configured, 6 warn",
+   "basis": "VERIFIED: ASR rules reference (GUID, first Windows 10 version) and ASR overview (available on any edition with Microsoft Defender Antivirus, for example Windows 11 Home); modes 0 off, 1 block, 2 audit, 5 not configured, 6 warn",
    "refs": [
     "https://learn.microsoft.com/en-us/defender-endpoint/attack-surface-reduction-rules-reference",
     "https://learn.microsoft.com/en-us/defender-endpoint/attack-surface-reduction-rules-configure",
@@ -2370,7 +2385,7 @@
    ],
    "reboot": false,
    "admin": false,
-   "basis": "VERIFIED: ASR rules reference (GUID, first Windows 10 version, available on any edition that includes Microsoft Defender Antivirus, Home included); modes 0 off, 1 block, 2 audit, 5 not configured, 6 warn",
+   "basis": "VERIFIED: ASR rules reference (GUID, first Windows 10 version) and ASR overview (available on any edition with Microsoft Defender Antivirus, for example Windows 11 Home); modes 0 off, 1 block, 2 audit, 5 not configured, 6 warn",
    "refs": [
     "https://learn.microsoft.com/en-us/defender-endpoint/attack-surface-reduction-rules-reference",
     "https://learn.microsoft.com/en-us/defender-endpoint/attack-surface-reduction-rules-configure",
@@ -2422,7 +2437,7 @@
    ],
    "reboot": false,
    "admin": false,
-   "basis": "VERIFIED: ASR rules reference (GUID, first Windows 10 version, available on any edition that includes Microsoft Defender Antivirus, Home included); modes 0 off, 1 block, 2 audit, 5 not configured, 6 warn",
+   "basis": "VERIFIED: ASR rules reference (GUID, first Windows 10 version) and ASR overview (available on any edition with Microsoft Defender Antivirus, for example Windows 11 Home); modes 0 off, 1 block, 2 audit, 5 not configured, 6 warn",
    "refs": [
     "https://learn.microsoft.com/en-us/defender-endpoint/attack-surface-reduction-rules-reference",
     "https://learn.microsoft.com/en-us/defender-endpoint/attack-surface-reduction-rules-configure",
@@ -2474,7 +2489,7 @@
    ],
    "reboot": false,
    "admin": false,
-   "basis": "VERIFIED: ASR rules reference (GUID, first Windows 10 version, available on any edition that includes Microsoft Defender Antivirus, Home included); modes 0 off, 1 block, 2 audit, 5 not configured, 6 warn",
+   "basis": "VERIFIED: ASR rules reference (GUID, first Windows 10 version) and ASR overview (available on any edition with Microsoft Defender Antivirus, for example Windows 11 Home); modes 0 off, 1 block, 2 audit, 5 not configured, 6 warn",
    "refs": [
     "https://learn.microsoft.com/en-us/defender-endpoint/attack-surface-reduction-rules-reference",
     "https://learn.microsoft.com/en-us/defender-endpoint/attack-surface-reduction-rules-configure",
@@ -2526,7 +2541,7 @@
    ],
    "reboot": false,
    "admin": false,
-   "basis": "VERIFIED: ASR rules reference (GUID, first Windows 10 version, available on any edition that includes Microsoft Defender Antivirus, Home included); modes 0 off, 1 block, 2 audit, 5 not configured, 6 warn",
+   "basis": "VERIFIED: ASR rules reference (GUID, first Windows 10 version) and ASR overview (available on any edition with Microsoft Defender Antivirus, for example Windows 11 Home); modes 0 off, 1 block, 2 audit, 5 not configured, 6 warn",
    "refs": [
     "https://learn.microsoft.com/en-us/defender-endpoint/attack-surface-reduction-rules-reference",
     "https://learn.microsoft.com/en-us/defender-endpoint/attack-surface-reduction-rules-configure",
@@ -2576,7 +2591,7 @@
    ],
    "reboot": false,
    "admin": false,
-   "basis": "VERIFIED: ASR rules reference (GUID, first Windows 10 version, available on any edition that includes Microsoft Defender Antivirus, Home included); modes 0 off, 1 block, 2 audit, 5 not configured, 6 warn",
+   "basis": "VERIFIED: ASR rules reference (GUID, first Windows 10 version) and ASR overview (available on any edition with Microsoft Defender Antivirus, for example Windows 11 Home); modes 0 off, 1 block, 2 audit, 5 not configured, 6 warn",
    "refs": [
     "https://learn.microsoft.com/en-us/defender-endpoint/attack-surface-reduction-rules-reference",
     "https://learn.microsoft.com/en-us/defender-endpoint/attack-surface-reduction-rules-configure",
@@ -2625,7 +2640,7 @@
    ],
    "reboot": false,
    "admin": false,
-   "basis": "VERIFIED: ASR rules reference (GUID, first Windows 10 version, available on any edition that includes Microsoft Defender Antivirus, Home included); modes 0 off, 1 block, 2 audit, 5 not configured, 6 warn",
+   "basis": "VERIFIED: ASR rules reference (GUID, first Windows 10 version) and ASR overview (available on any edition with Microsoft Defender Antivirus, for example Windows 11 Home); modes 0 off, 1 block, 2 audit, 5 not configured, 6 warn",
    "refs": [
     "https://learn.microsoft.com/en-us/defender-endpoint/attack-surface-reduction-rules-reference",
     "https://learn.microsoft.com/en-us/defender-endpoint/attack-surface-reduction-rules-configure",
@@ -2674,7 +2689,7 @@
    ],
    "reboot": false,
    "admin": false,
-   "basis": "VERIFIED: ASR rules reference (GUID, first Windows 10 version, available on any edition that includes Microsoft Defender Antivirus, Home included); modes 0 off, 1 block, 2 audit, 5 not configured, 6 warn",
+   "basis": "VERIFIED: ASR rules reference (GUID, first Windows 10 version) and ASR overview (available on any edition with Microsoft Defender Antivirus, for example Windows 11 Home); modes 0 off, 1 block, 2 audit, 5 not configured, 6 warn",
    "refs": [
     "https://learn.microsoft.com/en-us/defender-endpoint/attack-surface-reduction-rules-reference",
     "https://learn.microsoft.com/en-us/defender-endpoint/attack-surface-reduction-rules-configure",
@@ -2724,7 +2739,7 @@
    ],
    "reboot": false,
    "admin": false,
-   "basis": "VERIFIED: ASR rules reference (GUID, first Windows 10 version, available on any edition that includes Microsoft Defender Antivirus, Home included); modes 0 off, 1 block, 2 audit, 5 not configured, 6 warn",
+   "basis": "VERIFIED: ASR rules reference (GUID, first Windows 10 version) and ASR overview (available on any edition with Microsoft Defender Antivirus, for example Windows 11 Home); modes 0 off, 1 block, 2 audit, 5 not configured, 6 warn",
    "refs": [
     "https://learn.microsoft.com/en-us/defender-endpoint/attack-surface-reduction-rules-reference",
     "https://learn.microsoft.com/en-us/defender-endpoint/attack-surface-reduction-rules-configure",
@@ -3380,7 +3395,7 @@
    ],
    "risk": "NBT-NS broadcast queries are the second protocol Responder poisons. Windows 11 lets the DNS client stop issuing them.",
    "recText": "EnableNetbios = 0",
-   "defText": "Allowed (1)",
+   "defText": "Not set: off on public networks, used on others (as 2)",
    "impact": "Low",
    "impactNote": "Legacy name resolution of devices without DNS entries stops working.",
    "profiles": [
@@ -3389,9 +3404,10 @@
    ],
    "reboot": false,
    "admin": false,
-   "basis": "VERIFIED: Microsoft Networking blog (0 disabled, 1 allowed, 2 disabled on public networks)",
+   "basis": "VERIFIED: Microsoft Networking blog (0 disabled, 1 allowed, 2 disabled on public networks; introduced in the Windows Insider builds of April 2022); Policy CSP ADMX_DnsClient DNS_Netbios (by default the DNS client disables NetBIOS name resolution on public networks); INFERENCE: first build 22621 (Windows 11 22H2), the release those Insider builds became, as neither page names a build",
    "refs": [
     "https://techcommunity.microsoft.com/blog/networkingblog/aligning-on-mdns-ramping-down-netbios-name-resolution-and-llmnr/3290816",
+    "https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-admx-dnsclient",
     "https://attack.mitre.org/techniques/T1557/001/"
    ],
    "targets": [
@@ -3402,7 +3418,7 @@
      "type": "DWord",
      "rec": 0,
      "def": null,
-     "eff": 1,
+     "eff": 2,
      "cmp": "eq"
     }
    ],
@@ -4403,9 +4419,9 @@
    ],
    "reboot": false,
    "admin": false,
-   "basis": "VERIFIED: NTLMv1 removal (KB5066470); Microsoft guidance sets LmCompatibilityLevel 5",
+   "basis": "VERIFIED: removed features list (NTLMv1 removed from Windows 11 24H2); INFERENCE: Microsoft guidance and baselines set LmCompatibilityLevel 5",
    "refs": [
-    "https://support.microsoft.com/help/5066470",
+    "https://learn.microsoft.com/en-us/windows/whats-new/removed-features",
     "https://attack.mitre.org/techniques/T1557/001/",
     "https://attack.mitre.org/techniques/T1110/002/"
    ],
@@ -5452,7 +5468,7 @@
    ],
    "risk": "Running LSASS as PPL blocks non-protected processes (Mimikatz, procdump, most credential dumpers) from opening LSASS memory and loading unsigned plug-ins.",
    "recText": "RunAsPPL = 1 (UEFI lock) or 2 (no lock, Windows 11 22H2 and later); 1 on Windows 10",
-   "defText": "On for new Windows 11 installs (22H2+); on all devices from 24H2",
+   "defText": "On for new installs of Windows 11 22H2 and later that are joined to a domain or Microsoft Entra ID and can run memory integrity; otherwise off",
    "impact": "Medium",
    "impactNote": "Third-party LSA plug-ins/drivers that do not meet Microsoft signing requirements fail to load (some smart-card and SSO agents). Restart required. Turning it off (RunAsPPL = 0) has no effect while the UEFI lock (value 1) is in place; that needs Microsoft's LSA protected process opt-out tool.",
    "profiles": [
@@ -5462,10 +5478,9 @@
    ],
    "reboot": true,
    "admin": false,
-   "basis": "VERIFIED: Configuring additional LSA protection (value 2, without the UEFI lock, is enforced only on Windows 11 22H2 and later); Windows 11 security book (24H2 default)",
+   "basis": "VERIFIED: Configure added LSA protection (RunAsPPL 1 with UEFI lock, 2 without, which is enforced only on Windows 11 22H2 and later; on by default for new installs of Windows 11 22H2 and later that are joined to a domain or Microsoft Entra ID and can run memory integrity)",
    "refs": [
     "https://learn.microsoft.com/en-us/windows-server/security/credentials-protection-and-management/configuring-additional-lsa-protection",
-    "https://learn.microsoft.com/en-us/windows/security/book/identity-protection-advanced-credential-protection",
     "https://attack.mitre.org/techniques/T1003/001/"
    ],
    "targets": [
@@ -5789,24 +5804,25 @@
     "T1078.003"
    ],
    "risk": "Without LAPS, local admin passwords are often identical across a fleet, so one dumped hash gives pass-the-hash access everywhere.",
-   "recText": "Windows LAPS (or legacy LAPS) policy present",
+   "recText": "The policy in force backs the password up to Microsoft Entra ID or Active Directory, as this device is joined (or legacy LAPS manages it)",
    "defText": "Not configured",
    "impact": "None",
    "impactNote": "Read-only. Configure through Intune or Group Policy.",
    "profiles": [],
    "reboot": false,
    "admin": false,
-   "basis": "INFERENCE: Windows LAPS policy registry roots",
+   "basis": "VERIFIED: Windows LAPS policy settings (the four policy roots, the first that holds a value in force; BackupDirectory 0 or absent is Disabled) and the Windows LAPS overview (backup by join state)",
    "refs": [
     "https://learn.microsoft.com/en-us/windows-server/identity/laps/laps-overview",
+    "https://learn.microsoft.com/en-us/windows-server/identity/laps/laps-management-policy-settings",
     "https://attack.mitre.org/techniques/T1550/002/",
     "https://attack.mitre.org/techniques/T1078/003/"
    ],
    "eval": "Test-PlLaps",
    "applies": {
-    "domainJoined": true
+    "joined": true
    },
-   "does": "Checks that Windows LAPS manages the local administrator password.",
+   "does": "Checks that the Windows LAPS policy in force backs the local administrator password up to Microsoft Entra ID or Active Directory.",
    "effects": "Read-only. Once LAPS manages the account its password changes regularly, so retrieve it from Intune, Entra ID or Active Directory.",
    "effBasis": "INFERENCE",
    "effRefs": [],
@@ -6141,9 +6157,9 @@
    ],
    "reboot": false,
    "admin": true,
-   "basis": "VERIFIED: Windows 11 security book (default threshold 10 attempts)",
+   "basis": "VERIFIED: Account lockout policy (Windows 11: 10 failed sign-ins by default, locked out for 10 minutes, counter reset after 10 minutes)",
    "refs": [
-    "https://learn.microsoft.com/en-us/windows/security/book/identity-protection-advanced-credential-protection",
+    "https://learn.microsoft.com/en-us/windows/security/identity-protection/account-lockout-policy",
     "https://attack.mitre.org/techniques/T1110/001/",
     "https://attack.mitre.org/techniques/T1110/003/"
    ],
@@ -6539,17 +6555,18 @@
    "recText": "TypeOfAdminApprovalMode = 2",
    "defText": "Legacy Admin Approval Mode",
    "impact": "Medium",
-   "impactNote": "Every elevation needs Windows Hello or credential authorization. Test app compatibility and review Microsoft guidance for LAPS-managed and built-in admin accounts. Restart required.",
+   "impactNote": "Every elevation needs Windows Hello or credential authorization. Microsoft does not recommend it for devices managed with Windows LAPS, Cloud PCs or devices that depend on Hyper-V; test app compatibility first. Restart required.",
    "profiles": [
     "Strict",
     "Baseline"
    ],
    "reboot": true,
    "admin": false,
-   "basis": "VERIFIED: Windows 11 26H2 security baseline (GA); registry value per Microsoft forum/press",
+   "basis": "VERIFIED: Policy CSP LocalPoliciesSecurityOptions UserAccountControl_TypeOfAdminApprovalMode (1 default legacy, 2 Administrator protection); Windows 11 26H2 security baseline; INFERENCE: registry value name from the 24H2 baseline GPO as quoted on the baseline post",
    "refs": [
     "https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-26h2-security-baseline/4560382",
     "https://learn.microsoft.com/en-us/windows/security/application-security/application-control/administrator-protection",
+    "https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-localpoliciessecurityoptions",
     "https://techcommunity.microsoft.com/blog/windows-itpro-blog/administrator-protection-on-windows-11/4303482",
     "https://attack.mitre.org/techniques/T1548/002/"
    ],
@@ -8332,6 +8349,7 @@
     "https://attack.mitre.org/techniques/T1542/001/"
    ],
    "eval": "Test-PlSecureBoot",
+   "vmNote": "Secure Boot is a setting of the virtual machine on its host: UEFI firmware (Hyper-V generation 2, OVMF on QEMU and KVM) with Secure Boot on. A machine that boots through a BIOS cannot have it without being created again.",
    "does": "Checks that UEFI Secure Boot is on.",
    "effects": "Read-only. Turning it on in firmware can stop unsigned boot loaders, some dual-boot setups and old option ROMs from loading.",
    "effBasis": "INFERENCE",
@@ -8365,6 +8383,7 @@
     "https://attack.mitre.org/techniques/T1542/"
    ],
    "eval": "Test-PlTpm",
+   "vmNote": "A virtual machine gets its TPM from its host: a virtual TPM switched on in the settings of the machine.",
    "does": "Checks that a TPM is present, enabled and ready.",
    "effects": "Read-only. Clearing a TPM destroys its keys (BitLocker, Windows Hello), so have recovery keys first.",
    "effBasis": "INFERENCE",
@@ -8401,6 +8420,7 @@
     "https://attack.mitre.org/techniques/T1068/"
    ],
    "eval": "Test-PlVbs",
+   "vmNote": "VBS in a virtual machine depends on what its host gives it: UEFI firmware with Secure Boot, a virtual TPM, and virtualization-based security for guests (nested virtualization on some hosts). Check the settings of the virtual machine on its host.",
    "does": "Checks that virtualization-based security is running.",
    "effects": "Read-only. VBS reserves some memory and can cost performance on older CPUs, and other hypervisors run on top of Hyper-V.",
    "effBasis": "INFERENCE",
@@ -8485,8 +8505,8 @@
     "T1550.003"
    ],
    "risk": "Credential Guard isolates NTLM hashes and Kerberos TGTs in VBS, so dumping LSASS no longer yields reusable domain credentials.",
-   "recText": "LsaCfgFlags = 1 or 2 and running",
-   "defText": "On by default for Enterprise/Education 22H2+ on capable hardware",
+   "recText": "LsaCfgFlags = 1 or 2 and running, or not set and running by default",
+   "defText": "On by default from Windows 11 22H2 on Enterprise/Education devices that meet the requirements (Microsoft's overview says domain-joined)",
    "impact": "Medium",
    "impactNote": "Blocks NTLMv1, MS-CHAPv2 (PEAP), unconstrained delegation and saved domain credentials in some apps. Restart required.",
    "profiles": [
@@ -8494,7 +8514,7 @@
    ],
    "reboot": true,
    "admin": false,
-   "basis": "VERIFIED: Configure Credential Guard (LsaCfgFlags 1 UEFI lock, 2 no lock; Enterprise/Education only)",
+   "basis": "VERIFIED: Configure Credential Guard (LsaCfgFlags 1 UEFI lock, 2 no lock; Enterprise/Education only; on by default from Windows 11 22H2 on devices that meet the requirements, without UEFI lock; explicitly configured values overwrite the default after a restart)",
    "refs": [
     "https://learn.microsoft.com/en-us/windows/security/identity-protection/credential-guard/",
     "https://learn.microsoft.com/en-us/windows/security/identity-protection/credential-guard/configure",
@@ -8539,6 +8559,8 @@
     ]
    },
    "runtimeFn": "Get-PlCredGuardRuntime",
+   "runtimeDefault": true,
+   "vmNote": "VBS in a virtual machine depends on what its host gives it: UEFI firmware with Secure Boot, a virtual TPM, and virtualization-based security for guests (nested virtualization on some hosts). Check the settings of the virtual machine on its host.",
    "does": "Turns on Credential Guard, which isolates domain credential secrets with virtualization-based security.",
    "effects": "NTLMv1, MS-CHAPv2 (PEAP Wi-Fi and VPN), Digest and CredSSP lose single sign-on; saved Windows credentials in Remote Desktop fail with \"Logon attempt failed\"; Kerberos unconstrained delegation and DES stop working.",
    "effBasis": "VERIFIED",
@@ -8692,7 +8714,7 @@
     "T1211",
     "T1068"
    ],
-   "risk": "DEP, ASLR, SEHOP and CFG turned off system-wide make memory-corruption exploits reliable again.",
+   "risk": "DEP, ASLR, SEHOP, CFG and heap validation turned off system-wide make memory-corruption exploits reliable again.",
    "recText": "No system mitigation set to OFF",
    "defText": "NOTSET/ON",
    "impact": "None",
@@ -8700,8 +8722,9 @@
    "profiles": [],
    "reboot": false,
    "admin": false,
-   "basis": "INFERENCE: Get-ProcessMitigation -System (exploit protection, Windows 10 1709 and later)",
+   "basis": "VERIFIED: Customize exploit protection (system-level mitigations and their PowerShell names; NOTSET means the default applies); INFERENCE: Get-ProcessMitigation -System needs exploit protection (Windows 10 1709 and later)",
    "refs": [
+    "https://learn.microsoft.com/en-us/defender-endpoint/customize-exploit-protection",
     "https://learn.microsoft.com/en-us/defender-endpoint/exploit-protection-reference",
     "https://attack.mitre.org/techniques/T1211/",
     "https://attack.mitre.org/techniques/T1068/"
@@ -8840,6 +8863,62 @@
      "l": "Open Device encryption in Settings",
      "t": "ms-settings:deviceencryption",
      "x": "Home edition: switch Device encryption on there when the PC supports it."
+    }
+   ]
+  },
+  {
+   "id": "DATA-DEVENC",
+   "cat": "DATA",
+   "title": "Automatic device encryption not switched off",
+   "sev": "Low",
+   "attack": [
+    "T1005"
+   ],
+   "risk": "PreventDeviceEncryption = 1 stops Windows from encrypting the drive of a device that qualifies for device encryption, which since Windows 11 24H2 includes more devices. Scripts that strip Windows down often set it; a lost or stolen device is then readable unless BitLocker is turned on some other way.",
+   "recText": "PreventDeviceEncryption not set to 1",
+   "defText": "Not set: Windows encrypts devices that qualify",
+   "impact": "None",
+   "impactNote": "Read-only. Delete the value to let Windows encrypt the drive of a device that qualifies; where BitLocker is managed another way (DATA-BITLOCKER passes), the value does not matter.",
+   "profiles": [],
+   "reboot": false,
+   "admin": false,
+   "basis": "VERIFIED: BitLocker overview, \"Disable device encryption\" (PreventDeviceEncryption REG_DWORD 1; keep device encryption on for any systems that support it; 24H2 removed the DMA and HSTI/Modern Standby prerequisites). The page names no other value and no first build.",
+   "refs": [
+    "https://learn.microsoft.com/en-us/windows/security/operating-system-security/data-protection/bitlocker/",
+    "https://attack.mitre.org/techniques/T1005/"
+   ],
+   "targets": [
+    {
+     "kind": "Registry",
+     "path": "HKLM\\SYSTEM\\CurrentControlSet\\Control\\BitLocker",
+     "name": "PreventDeviceEncryption",
+     "type": "DWord",
+     "rec": 0,
+     "def": null,
+     "eff": 0,
+     "cmp": "in",
+     "ok": [
+      0
+     ],
+     "readonly": true
+    }
+   ],
+   "does": "Reports whether automatic device encryption is switched off with PreventDeviceEncryption = 1.",
+   "effects": "Read-only. The value stops automatic device encryption; Microsoft recommends keeping device encryption on for any system that supports it.",
+   "effBasis": "VERIFIED",
+   "effRefs": [
+    "https://learn.microsoft.com/en-us/windows/security/operating-system-security/data-protection/bitlocker/"
+   ],
+   "routes": [
+    {
+     "l": "Open Registry Editor",
+     "t": "regedit.exe",
+     "x": "Delete the value PreventDeviceEncryption under HKLM\\SYSTEM\\CurrentControlSet\\Control\\BitLocker. If a script or a policy set it, it may set it again."
+    },
+    {
+     "l": "Open Device encryption in Settings",
+     "t": "ms-settings:deviceencryption",
+     "x": "Once the value is gone, switch Device encryption on there when the PC supports it."
     }
    ]
   },
@@ -9420,6 +9499,7 @@
     ],
     "minBuild": 17763
    },
+   "vmNote": "A virtual machine has no Thunderbolt or other external PCIe ports of its own: Kernel DMA Protection matters on the computer that hosts it.",
    "does": "Sets Kernel DMA Protection to block all external devices whose drivers do not support DMA remapping.",
    "effects": "By default such Thunderbolt or USB4 devices start only after sign-in or unlock; with this setting they never start, so older docks, eGPUs and capture devices stop working until the vendor updates the driver.",
    "effBasis": "VERIFIED",
@@ -9637,13 +9717,13 @@
   {
    "id": "LOG-AUTOLOGGER",
    "cat": "LOG",
-   "title": "Event Log autologger sessions enabled (Application, System, Security)",
+   "title": "Event Log and Defender autologger sessions enabled",
    "sev": "High",
    "attack": [
     "T1685.001"
    ],
-   "risk": "Setting Start = 0 on the EventLog-* autologger sessions stops those logs from being written after the next restart, without touching the Event Log service or the audit policy.",
-   "recText": "Start = 1 for EventLog-Application, EventLog-System and EventLog-Security",
+   "risk": "Setting Start = 0 on the EventLog-* autologger sessions stops those logs from being written after the next restart, without touching the Event Log service or the audit policy. The same value on DefenderApiLogger and DefenderAuditLogger silences the trace sessions that record Defender activity.",
+   "recText": "Start = 1 for EventLog-Application, EventLog-System, EventLog-Security, DefenderApiLogger and DefenderAuditLogger",
    "defText": "1",
    "impact": "None",
    "impactNote": "Restart required for a change to take effect.",
@@ -9653,7 +9733,7 @@
    ],
    "reboot": true,
    "admin": true,
-   "basis": "VERIFIED: MITRE ATT&CK T1685.001 (autologger Start value); INFERENCE: default value 1",
+   "basis": "VERIFIED: MITRE ATT&CK T1685.001 (autologger Start value); INFERENCE: default value 1 (read on Windows 10 22H2 and Windows 11 24H2); the Defender sessions after the SigmaHQ rule on disabled autologger sessions, a missing Defender session reads as Info",
    "refs": [
     "https://attack.mitre.org/techniques/T1685/001/"
    ],
@@ -9690,6 +9770,28 @@
      "eff": null,
      "cmp": "eq",
      "absentStatus": "Warn"
+    },
+    {
+     "kind": "Registry",
+     "path": "HKLM\\SYSTEM\\CurrentControlSet\\Control\\WMI\\Autologger\\DefenderApiLogger",
+     "name": "Start",
+     "type": "DWord",
+     "rec": 1,
+     "def": 1,
+     "eff": null,
+     "cmp": "eq",
+     "absentStatus": "Info"
+    },
+    {
+     "kind": "Registry",
+     "path": "HKLM\\SYSTEM\\CurrentControlSet\\Control\\WMI\\Autologger\\DefenderAuditLogger",
+     "name": "Start",
+     "type": "DWord",
+     "rec": 1,
+     "def": 1,
+     "eff": null,
+     "cmp": "eq",
+     "absentStatus": "Info"
     }
    ],
    "does": "Makes sure the Event Log autologger sessions for Application, System and Security are enabled.",
@@ -9844,8 +9946,8 @@
     "T1105"
    ],
    "risk": "The ms-appinstaller link handler lets a web page start an MSIX install directly; several ransomware-linked groups used it in late 2023 to get past SmartScreen and download warnings. The winget overrides let a user skip installer hash validation and the malware scan of archives.",
-   "recText": "EnableMSAppInstallerProtocol = 0, EnableHashOverride = 0, EnableLocalArchiveMalwareScanOverride = 0",
-   "defText": "Link installs blocked by App Installer 1.21.3421.0 and later; users may turn on the hash override; archive scan override follows winget admin settings",
+   "recText": "EnableMSAppInstallerProtocol = 0, EnableHashOverride = 0, EnableLocalArchiveMalwareScanOverride = 0, EnableLocalManifestFiles = 0",
+   "defText": "Link installs blocked by App Installer 1.21.3421.0 and later; users may turn on the hash override and install from local manifests; archive scan override follows winget admin settings",
    "impact": "Low",
    "impactNote": "Websites can no longer open App Installer directly; download the .msix or .appinstaller file and open it instead.",
    "profiles": [
@@ -9854,10 +9956,10 @@
    ],
    "reboot": false,
    "admin": false,
-   "basis": "VERIFIED: Policy CSP DesktopAppInstaller (not configured: link installs blocked, hash override allowed) and MSRC App Installer advisory; INFERENCE: winget admin settings keep the archive scan override off when the policy is not configured",
+   "basis": "VERIFIED: Policy CSP DesktopAppInstaller (not configured: link installs blocked, hash override and local manifests allowed; local manifests from Windows 11 22H2) and MSRC App Installer advisory; INFERENCE: winget admin settings keep the archive scan override off when the policy is not configured",
    "refs": [
     "https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-desktopappinstaller",
-    "https://msrc.microsoft.com/blog/2023/12/microsoft-addresses-app-installer-abuse",
+    "https://www.microsoft.com/en-us/msrc/blog/2023/12/microsoft-addresses-app-installer-abuse",
     "https://attack.mitre.org/techniques/T1204/002/",
     "https://attack.mitre.org/techniques/T1566/002/",
     "https://attack.mitre.org/techniques/T1105/"
@@ -9891,6 +9993,16 @@
      "rec": 0,
      "def": null,
      "eff": 0,
+     "cmp": "eq"
+    },
+    {
+     "kind": "Registry",
+     "path": "HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows\\AppInstaller",
+     "name": "EnableLocalManifestFiles",
+     "type": "DWord",
+     "rec": 0,
+     "def": null,
+     "eff": 1,
      "cmp": "eq"
     }
    ],
@@ -10026,6 +10138,41 @@
    "effRefs": [
     "https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/wevtutil"
    ],
+   "routes": [
+    {
+     "l": "Show the flagged items",
+     "t": "tab:inventory",
+     "x": "Lists the items behind this finding on the Running & persistence tab. Each item there has its own actions."
+    }
+   ]
+  },
+  {
+   "id": "LOG-CLEARED",
+   "cat": "LOG",
+   "title": "No event log was cleared",
+   "sev": "Medium",
+   "attack": [
+    "T1685.005"
+   ],
+   "risk": "Clearing the Security log, or any other, removes the record of what an attacker did before. Windows writes one event when it happens: 1102 in the Security log, 104 in the System log. They stay until the log overwrites them.",
+   "recText": "No findings",
+   "defText": "n/a",
+   "impact": "None",
+   "impactNote": "Read-only. Each time a log was cleared is listed on the Running & Persistence tab (kind Log cleared), with when and by which account.",
+   "profiles": [],
+   "reboot": false,
+   "admin": true,
+   "basis": "VERIFIED: event 1102 (The audit log was cleared, Microsoft Learn) and MITRE ATT&CK T1685.005; INFERENCE: event 104 of the Event Log provider in the System log",
+   "refs": [
+    "https://attack.mitre.org/techniques/T1685/005/",
+    "https://learn.microsoft.com/en-us/previous-versions/windows/it-pro/windows-10/security/threat-protection/auditing/event-1102"
+   ],
+   "eval": "Test-PlInventoryFinding",
+   "stage": "Post",
+   "does": "Lists the times an event log was cleared, from event 1102 in the Security log and 104 in the System log.",
+   "effects": "Read-only. Reading the Security log needs an elevated Palisade; the events stay until the log overwrites them, so an old clearing may be gone from the list.",
+   "effBasis": "INFERENCE",
+   "effRefs": [],
    "routes": [
     {
      "l": "Show the flagged items",
@@ -10385,6 +10532,695 @@
    ]
   },
   {
+   "id": "NET-IPPS",
+   "cat": "NET",
+   "title": "IPP printers installed only when they support IPPS",
+   "sev": "Low",
+   "attack": [
+    "T1040",
+    "T1557"
+   ],
+   "risk": "IPP without TLS sends print jobs, and the documents in them, in clear text over the network, where anyone on the path can read or change them.",
+   "recText": "RequireIpps = 1",
+   "defText": "Not set (0): IPP printers without IPPS can be installed",
+   "impact": "Medium",
+   "impactNote": "Installing an IPP printer that does not support IPPS is refused. The policy page says nothing about printers installed before.",
+   "profiles": [
+    "Strict"
+   ],
+   "reboot": false,
+   "admin": false,
+   "basis": "VERIFIED: Policy CSP Printers, RequireIppsPolicy (0 default, Disabled; 1, only IPP printers which support IPPS can be installed; Windows 11, version 24H2 with KB5062660 [10.0.26100.4770] and later)",
+   "refs": [
+    "https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-printers",
+    "https://attack.mitre.org/techniques/T1040/",
+    "https://attack.mitre.org/techniques/T1557/"
+   ],
+   "targets": [
+    {
+     "kind": "Registry",
+     "path": "HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows NT\\Printers\\IPP",
+     "name": "RequireIpps",
+     "type": "DWord",
+     "rec": 1,
+     "def": null,
+     "eff": 0,
+     "cmp": "in",
+     "ok": [
+      1
+     ]
+    }
+   ],
+   "applies": {
+    "minBuild": 26100,
+    "minUbr": 4770
+   },
+   "does": "Allows only IPP printers that support IPPS (IPP over TLS) to be installed.",
+   "effects": "Adding an IPP printer that does not support IPPS fails. The policy page says nothing about printers installed before. A related policy, Configure IPP TLS certificate policy, decides whether certificate errors of an IPPS printer are ignored, which they are by default.",
+   "effBasis": "VERIFIED",
+   "effRefs": [
+    "https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-printers"
+   ]
+  },
+  {
+   "id": "PRIV-UIADESKTOP",
+   "cat": "PRIV",
+   "title": "UIAccess programs cannot switch off the secure desktop for elevation",
+   "sev": "Medium",
+   "attack": [
+    "T1548.002"
+   ],
+   "risk": "With EnableUIADesktopToggle = 1, a program that has UIAccess (an accessibility tool, or anything that can pass as one) turns off the secure desktop for elevation prompts, so other programs on the desktop can see the prompt and send input to it.",
+   "recText": "EnableUIADesktopToggle = 0",
+   "defText": "Disabled (0)",
+   "impact": "Low",
+   "impactNote": "Remote assistance tools that answer elevation prompts for the user stop doing so; the user answers them on the secure desktop.",
+   "profiles": [
+    "Essential",
+    "Strict"
+   ],
+   "reboot": false,
+   "admin": false,
+   "basis": "VERIFIED: UAC settings and configuration (\"Allow UIAccess applications to prompt for elevation without using the secure desktop\": EnableUIADesktopToggle, 0 default disabled, 1 enabled)",
+   "refs": [
+    "https://learn.microsoft.com/en-us/windows/security/application-security/application-control/user-account-control/settings-and-configuration",
+    "https://attack.mitre.org/techniques/T1548/002/"
+   ],
+   "targets": [
+    {
+     "kind": "Registry",
+     "path": "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\System",
+     "name": "EnableUIADesktopToggle",
+     "type": "DWord",
+     "rec": 0,
+     "def": null,
+     "eff": 0,
+     "cmp": "eq"
+    }
+   ],
+   "does": "Keeps programs with UIAccess from turning off the secure desktop for elevation prompts.",
+   "effects": "Elevation prompts stay on the secure desktop even when a UIAccess program, such as a remote assistance tool, is running; a helper on the other end of such a tool cannot answer the prompt for the user. This is the Windows default.",
+   "effBasis": "VERIFIED",
+   "effRefs": [
+    "https://learn.microsoft.com/en-us/windows/security/application-security/application-control/user-account-control/settings-and-configuration"
+   ]
+  },
+  {
+   "id": "NET-TLSKEYMIN",
+   "cat": "NET",
+   "title": "TLS clients refuse Diffie-Hellman and RSA keys shorter than 2048 bits",
+   "sev": "Low",
+   "attack": [
+    "T1557"
+   ],
+   "risk": "Unless told otherwise, Schannel accepts 1024-bit Diffie-Hellman and RSA keys from servers. Keys that short are within reach of a well-funded attacker, and Microsoft has deprecated RSA keys under 2048 bits for TLS.",
+   "recText": "ClientMinKeyBitLength >= 2048 for Diffie-Hellman and PKCS",
+   "defText": "Not set: 1024 bits minimum",
+   "impact": "Medium",
+   "impactNote": "TLS connections to servers that still use 1024-bit keys fail; such servers are rare but turn up on old appliances and printers.",
+   "profiles": [
+    "Strict"
+   ],
+   "reboot": false,
+   "admin": false,
+   "basis": "VERIFIED: TLS registry settings (ClientMinKeyBitLength under KeyExchangeAlgorithms\\Diffie-Hellman and \\PKCS; if not configured, 1024 bits is the minimum; added in Windows 10 1507)",
+   "refs": [
+    "https://learn.microsoft.com/en-us/windows-server/security/tls/tls-registry-settings",
+    "https://attack.mitre.org/techniques/T1557/"
+   ],
+   "targets": [
+    {
+     "kind": "Registry",
+     "path": "HKLM\\SYSTEM\\CurrentControlSet\\Control\\SecurityProviders\\SCHANNEL\\KeyExchangeAlgorithms\\Diffie-Hellman",
+     "name": "ClientMinKeyBitLength",
+     "type": "DWord",
+     "rec": 2048,
+     "def": null,
+     "eff": 1024,
+     "cmp": "ge"
+    },
+    {
+     "kind": "Registry",
+     "path": "HKLM\\SYSTEM\\CurrentControlSet\\Control\\SecurityProviders\\SCHANNEL\\KeyExchangeAlgorithms\\PKCS",
+     "name": "ClientMinKeyBitLength",
+     "type": "DWord",
+     "rec": 2048,
+     "def": null,
+     "eff": 1024,
+     "cmp": "ge"
+    }
+   ],
+   "does": "Makes TLS clients that use Schannel refuse Diffie-Hellman and RSA keys shorter than 2048 bits from servers.",
+   "effects": "Connections to servers that still offer 1024-bit keys fail in apps that use Schannel (Edge and Chrome use their own TLS stacks for web pages). Unset, the minimum is 1024 bits.",
+   "effBasis": "VERIFIED",
+   "effRefs": [
+    "https://learn.microsoft.com/en-us/windows-server/security/tls/tls-registry-settings"
+   ]
+  },
+  {
+   "id": "DATA-BLPINEXCEPT",
+   "cat": "DATA",
+   "title": "Devices cannot opt out of the BitLocker startup PIN",
+   "sev": "Medium",
+   "attack": [
+    "T1005",
+    "T1200"
+   ],
+   "risk": "The policy \"Allow devices compliant with InstantGo or HSTI to opt out of pre-boot PIN\" overrides a startup PIN that the BitLocker policy requires, so a stolen laptop unlocks with the TPM alone.",
+   "recText": "OSEnablePreBootPinExceptionOnDECapableDevice absent or 0",
+   "defText": "Not set",
+   "impact": "Low",
+   "impactNote": "Devices that qualify keep asking for the startup PIN that the BitLocker policy requires.",
+   "profiles": [
+    "Essential",
+    "Strict"
+   ],
+   "reboot": false,
+   "admin": false,
+   "basis": "VERIFIED: Policy CSP BitLocker (OSEnablePreBootPinExceptionOnDECapableDevice; overrides the \"Require startup PIN with TPM\" options; Windows 11 21H2 and later, Pro, Enterprise, Education)",
+   "refs": [
+    "https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-bitlocker",
+    "https://attack.mitre.org/techniques/T1005/",
+    "https://attack.mitre.org/techniques/T1200/"
+   ],
+   "targets": [
+    {
+     "kind": "Registry",
+     "path": "HKLM\\SOFTWARE\\Policies\\Microsoft\\FVE",
+     "name": "OSEnablePreBootPinExceptionOnDECapableDevice",
+     "type": "DWord",
+     "rec": 0,
+     "def": null,
+     "eff": 0,
+     "cmp": "eq"
+    }
+   ],
+   "applies": {
+    "notFamilies": [
+     "Home"
+    ]
+   },
+   "does": "Removes the policy that lets devices compliant with InstantGo or HSTI skip the BitLocker startup PIN.",
+   "effects": "Where the BitLocker policy requires a startup PIN, devices that qualified for the exception ask for it at startup again. Where no PIN is required, nothing changes.",
+   "effBasis": "VERIFIED",
+   "effRefs": [
+    "https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-bitlocker"
+   ]
+  },
+  {
+   "id": "DATA-RECALLEXPORT",
+   "cat": "DATA",
+   "title": "Recall snapshots cannot be exported",
+   "sev": "Low",
+   "attack": [
+    "T1113",
+    "T1005"
+   ],
+   "risk": "Where it is offered, exporting Recall lets a user hand their snapshots and the index to an app or website. An attacker in the session, or a user tricked into it, gets the whole history of the screen.",
+   "recText": "AllowRecallExport absent or 0",
+   "defText": "Not allowed (0)",
+   "impact": "Low",
+   "impactNote": "Recall export is not offered.",
+   "profiles": [
+    "Essential",
+    "Strict"
+   ],
+   "reboot": false,
+   "admin": false,
+   "basis": "VERIFIED: Policy CSP WindowsAI AllowRecallExport (0 default, not allowed; 1 allowed; Enterprise and Education in the European Economic Area)",
+   "refs": [
+    "https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-windowsai",
+    "https://attack.mitre.org/techniques/T1113/",
+    "https://attack.mitre.org/techniques/T1005/"
+   ],
+   "targets": [
+    {
+     "kind": "Registry",
+     "path": "HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows\\WindowsAI",
+     "name": "AllowRecallExport",
+     "type": "DWord",
+     "rec": 0,
+     "def": null,
+     "eff": 0,
+     "cmp": "eq"
+    }
+   ],
+   "applies": {
+    "minBuild": 26100
+   },
+   "does": "Keeps Recall snapshots from being exported.",
+   "effects": "Recall does not offer to export snapshots. The policy is offered only to Enterprise and Education in the European Economic Area; elsewhere nothing changes. This is the default.",
+   "effBasis": "VERIFIED",
+   "effRefs": [
+    "https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-windowsai"
+   ],
+   "quietNote": true
+  },
+  {
+   "id": "EXEC-EDGESSFILES",
+   "cat": "EXEC",
+   "title": "Microsoft Edge SmartScreen download warnings cannot be bypassed",
+   "sev": "Medium",
+   "attack": [
+    "T1204.002",
+    "T1566.002"
+   ],
+   "risk": "EXEC-EDGESS stops users clicking past SmartScreen warnings about sites. Downloads have a policy of their own: without it, a user can still keep a file that SmartScreen flagged as unverified.",
+   "recText": "PreventSmartScreenPromptOverrideForFiles = 1",
+   "defText": "Not set: users can keep unverified downloads",
+   "impact": "Low",
+   "impactNote": "Users cannot keep downloads that SmartScreen warns about. Edge honours the policy only on devices joined to a domain, joined to Microsoft Entra ID or enrolled in device management.",
+   "profiles": [
+    "Essential",
+    "Strict"
+   ],
+   "reboot": false,
+   "admin": false,
+   "basis": "VERIFIED: Microsoft Edge policy PreventSmartScreenPromptOverrideForFiles (REG_DWORD; enabled, users cannot ignore SmartScreen warnings about downloads; available only on managed Windows devices)",
+   "refs": [
+    "https://learn.microsoft.com/en-us/deployedge/microsoft-edge-browser-policies/preventsmartscreenpromptoverrideforfiles",
+    "https://attack.mitre.org/techniques/T1204/002/",
+    "https://attack.mitre.org/techniques/T1566/002/"
+   ],
+   "targets": [
+    {
+     "kind": "Registry",
+     "path": "HKLM\\SOFTWARE\\Policies\\Microsoft\\Edge",
+     "name": "PreventSmartScreenPromptOverrideForFiles",
+     "type": "DWord",
+     "rec": 1,
+     "def": null,
+     "eff": 0,
+     "cmp": "eq"
+    }
+   ],
+   "does": "Stops users keeping downloads that Microsoft Defender SmartScreen warns about in Microsoft Edge.",
+   "effects": "A download SmartScreen flags as unverified cannot be kept from the Edge downloads list. Edge applies the policy only on devices joined to a domain or Microsoft Entra ID, or enrolled in device management.",
+   "effBasis": "VERIFIED",
+   "effRefs": [
+    "https://learn.microsoft.com/en-us/deployedge/microsoft-edge-browser-policies/preventsmartscreenpromptoverrideforfiles"
+   ]
+  },
+  {
+   "id": "EXEC-EDGEPUA",
+   "cat": "EXEC",
+   "title": "Microsoft Edge SmartScreen blocks potentially unwanted apps",
+   "sev": "Low",
+   "attack": [
+    "T1204.002"
+   ],
+   "risk": "Edge can block downloads of potentially unwanted apps (bundleware, adware, crypto-miners); left to the user, it is off.",
+   "recText": "SmartScreenPuaEnabled = 1",
+   "defText": "Not set: users choose, off unless they turn it on",
+   "impact": "Low",
+   "impactNote": "Some free-software installers with bundled offers are blocked in Edge. Edge honours the policy only on devices joined to a domain, joined to Microsoft Entra ID or enrolled in device management.",
+   "profiles": [
+    "Essential",
+    "Strict"
+   ],
+   "reboot": false,
+   "admin": false,
+   "basis": "VERIFIED: Microsoft Edge policy SmartScreenPuaEnabled (REG_DWORD; enabled, PUA blocking on; not configured, users choose; available only on managed Windows devices)",
+   "refs": [
+    "https://learn.microsoft.com/en-us/deployedge/microsoft-edge-browser-policies/smartscreenpuaenabled",
+    "https://attack.mitre.org/techniques/T1204/002/"
+   ],
+   "targets": [
+    {
+     "kind": "Registry",
+     "path": "HKLM\\SOFTWARE\\Policies\\Microsoft\\Edge",
+     "name": "SmartScreenPuaEnabled",
+     "type": "DWord",
+     "rec": 1,
+     "def": null,
+     "eff": 0,
+     "cmp": "eq"
+    }
+   ],
+   "does": "Turns on blocking of potentially unwanted app downloads by SmartScreen in Microsoft Edge.",
+   "effects": "Edge blocks downloads that SmartScreen classes as potentially unwanted, such as bundled installers, and the user can no longer turn the setting off in Edge. Edge applies the policy only on managed devices.",
+   "effBasis": "VERIFIED",
+   "effRefs": [
+    "https://learn.microsoft.com/en-us/deployedge/microsoft-edge-browser-policies/smartscreenpuaenabled"
+   ]
+  },
+  {
+   "id": "LOG-AUD-WFP",
+   "cat": "LOG",
+   "title": "Audit: blocked network connections (Filtering Platform Connection)",
+   "sev": "Medium",
+   "attack": [
+    "T1686.003",
+    "T1046"
+   ],
+   "risk": "Failure events of Filtering Platform Connection (5157, 5031) record every connection the firewall blocked, with the program and both addresses, which shows scans and blocked command-and-control traffic.",
+   "recText": "Filtering Platform Connection: Failure",
+   "defText": "No Auditing",
+   "impact": "Low",
+   "impactNote": "On a PC that blocks a lot of inbound traffic this fills the Security log quickly. Size the Security log accordingly (LOG-SIZESEC).",
+   "profiles": [
+    "Strict"
+   ],
+   "reboot": false,
+   "admin": true,
+   "basis": "VERIFIED: Audit Filtering Platform Connection (workstations: Failure yes; failure events are much more important than success events); subcategory GUID per Ntsecapi auditing constants",
+   "refs": [
+    "https://learn.microsoft.com/en-us/previous-versions/windows/it-pro/windows-10/security/threat-protection/auditing/audit-filtering-platform-connection",
+    "https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-gpac/77878370-0712-47cd-997d-b07053429f6d",
+    "https://attack.mitre.org/techniques/T1686/003/",
+    "https://attack.mitre.org/techniques/T1046/"
+   ],
+   "targets": [
+    {
+     "kind": "Audit",
+     "guid": "{0CCE9226-69AE-11D9-BED3-505054503030}",
+     "sub": "Filtering Platform Connection",
+     "rec": 2,
+     "def": null,
+     "cmp": "bits"
+    }
+   ],
+   "does": "Audits connections that the Windows Filtering Platform blocked (Filtering Platform Connection, Failure).",
+   "effects": "Every blocked connection writes event 5157 to the Security log, which can be many events a minute on a PC on a busy network; the log rolls over sooner unless it is made bigger.",
+   "effBasis": "VERIFIED",
+   "effRefs": [
+    "https://learn.microsoft.com/en-us/previous-versions/windows/it-pro/windows-10/security/threat-protection/auditing/audit-filtering-platform-connection"
+   ]
+  },
+  {
+   "id": "AV-BRUTEFORCE",
+   "cat": "AV",
+   "title": "Defender brute-force protection not switched off",
+   "sev": "Medium",
+   "attack": [
+    "T1110",
+    "T1021.001"
+   ],
+   "risk": "Brute-force protection detects and blocks attempts to force sign-ins and sessions (RDP, SMB) from other devices. Switching it off (4) is a step an attacker takes before guessing passwords over the network.",
+   "recText": "BruteForceProtectionConfiguredState = 1 (block); 0 (engine default) and 2 (audit) accepted",
+   "defText": "Not configured (0): the engine default applies",
+   "impact": "Low",
+   "impactNote": "Repeated failed sign-ins from one address get that address blocked for a while.",
+   "profiles": [
+    "Essential",
+    "Strict"
+   ],
+   "reboot": false,
+   "admin": false,
+   "basis": "VERIFIED: Defender CSP BehavioralNetworkBlocks/BruteForceProtection (0 not configured, engine default; 1 block; 2 audit; 4 off); Set-MpPreference -BruteForceProtectionConfiguredState",
+   "refs": [
+    "https://learn.microsoft.com/en-us/windows/client-management/mdm/defender-csp",
+    "https://learn.microsoft.com/en-us/powershell/module/defender/set-mppreference",
+    "https://attack.mitre.org/techniques/T1110/",
+    "https://attack.mitre.org/techniques/T1021/001/"
+   ],
+   "targets": [
+    {
+     "kind": "MpPref",
+     "name": "BruteForceProtectionConfiguredState",
+     "rec": 1,
+     "def": 0,
+     "cmp": "in",
+     "ok": [
+      0,
+      1,
+      2
+     ]
+    }
+   ],
+   "applies": {
+    "defender": true
+   },
+   "does": "Sets Defender brute-force protection to block.",
+   "effects": "An address that keeps failing to sign in to this PC over the network (RDP, SMB) is blocked for a while.",
+   "effBasis": "VERIFIED",
+   "effRefs": [
+    "https://learn.microsoft.com/en-us/windows/client-management/mdm/defender-csp",
+    "https://learn.microsoft.com/en-us/powershell/module/defender/set-mppreference"
+   ]
+  },
+  {
+   "id": "AV-REMOTEENC",
+   "cat": "AV",
+   "title": "Defender remote encryption protection not switched off",
+   "sev": "Medium",
+   "attack": [
+    "T1486"
+   ],
+   "risk": "Remote encryption protection detects and blocks attempts from another device to replace local files with encrypted copies over the network, which is how ransomware on one PC encrypts the shares of others.",
+   "recText": "RemoteEncryptionProtectionConfiguredState = 1 (block); 0 (engine default) and 2 (audit) accepted",
+   "defText": "Not configured (0): the engine default applies",
+   "impact": "Low",
+   "impactNote": "A device that writes encrypted copies over files on this PC can be blocked from connecting for a while.",
+   "profiles": [
+    "Essential",
+    "Strict"
+   ],
+   "reboot": false,
+   "admin": false,
+   "basis": "VERIFIED: Defender CSP BehavioralNetworkBlocks/RemoteEncryptionProtection (0 not configured, 1 block, 2 audit, 4 off); Set-MpPreference -RemoteEncryptionProtectionConfiguredState",
+   "refs": [
+    "https://learn.microsoft.com/en-us/windows/client-management/mdm/defender-csp",
+    "https://learn.microsoft.com/en-us/powershell/module/defender/set-mppreference",
+    "https://attack.mitre.org/techniques/T1486/"
+   ],
+   "targets": [
+    {
+     "kind": "MpPref",
+     "name": "RemoteEncryptionProtectionConfiguredState",
+     "rec": 1,
+     "def": 0,
+     "cmp": "in",
+     "ok": [
+      0,
+      1,
+      2
+     ]
+    }
+   ],
+   "applies": {
+    "defender": true
+   },
+   "does": "Sets Defender remote encryption protection to block.",
+   "effects": "A device that replaces files on this PC with encrypted copies over the network is blocked from connecting for a while.",
+   "effBasis": "VERIFIED",
+   "effRefs": [
+    "https://learn.microsoft.com/en-us/windows/client-management/mdm/defender-csp",
+    "https://learn.microsoft.com/en-us/powershell/module/defender/set-mppreference"
+   ]
+  },
+  {
+   "id": "AV-NISPARSERS",
+   "cat": "AV",
+   "title": "Network protection inspects every protocol it supports",
+   "sev": "Medium",
+   "attack": [
+    "T1071.001",
+    "T1685"
+   ],
+   "risk": "Network protection and the network inspection system read TLS, HTTP, DNS, SSH, RDP, FTP and SMTP traffic and UDP datagrams. Each can be switched off on its own, which leaves that traffic unchecked while network protection still reads as on.",
+   "recText": "DisableTlsParsing, DisableHttpParsing, DisableDnsParsing, DisableDnsOverTcpParsing, DisableSshParsing, DisableRdpParsing, DisableFtpParsing, DisableSmtpParsing, DisableDatagramProcessing, DisableInboundConnectionFiltering all False",
+   "defText": "All False (inspected)",
+   "impact": "Low",
+   "impactNote": "Inspection costs a little network throughput.",
+   "profiles": [
+    "Essential",
+    "Strict"
+   ],
+   "reboot": false,
+   "admin": false,
+   "basis": "VERIFIED: Set-MpPreference (network protection inspects TLS traffic by default; DisableDatagramProcessing, UDP inspection) and Defender CSP (each parsing setting, 0 default enabled); DisableQuicParsing and EnableDnsSinkhole are deprecated and left out",
+   "refs": [
+    "https://learn.microsoft.com/en-us/powershell/module/defender/set-mppreference",
+    "https://learn.microsoft.com/en-us/windows/client-management/mdm/defender-csp",
+    "https://attack.mitre.org/techniques/T1071/001/",
+    "https://attack.mitre.org/techniques/T1685/"
+   ],
+   "targets": [
+    {
+     "kind": "MpPref",
+     "name": "DisableTlsParsing",
+     "rec": false,
+     "def": false,
+     "cmp": "eq"
+    },
+    {
+     "kind": "MpPref",
+     "name": "DisableHttpParsing",
+     "rec": false,
+     "def": false,
+     "cmp": "eq"
+    },
+    {
+     "kind": "MpPref",
+     "name": "DisableDnsParsing",
+     "rec": false,
+     "def": false,
+     "cmp": "eq"
+    },
+    {
+     "kind": "MpPref",
+     "name": "DisableDnsOverTcpParsing",
+     "rec": false,
+     "def": false,
+     "cmp": "eq"
+    },
+    {
+     "kind": "MpPref",
+     "name": "DisableSshParsing",
+     "rec": false,
+     "def": false,
+     "cmp": "eq"
+    },
+    {
+     "kind": "MpPref",
+     "name": "DisableRdpParsing",
+     "rec": false,
+     "def": false,
+     "cmp": "eq"
+    },
+    {
+     "kind": "MpPref",
+     "name": "DisableFtpParsing",
+     "rec": false,
+     "def": false,
+     "cmp": "eq"
+    },
+    {
+     "kind": "MpPref",
+     "name": "DisableSmtpParsing",
+     "rec": false,
+     "def": false,
+     "cmp": "eq"
+    },
+    {
+     "kind": "MpPref",
+     "name": "DisableDatagramProcessing",
+     "rec": false,
+     "def": false,
+     "cmp": "eq"
+    },
+    {
+     "kind": "MpPref",
+     "name": "DisableInboundConnectionFiltering",
+     "rec": false,
+     "def": false,
+     "cmp": "eq"
+    }
+   ],
+   "applies": {
+    "defender": true
+   },
+   "does": "Makes network protection inspect every protocol it supports (TLS, HTTP, DNS, SSH, RDP, FTP, SMTP, UDP datagrams, inbound connections).",
+   "effects": "These are the defaults. Inspection costs a little network throughput, and a site blocked by network protection is blocked whatever protocol reaches it.",
+   "effBasis": "VERIFIED",
+   "effRefs": [
+    "https://learn.microsoft.com/en-us/powershell/module/defender/set-mppreference",
+    "https://learn.microsoft.com/en-us/windows/client-management/mdm/defender-csp"
+   ],
+   "quietNote": true
+  },
+  {
+   "id": "RA-RDPLOCKDISC",
+   "cat": "RA",
+   "title": "A locked Remote Desktop session is disconnected",
+   "sev": "Low",
+   "attack": [
+    "T1021.001",
+    "T1563.002"
+   ],
+   "risk": "When a remote session signed in with a password locks, Windows normally shows the lock screen of the remote PC, which anyone at the client can keep trying to unlock. Disconnecting the session instead ends it at the client and makes a sign-in with credentials necessary again.",
+   "recText": "fDisconnectOnLockLegacy = 1",
+   "defText": "Not set: the remote lock screen is shown",
+   "impact": "Low",
+   "impactNote": "Locking a remote session disconnects it; signing in again reconnects to the same session.",
+   "profiles": [
+    "Strict"
+   ],
+   "reboot": false,
+   "admin": false,
+   "basis": "VERIFIED: Policy CSP RemoteDesktopServices DisconnectOnLockLegacyAuthn (fDisconnectOnLockLegacy; Windows 11 24H2, and 22H2 with KB5037771 [10.0.22621.3593])",
+   "refs": [
+    "https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-remotedesktopservices",
+    "https://attack.mitre.org/techniques/T1021/001/",
+    "https://attack.mitre.org/techniques/T1563/002/"
+   ],
+   "targets": [
+    {
+     "kind": "Registry",
+     "path": "HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows NT\\Terminal Services",
+     "name": "fDisconnectOnLockLegacy",
+     "type": "DWord",
+     "rec": 1,
+     "def": null,
+     "eff": 0,
+     "cmp": "eq"
+    }
+   ],
+   "applies": {
+    "minBuild": 22621,
+    "minUbr": 3593
+   },
+   "does": "Disconnects a remote session signed in with a password when it locks, instead of showing the remote lock screen.",
+   "effects": "Locking a remote session ends the connection; the user signs in again to reconnect to the same session.",
+   "effBasis": "VERIFIED",
+   "effRefs": [
+    "https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-remotedesktopservices"
+   ]
+  },
+  {
+   "id": "NET-NTLMV1SSO",
+   "cat": "NET",
+   "title": "NTLMv1 derived credentials blocked for single sign-on",
+   "sev": "Medium",
+   "attack": [
+    "T1557.001",
+    "T1003"
+   ],
+   "risk": "Even with NTLMv1 removed, credentials derived for NTLMv1 can still be used for single sign-on through MS-CHAPv2 and some legacy protocols, which gives an attacker a crackable hash. BlockNtlmv1SSO = 0 keeps that path open (audit only).",
+   "recText": "BlockNtlmv1SSO absent or 1",
+   "defText": "Not set: enforced (1) from the October 13, 2026 update where Credential Guard is off",
+   "impact": "Low",
+   "impactNote": "Apps that still use NTLMv1 single sign-on, such as MS-CHAPv2 VPNs and Wi-Fi without Credential Guard, ask for credentials or fail.",
+   "profiles": [
+    "Essential",
+    "Strict"
+   ],
+   "reboot": false,
+   "admin": false,
+   "basis": "VERIFIED: KB5066470 (BlockNtlmv1SSO under HKLM\\SYSTEM\\CurrentControlSet\\Control\\Lsa\\MSV1_0; 0 audit, 1 enforce; enforce becomes the default from the October 2026 security update on Windows 11 24H2 and later)",
+   "refs": [
+    "https://support.microsoft.com/help/5066470",
+    "https://attack.mitre.org/techniques/T1557/001/",
+    "https://attack.mitre.org/techniques/T1003/"
+   ],
+   "targets": [
+    {
+     "kind": "Registry",
+     "path": "HKLM\\SYSTEM\\CurrentControlSet\\Control\\Lsa\\MSV1_0",
+     "name": "BlockNtlmv1SSO",
+     "type": "DWord",
+     "rec": 1,
+     "def": null,
+     "eff": null,
+     "cmp": "in",
+     "ok": [
+      1
+     ],
+     "absentStatus": "Info"
+    }
+   ],
+   "applies": {
+    "minBuild": 26100
+   },
+   "does": "Blocks single sign-on with credentials derived for NTLMv1 (BlockNtlmv1SSO = 1).",
+   "effects": "Apps that sign in with NTLMv1 derived credentials, such as MS-CHAPv2 VPN and Wi-Fi connections on PCs without Credential Guard, ask for credentials or fail. From the October 2026 update this is the default when the value is not set.",
+   "effBasis": "VERIFIED",
+   "effRefs": [
+    "https://support.microsoft.com/help/5066470"
+   ]
+  },
+  {
    "id": "NET-RPCEPAUTH",
    "cat": "NET",
    "title": "RPC clients authenticate to the endpoint mapper",
@@ -10700,7 +11536,7 @@
    ],
    "risk": "wmic.exe starts processes, queries and changes the system locally and on other PCs, and is one of the most used built-in tools in intrusions. Microsoft has deprecated it and removed it from current Windows 11.",
    "recText": "WMIC capability not installed",
-   "defText": "Installed on Windows 10 and on Windows 11 before 24H2",
+   "defText": "Installed on Windows 10 and on Windows 11 before 24H2; removed from 24H2 and later (removed features list, August 2026)",
    "impact": "Low",
    "impactNote": "Scripts and management tools that call wmic.exe fail; PowerShell (Get-CimInstance) does the same work.",
    "profiles": [],
@@ -11601,40 +12437,6 @@
    ]
   },
   {
-   "id": "PERS-BITS",
-   "cat": "PERS",
-   "title": "No BITS job runs a command",
-   "sev": "High",
-   "attack": [
-    "T1197"
-   ],
-   "risk": "A Background Intelligent Transfer Service job can name a program that BITS starts when the job finishes or fails, and a job lives up to 90 days by default. Malware uses this to download a file and run it, or to come back after it was removed. Windows Update and other Microsoft jobs do not set a command.",
-   "recText": "No job with a notification command",
-   "defText": "None",
-   "impact": "None",
-   "impactNote": "Read-only. Detail lists each job with a command, its owner, state and files. Cancel one you do not know with Remove-BitsTransfer or bitsadmin /cancel.",
-   "profiles": [],
-   "reboot": false,
-   "admin": true,
-   "basis": "VERIFIED: MITRE ATT&CK T1197 (a program run when a job completes or errors, also after a reboot; default lifetime 90 days; UBoatRAT uses /SetNotifyCmdLine); INFERENCE: Get-BitsTransfer -AllUsers reports the command of each job (NotifyCmdLine); no job on the Windows 10 22H2 test PC has one; there a command set by an elevated administrator was gone after the BITS service reloaded its jobs (event 306), so whether one survives a restart may depend on the build or the owner",
-   "refs": [
-    "https://attack.mitre.org/techniques/T1197/",
-    "https://learn.microsoft.com/en-us/powershell/module/bitstransfer/get-bitstransfer"
-   ],
-   "eval": "Test-PlBitsJobs",
-   "does": "Lists the BITS jobs of every user that start a program when they finish or fail.",
-   "effects": "Read-only. Cancelling a job stops its download; a program that created it on purpose may create it again or report a failed update.",
-   "effBasis": "INFERENCE",
-   "effRefs": [],
-   "routes": [
-    {
-     "l": "Not changed by Palisade",
-     "t": "none",
-     "x": "In a prompt started as administrator, Get-BitsTransfer -AllUsers lists the jobs and Get-BitsTransfer -AllUsers -JobId <id> | Remove-BitsTransfer cancels one (bitsadmin /cancel <name> does the same)."
-    }
-   ]
-  },
-  {
    "id": "PRIV-SECLOGON",
    "cat": "PRIV",
    "title": "Secondary Logon service disabled",
@@ -12420,6 +13222,634 @@
    "stage": "Post",
    "does": "Lists non-Microsoft processes that listen on all network interfaces.",
    "effects": "Read-only. Blocking or stopping a listener breaks what it serves (sync, game or dev servers, remote tools).",
+   "effBasis": "INFERENCE",
+   "effRefs": [],
+   "routes": [
+    {
+     "l": "Show the flagged items",
+     "t": "tab:inventory",
+     "x": "Lists the items behind this finding on the Running & persistence tab. Each item there has its own actions."
+    }
+   ]
+  },
+  {
+   "id": "PERS-BITS",
+   "cat": "PERS",
+   "title": "No BITS job starts a program when it ends",
+   "sev": "High",
+   "attack": [
+    "T1197"
+   ],
+   "risk": "A BITS transfer job survives restarts and is retried for days, and it can name a program that BITS starts when the transfer completes or fails. Malware uses that to download itself again and to come back after it was removed, from a service of Windows that firewalls let through.",
+   "recText": "No findings",
+   "defText": "n/a",
+   "impact": "None",
+   "impactNote": "Read-only. Review the items on the Running & Persistence tab, where entries can be disabled or removed with journaling.",
+   "profiles": [],
+   "reboot": false,
+   "admin": true,
+   "basis": "VERIFIED: MITRE ATT&CK T1197 (SetNotifyCmdLine, a program run when a job completes or errors) and Get-BitsTransfer -AllUsers (Microsoft Learn); INFERENCE: a job that downloads a program into a folder users can write",
+   "refs": [
+    "https://attack.mitre.org/techniques/T1197/",
+    "https://learn.microsoft.com/en-us/powershell/module/bitstransfer/get-bitstransfer"
+   ],
+   "eval": "Test-PlInventoryFinding",
+   "stage": "Post",
+   "does": "Lists the BITS transfer jobs and flags one that starts a program when it ends, or downloads a program into a folder users can write.",
+   "effects": "Read-only. Windows Update, Edge and other updaters keep BITS jobs; cancelling one of theirs only delays an update, which they start again.",
+   "effBasis": "INFERENCE",
+   "effRefs": [],
+   "routes": [
+    {
+     "l": "Show the flagged items",
+     "t": "tab:inventory",
+     "x": "Lists the items behind this finding on the Running & persistence tab. Each item there has its own actions."
+    }
+   ]
+  },
+  {
+   "id": "PERS-PSPROFILE",
+   "cat": "PERS",
+   "title": "No PowerShell profile runs for every user or holds malware-like commands",
+   "sev": "Medium",
+   "attack": [
+    "T1546.013"
+   ],
+   "risk": "A PowerShell profile runs at the start of every session that loads profiles. One in the folder of PowerShell runs for every account, administrators included, and a line added to an account's profile runs each time that account opens PowerShell.",
+   "recText": "No findings",
+   "defText": "n/a",
+   "impact": "None",
+   "impactNote": "Read-only. Review the items on the Running & Persistence tab, where entries can be disabled or removed with journaling.",
+   "profiles": [],
+   "reboot": false,
+   "admin": false,
+   "basis": "VERIFIED: the profile paths of PowerShell 7 under $PSHOME and the Documents folder (about_Profiles, Microsoft Learn) and MITRE ATT&CK T1546.013; INFERENCE: the WindowsPowerShell paths of Windows PowerShell 5.1, and which profiles to flag",
+   "refs": [
+    "https://attack.mitre.org/techniques/T1546/013/",
+    "https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/about/about_profiles"
+   ],
+   "eval": "Test-PlInventoryFinding",
+   "stage": "Post",
+   "does": "Lists the PowerShell profile scripts and flags one that runs for every account or holds commands of the kind malware uses.",
+   "effects": "Read-only. Developers keep settings and functions in their profiles; deleting one takes them away from every session.",
+   "effBasis": "INFERENCE",
+   "effRefs": [],
+   "routes": [
+    {
+     "l": "Show the flagged items",
+     "t": "tab:inventory",
+     "x": "Lists the items behind this finding on the Running & persistence tab. Each item there has its own actions."
+    }
+   ]
+  },
+  {
+   "id": "PERS-SHORTCUTS",
+   "cat": "PERS",
+   "title": "Shortcuts start what their name says",
+   "sev": "Medium",
+   "attack": [
+    "T1547.009",
+    "T1176.001"
+   ],
+   "risk": "A shortcut on the desktop, in the Start menu or on the taskbar can be changed to start a script host with a download command, or the browser with an extension loaded from a folder, while it keeps its name and icon. Each click then runs the attacker's command.",
+   "recText": "No findings",
+   "defText": "n/a",
+   "impact": "None",
+   "impactNote": "Read-only. Review the items on the Running & Persistence tab, where entries can be disabled or removed with journaling.",
+   "profiles": [],
+   "reboot": false,
+   "admin": false,
+   "basis": "VERIFIED: MITRE ATT&CK T1547.009 and T1176.001; INFERENCE: the browser switches and script hosts that are flagged",
+   "refs": [
+    "https://attack.mitre.org/techniques/T1547/009/",
+    "https://attack.mitre.org/techniques/T1176/001/"
+   ],
+   "eval": "Test-PlInventoryFinding",
+   "stage": "Post",
+   "does": "Flags shortcuts that start a script host with malware-like commands, or a browser with an extension from a folder.",
+   "effects": "Read-only. A shortcut that a tool made on purpose with such switches stops working when it is deleted.",
+   "effBasis": "INFERENCE",
+   "effRefs": [],
+   "routes": [
+    {
+     "l": "Show the flagged items",
+     "t": "tab:inventory",
+     "x": "Lists the items behind this finding on the Running & persistence tab. Each item there has its own actions."
+    }
+   ]
+  },
+  {
+   "id": "PERS-BROWSEREXT",
+   "cat": "PERS",
+   "title": "No browser extension is forced in or loaded from a folder",
+   "sev": "High",
+   "attack": [
+    "T1176.001"
+   ],
+   "risk": "An extension sees every page the browser opens, passwords and cookies included. Malware installs its own through the ExtensionInstallForcelist policy or the Extensions registry keys, where the browser's page cannot remove it, or loads it unpacked from a folder.",
+   "recText": "No findings",
+   "defText": "n/a",
+   "impact": "None",
+   "impactNote": "Read-only. Review the items on the Running & Persistence tab, where entries can be disabled or removed with journaling.",
+   "profiles": [],
+   "reboot": false,
+   "admin": false,
+   "basis": "VERIFIED: the Extensions registry keys and their update_url value, which must point to the Chrome Web Store on Windows (Chrome for Developers), the install locations 4 (unpacked) and 8 (command line) of an extension (Chromium source, manifest.mojom); INFERENCE: the ExtensionInstallForcelist policy key and its entries of an id and an update address, and that the preferences keep extensions under extensions.settings",
+   "refs": [
+    "https://attack.mitre.org/techniques/T1176/001/",
+    "https://chromeenterprise.google/policies/#ExtensionInstallForcelist",
+    "https://developer.chrome.com/docs/extensions/how-to/distribute/install-extensions",
+    "https://chromium.googlesource.com/chromium/src/+/main/extensions/common/mojom/manifest.mojom"
+   ],
+   "eval": "Test-PlInventoryFinding",
+   "stage": "Post",
+   "does": "Lists browser extensions forced in by policy or the registry, or loaded unpacked from a folder.",
+   "effects": "Removing a forced extension's policy value lets users remove it from the browser; one your organization forces in comes back with the next policy refresh.",
+   "effBasis": "INFERENCE",
+   "effRefs": [],
+   "routes": [
+    {
+     "l": "Show the flagged items",
+     "t": "tab:inventory",
+     "x": "Lists the items behind this finding on the Running & persistence tab. Each item there has its own actions."
+    }
+   ]
+  },
+  {
+   "id": "PERS-PORTPROXY",
+   "cat": "PERS",
+   "title": "No port forwarding rules (netsh portproxy)",
+   "sev": "Medium",
+   "attack": [
+    "T1090.001"
+   ],
+   "risk": "A rule of netsh interface portproxy makes the IP Helper service listen on a port and pass every connection on: an attacker reaches other computers through this one, or puts Remote Desktop behind a harmless-looking port. A default Windows has none.",
+   "recText": "No findings",
+   "defText": "n/a",
+   "impact": "None",
+   "impactNote": "Read-only. Review the items on the Running & Persistence tab, where entries can be disabled or removed with journaling.",
+   "profiles": [],
+   "reboot": false,
+   "admin": false,
+   "basis": "VERIFIED: the v4tov4, v4tov6, v6tov4 and v6tov6 rules of netsh interface portproxy (Microsoft Learn) and MITRE ATT&CK T1090.001; INFERENCE: that the IP Helper service does the forwarding and keeps the rules under its PortProxy key",
+   "refs": [
+    "https://attack.mitre.org/techniques/T1090/001/",
+    "https://learn.microsoft.com/en-us/windows-server/networking/technologies/netsh/netsh-interface-portproxy"
+   ],
+   "eval": "Test-PlInventoryFinding",
+   "stage": "Post",
+   "does": "Lists the port forwarding rules of netsh interface portproxy.",
+   "effects": "Removing a rule stops the forwarding once the IP Helper service restarts: a tool that relies on it (WSL port forwarding scripts, some lab setups) no longer reaches its target.",
+   "effBasis": "INFERENCE",
+   "effRefs": [],
+   "routes": [
+    {
+     "l": "Show the flagged items",
+     "t": "tab:inventory",
+     "x": "Lists the items behind this finding on the Running & persistence tab. Each item there has its own actions."
+    }
+   ]
+  },
+  {
+   "id": "PERS-HIDDENACCT",
+   "cat": "PERS",
+   "title": "No local account is hidden",
+   "sev": "High",
+   "attack": [
+    "T1564.002",
+    "T1036.010"
+   ],
+   "risk": "A value of 0 under Winlogon\\SpecialAccounts\\UserList hides an account from the sign-in screen and from Settings, and a name that ends in $ is left out by net user. An attacker keeps an administrator account that way.",
+   "recText": "No findings",
+   "defText": "n/a",
+   "impact": "None",
+   "impactNote": "Read-only. Review the items on the Running & Persistence tab, where entries can be disabled or removed with journaling.",
+   "profiles": [],
+   "reboot": false,
+   "admin": false,
+   "basis": "VERIFIED: MITRE ATT&CK T1564.002 (the SpecialAccounts\\UserList value) and T1036.010",
+   "refs": [
+    "https://attack.mitre.org/techniques/T1564/002/",
+    "https://attack.mitre.org/techniques/T1036/010/"
+   ],
+   "eval": "Test-PlInventoryFinding",
+   "stage": "Post",
+   "does": "Lists local accounts hidden from the sign-in screen or with a name ending in $.",
+   "effects": "Removing the hiding value shows the account on the sign-in screen again; it changes nothing else about the account.",
+   "effBasis": "INFERENCE",
+   "effRefs": [],
+   "routes": [
+    {
+     "l": "Show the flagged items",
+     "t": "tab:inventory",
+     "x": "Lists the items behind this finding on the Running & persistence tab. Each item there has its own actions."
+    }
+   ]
+  },
+  {
+   "id": "PERS-REMOTE",
+   "cat": "PERS",
+   "title": "No unknown doors for signing in from elsewhere",
+   "sev": "High",
+   "attack": [
+    "T1098.004",
+    "T1505.005",
+    "T1021.001",
+    "T1021.004"
+   ],
+   "risk": "An SSH key in an authorized_keys file signs in without a password, a changed DefaultShell runs a program at each SSH sign-in, a replaced Remote Desktop service DLL (RDP Wrapper) and shadowing without consent let others into sessions. None of them is a program that a list of startup entries shows.",
+   "recText": "No findings",
+   "defText": "n/a",
+   "impact": "None",
+   "impactNote": "Read-only. Review the items on the Running & Persistence tab, where entries can be disabled or removed with journaling.",
+   "profiles": [],
+   "reboot": false,
+   "admin": true,
+   "basis": "VERIFIED: the OpenSSH key files and DefaultShell (Microsoft Learn), MITRE ATT&CK T1098.004 and T1505.005; INFERENCE: the Shadow values 2 and 4 (control or view without the user's permission)",
+   "refs": [
+    "https://attack.mitre.org/techniques/T1098/004/",
+    "https://attack.mitre.org/techniques/T1505/005/",
+    "https://learn.microsoft.com/en-us/windows-server/administration/openssh/openssh-server-configuration",
+    "https://attack.mitre.org/techniques/T1021/001/",
+    "https://attack.mitre.org/techniques/T1021/004/"
+   ],
+   "eval": "Test-PlInventoryFinding",
+   "stage": "Post",
+   "does": "Lists SSH keys that sign in without a password, the shell of the SSH server, the DLL of the Remote Desktop service and shadowing without consent.",
+   "effects": "Putting the Remote Desktop DLL back to termsrv.dll ends RDP Wrapper's several sessions at once after the service restarts; asking before shadowing makes helpdesk tools wait for the user's yes.",
+   "effBasis": "INFERENCE",
+   "effRefs": [],
+   "routes": [
+    {
+     "l": "Show the flagged items",
+     "t": "tab:inventory",
+     "x": "Lists the items behind this finding on the Running & persistence tab. Each item there has its own actions."
+    }
+   ]
+  },
+  {
+   "id": "PERS-ADS",
+   "cat": "PERS",
+   "title": "Nothing is hidden in alternate data streams or as hidden program files",
+   "sev": "Medium",
+   "attack": [
+    "T1564.004",
+    "T1564.001"
+   ],
+   "risk": "An NTFS file or folder can hold more streams than the one Explorer shows; malware keeps a program or a script in one and starts it from there. Program files marked hidden and system are left out by Explorer and dir.",
+   "recText": "No findings",
+   "defText": "n/a",
+   "impact": "None",
+   "impactNote": "Read-only. Review the items on the Running & Persistence tab, where entries can be disabled or removed with journaling.",
+   "profiles": [],
+   "reboot": false,
+   "admin": false,
+   "basis": "VERIFIED: MITRE ATT&CK T1564.004 and T1564.001; INFERENCE: the folders read and the stream names programs write (Zone.Identifier and the like)",
+   "refs": [
+    "https://attack.mitre.org/techniques/T1564/004/",
+    "https://attack.mitre.org/techniques/T1564/001/"
+   ],
+   "eval": "Test-PlInventoryFinding",
+   "stage": "Post",
+   "does": "Lists alternate data streams and hidden program files in the folders where malware drops its files.",
+   "effects": "Read-only. A few programs keep data of their own in streams (sync clients, older security tools); removing theirs makes them build it again.",
+   "effBasis": "INFERENCE",
+   "effRefs": [],
+   "routes": [
+    {
+     "l": "Show the flagged items",
+     "t": "tab:inventory",
+     "x": "Lists the items behind this finding on the Running & persistence tab. Each item there has its own actions."
+    }
+   ]
+  },
+  {
+   "id": "PERS-OFFICE",
+   "cat": "PERS",
+   "title": "Office loads nothing at start from files, and macros stay in check",
+   "sev": "Medium",
+   "attack": [
+    "T1137.001",
+    "T1137.006",
+    "T1137"
+   ],
+   "risk": "Word loads every template and add-in in its STARTUP folder, Excel every workbook in XLSTART, and the macros of Normal.dotm run in every document. Macro malware also turns on trust in the VBA object model, or every macro, so its next document needs no click.",
+   "recText": "No findings",
+   "defText": "n/a",
+   "impact": "None",
+   "impactNote": "Read-only. Review the items on the Running & Persistence tab, where entries can be disabled or removed with journaling.",
+   "profiles": [],
+   "reboot": false,
+   "admin": false,
+   "basis": "VERIFIED: MITRE ATT&CK T1137.001 and T1137.006; INFERENCE: the folders, the Trust Center values (AccessVBOM, VBAWarnings, Outlook Level) and LoadMacroProviderOnBoot",
+   "refs": [
+    "https://attack.mitre.org/techniques/T1137/001/",
+    "https://attack.mitre.org/techniques/T1137/006/",
+    "https://attack.mitre.org/techniques/T1137/"
+   ],
+   "eval": "Test-PlInventoryFinding",
+   "stage": "Post",
+   "does": "Lists what Office loads at start from its STARTUP and XLSTART folders, macros in Normal.dotm and Outlook, and Trust Center values that let macros in.",
+   "effects": "Putting a Trust Center value back makes Office ask about macros again, or refuse programs that write macros into documents (some add-ins and document generators do).",
+   "effBasis": "INFERENCE",
+   "effRefs": [],
+   "routes": [
+    {
+     "l": "Show the flagged items",
+     "t": "tab:inventory",
+     "x": "Lists the items behind this finding on the Running & persistence tab. Each item there has its own actions."
+    }
+   ]
+  },
+  {
+   "id": "PERS-EARLYBOOT",
+   "cat": "PERS",
+   "title": "Nothing unexpected runs around the start of Windows",
+   "sev": "High",
+   "attack": [
+    "T1542.001",
+    "T1688",
+    "T1037"
+   ],
+   "risk": "SetupComplete.cmd and ErrorHandler.cmd run as SYSTEM after an installation or upgrade, the firmware can hand Windows a program to run (WPBT), a service added to Safe Mode runs where security tools do not, and a file set to replace a Windows file at the next restart gets past the protection of running files.",
+   "recText": "No findings",
+   "defText": "n/a",
+   "impact": "None",
+   "impactNote": "Read-only. Review the items on the Running & Persistence tab, where entries can be disabled or removed with journaling.",
+   "profiles": [],
+   "reboot": false,
+   "admin": false,
+   "basis": "VERIFIED: SetupComplete.cmd and ErrorHandler.cmd run with local system permissions (Microsoft Learn, Add a custom script to Windows Setup); WPBT binaries are stored in System32 and run at start (Eclypsium); MITRE ATT&CK T1542.001 and T1688; INFERENCE: the file name wpbbin.exe and which Safe Mode entries are flagged",
+   "refs": [
+    "https://learn.microsoft.com/en-us/windows-hardware/manufacture/desktop/add-a-custom-script-to-windows-setup",
+    "https://eclypsium.com/research/everyone-gets-a-rootkit/",
+    "https://attack.mitre.org/techniques/T1542/001/",
+    "https://attack.mitre.org/techniques/T1688/",
+    "https://attack.mitre.org/techniques/T1037/"
+   ],
+   "eval": "Test-PlInventoryFinding",
+   "stage": "Post",
+   "does": "Lists Windows Setup scripts, the program the firmware hands Windows, Safe Mode services of unsigned programs, the Safe Mode shell and files set to replace Windows files at restart.",
+   "effects": "Read-only, except putting the Safe Mode shell back to cmd.exe. PC makers leave Setup scripts and WPBT programs on purpose; removing theirs takes away their tools.",
+   "effBasis": "INFERENCE",
+   "effRefs": [],
+   "routes": [
+    {
+     "l": "Show the flagged items",
+     "t": "tab:inventory",
+     "x": "Lists the items behind this finding on the Running & persistence tab. Each item there has its own actions."
+    }
+   ]
+  },
+  {
+   "id": "PERS-EVASION",
+   "cat": "PERS",
+   "title": "The tools that watch this PC are not blinded",
+   "sev": "High",
+   "attack": [
+    "T1685"
+   ],
+   "risk": "ETWEnabled = 0 or the COMPlus_ETWEnabled variable stops .NET programs from reporting to Event Tracing for Windows, which security tools read; an AMSI provider that is not signed sees every script and can let any through; a code integrity policy can keep the drivers of security tools from loading.",
+   "recText": "No findings",
+   "defText": "n/a",
+   "impact": "None",
+   "impactNote": "Read-only. Review the items on the Running & Persistence tab, where entries can be disabled or removed with journaling.",
+   "profiles": [],
+   "reboot": false,
+   "admin": false,
+   "basis": "VERIFIED: MITRE ATT&CK T1685, and that AMSI providers enroll under HKLM\\SOFTWARE\\Microsoft\\AMSI\\Providers with their COM class under HKLM\\SOFTWARE\\Classes\\CLSID (Microsoft Learn, AMSI developer audience); INFERENCE: the ETWEnabled value and variables, and the policy files of App Control",
+   "refs": [
+    "https://attack.mitre.org/techniques/T1685/",
+    "https://learn.microsoft.com/en-us/windows/win32/amsi/dev-audience"
+   ],
+   "eval": "Test-PlInventoryFinding",
+   "stage": "Post",
+   "does": "Flags .NET event tracing switched off, AMSI providers that are not signed and code integrity policies.",
+   "effects": "Turning .NET event tracing back on lets security tools see .NET programs again; nothing a user does changes. An App Control policy your organization deploys is meant to be there.",
+   "effBasis": "INFERENCE",
+   "effRefs": [],
+   "routes": [
+    {
+     "l": "Show the flagged items",
+     "t": "tab:inventory",
+     "x": "Lists the items behind this finding on the Running & persistence tab. Each item there has its own actions."
+    }
+   ]
+  },
+  {
+   "id": "PERS-DLLHIJACK",
+   "cat": "PERS",
+   "title": "No phantom DLL waits where a Windows program looks for it",
+   "sev": "High",
+   "attack": [
+    "T1574.001"
+   ],
+   "risk": "Some Windows services and programs load a DLL by name that Windows does not ship (wlbsctrl.dll, WptsExtensions.dll, TSMSISrv.dll and others). A file of that name in System32 runs inside the service, as SYSTEM, at every start.",
+   "recText": "No findings",
+   "defText": "n/a",
+   "impact": "None",
+   "impactNote": "Read-only. Review the items on the Running & Persistence tab, where entries can be disabled or removed with journaling.",
+   "profiles": [],
+   "reboot": false,
+   "admin": false,
+   "basis": "VERIFIED: MITRE ATT&CK T1574.001; the DLL names and the programs that load them, from the research each entry of docs/RESEARCH-1.15.md cites",
+   "refs": [
+    "https://attack.mitre.org/techniques/T1574/001/",
+    "https://itm4n.github.io/cdpsvc-dll-hijacking/",
+    "https://posts.specterops.io/lateral-movement-scm-and-dll-hijacking-primer-d2f61e8ab992",
+    "https://hijacklibs.net/"
+   ],
+   "eval": "Test-PlInventoryFinding",
+   "stage": "Post",
+   "does": "Flags DLLs that Windows does not ship, found where a Windows service or program loads them by name.",
+   "effects": "Read-only. Deleting such a file stops what it does inside the service at the next start of that service.",
+   "effBasis": "INFERENCE",
+   "effRefs": [],
+   "routes": [
+    {
+     "l": "Show the flagged items",
+     "t": "tab:inventory",
+     "x": "Lists the items behind this finding on the Running & persistence tab. Each item there has its own actions."
+    }
+   ]
+  },
+  {
+   "id": "PERS-PIPES",
+   "cat": "PERS",
+   "title": "No named pipe of an attack tool is open",
+   "sev": "Critical",
+   "attack": [
+    "T1559",
+    "T1055"
+   ],
+   "risk": "Cobalt Strike, Covenant, PoshC2 and other attack tools talk between their parts through named pipes, under default names that their operators often leave as they are. Such a pipe open now means the tool runs now.",
+   "recText": "No findings",
+   "defText": "n/a",
+   "impact": "None",
+   "impactNote": "Read-only. Review the items on the Running & Persistence tab, where entries can be disabled or removed with journaling.",
+   "profiles": [],
+   "reboot": false,
+   "admin": false,
+   "basis": "VERIFIED: the pipe names of four Sigma rules (SigmaHQ, Detection Rule License 1.1), named with their authors on each item",
+   "refs": [
+    "https://github.com/SigmaHQ/sigma/tree/master/rules/windows/pipe_created",
+    "https://github.com/SigmaHQ/Detection-Rule-License",
+    "https://attack.mitre.org/techniques/T1559/",
+    "https://attack.mitre.org/techniques/T1055/"
+   ],
+   "eval": "Test-PlInventoryFinding",
+   "stage": "Post",
+   "does": "Flags named pipes open now under the default names of attack tools.",
+   "effects": "Read-only. A red-team exercise or a security product test may open such pipes on purpose.",
+   "effBasis": "INFERENCE",
+   "effRefs": [],
+   "routes": [
+    {
+     "l": "Show the flagged items",
+     "t": "tab:inventory",
+     "x": "Lists the items behind this finding on the Running & persistence tab. Each item there has its own actions."
+    }
+   ]
+  },
+  {
+   "id": "PERS-MASQUERADE",
+   "cat": "PERS",
+   "title": "No process poses as a Windows program",
+   "sev": "High",
+   "attack": [
+    "T1036.005"
+   ],
+   "risk": "Malware names itself svchost.exe or lsass.exe and runs from another folder, takes a name one letter away (scvhost.exe), or starts a copy that the right parent did not start, so that a glance at a process list passes over it.",
+   "recText": "No findings",
+   "defText": "n/a",
+   "impact": "None",
+   "impactNote": "Read-only. Review the items on the Running & Persistence tab, where entries can be disabled or removed with journaling.",
+   "profiles": [],
+   "reboot": false,
+   "admin": false,
+   "basis": "VERIFIED: MITRE ATT&CK T1036.005; INFERENCE: the folders and parents of the Windows programs, read on Windows 10 22H2",
+   "refs": [
+    "https://attack.mitre.org/techniques/T1036/005/"
+   ],
+   "eval": "Test-PlInventoryFinding",
+   "stage": "Post",
+   "does": "Flags processes named like Windows programs that run from another folder, are one letter away from one, or were started by the wrong parent.",
+   "effects": "Read-only. Ending such a process from its row stops it until whatever started it starts it again.",
+   "effBasis": "INFERENCE",
+   "effRefs": [],
+   "routes": [
+    {
+     "l": "Show the flagged items",
+     "t": "tab:inventory",
+     "x": "Lists the items behind this finding on the Running & persistence tab. Each item there has its own actions."
+    }
+   ]
+  },
+  {
+   "id": "PERS-REGHIDE",
+   "cat": "PERS",
+   "title": "No program or script is stored in the registry",
+   "sev": "High",
+   "attack": [
+    "T1027.011",
+    "T1112"
+   ],
+   "risk": "Fileless malware keeps its code in a registry value (a program, a program in base64, a script) and starts it with a short command elsewhere, and gives values names with a NUL that regedit cannot show. No file on disk holds it.",
+   "recText": "No findings",
+   "defText": "n/a",
+   "impact": "None",
+   "impactNote": "Read-only. Review the items on the Running & Persistence tab, where entries can be disabled or removed with journaling.",
+   "profiles": [],
+   "reboot": false,
+   "admin": false,
+   "basis": "VERIFIED: MITRE ATT&CK T1027.011 and T1112; INFERENCE: the parts of the registry walked and the markers of a program or a script",
+   "refs": [
+    "https://attack.mitre.org/techniques/T1027/011/",
+    "https://attack.mitre.org/techniques/T1112/"
+   ],
+   "eval": "Test-PlInventoryFinding",
+   "stage": "Post",
+   "does": "Walks the registry for values that hold a program or a script and for names regedit cannot show.",
+   "effects": "Removing a value takes away the code it held; the command that started it stays until it is removed too, and fails from then on.",
+   "effBasis": "INFERENCE",
+   "effRefs": [],
+   "routes": [
+    {
+     "l": "Show the flagged items",
+     "t": "tab:inventory",
+     "x": "Lists the items behind this finding on the Running & persistence tab. Each item there has its own actions."
+    }
+   ]
+  },
+  {
+   "id": "PERS-VULNDRV",
+   "cat": "PERS",
+   "title": "No known vulnerable or malicious driver is installed",
+   "sev": "High",
+   "attack": [
+    "T1068",
+    "T1014",
+    "T1543.003"
+   ],
+   "risk": "An attacker with administrator rights loads a signed driver with a known flaw to reach the kernel and switch off security tools (bring your own vulnerable driver). Programs that tune hardware install such drivers too, and some of them let any user into the kernel.",
+   "recText": "No findings",
+   "defText": "n/a",
+   "impact": "None",
+   "impactNote": "Read-only. Review the items on the Running & Persistence tab, where entries can be disabled or removed with journaling.",
+   "profiles": [],
+   "reboot": false,
+   "admin": false,
+   "basis": "VERIFIED: the SHA-256 and Authenticode SHA-256 of the known samples in the LOLDrivers list (Apache License 2.0; tools/loldrivers.json says when it was read); the Authenticode hash as AppLocker computes it, compared on this PC",
+   "refs": [
+    "https://www.loldrivers.io/",
+    "https://github.com/magicsword-io/LOLDrivers",
+    "https://learn.microsoft.com/en-us/windows/security/application-security/application-control/app-control-for-business/design/microsoft-recommended-driver-block-rules",
+    "https://attack.mitre.org/techniques/T1068/",
+    "https://attack.mitre.org/techniques/T1014/",
+    "https://attack.mitre.org/techniques/T1543/003/"
+   ],
+   "eval": "Test-PlInventoryFinding",
+   "stage": "Post",
+   "does": "Looks every installed driver up in the LOLDrivers list of known vulnerable and malicious drivers, by its file hash and its Authenticode hash.",
+   "effects": "Read-only. Removing such a driver stops the program that installed it (fan, RGB and overclocking tools, older anti-cheat) from working until it is updated.",
+   "effBasis": "INFERENCE",
+   "effRefs": [],
+   "routes": [
+    {
+     "l": "Show the flagged items",
+     "t": "tab:inventory",
+     "x": "Lists the items behind this finding on the Running & persistence tab. Each item there has its own actions."
+    }
+   ]
+  },
+  {
+   "id": "PERS-ROOTKIT",
+   "cat": "PERS",
+   "title": "No sign of a rootkit",
+   "sev": "Critical",
+   "attack": [
+    "T1014",
+    "T1553.006"
+   ],
+   "risk": "A rootkit hides processes, files and connections from the programs it has entered. What it cannot hide as easily is that two views disagree: a process that one list shows and another does not, a connection of a process no list shows, a driver that runs without its file, its own configuration key, or a kernel started with its signature checks off.",
+   "recText": "No findings",
+   "defText": "n/a",
+   "impact": "None",
+   "impactNote": "Read-only. Review the items on the Running & Persistence tab, where entries can be disabled or removed with journaling.",
+   "profiles": [],
+   "reboot": false,
+   "admin": false,
+   "basis": "VERIFIED: MITRE ATT&CK T1014 and T1553.006, the $77 prefix and configuration key of r77 (its project page); INFERENCE: the cross-checks",
+   "refs": [
+    "https://attack.mitre.org/techniques/T1014/",
+    "https://github.com/bytecode77/r77-rootkit",
+    "https://learn.microsoft.com/en-us/windows-hardware/drivers/install/the-testsigning-boot-configuration-option",
+    "https://attack.mitre.org/techniques/T1553/006/"
+   ],
+   "eval": "Test-PlInventoryFinding",
+   "stage": "Post",
+   "does": "Compares process lists read two ways, network connections with the processes, running drivers with their files, and the options the kernel started with, and looks for the configuration key of r77.",
+   "effects": "Read-only. A process that starts or ends while the lists are read is read twice to rule that out, so the cross-checks make the scan a few seconds longer.",
    "effBasis": "INFERENCE",
    "effRefs": [],
    "routes": [
@@ -13445,8 +14875,8 @@
    "title": "User Account Control: Behavior of the elevation prompt for administrators running with Administrator protection",
    "sev": "Medium",
    "attack": [],
-   "risk": "Part of the Microsoft Security Baseline for Windows 11, version 25H2: Microsoft recommends ConsentPromptBehaviorEnhancedAdmin = 2 (Security Options).",
-   "recText": "ConsentPromptBehaviorEnhancedAdmin = 2",
+   "risk": "Part of the Microsoft Security Baseline for Windows 11, version 25H2: Microsoft recommends ConsentPromptBehaviorEnhancedAdmin = 2 (Security Options). Palisade recommends 1 instead: The 26H2 baseline and the refreshed 24H2 and 25H2 baselines (October 2026) set 1, prompt for credentials on the secure desktop, which is also the Policy CSP default; the transcription has 2 (prompt for consent), which is still accepted.",
+   "recText": "ConsentPromptBehaviorEnhancedAdmin = 1 (also accepted: 2)",
    "defText": "Not configured",
    "impact": "Medium",
    "impactNote": "Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.",
@@ -13455,10 +14885,11 @@
    ],
    "reboot": false,
    "admin": false,
-   "basis": "INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value; first Windows build INFERENCE: a setting of administrator protection, which the Policy CSP lists for build 26100 (preview)",
+   "basis": "INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value; recommended value from a later Microsoft baseline; first Windows build INFERENCE: a setting of administrator protection, which the Policy CSP lists for build 26100 (preview)",
    "refs": [
     "https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231",
     "https://github.com/scipag/HardeningKitty/tree/master/lists",
+    "https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-26h2-security-baseline/4560382",
     "https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-localpoliciessecurityoptions"
    ],
    "targets": [
@@ -13467,10 +14898,14 @@
      "path": "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\System",
      "name": "ConsentPromptBehaviorEnhancedAdmin",
      "type": "DWord",
-     "rec": 2,
+     "rec": 1,
      "def": null,
      "eff": null,
-     "cmp": "eq",
+     "cmp": "in",
+     "ok": [
+      1,
+      2
+     ],
      "absentStatus": "Fail",
      "inferType": true,
      "requireSet": true
@@ -18665,11 +20100,11 @@
    ],
    "reboot": false,
    "admin": false,
-   "basis": "INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value; first Windows build INFERENCE: first in the Windows 11 22H2 baseline and in no Windows 10 baseline; the Policy CSP page for it could not be read",
+   "basis": "INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value; first Windows build VERIFIED: LocalSecurityAuthority Policy CSP, AllowCustomSSPsAPs: Windows 11, version 22H2 [10.0.22621] and later",
    "refs": [
     "https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231",
     "https://github.com/scipag/HardeningKitty/tree/master/lists",
-    "https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-localsecurityauthority"
+    "https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-lsa"
    ],
    "targets": [
     {
@@ -19352,7 +20787,7 @@
    "effects": "Users cannot copy files to unencrypted USB sticks, external disks or SD cards until they are encrypted with BitLocker To Go; reading still works.",
    "effBasis": "VERIFIED",
    "effRefs": [
-    "https://learn.microsoft.com/en-us/windows/client-management/mdm/bitlocker-csp"
+    "https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-bitlocker"
    ]
   },
   {
@@ -19400,7 +20835,7 @@
    "effects": "Nothing at the baseline value.",
    "effBasis": "VERIFIED",
    "effRefs": [
-    "https://learn.microsoft.com/en-us/windows/client-management/mdm/bitlocker-csp"
+    "https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-bitlocker"
    ]
   },
   {
@@ -20483,8 +21918,8 @@
    "title": "Internet Explorer: Internet Control Panel: Advanced Page: Turn off encryption support",
    "sev": "Medium",
    "attack": [],
-   "risk": "Part of the Microsoft Security Baseline for Windows 11, version 25H2: Microsoft recommends SecureProtocols = 2560 (Administrative Templates: Windows Components).",
-   "recText": "SecureProtocols = 2560",
+   "risk": "Part of the Microsoft Security Baseline for Windows 11, version 25H2: Microsoft recommends SecureProtocols = 2560 (Administrative Templates: Windows Components). Palisade also accepts stricter values: The 26H2 baseline changes \"Turn off encryption support\" to TLS 1.2 and TLS 1.3 (10240, 0x2800, per inetres.admx), because TLS 1.1 is obsolete; 25H2 sets TLS 1.1 and 1.2 (2560).",
+   "recText": "SecureProtocols = 2560 (also accepted: 10240)",
    "defText": "Not configured",
    "impact": "Medium",
    "impactNote": "Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.",
@@ -20493,10 +21928,11 @@
    ],
    "reboot": false,
    "admin": false,
-   "basis": "INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value",
+   "basis": "INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value; stricter values accepted per Microsoft documentation",
    "refs": [
     "https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231",
-    "https://github.com/scipag/HardeningKitty/tree/master/lists"
+    "https://github.com/scipag/HardeningKitty/tree/master/lists",
+    "https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-26h2-security-baseline/4560382"
    ],
    "targets": [
     {
@@ -20507,7 +21943,11 @@
      "rec": 2560,
      "def": null,
      "eff": null,
-     "cmp": "eq",
+     "cmp": "in",
+     "ok": [
+      2560,
+      10240
+     ],
      "absentStatus": "Fail",
      "inferType": true,
      "requireSet": true

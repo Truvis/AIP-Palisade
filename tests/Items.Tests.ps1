@@ -2,7 +2,8 @@
 <#
     The commands of a listed row (src/77_commands.ps1) and the windows that show them.
 
-    A row of a list can be opened by a double-click, Enter or a right-click. What it then offers comes from
+    A row of a list is opened by a double-click or Enter (the details window) or a right-click (the same
+    commands as a menu); a click on a Hardened box only ticks it. What a row offers comes from
     pure functions: a row in, command objects out. tests/item_harness.py is their Python port; it checks its
     rules over every catalog check in every state it can simulate and writes tests/item_corpus.json. The first
     part of this suite replays that corpus against the real functions and compares every label, explanation
@@ -385,7 +386,9 @@ foreach ($case in @($corpus.cases)) {
 if ($script:Ui.Results.Count -ne $want.Count -or $want.Count -lt 100) { 'results in the window: ' + $script:Ui.Results.Count + ', sent: ' + $want.Count }
 for ($i = 0; $i -lt $want.Count; $i++) {
     $row = $script:Ui.Results[$i]
-    foreach ($f in @('SwitchOn', 'SwitchCan', 'SwitchTip')) { if ($null -eq $row.PSObject.Properties[$f]) { [string]$row.Id + ' has no ' + $f } }
+    foreach ($f in @('SwitchOn', 'SwitchCan', 'SwitchTip', 'SwitchShow', 'SwitchEdge', 'SwitchHint')) { if ($null -eq $row.PSObject.Properties[$f]) { [string]$row.Id + ' has no ' + $f } }
+    # Nothing is ticked yet: the box shows what was read, without a frame, with the tooltip of the switch.
+    if ([bool]$row.SwitchShow -ne [bool]$row.SwitchOn -or [string]$row.SwitchEdge -cne '0' -or [string]$row.SwitchHint -cne [string]$row.SwitchTip) { 'row ' + $i + ' (' + $row.Id + ') shows a tick that nobody gave' }
     if ([bool]$row.SwitchOn -ne [bool]$want[$i].On -or [bool]$row.SwitchCan -ne [bool]$want[$i].Can -or [string]$row.SwitchTip -cne [string]$want[$i].Tip) { 'row ' + $i + ' (' + $row.Id + ', ' + $row.Status + ') shows another switch than the model' }
 }
 Update-PlOverview
@@ -393,11 +396,14 @@ Update-PlToggles
 foreach ($g in @('GridChecks', 'GridTop', 'GridToggles')) {
     $col = $c[$g].Columns[0]
     if ([string]$col.Header -cne 'Hardened' -or $col -isnot [System.Windows.Controls.DataGridTemplateColumn] -or $null -eq $col.CellTemplate) { $g + ': the first column is not the Hardened box'; continue }
-    $cb = $col.CellTemplate.LoadContent()
-    if ($cb -isnot [System.Windows.Controls.CheckBox]) { $g + ': the Hardened cell is not a tick box'; continue }
+    $edge = $col.CellTemplate.LoadContent()
+    $cb = $edge.Child
+    if ($edge -isnot [System.Windows.Controls.Border] -or $cb -isnot [System.Windows.Controls.CheckBox]) { $g + ': the Hardened cell is not a tick box in a frame'; continue }
+    $b = [System.Windows.Data.BindingOperations]::GetBinding($edge, [System.Windows.Controls.Border]::BorderThicknessProperty)
+    if ($null -eq $b -or [string]$b.Path.Path -cne 'SwitchEdge' -or $b.Mode -ne [System.Windows.Data.BindingMode]::OneWay) { $g + ': the frame of a tick is not bound to SwitchEdge, one way' }
     if (-not [System.Windows.Controls.ToolTipService]::GetShowOnDisabled($cb)) { $g + ': a box that cannot be clicked would not show its reason' }
     $paths = @{ IsChecked = [System.Windows.Controls.Primitives.ToggleButton]::IsCheckedProperty; IsEnabled = [System.Windows.UIElement]::IsEnabledProperty; ToolTip = [System.Windows.FrameworkElement]::ToolTipProperty }
-    $bound = @{ IsChecked = 'SwitchOn'; IsEnabled = 'SwitchCan'; ToolTip = 'SwitchTip' }
+    $bound = @{ IsChecked = 'SwitchShow'; IsEnabled = 'SwitchCan'; ToolTip = 'SwitchHint' }
     foreach ($k in @($paths.Keys)) {
         $b = [System.Windows.Data.BindingOperations]::GetBinding($cb, $paths[$k])
         if ($null -eq $b -or [string]$b.Path.Path -cne [string]$bound[$k]) { $g + ': ' + $k + ' of the box is not bound to ' + $bound[$k] }
@@ -417,86 +423,178 @@ $script:Ui.Window.Close()
         ($out -join "`n") | Should -Be 'done'
     }
 
-    It 'flips a setting from its tick box, a double-click or Enter, shows the items of a finding the same way, and opens the details window only for a row with neither' {
+    It 'ticks a setting from its Hardened box and starts nothing, counts the ticks in the bar, plans every tick in one review, and opens the details window on a double-click' {
         $out = Invoke-InSta -Body @'
 $script:Seen = New-Object System.Collections.Generic.List[string]
-function Start-PlJob { param([string]$Job, [hashtable]$JobArgs, [string]$Status = '') $script:Seen.Add(('job {0} mode={1} ids={2} quick={3}' -f $Job, [string]$JobArgs['Mode'], (@($JobArgs['CheckIds']) -join ','), [string]$JobArgs['Quick'])) }
+$script:Jobs = New-Object System.Collections.Generic.List[object]
+function Start-PlJob { param([string]$Job, [hashtable]$JobArgs, [string]$Status = '') $script:Seen.Add('job ' + $Job); $script:Jobs.Add(@{ Job = $Job; Args = $JobArgs; Status = $Status }) }
 function Show-PlItemWindow { param([string]$Kind, $Row, [string]$From = 'Checks') $script:Seen.Add(('details {0} {1}' -f $Kind, [string](Get-PlField $Row 'Id' ''))) }
 function Show-PlMessage { param([string]$Text, [string]$Title = 'Palisade', [string]$Buttons = 'OK', [string]$Icon = 'Information', [string]$Default = '') $script:Seen.Add('message ' + $Text); return 'OK' }
 New-PlMainWindow
 $script:Pl.IsAdmin = $true
 $c = $script:Ui.C
 $modes = @{ Harden = 'Recommended'; Default = 'Default'; Off = 'Off' }
-$done = @{}
-$flipped = 0; $opened = 0; $shown = 0
+function Invoke-TestClick {
+    param($Grid, $Row)
+    # As in the list: the cell template inside a presenter whose content is the row.
+    $cp = New-Object System.Windows.Controls.ContentPresenter
+    $cp.Content = $Row
+    $cp.ContentTemplate = $Grid.Columns[0].CellTemplate
+    $cp.Measure((New-Object System.Windows.Size(100, 40)))
+    $root = [System.Windows.Media.VisualTreeHelper]::GetChild($cp, 0)
+    $cb = $root.Child
+    $cb.IsChecked = -not [bool]$Row.SwitchShow
+    $ev = [pscustomobject]@{ OriginalSource = $cb; Handled = $false }
+    Invoke-PlSwitchClick -Grid $Grid -EventArgs $ev
+    return @{ Root = $root; Box = $cb; Event = $ev }
+}
+# Two rows of every kind of switch the corpus knows (to harden, back to the default, off, none), each of another check.
+$rows = New-Object System.Collections.Generic.List[object]
+$kinds = @{}
 foreach ($case in @($corpus.cases)) {
     if ([string]$case.Kind -ne 'Check' -or -not [bool]$case.IsAdmin -or [bool]$case.Busy -or [string]$case.From -ne 'Checks') { continue }
     $chk = Get-PlCheckById ([string]$case.Row.Id)
-    # A finding whose check flagged items: a double-click goes to the items.
-    $shows = (@($case.Expect | Where-Object { [string]$_.Id -eq 'ShowItems' -and [bool]$_.Enabled }).Count -gt 0)
-    $sig = [string]$case.Switch.Can + '|' + [string]$case.Switch.Id + '|' + [string]$shows + '|' + [string]$case.Switch.Tip.Substring(0, [Math]::Min(20, $case.Switch.Tip.Length))
-    if ($null -eq $chk -or $done.ContainsKey($sig)) { continue }
-    $done[$sig] = $true
+    $sig = [string]$case.Switch.Can + '|' + [string]$case.Switch.Id + '|' + [string]$case.Switch.On
+    if ($null -eq $chk -or [int]$kinds[$sig] -ge 2 -or @($rows | Where-Object { [string]$_.Id -eq [string]$case.Row.Id }).Count -gt 0) { continue }
+    $kinds[$sig] = 1 + [int]$kinds[$sig]
     $r = New-PlResult -Check $chk
     foreach ($f in @('Status', 'Current', 'CanHarden', 'CanDefault', 'CanOff', 'DefaultState', 'Targets')) { $r.$f = $case.Row.$f }
-    Set-PlResultsView -Items @($r)
+    $rows.Add($r)
+}
+Set-PlResultsView -Items $rows.ToArray()
+$switchable = New-Object System.Collections.Generic.List[object]
+foreach ($r in $rows) {
     $id = [string]$r.Id
-    $job = ('job PlanChecks mode={0} ids={1} quick={1}' -f $modes[[string]$case.Switch.Id], $id)
-    # 1. a double-click, or Enter: the default action of the row
+    $sw = Get-PlRowSwitch -Row $r -IsAdmin $true
+    # 1. a double-click or Enter: the details window, whatever the row offers
     $script:Seen.Clear()
-    Invoke-PlRowDefault -GridName 'GridChecks' -Row $r
-    if ([bool]$case.Switch.Can) {
-        $flipped++
-        if ($script:Seen.Count -ne 1 -or $script:Seen[0] -cne $job) { $sig + ': a double-click ran [' + ($script:Seen -join '; ') + '], expected [' + $job + ']' }
-    }
-    elseif ($shows) {
-        # No inventory in this window, so the command says so; the test after this one watches it land.
-        $shown++
-        if ($script:Seen.Count -ne 1 -or $script:Seen[0] -notlike 'message There is no inventory to show*') { $sig + ': a double-click on a finding with items ran [' + ($script:Seen -join '; ') + ']' }
+    Open-PlRowItem -GridName 'GridChecks' -Row $r
+    if ($script:Seen.Count -ne 1 -or $script:Seen[0] -cne ('details Check ' + $id)) { $id + ': a double-click ran [' + ($script:Seen -join '; ') + ']' }
+    # 2. a click on the box: a tick, nothing started, and the box shows the ticked position in a frame
+    $script:Seen.Clear()
+    $k = Invoke-TestClick -Grid $c.GridChecks -Row $r
+    if ($script:Seen.Count -ne 0) { $id + ': a click on the box ran [' + ($script:Seen -join '; ') + ']' }
+    if (-not $k.Event.Handled) { $id + ': the click was not marked as handled' }
+    $b = [System.Windows.Data.BindingOperations]::GetBinding($k.Box, [System.Windows.Controls.Primitives.ToggleButton]::IsCheckedProperty)
+    if ($null -eq $b -or [string]$b.Path.Path -cne 'SwitchShow') { $id + ': after a click the box no longer follows its row' }
+    if ($null -eq $c.GridChecks.SelectedItem -or [string]$c.GridChecks.SelectedItem.Id -cne $id) { $id + ': the clicked row is not selected' }
+    if ($sw.Can) {
+        $switchable.Add($r)
+        $t = $script:Ui.Ticks[$id]
+        if ($null -eq $t -or [bool]$t.Want -ne (-not [bool]$sw.On) -or [string]$t.Id -cne [string]$sw.Id) { $id + ': the tick is not the switch of the row' }
+        if ([bool]$r.SwitchShow -ne (-not [bool]$sw.On) -or -not [bool]$r.SwitchMark -or [string]$r.SwitchEdge -cne '2') { $id + ': the row shows ' + $r.SwitchShow + ', marked ' + $r.SwitchMark + ', edge ' + $r.SwitchEdge }
+        if ([string]$r.SwitchHint -cne [string]$script:PlSwitchText[('Ticked' + [string]$sw.Id)]) { $id + ': the tooltip of a ticked box says [' + $r.SwitchHint + ']' }
+        if ([bool]$k.Box.IsChecked -ne (-not [bool]$sw.On)) { $id + ': the box shows ' + $k.Box.IsChecked + ' after the tick' }
+        if ([string]$k.Root.BorderThickness -notlike '2*') { $id + ': the frame of the tick is ' + $k.Root.BorderThickness }
     }
     else {
-        $opened++
-        if ($script:Seen.Count -ne 1 -or $script:Seen[0] -cne ('details Check ' + $id)) { $sig + ': a double-click on a row without a switch ran [' + ($script:Seen -join '; ') + ']' }
+        if ($script:Ui.Ticks.Contains($id)) { $id + ': a row without a switch was ticked' }
+        if ([string]$c.TxtStatus.Text -cne ('Not ticked: ' + [string]$sw.Tip)) { $id + ': a row without a switch said [' + $c.TxtStatus.Text + ']' }
+        if ([bool]$k.Box.IsChecked -ne [bool]$r.SwitchOn -or [string]$k.Root.BorderThickness -notlike '0*') { $id + ': a box without a switch shows ' + $k.Box.IsChecked + ' in a frame of ' + $k.Root.BorderThickness }
     }
-    if (-not [bool]$case.Switch.Can) { continue }
-    # 2. a click on the box: it shows the row's state again, and the same plan starts
-    $cb = $c.GridChecks.Columns[0].CellTemplate.LoadContent()
-    $cb.DataContext = $r
-    $cb.IsChecked = -not [bool]$case.Switch.On
-    $script:Seen.Clear()
-    $ev = [pscustomobject]@{ OriginalSource = $cb; Handled = $false }
-    Invoke-PlSwitchClick -Grid $c.GridChecks -EventArgs $ev
-    if ($script:Seen.Count -ne 1 -or $script:Seen[0] -cne $job) { $sig + ': a click on the box ran [' + ($script:Seen -join '; ') + '], expected [' + $job + ']' }
-    if (-not $ev.Handled) { $sig + ': the click was not marked as handled' }
-    $b = [System.Windows.Data.BindingOperations]::GetBinding($cb, [System.Windows.Controls.Primitives.ToggleButton]::IsCheckedProperty)
-    if ($null -eq $b -or [string]$b.Path.Path -cne 'SwitchOn') { $sig + ': after a click the box no longer follows its row' }
-    if ($null -eq $c.GridChecks.SelectedItem -or [string]$c.GridChecks.SelectedItem.Id -cne $id) { $sig + ': the clicked row is not selected' }
-    # 3. while a task runs: nothing starts, and the status bar says why
-    $script:Ui.Busy = $true
-    $script:Seen.Clear()
-    $c.TxtStatus.Text = ''
-    Invoke-PlRowDefault -GridName 'GridChecks' -Row $r
-    $script:Ui.Busy = $false
-    if ($script:Seen.Count -ne 0 -or [string]$c.TxtStatus.Text -cne [string]$script:PlBusyWhy) { $sig + ': with a task running a double-click ran [' + ($script:Seen -join '; ') + '] and said [' + $c.TxtStatus.Text + ']' }
 }
-# a click on a column header is a button click too, and is not a switch
+$n = $switchable.Count
+if ($n -lt 6 -or $rows.Count -lt 10) { 'only ' + $n + ' rows with a switch of ' + $rows.Count + ' rows were tried' }
+# 3. the bar counts the ticks
+if ($c.BarTicks.Visibility -ne [System.Windows.Visibility]::Visible -or [string]$c.TxtTicks.Text -notlike ('{0} change(s) ticked: *Nothing is written until you apply them in the review.' -f $n)) { 'the bar says [' + $c.TxtTicks.Text + '] and is ' + $c.BarTicks.Visibility }
+# 4. a second click takes the tick away and the box shows what was read; a third one ticks it again, also while a task runs
+$first = $switchable[0]
+$fid = [string]$first.Id
+$k = Invoke-TestClick -Grid $c.GridChecks -Row $first
+if ($script:Ui.Ticks.Contains($fid) -or [bool]$first.SwitchShow -ne [bool]$first.SwitchOn -or [string]$first.SwitchEdge -cne '0' -or [string]$first.SwitchHint -cne [string]$first.SwitchTip -or [bool]$k.Box.IsChecked -ne [bool]$first.SwitchOn) { 'a second click did not take the tick away' }
+if ([string]$c.TxtTicks.Text -notlike ('{0} change(s) ticked:*' -f ($n - 1))) { 'after a tick was taken away the bar says [' + $c.TxtTicks.Text + ']' }
+$script:Ui.Busy = $true
+$script:Seen.Clear()
+$k = Invoke-TestClick -Grid $c.GridChecks -Row $first
+$script:Ui.Busy = $false
+if (-not $script:Ui.Ticks.Contains($fid) -or $script:Seen.Count -ne 0) { 'while a task runs a click did not tick, or ran [' + ($script:Seen -join '; ') + ']' }
+Set-PlBusy -Busy $true
+if ($c.BtnTickReview.IsEnabled) { 'Review and apply can be clicked while a task runs' }
+Set-PlBusy -Busy $false
+if (-not $c.BtnTickReview.IsEnabled) { 'Review and apply stays off after the task' }
+# 5. Quick hardening: its row of a check changes the tick of that check, and both lists show the same tick
+Update-PlToggles
+$trows = @(@($c.GridToggles.ItemsSource) | Where-Object { [bool]$_.SwitchCan })
+if ($trows.Count -lt 1) { 'Quick hardening lists no row with a switch' }
+else {
+    $trow = $trows[0]
+    $tid = [string]$trow.CheckId
+    $tr = @($script:Ui.Results | Where-Object { [string]$_.Id -eq $tid })[0]
+    $was = $script:Ui.Ticks.Contains($tid)
+    if ([string]$trow.SwitchEdge -cne [string]$tr.SwitchEdge -or [bool]$trow.SwitchShow -ne [bool]$tr.SwitchShow) { 'Quick hardening does not show the tick of ' + $tid }
+    $script:Seen.Clear()
+    $k = Invoke-TestClick -Grid $c.GridToggles -Row $trow
+    if ($script:Ui.Ticks.Contains($tid) -eq $was -or [string]$trow.SwitchEdge -cne [string]$tr.SwitchEdge -or [bool]$trow.SwitchShow -ne [bool]$tr.SwitchShow) { 'Quick hardening: a click did not change the tick of ' + $tid + ' in both lists' }
+    if ($script:Seen.Count -ne 0) { 'Quick hardening: a click ran [' + ($script:Seen -join '; ') + ']' }
+    $k = Invoke-TestClick -Grid $c.GridToggles -Row $trow
+    if ($script:Ui.Ticks.Contains($tid) -ne $was) { 'Quick hardening: a second click did not give the tick of ' + $tid + ' back' }
+    Update-PlToggles
+    if ([string]@(@($c.GridToggles.ItemsSource) | Where-Object { [string]$_.CheckId -eq $tid })[0].SwitchEdge -cne [string]$tr.SwitchEdge) { 'Quick hardening: the tick of ' + $tid + ' is lost when the tab is filled again' }
+}
+# 6. Review and apply: one plan of every tick by mode; a tick whose check is not listed any more goes, and the status says so
+$expected = @{}
+foreach ($key in @($script:Ui.Ticks.Keys)) { $expected[[string]$key] = $modes[[string]$script:Ui.Ticks[$key].Id] }
+$script:Ui.Ticks['NO-SUCH-CHECK'] = @{ Want = $true; Id = 'Harden' }
+$script:Seen.Clear()
+$script:Jobs.Clear()
+Start-PlTickReview
+if ($script:Jobs.Count -ne 1 -or [string]$script:Jobs[0].Job -cne 'PlanTicks') { 'Review and apply ran [' + ($script:Seen -join '; ') + ']' }
+else {
+    $a = $script:Jobs[0].Args
+    $got = @{}
+    foreach ($g in @($a.Groups)) { foreach ($i in @($g.CheckIds)) { $got[[string]$i] = [string]$g.Mode } }
+    if ($got.Count -ne $expected.Count -or @($expected.Keys | Where-Object { $got[$_] -cne $expected[$_] }).Count -ne 0) { 'the plan has [' + (($got.Keys | Sort-Object | ForEach-Object { $_ + '=' + $got[$_] }) -join ', ') + '], the ticks are [' + (($expected.Keys | Sort-Object | ForEach-Object { $_ + '=' + $expected[$_] }) -join ', ') + ']' }
+    if ((@(@($a.Groups) | ForEach-Object { [string]$_.Mode } | Sort-Object) -join ',') -cne 'Default,Off,Recommended') { 'the plan is not one group per mode: [' + (@(@($a.Groups) | ForEach-Object { [string]$_.Mode }) -join ',') + ']' }
+    if (-not [bool]$a.Ticked -or @($a.CheckIds).Count -ne $expected.Count -or [string]$a.Quick -cne ('{0} ticked settings' -f $expected.Count)) { 'the plan is not marked as the ticks: ticked ' + $a.Ticked + ', ' + @($a.CheckIds).Count + ' ids, quick [' + $a.Quick + ']' }
+    if ([string]$script:Jobs[0].Status -notlike '*1 tick(s) were taken away*') { 'the tick of a check that is not listed went without a word: [' + $script:Jobs[0].Status + ']' }
+}
+if ($script:Ui.Ticks.Contains('NO-SUCH-CHECK') -or $script:Ui.Ticks.Count -ne $expected.Count) { 'Review and apply took away the wrong ticks' }
+# 7. the review of the ticks: Cancel keeps them, Apply takes the ticks of the plan away
+function New-PlReviewWindow {
+    param($Plan)
+    $win = [pscustomobject]@{ Owner = $null } | Add-Member -MemberType ScriptMethod -Name ShowDialog -Value { $script:Answer } -PassThru
+    return @{ Window = $win; C = @{ ChkRestorePoint = [pscustomobject]@{ IsChecked = $false } }; Items = @($Plan.Items); Title = [string]$Plan.Title; Quick = [string]$Plan.Quick }
+}
+$target = [pscustomobject]@{ kind = 'Registry'; path = 'HKLM:\SOFTWARE\PalisadeTest'; name = 'Value'; type = 'DWord' }
+$before = [pscustomobject]@{ Exists = $false; KeyExists = $false; Type = $null; Data = $null }
+$after = [pscustomobject]@{ Exists = $true; Type = 'DWord'; Data = 1 }
+$item = New-PlPlanItem -Target $target -Before $before -Desired $after -Action 'Harden' -CheckId $fid -Title 'A ticked change' -Source 'Ticked to harden'
+$plan = @{ Items = @($item); Title = 'Review the ticked changes'; Label = 'Ticked changes'; RecheckIds = @(); Quick = 'x'; CheckIds = @($expected.Keys); Ticked = $true }
+$script:Answer = $false
+$script:Jobs.Clear()
+Show-PlReview -Plan $plan
+if ($script:Ui.Ticks.Count -ne $expected.Count -or $script:Jobs.Count -ne 0) { 'Cancel in the review took ticks away or started [' + ($script:Seen -join '; ') + ']' }
+$script:Answer = $true
+Show-PlReview -Plan $plan
+if ($script:Jobs.Count -ne 1 -or [string]$script:Jobs[0].Job -cne 'Apply') { 'Apply in the review started [' + ($script:Seen -join '; ') + ']' }
+if ($script:Ui.Ticks.Count -ne 0 -or $c.BarTicks.Visibility -ne [System.Windows.Visibility]::Collapsed) { 'Apply in the review left ' + $script:Ui.Ticks.Count + ' tick(s)' }
+if ([string]$first.SwitchEdge -cne '0' -or [bool]$first.SwitchShow -ne [bool]$first.SwitchOn) { 'after Apply a row still shows its tick' }
+# A plan of ticks that turned out empty (the settings changed after they were read): the ticks go, the rows are read again.
+foreach ($r in @($switchable[3], $switchable[4])) { [void](Switch-PlTick -Row $r) }
+$both = @([string]$switchable[3].Id, [string]$switchable[4].Id)
+$script:Ui.PendingJobs.Clear()
+Show-PlReview -Plan @{ Items = @(); Title = 'x'; Label = 'x'; RecheckIds = @(); Quick = '2 ticked settings'; CheckIds = $both; Ticked = $true }
+if ($script:Ui.Ticks.Count -ne 0 -or $script:Ui.PendingJobs.Count -ne 1 -or [string]$script:Ui.QuickNote -cne ('Nothing to change for {0}: they are already in that state. The rows were read again.' -f ($both -join ', '))) { 'an empty plan of two ticks left ' + $script:Ui.Ticks.Count + ' tick(s) and said [' + $script:Ui.QuickNote + ']' }
+# 8. a tick the next reading makes pointless goes: the setting is already there, or the row has no switch now
+$r2 = $switchable[1]
+$id2 = [string]$r2.Id
+$script:Ui.Ticks[$id2] = @{ Want = [bool]$r2.SwitchOn; Id = 'Harden' }
+Set-PlRowSwitch -Row $r2
+if ($script:Ui.Ticks.Contains($id2)) { 'a tick of the position the setting already has was kept' }
+[void](Switch-PlTick -Row $r2)
+if (-not $script:Ui.Ticks.Contains($id2)) { 'Switch-PlTick did not tick a row with a switch' }
+$script:Pl.IsAdmin = $false
+Set-PlRowSwitch -Row $r2
+$script:Pl.IsAdmin = $true
+if ($script:Ui.Ticks.Contains($id2) -or [bool]$r2.SwitchMark) { 'a tick was kept on a row that has no switch now' }
+# 9. Clear ticks takes every tick away and says so
+foreach ($r in @($switchable[0], $switchable[2])) { [void](Switch-PlTick -Row $r) }
+Invoke-PlUiAction -Name 'BtnTickClear'
+if ($script:Ui.Ticks.Count -ne 0 -or $c.BarTicks.Visibility -ne [System.Windows.Visibility]::Collapsed -or [string]$c.TxtStatus.Text -notlike 'Took away 2 tick(s).*') { 'Clear ticks left ' + $script:Ui.Ticks.Count + ' and said [' + $c.TxtStatus.Text + ']' }
+# 10. a click that is not on a tick box (a column header is a button too) ticks nothing
 $script:Seen.Clear()
 Invoke-PlSwitchClick -Grid $c.GridChecks -EventArgs ([pscustomobject]@{ OriginalSource = (New-Object System.Windows.Controls.Button); Handled = $false })
-if ($script:Seen.Count -ne 0) { 'a click that is not on a tick box ran [' + ($script:Seen -join '; ') + ']' }
-# Quick hardening: the row of a toggle flips the check it stands for
-$tchk = @((Get-PlCatalog).checks | Where-Object { [string](Get-PlField $_ 'toggle' '') }) | Select-Object -First 1
-$tcase = @($corpus.cases | Where-Object { [string]$_.Kind -eq 'Check' -and [bool]$_.IsAdmin -and [string]$_.Switch.Id -eq 'Harden' -and @($_.Row.Targets).Count -eq 1 }) | Select-Object -First 1
-$tr = New-PlResult -Check $tchk
-foreach ($f in @('Status', 'Current', 'CanHarden', 'CanDefault', 'CanOff', 'DefaultState', 'Targets')) { $tr.$f = $tcase.Row.$f }
-Set-PlResultsView -Items @($tr)
-Update-PlToggles
-$trow = @($c.GridToggles.ItemsSource)[0]
-$sw = Get-PlRowSwitch -Row $tr -IsAdmin $true
-$script:Seen.Clear()
-Invoke-PlRowDefault -GridName 'GridToggles' -Row $trow
-if ($sw.Can) { if ($script:Seen.Count -ne 1 -or $script:Seen[0] -notlike ('job PlanChecks mode=* ids=' + [string]$tr.Id + ' quick=' + [string]$tr.Id)) { 'Quick hardening: a double-click ran [' + ($script:Seen -join '; ') + ']' } }
-elseif ($script:Seen.Count -ne 1 -or $script:Seen[0] -cne ('details Check ' + [string]$tr.Id)) { 'Quick hardening: a row without a switch ran [' + ($script:Seen -join '; ') + ']' }
-if ($flipped -lt 3 -or $opened -lt 5 -or $shown -lt 1) { 'only ' + $flipped + ' rows with a switch, ' + $opened + ' without one and ' + $shown + ' findings with items were tried' }
+if ($script:Seen.Count -ne 0 -or $script:Ui.Ticks.Count -ne 0) { 'a click that is not on a tick box did something' }
 $script:Ui.Window.Close()
 'done'
 '@
@@ -543,17 +641,17 @@ if ($shown.Count -ne 3) { 'the list shows ' + $shown.Count + ' items, 3 are flag
 if ($sel.Count -ne 3 -or @($sel | Where-Object { @($_.Findings) -notcontains 'PERS-ASEP' }).Count -ne 0) { $sel.Count.ToString() + ' items are selected; the 3 flagged ones should be' }
 if ([string]$c.TxtStatus.Text -notlike 'Showing the 3 item(s) flagged by PERS-ASEP, selected.*') { 'the status bar says [' + $c.TxtStatus.Text + ']' }
 if ($script:Seen.Count -ne 0) { 'a message box opened: ' + ($script:Seen -join '; ') }
-# The same from the row itself: a double-click or Enter on the finding, also while a task runs (it changes nothing).
+# The same while a task runs: showing the items changes nothing, so it is not held back.
 Set-PlResultsView -Items @($row)
 $c.Tabs.SelectedIndex = 1
 $c.GridInv.UnselectAll()
 $c.TxtInvSearch.Text = ''
 $c.TxtStatus.Text = ''
 $script:Ui.Busy = $true
-Invoke-PlRowDefault -GridName 'GridChecks' -Row $row
+Invoke-PlItemCommand -Command $cmd -Kind 'Check' -Row $row
 $script:Ui.Busy = $false
-if ([int]$c.Tabs.SelectedIndex -ne 3 -or @($c.GridInv.SelectedItems).Count -ne 3 -or [string]$c.TxtStatus.Text -notlike 'Showing the 3 item(s) flagged by PERS-ASEP, selected.*') { 'a double-click on the finding did not land on its items: tab ' + $c.Tabs.SelectedIndex + ', ' + @($c.GridInv.SelectedItems).Count + ' selected, status [' + $c.TxtStatus.Text + ']' }
-if ($script:Seen.Count -ne 0) { 'a double-click on the finding opened: ' + ($script:Seen -join '; ') }
+if ([int]$c.Tabs.SelectedIndex -ne 3 -or @($c.GridInv.SelectedItems).Count -ne 3 -or [string]$c.TxtStatus.Text -notlike 'Showing the 3 item(s) flagged by PERS-ASEP, selected.*') { 'while a task runs, Show the flagged items did not land on them: tab ' + $c.Tabs.SelectedIndex + ', ' + @($c.GridInv.SelectedItems).Count + ' selected, status [' + $c.TxtStatus.Text + ']' }
+if ($script:Seen.Count -ne 0) { 'while a task runs, Show the flagged items opened: ' + ($script:Seen -join '; ') }
 # Nothing flagged: the command is listed with the reason and cannot run.
 foreach ($st in @('Pass', 'Info', 'Error', 'N/A')) {
     Set-PlResultStatus $row $st
@@ -749,7 +847,7 @@ $before = [pscustomobject]@{ Exists = $false; KeyExists = $false; Type = $null; 
 $after = [pscustomobject]@{ Exists = $true; Type = 'DWord'; Data = 1 }
 $one = New-PlPlanItem -Target $target -Before $before -Desired $after -Action 'Harden' -CheckId 'NET-LLMNR' -Title 'The title of the one change' -Source 'Harden selected' -Note 'A note for the reviewer.' -Impact 'Low'
 $w = New-PlReviewWindow -Plan @{ Items = @($one); Title = 'Set to the recommended value: NET-LLMNR'; RecheckIds = @('NET-LLMNR'); Quick = 'NET-LLMNR' }
-if ([string]$w.Window.Title -cne 'Set to the recommended value: NET-LLMNR') { 'the dialog is titled [' + $w.Window.Title + ']' }
+if ([string]$w.Window.Title -cne 'Set to the recommended value: NET-LLMNR' -or [string]$w.C.TxtReviewTitle.Text -cne [string]$w.Window.Title) { 'the dialog is titled [' + $w.Window.Title + '], and its title line says [' + $w.C.TxtReviewTitle.Text + ']' }
 if ([int]$w.C.GridPlan.SelectedIndex -ne 0) { 'the one change of the plan is not selected' }
 if ([string]$w.C.TxtReviewNote.Text -notlike '*The title of the one change*A note for the reviewer.*') { 'the note of the one change is not shown: [' + $w.C.TxtReviewNote.Text + ']' }
 if ($null -eq $one.PSObject.Properties['CanTick']) { 'the change does not say whether it can be ticked' }
@@ -891,22 +989,16 @@ Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue
         ($out -join "`n") | Should -Be 'done'
     }
 
-    It 'builds the context menu of a row: first and in bold what a double-click does (a flip, the items of a finding, or the details window), then only commands that can run, each with a tooltip' {
+    It 'builds the context menu of a row: first and in bold what a double-click does (the details window), then only commands that can run, each with a tooltip' {
         $out = Invoke-InSta -Body @'
 $script:Ui = @{ Busy = $false; ItemText = ''; ItemChoice = $null; ItemOpen = $false; C = @{}; Results = @() }
 $script:Pl.IsAdmin = $true
 $grids = @{ Check = 'GridChecks'; Inventory = 'GridInv'; Entry = 'GridEntries'; Batch = 'GridBatches'; Drift = 'GridDrift' }
 $seen = @{}
 $menus = 0
-$flips = 0
 foreach ($case in @($corpus.cases)) {
     if ([bool]$case.Busy -or -not [bool]$case.IsAdmin -or [string]$case.From -notin @('', 'Checks')) { continue }
-    # What a double-click runs: the switch of a setting that has one, the items of a finding that flagged some,
-    # the details window for every other row.
-    $flip = ''
-    if ([string]$case.Kind -eq 'Check' -and [bool]$case.Switch.Can) { $flip = [string]$case.Switch.Id }
-    elseif ([string]$case.Kind -eq 'Check' -and @($case.Expect | Where-Object { [string]$_.Id -eq 'ShowItems' -and [bool]$_.Enabled }).Count -gt 0) { $flip = 'ShowItems' }
-    $sig = [string]$case.Kind + '|' + (@($case.Expect | ForEach-Object { [string]$_.Id + [string]$_.Enabled }) -join ',') + '|' + $flip
+    $sig = [string]$case.Kind + '|' + (@($case.Expect | ForEach-Object { [string]$_.Id + [string]$_.Enabled }) -join ',')
     if ($seen.ContainsKey($sig)) { continue }
     $seen[$sig] = $true
     $g = New-Object System.Windows.Controls.DataGrid
@@ -920,18 +1012,17 @@ foreach ($case in @($corpus.cases)) {
     $can = @($case.Expect | Where-Object { [bool]$_.Enabled })
     if ($items.Count -ne ($can.Count + 1)) { $sig + ': ' + $items.Count + ' menu items for ' + $can.Count + ' commands that can run'; continue }
     $heads = New-Object System.Collections.Generic.List[string]
-    if ($flip) { $heads.Add(([string]@($can | Where-Object { [string]$_.Id -eq $flip })[0].Label).Replace('_', '__')); $flips++ }
     $heads.Add('Details and actions')
-    foreach ($e in $can) { if (-not $flip -or [string]$e.Id -ne $flip) { $heads.Add(([string]$e.Label).Replace('_', '__')) } }
+    foreach ($e in $can) { $heads.Add(([string]$e.Label).Replace('_', '__')) }
     for ($i = 0; $i -lt $heads.Count; $i++) {
         if ([string]$items[$i].Header -cne $heads[$i]) { $sig + ': item ' + $i + ' is [' + $items[$i].Header + '], expected [' + $heads[$i] + ']' }
         if ([string]::IsNullOrWhiteSpace([string]$items[$i].ToolTip)) { $sig + ': item ' + $i + ' has no tooltip' }
         if (($items[$i].FontWeight -eq [System.Windows.FontWeights]::Bold) -ne ($i -eq 0)) { $sig + ': item ' + $i + ' bold: ' + ($items[$i].FontWeight -eq [System.Windows.FontWeights]::Bold) + ' (only the first item, what a double-click does, is bold)' }
     }
-    if ($flip -and [string]$items[0].ToolTip -notlike 'The same as a double-click*') { $sig + ': the default command does not say it is what a double-click does' }
+    if ([string]$items[0].ToolTip -notlike '*The same as a double-click or Enter.') { $sig + ': Details and actions does not say it is what a double-click does' }
 }
-if ($flips -lt 4) { 'only ' + $flips + ' menus of a row with a default command of its own were built' }
-if (-not $seen.Keys.Where({ $_ -like '*|ShowItems' })) { 'no menu of a finding with flagged items was built' }
+if (-not $seen.Keys.Where({ $_ -like '*ShowItemsTrue*' })) { 'no menu of a finding with flagged items was built' }
+if (-not $seen.Keys.Where({ $_ -like 'Check|*HardenTrue*' })) { 'no menu of a setting that can be hardened was built' }
 $g = New-Object System.Windows.Controls.DataGrid
 $g.Name = 'GridChecks'
 $g.ContextMenu = New-Object System.Windows.Controls.ContextMenu
