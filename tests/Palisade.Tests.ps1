@@ -2343,6 +2343,7 @@ Describe 'Reads that hang have a limit, a read that failed is read once, and a s
         Mock Invoke-PlSignaturePrefetch { return }
         Mock Add-PlWritableChecks { return }
         Mock Get-PlSignatureInfo { [pscustomobject]@{ Origin = 'Unsigned'; Signer = ''; Status = 'NotSigned'; Company = '' } }
+        Mock Get-PlServiceManagerState { 'Unknown' }
         $items = @(Get-PlInvServices)
         $items.Count | Should -Be 2
         $h = $items | Where-Object Name -eq 'Hidden (not listed by the service manager)'
@@ -2354,6 +2355,87 @@ Describe 'Reads that hang have a limit, a read that failed is read once, and a s
         $h.Detail | Should -Match 'sc\.exe sdshow Hidden'
         $h.NonDefault | Should -BeTrue
         @($h.Actions).Count | Should -Be 0 -Because 'the service manager that would change it does not list it'
+    }
+    It 'tells a service hidden by its permissions from one written into the registry directly, and leaves a Windows service that its own permissions hide as Info' -TestCases @(
+        @{ Scm = 'NotInstalled'; Origin = 'Unsigned'; Sev = 'High'; Finding = $true; Why = 'written into the registry directly'; Detail = 'sc\.exe query Hidden answers 1060' }
+        @{ Scm = 'Known'; Origin = 'Unsigned'; Sev = 'High'; Finding = $true; Why = 'hides from this account by its permissions'; Detail = 'the service manager knows it' }
+        @{ Scm = 'Known'; Origin = 'Windows'; Sev = 'Info'; Finding = $false; Why = 'Windows service that its own permissions keep from this account'; Detail = 'Its program is part of Windows' }
+        @{ Scm = 'NotInstalled'; Origin = 'Windows'; Sev = 'High'; Finding = $true; Why = 'written into the registry directly'; Detail = 'answers 1060' }
+    ) {
+        param($Scm, $Origin, $Sev, $Finding, $Why, $Detail)
+        Mock Get-PlServiceTable { $t = New-PlMap; return $t }
+        Mock Get-PlUnlistedServices { [pscustomobject]@{ Name = 'Hidden'; Key = 'HKLM\SYSTEM\CurrentControlSet\Services\Hidden'; Image = 'C:\Windows\system32\svchost.exe -k hidden -p'; Type = 16; Start = 'Manual' } }
+        Mock Get-PlServiceDll { 'C:\Windows\System32\hidden.dll' }
+        Mock Invoke-PlSignaturePrefetch { return }
+        Mock Add-PlWritableChecks { return }
+        Mock Get-PlSignatureInfo { [pscustomobject]@{ Origin = $Origin; Signer = $(if ($Origin -eq 'Windows') { 'Microsoft Windows' } else { '' }); Status = $(if ($Origin -eq 'Windows') { 'Valid' } else { 'NotSigned' }); Company = '' } }
+        Mock Get-PlServiceManagerState { $Scm }
+        $h = @(Get-PlInvServices) | Where-Object Name -eq 'Hidden (not listed by the service manager)'
+        $h.Path | Should -BeExactly 'C:\Windows\System32\hidden.dll'
+        $h.Severity | Should -Be $Sev
+        ([string]$h.FindingText -match 'PERS-SERVICES') | Should -Be $Finding
+        $h.NonDefault | Should -Be $Finding
+        (@($h.ReasonList) -join ' | ') | Should -Match ([regex]::Escape($Why))
+        $h.Detail | Should -Match $Detail
+    }
+    It 'keeps a hidden service High when <What>, though its program is part of Windows' -TestCases @(
+        @{ What = 'it runs a Windows program with a payload'; Image = 'C:\Windows\System32\cmd.exe /c C:\ProgramData\p.exe'; Dll = ''; Path = 'C:\Windows\System32\cmd.exe' }
+        @{ What = 'the service host loads its DLL from a folder users write to'; Image = 'C:\Windows\system32\svchost.exe -k hidden -p'; Dll = 'C:\Users\Public\hidden.dll'; Path = 'C:\Users\Public\hidden.dll' }
+        @{ What = 'the service host has no DLL to judge'; Image = 'C:\Windows\system32\svchost.exe -k hidden -p'; Dll = ''; Path = 'C:\Windows\system32\svchost.exe' }
+    ) {
+        param($What, $Image, $Dll, $Path)
+        $script:HiddenImage = $Image; $script:HiddenDll = $Dll
+        Mock Get-PlServiceTable { $t = New-PlMap; return $t }
+        Mock Get-PlUnlistedServices { [pscustomobject]@{ Name = 'Hidden'; Key = 'HKLM\SYSTEM\CurrentControlSet\Services\Hidden'; Image = $script:HiddenImage; Type = 16; Start = 'Auto' } }
+        Mock Get-PlServiceDll { $script:HiddenDll }
+        Mock Invoke-PlSignaturePrefetch { return }
+        Mock Add-PlWritableChecks { return }
+        Mock Get-PlSignatureInfo { [pscustomobject]@{ Origin = 'Windows'; Signer = 'Microsoft Windows'; Status = 'Valid'; Company = 'Microsoft Corporation' } }
+        Mock Get-PlServiceManagerState { 'Known' }
+        $h = @(Get-PlInvServices) | Where-Object Name -eq 'Hidden (not listed by the service manager)'
+        $h.Path | Should -Be $Path
+        $h.Severity | Should -Be 'High'
+        [string]$h.FindingText | Should -Match 'PERS-SERVICES'
+        (@($h.ReasonList) -join ' | ') | Should -Match 'hides from this account by its permissions'
+    }
+    It 'asks sc.exe and reads its exit code: 0 and 5 are a service the service manager knows, 1060 one it does not, anything else unknown' -TestCases @(
+        @{ Code = 0; Want = 'Known' }, @{ Code = 5; Want = 'Known' }, @{ Code = 1060; Want = 'NotInstalled' }, @{ Code = 1722; Want = 'Unknown' }
+    ) {
+        param($Code, $Want)
+        Mock Invoke-PlNative { [pscustomobject]@{ ExitCode = $Code; Output = [string[]]@() } }
+        Get-PlServiceManagerState -Name 'Svc' | Should -BeExactly $Want
+        Should -Invoke Invoke-PlNative -Times 1 -Exactly -ParameterFilter { $FilePath -like '*\sc.exe' -and ($Arguments -join ' ') -eq 'query Svc' }
+    }
+    It 'takes a firewall rule an app package declares for that package, not for any program' -Tag 'Windows' -Skip:($env:OS -ne 'Windows_NT') {
+        Mock Get-CimInstance { @() }
+        Mock Get-PlSelfProcessIds { @() }
+        Mock Get-NetTCPConnection { @() }
+        Mock Get-SmbShare { @() }
+        Mock Invoke-PlSignaturePrefetch { return }
+        Mock Get-PlSignatureInfo { [pscustomobject]@{ Origin = 'Unsigned'; Signer = ''; Status = 'NotSigned'; Company = '' } }
+        Mock Get-NetFirewallRule {
+            [pscustomobject]@{ Name = 'Microsoft.WindowsStore_8wekyb3d8bbwe-In-Allow-ServerCapability'; InstanceID = 'Pkg'; DisplayName = 'Microsoft Store'; Group = 'Microsoft Store'; Profile = 'Any'; PackageFamilyName = 'Microsoft.WindowsStore_8wekyb3d8bbwe' }
+            [pscustomobject]@{ Name = 'Open'; InstanceID = 'Open'; DisplayName = 'Open rule'; Group = ''; Profile = 'Any'; PackageFamilyName = '' }
+        }
+        Mock Get-NetFirewallApplicationFilter { [pscustomobject]@{ InstanceID = 'Pkg'; Program = 'Any' }; [pscustomobject]@{ InstanceID = 'Open'; Program = 'Any' } }
+        Mock Get-NetFirewallPortFilter { [pscustomobject]@{ InstanceID = 'Pkg'; LocalPort = 'Any'; Protocol = 'Any' }; [pscustomobject]@{ InstanceID = 'Open'; LocalPort = 'Any'; Protocol = 'Any' } }
+        Mock Get-NetFirewallAddressFilter { [pscustomobject]@{ InstanceID = 'Pkg'; RemoteAddress = 'Any' }; [pscustomobject]@{ InstanceID = 'Open'; RemoteAddress = 'Any' } }
+        $items = @(Get-PlInvNetwork | Where-Object Kind -eq 'FirewallRule')
+        $items.Count | Should -Be 2
+        $pkg = $items | Where-Object Name -eq 'Microsoft Store'
+        $pkg.Detail | Should -Match 'program App package Microsoft\.WindowsStore_8wekyb3d8bbwe'
+        $pkg.Path | Should -BeNullOrEmpty
+        (@($pkg.ReasonList) -join ' | ') | Should -Not -Match 'Allows any program'
+        $pkg.Findings | Should -Not -Contain 'FW-RULES'
+        $open = $items | Where-Object Name -eq 'Open rule'
+        (@($open.ReasonList) -join ' | ') | Should -Match 'Allows any program on any port from any address'
+        $open.Findings | Should -Contain 'FW-RULES'
+    }
+    It 'says Unknown and logs when sc.exe cannot be run' {
+        Mock Invoke-PlNative { throw 'Tool not found' }
+        Mock Write-PlLog { return }
+        Get-PlServiceManagerState -Name 'Svc' | Should -BeExactly 'Unknown'
+        Should -Invoke Write-PlLog -Times 1 -Exactly
     }
     It 'stops the parallel signature check at its time limit, keeps what was verified, and marks the rest as not verified until the next scan' {
         $dir = Join-Path $TestDrive 'sig'
