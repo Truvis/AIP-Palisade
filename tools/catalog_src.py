@@ -557,7 +557,7 @@ chk('NET-NBTNS', 'NET', 'NetBIOS name resolution disabled in the DNS client', 'H
     'EnableNetbios = 0', 'Not set: off on public networks, used on others (as 2)', 'Low', 'Legacy name resolution of devices without DNS entries stops working.', E,
     targets=[reg(r'HKLM\SYSTEM\CurrentControlSet\Services\Dnscache\Parameters', 'EnableNetbios', 0, eff=2)],
     toggle='NetBIOS name resolution off', applies={'minBuild': 22621},
-    basis='VERIFIED: Microsoft Networking blog (0 disabled, 1 allowed, 2 disabled on public networks; introduced in the Windows Insider builds of April 2022); Policy CSP ADMX_DnsClient DNS_Netbios (by default the DNS client disables NetBIOS name resolution on public networks); INFERENCE: first build 22621 (Windows 11 22H2), the release those Insider builds became, as neither page names a build', refs=[R_NBNS, R_DNSCLIENTCSP])
+    basis='VERIFIED: Microsoft Networking blog (0 disabled, 1 allowed, 2 disabled on public networks; introduced in the Windows Insider builds of April 2022); Policy CSP ADMX_DnsClient DNS_Netbios (by default the DNS client disables NetBIOS name resolution on public networks; applicable OS: Windows Insider Preview only, read 2026-12-12); INFERENCE: first build 22621 (Windows 11 22H2), the release those Insider builds became, as neither page names a build', refs=[R_NBNS, R_DNSCLIENTCSP])
 chk('NET-NETBT', 'NET', 'NetBIOS over TCP/IP disabled on every interface', 'Medium', ['T1557.001', 'T1046'],
     'NetBT keeps UDP 137/138 and TCP 139 open and answers name queries. Disabling it per interface removes the listener and the poisoning surface.',
     'NetbiosOptions = 2 on every Tcpip_{GUID} interface', '0 (use DHCP setting)', 'Medium',
@@ -1600,12 +1600,8 @@ R_CIS10 = 'https://www.cisecurity.org/benchmark/microsoft_windows_desktop'
 R_PSGP = 'https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/about/about_group_policy_settings'
 R_WERDUMP = 'https://learn.microsoft.com/en-us/windows/win32/wer/collecting-user-mode-dumps'
 R_RCG = 'https://learn.microsoft.com/en-us/windows/security/identity-protection/remote-credential-guard'
-R_PORTPROXY = 'https://learn.microsoft.com/en-us/windows-server/networking/technologies/netsh/netsh-interface-portproxy'
-R_T1090 = 'https://attack.mitre.org/techniques/T1090/001/'
-R_T1564 = 'https://attack.mitre.org/techniques/T1564/002/'
 R_T1003 = 'https://attack.mitre.org/techniques/T1003/001/'
 R_T1550 = 'https://attack.mitre.org/techniques/T1550/002/'
-R_TSADMX = 'https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-admx-terminalserver'
 R_IEFAQ = 'https://learn.microsoft.com/en-us/lifecycle/faq/internet-explorer-microsoft-edge'
 R_FECSP = 'https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-fileexplorer'
 
@@ -1691,40 +1687,12 @@ chk('CRED-LSADUMP', 'CRED', 'No dump of LSASS set up through crash reporting', '
     eval_='Test-PlLsassDumpConfig', admin=True,
     basis='VERIFIED: Collecting User-Mode Dumps (LocalDumps per program, DumpType 2 = full dump, dumps of system services under the system profile); Deep Instinct LSASS Shtinkering (needs LocalDumps DumpType 2); MITRE ATT&CK T1003.001; INFERENCE: SilentProcessExit ReportingMode 2 (local dump) with GlobalFlag 0x200',
     refs=[R_WERDUMP, 'https://github.com/deepinstinct/Lsass-Shtinkering', R_T1003])
-chk('ACCT-HIDDEN', 'ACCT', 'No local accounts hidden from the sign-in screen', 'High', ['T1564.002', 'T1136.001'],
-    'An account listed under Winlogon\\SpecialAccounts\\UserList with the value 0 does not appear on the sign-in screen or in the Settings account list. Attackers hide the accounts they create this way, often as members of Administrators.',
-    'No account hidden, or only accounts you know of', 'No UserList key', 'None',
-    'Read-only. Find out who created the account and why it is hidden; disable or delete it in Local Users and Groups, then delete its UserList value.', N,
-    eval_='Test-PlHiddenAccounts',
-    basis='VERIFIED: MITRE ATT&CK T1564.002 (Hidden Users: the SpecialAccounts\\UserList value)', refs=[R_T1564])
-chk('NET-PORTPROXY', 'NET', 'No port forwarding rules (netsh interface portproxy)', 'Medium', ['T1090.001'],
-    'A portproxy rule makes the PC listen on a port and forward each connection to another address. Attackers use it to reach hosts behind the PC or to hide a remote access port; Windows keeps the rules in the registry and the IP Helper service applies them.',
-    'No rules', 'None', 'None',
-    'Read-only. Tools such as WSL setups and some VPN or developer tools add rules on purpose; remove the ones you do not know with netsh interface portproxy delete.', N,
-    eval_='Test-PlPortProxy',
-    basis='VERIFIED: netsh interface portproxy reference; MITRE ATT&CK T1090.001 (APT28 and Volt Typhoon use netsh portproxy); CISA AA23-144A (the PortProxy registry key); INFERENCE: one REG_SZ value per rule, listen address/port to connect address/port',
-    refs=[R_PORTPROXY, R_T1090, 'https://www.cisa.gov/news-events/cybersecurity-advisories/aa23-144a'])
-chk('RA-SHADOW', 'RA', 'Remote Desktop shadowing asks the user first', 'Medium', ['T1021.001', 'T1113'],
-    'Shadowing lets someone with access watch or take over the Remote Desktop session of a user. With "without the user\'s permission" (2 or 4) it happens silently, which attackers use to watch a user type and take over their session.',
-    'Shadow 0, 1 or 3 (no shadowing, or only with the user\'s permission)', 'Full control with the user\'s permission (1)', 'None',
-    'Read-only. Set the policy "Set rules for remote control of Remote Desktop Services user sessions" to a value that asks the user, or to no remote control.', N,
-    eval_='Test-PlRdpShadow',
-    basis='VERIFIED: Win32_TSRemoteControlSetting (levels 0 to 4); TerminalServer.admx on Windows 10 22H2 (value Shadow, computer and user policy); Group Policy wins over the connection setting, computer policy over user policy; Elastic detection rule for silent shadowing (2 and 4)',
-    refs=['https://learn.microsoft.com/en-us/windows/win32/termserv/win32-tsremotecontrolsetting', R_TSADMX,
-          'https://www.elastic.co/guide/en/security/current/potential-remote-desktop-shadowing-activity.html'])
 chk('PERS-DRIFT', 'PERS', 'Settings Palisade applied still hold (no drift)', 'Medium', ['T1685', 'T1112'],
     'Palisade writes down every change it makes. When a setting it applied has changed since, something else changed it back: Group Policy or MDM, another tool, an update, a person, or malware lowering a protection.',
     'Every setting is still as Palisade left it', 'n/a', 'None',
     'Read-only. Each changed setting is listed under Detail with what Palisade set and when. Find out what changed it before applying it again.', N,
     eval_='Test-PlJournalDrift', admin=True,
     basis='INFERENCE: the change journal of this PC (the state read back after each change) compared with the state now')
-chk('PERS-SAFEBOOT', 'PERS', 'Only Windows services start in Safe Mode', 'High', ['T1688', 'T1543.003'],
-    'Safe Mode starts only the services named under SafeBoot\\Minimal and SafeBoot\\Network, which leaves most security software out. Ransomware (REvil, LockBit 3.0, Black Basta and others) adds its own service there and restarts the PC in Safe Mode to encrypt files with nothing watching.',
-    'Every service in the Safe Mode lists is a Windows program', 'Windows services only', 'None',
-    'Read-only. Some security and backup software adds its own service on purpose; a service you do not know, an unsigned program or a missing one is the finding. Remove its key under SafeBoot in Registry Editor.', N,
-    eval_='Test-PlSafeBootServices', admin=True,
-    basis='VERIFIED: MITRE ATT&CK T1688 (Safe Mode Boot: services added to the Safe Mode list through the registry; AvosLocker, Black Basta, LockBit 3.0, REvil and others); INFERENCE: the SafeBoot\\Minimal and SafeBoot\\Network subkeys name the services and drivers that start (on the Windows 10 22H2 test PC every one with a program is a Windows binary)',
-    refs=['https://attack.mitre.org/techniques/T1688/'])
 chk('PRIV-SECLOGON', 'PRIV', 'Secondary Logon service disabled', 'Low', ['T1134.002'],
     'Secondary Logon starts programs under another account (Run as different user, runas.exe, CreateProcessWithLogonW). With stolen credentials it starts a program as that account without signing out; the DISA STIG requires it disabled.',
     'seclogon Disabled', 'Manual', 'Medium',
@@ -2039,7 +2007,7 @@ MSB_FIRST_BUILD = [
     (r'HKLM\Software\Policies\Microsoft\Windows\System', ['AllowCustomSSPsAPs'],
      22621, 'VERIFIED: LocalSecurityAuthority Policy CSP, AllowCustomSSPsAPs: Windows 11, version 22H2 [10.0.22621] and later', R_CSP + 'lsa'),
     (r'HKLM\Software\Policies\Microsoft\Windows NT\DNSClient', ['EnableNetbios'],
-     22621, 'VERIFIED: Microsoft Networking blog, a setting of the Windows 11 DNS client; INFERENCE: from Windows 11 22H2, the first release whose ADMX has it', R_NBNS),
+     22621, 'VERIFIED: Microsoft Networking blog, a setting of the Windows 11 DNS client brought in with the Insider builds of April 2022, after Windows 11 21H2 (22000) was released; Policy CSP ADMX_DnsClient lists DNS_Netbios for Windows Insider Preview only; INFERENCE: from Windows 11 22H2, the first release whose ADMX has it', R_NBNS),
     (r'HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\LAPS', ['BackupDirectory', 'ADBackupDSRMPassword', 'ADPasswordEncryptionEnabled'],
      17763, 'VERIFIED: Windows LAPS overview: Windows 10 and Windows Server 2019 from the update of April 11, 2023 on (see MSB_CONDITIONS for the update)', R_LAPS),
     (r'HKLM\SOFTWARE\Policies\Microsoft\Windows\AppPrivacy', ['LetAppsActivateWithVoiceAboveLock'],

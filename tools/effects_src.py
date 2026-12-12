@@ -715,16 +715,8 @@ V('CRED-RESTRICTEDADMIN', 'Checks that this PC does not accept Restricted Admin 
   'https://learn.microsoft.com/en-us/windows/security/identity-protection/remote-credential-guard')
 I('CRED-LSADUMP', 'Looks for crash reporting and silent process exit settings that write a memory dump of lsass.exe.',
   'Read-only. Deleting these keys stops the dumps; dump files already written stay where they are until deleted.')
-I('ACCT-HIDDEN', 'Lists accounts hidden from the sign-in screen through Winlogon SpecialAccounts UserList.',
-  'Read-only. Some products hide a service account of their own on purpose; deleting its value only shows it on the sign-in screen, while disabling it can stop that product.')
-I('NET-PORTPROXY', 'Lists the port forwarding rules of netsh interface portproxy.',
-  'Read-only. Deleting a rule closes the forwarded port at once; a tool that added it on purpose (a WSL or container setup, for example) stops being reachable through it.')
-I('RA-SHADOW', 'Reads which Remote Desktop shadowing rule applies: the policy, or else the RDP-Tcp setting.',
-  'Read-only. A value that asks the user means helpdesk staff who shadow sessions must wait for the user to accept.')
 I('PERS-DRIFT', 'Compares each setting Palisade changed on this PC, as read back after the change, with its state now.',
   'Read-only. Applying a setting again that Group Policy or MDM manages lasts only until their next refresh; change it there instead.')
-I('PERS-SAFEBOOT', 'Lists the services and drivers in the Safe Mode lists (SafeBoot Minimal and Network) whose program is not part of Windows.',
-  'Read-only. Deleting the key of a security product that added itself on purpose only means that product does not run in Safe Mode.')
 I('PRIV-SECLOGON', 'Stops and disables the Secondary Logon service.',
   'Run as different user, runas.exe and programs that start a part of themselves under another account stop working. Run as administrator (UAC) uses another service and keeps working.',
   'https://learn.microsoft.com/en-us/windows-server/security/windows-services/security-guidelines-for-disabling-system-services-in-windows-server')

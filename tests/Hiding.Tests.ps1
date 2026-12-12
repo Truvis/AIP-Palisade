@@ -191,6 +191,86 @@ Describe 'Hiding places: what each part judges (1.15.0)' {
     }
 }
 
+Describe 'Hiding places: what the Windows 10 detections of 1.20.0 added to them' {
+    # ACCT-HIDDEN, NET-PORTPROXY, RA-SHADOW and PERS-SAFEBOOT (1.20.0) read the same places as these checks; what
+    # they read that the hiding places did not came here in 1.22.0 (docs/REVIEW.md, 1.22.0).
+    It 'says whether IP Helper, which applies the port forwarding rules, runs: <Case>' -ForEach @(
+        @{ Case = 'running'; Svc = [pscustomobject]@{ Exists = $true; Status = 'Running'; Start = 'Automatic' }; Text = '^The IP Helper service \(iphlpsvc\), which applies the rules, is Running \(start type Automatic\)\. Removing' }
+        @{ Case = 'stopped'; Svc = [pscustomobject]@{ Exists = $true; Status = 'Stopped'; Start = 'Manual' }; Text = 'is Stopped \(start type Manual\)\. The rules take effect when it starts\. Removing' }
+        @{ Case = 'not installed'; Svc = [pscustomobject]@{ Exists = $false; Status = $null; Start = $null }; Text = 'is not installed: nothing applies them\. Removing' }
+    ) {
+        $script:IpSvc = $Svc
+        Mock Get-PlServiceState { $script:IpSvc }
+        Mock Get-PlRegSubKeyNames { @('v4tov4') } -ParameterFilter { $Path -eq 'HKLM\SYSTEM\CurrentControlSet\Services\PortProxy' }
+        Mock Get-PlRegSubKeyNames { @('tcp') } -ParameterFilter { $Path -like '*\PortProxy\v4tov4' }
+        Mock Get-PlRegValues {
+            [pscustomobject]@{ Name = '127.0.0.1/50999'; Type = 'String'; Data = '127.0.0.1/80' }
+            [pscustomobject]@{ Name = '127.0.0.1/50998'; Type = 'String'; Data = '127.0.0.1/81' }
+        }
+        $items = @(Get-PlHidePortProxy)
+        $items.Count | Should -Be 2
+        foreach ($i in $items) { $i.Detail | Should -Match $Text }
+        Should -Invoke Get-PlServiceState -Times 1 -Exactly
+    }
+    It 'says when a hidden account is a member of Administrators, by its SID or by its path on this PC' {
+        Mock Get-PlLocalUserTable {
+            [pscustomobject]@{ Name = 'support'; SID = 'S-1-5-21-1-2-3-1005'; Disabled = $false }
+            [pscustomobject]@{ Name = 'helpdesk'; SID = 'S-1-5-21-1-2-3-1006'; Disabled = $true }
+            [pscustomobject]@{ Name = 'backup'; SID = 'S-1-5-21-1-2-3-1007'; Disabled = $false }
+        }
+        Mock Get-PlRegValues {
+            [pscustomobject]@{ Name = 'support'; Type = 'DWord'; Data = 0 }
+            [pscustomobject]@{ Name = 'helpdesk'; Type = 'DWord'; Data = 0 }
+            [pscustomobject]@{ Name = 'backup'; Type = 'DWord'; Data = 0 }
+        }
+        # backup is in the group only as a domain account of the same name, which is another account.
+        Mock Get-PlAdminGroupMembers {
+            [pscustomobject]@{ Name = 'support'; Path = 'S-1-5-21-1-2-3-1005' }
+            [pscustomobject]@{ Name = 'helpdesk'; Path = ('WinNT://WORKGROUP/' + $env:COMPUTERNAME + '/helpdesk') }
+            [pscustomobject]@{ Name = 'backup'; Path = 'WinNT://CONTOSO/backup' }
+        }
+        $items = @(Get-PlHideAccounts)
+        @($items | ForEach-Object { '{0}={1}' -f $_.Name, $_.Severity }) | Should -Be @('support=High', 'helpdesk=Medium', 'backup=High')
+        @($items[0].ReasonList) -join ' ' | Should -Match 'and it is a member of Administrators'
+        @($items[1].ReasonList) -join ' ' | Should -Match '\(it is disabled\), and it is a member of Administrators'
+        @($items[2].ReasonList) -join ' ' | Should -Not -Match 'Administrators'
+        Should -Invoke Get-PlAdminGroupMembers -Times 1 -Exactly
+    }
+    It 'reads the shadowing rule of the user policy as well' {
+        Mock Get-PlServiceTable { @{} }
+        Mock Get-PlProfileDirs { @() }
+        Mock Test-PlOnDisk { $false }
+        Mock Get-PlRegValue { '' }
+        Mock Get-PlRegState { [pscustomobject]@{ Exists = $false; Type = ''; Data = $null } }
+        Mock Get-PlRegState { [pscustomobject]@{ Exists = $true; Type = 'DWord'; Data = 1 } } -ParameterFilter { $Path -eq 'HKLM\SOFTWARE\Policies\Microsoft\Windows NT\Terminal Services' -and $Name -eq 'Shadow' }
+        Mock Get-PlRegState { [pscustomobject]@{ Exists = $true; Type = 'DWord'; Data = 4 } } -ParameterFilter { $Path -eq 'HKCU\SOFTWARE\Policies\Microsoft\Windows NT\Terminal Services' -and $Name -eq 'Shadow' }
+        $items = @(Get-PlHideRemote)
+        $items.Count | Should -Be 1
+        $items[0].Name | Should -Be 'Remote Desktop shadowing without consent (4, user policy)'
+        $items[0].Location | Should -Be 'HKCU\SOFTWARE\Policies\Microsoft\Windows NT\Terminal Services [Shadow]'
+        $items[0].Severity | Should -Be 'Medium'
+        $items[0].Actions[0].Title | Should -Be 'Remove the shadowing policy'
+    }
+    It 'judges a Safe Mode service that svchost.exe hosts by its ServiceDll' -Skip:(-not $script:OnWindows) {
+        Mock Test-PlOnDisk { $false }
+        Mock Get-PlRegSubKeyNames { @('EvilSvc', 'WinSvc', 'Netlogon.sys') } -ParameterFilter { $Path -like '*\SafeBoot\Minimal' }
+        Mock Get-PlRegSubKeyNames { @() } -ParameterFilter { $Path -notlike '*\SafeBoot\Minimal' }
+        Mock Get-PlRegValue { $null }
+        Mock Get-PlRegValue { '%SystemRoot%\System32\svchost.exe -k netsvcs -p' } -ParameterFilter { $Name -eq 'ImagePath' -and ($Path -like '*\Services\EvilSvc' -or $Path -like '*\Services\WinSvc') }
+        Mock Get-PlRegValue { 'C:\ProgramData\Evil\evil.dll' } -ParameterFilter { $Path -like '*\Services\EvilSvc\Parameters' -and $Name -eq 'ServiceDll' }
+        Mock Get-PlRegValue { '%SystemRoot%\System32\winsvc.dll' } -ParameterFilter { $Path -like '*\Services\WinSvc' -and $Name -eq 'ServiceDll' }
+        Mock Get-PlRegState { [pscustomobject]@{ Exists = $false; Type = ''; Data = $null } }
+        Mock Get-PlSignatureInfo { [pscustomobject]@{ Origin = 'Windows'; Signer = 'Microsoft Windows' } }
+        Mock Get-PlSignatureInfo { [pscustomobject]@{ Origin = 'Unsigned'; Signer = '' } } -ParameterFilter { $Path -like '*evil.dll' }
+        $items = @(Get-PlHideEarlyBoot)
+        $items.Count | Should -Be 1
+        $items[0].Name | Should -Be 'Safe Mode (Minimal): EvilSvc'
+        $items[0].Path | Should -Be 'C:\ProgramData\Evil\evil.dll'
+        $items[0].Severity | Should -Be 'High'
+        $items[0].FindingText | Should -Be 'PERS-EARLYBOOT'
+    }
+}
+
 Describe 'Hiding places: the helpers that judge what is read (1.15.0)' {
     It 'tells a name one letter away from another' -ForEach @(
         @{ A = 'scvhost.exe'; B = 'svchost.exe'; Want = $true }

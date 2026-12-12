@@ -17,7 +17,7 @@ A route is {l: label, t: target, x: one or two sentences}. Targets:
                        Windows 10 and 11 is INFERENCE, so the window says so when the item does not open.
   <name>.msc           a management console in System32, opened with mmc.exe. INFERENCE: the file names are the
                        ones Windows ships; the window checks the file exists first (Home edition has no
-                       secpol.msc or lusrmgr.msc) and says so when it does not.
+                       secpol.msc or gpedit.msc) and says so when it does not.
   <name>.exe           a Windows tool by absolute path (System32, then the Windows folder).
   sysdir:<folder>      a folder under System32, opened in File Explorer.
   tab:inventory        the items behind an inventory finding, on the Running & persistence tab.
@@ -85,12 +85,7 @@ ROUTES = {
     'PLAT-SECSVC': [{'l': 'Open Windows Security', 't': WSEC, 'x': 'Device security, Core isolation details shows which protections run. What a service needs from the firmware is set in the firmware setup of the PC.'}],
     'CRED-RESTRICTEDADMIN': [{'l': 'Open Registry Editor', 't': 'regedit.exe', 'x': 'Delete the value DisableRestrictedAdmin under HKLM\\SYSTEM\\CurrentControlSet\\Control\\Lsa, or set it to 1, unless you connect to this PC with Remote Credential Guard or Restricted Admin on purpose.'}],
     'CRED-LSADUMP': [{'l': 'Open Registry Editor', 't': 'regedit.exe', 'x': 'Delete the keys and the value listed under Detail, then delete any dump files in the folders they name. Palisade removes values, not whole keys.'}],
-    'ACCT-HIDDEN': [{'l': 'Open Local Users and Groups', 't': 'lusrmgr.msc', 'x': 'Disable or delete the accounts listed under Detail that you do not know. Home edition has no such console: use net user in a prompt started as administrator.'},
-                    {'l': 'Open Registry Editor', 't': 'regedit.exe', 'x': 'Delete the value named after the account under HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Winlogon\\SpecialAccounts\\UserList to show it on the sign-in screen again.'}],
-    'NET-PORTPROXY': [{'l': 'Not changed by Palisade', 't': 'none', 'x': 'In a prompt started as administrator, netsh interface portproxy show all lists the rules and netsh interface portproxy delete v4tov4 listenport=<port> listenaddress=<address> removes one (v4tov6, v6tov4 or v6tov6 for the other kinds).'}],
-    'RA-SHADOW': [{'l': 'Open Registry Editor', 't': 'regedit.exe', 'x': 'Set Shadow to 0, 1 or 3 under HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows NT\\Terminal Services (the policy), or, with no policy, under HKLM\\SYSTEM\\CurrentControlSet\\Control\\Terminal Server\\WinStations\\RDP-Tcp.'}],
     'PERS-DRIFT': [{'l': 'Not changed from one place', 't': 'none', 'x': 'Each setting listed under Detail has its own row: apply it again there, or replay its entry on the Changes tab. If Group Policy or MDM manages the setting, change it there, or it changes back at the next refresh.'}],
-    'PERS-SAFEBOOT': [{'l': 'Open Registry Editor', 't': 'regedit.exe', 'x': 'Delete the key named after the service under HKLM\\SYSTEM\\CurrentControlSet\\Control\\SafeBoot\\Minimal or Network, as Detail says, once you know it is not your security software. Palisade removes values, not whole keys.'}],
     'NET-WPP': [{'l': 'Open Printers & scanners', 't': 'ms-settings:printers', 'x': 'Windows protected print mode is switched under Printer preferences on Windows versions that have it. The check is a review.'}],
 }
 
