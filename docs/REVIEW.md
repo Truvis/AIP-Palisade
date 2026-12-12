@@ -37,6 +37,12 @@ The request was "is there any windows 11 security checks, detections, baseline p
 
 ### Checked
 
+- Build on the Windows 11 24H2 VM (26100.4946, QEMU, workgroup), after 1.18.0 and main were merged in: every lint, harness and doccheck, 0 findings (item harness: 63,792 check rows, 601 checks); `tests/combo_harness.py` 0 problems; risk catalog 601 checks.
+- Pester on the same PC, elevated: Windows PowerShell 5.1, 6,349 passed, 0 failed, 1 skipped; PowerShell 7.7.1, 6,349 passed, 0 failed, 1 skipped.
+- Live, on the same PC, with the build of this release before the merges (the checks are unchanged by them), under Windows PowerShell 5.1 and PowerShell 7: 68 of 68 steps passed in each shell, and a full scan after each run matched the one before (0 checks differ). The checks Palisade can apply (PRIV-UIADESKTOP, NET-TLSKEYMIN, EXEC-EDGESSFILES, EXEC-EDGEPUA, LOG-AUD-WFP, AV-BRUTEFORCE, AV-REMOTEENC, RA-RDPLOCKDISC, NET-NTLMV1SSO, MSB-10232) were applied, scanned and restored. Values were set by hand and put back to see the check fail: UIAccess toggle allowed, Diffie-Hellman at 1024 (and both lengths at 3072 to see it pass), the BitLocker PIN exception, Recall export, Defender brute-force and remote encryption protection switched off and TLS parsing off (with Set-MpPreference), `BlockNtlmv1SSO` at 0, and the Application autologger session off. MSB-10815 passes at 10240 (TLS 1.2 and 1.3); MSB-10232 was already 1 here. PLAT-MITIGATIONS passes on this PC's stock settings. DATA-BLPINEXCEPT and DATA-RECALLEXPORT were seen failing but not passing with a set value (not set passes).
+- Applies that found the recommended value already in place (PRIV-UIADESKTOP and AV-BRUTEFORCE here) write no batch, so the test restores only a batch the apply created: the first run restored the last earlier batch instead, which undid two older test batches; they were re-applied from the journal and the next run checked it.
+- `HKLM\SYSTEM\CurrentControlSet\Control\WMI\Autologger\DefenderAuditLogger` refused a write from an elevated administrator ("Attempted to perform an unauthorized operation"), so LOG-AUTOLOGGER was tested live with the Application log session and in Pester with the Defender sessions.
+
 ## 1.18.0: settings Windows 11 added that Palisade did not read
 
 The request was "if 11 has more things we need to bring those in". Each setting was read on Microsoft Learn before it was added; the ones whose registry value Microsoft does not document were left out.
@@ -54,6 +60,10 @@ The request was "if 11 has more things we need to bring those in". Each setting 
 - DATA-DEVENC does not write the value back to 0: the page documents only 1.
 
 ### Checked
+
+- Build on the Windows 11 24H2 VM (26100.4946, QEMU, workgroup), after main (1.16.0, 1.17.0) was merged in: every lint, harness and doccheck, 0 findings; `tests/combo_harness.py` 0 problems.
+- Pester on the same PC, elevated: Windows PowerShell 5.1, 6,264 passed, 0 failed, 1 skipped; PowerShell 7.7.1, 6,264 passed, 0 failed, 1 skipped. The first run found three tests of this release that expected the old release name ("Windows 11 24H2" where Palisade says "Windows 11 24H2 / LTSC 2024") and a first-build count of 22 where NET-IPPS makes 23; the tests were wrong, not the checks.
+- Live, on the same PC, under Windows PowerShell 5.1 and PowerShell 7, by a script that sets each value, scans, applies, restores and puts it back: 20 of 20 steps passed in each shell. NET-IPPS applied passes and the restore puts it back; with `RequireIpps` at 0 it fails and at 1 it passes; DATA-DEVENC fails with `PreventDeviceEncryption` at 1 and passes at 0. (`minUbr` was tested in Pester only: this PC's revision is past every update it names.) A full scan after each run matched the one before (0 checks differ).
 
 ## 1.17.0: the variants of Windows 11: LAPS as Windows applies it, multi-session, Credential Guard on by default, virtual machines
 
