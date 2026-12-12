@@ -8847,6 +8847,62 @@
    ]
   },
   {
+   "id": "DATA-DEVENC",
+   "cat": "DATA",
+   "title": "Automatic device encryption not switched off",
+   "sev": "Low",
+   "attack": [
+    "T1005"
+   ],
+   "risk": "PreventDeviceEncryption = 1 stops Windows from encrypting the drive of a device that qualifies for device encryption, which since Windows 11 24H2 includes more devices. Scripts that strip Windows down often set it; a lost or stolen device is then readable unless BitLocker is turned on some other way.",
+   "recText": "PreventDeviceEncryption not set to 1",
+   "defText": "Not set: Windows encrypts devices that qualify",
+   "impact": "None",
+   "impactNote": "Read-only. Delete the value to let Windows encrypt the drive of a device that qualifies; where BitLocker is managed another way (DATA-BITLOCKER passes), the value does not matter.",
+   "profiles": [],
+   "reboot": false,
+   "admin": false,
+   "basis": "VERIFIED: BitLocker overview, \"Disable device encryption\" (PreventDeviceEncryption REG_DWORD 1; keep device encryption on for any systems that support it; 24H2 removed the DMA and HSTI/Modern Standby prerequisites). The page names no other value and no first build.",
+   "refs": [
+    "https://learn.microsoft.com/en-us/windows/security/operating-system-security/data-protection/bitlocker/",
+    "https://attack.mitre.org/techniques/T1005/"
+   ],
+   "targets": [
+    {
+     "kind": "Registry",
+     "path": "HKLM\\SYSTEM\\CurrentControlSet\\Control\\BitLocker",
+     "name": "PreventDeviceEncryption",
+     "type": "DWord",
+     "rec": 0,
+     "def": null,
+     "eff": 0,
+     "cmp": "in",
+     "ok": [
+      0
+     ],
+     "readonly": true
+    }
+   ],
+   "does": "Reports whether automatic device encryption is switched off with PreventDeviceEncryption = 1.",
+   "effects": "Read-only. The value stops automatic device encryption; Microsoft recommends keeping device encryption on for any system that supports it.",
+   "effBasis": "VERIFIED",
+   "effRefs": [
+    "https://learn.microsoft.com/en-us/windows/security/operating-system-security/data-protection/bitlocker/"
+   ],
+   "routes": [
+    {
+     "l": "Open Registry Editor",
+     "t": "regedit.exe",
+     "x": "Delete the value PreventDeviceEncryption under HKLM\\SYSTEM\\CurrentControlSet\\Control\\BitLocker. If a script or a policy set it, it may set it again."
+    },
+    {
+     "l": "Open Device encryption in Settings",
+     "t": "ms-settings:deviceencryption",
+     "x": "Once the value is gone, switch Device encryption on there when the PC supports it."
+    }
+   ]
+  },
+  {
    "id": "DATA-RECALL",
    "cat": "DATA",
    "title": "Recall snapshots disabled (Copilot+ PCs)",
@@ -10365,6 +10421,57 @@
      "t": "ms-settings:printers",
      "x": "Windows protected print mode is switched under Printer preferences on Windows versions that have it. The check is a review."
     }
+   ]
+  },
+  {
+   "id": "NET-IPPS",
+   "cat": "NET",
+   "title": "IPP printers installed only when they support IPPS",
+   "sev": "Low",
+   "attack": [
+    "T1040",
+    "T1557"
+   ],
+   "risk": "IPP without TLS sends print jobs, and the documents in them, in clear text over the network, where anyone on the path can read or change them.",
+   "recText": "RequireIpps = 1",
+   "defText": "Not set (0): IPP printers without IPPS can be installed",
+   "impact": "Medium",
+   "impactNote": "Installing an IPP printer that does not support IPPS is refused. The policy page says nothing about printers installed before.",
+   "profiles": [
+    "Strict"
+   ],
+   "reboot": false,
+   "admin": false,
+   "basis": "VERIFIED: Policy CSP Printers, RequireIppsPolicy (0 default, Disabled; 1, only IPP printers which support IPPS can be installed; Windows 11, version 24H2 with KB5062660 [10.0.26100.4770] and later)",
+   "refs": [
+    "https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-printers",
+    "https://attack.mitre.org/techniques/T1040/",
+    "https://attack.mitre.org/techniques/T1557/"
+   ],
+   "targets": [
+    {
+     "kind": "Registry",
+     "path": "HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows NT\\Printers\\IPP",
+     "name": "RequireIpps",
+     "type": "DWord",
+     "rec": 1,
+     "def": null,
+     "eff": 0,
+     "cmp": "in",
+     "ok": [
+      1
+     ]
+    }
+   ],
+   "applies": {
+    "minBuild": 26100,
+    "minUbr": 4770
+   },
+   "does": "Allows only IPP printers that support IPPS (IPP over TLS) to be installed.",
+   "effects": "Adding an IPP printer that does not support IPPS fails. The policy page says nothing about printers installed before. A related policy, Configure IPP TLS certificate policy, decides whether certificate errors of an IPPS printer are ignored, which they are by default.",
+   "effBasis": "VERIFIED",
+   "effRefs": [
+    "https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-printers"
    ]
   },
   {

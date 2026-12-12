@@ -178,6 +178,14 @@ function Test-PlApplies {
         if ($null -ne $rel) { $what = ('{0} (build {1})' -f [string]$rel.Name, $min) }
         return @{ Applies = $false; Reason = ('Requires {0} or later; this PC runs build {1}' -f $what, $os.Build) }
     }
+    # minUbr: the setting came with a cumulative update of the release minBuild names; later builds have it.
+    $mu = Get-PlField $a 'minUbr'
+    if ($null -ne $mu -and $null -ne $min -and $os.Build -eq [int]$min -and [int]$os.Ubr -lt [int]$mu) {
+        $rel = Get-PlReleaseInfo -Build ([int]$min)
+        $what = ''
+        if ($null -ne $rel) { $what = ', an update of ' + [string]$rel.Name }
+        return @{ Applies = $false; Reason = ('Requires build {0}.{1} or later{2}; this PC runs build {0}.{3}' -f $min, $mu, $what, $os.Ubr) }
+    }
     $max = Get-PlField $a 'maxBuild'
     if ($null -ne $max -and $os.Build -gt [int]$max) { return @{ Applies = $false; Reason = "Not applicable after build $max" } }
     $fams = @(Get-PlList (Get-PlField $a 'families'))

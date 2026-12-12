@@ -2064,6 +2064,39 @@ Describe 'Reads that fail are said, never taken as safe (1.13.0)' {
         Mock Get-PlRegValue { throw 'denied' }
         Get-PlOsArch | Should -BeExactly $(if ($env:PROCESSOR_ARCHITEW6432) { $env:PROCESSOR_ARCHITEW6432 } else { [string]$env:PROCESSOR_ARCHITECTURE })
     }
+    It 'applies a setting that came with an update only from that update on: build <Build>.<Ubr> is <Applies>' -TestCases @(
+        @{ Build = 22631; Ubr = 9000; Applies = $false; Reason = 'Requires Windows 11 24H2 (build 26100) or later; this PC runs build 22631' }
+        @{ Build = 26100; Ubr = 4769; Applies = $false; Reason = 'Requires build 26100.4770 or later, an update of Windows 11 24H2; this PC runs build 26100.4769' }
+        @{ Build = 26100; Ubr = 4770; Applies = $true; Reason = '' }
+        @{ Build = 26200; Ubr = 100; Applies = $true; Reason = '' }
+        @{ Build = 28000; Ubr = 1; Applies = $true; Reason = '' }
+    ) {
+        param($Build, $Ubr, $Applies, $Reason)
+        $script:UbrOs = [pscustomobject]@{ Build = $Build; Ubr = $Ubr; Family = 'Enterprise'; DomainJoined = $false; EntraJoined = $false; FactErrors = '' }
+        Mock Get-PlOsInfo { $script:UbrOs }
+        $check = Get-PlCheckById 'NET-IPPS'
+        $check.applies.minUbr | Should -Be 4770
+        $ap = Test-PlApplies -Check $check
+        $ap.Applies | Should -Be $Applies
+        if ($Reason) { $ap.Reason | Should -BeExactly $Reason }
+    }
+    It 'reads RequireIpps and PreventDeviceEncryption as their pages state: <Id> <Value> is <Status>' -TestCases @(
+        @{ Id = 'NET-IPPS'; Value = $null; Status = 'NotPass' }
+        @{ Id = 'NET-IPPS'; Value = 0; Status = 'NotPass' }
+        @{ Id = 'NET-IPPS'; Value = 1; Status = 'Pass' }
+        @{ Id = 'DATA-DEVENC'; Value = $null; Status = 'Pass' }
+        @{ Id = 'DATA-DEVENC'; Value = 0; Status = 'Pass' }
+        @{ Id = 'DATA-DEVENC'; Value = 1; Status = 'NotPass' }
+    ) {
+        param($Id, $Value, $Status)
+        $script:NewVal = $Value
+        $script:NewOs = [pscustomobject]@{ Build = 26100; Ubr = 4946; Family = 'Enterprise'; EditionId = 'Enterprise'; DomainJoined = $false; EntraJoined = $false; FactErrors = ''; IsAdmin = $true; ProductType = 1; IsVirtualMachine = $false }
+        Mock Get-PlOsInfo { $script:NewOs }
+        Mock Get-PlRegState { if ($null -eq $script:NewVal) { return [pscustomobject]@{ Exists = $false; KeyExists = $true; Type = $null; Data = $null } }; [pscustomobject]@{ Exists = $true; KeyExists = $true; Type = 'DWord'; Data = $script:NewVal } }
+        $r = Invoke-PlCheck -Check (Get-PlCheckById $Id) -Inventory $null
+        if ($Status -eq 'NotPass') { $r.Status | Should -BeIn @('Warn', 'Fail') } else { $r.Status | Should -Be $Status }
+        @((Get-PlCheckById $Id).refs) | Should -Not -BeNullOrEmpty
+    }
     It 'tells a virtual machine from its maker and model: <Mk> <Md> is <Vm>' -TestCases @(
         @{ Mk = 'Microsoft Corporation'; Md = 'Virtual Machine'; Vm = $true }
         @{ Mk = 'Microsoft Corporation'; Md = 'Surface Laptop 7'; Vm = $false }

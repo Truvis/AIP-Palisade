@@ -4,6 +4,24 @@ Scope: every feature of Palisade 1.0 (then called Bulwark) and every combination
 
 Tags follow the project convention: [VERIFIED: source], [INFERENCE: basis], [ASSUMPTION: basis], [SPECULATION].
 
+## 1.18.0: settings Windows 11 added that Palisade did not read
+
+The request was "if 11 has more things we need to bring those in". Each setting was read on Microsoft Learn before it was added; the ones whose registry value Microsoft does not document were left out.
+
+### What changed
+
+- R-172 (new). `applies` takes `minUbr`: the cumulative update of the release `minBuild` names that brought a setting. A PC on that release with an older update is N/A ("Requires build 26100.4770 or later, an update of Windows 11 24H2; this PC runs build 26100.4769"); later releases are not limited by it. In `Test-PlApplies` and in the model of `tests/combo_harness.py`. The test PC of `tests/Combinations.Tests.ps1` now runs update 5000 instead of 1000, so the new check is still applied and restored there.
+- R-173 (new). NET-IPPS: `RequireIpps` = 1 under `Printers\IPP`, so an IPP printer that cannot encrypt its traffic (IPPS) is not installed (Policy CSP Printers: 0 by default; Windows 11 24H2 with KB5062660, build 26100.4770, and later). Strict profile, Low severity.
+- R-174 (new). DATA-DEVENC, read-only: `PreventDeviceEncryption` = 1 under `Control\BitLocker` switches automatic device encryption off (BitLocker overview, "Disable device encryption"). Since 24H2 more devices qualify for it, and scripts that strip Windows down set the value. Low severity: where BitLocker is managed another way the value does not matter, which the note says. The row opens Registry Editor or the Device encryption page.
+
+### Decided
+
+- Not added, as Microsoft does not document the value: Dev Drive's antivirus filter (the Policy CSP gives `FsEnableDevDrive` and `FltmgrDevDriveAttachPolicy` without saying how a list is stored, and `fsutil devdrv` sets the filter per volume); `BlockNtlmv1SSO` (KB5127648 changes its default in October 2026, but no page read gives its registry path); whether the NTLM operational log is off by default.
+- `ConfigureIppTlsCertificatePolicy` (whether an IPPS printer's certificate errors are ignored, which they are by default) is named in the note of NET-IPPS and not checked: the Policy CSP page read did not list its values.
+- DATA-DEVENC does not write the value back to 0: the page documents only 1.
+
+### Checked
+
 ## 1.17.0: the variants of Windows 11: LAPS as Windows applies it, multi-session, Credential Guard on by default, virtual machines
 
 The same two messages as 1.16.0 ("we want to also consider all the different variations of windows 11 as well") and "ok keep going". A read of the code against the editions, join states and machines Windows 11 runs on, each point checked on Microsoft Learn before it was changed.
