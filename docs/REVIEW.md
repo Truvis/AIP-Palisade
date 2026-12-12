@@ -28,6 +28,10 @@ The same two messages as 1.16.0 ("we want to also consider all the different var
 
 ### Checked
 
+- Build on the Windows 11 24H2 VM (26100.4946, QEMU, workgroup): every lint, harness and doccheck, 0 findings; `tests/combo_harness.py` 0 problems.
+- Pester on the same PC, elevated: Windows PowerShell 5.1, 6,218 passed, 0 failed, 1 skipped; PowerShell 7.7.1, 6,218 passed, 0 failed, 1 skipped.
+- Live, on the same PC, with the build of 1.18.0 that carries these changes, under both shells: CRED-LAPS with `BackupDirectory` = 1 on a workgroup PC reads N/A ("Devices joined to a domain or to Microsoft Entra ID only"); PLAT-CG applied writes both values and still warns, as Credential Guard does not run without VBS on this virtual machine, and the restore puts both back; with `LsaCfgFlags` = 0 it fails. Each value was put back and a full scan matched the one before.
+
 ## 1.15.0: hiding places, rootkit cross-checks and the LOLDrivers list
 
 Two messages: "Is there any other security scans and checks we could do? rootkit checks? can we research forums and articles on where bad things can hide and do a scan against them?" and "include the vulnerable driver list too". `docs/RESEARCH-1.15.md` lists every place with its sources.
