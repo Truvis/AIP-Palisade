@@ -30,7 +30,7 @@ BeforeAll {
         $script:Pl.ReportDir = $null
         $script:Pl.JournalPath = Join-Path $TestDrive ($Name + '-' + [guid]::NewGuid().ToString('N') + '.jsonl')
         $script:Pl.Os = [pscustomobject]@{
-            ComputerName = 'TESTPC'; Build = 26100; Ubr = 1000; DisplayVersion = '24H2'; EditionId = 'Enterprise'; Family = 'Enterprise'
+            ComputerName = 'TESTPC'; Build = 26100; Ubr = 5000; DisplayVersion = '24H2'; EditionId = 'Enterprise'; Family = 'Enterprise'
             Caption = 'Test'; ProductType = 1; Arch = 'AMD64'; DomainJoined = $true; Domain = 'contoso.test'; EntraJoined = $false
             MdmEnrolled = $false; ConsoleUser = ''; CurrentUser = 'TESTPC\admin'; CurrentUserSid = 'S-1-5-21-11-22-33-1001'
             RemoteDesktop = $false; RemotePS = $false; IsAdmin = $true; PSVersion = '5.1'; PSEdition = 'Desktop'; LastBoot = $null; Release = $null

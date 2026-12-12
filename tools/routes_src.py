@@ -73,6 +73,8 @@ ROUTES = {
     'PLAT-APPCONTROL': [{'l': 'Not changed by Palisade', 't': 'none', 'x': 'Application control needs a policy designed and tested for this PC (App Control for Business or AppLocker). Palisade does not write one.'}],
     'DATA-BITLOCKER': [{'l': 'Open BitLocker Drive Encryption', 't': BITLOCKER, 'x': 'Turn BitLocker on for the Windows drive there (Pro, Enterprise and Education) and keep the recovery key somewhere safe.'},
                        {'l': 'Open Device encryption in Settings', 't': 'ms-settings:deviceencryption', 'x': 'Home edition: switch Device encryption on there when the PC supports it.'}],
+    'DATA-DEVENC': [{'l': 'Open Registry Editor', 't': 'regedit.exe', 'x': 'Delete the value PreventDeviceEncryption under HKLM\\SYSTEM\\CurrentControlSet\\Control\\BitLocker. If a script or a policy set it, it may set it again.'},
+                    {'l': 'Open Device encryption in Settings', 't': 'ms-settings:deviceencryption', 'x': 'Once the value is gone, switch Device encryption on there when the PC supports it.'}],
     'PLAT-BLPIN': [{'l': 'Open BitLocker Drive Encryption', 't': BITLOCKER, 'x': 'Lists how the Windows drive is unlocked at startup. A startup PIN also needs the policy that requires additional authentication at startup.'}],
     'SVC-DEFENDER': SERVICES, 'SVC-FIREWALL': SERVICES, 'SVC-EVENTLOG': SERVICES, 'SVC-WSC': SERVICES, 'SVC-SENSE': SERVICES,
     'PLAT-SPECEXEC': [{'l': 'Not changed by Palisade', 't': 'none', 'x': 'The registry values that switch these mitigations off are listed under Detail. Remove them only when you know why they were set; Palisade reports them and does not edit them.'}],

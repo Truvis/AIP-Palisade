@@ -46,6 +46,8 @@ U_CLOUDLVL = 'https://learn.microsoft.com/en-us/defender-endpoint/specify-cloud-
 U_DEFCSP = 'https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-defender'
 U_WINLOGON = 'https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-windowslogon'
 U_BLCSP = 'https://learn.microsoft.com/en-us/windows/client-management/mdm/bitlocker-csp'
+U_BITLOCKER = 'https://learn.microsoft.com/en-us/windows/security/operating-system-security/data-protection/bitlocker/'
+U_PRINTERSCSP = 'https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-printers'
 U_IEMODE = 'https://learn.microsoft.com/en-us/deployedge/edge-ie-mode'
 U_IELIFE = 'https://learn.microsoft.com/en-us/lifecycle/faq/internet-explorer-microsoft-edge'
 U_FWCSP = 'https://learn.microsoft.com/en-us/windows/client-management/mdm/firewall-csp'
@@ -501,6 +503,9 @@ I('PLAT-SPECEXEC', 'Checks that Spectre and Meltdown kernel mitigations are not 
   'Read-only. Re-enabling the mitigations can cost some CPU performance on older processors.')
 
 # ---- data protection
+V('DATA-DEVENC', 'Reports whether automatic device encryption is switched off with PreventDeviceEncryption = 1.',
+  'Read-only. The value stops automatic device encryption; Microsoft recommends keeping device encryption on for any system that supports it.',
+  U_BITLOCKER)
 I('DATA-BITLOCKER', 'Checks that the OS drive is encrypted with BitLocker or Device Encryption.',
   'Read-only. Encryption is transparent in daily use, but firmware, TPM or boot changes can trigger a recovery-key prompt, so back up the key.')
 I('DATA-RECALL', 'Turns off Recall snapshots on Copilot+ PCs and removes the feature.',
@@ -565,6 +570,9 @@ V('NET-DOTNETTLS', 'Makes .NET Framework apps, 64-bit and 32-bit, on both the 2.
 V('NET-SMBNTLMBLOCK', 'Makes the SMB client refuse NTLM for outbound connections, so shares must authenticate with Kerberos.',
   'Shares on servers outside an Active Directory domain stop opening, which includes most NAS boxes and other PCs with local accounts. Specific servers can be allowed with the Block NTLM Server Exception List policy, and a single mapping can opt in with NET USE /BLOCKNTLM.',
   U_SMBNTLM)
+V('NET-IPPS', 'Allows only IPP printers that support IPPS (IPP over TLS) to be installed.',
+  'Adding an IPP printer that does not support IPPS fails. The policy page says nothing about printers installed before. A related policy, Configure IPP TLS certificate policy, decides whether certificate errors of an IPPS printer are ignored, which they are by default.',
+  U_PRINTERSCSP)
 V('NET-WPP', 'Reports whether the policy that turns on Windows protected print mode is set.',
   'Read-only. Turning the mode on uninstalls printers that use third-party drivers, deletes those drivers from the driver store and blocks new ones, so only printers that work with the inbox modern print stack (Mopria certified) keep printing.',
   U_WPP)

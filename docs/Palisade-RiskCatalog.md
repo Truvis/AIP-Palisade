@@ -1,6 +1,6 @@
 # Palisade risk catalog
 
-Palisade 1.17.0. 587 checks across 17 categories. Severity reflects the risk of the insecure state; Impact reflects the likelihood that the recommended setting breaks something. Technique IDs are validated against MITRE Enterprise ATT&CK v20.1.
+Palisade 1.18.0. 589 checks across 17 categories. Severity reflects the risk of the insecure state; Impact reflects the likelihood that the recommended setting breaks something. Technique IDs are validated against MITRE Enterprise ATT&CK v20.1.
 
 | Category | Checks |
 |---|---|
@@ -8,7 +8,7 @@ Palisade 1.17.0. 587 checks across 17 categories. Severity reflects the risk of 
 | Microsoft Defender Antivirus | 20 |
 | Attack Surface Reduction Rules | 18 |
 | Windows Firewall | 5 |
-| Network Protocols & Exposure | 42 |
+| Network Protocols & Exposure | 43 |
 | Remote Access | 11 |
 | Credential Protection | 13 |
 | Local Accounts & Password Policy | 11 |
@@ -16,7 +16,7 @@ Palisade 1.17.0. 587 checks across 17 categories. Severity reflects the risk of 
 | Execution & Content Trust | 16 |
 | Logging & Visibility | 25 |
 | Platform & Boot Integrity | 15 |
-| Data Protection | 3 |
+| Data Protection | 4 |
 | Security Service Integrity | 6 |
 | Persistence & Tampering Indicators | 37 |
 | Lockdown (opt-in) | 6 |
@@ -1044,6 +1044,7 @@ Palisade 1.17.0. 587 checks across 17 categories. Severity reflects the risk of 
 | NET-DOTNETTLS | Medium | .NET Framework apps use the OS TLS defaults and strong cryptography | T1557, T1689 | SchUseStrongCrypto = 1 and SystemDefaultTlsVersions = 1 for v2.0.50727 and v4.0.30319, 64-bit and 32-bit | Not set: depends on the version each app targets | Low | Essential, Strict |
 | NET-SMBNTLMBLOCK | Medium | SMB client blocks NTLM (Kerberos only) | T1187, T1557.001, T1550.002 | Set-SmbClientConfiguration -BlockNTLM $true | False (NTLM allowed) | High |  |
 | NET-WPP | Low | Windows protected print mode (review) | T1068, T1547.012 | Configure Windows protected print = Enabled | Off | None |  |
+| NET-IPPS | Low | IPP printers installed only when they support IPPS | T1040, T1557 | RequireIpps = 1 | Not set (0): IPP printers without IPPS can be installed | Medium | Strict |
 | NET-RPCEPAUTH | Low | RPC clients authenticate to the endpoint mapper | T1046 | EnableAuthEpResolution = 1 | Disabled | Low | Strict |
 
 ### NET-SMB1SRV - SMBv1 server protocol disabled
@@ -1744,6 +1745,25 @@ Palisade 1.17.0. 587 checks across 17 categories. Severity reflects the risk of 
 - https://learn.microsoft.com/en-us/windows/modern-print/windows-protected-print-mode/windows-protected-print-mode-for-enterprises
 - https://attack.mitre.org/techniques/T1068/
 - https://attack.mitre.org/techniques/T1547/012/
+
+### NET-IPPS - IPP printers installed only when they support IPPS
+
+**Risk.** IPP without TLS sends print jobs, and the documents in them, in clear text over the network, where anyone on the path can read or change them.
+
+**What it does.** Allows only IPP printers that support IPPS (IPP over TLS) to be installed.
+
+**Side effects (verified).** Adding an IPP printer that does not support IPPS fails. The policy page says nothing about printers installed before. A related policy, Configure IPP TLS certificate policy, decides whether certificate errors of an IPPS printer are ignored, which they are by default.
+
+- https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-printers
+
+**Impact (Medium).** Installing an IPP printer that does not support IPPS is refused. The policy page says nothing about printers installed before.
+
+**ATT&CK:** T1040 Network Sniffing; T1557 Adversary-in-the-Middle
+
+**Basis:** VERIFIED: Policy CSP Printers, RequireIppsPolicy (0 default, Disabled; 1, only IPP printers which support IPPS can be installed; Windows 11, version 24H2 with KB5062660 [10.0.26100.4770] and later)
+- https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-printers
+- https://attack.mitre.org/techniques/T1040/
+- https://attack.mitre.org/techniques/T1557/
 
 ### NET-RPCEPAUTH - RPC clients authenticate to the endpoint mapper
 
@@ -3762,6 +3782,7 @@ Palisade 1.17.0. 587 checks across 17 categories. Severity reflects the risk of 
 | ID | Severity | Check | ATT&CK | Recommended | Windows default | Impact | Profiles |
 |---|---|---|---|---|---|---|---|
 | DATA-BITLOCKER | High | OS drive encrypted with BitLocker / Device Encryption | T1005, T1003 | Protection on, XTS-AES | Device encryption on for many new Windows 11 devices | None |  |
+| DATA-DEVENC | Low | Automatic device encryption not switched off | T1005 | PreventDeviceEncryption not set to 1 | Not set: Windows encrypts devices that qualify | None |  |
 | DATA-RECALL | Medium | Recall snapshots disabled (Copilot+ PCs) | T1113, T1005 | AllowRecallEnablement = 0; DisableAIDataAnalysis = 1 | Available on Copilot+ PCs, off until the user opts in | Medium | Strict |
 | DATA-CLIPSYNC | Low | Clipboard sync across devices off | T1115 | AllowCrossDeviceClipboard = 0 | Allowed (users opt in under Settings > System > Clipboard) | Low | Strict |
 
@@ -3781,6 +3802,24 @@ Palisade 1.17.0. 587 checks across 17 categories. Severity reflects the risk of 
 - https://learn.microsoft.com/en-us/windows/security/operating-system-security/data-protection/bitlocker/
 - https://attack.mitre.org/techniques/T1005/
 - https://attack.mitre.org/techniques/T1003/
+
+### DATA-DEVENC - Automatic device encryption not switched off
+
+**Risk.** PreventDeviceEncryption = 1 stops Windows from encrypting the drive of a device that qualifies for device encryption, which since Windows 11 24H2 includes more devices. Scripts that strip Windows down often set it; a lost or stolen device is then readable unless BitLocker is turned on some other way.
+
+**What it does.** Reports whether automatic device encryption is switched off with PreventDeviceEncryption = 1.
+
+**Side effects (verified).** Read-only. The value stops automatic device encryption; Microsoft recommends keeping device encryption on for any system that supports it.
+
+- https://learn.microsoft.com/en-us/windows/security/operating-system-security/data-protection/bitlocker/
+
+**Impact (None).** Read-only. Delete the value to let Windows encrypt the drive of a device that qualifies; where BitLocker is managed another way (DATA-BITLOCKER passes), the value does not matter.
+
+**ATT&CK:** T1005 Data from Local System
+
+**Basis:** VERIFIED: BitLocker overview, "Disable device encryption" (PreventDeviceEncryption REG_DWORD 1; keep device encryption on for any systems that support it; 24H2 removed the DMA and HSTI/Modern Standby prerequisites). The page names no other value and no first build.
+- https://learn.microsoft.com/en-us/windows/security/operating-system-security/data-protection/bitlocker/
+- https://attack.mitre.org/techniques/T1005/
 
 ### DATA-RECALL - Recall snapshots disabled (Copilot+ PCs)
 

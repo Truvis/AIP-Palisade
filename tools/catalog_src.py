@@ -95,6 +95,7 @@ R_DOTNETTLS = 'https://learn.microsoft.com/en-us/dotnet/framework/network-progra
 R_SMBNTLM = 'https://learn.microsoft.com/en-us/windows-server/storage/file-server/smb-ntlm-blocking'
 R_WPP = 'https://learn.microsoft.com/en-us/windows/modern-print/windows-protected-print-mode/windows-protected-print-mode'
 R_WPPENT = 'https://learn.microsoft.com/en-us/windows/modern-print/windows-protected-print-mode/windows-protected-print-mode-for-enterprises'
+R_PRINTERSCSP = 'https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-printers'
 R_RPCCSP = 'https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-remoteprocedurecall'
 R_DOMAINCREDS = ('https://learn.microsoft.com/en-us/previous-versions/windows/it-pro/windows-10/security/threat-protection/'
                  'security-policy-settings/network-access-do-not-allow-storage-of-passwords-and-credentials-for-network-authentication')
@@ -203,7 +204,12 @@ def chk(id, cat, title, sev, attack, risk, rec_text, def_text, impact, impact_no
     if eval_: c['eval'] = eval_
     if targetsFn: c['targetsFn'] = targetsFn
     if toggle: c['toggle'] = toggle
-    if applies: c['applies'] = applies
+    if applies:
+        # minUbr: a cumulative update of the release minBuild names brought the setting; later builds have it.
+        if 'minUbr' in applies:
+            assert isinstance(applies.get('minBuild'), int) and isinstance(applies['minUbr'], int) and applies['minUbr'] > 0, \
+                id + ': minUbr needs minBuild, both whole numbers'
+        c['applies'] = applies
     if stage: c['stage'] = stage
     if runtimeFn: c['runtimeFn'] = runtimeFn
     # runtimeDefault: Windows may turn the protection on by default without setting the values the check reads.
@@ -1131,6 +1137,13 @@ chk('DATA-BITLOCKER', 'DATA', 'OS drive encrypted with BitLocker / Device Encryp
     'Protection on, XTS-AES', 'Device encryption on for many new Windows 11 devices', 'None',
     'Read-only. Enable from Control Panel > BitLocker Drive Encryption and escrow the recovery key first.', N,
     eval_='Test-PlBitLocker', admin=True, basis='INFERENCE: Win32_EncryptableVolume ProtectionStatus/EncryptionMethod')
+chk('DATA-DEVENC', 'DATA', 'Automatic device encryption not switched off', 'Low', ['T1005'],
+    'PreventDeviceEncryption = 1 stops Windows from encrypting the drive of a device that qualifies for device encryption, which since Windows 11 24H2 includes more devices. Scripts that strip Windows down often set it; a lost or stolen device is then readable unless BitLocker is turned on some other way.',
+    'PreventDeviceEncryption not set to 1', 'Not set: Windows encrypts devices that qualify', 'None',
+    'Read-only. Delete the value to let Windows encrypt the drive of a device that qualifies; where BitLocker is managed another way (DATA-BITLOCKER passes), the value does not matter.', N,
+    targets=[reg(r'HKLM\SYSTEM\CurrentControlSet\Control\BitLocker', 'PreventDeviceEncryption', 0, eff=0, cmp='in', ok=[0], readonly=True)],
+    basis='VERIFIED: BitLocker overview, "Disable device encryption" (PreventDeviceEncryption REG_DWORD 1; keep device encryption on for any systems that support it; 24H2 removed the DMA and HSTI/Modern Standby prerequisites). The page names no other value and no first build.',
+    refs=[R_BITLOCKER])
 chk('DATA-RECALL', 'DATA', 'Recall snapshots disabled (Copilot+ PCs)', 'Medium', ['T1113', 'T1005'],
     'Recall stores periodic screen snapshots and a searchable index. A compromised session or an attacker with the user\'s access can mine it for secrets.',
     'AllowRecallEnablement = 0; DisableAIDataAnalysis = 1', 'Available on Copilot+ PCs, off until the user opts in', 'Medium',
@@ -1340,6 +1353,14 @@ chk('NET-WPP', 'NET', 'Windows protected print mode (review)', 'Low', ['T1068', 
     applies={'minBuild': 26100},
     basis='VERIFIED: Windows protected print mode (driver removal, Mopria) and the enterprise policy page; INFERENCE: policy value name as audited by CIS (not documented by Microsoft)',
     refs=[R_WPP, R_WPPENT])
+chk('NET-IPPS', 'NET', 'IPP printers installed only when they support IPPS', 'Low', ['T1040', 'T1557'],
+    'IPP without TLS sends print jobs, and the documents in them, in clear text over the network, where anyone on the path can read or change them.',
+    'RequireIpps = 1', 'Not set (0): IPP printers without IPPS can be installed', 'Medium',
+    'Installing an IPP printer that does not support IPPS is refused. The policy page says nothing about printers installed before.', S,
+    targets=[reg(r'HKLM\SOFTWARE\Policies\Microsoft\Windows NT\Printers\IPP', 'RequireIpps', 1, eff=0, cmp='in', ok=[1])],
+    applies={'minBuild': 26100, 'minUbr': 4770},
+    basis='VERIFIED: Policy CSP Printers, RequireIppsPolicy (0 default, Disabled; 1, only IPP printers which support IPPS can be installed; Windows 11, version 24H2 with KB5062660 [10.0.26100.4770] and later)',
+    refs=[R_PRINTERSCSP])
 chk('NET-RPCEPAUTH', 'NET', 'RPC clients authenticate to the endpoint mapper', 'Low', ['T1046'],
     'Without it, RPC clients query the endpoint mapper anonymously even when the call carries credentials, which leaves room for anonymous RPC interface discovery.',
     'EnableAuthEpResolution = 1', 'Disabled', 'Low', 'Windows NT4 endpoint mappers cannot handle it. Restart required.', S,
