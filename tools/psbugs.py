@@ -58,6 +58,9 @@ Each rule was proven against a seeded defect (tests/psbugs_seeds.ps1) before it 
   B24 a key of a hashtable literal read in another letter case than it was written ($h.isadmin for IsAdmin).
       In Windows PowerShell 5.1 the literal compares keys by the rules of the language the process started in,
       and in Turkish and Azerbaijani i and I are different letters there, so the read finds nothing
+  B25 a variable assigned in a function in another letter case than a parameter of that function ($kind = ...
+      where the function has param $Kind): PowerShell names ignore case, so it is the parameter, and what the
+      caller passed is gone where the code below still reads it as the parameter
 
   python3 tools/psbugs.py                 report findings in src/*.ps1 (exit 1 if any is not allowed)
   python3 tools/psbugs.py --seeds FILE    run on a seed file and print every finding
@@ -870,11 +873,34 @@ class Analyzer:
             if written is not None and written != name:
                 self.add('B24', n, '%s reads the key %s as %s: a hashtable literal of Windows PowerShell 5.1 compares keys by the language the process started in, where i and I can be different letters' % (target, written, name))
 
+    def b25_paramcase(self):
+        for name, fn in self.functions():
+            spelled = {}
+            for n in walk(fn):
+                if n.type == 'script_parameter':
+                    for c in n.children:
+                        if c.type == 'variable':
+                            sc, nm = var_name(txt(self.src, c))
+                            if nm and not sc:
+                                spelled[nm] = txt(self.src, c).strip()[1:]
+            if not spelled:
+                continue
+            for n in walk(fn):
+                if n.type != 'assignment_expression':
+                    continue
+                m = re.match(r'^(?:\[[^\]]+\]\s*)?\$([A-Za-z_]\w*)$', txt(self.src, n.children[0]).strip())
+                if not m:
+                    continue
+                p = spelled.get(m.group(1).lower())
+                if p is not None and p != m.group(1):
+                    self.add('B25', n, '$%s is assigned in %s, which has the parameter $%s: PowerShell names ignore case, so this overwrites the parameter' % (m.group(1), name, p))
+
     def run(self):
         for r in (self.b1_flow, self.b2_nullright, self.b3_count, self.b4_mutate, self.b5_handlers, self.b6_unassigned,
                   self.b7_nonvoid, self.b8_format, self.b9_hashkeys, self.b10_split, self.b11_regexsplit, self.b12_joinpath,
                   self.b13_reversed, self.b14_reghandles, self.b15_wildcardpath, self.b17_catchitem, self.b18_assigncond,
-                  self.b19_likevar, self.b20_nested, self.b21_culture, self.b22_emptymap, self.b23_flattened, self.b24_keycase):
+                  self.b19_likevar, self.b20_nested, self.b21_culture, self.b22_emptymap, self.b23_flattened, self.b24_keycase,
+                  self.b25_paramcase):
             r()
         self.b16_leaks(self.producers)
         return self.findings

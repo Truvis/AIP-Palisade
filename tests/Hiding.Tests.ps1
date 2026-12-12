@@ -144,6 +144,11 @@ Describe 'Hiding places: what each part judges (1.15.0)' {
         Mock Get-PlRegValue { ' NOEXECUTE=OPTIN  NODEBUG' } -ParameterFilter { $Name -eq 'SystemStartOptions' }
         @(Get-PlHideRootkit).Count | Should -Be 0
     }
+    It 'orders process ids as numbers, whatever order the map keeps them in' {
+        $m = New-PlMap; foreach ($k in @('700', '4', '1200', '66', 'x')) { $m[$k] = $true }
+        @(Get-PlPidOrder $m.Keys) | Should -Be @('x', '4', '66', '700', '1200')
+        @(Get-PlPidOrder @()).Count | Should -Be 0
+    }
     It 'flags a process that one list shows twice and the other misses twice, and no other' {
         Mock Test-PlRegKey { $false }
         Mock Get-PlRegValue { ' NOEXECUTE=OPTIN' } -ParameterFilter { $Name -eq 'SystemStartOptions' }

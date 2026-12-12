@@ -1177,6 +1177,21 @@ function Get-PlProcessIdSet {
     return $m
 }
 
+function Get-PlPidOrder {
+    <#
+    .SYNOPSIS
+        Returns process ids, given as the keys of a map, in numeric order.
+    .DESCRIPTION
+        Pure. The order of the keys of a hashtable is not defined and differs between Windows PowerShell 5.1 and
+        PowerShell 7, so items built from them would come out in a different order on each. A key that is not a
+        number sorts first.
+    .PARAMETER Keys
+        The keys, process ids as strings.
+    #>
+    param($Keys)
+    return @(@($Keys) | Sort-Object -Property @{ Expression = { $n = [long]-1; [void][long]::TryParse([string]$_, [ref]$n); $n } }, @{ Expression = { [string]$_ } })
+}
+
 function Get-PlHideRootkit {
     <#
     .SYNOPSIS
@@ -1205,7 +1220,7 @@ function Get-PlHideRootkit {
     $w1 = Get-PlProcessIdSet -Source 'Wmi'
     $w2 = Get-PlProcessIdSet -Source 'Wmi'
     $g2 = Get-PlProcessIdSet -Source 'Process'
-    foreach ($procId in @($w1.Keys)) {
+    foreach ($procId in @(Get-PlPidOrder $w1.Keys)) {
         if (@('0', '4') -contains $procId) { continue }
         if (-not $w2.ContainsKey($procId) -or $w1[$procId] -ne $w2[$procId] -or $g1.ContainsKey($procId) -or $g2.ContainsKey($procId)) { continue }
         $it = New-PlInvItem -Kind 'Rootkit' -Name ('{0} (PID {1})' -f $w1[$procId], $procId) -Location ('PID ' + $procId)
@@ -1215,7 +1230,7 @@ function Get-PlHideRootkit {
         [void](Complete-PlInvItem $it)
         $it
     }
-    foreach ($procId in @($g1.Keys)) {
+    foreach ($procId in @(Get-PlPidOrder $g1.Keys)) {
         if (@('0', '4') -contains $procId) { continue }
         if (-not $g2.ContainsKey($procId) -or $g1[$procId] -ne $g2[$procId] -or $w1.ContainsKey($procId) -or $w2.ContainsKey($procId)) { continue }
         $it = New-PlInvItem -Kind 'Rootkit' -Name ('{0} (PID {1})' -f $g1[$procId], $procId) -Location ('PID ' + $procId)
@@ -1228,7 +1243,7 @@ function Get-PlHideRootkit {
     $owners = (New-PlMap)
     foreach ($c in @(Get-NetTCPConnection -ErrorAction Stop)) { if ([string]$c.State -ne 'TimeWait') { $owners[[string]$c.OwningProcess] = ('TCP {0}:{1}' -f $c.LocalAddress, $c.LocalPort) } }
     foreach ($c in @(Get-NetUDPEndpoint -ErrorAction Stop)) { $owners[[string]$c.OwningProcess] = ('UDP {0}:{1}' -f $c.LocalAddress, $c.LocalPort) }
-    $odd = @($owners.Keys | Where-Object { @('0', '4') -notcontains $_ -and -not ($w1.ContainsKey($_) -or $w2.ContainsKey($_) -or $g1.ContainsKey($_) -or $g2.ContainsKey($_)) })
+    $odd = @(Get-PlPidOrder $owners.Keys | Where-Object { @('0', '4') -notcontains $_ -and -not ($w1.ContainsKey($_) -or $w2.ContainsKey($_) -or $g1.ContainsKey($_) -or $g2.ContainsKey($_)) })
     if ($odd.Count -gt 0) {
         $g3 = Get-PlProcessIdSet -Source 'Process'
         $w3 = Get-PlProcessIdSet -Source 'Wmi'
