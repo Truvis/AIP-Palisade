@@ -146,8 +146,15 @@ def new_command(cid, label, explain, icon, tier, why='', arg=None):
     return {'Id': cid, 'Label': label, 'Explain': explain, 'Icon': icon, 'Tier': tier, 'Enabled': not why, 'Why': why, 'Arg': arg or {}}
 
 
+# $script:PlAbsentRoutes: the route targets this PC does not have, each with why. Empty in the corpus, as on a PC
+# that has them all; tests/Items.Tests.ps1 fills it for the cases of a missing console.
+ABSENT_ROUTES = {}
+
+
 def route_command(route, check_id='', status=''):
     label, target, text = route.get('l', ''), route.get('t', ''), route.get('x', '')
+    if ABSENT_ROUTES.get(target):
+        return new_command('Route', label, text + ' ' + TIER_NOTES['Windows'], 'E8E5', 'Windows', why=ABSENT_ROUTES[target], arg={'Target': target})
     if target == 'none':
         return new_command('None', label, text, 'E711', 'None', why=text)
     if target == 'tab:inventory':

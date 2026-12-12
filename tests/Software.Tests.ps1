@@ -510,6 +510,7 @@ Describe 'A check for a setting that only newer Windows has does not apply to ol
         Set-TestOs -Build 19045 -Ubr 6466 -Family $Family -EditionId $EditionId -DomainJoined $Joined -MdmEnrolled $Mdm
         Mock Get-PlThirdPartyAv { '' }
         Mock Get-PlMpStatus { [pscustomobject]@{ AMRunningMode = 'Normal' } }
+        Mock Test-PlEdgeInstalled { $true }
         $r = Test-PlApplies -Check (Get-PlCheckById $Id)
         $r.Applies | Should -Be $Applies
         if (-not $Applies) { [string]$r.Reason | Should -Match $Match }

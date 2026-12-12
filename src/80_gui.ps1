@@ -2125,6 +2125,46 @@ $script:PlBulkMenus = @{
 # tests/item_harness.py checks that).
 $script:PlRouteTools = @('services.msc', 'devmgmt.msc', 'taskschd.msc', 'certlm.msc', 'fsmgmt.msc', 'wf.msc', 'secpol.msc', 'gpedit.msc', 'tpm.msc', 'eventvwr.msc', 'taskmgr.exe', 'resmon.exe', 'regedit.exe')
 
+# The Settings pages a route may open that came after Windows 10 1607 (14393), the oldest release Palisade runs on,
+# with the first build that has each. An older release opens the start page of Settings instead. The ms-settings
+# reference names no versions; the Startup page came with the April 2018 Update, 1803 [INFERENCE].
+$script:PlSettingsFirstBuild = @{
+    'ms-settings:startupapps' = 17134
+}
+
+function Get-PlAbsentRoutes {
+    <#
+    .SYNOPSIS
+        Returns the route targets this PC does not have, each with the sentence that says why.
+    .DESCRIPTION
+        Read once when the window opens and kept in $script:PlAbsentRoutes, so a command that would open a console
+        Home edition leaves out (Local Security Policy, the Group Policy editor), the BitLocker control panel of an
+        edition without BitLocker, or a Settings page newer than this release is shown greyed with the reason
+        instead of failing when clicked.
+    #>
+    $out = New-PlMap
+    $os = Get-PlOsInfo
+    foreach ($t in $script:PlRouteTools) {
+        if ($t -notmatch '\.msc$') { continue }
+        if (-not (Test-Path -LiteralPath (Get-PlSystemTool $t) -PathType Leaf)) {
+            $out[$t] = ('This edition of Windows ({0}) does not have {1}. The explanation says what is changed there; on this edition it is changed in the registry or by device management.' -f [string]$os.EditionId, $t)
+        }
+    }
+    if ([string]$os.Family -eq 'Home') {
+        $out['control:Microsoft.BitLockerDriveEncryption'] = ('This edition of Windows ({0}) does not have BitLocker Drive Encryption. Where the hardware allows it, Home edition encrypts the disk with Device encryption in Settings.' -f [string]$os.EditionId)
+    }
+    foreach ($k in $script:PlSettingsFirstBuild.Keys) {
+        $b = [int]$script:PlSettingsFirstBuild[$k]
+        if ([int]$os.Build -lt $b) {
+            $rel = Get-PlReleaseInfo -Build $b
+            $what = 'build ' + $b
+            if ($null -ne $rel) { $what = ('{0} (build {1})' -f [string]$rel.Name, $b) }
+            $out[$k] = ('This Settings page came with {0}; this PC runs build {1}, where the link opens the start page of Settings.' -f $what, [string]$os.Build)
+        }
+    }
+    return $out
+}
+
 function Start-PlRoute {
     <#
     .SYNOPSIS
@@ -3355,6 +3395,7 @@ function New-PlMainWindow {
         ReportOpen = $false; ReportLast = $null; ReportC = $null; ReportBase = ''
     }
     $c = $script:Ui.C
+    try { $script:PlAbsentRoutes = Get-PlAbsentRoutes } catch { Write-PlLog ('Could not tell which consoles this edition has: ' + $_.Exception.Message) 'Warn' }
     Set-PlResultsView -Items @()
     $c.CmbCat.ItemsSource = @('All categories') + @(@((Get-PlCatalog).categories) | ForEach-Object { [string]$_.name })
     $c.CmbCat.SelectedIndex = 0

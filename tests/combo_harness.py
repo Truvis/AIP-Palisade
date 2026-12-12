@@ -60,7 +60,9 @@ import sys
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 CAT = json.loads((ROOT / 'gen' / 'catalog.json').read_text(encoding='ascii'))
 
-BUILDS = [17763, 19044, 19045, 22631, 26100, 26200, 28000]
+# Every release of Windows 10 that Palisade runs on (1607 to 22H2: 1507 and 1511 have no PowerShell 5.1), then
+# Windows 11. A condition on a first build is only tested where a release below that build is in the list.
+BUILDS = [14393, 15063, 16299, 17134, 17763, 18362, 18363, 19041, 19042, 19043, 19044, 19045, 22631, 26100, 26200, 28000]
 UBRS = {19045: [2006, 6466]}
 TEST_UBR = 5000  # the update number of the test PC in tests/Combinations.Tests.ps1
 FAMILIES = ['Home', 'Pro', 'Enterprise', 'Education', 'LTSC']
