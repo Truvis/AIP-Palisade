@@ -2065,8 +2065,8 @@ Describe 'Reads that fail are said, never taken as safe (1.13.0)' {
         Get-PlOsArch | Should -BeExactly $(if ($env:PROCESSOR_ARCHITEW6432) { $env:PROCESSOR_ARCHITEW6432 } else { [string]$env:PROCESSOR_ARCHITECTURE })
     }
     It 'applies a setting that came with an update only from that update on: build <Build>.<Ubr> is <Applies>' -TestCases @(
-        @{ Build = 22631; Ubr = 9000; Applies = $false; Reason = 'Requires Windows 11 24H2 (build 26100) or later; this PC runs build 22631' }
-        @{ Build = 26100; Ubr = 4769; Applies = $false; Reason = 'Requires build 26100.4770 or later, an update of Windows 11 24H2; this PC runs build 26100.4769' }
+        @{ Build = 22631; Ubr = 9000; Applies = $false; Reason = 'Requires Windows 11 24H2 / LTSC 2024 (build 26100) or later; this PC runs build 22631' }
+        @{ Build = 26100; Ubr = 4769; Applies = $false; Reason = 'Requires build 26100.4770 or later, an update of Windows 11 24H2 / LTSC 2024; this PC runs build 26100.4769' }
         @{ Build = 26100; Ubr = 4770; Applies = $true; Reason = '' }
         @{ Build = 26200; Ubr = 100; Applies = $true; Reason = '' }
         @{ Build = 28000; Ubr = 1; Applies = $true; Reason = '' }
@@ -2096,6 +2096,102 @@ Describe 'Reads that fail are said, never taken as safe (1.13.0)' {
         $r = Invoke-PlCheck -Check (Get-PlCheckById $Id) -Inventory $null
         if ($Status -eq 'NotPass') { $r.Status | Should -BeIn @('Warn', 'Fail') } else { $r.Status | Should -Be $Status }
         @((Get-PlCheckById $Id).refs) | Should -Not -BeNullOrEmpty
+    }
+    It 'reads the 1.19 registry settings as their pages state: <Id> <Value> is <Status>' -TestCases @(
+        @{ Id = 'PRIV-UIADESKTOP'; Value = $null; Status = 'Pass' }
+        @{ Id = 'PRIV-UIADESKTOP'; Value = 0; Status = 'Pass' }
+        @{ Id = 'PRIV-UIADESKTOP'; Value = 1; Status = 'NotPass' }
+        @{ Id = 'NET-TLSKEYMIN'; Value = $null; Status = 'NotPass' }
+        @{ Id = 'NET-TLSKEYMIN'; Value = 1024; Status = 'NotPass' }
+        @{ Id = 'NET-TLSKEYMIN'; Value = 2048; Status = 'Pass' }
+        @{ Id = 'NET-TLSKEYMIN'; Value = 3072; Status = 'Pass' }
+        @{ Id = 'DATA-BLPINEXCEPT'; Value = $null; Status = 'Pass' }
+        @{ Id = 'DATA-BLPINEXCEPT'; Value = 1; Status = 'NotPass' }
+        @{ Id = 'DATA-RECALLEXPORT'; Value = $null; Status = 'Pass' }
+        @{ Id = 'DATA-RECALLEXPORT'; Value = 1; Status = 'NotPass' }
+        @{ Id = 'EXEC-EDGESSFILES'; Value = $null; Status = 'NotPass' }
+        @{ Id = 'EXEC-EDGESSFILES'; Value = 1; Status = 'Pass' }
+        @{ Id = 'EXEC-EDGEPUA'; Value = $null; Status = 'NotPass' }
+        @{ Id = 'EXEC-EDGEPUA'; Value = 1; Status = 'Pass' }
+        @{ Id = 'RA-RDPLOCKDISC'; Value = $null; Status = 'NotPass' }
+        @{ Id = 'RA-RDPLOCKDISC'; Value = 1; Status = 'Pass' }
+        @{ Id = 'NET-NTLMV1SSO'; Value = $null; Status = 'Info' }
+        @{ Id = 'NET-NTLMV1SSO'; Value = 0; Status = 'NotPass' }
+        @{ Id = 'NET-NTLMV1SSO'; Value = 1; Status = 'Pass' }
+        @{ Id = 'LOG-AUTOLOGGER'; Value = 1; Status = 'Pass' }
+        @{ Id = 'LOG-AUTOLOGGER'; Value = 0; Status = 'NotPass' }
+    ) {
+        param($Id, $Value, $Status)
+        $script:NewVal = $Value
+        $script:NewOs = [pscustomobject]@{ Build = 26100; Ubr = 4946; Family = 'Enterprise'; EditionId = 'Enterprise'; DomainJoined = $false; EntraJoined = $false; FactErrors = ''; IsAdmin = $true; ProductType = 1; IsVirtualMachine = $false }
+        Mock Get-PlOsInfo { $script:NewOs }
+        Mock Get-PlRegState { if ($null -eq $script:NewVal) { return [pscustomobject]@{ Exists = $false; KeyExists = $true; Type = $null; Data = $null } }; [pscustomobject]@{ Exists = $true; KeyExists = $true; Type = 'DWord'; Data = $script:NewVal } }
+        $r = Invoke-PlCheck -Check (Get-PlCheckById $Id) -Inventory $null
+        if ($Status -eq 'NotPass') { $r.Status | Should -BeIn @('Warn', 'Fail') } else { $r.Status | Should -Be $Status }
+        @((Get-PlCheckById $Id).refs) | Should -Not -BeNullOrEmpty
+    }
+    It 'fails LOG-AUTOLOGGER when only a Defender autologger session is switched off' {
+        $script:NewOs = [pscustomobject]@{ Build = 26100; Ubr = 4946; Family = 'Enterprise'; EditionId = 'Enterprise'; DomainJoined = $false; EntraJoined = $false; FactErrors = ''; IsAdmin = $true; ProductType = 1; IsVirtualMachine = $false }
+        Mock Get-PlOsInfo { $script:NewOs }
+        Mock Get-PlRegState { $d = 1; if ($Path -like '*\DefenderAuditLogger') { $d = 0 }; [pscustomobject]@{ Exists = $true; KeyExists = $true; Type = 'DWord'; Data = $d } }
+        $r = Invoke-PlCheck -Check (Get-PlCheckById 'LOG-AUTOLOGGER') -Inventory $null
+        $r.Status | Should -BeIn @('Warn', 'Fail')
+        @((Get-PlCheckById 'LOG-AUTOLOGGER').targets | Where-Object { $_.path -like '*\Defender*Logger' }).Count | Should -Be 2
+    }
+    It 'reads the Defender network blocks and parsers: <Id> <Value> is <Status>' -TestCases @(
+        @{ Id = 'AV-BRUTEFORCE'; Prop = 'BruteForceProtectionConfiguredState'; Value = 0; Status = 'Pass' }
+        @{ Id = 'AV-BRUTEFORCE'; Prop = 'BruteForceProtectionConfiguredState'; Value = 1; Status = 'Pass' }
+        @{ Id = 'AV-BRUTEFORCE'; Prop = 'BruteForceProtectionConfiguredState'; Value = 2; Status = 'Pass' }
+        @{ Id = 'AV-BRUTEFORCE'; Prop = 'BruteForceProtectionConfiguredState'; Value = 4; Status = 'NotPass' }
+        @{ Id = 'AV-REMOTEENC'; Prop = 'RemoteEncryptionProtectionConfiguredState'; Value = 0; Status = 'Pass' }
+        @{ Id = 'AV-REMOTEENC'; Prop = 'RemoteEncryptionProtectionConfiguredState'; Value = 4; Status = 'NotPass' }
+        @{ Id = 'AV-NISPARSERS'; Prop = ''; Value = $false; Status = 'Pass' }
+        @{ Id = 'AV-NISPARSERS'; Prop = 'DisableTlsParsing'; Value = $true; Status = 'NotPass' }
+        @{ Id = 'AV-NISPARSERS'; Prop = 'DisableDatagramProcessing'; Value = $true; Status = 'NotPass' }
+    ) {
+        param($Id, $Prop, $Value, $Status)
+        $script:NewOs = [pscustomobject]@{ Build = 26100; Ubr = 4946; Family = 'Enterprise'; EditionId = 'Enterprise'; DomainJoined = $false; EntraJoined = $false; FactErrors = ''; IsAdmin = $true; ProductType = 1; IsVirtualMachine = $false }
+        Mock Get-PlOsInfo { $script:NewOs }
+        Mock Get-PlThirdPartyAv { return $null }
+        Mock Get-PlMpStatus { [pscustomobject]@{ AMRunningMode = 'Normal' } }
+        $h = [ordered]@{ BruteForceProtectionConfiguredState = 0; RemoteEncryptionProtectionConfiguredState = 0 }
+        foreach ($n in @('DisableTlsParsing', 'DisableHttpParsing', 'DisableDnsParsing', 'DisableDnsOverTcpParsing', 'DisableSshParsing', 'DisableRdpParsing', 'DisableFtpParsing', 'DisableSmtpParsing', 'DisableDatagramProcessing', 'DisableInboundConnectionFiltering')) { $h[$n] = $false }
+        if ($Prop) { $h[$Prop] = $Value }
+        $script:NewMp = [pscustomobject]$h
+        Mock Get-PlMpPreference { $script:NewMp }
+        $r = Invoke-PlCheck -Check (Get-PlCheckById $Id) -Inventory $null
+        if ($Status -eq 'NotPass') { $r.Status | Should -BeIn @('Warn', 'Fail') } else { $r.Status | Should -Be $Status }
+    }
+    It 'fails PLAT-MITIGATIONS when heap validation is switched off system-wide' {
+        Mock Get-ProcessMitigation { [pscustomobject]@{ DEP = [pscustomobject]@{ Enable = 'NOTSET' }; ASLR = [pscustomobject]@{ BottomUp = 'NOTSET'; HighEntropy = 'NOTSET' }; SEHOP = [pscustomobject]@{ Enable = 'NOTSET' }; CFG = [pscustomobject]@{ Enable = 'NOTSET' }; Heap = [pscustomobject]@{ TerminateOnError = 'OFF' } } }
+        $r = Test-PlSystemMitigations -Check (Get-PlCheckById 'PLAT-MITIGATIONS') -Inventory $null
+        $r.Status | Should -Be 'Fail'
+        $r.Current | Should -Match 'Heap validation'
+        Mock Get-ProcessMitigation { [pscustomobject]@{ DEP = [pscustomobject]@{ Enable = 'ON' }; ASLR = [pscustomobject]@{ BottomUp = 'NOTSET'; HighEntropy = 'NOTSET' }; SEHOP = [pscustomobject]@{ Enable = 'NOTSET' }; CFG = [pscustomobject]@{ Enable = 'NOTSET' }; Heap = [pscustomobject]@{ TerminateOnError = 'NOTSET' } } }
+        (Test-PlSystemMitigations -Check (Get-PlCheckById 'PLAT-MITIGATIONS') -Inventory $null).Status | Should -Be 'Pass'
+    }
+    It 'applies the ASR rules on Windows 11 Home, where Microsoft Defender Antivirus runs them' {
+        $script:NewOs = [pscustomobject]@{ Build = 26100; Ubr = 4946; Family = 'Home'; EditionId = 'Core'; DomainJoined = $false; EntraJoined = $false; FactErrors = ''; IsAdmin = $true; ProductType = 1; IsVirtualMachine = $false }
+        Mock Get-PlOsInfo { $script:NewOs }
+        Mock Get-PlThirdPartyAv { return $null }
+        Mock Get-PlMpStatus { [pscustomobject]@{ AMRunningMode = 'Normal' } }
+        foreach ($c in @((Get-PlCatalog).checks | Where-Object { $_.cat -eq 'ASR' })) { (Test-PlApplies -Check $c).Applies | Should -BeTrue -Because $c.id }
+    }
+    It 'takes the 26H2 baseline values: credentials for Administrator protection, TLS 1.2 and 1.3' {
+        $t = @((Get-PlCheckById 'MSB-10232').targets)[0]
+        $t.rec | Should -Be 1
+        @($t.ok) | Should -Be @(1, 2)
+        $t = @((Get-PlCheckById 'MSB-10815').targets)[0]
+        @($t.ok) | Should -Be @(2560, 10240)
+    }
+    It 'watches the Defender operational log among the logs that must stay on' {
+        $row = (Get-PlWatchedLogTable)['Microsoft-Windows-Windows Defender/Operational']
+        $row.Tier | Should -BeExactly 'Keep'
+    }
+    It 'writes the Filtering Platform Connection subcategory for failures only' {
+        $t = @((Get-PlCheckById 'LOG-AUD-WFP').targets)[0]
+        $t.guid | Should -BeExactly '{0CCE9226-69AE-11D9-BED3-505054503030}'
+        $t.rec | Should -Be 2
     }
     It 'tells a virtual machine from its maker and model: <Mk> <Md> is <Vm>' -TestCases @(
         @{ Mk = 'Microsoft Corporation'; Md = 'Virtual Machine'; Vm = $true }

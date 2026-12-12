@@ -48,6 +48,16 @@ U_WINLOGON = 'https://learn.microsoft.com/en-us/windows/client-management/mdm/po
 U_BLCSP = 'https://learn.microsoft.com/en-us/windows/client-management/mdm/bitlocker-csp'
 U_BITLOCKER = 'https://learn.microsoft.com/en-us/windows/security/operating-system-security/data-protection/bitlocker/'
 U_PRINTERSCSP = 'https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-printers'
+U_UACSET = 'https://learn.microsoft.com/en-us/windows/security/application-security/application-control/user-account-control/settings-and-configuration'
+U_TLSREG = 'https://learn.microsoft.com/en-us/windows-server/security/tls/tls-registry-settings'
+U_BLCSP = 'https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-bitlocker'
+U_WINAICSP = 'https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-windowsai'
+U_EDGEPOL = 'https://learn.microsoft.com/en-us/deployedge/microsoft-edge-browser-policies/'
+U_AUDWFP = 'https://learn.microsoft.com/en-us/previous-versions/windows/it-pro/windows-10/security/threat-protection/auditing/audit-filtering-platform-connection'
+U_DEFCFGCSP = 'https://learn.microsoft.com/en-us/windows/client-management/mdm/defender-csp'
+U_MPPREF119 = 'https://learn.microsoft.com/en-us/powershell/module/defender/set-mppreference'
+U_RDSCSP = 'https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-remotedesktopservices'
+U_KB5066470 = 'https://support.microsoft.com/help/5066470'
 U_IEMODE = 'https://learn.microsoft.com/en-us/deployedge/edge-ie-mode'
 U_IELIFE = 'https://learn.microsoft.com/en-us/lifecycle/faq/internet-explorer-microsoft-edge'
 U_FWCSP = 'https://learn.microsoft.com/en-us/windows/client-management/mdm/firewall-csp'
@@ -570,6 +580,42 @@ V('NET-DOTNETTLS', 'Makes .NET Framework apps, 64-bit and 32-bit, on both the 2.
 V('NET-SMBNTLMBLOCK', 'Makes the SMB client refuse NTLM for outbound connections, so shares must authenticate with Kerberos.',
   'Shares on servers outside an Active Directory domain stop opening, which includes most NAS boxes and other PCs with local accounts. Specific servers can be allowed with the Block NTLM Server Exception List policy, and a single mapping can opt in with NET USE /BLOCKNTLM.',
   U_SMBNTLM)
+V('PRIV-UIADESKTOP', 'Keeps programs with UIAccess from turning off the secure desktop for elevation prompts.',
+  'Elevation prompts stay on the secure desktop even when a UIAccess program, such as a remote assistance tool, is running; a helper on the other end of such a tool cannot answer the prompt for the user. This is the Windows default.',
+  U_UACSET)
+V('NET-TLSKEYMIN', 'Makes TLS clients that use Schannel refuse Diffie-Hellman and RSA keys shorter than 2048 bits from servers.',
+  'Connections to servers that still offer 1024-bit keys fail in apps that use Schannel (Edge and Chrome use their own TLS stacks for web pages). Unset, the minimum is 1024 bits.',
+  U_TLSREG)
+V('DATA-BLPINEXCEPT', 'Removes the policy that lets devices compliant with InstantGo or HSTI skip the BitLocker startup PIN.',
+  'Where the BitLocker policy requires a startup PIN, devices that qualified for the exception ask for it at startup again. Where no PIN is required, nothing changes.',
+  U_BLCSP)
+V('DATA-RECALLEXPORT', 'Keeps Recall snapshots from being exported.',
+  'Recall does not offer to export snapshots. The policy is offered only to Enterprise and Education in the European Economic Area; elsewhere nothing changes. This is the default.',
+  U_WINAICSP)
+V('EXEC-EDGESSFILES', 'Stops users keeping downloads that Microsoft Defender SmartScreen warns about in Microsoft Edge.',
+  'A download SmartScreen flags as unverified cannot be kept from the Edge downloads list. Edge applies the policy only on devices joined to a domain or Microsoft Entra ID, or enrolled in device management.',
+  U_EDGEPOL + 'preventsmartscreenpromptoverrideforfiles')
+V('EXEC-EDGEPUA', 'Turns on blocking of potentially unwanted app downloads by SmartScreen in Microsoft Edge.',
+  'Edge blocks downloads that SmartScreen classes as potentially unwanted, such as bundled installers, and the user can no longer turn the setting off in Edge. Edge applies the policy only on managed devices.',
+  U_EDGEPOL + 'smartscreenpuaenabled')
+V('LOG-AUD-WFP', 'Audits connections that the Windows Filtering Platform blocked (Filtering Platform Connection, Failure).',
+  'Every blocked connection writes event 5157 to the Security log, which can be many events a minute on a PC on a busy network; the log rolls over sooner unless it is made bigger.',
+  U_AUDWFP)
+V('AV-BRUTEFORCE', 'Sets Defender brute-force protection to block.',
+  'An address that keeps failing to sign in to this PC over the network (RDP, SMB) is blocked for a while.',
+  U_DEFCFGCSP, U_MPPREF119)
+V('AV-REMOTEENC', 'Sets Defender remote encryption protection to block.',
+  'A device that replaces files on this PC with encrypted copies over the network is blocked from connecting for a while.',
+  U_DEFCFGCSP, U_MPPREF119)
+V('AV-NISPARSERS', 'Makes network protection inspect every protocol it supports (TLS, HTTP, DNS, SSH, RDP, FTP, SMTP, UDP datagrams, inbound connections).',
+  'These are the defaults. Inspection costs a little network throughput, and a site blocked by network protection is blocked whatever protocol reaches it.',
+  U_MPPREF119, U_DEFCFGCSP)
+V('RA-RDPLOCKDISC', 'Disconnects a remote session signed in with a password when it locks, instead of showing the remote lock screen.',
+  'Locking a remote session ends the connection; the user signs in again to reconnect to the same session.',
+  U_RDSCSP)
+V('NET-NTLMV1SSO', 'Blocks single sign-on with credentials derived for NTLMv1 (BlockNtlmv1SSO = 1).',
+  'Apps that sign in with NTLMv1 derived credentials, such as MS-CHAPv2 VPN and Wi-Fi connections on PCs without Credential Guard, ask for credentials or fail. From the October 2026 update this is the default when the value is not set.',
+  U_KB5066470)
 V('NET-IPPS', 'Allows only IPP printers that support IPPS (IPP over TLS) to be installed.',
   'Adding an IPP printer that does not support IPPS fails. The policy page says nothing about printers installed before. A related policy, Configure IPP TLS certificate policy, decides whether certificate errors of an IPPS printer are ignored, which they are by default.',
   U_PRINTERSCSP)

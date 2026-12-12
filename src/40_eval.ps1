@@ -1478,6 +1478,7 @@ function Test-PlSystemMitigations {
         'ASLR HighEntropy' = (Get-PlField (Get-PlField $m 'ASLR') 'HighEntropy')
         'SEHOP'          = (Get-PlField (Get-PlField $m 'SEHOP') 'Enable')
         'CFG'            = (Get-PlField (Get-PlField $m 'CFG') 'Enable')
+        'Heap validation' = (Get-PlField (Get-PlField $m 'Heap') 'TerminateOnError')
     }
     $off = @($probe.Keys | Where-Object { [string]$probe[$_] -eq 'OFF' })
     $detail = (($probe.Keys | ForEach-Object { '{0}: {1}' -f $_, $probe[$_] }) -join "`r`n")

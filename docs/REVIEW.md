@@ -4,13 +4,46 @@ Scope: every feature of Palisade 1.0 (then called Bulwark) and every combination
 
 Tags follow the project convention: [VERIFIED: source], [INFERENCE: basis], [ASSUMPTION: basis], [SPECULATION].
 
+## 1.19.0: Windows 11 security checks, detections and baseline drift
+
+The request was "is there any windows 11 security checks, detections, baseline profile drifts that we can add? research deeply and see if we have everything covered. once done then test and make sure they all work real time". Four reads were done in parallel: OS security settings, Defender and ASR with exploit protection and the firewall, detections of persistence and defense evasion (SigmaHQ, Atomic Red Team, write-ups), and the baselines with the defaults that moved. Every addition below was read on the Microsoft page in its refs. Each was then set, read and put back on a Windows 11 24H2 PC by the live test (`Palisade-LiveTest`, outside the repository).
+
+### What changed
+
+- R-175 (new). PRIV-UIADESKTOP: `EnableUIADesktopToggle` = 0, so a UIAccess program cannot turn off the secure desktop for elevation prompts (UAC settings and configuration: 0 is the default). Essential profile.
+- R-176 (new). NET-TLSKEYMIN: Schannel `ClientMinKeyBitLength` >= 2048 for Diffie-Hellman and PKCS (TLS registry settings: 1024 bits when not set). Strict profile.
+- R-177 (new). DATA-BLPINEXCEPT: `OSEnablePreBootPinExceptionOnDECapableDevice` not 1, as it overrides a required startup PIN (Policy CSP BitLocker). Not on Home.
+- R-178 (new). DATA-RECALLEXPORT: `AllowRecallExport` not 1 (Policy CSP WindowsAI; 0 is the default).
+- R-179 (new). EXEC-EDGESSFILES and EXEC-EDGEPUA: the Edge SmartScreen policies for downloads (`PreventSmartScreenPromptOverrideForFiles`) and potentially unwanted apps (`SmartScreenPuaEnabled`). Their pages, like those of the two policies EXEC-EDGESS reads, say Edge applies them only on managed devices; the note says so.
+- R-180 (new). LOG-AUD-WFP: Filtering Platform Connection, Failure (events 5157 and 5031), which its page recommends for workstations. Strict profile, as the volume depends on the network. Packet Drop is left out: its page recommends it for no role.
+- R-181 (new). AV-BRUTEFORCE and AV-REMOTEENC: Defender brute-force and remote encryption protection not switched off (Defender CSP: 0 not configured, 1 block, 2 audit, 4 off). 0, 1 and 2 pass; Recommended writes 1.
+- R-182 (new). AV-NISPARSERS: none of the ten protocols network protection inspects is switched off (`DisableTlsParsing` and the rest; Set-MpPreference and Defender CSP). `DisableQuicParsing` and `EnableDnsSinkhole` are deprecated and left out; this PC reads True for both.
+- R-183 (new). RA-RDPLOCKDISC: `fDisconnectOnLockLegacy` = 1 disconnects a locked remote session (Policy CSP RemoteDesktopServices: 24H2, and 22H2 from build 22621.3593). Strict profile; it uses `minUbr` from R-172.
+- R-184 (new). NET-NTLMV1SSO: `BlockNtlmv1SSO` under `Lsa\MSV1_0` not 0 (KB5066470: 0 audit, 1 enforce; enforce is the default from the October 2026 update). Not set reads as Info. This supersedes the 1.18.0 decision, which had no page with the registry path.
+- R-185 (fixed). The ASR rules did not apply on Home. The ASR overview says they are available on any edition that includes Microsoft Defender Antivirus, "for example, Windows 11 Home"; Home users got no ASR finding.
+- R-186 (changed). PLAT-MITIGATIONS also reads heap validation (`Heap.TerminateOnError`), one of the six system-level mitigations in Customize exploit protection, and is now VERIFIED against that page.
+- R-187 (changed). LOG-AUTOLOGGER also reads `Start` of the DefenderApiLogger and DefenderAuditLogger sessions (1 on Windows 11 24H2; a missing session reads as Info). LOG-CHANNELS keeps Microsoft-Windows-Windows Defender/Operational on (enabled on this PC), which ransomware switches off.
+- R-188 (changed). EXEC-WINGET also reads `EnableLocalManifestFiles` (Policy CSP DesktopAppInstaller: not configured lets users install from local manifests; Windows 11 22H2 and later).
+- R-189 (changed). Baseline values that moved after the 25H2 transcription. MSB-10232 recommends 1 (prompt for credentials), which the 26H2 baseline, the refreshed 24H2 and 25H2 baselines and the Policy CSP default all use; 2 is still accepted. MSB-10815 accepts 10240 (TLS 1.2 and 1.3, the 26H2 value) as well as 2560. `MSB_ACCEPT` takes a `rec` for this; the generated text says which baseline the value comes from.
+- R-190 (fixed). Default texts that did not match Microsoft: NET-NBTNS (not set is off on public networks, per the DnsClient ADMX, not "Allowed (1)"), CRED-LSAPPL (on by default only for new installs that are joined and can run memory integrity, not "on all devices from 24H2"), PLAT-CG (the overview says domain-joined), EXEC-WMIC (removed from 24H2 in August 2026), and the basis of NET-NTLMV2 (KB5066470 is about `BlockNtlmv1SSO`, not `LmCompatibilityLevel`). PRIV-ADMINPROT now cites the Policy CSP and its note says that Microsoft does not recommend it for LAPS-managed devices, Cloud PCs and devices that depend on Hyper-V.
+
+### Decided
+
+- Not added, as no Microsoft page gives the registry value: the 26H2 Windows Ready Print driver ranking, the Administrator protection remote-logon policies, Firewall audit mode (`EnableAuditMode`, 26100.7019), the Cryptography CSP minimum TLS overrides, the BitLocker encryption method and stronger crypto policies, `ConfigureLsaProtectedProcess`, the NTLM incoming-traffic restrictions, and the ASR warn-mode admin-unblock setting.
+- Not added: a task hidden by `Index` = 0 under `TaskCache\Tree` (Qualys, SigmaHQ). More than twenty stock tasks on the Windows 11 24H2 test PC have `Index` 0, so the rule would flag stock Windows.
+- Not added: Dev Drive with antivirus filters detached. The value SigmaHQ watches (`FltmgrDevDriveAllowAntivirusFilter`) is on no Microsoft page, and the FilterManager key does not exist on the test PC.
+- Not changed: MSB-10210 and MSB-10212 still fail when `RequireSecuritySignature` is not set, although Windows 11 24H2 Pro, Enterprise and Education require SMB signing by default. Generated checks pass only when the policy is set, as Policy Analyzer compares a baseline; NET-SMBSIGNSRV and NET-SMBSIGNCLI judge the effective state and pass.
+- Kept for a later batch, with sources in the research notes: Windows Sandbox and WSL policies and configuration files, Windows Terminal start-up settings, WebView2 overrides, AppX debugger and packaged-app shell hijacks (HKCU), the WSL install location, accessibility AT registrations, provisioning commands, push-button reset scripts, persistent WFP filters against security products, `HVCIDisallowedImages`, the Sysmon driver altitude, Defender threat default actions and the ASR and controlled folder access allow-lists in AV-EXCL, mandatory ASLR, Credential delegation (`RestrictedRemoteAdministration`), Kerberos armoring, and a runtime check of System Guard and kernel stack protection from `SecurityServicesRunning`.
+
+### Checked
+
 ## 1.18.0: settings Windows 11 added that Palisade did not read
 
 The request was "if 11 has more things we need to bring those in". Each setting was read on Microsoft Learn before it was added; the ones whose registry value Microsoft does not document were left out.
 
 ### What changed
 
-- R-172 (new). `applies` takes `minUbr`: the cumulative update of the release `minBuild` names that brought a setting. A PC on that release with an older update is N/A ("Requires build 26100.4770 or later, an update of Windows 11 24H2; this PC runs build 26100.4769"); later releases are not limited by it. In `Test-PlApplies` and in the model of `tests/combo_harness.py`. The test PC of `tests/Combinations.Tests.ps1` now runs update 5000 instead of 1000, so the new check is still applied and restored there.
+- R-172 (new). `applies` takes `minUbr`: the cumulative update of the release `minBuild` names that brought a setting. A PC on that release with an older update is N/A ("Requires build 26100.4770 or later, an update of Windows 11 24H2 / LTSC 2024; this PC runs build 26100.4769"); later releases are not limited by it. In `Test-PlApplies` and in the model of `tests/combo_harness.py`. The test PC of `tests/Combinations.Tests.ps1` now runs update 5000 instead of 1000, so the new check is still applied and restored there.
 - R-173 (new). NET-IPPS: `RequireIpps` = 1 under `Printers\IPP`, so an IPP printer that cannot encrypt its traffic (IPPS) is not installed (Policy CSP Printers: 0 by default; Windows 11 24H2 with KB5062660, build 26100.4770, and later). Strict profile, Low severity.
 - R-174 (new). DATA-DEVENC, read-only: `PreventDeviceEncryption` = 1 under `Control\BitLocker` switches automatic device encryption off (BitLocker overview, "Disable device encryption"). Since 24H2 more devices qualify for it, and scripts that strip Windows down set the value. Low severity: where BitLocker is managed another way the value does not matter, which the note says. The row opens Registry Editor or the Device encryption page.
 
