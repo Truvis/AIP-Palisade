@@ -2239,6 +2239,26 @@ Describe 'Reads that hang have a limit, a read that failed is read once, and a s
         (@($h.ReasonList) -join ' | ') | Should -Match ([regex]::Escape($Why))
         $h.Detail | Should -Match $Detail
     }
+    It 'keeps a hidden service High when <What>, though its program is part of Windows' -TestCases @(
+        @{ What = 'it runs a Windows program with a payload'; Image = 'C:\Windows\System32\cmd.exe /c C:\ProgramData\p.exe'; Dll = ''; Path = 'C:\Windows\System32\cmd.exe' }
+        @{ What = 'the service host loads its DLL from a folder users write to'; Image = 'C:\Windows\system32\svchost.exe -k hidden -p'; Dll = 'C:\Users\Public\hidden.dll'; Path = 'C:\Users\Public\hidden.dll' }
+        @{ What = 'the service host has no DLL to judge'; Image = 'C:\Windows\system32\svchost.exe -k hidden -p'; Dll = ''; Path = 'C:\Windows\system32\svchost.exe' }
+    ) {
+        param($What, $Image, $Dll, $Path)
+        $script:HiddenImage = $Image; $script:HiddenDll = $Dll
+        Mock Get-PlServiceTable { $t = New-PlMap; return $t }
+        Mock Get-PlUnlistedServices { [pscustomobject]@{ Name = 'Hidden'; Key = 'HKLM\SYSTEM\CurrentControlSet\Services\Hidden'; Image = $script:HiddenImage; Type = 16; Start = 'Auto' } }
+        Mock Get-PlServiceDll { $script:HiddenDll }
+        Mock Invoke-PlSignaturePrefetch { return }
+        Mock Add-PlWritableChecks { return }
+        Mock Get-PlSignatureInfo { [pscustomobject]@{ Origin = 'Windows'; Signer = 'Microsoft Windows'; Status = 'Valid'; Company = 'Microsoft Corporation' } }
+        Mock Get-PlServiceManagerState { 'Known' }
+        $h = @(Get-PlInvServices) | Where-Object Name -eq 'Hidden (not listed by the service manager)'
+        $h.Path | Should -Be $Path
+        $h.Severity | Should -Be 'High'
+        [string]$h.FindingText | Should -Match 'PERS-SERVICES'
+        (@($h.ReasonList) -join ' | ') | Should -Match 'hides from this account by its permissions'
+    }
     It 'asks sc.exe and reads its exit code: 0 and 5 are a service the service manager knows, 1060 one it does not, anything else unknown' -TestCases @(
         @{ Code = 0; Want = 'Known' }, @{ Code = 5; Want = 'Known' }, @{ Code = 1060; Want = 'NotInstalled' }, @{ Code = 1722; Want = 'Unknown' }
     ) {
@@ -2274,7 +2294,7 @@ Describe 'Reads that hang have a limit, a read that failed is read once, and a s
     }
     It 'says Unknown and logs when sc.exe cannot be run' {
         Mock Invoke-PlNative { throw 'Tool not found' }
-        Mock Write-PlLog { }
+        Mock Write-PlLog { return }
         Get-PlServiceManagerState -Name 'Svc' | Should -BeExactly 'Unknown'
         Should -Invoke Write-PlLog -Times 1 -Exactly
     }

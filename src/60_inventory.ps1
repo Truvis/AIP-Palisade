@@ -1197,9 +1197,11 @@ function Get-PlInvServices {
         $it.State = ('{0} / not listed' -f $u.Start)
         $scm = Get-PlServiceManagerState -Name $u.Name
         Measure-PlInvItem -Item $it -Persistence
-        if ($scm -eq 'Known' -and $it.Origin -eq 'Windows') {
+        if ($scm -eq 'Known' -and $path -ne $exe -and $it.Origin -eq 'Windows' -and [int]$it.Score -lt 15) {
             # Windows 11 24H2 ships services, such as ZTHELPER, whose security descriptor keeps them from accounts
-            # that are not administrators: the service manager knows them, and the program is part of Windows.
+            # that are not administrators: the service manager knows them, and the service host runs a DLL that
+            # is part of Windows. Only that: a hidden service whose program is a Windows program (cmd.exe /c with
+            # a payload) or that scored for anything else stays High.
             $it.Detail = ('Image: {0}. The service manager knows this service but does not show it to this account: its security descriptor keeps it from accounts that are not administrators (sc.exe sdshow {1} shows it to an administrator). Its program is part of Windows.' -f $u.Image, $u.Name)
             $it.ReasonList.Add('A Windows service that its own permissions keep from this account')
             $it.NonDefault = $false
@@ -1736,11 +1738,12 @@ function New-PlWatchedItem {
         Data of the value, not expanded.
     .PARAMETER Suffix
         The subkey or value name that tells this item from its siblings; added to the item name.
-    .PARAMETER Kind
-        'dll' when the data is the DLL named by the "dllValue" of the row rather than the content of the row; a
-        bare name then stands for the file in the system folder. '' for the kind of the row.
+    .PARAMETER AsDll
+        The data is the DLL named by the "dllValue" of the row rather than the content of the row; a bare name
+        then stands for the file in the system folder. (Not a parameter named Kind: PowerShell names ignore case,
+        so it would be the variable $kind below.)
     #>
-    param($Entry, [string]$Key, [string]$Name, [string]$Type, $Data, [string]$Suffix = '', [string]$Kind = '')
+    param($Entry, [string]$Key, [string]$Name, [string]$Type, $Data, [string]$Suffix = '', [switch]$AsDll)
     $text = ((@($Data) | ForEach-Object { [string]$_ }) -join ' ').Trim()
     if (-not $text) { return }
     $expanded = ([string](Expand-PlEnv $text)).Trim()
@@ -1757,7 +1760,7 @@ function New-PlWatchedItem {
     }
     $kind = [string]$Entry.kind
     $bare = [string](Get-PlField $Entry 'bare' '')
-    if ($Kind -eq 'dll') { $kind = 'dll'; $bare = 'system' }
+    if ($AsDll) { $kind = 'dll'; $bare = 'system' }
     $wow = ($Key -match '(?i)\\WOW6432Node\\')
     $program = $text
     $sep = [string](Get-PlField $Entry 'split' '')
@@ -2015,7 +2018,7 @@ function Get-PlWatchedItems {
                             # compatibility telemetry): the DLL is what runs, so it is judged.
                             $dll = ([string](Get-PlRegValue -Path ([string]$c.Key) -Name $dllName -Default '')).Trim()
                             if ($dll) {
-                                New-PlWatchedItem -Entry $e -Key ([string]$c.Key) -Name $dllName -Type 'String' -Data $dll -Suffix ([string]$c.Suffix) -Kind 'dll'
+                                New-PlWatchedItem -Entry $e -Key ([string]$c.Key) -Name $dllName -Type 'String' -Data $dll -Suffix ([string]$c.Suffix) -AsDll
                                 continue
                             }
                         }

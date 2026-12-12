@@ -194,7 +194,7 @@ Describe 'A file of an app package without a signature of its own' {
             (New-TestPackage 'Fake.App_1.0.0.0_x64__fake00000fake0' 'None' 'CN=Fake'),
             (New-TestPackage 'Dev.App_1.0.0.0_x64__dev0000000dev0' 'Developer' 'CN=Dev' $true ($env:TEMP + '\Dev.App')))
         Mock Read-PlAppxPackages { $script:Packages }
-        Mock Write-PlLog { }
+        Mock Write-PlLog { return }
     }
 
     It '<Path> takes origin <Origin>' -ForEach @(

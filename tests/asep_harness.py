@@ -542,7 +542,7 @@ def watched_items(reg, sigs, errors, env=None, opts=None):
                         over = True
                         break
                     if not each:
-                        dll = str(reg.value(c['Key'], e['dllValue'], '') or '').strip() if e.get('dllValue') and not opts.get('no_dll_value') else ''
+                        dll = str(reg.value(c['Key'], e['dllValue'], '', env) or '').strip() if e.get('dllValue') and not opts.get('no_dll_value') else ''
                         if dll:
                             it = watched_item(e, c['Key'], e['dllValue'], 'String', dll, c['Suffix'], reg, sigs, env, vf, opts, kind_over='dll')
                         else:
