@@ -3,7 +3,7 @@
     Palisade - Windows 10/11 security posture scanner, hardening console and change journal.
 
 .DESCRIPTION
-    Palisade scans a Windows 10/11 workstation against 626 checks: 288 curated checks (Defender,
+    Palisade scans a Windows 10/11 workstation against 622 checks: 284 curated checks (Defender,
     ASR, firewall, network protocols, remote access, credential protection, UAC, script execution,
     logging, platform integrity, data protection, service integrity, opt-in lockdown switches)
     and 338 generated from the Microsoft Security Baseline. It also inventories what is running
@@ -605,11 +605,7 @@ $script:PlCatalogJson = @'
 {"id":"EXEC-EXPLORERPROT","cat":"EXEC","title":"File Explorer keeps DEP, heap termination and shell protocol protected mode","sev":"Medium","attack":["T1203","T1204.002"],"risk":"Three policies turn off protections of File Explorer: Data Execution Prevention, the end of Explorer when its heap is corrupted, and the protected mode of the shell protocol, which limits what a link opened from a web page or document can start. Each makes a crafted file, folder or link easier to exploit.","recText":"NoDataExecutionPrevention = 0, NoHeapTerminationOnCorruption = 0, PreXPSP2ShellProtocolBehavior = 0","defText":"Not configured (all protections on)","impact":"None","impactNote":"No expected breakage: these are the Windows defaults. Old shell extensions that crash Explorer keep crashing it instead of running on.","profiles":["Essential","Strict"],"reboot":false,"admin":false,"basis":"VERIFIED: Policy CSP FileExplorer (TurnOffDataExecutionPreventionForExplorer, TurnOffHeapTerminationOnCorruption); INFERENCE: CIS 18.10.28.2 to 18.10.28.4 and DISA Windows 10 STIG","refs":["https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-fileexplorer","https://www.cisecurity.org/benchmark/microsoft_windows_desktop","https://attack.mitre.org/techniques/T1203/","https://attack.mitre.org/techniques/T1204/002/"],"targets":[{"kind":"Registry","path":"HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows\\Explorer","name":"NoDataExecutionPrevention","type":"DWord","rec":0,"def":null,"eff":0,"cmp":"eq"},{"kind":"Registry","path":"HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows\\Explorer","name":"NoHeapTerminationOnCorruption","type":"DWord","rec":0,"def":null,"eff":0,"cmp":"eq"},{"kind":"Registry","path":"HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\Explorer","name":"PreXPSP2ShellProtocolBehavior","type":"DWord","rec":0,"def":null,"eff":0,"cmp":"eq"}],"does":"Keeps Data Execution Prevention, heap corruption termination and shell protocol protected mode on for File Explorer.","effects":"None on a default PC, which has all three on. A very old shell extension that needs them off makes File Explorer close instead of running on.","effBasis":"INFERENCE","effRefs":["https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-fileexplorer"]},
 {"id":"CRED-RESTRICTEDADMIN","cat":"CRED","title":"Remote Desktop does not accept logons that need no password (Restricted Admin)","sev":"High","attack":["T1550.002","T1021.001"],"risk":"DisableRestrictedAdmin = 0, or the policy \"Remote host allows delegation of non-exportable credentials\", makes this PC accept Restricted Admin and Remote Credential Guard connections, which sign in without sending a reusable password. Attackers set the value so that a stolen NTLM hash is enough to open a Remote Desktop session (pass the hash).","recText":"DisableRestrictedAdmin not set, or not 0; AllowProtectedCreds not 1","defText":"Not set: such logons are refused","impact":"None","impactNote":"Read-only. Remove the value unless you connect to this PC with Remote Credential Guard or Restricted Admin on purpose.","profiles":[],"reboot":false,"admin":false,"basis":"VERIFIED: Remote Credential Guard (DisableRestrictedAdmin = 0 on the host accepts such connections); Policy CSP CredentialsDelegation (AllowProtectedCreds); security advisory 2871997 (off by default since 2014); MITRE ATT&CK T1550.002 (Aquatic Panda turned it on through the registry)","refs":["https://learn.microsoft.com/en-us/windows/security/identity-protection/remote-credential-guard","https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-credentialsdelegation","https://learn.microsoft.com/en-us/security-updates/securityadvisories/2016/2871997","https://attack.mitre.org/techniques/T1550/002/","https://attack.mitre.org/techniques/T1021/001/"],"eval":"Test-PlRestrictedAdmin","does":"Checks that this PC does not accept Restricted Admin and Remote Credential Guard logons unless they are wanted.","effects":"Read-only. Removing the value stops Remote Credential Guard and Restricted Admin connections to this PC; normal Remote Desktop sign-in with a password keeps working.","effBasis":"VERIFIED","effRefs":["https://learn.microsoft.com/en-us/windows/security/identity-protection/remote-credential-guard"],"routes":[{"l":"Open Registry Editor","t":"regedit.exe","x":"Delete the value DisableRestrictedAdmin under HKLM\\SYSTEM\\CurrentControlSet\\Control\\Lsa, or set it to 1, unless you connect to this PC with Remote Credential Guard or Restricted Admin on purpose."}]},
 {"id":"CRED-LSADUMP","cat":"CRED","title":"No dump of LSASS set up through crash reporting","sev":"Critical","attack":["T1003.001"],"risk":"Windows Error Reporting and the silent process exit monitor can be told to write a memory dump of lsass.exe to a folder. The dump holds the credentials LSASS keeps in memory, and Windows itself writes it, which slips past tools that watch for programs reading LSASS.","recText":"No LocalDumps key for lsass.exe, no full dumps for every program, no local dump in SilentProcessExit for lsass.exe, no lsass dump file","defText":"Absent","impact":"None","impactNote":"Read-only. Delete the keys and values listed under Detail, delete the dump files, and find out who set them. Full dumps for every program are common on developer PCs.","profiles":[],"reboot":false,"admin":true,"basis":"VERIFIED: Collecting User-Mode Dumps (LocalDumps per program, DumpType 2 = full dump, dumps of system services under the system profile); Deep Instinct LSASS Shtinkering (needs LocalDumps DumpType 2); MITRE ATT&CK T1003.001; INFERENCE: SilentProcessExit ReportingMode 2 (local dump) with GlobalFlag 0x200","refs":["https://learn.microsoft.com/en-us/windows/win32/wer/collecting-user-mode-dumps","https://github.com/deepinstinct/Lsass-Shtinkering","https://attack.mitre.org/techniques/T1003/001/"],"eval":"Test-PlLsassDumpConfig","does":"Looks for crash reporting and silent process exit settings that write a memory dump of lsass.exe.","effects":"Read-only. Deleting these keys stops the dumps; dump files already written stay where they are until deleted.","effBasis":"INFERENCE","effRefs":[],"routes":[{"l":"Open Registry Editor","t":"regedit.exe","x":"Delete the keys and the value listed under Detail, then delete any dump files in the folders they name. Palisade removes values, not whole keys."}]},
-{"id":"ACCT-HIDDEN","cat":"ACCT","title":"No local accounts hidden from the sign-in screen","sev":"High","attack":["T1564.002","T1136.001"],"risk":"An account listed under Winlogon\\SpecialAccounts\\UserList with the value 0 does not appear on the sign-in screen or in the Settings account list. Attackers hide the accounts they create this way, often as members of Administrators.","recText":"No account hidden, or only accounts you know of","defText":"No UserList key","impact":"None","impactNote":"Read-only. Find out who created the account and why it is hidden; disable or delete it in Local Users and Groups, then delete its UserList value.","profiles":[],"reboot":false,"admin":false,"basis":"VERIFIED: MITRE ATT&CK T1564.002 (Hidden Users: the SpecialAccounts\\UserList value)","refs":["https://attack.mitre.org/techniques/T1564/002/","https://attack.mitre.org/techniques/T1136/001/"],"eval":"Test-PlHiddenAccounts","does":"Lists accounts hidden from the sign-in screen through Winlogon SpecialAccounts UserList.","effects":"Read-only. Some products hide a service account of their own on purpose; deleting its value only shows it on the sign-in screen, while disabling it can stop that product.","effBasis":"INFERENCE","effRefs":[],"routes":[{"l":"Open Local Users and Groups","t":"lusrmgr.msc","x":"Disable or delete the accounts listed under Detail that you do not know. Home edition has no such console: use net user in a prompt started as administrator."},{"l":"Open Registry Editor","t":"regedit.exe","x":"Delete the value named after the account under HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Winlogon\\SpecialAccounts\\UserList to show it on the sign-in screen again."}]},
-{"id":"NET-PORTPROXY","cat":"NET","title":"No port forwarding rules (netsh interface portproxy)","sev":"Medium","attack":["T1090.001"],"risk":"A portproxy rule makes the PC listen on a port and forward each connection to another address. Attackers use it to reach hosts behind the PC or to hide a remote access port; Windows keeps the rules in the registry and the IP Helper service applies them.","recText":"No rules","defText":"None","impact":"None","impactNote":"Read-only. Tools such as WSL setups and some VPN or developer tools add rules on purpose; remove the ones you do not know with netsh interface portproxy delete.","profiles":[],"reboot":false,"admin":false,"basis":"VERIFIED: netsh interface portproxy reference; MITRE ATT&CK T1090.001 (APT28 and Volt Typhoon use netsh portproxy); CISA AA23-144A (the PortProxy registry key); INFERENCE: one REG_SZ value per rule, listen address/port to connect address/port","refs":["https://learn.microsoft.com/en-us/windows-server/networking/technologies/netsh/netsh-interface-portproxy","https://attack.mitre.org/techniques/T1090/001/","https://www.cisa.gov/news-events/cybersecurity-advisories/aa23-144a"],"eval":"Test-PlPortProxy","does":"Lists the port forwarding rules of netsh interface portproxy.","effects":"Read-only. Deleting a rule closes the forwarded port at once; a tool that added it on purpose (a WSL or container setup, for example) stops being reachable through it.","effBasis":"INFERENCE","effRefs":[],"routes":[{"l":"Not changed by Palisade","t":"none","x":"In a prompt started as administrator, netsh interface portproxy show all lists the rules and netsh interface portproxy delete v4tov4 listenport=<port> listenaddress=<address> removes one (v4tov6, v6tov4 or v6tov6 for the other kinds)."}]},
-{"id":"RA-SHADOW","cat":"RA","title":"Remote Desktop shadowing asks the user first","sev":"Medium","attack":["T1021.001","T1113"],"risk":"Shadowing lets someone with access watch or take over the Remote Desktop session of a user. With \"without the user's permission\" (2 or 4) it happens silently, which attackers use to watch a user type and take over their session.","recText":"Shadow 0, 1 or 3 (no shadowing, or only with the user's permission)","defText":"Full control with the user's permission (1)","impact":"None","impactNote":"Read-only. Set the policy \"Set rules for remote control of Remote Desktop Services user sessions\" to a value that asks the user, or to no remote control.","profiles":[],"reboot":false,"admin":false,"basis":"VERIFIED: Win32_TSRemoteControlSetting (levels 0 to 4); TerminalServer.admx on Windows 10 22H2 (value Shadow, computer and user policy); Group Policy wins over the connection setting, computer policy over user policy; Elastic detection rule for silent shadowing (2 and 4)","refs":["https://learn.microsoft.com/en-us/windows/win32/termserv/win32-tsremotecontrolsetting","https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-admx-terminalserver","https://www.elastic.co/guide/en/security/current/potential-remote-desktop-shadowing-activity.html","https://attack.mitre.org/techniques/T1021/001/","https://attack.mitre.org/techniques/T1113/"],"eval":"Test-PlRdpShadow","does":"Reads which Remote Desktop shadowing rule applies: the policy, or else the RDP-Tcp setting.","effects":"Read-only. A value that asks the user means helpdesk staff who shadow sessions must wait for the user to accept.","effBasis":"INFERENCE","effRefs":[],"routes":[{"l":"Open Registry Editor","t":"regedit.exe","x":"Set Shadow to 0, 1 or 3 under HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows NT\\Terminal Services (the policy), or, with no policy, under HKLM\\SYSTEM\\CurrentControlSet\\Control\\Terminal Server\\WinStations\\RDP-Tcp."}]},
 {"id":"PERS-DRIFT","cat":"PERS","title":"Settings Palisade applied still hold (no drift)","sev":"Medium","attack":["T1685","T1112"],"risk":"Palisade writes down every change it makes. When a setting it applied has changed since, something else changed it back: Group Policy or MDM, another tool, an update, a person, or malware lowering a protection.","recText":"Every setting is still as Palisade left it","defText":"n/a","impact":"None","impactNote":"Read-only. Each changed setting is listed under Detail with what Palisade set and when. Find out what changed it before applying it again.","profiles":[],"reboot":false,"admin":true,"basis":"INFERENCE: the change journal of this PC (the state read back after each change) compared with the state now","refs":["https://attack.mitre.org/techniques/T1685/","https://attack.mitre.org/techniques/T1112/"],"eval":"Test-PlJournalDrift","does":"Compares each setting Palisade changed on this PC, as read back after the change, with its state now.","effects":"Read-only. Applying a setting again that Group Policy or MDM manages lasts only until their next refresh; change it there instead.","effBasis":"INFERENCE","effRefs":[],"routes":[{"l":"Not changed from one place","t":"none","x":"Each setting listed under Detail has its own row: apply it again there, or replay its entry on the Changes tab. If Group Policy or MDM manages the setting, change it there, or it changes back at the next refresh."}]},
-{"id":"PERS-SAFEBOOT","cat":"PERS","title":"Only Windows services start in Safe Mode","sev":"High","attack":["T1688","T1543.003"],"risk":"Safe Mode starts only the services named under SafeBoot\\Minimal and SafeBoot\\Network, which leaves most security software out. Ransomware (REvil, LockBit 3.0, Black Basta and others) adds its own service there and restarts the PC in Safe Mode to encrypt files with nothing watching.","recText":"Every service in the Safe Mode lists is a Windows program","defText":"Windows services only","impact":"None","impactNote":"Read-only. Some security and backup software adds its own service on purpose; a service you do not know, an unsigned program or a missing one is the finding. Remove its key under SafeBoot in Registry Editor.","profiles":[],"reboot":false,"admin":true,"basis":"VERIFIED: MITRE ATT&CK T1688 (Safe Mode Boot: services added to the Safe Mode list through the registry; AvosLocker, Black Basta, LockBit 3.0, REvil and others); INFERENCE: the SafeBoot\\Minimal and SafeBoot\\Network subkeys name the services and drivers that start (on the Windows 10 22H2 test PC every one with a program is a Windows binary)","refs":["https://attack.mitre.org/techniques/T1688/","https://attack.mitre.org/techniques/T1543/003/"],"eval":"Test-PlSafeBootServices","does":"Lists the services and drivers in the Safe Mode lists (SafeBoot Minimal and Network) whose program is not part of Windows.","effects":"Read-only. Deleting the key of a security product that added itself on purpose only means that product does not run in Safe Mode.","effBasis":"INFERENCE","effRefs":[],"routes":[{"l":"Open Registry Editor","t":"regedit.exe","x":"Delete the key named after the service under HKLM\\SYSTEM\\CurrentControlSet\\Control\\SafeBoot\\Minimal or Network, as Detail says, once you know it is not your security software. Palisade removes values, not whole keys."}]},
 {"id":"PRIV-SECLOGON","cat":"PRIV","title":"Secondary Logon service disabled","sev":"Low","attack":["T1134.002"],"risk":"Secondary Logon starts programs under another account (Run as different user, runas.exe, CreateProcessWithLogonW). With stolen credentials it starts a program as that account without signing out; the DISA STIG requires it disabled.","recText":"seclogon Disabled","defText":"Manual","impact":"Medium","impactNote":"Run as different user and runas.exe stop working, and so do programs that ask for another account's password to start a part of themselves. Run as administrator is not affected.","profiles":[],"reboot":false,"admin":true,"basis":"INFERENCE: DISA Windows 10 STIG V-74719 (WN10-00-000175, Disabled), from the HardeningKitty transcription; Microsoft's guidance on system services gives no recommendation for it; Manual and stopped on the Windows 10 22H2 test PC","refs":["https://public.cyber.mil/stigs/downloads/","https://learn.microsoft.com/en-us/windows-server/security/windows-services/security-guidelines-for-disabling-system-services-in-windows-server","https://attack.mitre.org/techniques/T1134/002/"],"targets":[{"kind":"Service","name":"seclogon","rec":{"start":"Disabled","status":"Stopped"},"def":{"start":"Manual","status":null},"ok":["Disabled"],"absentOk":true}],"does":"Stops and disables the Secondary Logon service.","effects":"Run as different user, runas.exe and programs that start a part of themselves under another account stop working. Run as administrator (UAC) uses another service and keeps working.","effBasis":"INFERENCE","effRefs":["https://learn.microsoft.com/en-us/windows-server/security/windows-services/security-guidelines-for-disabling-system-services-in-windows-server"]},
 {"id":"PERS-IFEO","cat":"PERS","title":"No Image File Execution Options debugger or SilentProcessExit hijacks","sev":"Critical","attack":["T1546.012"],"risk":"IFEO \"Debugger\" and SilentProcessExit \"MonitorProcess\" values make Windows launch attacker code whenever a target executable starts or exits.","recText":"No findings","defText":"n/a","impact":"None","impactNote":"Read-only. Review the items on the Running & Persistence tab, where entries can be disabled or removed with journaling.","profiles":[],"reboot":false,"admin":false,"basis":"INFERENCE: inventory engine heuristics","refs":["https://attack.mitre.org/techniques/T1546/012/"],"eval":"Test-PlInventoryFinding","stage":"Post","does":"Looks for Image File Execution Options Debugger and SilentProcessExit MonitorProcess values.","effects":"Read-only. Removing a value that a debugger, accessibility aid or compatibility shim set breaks that tool.","effBasis":"INFERENCE","effRefs":[],"routes":[{"l":"Show the flagged items","t":"tab:inventory","x":"Lists the items behind this finding on the Running & persistence tab. Each item there has its own actions."}]},
 {"id":"PERS-ACCESSIBILITY","cat":"PERS","title":"Accessibility binaries are genuine (sticky keys backdoor)","sev":"Critical","attack":["T1546.008"],"risk":"Replacing sethc/utilman/osk/narrator/magnify/displayswitch/atbroker with cmd.exe, or pointing their IFEO Debugger at a shell, gives a SYSTEM shell at the logon screen.","recText":"No findings","defText":"n/a","impact":"None","impactNote":"Read-only. Review the items on the Running & Persistence tab, where entries can be disabled or removed with journaling.","profiles":[],"reboot":false,"admin":false,"basis":"INFERENCE: inventory engine heuristics","refs":["https://attack.mitre.org/techniques/T1546/008/"],"eval":"Test-PlInventoryFinding","stage":"Post","does":"Checks that sethc, utilman, osk, narrator, magnify and similar binaries are the genuine Microsoft files.","effects":"Read-only. Repairing a replaced binary (sfc /scannow) restores the real accessibility tool.","effBasis":"INFERENCE","effRefs":[],"routes":[{"l":"Show the flagged items","t":"tab:inventory","x":"Lists the items behind this finding on the Running & persistence tab. Each item there has its own actions."}]},
@@ -10705,86 +10701,6 @@ function Test-PlLsassDumpConfig {
     if ($warn.Count -gt 0) { return (New-PlEval 'Warn' 'Full memory dumps for every program that crashes' $detail 'Changed') }
     return (New-PlEval 'Pass' 'No dump of lsass.exe is set up' '' 'Default')
 }
-function Test-PlHiddenAccounts {
-    param($Check, $Inventory)
-    $k = 'HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon\SpecialAccounts\UserList'
-    $hidden = @(Get-PlRegValues -Path $k | Where-Object { [string]$_.Type -eq 'DWord' -and (ConvertTo-PlFlagNumber $_.Data) -eq 0 })
-    if ($hidden.Count -eq 0) { return (New-PlEval 'Pass' 'No account is hidden from the sign-in screen' '' 'Default') }
-    $users = @()
-    try { $users = @(Get-PlLocalUserTable) } catch { }
-    $admins = @()
-    try { $admins = @(Get-PlAdminGroupMembers) } catch { }
-    $fail = New-Object System.Collections.Generic.List[string]
-    $warn = New-Object System.Collections.Generic.List[string]
-    foreach ($v in $hidden) {
-        $n = [string]$v.Name
-        $u = $null
-        foreach ($x in $users) { if ([string]::Equals([string]$x.Name, $n, [StringComparison]::OrdinalIgnoreCase)) { $u = $x; break } }
-        if ($null -eq $u) { $warn.Add($n + ': hidden, but no local account has this name (a leftover, or a domain or Microsoft account)'); continue }
-        $sid = [string]$u.SID
-        $isAdmin = $false
-        foreach ($m in $admins) {
-            $p = [string]$m.Path
-            if (($sid -and [string]::Equals($p, $sid, [StringComparison]::OrdinalIgnoreCase)) -or $p.EndsWith('/' + $n, [StringComparison]::OrdinalIgnoreCase)) { $isAdmin = $true; break }
-        }
-        $state = 'enabled'
-        if ([bool]$u.Disabled) { $state = 'disabled' }
-        $line = '{0} ({1}, {2})' -f $n, $sid, $state
-        if ($isAdmin) { $line += ', member of Administrators' }
-        if ([bool]$u.Disabled) { $warn.Add($line) } else { $fail.Add($line) }
-    }
-    $detail = ((@($fail) + @($warn)) -join "`r`n") + "`r`n" + 'Key: ' + $k
-    if ($fail.Count -gt 0) { return (New-PlEval 'Fail' ('{0} hidden account(s), {1} of them enabled' -f $hidden.Count, $fail.Count) $detail 'Changed') }
-    return (New-PlEval 'Warn' ('{0} hidden account(s), none enabled' -f $hidden.Count) $detail 'Changed')
-}
-function Test-PlPortProxy {
-    param($Check, $Inventory)
-    $base = 'HKLM\SYSTEM\CurrentControlSet\Services\PortProxy'
-    $rules = New-Object System.Collections.Generic.List[string]
-    foreach ($m in @('v4tov4', 'v4tov6', 'v6tov4', 'v6tov6')) {
-        foreach ($v in @(Get-PlRegValues -Path ($base + '\' + $m + '\tcp'))) {
-            $rules.Add(('{0}: listens on {1}, forwards to {2}' -f $m, [string]$v.Name, [string]$v.Data))
-        }
-    }
-    if ($rules.Count -eq 0) { return (New-PlEval 'Pass' 'No port forwarding rules' '' 'Default') }
-    $svc = $null
-    try { $svc = Get-PlServiceState -Name 'iphlpsvc' } catch { }
-    $note = 'IP Helper (iphlpsvc), which applies the rules, could not be read.'
-    if ($null -ne $svc -and [bool]$svc.Exists) {
-        $note = 'IP Helper (iphlpsvc), which applies the rules: {0}, start type {1}.' -f [string]$svc.Status, [string]$svc.Start
-        if ([string]$svc.Status -ne 'Running') { $note += ' The rules are not applied while it is stopped.' }
-    }
-    return (New-PlEval 'Warn' ('{0} port forwarding rule(s)' -f $rules.Count) (($rules -join "`r`n") + "`r`n" + $note) 'Changed')
-}
-function Test-PlRdpShadow {
-    param($Check, $Inventory)
-    $names = @('no remote control', 'full control with the user''s permission', 'full control without the user''s permission', 'view with the user''s permission', 'view without the user''s permission')
-    $sources = @(
-        @{ Label = 'the computer policy'; Path = 'HKLM\SOFTWARE\Policies\Microsoft\Windows NT\Terminal Services' },
-        @{ Label = 'the user policy'; Path = 'HKCU\SOFTWARE\Policies\Microsoft\Windows NT\Terminal Services' },
-        @{ Label = 'the RDP-Tcp connection setting'; Path = 'HKLM\SYSTEM\CurrentControlSet\Control\Terminal Server\WinStations\RDP-Tcp' }
-    )
-    $found = @()
-    foreach ($s in $sources) {
-        $st = Get-PlRegState -Path $s.Path -Name 'Shadow'
-        if ($st.Exists) { $found += [pscustomobject]@{ Label = $s.Label; Path = $s.Path; Value = (ConvertTo-PlFlagNumber $st.Data); Raw = [string]$st.Data } }
-    }
-    $say = { param($v) if ($null -ne $v -and $v -ge 0 -and $v -le 4) { $names[[int]$v] } else { 'unknown value' } }
-    $eff = 1
-    $from = 'the Windows default'
-    if ($found.Count -gt 0) { $eff = $found[0].Value; $from = $found[0].Label }
-    $current = '{0} ({1}, from {2})' -f $eff, (& $say $eff), $from
-    $detail = (@($found | ForEach-Object { '{0}: {1}\Shadow = {2} ({3})' -f $_.Label, $_.Path, $_.Raw, (& $say $_.Value) }) -join "`r`n")
-    if ($eff -eq 2 -or $eff -eq 4) { return (New-PlEval 'Fail' $current ($detail + "`r`n" + 'Shadowing without the user''s permission lets anyone with access watch or take over a session silently.') 'Changed') }
-    if ($null -eq $eff -or $eff -lt 0 -or $eff -gt 4) { return (New-PlEval 'Warn' $current $detail 'Changed') }
-    $later = @($found | Select-Object -Skip 1 | Where-Object { $_.Value -eq 2 -or $_.Value -eq 4 })
-    if ($later.Count -gt 0) {
-        return (New-PlEval 'Warn' $current ($detail + "`r`n" + ('{0} allows shadowing without permission; it applies as soon as the settings above it are removed.' -f $later[0].Label)) 'Changed')
-    }
-    $def = 'Changed'
-    if ($found.Count -eq 0 -or ($found.Count -eq 1 -and $found[0].Label -eq 'the RDP-Tcp connection setting' -and $eff -eq 1)) { $def = 'Default' }
-    return (New-PlEval 'Pass' $current $detail $def)
-}
 function Test-PlDriftSetting {
     param($Target, $Index)
     if ($null -ne $Index -and $Index.ContainsKey((Get-PlTargetKey $Target))) { return $true }
@@ -10873,57 +10789,6 @@ function Test-PlJournalDrift {
     if (-not $j.OwnerTrusted -or -not $j.ChainOk) { return (New-PlEval 'Warn' ('The journal fails its integrity check; {0} settings checked still hold' -f $held) $detail) }
     if ($checked -eq 0) { return (New-PlEval 'N/A' 'Palisade has not changed a setting on this PC' $detail) }
     return (New-PlEval 'Pass' ('All {0} settings Palisade changed still hold' -f $held) $detail)
-}
-function Get-PlSafeBootEntries {
-    $root = 'HKLM\SYSTEM\CurrentControlSet\Control\SafeBoot'
-    $svcRoot = 'HKLM\SYSTEM\CurrentControlSet\Services'
-    $rows = New-PlOrderedMap
-    foreach ($list in @('Minimal', 'Network')) {
-        foreach ($name in @(Get-PlRegSubKeyNames -Path ($root + '\' + $list))) {
-            $n = [string]$name
-            if ($n.StartsWith('{', [StringComparison]::Ordinal)) { continue }
-            $k = $n.ToUpperInvariant()
-            if ($rows.Contains($k)) { $rows[$k].Lists += ', ' + $list; continue }
-            $key = $svcRoot + '\' + $n
-            if (-not (Test-PlRegKey -Path $key)) { continue }
-            $dll = [string](Get-PlRegValue -Path ($key + '\Parameters') -Name 'ServiceDll')
-            if (-not $dll) { $dll = [string](Get-PlRegValue -Path $key -Name 'ServiceDll') }
-            $image = [string](Get-PlRegValue -Path $key -Name 'ImagePath')
-            if (-not $image -and -not $dll) { continue }
-            $cmd = $image
-            if ($dll) { $cmd = $dll }
-            $file = Resolve-PlBarePath -Path (Get-PlExecutablePath -Command $cmd)
-            $rows[$k] = [pscustomobject]@{ Name = $n; Lists = $list; Key = $root + '\' + $list + '\' + $n; File = $file }
-        }
-    }
-    return @($rows.Values)
-}
-function Test-PlSafeBootServices {
-    param($Check, $Inventory)
-    $entries = @(Get-PlSafeBootEntries)
-    $files = @($entries | ForEach-Object { [string]$_.File } | Where-Object { $_ } | Select-Object -Unique)
-    if ($files.Count -gt 0) { try { Invoke-PlSignaturePrefetch -Paths $files } catch { } }
-    $bad = New-Object System.Collections.Generic.List[string]
-    $review = New-Object System.Collections.Generic.List[string]
-    foreach ($e in $entries) {
-        $sig = Get-PlSignatureInfo -Path ([string]$e.File)
-        $origin = [string]$sig.Origin
-        if ($origin -in @('Windows', 'Microsoft')) { continue }
-        $line = '{0} (Safe Mode list {1}): {2}' -f $e.Name, $e.Lists, $e.File
-        switch ($origin) {
-            'Unsigned' { $bad.Add($line + ' - not signed') }
-            'Invalid' { $bad.Add($line + ' - the signature is not valid') }
-            'Missing' { $review.Add($line + ' - the program is not on disk (a leftover, or removed after use)') }
-            { $_ -in @('ThirdParty', 'ThirdParty-WHQL') } { $review.Add($line + ' - signed by ' + [string]$sig.Signer) }
-            default { $review.Add($line + ' - the signature could not be verified') }
-        }
-    }
-    $lines = @($bad) + @($review)
-    if ($lines.Count -gt 0) { $lines += ('Keys under HKLM\SYSTEM\CurrentControlSet\Control\SafeBoot; {0} programs in the lists in all.' -f $entries.Count) }
-    $detail = $lines -join "`r`n"
-    if ($bad.Count -gt 0) { return (New-PlEval 'Fail' ('{0} program(s) that are not part of Windows start in Safe Mode, {1} of them unsigned or badly signed' -f ($bad.Count + $review.Count), $bad.Count) $detail 'Changed') }
-    if ($review.Count -gt 0) { return (New-PlEval 'Warn' ('{0} program(s) that are not part of Windows start in Safe Mode' -f $review.Count) $detail 'Changed') }
-    return (New-PlEval 'Pass' ('All {0} programs in the Safe Mode lists are part of Windows' -f $entries.Count) '' 'Default')
 }
 function Test-PlHiveAcl {
     param($Check, $Inventory)
@@ -20186,7 +20051,7 @@ $script:PlBulkMenus = @{
     GridEntries = @(@{ B = 'BtnRestore'; L = 'Restore the selected changes (undo)...' }, @{ B = 'BtnReplay'; L = 'Replay the selected changes (re-apply)...' }, @{ B = 'BtnJrnExport'; L = 'Export the selected changes...' })
     GridBatches = @(@{ B = 'BtnRestore'; L = 'Restore the selected batches (undo)...' }, @{ B = 'BtnReplay'; L = 'Replay the selected batches (re-apply)...' }, @{ B = 'BtnJrnExport'; L = 'Export the selected batches...' })
 }
-$script:PlRouteTools = @('services.msc', 'devmgmt.msc', 'taskschd.msc', 'certlm.msc', 'fsmgmt.msc', 'wf.msc', 'secpol.msc', 'gpedit.msc', 'tpm.msc', 'eventvwr.msc', 'lusrmgr.msc', 'taskmgr.exe', 'resmon.exe', 'regedit.exe')
+$script:PlRouteTools = @('services.msc', 'devmgmt.msc', 'taskschd.msc', 'certlm.msc', 'fsmgmt.msc', 'wf.msc', 'secpol.msc', 'gpedit.msc', 'tpm.msc', 'eventvwr.msc', 'taskmgr.exe', 'resmon.exe', 'regedit.exe')
 function Start-PlRoute {
     param([string]$Target)
     if (($Target -cmatch '\.(?:msc|exe)$') -and ($script:PlRouteTools -cnotcontains $Target)) { throw "Unknown route '$Target'." }

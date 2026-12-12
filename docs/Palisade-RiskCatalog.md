@@ -1,6 +1,6 @@
 # Palisade risk catalog
 
-Palisade 1.22.0. 626 checks across 17 categories. Severity reflects the risk of the insecure state; Impact reflects the likelihood that the recommended setting breaks something. Technique IDs are validated against MITRE Enterprise ATT&CK v20.1.
+Palisade 1.22.0. 622 checks across 17 categories. Severity reflects the risk of the insecure state; Impact reflects the likelihood that the recommended setting breaks something. Technique IDs are validated against MITRE Enterprise ATT&CK v20.1.
 
 | Category | Checks |
 |---|---|
@@ -8,17 +8,17 @@ Palisade 1.22.0. 626 checks across 17 categories. Severity reflects the risk of 
 | Microsoft Defender Antivirus | 25 |
 | Attack Surface Reduction Rules | 18 |
 | Windows Firewall | 5 |
-| Network Protocols & Exposure | 51 |
-| Remote Access | 13 |
+| Network Protocols & Exposure | 50 |
+| Remote Access | 12 |
 | Credential Protection | 17 |
-| Local Accounts & Password Policy | 13 |
+| Local Accounts & Password Policy | 12 |
 | Privilege & UAC | 17 |
 | Execution & Content Trust | 22 |
 | Logging & Visibility | 27 |
 | Platform & Boot Integrity | 16 |
 | Data Protection | 6 |
 | Security Service Integrity | 7 |
-| Persistence & Tampering Indicators | 39 |
+| Persistence & Tampering Indicators | 38 |
 | Lockdown (opt-in) | 6 |
 | Microsoft Security Baseline | 338 |
 
@@ -1161,7 +1161,6 @@ Palisade 1.22.0. 626 checks across 17 categories. Severity reflects the risk of 
 | NET-NULLPIPES | Medium | No named pipes open to anonymous users | T1135, T1087.001, T1210 | NullSessionPipes empty | Empty | Low | Essential, Strict |
 | NET-FORCEGUEST | Medium | Network logons with local accounts keep their identity (Classic model) | T1078.001, T1021.002 | ForceGuest = 0 (Classic: local users authenticate as themselves) | Classic (0) | Low | Essential, Strict |
 | NET-RRAS | Medium | Routing and Remote Access service disabled | T1090, T1133 | RemoteAccess Disabled | Disabled | Low | Essential, Strict |
-| NET-PORTPROXY | Medium | No port forwarding rules (netsh interface portproxy) | T1090.001 | No rules | None | None |  |
 
 ### NET-SMB1SRV - SMBv1 server protocol disabled
 
@@ -2034,23 +2033,6 @@ Palisade 1.22.0. 626 checks across 17 categories. Severity reflects the risk of 
 - https://attack.mitre.org/techniques/T1090/
 - https://attack.mitre.org/techniques/T1133/
 
-### NET-PORTPROXY - No port forwarding rules (netsh interface portproxy)
-
-**Risk.** A portproxy rule makes the PC listen on a port and forward each connection to another address. Attackers use it to reach hosts behind the PC or to hide a remote access port; Windows keeps the rules in the registry and the IP Helper service applies them.
-
-**What it does.** Lists the port forwarding rules of netsh interface portproxy.
-
-**Side effects (inferred).** Read-only. Deleting a rule closes the forwarded port at once; a tool that added it on purpose (a WSL or container setup, for example) stops being reachable through it.
-
-**Impact (None).** Read-only. Tools such as WSL setups and some VPN or developer tools add rules on purpose; remove the ones you do not know with netsh interface portproxy delete.
-
-**ATT&CK:** T1090.001 Internal Proxy
-
-**Basis:** VERIFIED: netsh interface portproxy reference; MITRE ATT&CK T1090.001 (APT28 and Volt Typhoon use netsh portproxy); CISA AA23-144A (the PortProxy registry key); INFERENCE: one REG_SZ value per rule, listen address/port to connect address/port
-- https://learn.microsoft.com/en-us/windows-server/networking/technologies/netsh/netsh-interface-portproxy
-- https://attack.mitre.org/techniques/T1090/001/
-- https://www.cisa.gov/news-events/cybersecurity-advisories/aa23-144a
-
 ## Remote Access
 
 | ID | Severity | Check | ATT&CK | Recommended | Windows default | Impact | Profiles |
@@ -2067,7 +2049,6 @@ Palisade 1.22.0. 626 checks across 17 categories. Severity reflects the risk of 
 | RA-QUICKASSIST | Medium | Quick Assist removed (if not used) | T1219.002, T1566.004 | Quick Assist app not installed (Store app and the Windows 10 capability) | Installed (Store app; on Windows 10 also the App.Support.QuickAssist capability) | Medium | Strict |
 | RA-RMM | Medium | Remote access / RMM / tunneling tools present (review) | T1219, T1572 | Only sanctioned remote access tools | None | None |  |
 | RA-RDPLOCKDISC | Low | A locked Remote Desktop session is disconnected | T1021.001, T1563.002 | fDisconnectOnLockLegacy = 1 | Not set: the remote lock screen is shown | Low | Strict |
-| RA-SHADOW | Medium | Remote Desktop shadowing asks the user first | T1021.001, T1113 | Shadow 0, 1 or 3 (no shadowing, or only with the user's permission) | Full control with the user's permission (1) | None |  |
 
 ### RA-RDP - Remote Desktop disabled
 
@@ -2278,25 +2259,6 @@ Palisade 1.22.0. 626 checks across 17 categories. Severity reflects the risk of 
 - https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-remotedesktopservices
 - https://attack.mitre.org/techniques/T1021/001/
 - https://attack.mitre.org/techniques/T1563/002/
-
-### RA-SHADOW - Remote Desktop shadowing asks the user first
-
-**Risk.** Shadowing lets someone with access watch or take over the Remote Desktop session of a user. With "without the user's permission" (2 or 4) it happens silently, which attackers use to watch a user type and take over their session.
-
-**What it does.** Reads which Remote Desktop shadowing rule applies: the policy, or else the RDP-Tcp setting.
-
-**Side effects (inferred).** Read-only. A value that asks the user means helpdesk staff who shadow sessions must wait for the user to accept.
-
-**Impact (None).** Read-only. Set the policy "Set rules for remote control of Remote Desktop Services user sessions" to a value that asks the user, or to no remote control.
-
-**ATT&CK:** T1021.001 Remote Desktop Protocol; T1113 Screen Capture
-
-**Basis:** VERIFIED: Win32_TSRemoteControlSetting (levels 0 to 4); TerminalServer.admx on Windows 10 22H2 (value Shadow, computer and user policy); Group Policy wins over the connection setting, computer policy over user policy; Elastic detection rule for silent shadowing (2 and 4)
-- https://learn.microsoft.com/en-us/windows/win32/termserv/win32-tsremotecontrolsetting
-- https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-admx-terminalserver
-- https://www.elastic.co/guide/en/security/current/potential-remote-desktop-shadowing-activity.html
-- https://attack.mitre.org/techniques/T1021/001/
-- https://attack.mitre.org/techniques/T1113/
 
 ## Credential Protection
 
@@ -2643,7 +2605,6 @@ Palisade 1.22.0. 626 checks across 17 categories. Severity reflects the risk of 
 | ACCT-SECQUESTIONS | Low | Local accounts cannot use security questions | T1078.003 | NoLocalPasswordResetQuestions = 1 | Security questions allowed | Low | Strict |
 | ACCT-NETSELECTUI | Low | Network selection hidden on the sign-in screen | T1557, T1200 | DontDisplayNetworkSelectionUI = 1 | Network icon shown | Low | Strict |
 | ACCT-CAD | Low | Ctrl+Alt+Del required before signing in | T1056.002 | DisableCAD = 0 (policy) | Not set by policy: the Winlogon value decides, which does not require it outside a domain | Low | Strict |
-| ACCT-HIDDEN | High | No local accounts hidden from the sign-in screen | T1564.002, T1136.001 | No account hidden, or only accounts you know of | No UserList key | None |  |
 
 ### ACCT-ADMIN500 - Built-in Administrator account disabled
 
@@ -2842,22 +2803,6 @@ Palisade 1.22.0. 626 checks across 17 categories. Severity reflects the risk of 
 - https://learn.microsoft.com/en-us/previous-versions/windows/it-pro/windows-10/security/threat-protection/security-policy-settings/interactive-logon-do-not-require-ctrl-alt-del
 - https://www.cisecurity.org/benchmark/microsoft_windows_desktop
 - https://attack.mitre.org/techniques/T1056/002/
-
-### ACCT-HIDDEN - No local accounts hidden from the sign-in screen
-
-**Risk.** An account listed under Winlogon\SpecialAccounts\UserList with the value 0 does not appear on the sign-in screen or in the Settings account list. Attackers hide the accounts they create this way, often as members of Administrators.
-
-**What it does.** Lists accounts hidden from the sign-in screen through Winlogon SpecialAccounts UserList.
-
-**Side effects (inferred).** Read-only. Some products hide a service account of their own on purpose; deleting its value only shows it on the sign-in screen, while disabling it can stop that product.
-
-**Impact (None).** Read-only. Find out who created the account and why it is hidden; disable or delete it in Local Users and Groups, then delete its UserList value.
-
-**ATT&CK:** T1564.002 Hidden Users; T1136.001 Local Account
-
-**Basis:** VERIFIED: MITRE ATT&CK T1564.002 (Hidden Users: the SpecialAccounts\UserList value)
-- https://attack.mitre.org/techniques/T1564/002/
-- https://attack.mitre.org/techniques/T1136/001/
 
 ## Privilege & UAC
 
@@ -4684,7 +4629,6 @@ Palisade 1.22.0. 626 checks across 17 categories. Severity reflects the risk of 
 | ID | Severity | Check | ATT&CK | Recommended | Windows default | Impact | Profiles |
 |---|---|---|---|---|---|---|---|
 | PERS-DRIFT | Medium | Settings Palisade applied still hold (no drift) | T1685, T1112 | Every setting is still as Palisade left it | n/a | None |  |
-| PERS-SAFEBOOT | High | Only Windows services start in Safe Mode | T1688, T1543.003 | Every service in the Safe Mode lists is a Windows program | Windows services only | None |  |
 | PERS-IFEO | Critical | No Image File Execution Options debugger or SilentProcessExit hijacks | T1546.012 | No findings | n/a | None |  |
 | PERS-ACCESSIBILITY | Critical | Accessibility binaries are genuine (sticky keys backdoor) | T1546.008 | No findings | n/a | None |  |
 | PERS-WINLOGON | Critical | Winlogon and the sign-in screen load nothing beyond the default | T1547.004, T1556, T1547 | No findings | n/a | None |  |
@@ -4738,22 +4682,6 @@ Palisade 1.22.0. 626 checks across 17 categories. Severity reflects the risk of 
 **Basis:** INFERENCE: the change journal of this PC (the state read back after each change) compared with the state now
 - https://attack.mitre.org/techniques/T1685/
 - https://attack.mitre.org/techniques/T1112/
-
-### PERS-SAFEBOOT - Only Windows services start in Safe Mode
-
-**Risk.** Safe Mode starts only the services named under SafeBoot\Minimal and SafeBoot\Network, which leaves most security software out. Ransomware (REvil, LockBit 3.0, Black Basta and others) adds its own service there and restarts the PC in Safe Mode to encrypt files with nothing watching.
-
-**What it does.** Lists the services and drivers in the Safe Mode lists (SafeBoot Minimal and Network) whose program is not part of Windows.
-
-**Side effects (inferred).** Read-only. Deleting the key of a security product that added itself on purpose only means that product does not run in Safe Mode.
-
-**Impact (None).** Read-only. Some security and backup software adds its own service on purpose; a service you do not know, an unsigned program or a missing one is the finding. Remove its key under SafeBoot in Registry Editor.
-
-**ATT&CK:** T1688 Safe Mode Boot; T1543.003 Windows Service
-
-**Basis:** VERIFIED: MITRE ATT&CK T1688 (Safe Mode Boot: services added to the Safe Mode list through the registry; AvosLocker, Black Basta, LockBit 3.0, REvil and others); INFERENCE: the SafeBoot\Minimal and SafeBoot\Network subkeys name the services and drivers that start (on the Windows 10 22H2 test PC every one with a program is a Windows binary)
-- https://attack.mitre.org/techniques/T1688/
-- https://attack.mitre.org/techniques/T1543/003/
 
 ### PERS-IFEO - No Image File Execution Options debugger or SilentProcessExit hijacks
 

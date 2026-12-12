@@ -3,7 +3,7 @@
     Palisade - Windows 10/11 security posture scanner, hardening console and change journal.
 
 .DESCRIPTION
-    Palisade scans a Windows 10/11 workstation against 626 checks: 288 curated checks (Defender,
+    Palisade scans a Windows 10/11 workstation against 622 checks: 284 curated checks (Defender,
     ASR, firewall, network protocols, remote access, credential protection, UAC, script execution,
     logging, platform integrity, data protection, service integrity, opt-in lockdown switches)
     and 338 generated from the Microsoft Security Baseline. It also inventories what is running
