@@ -1,6 +1,6 @@
 # Palisade risk catalog
 
-Palisade 1.21.0. 626 checks across 17 categories. Severity reflects the risk of the insecure state; Impact reflects the likelihood that the recommended setting breaks something. Technique IDs are validated against MITRE Enterprise ATT&CK v20.1.
+Palisade 1.22.0. 626 checks across 17 categories. Severity reflects the risk of the insecure state; Impact reflects the likelihood that the recommended setting breaks something. Technique IDs are validated against MITRE Enterprise ATT&CK v20.1.
 
 | Category | Checks |
 |---|---|
@@ -1305,7 +1305,7 @@ Palisade 1.21.0. 626 checks across 17 categories. Severity reflects the risk of 
 
 **ATT&CK:** T1557.001 Name Resolution Poisoning and SMB Relay
 
-**Basis:** VERIFIED: Microsoft Networking blog (0 disabled, 1 allowed, 2 disabled on public networks; introduced in the Windows Insider builds of April 2022); Policy CSP ADMX_DnsClient DNS_Netbios (by default the DNS client disables NetBIOS name resolution on public networks); INFERENCE: first build 22621 (Windows 11 22H2), the release those Insider builds became, as neither page names a build
+**Basis:** VERIFIED: Microsoft Networking blog (0 disabled, 1 allowed, 2 disabled on public networks; introduced in the Windows Insider builds of April 2022); Policy CSP ADMX_DnsClient DNS_Netbios (by default the DNS client disables NetBIOS name resolution on public networks; applicable OS: Windows Insider Preview only, read 2026-12-12); INFERENCE: first build 22621 (Windows 11 22H2), the release those Insider builds became, as neither page names a build
 - https://techcommunity.microsoft.com/blog/networkingblog/aligning-on-mdns-ramping-down-netbios-name-resolution-and-llmnr/3290816
 - https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-admx-dnsclient
 - https://attack.mitre.org/techniques/T1557/001/
@@ -6889,7 +6889,7 @@ Palisade 1.21.0. 626 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value; first Windows build VERIFIED: Microsoft Networking blog, a setting of the Windows 11 DNS client; INFERENCE: from Windows 11 22H2, the first release whose ADMX has it
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value; first Windows build VERIFIED: Microsoft Networking blog, a setting of the Windows 11 DNS client brought in with the Insider builds of April 2022, after Windows 11 21H2 (22000) was released; Policy CSP ADMX_DnsClient lists DNS_Netbios for Windows Insider Preview only; INFERENCE: from Windows 11 22H2, the first release whose ADMX has it
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 - https://techcommunity.microsoft.com/blog/networkingblog/aligning-on-mdns-ramping-down-netbios-name-resolution-and-llmnr/3290816

@@ -557,7 +557,7 @@ chk('NET-NBTNS', 'NET', 'NetBIOS name resolution disabled in the DNS client', 'H
     'EnableNetbios = 0', 'Not set: off on public networks, used on others (as 2)', 'Low', 'Legacy name resolution of devices without DNS entries stops working.', E,
     targets=[reg(r'HKLM\SYSTEM\CurrentControlSet\Services\Dnscache\Parameters', 'EnableNetbios', 0, eff=2)],
     toggle='NetBIOS name resolution off', applies={'minBuild': 22621},
-    basis='VERIFIED: Microsoft Networking blog (0 disabled, 1 allowed, 2 disabled on public networks; introduced in the Windows Insider builds of April 2022); Policy CSP ADMX_DnsClient DNS_Netbios (by default the DNS client disables NetBIOS name resolution on public networks); INFERENCE: first build 22621 (Windows 11 22H2), the release those Insider builds became, as neither page names a build', refs=[R_NBNS, R_DNSCLIENTCSP])
+    basis='VERIFIED: Microsoft Networking blog (0 disabled, 1 allowed, 2 disabled on public networks; introduced in the Windows Insider builds of April 2022); Policy CSP ADMX_DnsClient DNS_Netbios (by default the DNS client disables NetBIOS name resolution on public networks; applicable OS: Windows Insider Preview only, read 2026-12-12); INFERENCE: first build 22621 (Windows 11 22H2), the release those Insider builds became, as neither page names a build', refs=[R_NBNS, R_DNSCLIENTCSP])
 chk('NET-NETBT', 'NET', 'NetBIOS over TCP/IP disabled on every interface', 'Medium', ['T1557.001', 'T1046'],
     'NetBT keeps UDP 137/138 and TCP 139 open and answers name queries. Disabling it per interface removes the listener and the poisoning surface.',
     'NetbiosOptions = 2 on every Tcpip_{GUID} interface', '0 (use DHCP setting)', 'Medium',
@@ -2039,7 +2039,7 @@ MSB_FIRST_BUILD = [
     (r'HKLM\Software\Policies\Microsoft\Windows\System', ['AllowCustomSSPsAPs'],
      22621, 'VERIFIED: LocalSecurityAuthority Policy CSP, AllowCustomSSPsAPs: Windows 11, version 22H2 [10.0.22621] and later', R_CSP + 'lsa'),
     (r'HKLM\Software\Policies\Microsoft\Windows NT\DNSClient', ['EnableNetbios'],
-     22621, 'VERIFIED: Microsoft Networking blog, a setting of the Windows 11 DNS client; INFERENCE: from Windows 11 22H2, the first release whose ADMX has it', R_NBNS),
+     22621, 'VERIFIED: Microsoft Networking blog, a setting of the Windows 11 DNS client brought in with the Insider builds of April 2022, after Windows 11 21H2 (22000) was released; Policy CSP ADMX_DnsClient lists DNS_Netbios for Windows Insider Preview only; INFERENCE: from Windows 11 22H2, the first release whose ADMX has it', R_NBNS),
     (r'HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\LAPS', ['BackupDirectory', 'ADBackupDSRMPassword', 'ADPasswordEncryptionEnabled'],
      17763, 'VERIFIED: Windows LAPS overview: Windows 10 and Windows Server 2019 from the update of April 11, 2023 on (see MSB_CONDITIONS for the update)', R_LAPS),
     (r'HKLM\SOFTWARE\Policies\Microsoft\Windows\AppPrivacy', ['LetAppsActivateWithVoiceAboveLock'],

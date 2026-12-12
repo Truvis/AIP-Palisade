@@ -1224,8 +1224,12 @@ function Test-PlLaps {
     $active = $working[0]
     $why = $why + "`r`n" + $about
     $more = ''
-    $others = @($set | Where-Object { $_.Path -ne $active.Path })
-    if ($others.Count -gt 0) { $more = ' Also set, and ignored while this one is: ' + ((@($others | ForEach-Object { $_.Name })) -join ', ') + '.' }
+    # A root after the one in force is ignored by Windows LAPS; a root nothing on this PC applies is only values,
+    # wherever it stands in the order, and the text says which is which.
+    $ignored = @($working | Select-Object -Skip 1 | ForEach-Object { $_.Name })
+    $idle = @($set | Where-Object { -not $_.Works } | ForEach-Object { $_.Name })
+    if ($ignored.Count -gt 0) { $more = ' Also set, and ignored while this one is: ' + ($ignored -join ', ') + '.' }
+    if ($idle.Count -gt 0) { $more += ' Also set, and applied by nothing on this PC: ' + ($idle -join ', ') + '.' }
     $os = Get-PlOsInfo
     $ad = [bool]$os.DomainJoined
     $entra = [bool]$os.EntraJoined

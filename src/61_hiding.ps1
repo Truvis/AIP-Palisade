@@ -453,6 +453,8 @@ function Get-PlHidePortProxy {
     #>
     $root = 'HKLM\SYSTEM\CurrentControlSet\Services\PortProxy'
     $loop = '^(?:127\.|::1$|localhost$|0:0:0:0:0:0:0:1$)'
+    # Whether IP Helper, which applies the rules, runs: read once, when there is a rule to say it for.
+    $ipHelper = $null
     foreach ($kind in @(Get-PlRegSubKeyNames -Path $root)) {
         foreach ($proto in @(Get-PlRegSubKeyNames -Path ($root + '\' + $kind))) {
             $k = $root + '\' + $kind + '\' + $proto
@@ -466,7 +468,8 @@ function Get-PlHidePortProxy {
                 if ($la -notmatch $loop -and $ca -notmatch $loop) { Set-PlInvMinSeverity $it 'High' 'Connections from the network are passed on to another computer: this PC is a relay' }
                 else { Set-PlInvMinSeverity $it 'Medium' 'A port forwarding rule of netsh interface portproxy' }
                 Add-PlFinding $it 'PERS-PORTPROXY'
-                $it.Detail = 'The IP Helper service (iphlpsvc) applies the rules when it starts. Removing the value takes effect when that service restarts, or at once with netsh interface portproxy delete.'
+                if ($null -eq $ipHelper) { $ipHelper = Get-PlIpHelperNote }
+                $it.Detail = $ipHelper + ' Removing the value takes effect when that service restarts, or at once with netsh interface portproxy delete.'
                 $it.Actions = @(New-PlRemoveValueAction -Path $k -Name $listen -Type ([string]$v.Type) -CheckId 'PERS-PORTPROXY' -Title ('Remove port forwarding ' + $listen))
                 $it.NonDefault = $true
                 [void](Complete-PlInvItem $it)
@@ -476,19 +479,61 @@ function Get-PlHidePortProxy {
     }
 }
 
+function Get-PlIpHelperNote {
+    <#
+    .SYNOPSIS
+        Says whether the IP Helper service, which applies the port forwarding rules, runs, in one sentence.
+    .DESCRIPTION
+        A rule does nothing while IP Helper is stopped, and takes effect as soon as it starts again.
+    #>
+    $note = 'The IP Helper service (iphlpsvc) applies the rules when it starts; its state could not be read.'
+    try {
+        $svc = Get-PlServiceState -Name 'iphlpsvc'
+        if (-not [bool]$svc.Exists) { return 'The IP Helper service (iphlpsvc), which applies the rules, is not installed: nothing applies them.' }
+        $note = 'The IP Helper service (iphlpsvc), which applies the rules, is {0} (start type {1}).' -f [string]$svc.Status, [string]$svc.Start
+        if ([string]$svc.Status -ne 'Running') { $note += ' The rules take effect when it starts.' }
+    }
+    catch { }
+    return $note
+}
+
+function Test-PlHideIsAdmin {
+    <#
+    .SYNOPSIS
+        Tells whether a local account is a member of the local Administrators group.
+    .PARAMETER Members
+        The members of the group, as Get-PlAdminGroupMembers lists them (Path is an ADsPath or a SID).
+    .PARAMETER Sid
+        The SID of the account.
+    .PARAMETER Name
+        The name of the account.
+    #>
+    param($Members, [string]$Sid, [string]$Name)
+    $local = '/' + $env:COMPUTERNAME + '/' + $Name
+    foreach ($m in @($Members)) {
+        $p = [string]$m.Path
+        if ($Sid -and [string]::Equals($p, $Sid, [StringComparison]::OrdinalIgnoreCase)) { return $true }
+        if ($Name -and $p.EndsWith($local, [StringComparison]::OrdinalIgnoreCase)) { return $true }
+    }
+    return $false
+}
+
 function Get-PlHideAccounts {
     <#
     .SYNOPSIS
         Lists local accounts hidden from the sign-in screen or from account lists (ATT&CK T1564.002, T1036.010).
     .DESCRIPTION
         A DWORD 0 under Winlogon\SpecialAccounts\UserList hides that account from the sign-in screen and from
-        Settings; a name that ends in $ is left out by net user. Neither is how Windows sets up an account.
+        Settings; a name that ends in $ is left out by net user. Neither is how Windows sets up an account. A
+        hidden account that is a member of Administrators says so.
     #>
     $users = @(Get-PlLocalUserTable)
     $byName = (New-PlMap)
     foreach ($u in $users) { $byName[([string]$u.Name).ToUpperInvariant()] = $u }
     $ul = 'HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon\SpecialAccounts\UserList'
     $hidden = (New-PlMap)
+    # Members of Administrators, read only when an account is found: a hidden administrator can do anything unseen.
+    $admins = $null
     foreach ($v in @(Get-PlRegValues -Path $ul)) {
         if ([string]$v.Type -ne 'DWord' -or [long]$v.Data -ne 0) { continue }
         $u = $byName[([string]$v.Name).ToUpperInvariant()]
@@ -496,8 +541,11 @@ function Get-PlHideAccounts {
         $hidden[([string]$u.Name).ToUpperInvariant()] = $true
         $it = New-PlInvItem -Kind 'Account' -Name ([string]$u.Name) -Location ($ul + ' [' + $v.Name + ']')
         $it.User = [string]$u.SID
-        if ($u.Disabled) { $it.State = 'Disabled'; Set-PlInvMinSeverity $it 'Medium' 'A local account is hidden from the sign-in screen (it is disabled)' }
-        else { $it.State = 'Enabled'; Set-PlInvMinSeverity $it 'High' 'An enabled local account is hidden from the sign-in screen and from Settings' }
+        if ($null -eq $admins) { $admins = @(); try { $admins = @(Get-PlAdminGroupMembers) } catch { } }
+        $inAdmins = ''
+        if (Test-PlHideIsAdmin -Members $admins -Sid ([string]$u.SID) -Name ([string]$u.Name)) { $inAdmins = ', and it is a member of Administrators' }
+        if ($u.Disabled) { $it.State = 'Disabled'; Set-PlInvMinSeverity $it 'Medium' ('A local account is hidden from the sign-in screen (it is disabled)' + $inAdmins) }
+        else { $it.State = 'Enabled'; Set-PlInvMinSeverity $it 'High' ('An enabled local account is hidden from the sign-in screen and from Settings' + $inAdmins) }
         Add-PlFinding $it 'PERS-HIDDENACCT'
         $it.Detail = 'Removing the value shows the account again. If you do not know the account, disable it in Computer Management and find out who made it.'
         $it.Actions = @(New-PlRemoveValueAction -Path $ul -Name ([string]$v.Name) -Type ([string]$v.Type) -CheckId 'PERS-HIDDENACCT' -Title ('Show account ' + $u.Name + ' again'))
@@ -610,16 +658,19 @@ function Get-PlHideRemote {
             $it
         }
     }
+    # The computer policy, the user policy (of the account running the scan) and the setting of the RDP-Tcp
+    # connection; a policy wins over the connection setting, the computer policy over the user policy.
     $shadowKeys = @(
-        @{ Key = 'HKLM\SOFTWARE\Policies\Microsoft\Windows NT\Terminal Services'; Policy = $true }
-        @{ Key = 'HKLM\SYSTEM\CurrentControlSet\Control\Terminal Server\WinStations\RDP-Tcp'; Policy = $false }
+        @{ Key = 'HKLM\SOFTWARE\Policies\Microsoft\Windows NT\Terminal Services'; Policy = $true; Suffix = '' }
+        @{ Key = 'HKCU\SOFTWARE\Policies\Microsoft\Windows NT\Terminal Services'; Policy = $true; Suffix = ', user policy' }
+        @{ Key = 'HKLM\SYSTEM\CurrentControlSet\Control\Terminal Server\WinStations\RDP-Tcp'; Policy = $false; Suffix = '' }
     )
     foreach ($sk in $shadowKeys) {
         $sh = Get-PlRegState -Path $sk.Key -Name 'Shadow'
         if (-not $sh.Exists -or @(2, 4) -notcontains [int]$sh.Data) { continue }
         $what = 'take over'
         if ([int]$sh.Data -eq 4) { $what = 'watch' }
-        $it = New-PlInvItem -Kind 'Remote access' -Name ('Remote Desktop shadowing without consent ({0})' -f $sh.Data) -Location ($sk.Key + ' [Shadow]')
+        $it = New-PlInvItem -Kind 'Remote access' -Name ('Remote Desktop shadowing without consent ({0}{1})' -f $sh.Data, $sk.Suffix) -Location ($sk.Key + ' [Shadow]')
         Set-PlInvMinSeverity $it 'Medium' ('An administrator can ' + $what + ' a signed-in user''s session without asking that user')
         Add-PlFinding $it 'PERS-REMOTE'
         if ($sk.Policy) { $it.Actions = @(New-PlRemoveValueAction -Path $sk.Key -Name 'Shadow' -Type ([string]$sh.Type) -CheckId 'PERS-REMOTE' -Title 'Remove the shadowing policy') }
@@ -882,11 +933,17 @@ function Get-PlHideEarlyBoot {
             if ($sub -match '(?i)\.sys$|^\{') { continue }
             $sk = 'HKLM\SYSTEM\CurrentControlSet\Services\' + $sub
             $img = [string](Get-PlRegValue -Path $sk -Name 'ImagePath' -Default '')
-            if (-not $img) { continue }
-            $path = Resolve-PlBarePath (Get-PlExecutablePath -Command $img)
+            # A service that svchost.exe hosts names its program in ServiceDll; svchost.exe itself is always the
+            # signed one of Windows, so the DLL is what is judged.
+            $dll = [string](Get-PlRegValue -Path ($sk + '\Parameters') -Name 'ServiceDll' -Default '')
+            if (-not $dll) { $dll = [string](Get-PlRegValue -Path $sk -Name 'ServiceDll' -Default '') }
+            if (-not $img -and -not $dll) { continue }
+            $prog = $img
+            if ($dll) { $prog = $dll }
+            $path = Resolve-PlBarePath (Get-PlExecutablePath -Command $prog)
             $sig = Get-PlSignatureInfo -Path $path
             if (@('Windows', 'Microsoft') -contains [string]$sig.Origin) { continue }
-            $it = New-PlInvItem -Kind 'Boot' -Name ('Safe Mode ({0}): {1}' -f $mode, $sub) -Path $path -Command $img -Location ($sb + '\' + $mode + '\' + $sub)
+            $it = New-PlInvItem -Kind 'Boot' -Name ('Safe Mode ({0}): {1}' -f $mode, $sub) -Path $path -Command $prog -Location ($sb + '\' + $mode + '\' + $sub)
             Measure-PlInvItem -Item $it -Persistence
             if (@('Unsigned', 'Invalid', 'Missing') -contains [string]$it.Origin -or $uw -contains [string]$it.PathClass) {
                 Set-PlInvMinSeverity $it 'High' 'A service of a program that is not signed, or in a folder users can write, also starts in Safe Mode, where security tools do not'

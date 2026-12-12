@@ -29,9 +29,9 @@ A benchmark row counts as covered when Palisade reads the same setting: same reg
 | DISA Windows Firewall STIG v1r7 | 18 | 18 (100%) |
 | CIS Microsoft Windows 10 Enterprise 22H2 3.0.0, computer | 612 | 289 (47%) in 1.20; 277 (45%) before |
 | CIS Microsoft Windows 10 Enterprise 22H2 3.0.0, user | 12 | 4 (33%) |
-| BSI SiSyPHuS Windows 10, normal protection, computer | 324 | 202 (62%) in 1.20; 193 (60%) before (`docs/RESEARCH-1.20.md`, section 11.1) |
+| BSI SiSyPHuS Windows 10, normal protection, computer | 324 | 203 (63%) in 1.22; 202 (62%) in 1.20 before its merge, 193 (60%) before 1.20 (`docs/RESEARCH-1.20.md`, section 11.1) |
 
-[VERIFIED: measured with tools/measure_coverage.py against the lists above. The "in 1.20" figures were measured on the Windows 10 branch before it was merged with 1.14.0 to 1.19.0; the merge only added checks, so they are a lower bound.]
+[VERIFIED: measured with tools/measure_coverage.py against the lists above. The "in 1.20" figures were measured on the Windows 10 branch before it was merged with 1.14.0 to 1.19.0; the merge only added checks, so they are a lower bound. Measured again on 1.22.0: every figure the same but BSI, one row more.]
 
 The Microsoft baseline is the reference Palisade implements, through the MIT-licensed HardeningKitty transcription; the CIS and STIG figures are measurements, not goals. CIS Benchmark PDFs are licensed CC BY-NC-SA 4.0, which does not allow commercial use, so Palisade does not ship CIS content. [VERIFIED: https://www.cisecurity.org/terms-of-use-for-non-member-cis-products] To check your own licensed lists, run the measurement yourself (commands at the end of this file).
 
