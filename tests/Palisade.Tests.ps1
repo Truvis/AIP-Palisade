@@ -1378,20 +1378,20 @@ Describe 'Themes: named colours, the choice of theme and the window as assembled
     It 'takes the theme that was asked for, and otherwise follows Windows: contrast theme, then the app mode, then Light' {
         foreach ($hc in @($true, $false)) {
             foreach ($apps in @($null, $true, $false, 1, 0)) {
-                foreach ($req in @('Auto', 'auto', '', 'Follow Windows', 'Contrast', 'light ', 'Light', 'LIGHT', 'graphite', 'Graphite', 'classic', 'Classic', 'sand', 'OCEAN', 'Midnight', 'forest', 'Neon')) {
+                foreach ($req in @('Auto', 'auto', '', 'Follow Windows', 'Contrast', 'light ', 'Light', 'LIGHT', 'graphite', 'Graphite', 'classic', 'Classic', 'sand', 'OCEAN', 'Midnight', 'forest', 'cyberpunk', 'STARSHIP', 'Phosphor', 'Neon')) {
                     $want = 'Light'
                     if ($hc) { $want = 'Contrast' }
                     elseif ($null -ne $apps -and -not $apps) { $want = 'Graphite' }
                     $low = $req.ToLowerInvariant()
-                    foreach ($named in @('Light', 'Graphite', 'Classic', 'Sand', 'Ocean', 'Midnight', 'Forest')) { if ($low -eq $named.ToLowerInvariant()) { $want = $named } }
+                    foreach ($named in @('Light', 'Graphite', 'Classic', 'Sand', 'Ocean', 'Midnight', 'Forest', 'Cyberpunk', 'Starship', 'Phosphor')) { if ($low -eq $named.ToLowerInvariant()) { $want = $named } }
                     Resolve-PlTheme -Requested $req -HighContrast $hc -AppsUseLight $apps | Should -BeExactly $want -Because ("requested '{0}', contrast theme {1}, apps use light {2}" -f $req, $hc, $apps)
                 }
             }
         }
         Resolve-PlTheme | Should -BeExactly 'Light'
     }
-    It 'draws its six themes with its own controls and leaves Classic and a contrast theme to the Windows controls' {
-        foreach ($t in @('Light', 'Graphite', 'Sand', 'Ocean', 'Midnight', 'Forest')) { Get-PlThemeVariant -Theme $t | Should -Be 'Own' -Because $t }
+    It 'draws its nine themes with its own controls and leaves Classic and a contrast theme to the Windows controls' {
+        foreach ($t in @('Light', 'Graphite', 'Sand', 'Ocean', 'Midnight', 'Forest', 'Cyberpunk', 'Starship', 'Phosphor')) { Get-PlThemeVariant -Theme $t | Should -Be 'Own' -Because $t }
         Get-PlThemeVariant -Theme 'Neon' | Should -Be 'Stock'
         Get-PlThemeVariant -Theme 'Classic' | Should -Be 'Stock'
         Get-PlThemeVariant -Theme 'Contrast' | Should -Be 'Stock'
@@ -1463,11 +1463,11 @@ Describe 'Themes: named colours, the choice of theme and the window as assembled
     It 'accepts only Auto and the theme names on the command line' {
         $p = (Get-Command -Name (Join-Path $script:RepoRoot 'dist/Palisade.ps1')).Parameters['Theme']
         $set = @($p.Attributes | Where-Object { $_ -is [System.Management.Automation.ValidateSetAttribute] })[0]
-        (@($set.ValidValues) -join ',') | Should -BeExactly 'Auto,Light,Graphite,Sand,Ocean,Midnight,Forest,Classic'
+        (@($set.ValidValues) -join ',') | Should -BeExactly 'Auto,Light,Graphite,Sand,Ocean,Midnight,Forest,Cyberpunk,Starship,Phosphor,Classic'
         # The command line takes exactly what can be asked for (Get-PlThemeChoices), and Auto.
         (@($set.ValidValues | Where-Object { $_ -ne 'Auto' } | Sort-Object) -join ',') | Should -BeExactly (@(Get-PlThemeChoices | Sort-Object) -join ',')
-        (@(Get-PlThemeChoices -Picked) -join ',') | Should -BeExactly 'Light,Graphite,Sand,Ocean,Midnight,Forest'
-        foreach ($t in @('Graphite', 'Midnight', 'Forest')) { Test-PlThemeDark -Theme $t | Should -BeTrue -Because $t }
+        (@(Get-PlThemeChoices -Picked) -join ',') | Should -BeExactly 'Light,Graphite,Sand,Ocean,Midnight,Forest,Cyberpunk,Starship,Phosphor'
+        foreach ($t in @('Graphite', 'Midnight', 'Forest', 'Cyberpunk', 'Starship', 'Phosphor')) { Test-PlThemeDark -Theme $t | Should -BeTrue -Because $t }
         foreach ($t in @('Light', 'Sand', 'Ocean', 'Classic', 'Contrast', '', 'Neon')) { Test-PlThemeDark -Theme $t | Should -BeFalse -Because $t }
     }
     It 'assembles <_> with the own templates and the title bar, or with the stock styles and no frame, as well-formed XML' -ForEach @('PlMainXaml', 'PlReviewXaml', 'PlItemXaml', 'PlAboutXaml') {
@@ -1705,12 +1705,12 @@ $c = $script:Ui.C
 if ($script:PlTheme -ne 'Graphite') { 'the theme is ' + $script:PlTheme }
 if ($c.CmbTheme.Visibility -ne [System.Windows.Visibility]::Visible) { 'the theme choice is hidden' }
 if ([int]$c.CmbTheme.SelectedIndex -ne 2) { 'the choice shows ' + [string]$c.CmbTheme.SelectedItem }
-if ((@($c.CmbTheme.ItemsSource) -join ',') -ne 'Follow Windows,Light,Graphite,Sand,Ocean,Midnight,Forest') { 'the list is ' + (@($c.CmbTheme.ItemsSource) -join ',') }
+if ((@($c.CmbTheme.ItemsSource) -join ',') -ne 'Follow Windows,Light,Graphite,Sand,Ocean,Midnight,Forest,Cyberpunk,Starship,Phosphor') { 'the list is ' + (@($c.CmbTheme.ItemsSource) -join ',') }
 $c.CmbTheme.SelectedIndex = 1
 if ($script:PlTheme -ne 'Light' -or $script:PlThemeRequested -ne 'Light') { 'choosing Light gave ' + $script:PlTheme }
 if ($null -ne [System.Windows.Shell.WindowChrome]::GetWindowChrome($script:Ui.Window)) { 'the own title bar stayed after choosing Light' }
 # Each further theme: its colours at once, and the own title bar exactly for the dark ones.
-foreach ($pick in @('Sand', 'Ocean', 'Midnight', 'Forest')) {
+foreach ($pick in @('Sand', 'Ocean', 'Midnight', 'Forest', 'Cyberpunk', 'Starship', 'Phosphor')) {
     $c.CmbTheme.SelectedIndex = [Array]::IndexOf([string[]]@($c.CmbTheme.ItemsSource), $pick)
     if ($script:PlTheme -ne $pick) { 'choosing ' + $pick + ' gave ' + $script:PlTheme }
     $want = '#FF' + ([string](Get-PlThemeColors -Theme $pick)['Win']).Substring(1)
