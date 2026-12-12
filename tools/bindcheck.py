@@ -39,11 +39,11 @@ LISTS = {'DataGrid', 'ListBox', 'ListView', 'ItemsControl', 'TreeView', 'ComboBo
 # list -> where its rows are built. 'rows': (function, marker property, row literals); 'added': property -> function.
 ROWS = {
     'GridProfiles': {'rows': [('ConvertTo-PlProfileRow', 'SourceText', 1)]},
-    'GridTop': {'rows': [('New-PlResult', 'StatusRank', 1)], 'added': {'SwitchOn': 'Set-PlRowSwitch', 'SwitchCan': 'Set-PlRowSwitch', 'SwitchTip': 'Set-PlRowSwitch'}},
+    'GridTop': {'rows': [('New-PlResult', 'StatusRank', 1)], 'added': {'SwitchOn': 'Set-PlRowSwitch', 'SwitchCan': 'Set-PlRowSwitch', 'SwitchTip': 'Set-PlRowSwitch', 'SwitchShow': 'Set-PlRowTick', 'SwitchEdge': 'Set-PlRowTick', 'SwitchHint': 'Set-PlRowTick'}},
     'GridCats': {'rows': [('Update-PlOverview', 'Category', 1)]},
-    'GridChecks': {'rows': [('New-PlResult', 'StatusRank', 1)], 'added': {'SwitchOn': 'Set-PlRowSwitch', 'SwitchCan': 'Set-PlRowSwitch', 'SwitchTip': 'Set-PlRowSwitch'}},
+    'GridChecks': {'rows': [('New-PlResult', 'StatusRank', 1)], 'added': {'SwitchOn': 'Set-PlRowSwitch', 'SwitchCan': 'Set-PlRowSwitch', 'SwitchTip': 'Set-PlRowSwitch', 'SwitchShow': 'Set-PlRowTick', 'SwitchEdge': 'Set-PlRowTick', 'SwitchHint': 'Set-PlRowTick'}},
     'GridTargets': {'rows': [('Invoke-PlCheck', 'Location', 1)]},
-    'GridToggles': {'rows': [('Update-PlToggles', 'Label', 1)]},
+    'GridToggles': {'rows': [('Update-PlToggles', 'Label', 1)], 'added': {'SwitchShow': 'Set-PlRowTick', 'SwitchEdge': 'Set-PlRowTick', 'SwitchHint': 'Set-PlRowTick'}},
     'GridInv': {'rows': [('New-PlInvItem', 'Kind', 1)]},
     'GridBatches': {'rows': [('Get-PlJournalBatches', 'Batch', 1)]},
     'GridEntries': {'rows': [('Get-PlEntryRows', 'CheckId', 1)]},

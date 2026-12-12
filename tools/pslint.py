@@ -24,7 +24,8 @@ Static checks for dist/Palisade.ps1 that do not need PowerShell:
      GUI starts is handled by the worker (and every handled job is started), every message type the
      engine sends is handled by the GUI (and every handled type is sent), and every list whose rows open the
      details window ($script:PlGridKinds) is a list of the main window that is wired for a double-click, Enter
-     and the context menu
+     and the context menu; a double-click and Enter open the details window and nothing else, a click on a
+     Hardened box only ticks it, and Review and apply plans the ticks
  15. tooltips: every Button, CheckBox and ComboBox explains itself in a ToolTip (a full sentence), and the
      grids that list checks or planned changes use a row style whose ToolTip shows what the item does and
      its side effects ({Binding Tip})
@@ -88,7 +89,7 @@ GUI_CLI = {
     'BtnScan': ['NoGui'], 'ChkSkipInv': ['SkipInventory'], 'BtnExport': ['NoGui', 'OutputPath', 'ReportFormat', 'ReportSection'], 'BtnRecheck': ['NoGui', 'Check'],
     'GridProfiles': ['ListProfiles'], 'BtnProfilePreview': ['Profile'], 'BtnProfileOpen': ['Profile'], 'BtnProfileReload': ['ListProfiles'],
     'BtnSaveProfile': ['SaveProfile', 'Check', 'ProfileName', 'ProfileDescription'],
-    'BtnHarden': ['Check', 'Mode'], 'BtnDefault': ['Check', 'Mode'], 'GridToggles': ['ListToggles', 'Toggle', 'ToggleOff'],
+    'BtnHarden': ['Check', 'Mode'], 'BtnDefault': ['Check', 'Mode'], 'BtnTickReview': ['Check', 'Mode'], 'GridToggles': ['ListToggles', 'Toggle', 'ToggleOff'],
     'BtnInvAction': ['ListInventory', 'InventoryAction'], 'BtnCopyInv': ['ListInventory', 'OutputPath'],
     'BtnJrnReload': ['Journal'], 'BtnJrnOpen': ['Journal', 'JournalPath'], 'BtnRestore': ['Restore', 'Batch'], 'BtnReplay': ['Replay', 'Batch'],
     'ChkAllowUntrusted': ['AllowUntrusted'], 'BtnJrnExport': ['ExportJournal', 'Batch'], 'BtnJrnReport': ['ExportJournal'],
@@ -115,6 +116,7 @@ GUI_ONLY = {
     'BtnAboutCopy': 'copies the text of the About window', 'BtnAboutClose': 'closes the About window',
     'BtnReportCancel': 'closes the Export report window without writing', 'ChkReportOpen': 'opens the report when it is written',
     'BtnStop': 'stops a scan or re-check of the window part-way; a scan from the command line stops with Ctrl+C',
+    'BtnTickClear': 'takes the ticks of the Hardened boxes away; nothing is written',
 }
 # Rule 18, per command of a row (the Id given to New-PlCommand in src/77_commands.ps1).
 ITEM_CLI = {
@@ -386,7 +388,7 @@ def main():
     # 15. tooltips on controls, and side-effect tooltips on the rows of check and plan grids
     TIP_GRIDS = {'GridChecks', 'GridToggles', 'GridTop', 'GridPlan'}
     # Row properties a control may take its tooltip from, and what keeps each a full sentence.
-    BOUND_TIPS = {'SwitchTip': 'tests/item_harness.py, rule J12: every switch says what a click does or why it cannot be clicked'}
+    BOUND_TIPS = {'SwitchHint': 'tests/item_harness.py, rule J12, holds the tip of every switch to say what a click does or why it cannot be clicked; tests/Items.Tests.ps1 holds a ticked box to its Ticked sentence'}
     tipped_grids = 0
     for m in re.finditer(r"\$script:(Pl\w*Xaml)\s*=\s*@'\n(.*?)\n'@", code, re.S):
         xline = code[:m.start()].count('\n') + 1
@@ -465,12 +467,15 @@ def main():
         for ev in ('Add_MouseDoubleClick', 'Add_PreviewKeyDown', 'Add_PreviewMouseRightButtonDown', 'Add_ContextMenuOpening'):
             if ev not in body:
                 add(1, 'wiring: the lists that open the details window have no %s handler' % ev)
-        # A double-click and Enter run the default action of the row (flip a setting that has a switch, else open
-        # the details window); Alt+Enter opens the details window whatever the row is.
-        if body.count('Invoke-PlRowDefault -GridName') < 2:
-            add(1, 'wiring: a double-click and Enter on a row must both run Invoke-PlRowDefault')
-        if 'Open-PlRowItem -GridName' not in body or '::System' not in body:
-            add(1, 'wiring: Alt+Enter on a row must open its details window (the key arrives as a system key)')
+        # A double-click, Enter and Alt+Enter open the details window of the row, in every list alike: a list where
+        # a double-click changed something and one where it opened the row looked the same and acted differently.
+        if body.count('Open-PlRowItem -GridName') < 2:
+            add(1, 'wiring: a double-click and Enter on a row must both open its details window (Open-PlRowItem)')
+        if '::System' not in body:
+            add(1, 'wiring: Alt+Enter on a row must open its details window too (the key arrives as a system key)')
+        for gone in ('Invoke-PlRowDefault', 'Invoke-PlRowSwitch', 'Start-PlJob', 'Invoke-PlItemCommand'):
+            if gone in body:
+                add(1, 'wiring: the row handlers of the lists run %s; a double-click or Enter only opens the details window' % gone)
     WIRING_COUNTS['rowlists'] = len(kinds)
     for n in sorted((wired | actions) - {k for k, v in xaml_buttons.items() if v[0] == 'PlMainXaml'}):
         add(1, 'wiring: %s is wired or has an action but is not a button in the main window' % n)
@@ -516,9 +521,9 @@ def main():
     if not cell:
         add(1, 'wiring: the SwitchCell template of the Hardened box is not in the main window')
     else:
-        for need in ('{Binding SwitchOn, Mode=OneWay', '{Binding SwitchCan, Mode=OneWay', '{Binding SwitchTip}', 'ToolTipService.ShowOnDisabled="True"'):
+        for need in ('{Binding SwitchShow, Mode=OneWay', '{Binding SwitchCan, Mode=OneWay', '{Binding SwitchHint}', '{Binding SwitchEdge, Mode=OneWay', 'ToolTipService.ShowOnDisabled="True"'):
             if need not in cell.group(1):
-                add(1, 'wiring: the Hardened box lacks %s (a box that cannot be clicked must still say why)' % need)
+                add(1, 'wiring: the Hardened box lacks %s (it shows the ticked position, frames a tick that is not applied yet, and a box that cannot be clicked must still say why)' % need)
     for g in sorted(setting_lists):
         gm = re.search(r'<DataGrid x:Name="%s"(.*?)</DataGrid>' % g, main_xaml, re.S)
         if not gm or 'CellTemplate="{StaticResource SwitchCell}"' not in gm.group(1):
@@ -533,11 +538,17 @@ def main():
                 add(line_no, "a Yes/No question with a warning must pass -Default 'No' to Show-PlMessage")
     if asked < 3:
         add(1, 'wiring: expected at least three Yes/No questions with a warning (risky changes, untrusted entries, close while busy), found %d' % asked)
-    # What a double-click runs and what the context menu shows in bold come from one function, so they cannot differ.
-    for fn in ('Invoke-PlRowDefault', 'Show-PlRowMenu'):
-        fm = re.search(r'function %s \{(.*?)\n\}' % re.escape(fn), code, re.S)
-        if not fm or 'Get-PlRowDefaultCommand -Context' not in fm.group(1):
-            add(1, 'wiring: %s must take the default command of a row from Get-PlRowDefaultCommand' % fn)
+    # A click on a Hardened box ticks it and writes nothing: no plan starts from the click, only from Review and apply.
+    fm = re.search(r'function Invoke-PlSwitchClick \{(.*?)\n\}', code, re.S)
+    if not fm or 'Switch-PlTick -Row' not in fm.group(1) or 'Start-PlJob' in fm.group(1) or 'Invoke-PlItemCommand' in fm.group(1):
+        add(1, 'wiring: Invoke-PlSwitchClick must tick the box (Switch-PlTick) and start nothing')
+    fm = re.search(r'function Start-PlTickReview \{(.*?)\n\}', code, re.S)
+    if not fm or "Start-PlJob -Job 'PlanTicks'" not in fm.group(1) or 'Get-PlRowSwitch -Row' not in fm.group(1):
+        add(1, 'wiring: Start-PlTickReview must work each tick out again from its row (Get-PlRowSwitch) and plan them as one review (PlanTicks)')
+    # The context menu shows in bold what a double-click does: the details window.
+    fm = re.search(r'function Show-PlRowMenu \{(.*?)\n\}', code, re.S)
+    if not fm or not re.search(r"\$open\.FontWeight = \[System\.Windows\.FontWeights\]::Bold", fm.group(1)):
+        add(1, 'wiring: Show-PlRowMenu must show Details and actions in bold, as what a double-click or Enter does')
     WIRING_COUNTS['switchlists'] = len(setting_lists)
 
     # 7. state members read but never written

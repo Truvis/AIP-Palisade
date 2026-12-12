@@ -75,12 +75,16 @@ function Invoke-PlWorkerJob {
     }
     $items = @()
     if ($Job -eq 'PlanChecks') { $items = @(New-PlPlan -CheckIds @($a['CheckIds']) -Mode ([string]$a['Mode']) -Source ([string]$a['Source'])) }
+    elseif ($Job -eq 'PlanTicks') {
+        # The ticked Hardened boxes: one group of checks per mode, planned as one review and one batch.
+        $items = @(foreach ($g in @($a['Groups'])) { New-PlPlan -CheckIds @($g['CheckIds']) -Mode ([string]$g['Mode']) -Source ([string]$g['Source']) })
+    }
     elseif ($Job -eq 'PlanProfile') { $items = @(New-PlProfilePlan -Profile $a['Profile']) }
     elseif ($Job -eq 'PlanActions') { $items = @(New-PlActionPlan -Actions @($a['Actions']) -Source ([string]$a['Source'])) }
     elseif ($Job -eq 'PlanJournal') { $items = @(New-PlPlanFromJournal -Records @($a['Records']) -Mode ([string]$a['Mode']) -AllowUntrusted:([bool]$a['AllowUntrusted']) -SourceFile ([string]$a['SourceFile'])) }
     else { throw "Unknown job '$Job'." }
     $ids = Get-PlUniqueStrings @($items | Where-Object { $_.CheckId } | ForEach-Object { $_.CheckId })
     # CheckIds: what a plan of checks was asked for, so an empty plan can still say which row to read again.
-    Send-PlMessage -Type 'PlanReady' -Data @{ Items = $items; Title = [string]$a['Title']; Label = [string]$a['Label']; RecheckIds = $ids; Quick = [string]$a['Quick']; CheckIds = @($a['CheckIds'] | Where-Object { $_ }) }
+    Send-PlMessage -Type 'PlanReady' -Data @{ Items = $items; Title = [string]$a['Title']; Label = [string]$a['Label']; RecheckIds = $ids; Quick = [string]$a['Quick']; CheckIds = @($a['CheckIds'] | Where-Object { $_ }); Ticked = [bool]$a['Ticked'] }
 }
 #endregion
