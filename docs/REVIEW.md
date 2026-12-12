@@ -1,9 +1,141 @@
-# Palisade review: bugs, safety and performance (1.1), side effects and builds (1.2), profiles and command line (1.3), combinations and plan safety (1.3.1), sequences, outside text and model fidelity (1.3.2), changing one listed item and how actions are found (1.4.0), startup locations, apps and Windows versions (1.5.0), every listed kind changeable, what counts as part of Windows, and which release has which setting (1.6.0), an About button, checks against the published API, and what a theme would cost (1.7.0), Light and Graphite themes that follow Windows, and motion (1.8.0), switching a setting from its list, and commands that arrive where they point (1.9.0), every place that starts code against a default Windows, the snapshot of those places, and six locks (1.10.0), the first run on Windows (1.10.1), every event log, a logo, and a data folder that stays where it is (1.11.0), the audit policy and its event ids, what starts a process, marks, themes and room (1.12.0), reports of the parts you choose in five formats, with reads that fail said (1.13.0), three playful themes (1.13.1), ticks reviewed together, details on a double-click, and one spacing scale (1.14.0), hiding places, rootkit cross-checks and the LOLDrivers list (1.15.0), the first run on Windows 11 (1.16.0), Windows 11 variants (1.17.0), settings Windows 11 added (1.18.0), and Windows 11 security checks, detections and baseline drift (1.19.0)
+# Palisade review: bugs, safety and performance (1.1), side effects and builds (1.2), profiles and command line (1.3), combinations and plan safety (1.3.1), sequences, outside text and model fidelity (1.3.2), changing one listed item and how actions are found (1.4.0), startup locations, apps and Windows versions (1.5.0), every listed kind changeable, what counts as part of Windows, and which release has which setting (1.6.0), an About button, checks against the published API, and what a theme would cost (1.7.0), Light and Graphite themes that follow Windows, and motion (1.8.0), switching a setting from its list, and commands that arrive where they point (1.9.0), every place that starts code against a default Windows, the snapshot of those places, and six locks (1.10.0), the first run on Windows (1.10.1), every event log, a logo, and a data folder that stays where it is (1.11.0), the audit policy and its event ids, what starts a process, marks, themes and room (1.12.0), reports of the parts you choose in five formats, with reads that fail said (1.13.0), three playful themes (1.13.1), ticks reviewed together, details on a double-click, and one spacing scale (1.14.0), hiding places, rootkit cross-checks and the LOLDrivers list (1.15.0), the first run on Windows 11 (1.16.0), Windows 11 variants (1.17.0), settings Windows 11 added (1.18.0), Windows 11 security checks, detections and baseline drift (1.19.0), and the variants of Windows 10 and which setting works on which (1.20.0)
 
 Scope: every feature of Palisade 1.0 (then called Bulwark) and every combination the engine can produce: each catalog check and target, each mode (Recommended, Default, Off), each quick toggle in both directions, restore and replay of each journaled change, and the Windows variants that change behaviour (build, edition, domain join, Defender active or passive, Windows Firewall or a third-party firewall). The 1.1 features (Microsoft baseline pack, reference snapshots) were reviewed the same way, and the baseline pack was cross-checked against the CIS and DISA STIG lists.
 
 Tags follow the project convention: [VERIFIED: source], [INFERENCE: basis], [ASSUMPTION: basis], [SPECULATION].
 
+## 1.20.0: the variants of Windows 10, and whether each setting works on each
+
+This release was built by the Windows 10 session on 1.13.0 and tested there as 1.14.0 (pull request #16). Meanwhile 1.14.0 to 1.19.0 were merged, so it became 1.20.0 when it was merged with them; its findings, R-156 to R-179 on its branch, are R-191 to R-214 here, and its research file is `docs/RESEARCH-1.20.md`. The test runs below are those of the branch, before the merge.
+
+### Merged with 1.14.0 to 1.19.0
+
+The merge was made in the build environment, not on Windows. Where both lines of work changed the same thing:
+
+- CRED-LAPS: the rewrite of 1.17.0 (R-165: the first root that holds a value is in force, BackupDirectory and the join state decide) keeps its logic, and a root counts only where something on the PC applies it (R-201 of this release: laps.dll for Windows LAPS, the legacy client or Windows LAPS for the legacy root). The two clients are read by the new `Get-PlLapsClient`, which the tests mock.
+- Conditions: `managed` (this release) and `joined` (1.17.0) are both kept, and so are `minUpdate` (this release, a monthly update by date and revision per release) and `minUbr` (1.18.0, one revision of the first build). `tests/combo_harness.py` reads all four.
+- App package firewall rules: the package family name (1.16.0) and, where a rule names its package by AppContainer SID, that SID (R-203 of this release).
+- Enterprise multi-session: the test of 1.17.0 (EditionID equal to ServerRdsh).
+- NET-NBTNS: the Windows default of 1.19.0 (not set means off on public networks, as 2), which the Policy CSP page ADMX_DnsClient states, with this release's first build 22621. Neither that page nor the Networking blog names a build; the blog dates the setting to the Insider builds of April 2022, which became Windows 11 22H2, so the build is an inference, and 22000 (1.19.0) had no page behind it either.
+- CRED-LSAPPL: the recommendation of this release (1 on Windows 10, where 2 is not enforced) and the Windows default of 1.19.0 (on for new installs of Windows 11 22H2 and later that are joined to a domain or to Entra ID and can run memory integrity). "Configure added LSA protection" says both and nothing about all devices from 24H2, so the security book reference was not taken back.
+- PLAT-MITIGATIONS, PLAT-DMA and the App Installer check keep their first builds from this release and their sources, VM note and local manifests from 1.17.0 to 1.19.0.
+- PERS-BITS: both lines of work added a check with this id. The one of 1.15.0 stays: it is part of Hiding places, flags a job that downloads a program into a folder users can write as well as one that runs a program, and its tests are in `tests/Hiding.Tests.ps1`. This release's evaluator (`Test-PlBitsJobs`, `Get-PlBitsJobList`), its note, its route and its three tests were taken out. 620 checks, not 621.
+- Left for a decision, because nothing breaks: NET-PORTPROXY and PERS-PORTPROXY (1.15.0) both list netsh port forwarding rules, ACCT-HIDDEN and PERS-HIDDENACCT (1.15.0) both list accounts hidden from the sign-in screen, and RA-SHADOW reads the shadowing rule that PERS-REMOTE (1.15.0) also flags when it needs no consent. A PC with such an item shows it under both checks.
+- A reason for a later build is a sentence: "Requires build 26100.4770 or later, ...; this PC runs build 26100.4769." ends with a full stop and the `why` of the condition, as the other reasons of this release do.
+
+### Checked after the merge
+
+- `tools/build.py`: exit 0, every checker and harness 0 findings, doccheck 0 (620 checks, 282 curated). `tools/export_catalog.py` and `tests/combo_harness.py` (0 problems).
+- The twelve Pester suites under PowerShell 7.4 on Linux, merged and `main` side by side: no test that passes on `main` fails after the merge. The LAPS tests (24 cases, four of them new for the clients) and the update condition pass. The tests that fail on Linux on both sides need Windows (CIM, WMI, event logs, `$env:SystemRoot`); so do 20 tests of this release, whose mocks name commands Linux does not have. Not run on Windows after the merge.
+
+Two messages: "can we research all the different variations of windows 10 and see if our windows 10 settings align and work in the correct ones? lets also make sure we have all the possible detections in place here for windows 10 and we can use the current VM to confirm.", and "is there any windows 10 security checks, detections, baseline profile drifts that we can add? research deeply and see if we have everything covered. once done then test and make sure they all work real time". The second is answered under "The second message" below.
+
+The research is in `docs/RESEARCH-1.20.md`: the releases, LTSB and LTSC, editions, architectures and ESU of Windows 10, with sources, and every check read against them. The PC is the one of 1.13.0: a Windows 10 Pro 22H2 VM (build 19045.6466), in a workgroup, elevated, Windows PowerShell 5.1 and PowerShell 7.7.1, Pester 5.9.2.
+
+### What changed
+
+- Conditions a check can have: `minUpdate` (a setting that came with a monthly update: the update's date and, per release, the first revision that has it), `managed` (honoured only on a PC joined to a domain or to Entra ID, or enrolled in MDM) and `why` (what the release or edition does instead, said after the reason). Reasons now name what this PC runs: "Applies to Enterprise/Education/LTSC editions only; this PC runs Professional."
+- A target can have `recRules`: the recommended and accepted values by release, and why a value fails on this one. LSA protection is recommended as 1 up to build 22620 and as 2 from Windows 11 22H2 on.
+- A first build for 12 checks whose setting older Windows 10 releases do not read, and a later one for NET-NBTNS and MSB-10657 (`docs/RESEARCH-1.20.md`, section 3.1); EXEC-WMIC, PLAT-SAC and PLAT-VDB apply from Windows 11 22H2 with what Windows 10 does instead; Windows LAPS, administrator account lockout, queue-specific print files and Internet Explorer launch through COM are judged by the update revision.
+- Edition conditions where Microsoft documents them: MSB-10760 and MSB-10674 on Enterprise and Education, RA-RDPTLS not on Home, the curated ASR rules on Home too; EXEC-EDGESS on managed PCs only.
+- UPD-SUPPORT reads whether a Windows 10 22H2, LTSB 2016 or LTSC 2021 past its end gets Extended Security Updates: the update revision, an activated ESU license, consumer enrollment (`Get-PlEsuEvidence`). The release table has the ESU dates, the 1511 Enterprise date, and Enterprise multi-session is no longer taken for a server.
+- UPD-RECENT dates the newest cumulative update in the servicing store (`Get-PlLastCumulativeUpdate`), not the newest entry of `Get-HotFix`.
+- PLAT-APPCONTROL reads App Control on Windows 10 without CiTool (Win32_DeviceGuard and the policy files); CRED-LAPS passes only where something applies the policy.
+- New check SVC-GPREAPPLY (registry policy processing, in the Windows 10 22H2 baseline and the DISA STIG). 570 checks.
+- Store app firewall rules are shown as the app's package, not "any program"; an unused old copy of a Windows driver with a signed copy in the driver store is Low with the reason (`Find-PlDriverStoreCopy`).
+- Windows 10 S (EditionID Cloud) counts as Pro.
+
+### Decided, with the reason
+
+- ESU passes only on installed ESU updates (a revision above the last one for devices without ESU). A license or an enrollment without them is Warn: enrollment says updates may come, not that they did. The consumer enrollment values are not documented by Microsoft, so they can raise a Fail to a Warn and nothing more.
+- On an LTSB 2016 the revision is the evidence only on the client edition: Windows Server 2016 shares the build and is still serviced; servers are not judged by the client table at all.
+- The IoT LTSC editions are left out of the LTSC ESU offer, which Microsoft does not make for them.
+- A setting Windows 10 does not have is N/A with the reason and what to use instead, not Pass: EXEC-WMIC passed because the capability it removes does not exist on Windows 10, where wmic.exe cannot be removed.
+- RA-RDPNLA and RA-RDPPORT stay on Home: they pass at the default, and a changed value on Home can mean RDP Wrapper.
+- A first build is set from a Microsoft page that dates the setting, or from its absence in the administrative templates of a release; a check whose setting no page dates keeps no condition (README, Limitations).
+- An unused unsigned copy of a Windows driver keeps its score (+25 for the missing signature) and is shown, Low, with the signed copy's path: it is still a file in System32\drivers that a service names.
+
+### Findings
+
+- R-191 (fixed, found on the test PC). CRED-LSAPPL accepted `RunAsPPL = 2` on Windows 10, which enforces only 1: the PC had 2 (written by the Strict profile of 1.3.2), LSASS was not protected, and the check said Warn ("restart required?") instead of Fail.
+- R-192 (fixed, same). EXEC-WMIC passed on Windows 10: the capability `WMIC~~~~` does not exist there, which read as removed.
+- R-193 (fixed, same). RA-QUICKASSIST passed with Quick Assist installed: on Windows 10 it is the capability `App.Support.QuickAssist~~~~0.0.1.0`, and the check looked for the Store app only.
+- R-194 (fixed, same). UPD-RECENT passed on a licensing package installed 18 days before; the last cumulative update was 395 days old.
+- R-195 (fixed, from the research). UPD-SUPPORT could not tell a PC with ESU from one without, and called Enterprise multi-session a server.
+- R-196 (fixed, same). The release table gave 1511 Enterprise and Education 2017-10-10 (supplemental servicing ran to 2018-04-10) and had no ESU for LTSB 2016 and LTSC 2021.
+- R-197 (fixed, same). Windows 10 S was filed under Home; it is built on Pro.
+- R-198 (fixed, same). Windows LAPS, administrator account lockout and two more settings that came with a monthly update were judged by the release alone, so a Windows 10 without that update failed on a value nothing reads.
+- R-199 (fixed, same). 12 checks had no first build although older Windows 10 releases ignore the setting (Defender cloud and network protection, Controlled folder access and exploit protection before 1709, Kernel DMA protection, clipboard sync and winget before 1809, and others).
+- R-200 (fixed, same). MSB-10760 and MSB-10674 failed on Pro, which ignores them; RA-RDPTLS was offered on Home; the ASR rules were not offered on Home, where Defender enforces them; EXEC-EDGESS passed on PCs where Edge ignores the two policies.
+- R-201 (fixed, same). CRED-LAPS passed on a Windows LAPS policy on a build without Windows LAPS, and on a legacy LAPS policy without the legacy client.
+- R-202 (fixed, same). PLAT-APPCONTROL could not see App Control on Windows 10 (no CiTool).
+- R-203 (fixed, found on the test PC). 18 firewall rules of Store apps were Medium, "any program": a rule for an app package reaches only that app.
+- R-204 (fixed, same). Three Bluetooth drivers (the 10.0.19041.1 copies, stopped) were High, "Kernel driver without a valid signature", and failed PERS-DRIVERS: Windows signs and uses the copies in the driver store.
+- R-205 (fixed, from the Windows 10 22H2 baseline). Registry policy processing was not read: the Windows 11 baseline that the pack is generated from no longer has it.
+- R-206 (fixed, from the research). NET-SMBGUEST took the Enterprise default of 1709 and later for older releases, which allowed insecure guest logons on every edition.
+
+### How it is checked
+
+- `tools/build.py` on Windows, after both messages: exit 0; 589 checks; 0 findings from pslint, psbugs, xamlcheck, themecheck, netcheck, cmdletcheck, bindcheck and doccheck; 0 problems from the command-line, sequence, text, item, startup-location, software and action harnesses; the two builds have the same syntax tree (538,184 nodes). `tests/combo_harness.py`: 0 problems over 589 checks on 312 Windows variants (144,492 combinations, 104,620 harden, restore and replay round trips, 852,372 simulated writes).
+- `tests/combo_harness.py` runs every check on 17763, 19044 and 19045 (at revisions 2006 and 6466) besides the Windows 11 builds, and models the new conditions and release rules; `tests/soft_harness.py` checks the ESU columns of the release table.
+- New Pester tests (`tests/Software.Tests.ps1`): ESU in eight cases (nothing, ESU updates, a year 2 key, a year 1 key after its year, consumer enrolment, eligibility, a key not activated, the last day of ESU, an older revision), LTSB 2016 and its IoT edition, Enterprise multi-session, 1511 Education, the edition families, the cumulative update from the servicing store and the fallback, the update condition, edition and managed conditions, the LSA recommendation by release and its reason in a failing check, and the first builds of the changed checks. The eleven Pester suites after both messages: 6,261 tests in Windows PowerShell 5.1 and in PowerShell 7.7.1, 6,260 passing and one skipped (a command-line test that runs only without elevation), none failing; EXEC-IE11 and MSB-10932 now go through the round trip too (R-214).
+- Live on the test PC, read only: the full scan of 1.13.0 and of 1.14.0 compared check by check, 569 and 570 checks. 11 checks changed status, each for a finding or a condition above: CRED-LSAPPL Warn to Fail (R-191), RA-QUICKASSIST and UPD-RECENT Pass to Fail (R-193, R-194), PERS-DRIVERS Fail to Pass (R-204), EXEC-WMIC, PLAT-VDB and PLAT-SAC to N/A (a Windows 11 setting, with what Windows 10 does instead), MSB-10674 and MSB-10760 to N/A (Enterprise and Education only), MSB-10932 to N/A (its first build) and EXEC-EDGESS to N/A (managed PCs only). FW-RULES kept Warn with 2 items flagged instead of 18 (R-203). The other differences are wording: the N/A reasons now name the edition and end with a period.
+- The Windows 10 22H2 baseline measured with `tools/measure_coverage.py`: 374 of 388 rows read (372 before); the DISA Windows 10 STIG 160 of 393 (158).
+
+### The second message: Windows 10 checks the lists have and Palisade did not, and drift
+
+The research is section 11 of `docs/RESEARCH-1.20.md`: the DISA Windows 10 STIG v2r1, the DISA Defender and Firewall STIGs, the CIS Windows 10 22H2 and 24H2 lists and the BSI SiSyPHuS Windows 10 list, row by row against the catalog, then Microsoft, MITRE and detection-rule sources for each gap. "Baseline profile drift" was read three ways: where the Windows 10 22H2 baseline differs from the Windows 11 baseline the pack is built from, which Windows 11 baseline settings Windows 10 does not have (the first message), and whether what Palisade applied still holds.
+
+#### What changed
+
+- Eleven checks that write a value: NET-SMBSPN (SMB server name hardening), NET-NULLPIPES (no pipes for anonymous logons), NET-FORCEGUEST (classic sharing model), CRED-PKU2U (PKU2U online identities off), ACCT-CAD (Ctrl+Alt+Del required), LOG-PSTRANSCRIPT (PowerShell transcription, in no profile), AV-EMAILSCAN (Defender scans mail files), NET-RRAS (Routing and Remote Access disabled), EXEC-IE11 (Internet Explorer 11 off as a browser, Windows 10 1909 to 22H2 only) EXEC-EXPLORERPROT (three Explorer protections left on) and PRIV-SECLOGON (Secondary Logon disabled, in no profile).
+- Eight read-only detections, each with its evaluator in `src/40_eval.ps1`: CRED-RESTRICTEDADMIN (Restricted Admin, which lets an NTLM hash open a Remote Desktop session), CRED-LSADUMP (LSASS dumps set up through Windows Error Reporting, the silent process exit monitor or the global flag, and dump files on disk), ACCT-HIDDEN (accounts hidden from the sign-in screen), NET-PORTPROXY (netsh port forwarding), RA-SHADOW (Remote Desktop shadowing without the user's permission) PERS-DRIFT (settings Palisade changed that no longer hold), PERS-SAFEBOOT (services and drivers that start in Safe Mode and are not part of Windows) and PERS-BITS (BITS jobs that start a program). 589 checks.
+- LOG-AUD-POLICY reads Authorization Policy Change too (user rights granted and removed, 4704 and 4705).
+- PERS-POLICY reads four more weakening policies: Defender waiting for the user before removing a threat, Windows Installer scripts marked safe, and two that let saved and default credentials go to any server.
+- MSB-10974 (cloud sample submission) accepts 1, safe samples, on Windows 10, which is the value of the Windows 10 22H2 baseline; the Windows 11 baseline asks for 3.
+- The Local Users and Groups console can be opened from a finding (`lusrmgr.msc` added to the consoles a route may open).
+- The process list no longer opens lsass.exe (R-209).
+
+#### Decided, with the reason
+
+- PERS-DRIFT compares the newest journal entry of each setting on this computer, as Windows read it back after the change, with the state now. A change that lowers protection is Fail with the reason; any other change is Warn; a journal whose chain is broken, or whose owner is not trusted, is Warn as well, and its entries are not believed. An item of the Running & persistence list is listed only when its change lowers protection (an entry Palisade removed is back): one Palisade put back that is gone again is counted, not listed.
+- PERS-DRIFT is the drift of what Palisade did. The drift of a PC against a known-good one stays with the reference snapshot (`-Snapshot`, `-CompareTo`).
+- CRED-RESTRICTEDADMIN is Fail only while Remote Desktop is on, and Warn when it is off: the setting does nothing until someone turns Remote Desktop on. Remote Credential Guard needs the same value, which the text says.
+- ACCT-HIDDEN is Fail for an enabled hidden account and Warn for a disabled one or a name that is no local account.
+- NET-PORTPROXY is Warn, not Fail: administrators and WSL set port forwarding on purpose.
+- PERS-SAFEBOOT is Fail for an unsigned or badly signed program and Warn for one signed by another publisher: security and backup software adds its own service to the Safe Mode lists on purpose. A name that is no installed service, a driver group or a device class starts nothing and is not read.
+- PERS-BITS is Fail for any job with a command: Windows and Microsoft jobs set none, and a job lives up to 90 days by default.
+- PRIV-SECLOGON is in no profile: Run as different user is a common way to work as a standard user, and Microsoft gives no recommendation for the service.
+- LOG-PSTRANSCRIPT is in no profile (R-208). CRED-PKU2U is Strict with impact Medium: it breaks connections to Entra-joined PCs and failover clustering.
+- Not added: DisablePackedExeScanning (Defender no longer reads it), `DisableInternetExplorerApp` (the policy writes only `NotifyDisableIEOptions`), the per-application exploit protection rows, user rights beyond the baseline, account renames and FIPS (section 11.6).
+
+#### Findings
+
+- R-207 (fixed, from the research). 16 settings and detections that the Windows 10 lists check, or that attackers use on Windows 10 (Restricted Admin for pass-the-hash, LSASS dumps through Windows Error Reporting, hidden accounts, port forwarding, shadowing), were not read.
+- R-208 (fixed, found on the test PC). The Strict profile turned on PowerShell transcription and Controlled folder access together. PowerShell is not a trusted app, so Defender blocked each transcript in Documents (event 1123, with a notification each time a PowerShell session started) and no transcript was kept.
+- R-209 (fixed, found on the test PC). Every scan with the inventory logged event 1121: the attack surface reduction rule "Block credential stealing from LSASS" blocked powershell.exe. `Get-Process -IncludeUserName` opens every process with full access to read its owner, lsass.exe included; on a PC watched by Defender for Endpoint that reads as an attempt to steal credentials. The real LSASS is no longer opened; its owner is SYSTEM.
+- R-210 (fixed, found on the test PC). PERS-DRIFT listed autostart entries that an earlier test had put back and that were gone again, so a PC on which nothing had weakened said Warn with a list of old test items.
+- R-211 (fixed, found in the build). The route of ACCT-HIDDEN named the Local Users and Groups console, which the route opener did not allow; the item harness caught it (J9).
+- R-212 (fixed, from the Windows 10 22H2 baseline). MSB-10974 failed a Windows 10 PC set to the value of the Windows 10 baseline.
+- R-213 (fixed, from a second pass over ATT&CK and the STIG). Services added to the Safe Mode lists (T1688, used by ransomware), BITS jobs that start a program (T1197) and the Secondary Logon service (STIG V-74719) were not read.
+- R-214 (fixed, found in the tests). The round trip of `tests/Combinations.Tests.ps1` (apply, verify, journal, restore, replay, the row commands and the switch) skipped every check that does not apply to its Windows 11 24H2 test PC: EXEC-IE11 (Windows 10 only) and MSB-10932 (a monthly update the test PC did not have) were never run through it. The suite now moves the test PC to the newest revision of its build, then to Windows 10 22H2, before it skips a check.
+
+#### How it is checked
+
+- `tests/Detections.Tests.ps1`, new: the eight evaluators in 44 cases with a made-up PC (Restricted Admin with RDP on and off and the policies that win; LSASS dumps through LocalDumps, full dumps of every program, the silent process exit monitor and a dump file, and a monitor without dumps left to PERS-IFEO; hidden accounts enabled, as administrator or not, disabled and unknown; port forwarding rules and IP Helper stopped; shadowing values 2 and 4 from the computer and the user policy, and the policy that wins; drift that holds, weakens, is deleted, changes harmlessly, sits in a broken journal, failed, comes from another computer or is an autostart item back or gone again; the Safe Mode lists read from the registry, merged and filtered, and their programs unsigned, from another publisher, missing or part of Windows; BITS jobs with and without a command, and a read that fails), and the catalog: each new check has its evaluator or writes a value, its side effects and its routes; MSB-10974 on Windows 10 and 11; LOG-PSTRANSCRIPT out of the profiles that turn on AV-CFA.
+- Live on the test PC, `docs/RESEARCH-1.20.md` section 11.7: each detection with its condition set and removed, the eleven checks applied, read back and restored through the journal, and the full scan of 586 checks compared with the one of 570.
+- Coverage measured again with `tools/measure_coverage.py`: DISA Windows 10 STIG 164 of 393 (160), CIS Windows 10 22H2 289 of 612 (277), CIS Windows 11 24H2 312 of 647 (299), BSI SiSyPHuS Windows 10 202 of 324 (193); the Windows 10 22H2 baseline unchanged at 374 of 388.
+
+### Residual risks for 1.14.0
+
+- Only Windows 10 Pro 22H2 ran it. Home, Enterprise, Education, LTSC, IoT, multi-session, 32-bit and ARM64 Windows, a domain-joined or MDM-enrolled PC and a PC with ESU are covered by tests with a made-up PC only.
+- The consumer ESU values come from public analyses, not Microsoft; a change to them turns an enrolled PC's Warn into a Fail, or the other way, until ESU updates are installed.
+- The minimum revisions come from release notes. A PC that had only security-only updates (before 2019) is not modelled.
+- The edition conditions follow the Policy CSP pages. A setting whose page lists every edition but that some edition ignores (MSB-10675, the VBS platform level, on Pro) is still offered there.
+- Settings that a Windows 10 release does not read and that no page dates are still judged on every release, as before (README, Limitations).
+- A restore deletes the value a change wrote but not a key the change created: `Lsa\pku2u` and `PowerShell\Transcription` stayed, empty, after the live test. An empty key changes nothing; it was so before 1.14.
+- PERS-DRIFT knows only what this PC's journal holds: a journal that was deleted, or changes made by another tool, show no drift. Defender preferences that Defender changes by itself (real-time protection after a test) show as drift that does not lower protection.
+- The LSASS dump detection reads the settings and dump folders Windows documents; a dump written by a tool to any other folder is found by the antivirus, not by Palisade.
 ## 1.19.0: Windows 11 security checks, detections and baseline drift
 
 The request was "is there any windows 11 security checks, detections, baseline profile drifts that we can add? research deeply and see if we have everything covered. once done then test and make sure they all work real time". Four reads were done in parallel: OS security settings, Defender and ASR with exploit protection and the firewall, detections of persistence and defense evasion (SigmaHQ, Atomic Red Team, write-ups), and the baselines with the defaults that moved. Every addition below was read on the Microsoft page in its refs. Each was then set, read and put back on a Windows 11 24H2 PC by the live test (`Palisade-LiveTest`, outside the repository).

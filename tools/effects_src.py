@@ -142,7 +142,7 @@ V('AV-NETPROT', 'Turns on network protection in block mode: connections from any
   'A toast appears when a site is blocked, and tools that reach unusual hosts can be cut off. It needs real-time protection, behavior monitoring and cloud protection, and policy changes can take up to two hours to apply.',
   U_NETPROT)
 V('AV-CFA', 'Controlled folder access: only trusted apps may change files in Documents, Pictures, Videos, Music, Favorites, the Public folders and boot sectors.',
-  'Unknown apps that save into those folders (games, older editors, backup or sync tools) fail to save and the user gets a "Controlled folder access blocked" message until the app is allowed. Microsoft recommends audit mode first.',
+  'Unknown apps that save into those folders (games, older editors, backup or sync tools) fail to save and the user gets a "Controlled folder access blocked" message until the app is allowed. PowerShell is not trusted by default, so its transcripts written to Documents are blocked too. Microsoft recommends audit mode first.',
   U_CFA)
 I('AV-TAMPER', 'Reports whether Tamper Protection is on; it stops tools and malware from changing Defender\'s key settings.',
   'Read-only, because only Windows Security or Intune can change it. While it is on, scripts and policies that try to switch Defender features off are ignored, including your own.')
@@ -460,8 +460,9 @@ I('LOG-AUD-LOGON', 'Audits logon, logoff, account lockout, special logons, group
 V('LOG-AUD-OBJECT', 'Audits removable storage access, file share access, detailed share failures and other object access events.',
   'Copying many files to USB drives creates many events. Detailed share auditing is low volume on workstations but high on file servers.',
   U_AUDDFS)
-I('LOG-AUD-POLICY', 'Audits changes to audit, authentication and firewall rule policy.',
-  'Low volume, although machines whose software adds or removes firewall rules often log more.')
+V('LOG-AUD-POLICY', 'Audits changes to audit, authentication, authorization (user rights) and firewall rule policy.',
+  'Mostly low volume. Machines whose software adds or removes firewall rules log more, and on Windows 10 event 4703 (a user right adjusted) can be very frequent where management agents such as Configuration Manager run.',
+  'https://learn.microsoft.com/en-us/previous-versions/windows/it-pro/windows-10/security/threat-protection/auditing/audit-authorization-policy-change')
 I('LOG-AUD-PRIV', 'Audits use of sensitive privileges (events 4673 and 4674).',
   'Can be noisy because some apps exercise privileges constantly, so the Security log may roll over sooner.')
 I('LOG-AUD-SYSTEM', 'Audits system integrity, security state changes, security system extensions and other system events.',
@@ -534,6 +535,8 @@ I('SVC-WU', 'Sets the Windows Update service back to manual start when it was di
   'Updates install again, including restarts outside active hours; a debloat tool that disabled the service may disable it again.')
 I('SVC-SENSE', 'Checks that the Defender for Endpoint sensor runs on onboarded devices.',
   'Read-only. While the sensor is stopped the device stops reporting to Defender for Endpoint.')
+I('SVC-GPREAPPLY', 'Makes Group Policy rewrite its registry settings at every background refresh, even when no GPO changed.',
+  'Each background refresh takes a little longer, and a local change to a setting that Group Policy manages is undone at the next refresh (about every 90 minutes), so a temporary local exception has to be made in the GPO instead.')
 I('NET-SPOOLRPC', 'Enforces RPC packet privacy for connections to the print spooler (CVE-2021-1678).',
   'Print clients missing the January 2021 update cannot print to printers shared from this PC; restart the spooler or the PC for it to apply.')
 
@@ -652,6 +655,56 @@ I('EXEC-STOREAPPS', 'Lists Store packages with how each was signed, and reports 
 V('EXEC-VBSCRIPT', 'Removes the VBScript feature on demand, so vbscript.dll is no longer available to scripts, installers or apps.',
   '.vbs files and legacy HTA or web content stop running, installers that use VBScript custom actions can fail, and Office VBA projects that reference VBScript (for example its RegExp object) can show errors. Adding it back from Optional features needs Windows Update or a feature source.',
   U_VBSDEP)
+
+# ---- 1.20 additions (Windows 10 lists, sources checked 2026-12-11)
+U_SECOPT = 'https://learn.microsoft.com/en-us/previous-versions/windows/it-pro/windows-10/security/threat-protection/security-policy-settings/'
+I('NET-SMBSPN', 'Makes the SMB server check the service name a client authenticated to against the names of this PC, which stops relayed sessions.',
+  'A client that reaches this PC under a name the PC does not know, such as a DNS alias, is refused until the alias is added to the allowed server names.',
+  U_SECOPT + 'microsoft-network-server-server-spn-target-name-validation-level')
+I('NET-NULLPIPES', 'Empties the list of named pipes that anonymous callers may open over SMB.',
+  'A service that expects anonymous callers on its pipe, which is rare outside domain controllers and old print or backup servers, refuses them.',
+  U_SECOPT + 'network-access-named-pipes-that-can-be-accessed-anonymously')
+I('NET-FORCEGUEST', 'Keeps the Classic sharing model, in which a network logon with a local account uses that account and not Guest.',
+  'None on a default PC, which already uses Classic. Where Guest only was set on purpose, callers now need an account of their own on this PC to reach its shares.',
+  U_SECOPT + 'network-access-sharing-and-security-model-for-local-accounts')
+V('CRED-PKU2U', 'Stops this PC from accepting PKU2U authentication with online identities.',
+  'Connections to PCs joined to Microsoft Entra ID that use online identities stop working, Remote Desktop from a hybrid-joined server included, and so does failover clustering. PCs only in a domain or a workgroup notice nothing.',
+  U_SECOPT + 'network-security-allow-pku2u-authentication-requests-to-this-computer-to-use-online-identities')
+I('ACCT-CAD', 'Requires Ctrl+Alt+Del on the sign-in screen before the password is entered.',
+  'Everyone presses Ctrl+Alt+Del before signing in or unlocking. Remote Desktop clients send it with Ctrl+Alt+End; on a tablet the Windows key plus Power does it.',
+  U_SECOPT + 'interactive-logon-do-not-require-ctrl-alt-del')
+V('LOG-PSTRANSCRIPT', 'Turns on PowerShell transcription, which writes each session with its commands and output to a text file.',
+  'Every PowerShell session, including those of scripts and installers, writes a transcript into the Documents folder of the user who runs it; the files keep growing, and anything typed at a prompt, passwords included, ends up in them. Where Controlled folder access is on, Defender blocks those writes (event 1123, with a notification) and no transcript is kept until an output directory outside the protected folders is set.',
+  'https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/about/about_group_policy_settings')
+V('AV-EMAILSCAN', 'Lets Defender scan inside DBX, MBX and MIME mail files during scheduled and on-demand scans.',
+  'Those scans take longer where such files are kept; real-time protection is unchanged. Threats found inside old PST files are reported but cannot be removed from them.',
+  'https://learn.microsoft.com/en-us/defender-endpoint/configure-advanced-scan-types-microsoft-defender-antivirus')
+I('NET-RRAS', 'Stops and disables the Routing and Remote Access service.',
+  'A PC set up as a VPN or dial-in server, or as a router between networks, stops doing that. Internet Connection Sharing and VPN connections made from this PC are separate and keep working.')
+I('EXEC-IE11', 'Sets the policy that disables Internet Explorer 11 as a standalone browser and opens Microsoft Edge in its place.',
+  'Shortcuts and programs that start iexplore.exe open Microsoft Edge instead. Sites that need Internet Explorer keep working in Edge IE mode, which this policy does not affect.',
+  'https://learn.microsoft.com/en-us/lifecycle/faq/internet-explorer-microsoft-edge')
+I('EXEC-EXPLORERPROT', 'Keeps Data Execution Prevention, heap corruption termination and shell protocol protected mode on for File Explorer.',
+  'None on a default PC, which has all three on. A very old shell extension that needs them off makes File Explorer close instead of running on.',
+  'https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-fileexplorer')
+V('CRED-RESTRICTEDADMIN', 'Checks that this PC does not accept Restricted Admin and Remote Credential Guard logons unless they are wanted.',
+  'Read-only. Removing the value stops Remote Credential Guard and Restricted Admin connections to this PC; normal Remote Desktop sign-in with a password keeps working.',
+  'https://learn.microsoft.com/en-us/windows/security/identity-protection/remote-credential-guard')
+I('CRED-LSADUMP', 'Looks for crash reporting and silent process exit settings that write a memory dump of lsass.exe.',
+  'Read-only. Deleting these keys stops the dumps; dump files already written stay where they are until deleted.')
+I('ACCT-HIDDEN', 'Lists accounts hidden from the sign-in screen through Winlogon SpecialAccounts UserList.',
+  'Read-only. Some products hide a service account of their own on purpose; deleting its value only shows it on the sign-in screen, while disabling it can stop that product.')
+I('NET-PORTPROXY', 'Lists the port forwarding rules of netsh interface portproxy.',
+  'Read-only. Deleting a rule closes the forwarded port at once; a tool that added it on purpose (a WSL or container setup, for example) stops being reachable through it.')
+I('RA-SHADOW', 'Reads which Remote Desktop shadowing rule applies: the policy, or else the RDP-Tcp setting.',
+  'Read-only. A value that asks the user means helpdesk staff who shadow sessions must wait for the user to accept.')
+I('PERS-DRIFT', 'Compares each setting Palisade changed on this PC, as read back after the change, with its state now.',
+  'Read-only. Applying a setting again that Group Policy or MDM manages lasts only until their next refresh; change it there instead.')
+I('PERS-SAFEBOOT', 'Lists the services and drivers in the Safe Mode lists (SafeBoot Minimal and Network) whose program is not part of Windows.',
+  'Read-only. Deleting the key of a security product that added itself on purpose only means that product does not run in Safe Mode.')
+I('PRIV-SECLOGON', 'Stops and disables the Secondary Logon service.',
+  'Run as different user, runas.exe and programs that start a part of themselves under another account stop working. Run as administrator (UAC) uses another service and keeps working.',
+  'https://learn.microsoft.com/en-us/windows-server/security/windows-services/security-guidelines-for-disabling-system-services-in-windows-server')
 
 # ---- running and persistence (all read-only; changes happen on the Persistence tab)
 I('PERS-IFEO', 'Looks for Image File Execution Options Debugger and SilentProcessExit MonitorProcess values.',

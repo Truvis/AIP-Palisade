@@ -63,6 +63,7 @@
   "T1115": "Clipboard Data",
   "T1133": "External Remote Services",
   "T1134": "Access Token Manipulation",
+  "T1134.002": "Create Process with Token",
   "T1135": "Network Share Discovery",
   "T1136.001": "Local Account",
   "T1137": "Office Application Startup",
@@ -120,6 +121,7 @@
   "T1547.014": "Active Setup",
   "T1548": "Abuse Elevation Control Mechanism",
   "T1548.002": "Bypass User Account Control",
+  "T1550": "Use Alternate Authentication Material",
   "T1550.002": "Pass the Hash",
   "T1550.003": "Pass the Ticket",
   "T1552.001": "Credentials In Files",
@@ -727,7 +729,7 @@
     "T1068"
    ],
    "risk": "An out-of-support build stops receiving security fixes, so every new Windows CVE stays exploitable indefinitely. Poor patch management is one of the ten misconfigurations NSA/CISA red teams find most often.",
-   "recText": "Run a Windows 11 release inside its servicing window (Home/Pro 24 months, Enterprise/Education 36 months).",
+   "recText": "Run a Windows 11 release inside its servicing window (Home/Pro 24 months, Enterprise/Education 36 months), or, where Microsoft sells them (Windows 10 22H2, LTSB 2016, LTSC 2021), take part in Extended Security Updates.",
    "defText": "Depends on install date; Windows does not upgrade feature releases on managed devices automatically.",
    "impact": "None",
    "impactNote": "Upgrading the feature release is an OS update, not a setting; plan it through your normal update channel.",
@@ -765,14 +767,14 @@
     "T1203"
    ],
    "risk": "Monthly cumulative updates close actively exploited vulnerabilities; a device that has not installed one in 45+ days is likely missing fixes for exploited CVEs.",
-   "recText": "Newest installed update is less than 45 days old.",
+   "recText": "Newest installed cumulative update is less than 45 days old.",
    "defText": "Windows Update installs monthly updates automatically unless deferred or blocked.",
    "impact": "None",
    "impactNote": "Read-only. Install pending updates through Windows Update.",
    "profiles": [],
    "reboot": false,
    "admin": false,
-   "basis": "INFERENCE: Win32_QuickFixEngineering install dates; 45-day threshold is a policy choice",
+   "basis": "INFERENCE: install time of the newest cumulative update package in the servicing store (Win32_QuickFixEngineering dates when there is none); 45-day threshold is a policy choice",
    "refs": [
     "https://www.cisa.gov/news-events/cybersecurity-advisories/aa23-278a",
     "https://attack.mitre.org/techniques/T1190/",
@@ -1313,7 +1315,8 @@
     }
    ],
    "applies": {
-    "defender": true
+    "defender": true,
+    "minBuild": 16299
    },
    "does": "Raises the cloud protection level to High or stricter, so unknown files are blocked more aggressively.",
    "effects": "Microsoft says High raises the chance of false positives; High+ can also slow the PC, and Zero tolerance blocks every unknown executable. Expect more blocks of niche, unsigned or freshly compiled software.",
@@ -1358,7 +1361,8 @@
     }
    ],
    "applies": {
-    "defender": true
+    "defender": true,
+    "minBuild": 16299
    },
    "does": "Extends how long Defender holds a suspicious file while it waits for the cloud verdict.",
    "effects": "An unknown file can take up to 60 seconds in total to open instead of 10 when the cloud needs more time.",
@@ -1458,7 +1462,8 @@
    ],
    "toggle": "Network protection (block)",
    "applies": {
-    "defender": true
+    "defender": true,
+    "minBuild": 16299
    },
    "does": "Turns on network protection in block mode: connections from any app to malicious or low-reputation hosts are blocked, not only in the browser.",
    "effects": "A toast appears when a site is blocked, and tools that reach unusual hosts can be cut off. It needs real-time protection, behavior monitoring and cloud protection, and policy changes can take up to two hours to apply.",
@@ -1479,7 +1484,7 @@
    "recText": "EnableControlledFolderAccess = Enabled (1)",
    "defText": "Disabled (0)",
    "impact": "High",
-   "impactNote": "Legitimate apps that save to Documents may be blocked until allowed. Start in audit mode (2) on production machines.",
+   "impactNote": "Legitimate apps that save to Documents may be blocked until allowed, PowerShell transcripts written there among them. Start in audit mode (2) on production machines.",
    "profiles": [
     "Strict"
    ],
@@ -1505,10 +1510,11 @@
    ],
    "toggle": "Ransomware: controlled folder access",
    "applies": {
-    "defender": true
+    "defender": true,
+    "minBuild": 16299
    },
    "does": "Controlled folder access: only trusted apps may change files in Documents, Pictures, Videos, Music, Favorites, the Public folders and boot sectors.",
-   "effects": "Unknown apps that save into those folders (games, older editors, backup or sync tools) fail to save and the user gets a \"Controlled folder access blocked\" message until the app is allowed. Microsoft recommends audit mode first.",
+   "effects": "Unknown apps that save into those folders (games, older editors, backup or sync tools) fail to save and the user gets a \"Controlled folder access blocked\" message until the app is allowed. PowerShell is not trusted by default, so its transcripts written to Documents are blocked too. Microsoft recommends audit mode first.",
    "effBasis": "VERIFIED",
    "effRefs": [
     "https://learn.microsoft.com/en-us/defender-endpoint/controlled-folders"
@@ -3236,7 +3242,7 @@
    ],
    "reboot": false,
    "admin": false,
-   "basis": "VERIFIED: SMB insecure guest auth defaults (Pro off from 24H2; Home still on)",
+   "basis": "VERIFIED: SMB insecure guest auth defaults (Enterprise and Education off from Windows 10 1709; Pro off from 24H2; Home still on)",
    "refs": [
     "https://learn.microsoft.com/en-us/windows-server/storage/file-server/enable-insecure-guest-logons-smb2-and-smb3",
     "https://learn.microsoft.com/en-us/windows-server/storage/file-server/smb-security-hardening",
@@ -3254,6 +3260,10 @@
      "eff": 0,
      "cmp": "eq",
      "effRules": [
+      {
+       "maxBuild": 16298,
+       "eff": 1
+      },
       {
        "families": [
         "Home"
@@ -3394,7 +3404,7 @@
    ],
    "reboot": false,
    "admin": false,
-   "basis": "VERIFIED: Microsoft Networking blog (0 disabled, 1 allowed, 2 disabled on public networks); Policy CSP ADMX_DnsClient DNS_Netbios (by default the DNS client disables NetBIOS name resolution on public networks)",
+   "basis": "VERIFIED: Microsoft Networking blog (0 disabled, 1 allowed, 2 disabled on public networks; introduced in the Windows Insider builds of April 2022); Policy CSP ADMX_DnsClient DNS_Netbios (by default the DNS client disables NetBIOS name resolution on public networks); INFERENCE: first build 22621 (Windows 11 22H2), the release those Insider builds became, as neither page names a build",
    "refs": [
     "https://techcommunity.microsoft.com/blog/networkingblog/aligning-on-mdns-ramping-down-netbios-name-resolution-and-llmnr/3290816",
     "https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-admx-dnsclient",
@@ -3414,7 +3424,7 @@
    ],
    "toggle": "NetBIOS name resolution off",
    "applies": {
-    "minBuild": 22000
+    "minBuild": 22621
    },
    "does": "Turns off NetBIOS name resolution in the DNS client.",
    "effects": "Legacy devices that are only known by their NetBIOS name stop resolving by name.",
@@ -3518,7 +3528,7 @@
    ],
    "reboot": false,
    "admin": false,
-   "basis": "INFERENCE: community-documented value; Microsoft confirms a registry switch exists but recommends firewall rules",
+   "basis": "INFERENCE: community-documented value; Microsoft confirms a registry switch exists but recommends firewall rules; the DNS client resolves mDNS from Windows 10 1703",
    "refs": [
     "https://techcommunity.microsoft.com/blog/networkingblog/mdns-in-the-enterprise/3275777",
     "https://attack.mitre.org/techniques/T1557/001/"
@@ -3535,6 +3545,9 @@
      "cmp": "eq"
     }
    ],
+   "applies": {
+    "minBuild": 15063
+   },
    "does": "Turns off the mDNS resolver used for .local names and zero-configuration discovery.",
    "effects": "Discovery of printers, casting targets and AirPlay-style devices, and .local names, stop working. Microsoft prefers blocking mDNS at the firewall on untrusted networks.",
    "effBasis": "INFERENCE",
@@ -4983,7 +4996,7 @@
    ],
    "reboot": false,
    "admin": false,
-   "basis": "INFERENCE: CIS Remote Desktop Services security settings",
+   "basis": "INFERENCE: CIS Remote Desktop Services security settings; VERIFIED: Remote Desktop host needs Pro, Enterprise or Education",
    "refs": [
     "https://attack.mitre.org/techniques/T1557/",
     "https://attack.mitre.org/techniques/T1021/001/"
@@ -5010,6 +5023,12 @@
      "cmp": "eq"
     }
    ],
+   "applies": {
+    "notFamilies": [
+     "Home"
+    ],
+    "why": "Home editions cannot accept Remote Desktop connections."
+   },
    "does": "Requires TLS for Remote Desktop and high (128-bit) encryption.",
    "effects": "Only clients that support 128-bit encryption and TLS can connect; all current Remote Desktop clients do.",
    "effBasis": "VERIFIED",
@@ -5360,16 +5379,16 @@
     "T1566.004"
    ],
    "risk": "Storm-1811 (Black Basta) vishing campaigns talked users into opening Quick Assist sessions. Microsoft recommends blocking or uninstalling remote assistance tools that are not in use.",
-   "recText": "Quick Assist app not installed",
-   "defText": "Installed (Store app)",
+   "recText": "Quick Assist app not installed (Store app and the Windows 10 capability)",
+   "defText": "Installed (Store app; on Windows 10 also the App.Support.QuickAssist capability)",
    "impact": "Medium",
-   "impactNote": "Not reversible from Palisade; reinstall from the Microsoft Store if needed. Removes the app for all users and the provisioned copy.",
+   "impactNote": "Not reversible from Palisade; reinstall from the Microsoft Store if needed. Removes the app for all users and the provisioned copy. On Windows 10 it also removes the Quick Assist capability, which Optional features can add back.",
    "profiles": [
     "Strict"
    ],
    "reboot": false,
    "admin": true,
-   "basis": "VERIFIED: Microsoft Threat Intelligence, Storm-1811 Quick Assist abuse (May 2024)",
+   "basis": "VERIFIED: Microsoft Threat Intelligence, Storm-1811 Quick Assist abuse (May 2024); INFERENCE: capability App.Support.QuickAssist~~~~0.0.1.0, installed on Windows 10 22H2 (seen on the test PC)",
    "refs": [
     "https://www.microsoft.com/en-us/security/blog/2024/05/15/threat-actors-misusing-quick-assist-in-social-engineering-attacks-leading-to-ransomware/",
     "https://attack.mitre.org/techniques/T1219/002/",
@@ -5384,6 +5403,17 @@
      "cmp": "eq",
      "reversible": false,
      "noDefault": true
+    },
+    {
+     "kind": "Feature",
+     "name": "App.Support.QuickAssist~~~~",
+     "rec": "Disabled",
+     "def": null,
+     "ok": [
+      "Disabled",
+      "DisabledWithPayloadRemoved"
+     ],
+     "absentOk": true
     }
    ],
    "toggle": "Quick Assist removed",
@@ -5437,7 +5467,7 @@
     "T1003.001"
    ],
    "risk": "Running LSASS as PPL blocks non-protected processes (Mimikatz, procdump, most credential dumpers) from opening LSASS memory and loading unsigned plug-ins.",
-   "recText": "RunAsPPL = 1 (UEFI lock) or 2 (no lock)",
+   "recText": "RunAsPPL = 1 (UEFI lock) or 2 (no lock, Windows 11 22H2 and later); 1 on Windows 10",
    "defText": "On for new installs of Windows 11 22H2 and later that are joined to a domain or Microsoft Entra ID and can run memory integrity; otherwise off",
    "impact": "Medium",
    "impactNote": "Third-party LSA plug-ins/drivers that do not meet Microsoft signing requirements fail to load (some smart-card and SSO agents). Restart required. Turning it off (RunAsPPL = 0) has no effect while the UEFI lock (value 1) is in place; that needs Microsoft's LSA protected process opt-out tool.",
@@ -5448,7 +5478,7 @@
    ],
    "reboot": true,
    "admin": false,
-   "basis": "VERIFIED: Configure added LSA protection (RunAsPPL 1 with UEFI lock, 2 without; on by default for new installs of Windows 11 22H2 and later that are joined to a domain or Microsoft Entra ID and can run memory integrity)",
+   "basis": "VERIFIED: Configure added LSA protection (RunAsPPL 1 with UEFI lock, 2 without, which is enforced only on Windows 11 22H2 and later; on by default for new installs of Windows 11 22H2 and later that are joined to a domain or Microsoft Entra ID and can run memory integrity)",
    "refs": [
     "https://learn.microsoft.com/en-us/windows-server/security/credentials-protection-and-management/configuring-additional-lsa-protection",
     "https://attack.mitre.org/techniques/T1003/001/"
@@ -5468,6 +5498,16 @@
       2
      ],
      "absentStatus": "Warn",
+     "recRules": [
+      {
+       "maxBuild": 22620,
+       "rec": 1,
+       "ok": [
+        1
+       ],
+       "why": "On this release only 1 turns LSA protection on: 2 (without the UEFI lock) is enforced from Windows 11 22H2 on."
+      }
+     ],
      "noDefault": true,
      "off": 0
     }
@@ -7100,7 +7140,7 @@
    ],
    "reboot": false,
    "admin": false,
-   "basis": "INFERENCE: Windows Defender SmartScreen policy",
+   "basis": "INFERENCE: Windows Defender SmartScreen policy (ShellSmartScreenLevel, Windows 10 1703 and later)",
    "refs": [
     "https://learn.microsoft.com/en-us/windows/security/operating-system-security/virus-and-threat-protection/microsoft-defender-smartscreen/",
     "https://attack.mitre.org/techniques/T1204/002/"
@@ -7117,6 +7157,9 @@
      "cmp": "eq"
     }
    ],
+   "applies": {
+    "minBuild": 15063
+   },
    "does": "Makes SmartScreen block unrecognized apps with no way to bypass the warning.",
    "effects": "Users cannot run unrecognized downloaded programs at all (there is no \"Run anyway\"), so new or niche tools need an admin to unblock or install them.",
    "effBasis": "INFERENCE",
@@ -7142,8 +7185,9 @@
    ],
    "reboot": false,
    "admin": false,
-   "basis": "INFERENCE: Microsoft Edge policy names",
+   "basis": "VERIFIED: Microsoft Edge policy reference (SmartScreenEnabled and PreventSmartScreenPromptOverride are available only on Windows joined to Active Directory or Microsoft Entra ID, or enrolled for device management)",
    "refs": [
+    "https://learn.microsoft.com/en-us/deployedge/microsoft-edge-policies#smartscreenenabled",
     "https://learn.microsoft.com/en-us/windows/security/operating-system-security/virus-and-threat-protection/microsoft-defender-smartscreen/",
     "https://attack.mitre.org/techniques/T1189/",
     "https://attack.mitre.org/techniques/T1566/002/"
@@ -7170,6 +7214,10 @@
      "cmp": "eq"
     }
    ],
+   "applies": {
+    "managed": true,
+    "why": "Microsoft Edge ignores these two policies elsewhere; EXEC-SMARTSCREEN and EXEC-SMARTSCREENBLOCK cover SmartScreen in Windows itself."
+   },
    "does": "Enforces Microsoft Edge SmartScreen and prevents bypassing its warnings.",
    "effects": "Users cannot click through SmartScreen warnings for sites and downloads in Edge.",
    "effBasis": "INFERENCE",
@@ -7939,8 +7987,8 @@
     "T1685.001",
     "T1686.003"
    ],
-   "risk": "Policy change events catch attackers disabling auditing (4719) or changing firewall rules (MPSSVC).",
-   "recText": "Audit Policy Change: Success; Authentication Policy Change: Success; MPSSVC Rule-Level Policy Change: Success and Failure",
+   "risk": "Policy change events catch attackers disabling auditing (4719), granting user rights (4704) or changing firewall rules (MPSSVC).",
+   "recText": "Audit Policy Change: Success; Authentication Policy Change: Success; Authorization Policy Change: Success; MPSSVC Rule-Level Policy Change: Success and Failure",
    "defText": "Varies by subcategory (Windows client defaults audit only a subset)",
    "impact": "Low",
    "impactNote": "Increases Security log volume. Size the Security log accordingly.",
@@ -7977,6 +8025,14 @@
     },
     {
      "kind": "Audit",
+     "guid": "{0CCE9231-69AE-11D9-BED3-505054503030}",
+     "sub": "Authorization Policy Change",
+     "rec": 1,
+     "def": null,
+     "cmp": "bits"
+    },
+    {
+     "kind": "Audit",
      "guid": "{0CCE9232-69AE-11D9-BED3-505054503030}",
      "sub": "MPSSVC Rule-Level Policy Change",
      "rec": 3,
@@ -7984,10 +8040,12 @@
      "cmp": "bits"
     }
    ],
-   "does": "Audits changes to audit, authentication and firewall rule policy.",
-   "effects": "Low volume, although machines whose software adds or removes firewall rules often log more.",
-   "effBasis": "INFERENCE",
-   "effRefs": []
+   "does": "Audits changes to audit, authentication, authorization (user rights) and firewall rule policy.",
+   "effects": "Mostly low volume. Machines whose software adds or removes firewall rules log more, and on Windows 10 event 4703 (a user right adjusted) can be very frequent where management agents such as Configuration Manager run.",
+   "effBasis": "VERIFIED",
+   "effRefs": [
+    "https://learn.microsoft.com/en-us/previous-versions/windows/it-pro/windows-10/security/threat-protection/auditing/audit-authorization-policy-change"
+   ]
   },
   {
    "id": "LOG-AUD-PRIV",
@@ -8559,6 +8617,10 @@
     }
    ],
    "toggle": "Vulnerable driver blocklist on",
+   "applies": {
+    "minBuild": 22621,
+    "why": "On this release the blocklist is enforced only while memory integrity (HVCI) is on; see PLAT-HVCI."
+   },
    "does": "Turns on Microsoft's vulnerable driver blocklist.",
    "effects": "Rarely, an old hardware or utility driver on the list stops loading; a restart is needed.",
    "effBasis": "INFERENCE",
@@ -8580,11 +8642,16 @@
    "profiles": [],
    "reboot": false,
    "admin": false,
-   "basis": "INFERENCE: CI\\Policy VerifiedAndReputablePolicyState (0 off, 1 on, 2 evaluation)",
+   "basis": "VERIFIED: Smart App Control is available on Windows 11 22H2 and later; INFERENCE: CI\\Policy VerifiedAndReputablePolicyState (0 off, 1 on, 2 evaluation)",
    "refs": [
+    "https://learn.microsoft.com/en-us/windows/apps/develop/smart-app-control/overview",
     "https://attack.mitre.org/techniques/T1204/002/"
    ],
    "eval": "Test-PlSmartAppControl",
+   "applies": {
+    "minBuild": 22621,
+    "why": "Smart App Control is part of Windows 11 22H2 and later only; PLAT-APPCONTROL reports App Control for Business, which Windows 10 has."
+   },
    "info": true,
    "does": "Reports the state of Smart App Control.",
    "effects": "Informational. When Smart App Control is on it blocks apps that lack a known good reputation or a trusted signature.",
@@ -8655,7 +8722,7 @@
    "profiles": [],
    "reboot": false,
    "admin": false,
-   "basis": "VERIFIED: Customize exploit protection (system-level mitigations and their PowerShell names; NOTSET means the default applies)",
+   "basis": "VERIFIED: Customize exploit protection (system-level mitigations and their PowerShell names; NOTSET means the default applies); INFERENCE: Get-ProcessMitigation -System needs exploit protection (Windows 10 1709 and later)",
    "refs": [
     "https://learn.microsoft.com/en-us/defender-endpoint/customize-exploit-protection",
     "https://learn.microsoft.com/en-us/defender-endpoint/exploit-protection-reference",
@@ -8663,6 +8730,9 @@
     "https://attack.mitre.org/techniques/T1068/"
    ],
    "eval": "Test-PlSystemMitigations",
+   "applies": {
+    "minBuild": 16299
+   },
    "does": "Checks that system-wide exploit mitigations (DEP, ASLR, CFG, SEHOP) are not turned off.",
    "effects": "Read-only. Re-enabling a mitigation can break an old app that needed it off; per-app exceptions are the fix.",
    "effBasis": "INFERENCE",
@@ -9261,6 +9331,58 @@
    ]
   },
   {
+   "id": "SVC-GPREAPPLY",
+   "cat": "SVC",
+   "title": "Group Policy reapplies registry policies even when unchanged",
+   "sev": "Low",
+   "attack": [
+    "T1112"
+   ],
+   "risk": "By default Windows applies the registry part of Group Policy only when a GPO changes, so a policy value that a local administrator, a tool or malware changes (turning off Defender or the firewall, for example) stays changed until someone edits the GPO. Reprocessing at every background refresh puts the domain values back within about 90 minutes.",
+   "recText": "NoGPOListChanges = 0 (process even if the Group Policy objects have not changed), NoBackgroundPolicy = 0 (apply during background processing)",
+   "defText": "Not configured: registry policy is applied in the background, but only when a GPO changed",
+   "impact": "Low",
+   "impactNote": "Registry policies are rewritten at every background refresh, which takes a little longer; a local change to a value that Group Policy manages is undone at the next refresh.",
+   "profiles": [],
+   "reboot": false,
+   "admin": false,
+   "basis": "INFERENCE: Windows 10 22H2 security baseline and DISA Windows 10 STIG V-63609 as transcribed by HardeningKitty (Configure registry policy processing, both options 0); not in the Windows 11 25H2 baseline",
+   "refs": [
+    "https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-10-version-22h2-security-baseline/3655724",
+    "https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-admx-grouppolicy",
+    "https://attack.mitre.org/techniques/T1112/"
+   ],
+   "targets": [
+    {
+     "kind": "Registry",
+     "path": "HKLM\\Software\\Policies\\Microsoft\\Windows\\Group Policy\\{35378EAC-683F-11D2-A89A-00C04FBBCFA2}",
+     "name": "NoGPOListChanges",
+     "type": "DWord",
+     "rec": 0,
+     "def": null,
+     "eff": 1,
+     "cmp": "eq"
+    },
+    {
+     "kind": "Registry",
+     "path": "HKLM\\Software\\Policies\\Microsoft\\Windows\\Group Policy\\{35378EAC-683F-11D2-A89A-00C04FBBCFA2}",
+     "name": "NoBackgroundPolicy",
+     "type": "DWord",
+     "rec": 0,
+     "def": null,
+     "eff": 0,
+     "cmp": "eq"
+    }
+   ],
+   "applies": {
+    "domainJoined": true
+   },
+   "does": "Makes Group Policy rewrite its registry settings at every background refresh, even when no GPO changed.",
+   "effects": "Each background refresh takes a little longer, and a local change to a setting that Group Policy manages is undone at the next refresh (about every 90 minutes), so a temporary local exception has to be made in the GPO instead.",
+   "effBasis": "INFERENCE",
+   "effRefs": []
+  },
+  {
    "id": "UPD-WSUS",
    "cat": "UPD",
    "title": "WSUS update source uses HTTPS",
@@ -9374,7 +9496,8 @@
    "applies": {
     "notFamilies": [
      "Home"
-    ]
+    ],
+    "minBuild": 17763
    },
    "vmNote": "A virtual machine has no Thunderbolt or other external PCIe ports of its own: Kernel DMA Protection matters on the computer that hosts it.",
    "does": "Sets Kernel DMA Protection to block all external devices whose drivers do not support DMA remapping.",
@@ -9884,6 +10007,9 @@
     }
    ],
    "toggle": "App Installer link installs and winget overrides blocked",
+   "applies": {
+    "minBuild": 17763
+   },
    "does": "Blocks installs started from ms-appinstaller web links, and stops users from switching off winget's installer hash check and its malware scan of archives.",
    "effects": "A website can no longer open App Installer straight from a link; users download the .msix or .appinstaller file and open it. Packages whose installer hash does not match the manifest fail in winget instead of offering an override.",
    "effBasis": "VERIFIED",
@@ -11194,7 +11320,7 @@
    ],
    "reboot": false,
    "admin": false,
-   "basis": "VERIFIED: Policy CSP ADMX_CredUI NoLocalPasswordResetQuestions",
+   "basis": "VERIFIED: Policy CSP ADMX_CredUI NoLocalPasswordResetQuestions (Windows 10 1903 and later)",
    "refs": [
     "https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-admx-credui",
     "https://attack.mitre.org/techniques/T1078/003/"
@@ -11211,6 +11337,9 @@
      "cmp": "eq"
     }
    ],
+   "applies": {
+    "minBuild": 18362
+   },
    "does": "Stops local accounts from setting up or using security questions to reset a forgotten password.",
    "effects": "A user who forgets a local account password needs another administrator or a password reset disk; Microsoft accounts and domain accounts are not affected.",
    "effBasis": "VERIFIED",
@@ -11280,7 +11409,7 @@
    ],
    "reboot": false,
    "admin": false,
-   "basis": "VERIFIED: Policy CSP Privacy AllowCrossDeviceClipboard (registry mapping, default allowed)",
+   "basis": "VERIFIED: Policy CSP Privacy AllowCrossDeviceClipboard (registry mapping, default allowed; Windows 10 1809 and later)",
    "refs": [
     "https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-privacy",
     "https://attack.mitre.org/techniques/T1115/"
@@ -11298,6 +11427,9 @@
     }
    ],
    "toggle": "Clipboard sync across devices off",
+   "applies": {
+    "minBuild": 17763
+   },
    "does": "Turns off clipboard sync across devices and locks the setting.",
    "effects": "What users copy is no longer shared with their other devices, and the sync option in Settings > System > Clipboard is unavailable. Local clipboard history is a separate setting and keeps working.",
    "effBasis": "VERIFIED",
@@ -11428,6 +11560,10 @@
      "absentOk": true
     }
    ],
+   "applies": {
+    "minBuild": 22621,
+    "why": "On this release wmic.exe is part of Windows and cannot be removed; block it with App Control or AppLocker, or watch for it with process auditing (LOG-PROCCREATE)."
+   },
    "does": "Removes the WMIC capability, so wmic.exe is no longer on the PC.",
    "effects": "Old scripts, installers and some hardware vendor tools call wmic.exe and fail without it. On Windows 11 24H2 and later it cannot be added back.",
    "effBasis": "INFERENCE",
@@ -11554,6 +11690,797 @@
      "t": "tab:inventory",
      "x": "Lists the items behind this finding on the Running & persistence tab. Each item there has its own actions."
     }
+   ]
+  },
+  {
+   "id": "NET-SMBSPN",
+   "cat": "NET",
+   "title": "SMB server checks the name clients authenticate to (SPN validation)",
+   "sev": "Low",
+   "attack": [
+    "T1557.001"
+   ],
+   "risk": "An SMB relay forwards the authentication a client sent to another server. When this PC checks the service name inside that authentication against its own names, a session relayed from elsewhere is refused.",
+   "recText": "SMBServerNameHardeningLevel = 1 (when the client provides one) or 2 (required)",
+   "defText": "Off (0)",
+   "impact": "Low",
+   "impactNote": "Clients that reach this PC under a name it does not know (an alias or a DNS name of a load balancer) are refused; level 2 also refuses clients that send no name.",
+   "profiles": [
+    "Strict"
+   ],
+   "reboot": false,
+   "admin": false,
+   "basis": "VERIFIED: security policy reference \"Microsoft network server: Server SPN target name validation level\"; INFERENCE: CIS Windows 10 22H2 2.3.9.5 and DISA STIG as transcribed by HardeningKitty",
+   "refs": [
+    "https://learn.microsoft.com/en-us/previous-versions/windows/it-pro/windows-10/security/threat-protection/security-policy-settings/microsoft-network-server-server-spn-target-name-validation-level",
+    "https://www.cisecurity.org/benchmark/microsoft_windows_desktop",
+    "https://attack.mitre.org/techniques/T1557/001/"
+   ],
+   "targets": [
+    {
+     "kind": "Registry",
+     "path": "HKLM\\SYSTEM\\CurrentControlSet\\Services\\LanManServer\\Parameters",
+     "name": "SMBServerNameHardeningLevel",
+     "type": "DWord",
+     "rec": 1,
+     "def": null,
+     "eff": 0,
+     "cmp": "ge"
+    }
+   ],
+   "does": "Makes the SMB server check the service name a client authenticated to against the names of this PC, which stops relayed sessions.",
+   "effects": "A client that reaches this PC under a name the PC does not know, such as a DNS alias, is refused until the alias is added to the allowed server names.",
+   "effBasis": "INFERENCE",
+   "effRefs": [
+    "https://learn.microsoft.com/en-us/previous-versions/windows/it-pro/windows-10/security/threat-protection/security-policy-settings/microsoft-network-server-server-spn-target-name-validation-level"
+   ]
+  },
+  {
+   "id": "NET-NULLPIPES",
+   "cat": "NET",
+   "title": "No named pipes open to anonymous users",
+   "sev": "Medium",
+   "attack": [
+    "T1135",
+    "T1087.001",
+    "T1210"
+   ],
+   "risk": "Each pipe named here can be opened over SMB without signing in, which gives anonymous callers a way into the service behind it. A Windows 10 or 11 workstation lists none.",
+   "recText": "NullSessionPipes empty",
+   "defText": "Empty",
+   "impact": "Low",
+   "impactNote": "A program that relies on anonymous access to its pipe (rare on a workstation) is refused.",
+   "profiles": [
+    "Essential",
+    "Strict"
+   ],
+   "reboot": false,
+   "admin": false,
+   "basis": "VERIFIED: security policy reference \"Network access: Named Pipes that can be accessed anonymously\"; INFERENCE: empty on Windows 10 22H2 Pro (seen on the test PC)",
+   "refs": [
+    "https://learn.microsoft.com/en-us/previous-versions/windows/it-pro/windows-10/security/threat-protection/security-policy-settings/network-access-named-pipes-that-can-be-accessed-anonymously",
+    "https://www.cisecurity.org/benchmark/microsoft_windows_desktop",
+    "https://attack.mitre.org/techniques/T1135/",
+    "https://attack.mitre.org/techniques/T1087/001/",
+    "https://attack.mitre.org/techniques/T1210/"
+   ],
+   "targets": [
+    {
+     "kind": "Registry",
+     "path": "HKLM\\SYSTEM\\CurrentControlSet\\Services\\LanManServer\\Parameters",
+     "name": "NullSessionPipes",
+     "type": "MultiString",
+     "rec": null,
+     "def": null,
+     "eff": null,
+     "cmp": "empty"
+    }
+   ],
+   "does": "Empties the list of named pipes that anonymous callers may open over SMB.",
+   "effects": "A service that expects anonymous callers on its pipe, which is rare outside domain controllers and old print or backup servers, refuses them.",
+   "effBasis": "INFERENCE",
+   "effRefs": [
+    "https://learn.microsoft.com/en-us/previous-versions/windows/it-pro/windows-10/security/threat-protection/security-policy-settings/network-access-named-pipes-that-can-be-accessed-anonymously"
+   ]
+  },
+  {
+   "id": "NET-FORCEGUEST",
+   "cat": "NET",
+   "title": "Network logons with local accounts keep their identity (Classic model)",
+   "sev": "Medium",
+   "attack": [
+    "T1078.001",
+    "T1021.002"
+   ],
+   "risk": "With \"Guest only\" every network logon with a local account is mapped to the Guest account. Permissions can then no longer tell users apart, and whatever Guest may read is open to every caller.",
+   "recText": "ForceGuest = 0 (Classic: local users authenticate as themselves)",
+   "defText": "Classic (0)",
+   "impact": "Low",
+   "impactNote": "No expected breakage: Classic is the Windows default.",
+   "profiles": [
+    "Essential",
+    "Strict"
+   ],
+   "reboot": false,
+   "admin": false,
+   "basis": "VERIFIED: security policy reference \"Network access: Sharing and security model for local accounts\"; INFERENCE: CIS Windows 10 22H2 2.3.10.12",
+   "refs": [
+    "https://learn.microsoft.com/en-us/previous-versions/windows/it-pro/windows-10/security/threat-protection/security-policy-settings/network-access-sharing-and-security-model-for-local-accounts",
+    "https://www.cisecurity.org/benchmark/microsoft_windows_desktop",
+    "https://attack.mitre.org/techniques/T1078/001/",
+    "https://attack.mitre.org/techniques/T1021/002/"
+   ],
+   "targets": [
+    {
+     "kind": "Registry",
+     "path": "HKLM\\SYSTEM\\CurrentControlSet\\Control\\Lsa",
+     "name": "ForceGuest",
+     "type": "DWord",
+     "rec": 0,
+     "def": null,
+     "eff": 0,
+     "cmp": "eq"
+    }
+   ],
+   "does": "Keeps the Classic sharing model, in which a network logon with a local account uses that account and not Guest.",
+   "effects": "None on a default PC, which already uses Classic. Where Guest only was set on purpose, callers now need an account of their own on this PC to reach its shares.",
+   "effBasis": "INFERENCE",
+   "effRefs": [
+    "https://learn.microsoft.com/en-us/previous-versions/windows/it-pro/windows-10/security/threat-protection/security-policy-settings/network-access-sharing-and-security-model-for-local-accounts"
+   ]
+  },
+  {
+   "id": "CRED-PKU2U",
+   "cat": "CRED",
+   "title": "PKU2U does not accept online identities",
+   "sev": "Low",
+   "attack": [
+    "T1550",
+    "T1021"
+   ],
+   "risk": "PKU2U lets another PC authenticate to this one with an online identity instead of an account this PC or its domain knows. Turning it off removes that path where nothing uses it.",
+   "recText": "AllowOnlineID = 0",
+   "defText": "Not configured (allowed)",
+   "impact": "Medium",
+   "impactNote": "Microsoft recommends leaving it on where Microsoft Entra ID is used: connections to Entra-joined PCs (Remote Desktop included) and failover clustering stop working. PCs only in a domain or a workgroup notice nothing.",
+   "profiles": [
+    "Strict"
+   ],
+   "reboot": false,
+   "admin": false,
+   "basis": "VERIFIED: security policy reference \"Network security: Allow PKU2U authentication requests to this computer to use online identities\" (on by default on clients from Windows 10 1607); INFERENCE: DISA Windows 10 STIG V-63767 and CIS 2.3.11.3",
+   "refs": [
+    "https://learn.microsoft.com/en-us/previous-versions/windows/it-pro/windows-10/security/threat-protection/security-policy-settings/network-security-allow-pku2u-authentication-requests-to-this-computer-to-use-online-identities",
+    "https://public.cyber.mil/stigs/downloads/",
+    "https://attack.mitre.org/techniques/T1550/",
+    "https://attack.mitre.org/techniques/T1021/"
+   ],
+   "targets": [
+    {
+     "kind": "Registry",
+     "path": "HKLM\\SYSTEM\\CurrentControlSet\\Control\\Lsa\\pku2u",
+     "name": "AllowOnlineID",
+     "type": "DWord",
+     "rec": 0,
+     "def": null,
+     "eff": 1,
+     "cmp": "eq"
+    }
+   ],
+   "does": "Stops this PC from accepting PKU2U authentication with online identities.",
+   "effects": "Connections to PCs joined to Microsoft Entra ID that use online identities stop working, Remote Desktop from a hybrid-joined server included, and so does failover clustering. PCs only in a domain or a workgroup notice nothing.",
+   "effBasis": "VERIFIED",
+   "effRefs": [
+    "https://learn.microsoft.com/en-us/previous-versions/windows/it-pro/windows-10/security/threat-protection/security-policy-settings/network-security-allow-pku2u-authentication-requests-to-this-computer-to-use-online-identities"
+   ]
+  },
+  {
+   "id": "ACCT-CAD",
+   "cat": "ACCT",
+   "title": "Ctrl+Alt+Del required before signing in",
+   "sev": "Low",
+   "attack": [
+    "T1056.002"
+   ],
+   "risk": "Ctrl+Alt+Del is a secure attention sequence: only Windows receives it. A program that draws a fake sign-in screen to collect passwords cannot answer it, so users who always press it first reach the real one.",
+   "recText": "DisableCAD = 0 (policy)",
+   "defText": "Not set by policy: the Winlogon value decides, which does not require it outside a domain",
+   "impact": "Low",
+   "impactNote": "Everyone presses Ctrl+Alt+Del before signing in; on a tablet without a keyboard, Windows key + Power does the same.",
+   "profiles": [
+    "Strict"
+   ],
+   "reboot": false,
+   "admin": false,
+   "basis": "VERIFIED: security policy reference \"Interactive logon: Do not require CTRL+ALT+DEL\" (1 not required, 0 required); INFERENCE: with no policy value Windows reads Winlogon\\DisableCAD (1 on the Windows 10 22H2 test PC, outside a domain); DISA Windows 10 STIG and CIS 2.3.7.1",
+   "refs": [
+    "https://learn.microsoft.com/en-us/previous-versions/windows/it-pro/windows-10/security/threat-protection/security-policy-settings/interactive-logon-do-not-require-ctrl-alt-del",
+    "https://www.cisecurity.org/benchmark/microsoft_windows_desktop",
+    "https://attack.mitre.org/techniques/T1056/002/"
+   ],
+   "targets": [
+    {
+     "kind": "Registry",
+     "path": "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\System",
+     "name": "DisableCAD",
+     "type": "DWord",
+     "rec": 0,
+     "def": null,
+     "eff": null,
+     "cmp": "eq",
+     "absentStatus": "Fail"
+    }
+   ],
+   "does": "Requires Ctrl+Alt+Del on the sign-in screen before the password is entered.",
+   "effects": "Everyone presses Ctrl+Alt+Del before signing in or unlocking. Remote Desktop clients send it with Ctrl+Alt+End; on a tablet the Windows key plus Power does it.",
+   "effBasis": "INFERENCE",
+   "effRefs": [
+    "https://learn.microsoft.com/en-us/previous-versions/windows/it-pro/windows-10/security/threat-protection/security-policy-settings/interactive-logon-do-not-require-ctrl-alt-del"
+   ]
+  },
+  {
+   "id": "LOG-PSTRANSCRIPT",
+   "cat": "LOG",
+   "title": "PowerShell transcription on",
+   "sev": "Low",
+   "attack": [
+    "T1059.001"
+   ],
+   "risk": "A transcript records each PowerShell session as it ran: the commands typed or sent and what they printed, including sessions started by scripts and remote sessions. Script block logging records the code; the transcript also records its output.",
+   "recText": "EnableTranscripting = 1",
+   "defText": "Off",
+   "impact": "Low",
+   "impactNote": "Every PowerShell session writes a text file, into the Documents folder of the user unless an output directory is set; the files grow over time and hold whatever was typed, including secrets typed at a prompt. With Controlled folder access on (AV-CFA), Defender blocks those writes to Documents and keeps no transcript, so set an output directory outside the protected folders first; for that reason no profile turns it on.",
+   "profiles": [],
+   "reboot": false,
+   "admin": false,
+   "basis": "VERIFIED: about_Group_Policy_Settings (Turn on PowerShell Transcription); VERIFIED on the Windows 10 22H2 test PC: with Controlled folder access on and no output directory, powershell.exe wrote no transcript and Defender logged event 1123 for Documents, while with an output directory under C:\\Windows\\Temp the transcript was written; INFERENCE: DISA Windows 10 STIG WN10-CC-000327 (V-252896) and CIS 18.10.86.2",
+   "refs": [
+    "https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/about/about_group_policy_settings",
+    "https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/about/about_logging_windows",
+    "https://public.cyber.mil/stigs/downloads/",
+    "https://attack.mitre.org/techniques/T1059/001/"
+   ],
+   "targets": [
+    {
+     "kind": "Registry",
+     "path": "HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows\\PowerShell\\Transcription",
+     "name": "EnableTranscripting",
+     "type": "DWord",
+     "rec": 1,
+     "def": null,
+     "eff": 0,
+     "cmp": "eq"
+    }
+   ],
+   "does": "Turns on PowerShell transcription, which writes each session with its commands and output to a text file.",
+   "effects": "Every PowerShell session, including those of scripts and installers, writes a transcript into the Documents folder of the user who runs it; the files keep growing, and anything typed at a prompt, passwords included, ends up in them. Where Controlled folder access is on, Defender blocks those writes (event 1123, with a notification) and no transcript is kept until an output directory outside the protected folders is set.",
+   "effBasis": "VERIFIED",
+   "effRefs": [
+    "https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/about/about_group_policy_settings"
+   ]
+  },
+  {
+   "id": "AV-EMAILSCAN",
+   "cat": "AV",
+   "title": "Defender scans mailbox files",
+   "sev": "Low",
+   "attack": [
+    "T1566.001"
+   ],
+   "risk": "With e-mail scanning on, scheduled and on-demand scans look inside mail files (DBX, MBX and MIME), so a malicious attachment kept in one is found before someone opens it. The mail stores of current mail clients are not covered; the DISA STIG requires it.",
+   "recText": "DisableEmailScanning = False",
+   "defText": "Off (True)",
+   "impact": "Low",
+   "impactNote": "Scheduled and on-demand scans take longer where such mail files are kept.",
+   "profiles": [
+    "Strict"
+   ],
+   "reboot": false,
+   "admin": false,
+   "basis": "VERIFIED: Set-MpPreference reference (DisableEmailScanning); Configure scanning options (DBX, MBX and MIME files; PST only from old Outlook, not remediated); INFERENCE: DISA Microsoft Defender Antivirus STIG V-75239 and CIS 18.10.42.13.3",
+   "refs": [
+    "https://learn.microsoft.com/en-us/powershell/module/defender/set-mppreference",
+    "https://learn.microsoft.com/en-us/defender-endpoint/configure-advanced-scan-types-microsoft-defender-antivirus",
+    "https://public.cyber.mil/stigs/downloads/",
+    "https://attack.mitre.org/techniques/T1566/001/"
+   ],
+   "targets": [
+    {
+     "kind": "MpPref",
+     "name": "DisableEmailScanning",
+     "rec": false,
+     "def": true,
+     "cmp": "eq"
+    }
+   ],
+   "applies": {
+    "defender": true
+   },
+   "does": "Lets Defender scan inside DBX, MBX and MIME mail files during scheduled and on-demand scans.",
+   "effects": "Those scans take longer where such files are kept; real-time protection is unchanged. Threats found inside old PST files are reported but cannot be removed from them.",
+   "effBasis": "VERIFIED",
+   "effRefs": [
+    "https://learn.microsoft.com/en-us/defender-endpoint/configure-advanced-scan-types-microsoft-defender-antivirus"
+   ]
+  },
+  {
+   "id": "NET-RRAS",
+   "cat": "NET",
+   "title": "Routing and Remote Access service disabled",
+   "sev": "Medium",
+   "attack": [
+    "T1090",
+    "T1133"
+   ],
+   "risk": "Routing and Remote Access turns the PC into a router or a dial-in and VPN server. Turned on by an attacker, it routes traffic between networks through the PC. A workstation does not need it.",
+   "recText": "RemoteAccess Disabled",
+   "defText": "Disabled",
+   "impact": "Low",
+   "impactNote": "Only a PC that someone set up as a VPN or dial-in server or as a LAN router stops doing so. Internet Connection Sharing is a different service.",
+   "profiles": [
+    "Essential",
+    "Strict"
+   ],
+   "reboot": false,
+   "admin": true,
+   "basis": "VERIFIED: Microsoft guidance on system services (RemoteAccess, start type Disabled by default); INFERENCE: CIS Windows 10 22H2 5.26; Disabled on Windows 10 22H2 (seen on the test PC)",
+   "refs": [
+    "https://learn.microsoft.com/en-us/windows-server/security/windows-services/security-guidelines-for-disabling-system-services-in-windows-server",
+    "https://www.cisecurity.org/benchmark/microsoft_windows_desktop",
+    "https://attack.mitre.org/techniques/T1090/",
+    "https://attack.mitre.org/techniques/T1133/"
+   ],
+   "targets": [
+    {
+     "kind": "Service",
+     "name": "RemoteAccess",
+     "rec": {
+      "start": "Disabled",
+      "status": "Stopped"
+     },
+     "def": {
+      "start": "Disabled",
+      "status": null
+     },
+     "ok": [
+      "Disabled"
+     ],
+     "absentOk": true
+    }
+   ],
+   "does": "Stops and disables the Routing and Remote Access service.",
+   "effects": "A PC set up as a VPN or dial-in server, or as a router between networks, stops doing that. Internet Connection Sharing and VPN connections made from this PC are separate and keep working.",
+   "effBasis": "INFERENCE",
+   "effRefs": []
+  },
+  {
+   "id": "EXEC-IE11",
+   "cat": "EXEC",
+   "title": "Internet Explorer 11 disabled as a standalone browser",
+   "sev": "Medium",
+   "attack": [
+    "T1189",
+    "T1203"
+   ],
+   "risk": "Internet Explorer 11 gets security fixes only where Windows still supports it, and its engine is a frequent target of drive-by exploits. On the LTSC and LTSB editions the app still opens; on the others Microsoft disabled it in February 2023, and the policy keeps it disabled. Sites that need it keep working in Microsoft Edge IE mode.",
+   "recText": "Policy \"Disable Internet Explorer 11 as a standalone browser\" on (NotifyDisableIEOptions set)",
+   "defText": "Not configured",
+   "impact": "Low",
+   "impactNote": "Starting iexplore.exe opens Microsoft Edge instead; with notification on, users are told why. IE mode in Edge is not affected.",
+   "profiles": [
+    "Essential",
+    "Strict"
+   ],
+   "reboot": false,
+   "admin": false,
+   "basis": "VERIFIED: inetres.admx on Windows 10 22H2 (the policy writes only NotifyDisableIEOptions 0, 1 or 2); Disable Internet Explorer 11 (Windows 10 1909 and later, with Microsoft Edge); retirement FAQ (LTSC and LTSB editions keep the app); INFERENCE: CIS 18.10.34.1",
+   "refs": [
+    "https://learn.microsoft.com/en-us/deployedge/edge-ie-disable-ie11",
+    "https://learn.microsoft.com/en-us/lifecycle/faq/internet-explorer-microsoft-edge",
+    "https://www.cisecurity.org/benchmark/microsoft_windows_desktop",
+    "https://attack.mitre.org/techniques/T1189/",
+    "https://attack.mitre.org/techniques/T1203/"
+   ],
+   "targets": [
+    {
+     "kind": "Registry",
+     "path": "HKLM\\SOFTWARE\\Policies\\Microsoft\\Internet Explorer\\Main",
+     "name": "NotifyDisableIEOptions",
+     "type": "DWord",
+     "rec": 1,
+     "def": null,
+     "eff": null,
+     "cmp": "in",
+     "ok": [
+      0,
+      1,
+      2
+     ],
+     "absentStatus": "Fail"
+    }
+   ],
+   "applies": {
+    "minBuild": 18363,
+    "maxBuild": 19045,
+    "why": "The policy came with the updates of early 2021 for Windows 10 1909 and later; Windows 11 has no Internet Explorer 11 app."
+   },
+   "does": "Sets the policy that disables Internet Explorer 11 as a standalone browser and opens Microsoft Edge in its place.",
+   "effects": "Shortcuts and programs that start iexplore.exe open Microsoft Edge instead. Sites that need Internet Explorer keep working in Edge IE mode, which this policy does not affect.",
+   "effBasis": "INFERENCE",
+   "effRefs": [
+    "https://learn.microsoft.com/en-us/lifecycle/faq/internet-explorer-microsoft-edge"
+   ]
+  },
+  {
+   "id": "EXEC-EXPLORERPROT",
+   "cat": "EXEC",
+   "title": "File Explorer keeps DEP, heap termination and shell protocol protected mode",
+   "sev": "Medium",
+   "attack": [
+    "T1203",
+    "T1204.002"
+   ],
+   "risk": "Three policies turn off protections of File Explorer: Data Execution Prevention, the end of Explorer when its heap is corrupted, and the protected mode of the shell protocol, which limits what a link opened from a web page or document can start. Each makes a crafted file, folder or link easier to exploit.",
+   "recText": "NoDataExecutionPrevention = 0, NoHeapTerminationOnCorruption = 0, PreXPSP2ShellProtocolBehavior = 0",
+   "defText": "Not configured (all protections on)",
+   "impact": "None",
+   "impactNote": "No expected breakage: these are the Windows defaults. Old shell extensions that crash Explorer keep crashing it instead of running on.",
+   "profiles": [
+    "Essential",
+    "Strict"
+   ],
+   "reboot": false,
+   "admin": false,
+   "basis": "VERIFIED: Policy CSP FileExplorer (TurnOffDataExecutionPreventionForExplorer, TurnOffHeapTerminationOnCorruption); INFERENCE: CIS 18.10.28.2 to 18.10.28.4 and DISA Windows 10 STIG",
+   "refs": [
+    "https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-fileexplorer",
+    "https://www.cisecurity.org/benchmark/microsoft_windows_desktop",
+    "https://attack.mitre.org/techniques/T1203/",
+    "https://attack.mitre.org/techniques/T1204/002/"
+   ],
+   "targets": [
+    {
+     "kind": "Registry",
+     "path": "HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows\\Explorer",
+     "name": "NoDataExecutionPrevention",
+     "type": "DWord",
+     "rec": 0,
+     "def": null,
+     "eff": 0,
+     "cmp": "eq"
+    },
+    {
+     "kind": "Registry",
+     "path": "HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows\\Explorer",
+     "name": "NoHeapTerminationOnCorruption",
+     "type": "DWord",
+     "rec": 0,
+     "def": null,
+     "eff": 0,
+     "cmp": "eq"
+    },
+    {
+     "kind": "Registry",
+     "path": "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\Explorer",
+     "name": "PreXPSP2ShellProtocolBehavior",
+     "type": "DWord",
+     "rec": 0,
+     "def": null,
+     "eff": 0,
+     "cmp": "eq"
+    }
+   ],
+   "does": "Keeps Data Execution Prevention, heap corruption termination and shell protocol protected mode on for File Explorer.",
+   "effects": "None on a default PC, which has all three on. A very old shell extension that needs them off makes File Explorer close instead of running on.",
+   "effBasis": "INFERENCE",
+   "effRefs": [
+    "https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-fileexplorer"
+   ]
+  },
+  {
+   "id": "CRED-RESTRICTEDADMIN",
+   "cat": "CRED",
+   "title": "Remote Desktop does not accept logons that need no password (Restricted Admin)",
+   "sev": "High",
+   "attack": [
+    "T1550.002",
+    "T1021.001"
+   ],
+   "risk": "DisableRestrictedAdmin = 0, or the policy \"Remote host allows delegation of non-exportable credentials\", makes this PC accept Restricted Admin and Remote Credential Guard connections, which sign in without sending a reusable password. Attackers set the value so that a stolen NTLM hash is enough to open a Remote Desktop session (pass the hash).",
+   "recText": "DisableRestrictedAdmin not set, or not 0; AllowProtectedCreds not 1",
+   "defText": "Not set: such logons are refused",
+   "impact": "None",
+   "impactNote": "Read-only. Remove the value unless you connect to this PC with Remote Credential Guard or Restricted Admin on purpose.",
+   "profiles": [],
+   "reboot": false,
+   "admin": false,
+   "basis": "VERIFIED: Remote Credential Guard (DisableRestrictedAdmin = 0 on the host accepts such connections); Policy CSP CredentialsDelegation (AllowProtectedCreds); security advisory 2871997 (off by default since 2014); MITRE ATT&CK T1550.002 (Aquatic Panda turned it on through the registry)",
+   "refs": [
+    "https://learn.microsoft.com/en-us/windows/security/identity-protection/remote-credential-guard",
+    "https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-credentialsdelegation",
+    "https://learn.microsoft.com/en-us/security-updates/securityadvisories/2016/2871997",
+    "https://attack.mitre.org/techniques/T1550/002/",
+    "https://attack.mitre.org/techniques/T1021/001/"
+   ],
+   "eval": "Test-PlRestrictedAdmin",
+   "does": "Checks that this PC does not accept Restricted Admin and Remote Credential Guard logons unless they are wanted.",
+   "effects": "Read-only. Removing the value stops Remote Credential Guard and Restricted Admin connections to this PC; normal Remote Desktop sign-in with a password keeps working.",
+   "effBasis": "VERIFIED",
+   "effRefs": [
+    "https://learn.microsoft.com/en-us/windows/security/identity-protection/remote-credential-guard"
+   ],
+   "routes": [
+    {
+     "l": "Open Registry Editor",
+     "t": "regedit.exe",
+     "x": "Delete the value DisableRestrictedAdmin under HKLM\\SYSTEM\\CurrentControlSet\\Control\\Lsa, or set it to 1, unless you connect to this PC with Remote Credential Guard or Restricted Admin on purpose."
+    }
+   ]
+  },
+  {
+   "id": "CRED-LSADUMP",
+   "cat": "CRED",
+   "title": "No dump of LSASS set up through crash reporting",
+   "sev": "Critical",
+   "attack": [
+    "T1003.001"
+   ],
+   "risk": "Windows Error Reporting and the silent process exit monitor can be told to write a memory dump of lsass.exe to a folder. The dump holds the credentials LSASS keeps in memory, and Windows itself writes it, which slips past tools that watch for programs reading LSASS.",
+   "recText": "No LocalDumps key for lsass.exe, no full dumps for every program, no local dump in SilentProcessExit for lsass.exe, no lsass dump file",
+   "defText": "Absent",
+   "impact": "None",
+   "impactNote": "Read-only. Delete the keys and values listed under Detail, delete the dump files, and find out who set them. Full dumps for every program are common on developer PCs.",
+   "profiles": [],
+   "reboot": false,
+   "admin": true,
+   "basis": "VERIFIED: Collecting User-Mode Dumps (LocalDumps per program, DumpType 2 = full dump, dumps of system services under the system profile); Deep Instinct LSASS Shtinkering (needs LocalDumps DumpType 2); MITRE ATT&CK T1003.001; INFERENCE: SilentProcessExit ReportingMode 2 (local dump) with GlobalFlag 0x200",
+   "refs": [
+    "https://learn.microsoft.com/en-us/windows/win32/wer/collecting-user-mode-dumps",
+    "https://github.com/deepinstinct/Lsass-Shtinkering",
+    "https://attack.mitre.org/techniques/T1003/001/"
+   ],
+   "eval": "Test-PlLsassDumpConfig",
+   "does": "Looks for crash reporting and silent process exit settings that write a memory dump of lsass.exe.",
+   "effects": "Read-only. Deleting these keys stops the dumps; dump files already written stay where they are until deleted.",
+   "effBasis": "INFERENCE",
+   "effRefs": [],
+   "routes": [
+    {
+     "l": "Open Registry Editor",
+     "t": "regedit.exe",
+     "x": "Delete the keys and the value listed under Detail, then delete any dump files in the folders they name. Palisade removes values, not whole keys."
+    }
+   ]
+  },
+  {
+   "id": "ACCT-HIDDEN",
+   "cat": "ACCT",
+   "title": "No local accounts hidden from the sign-in screen",
+   "sev": "High",
+   "attack": [
+    "T1564.002",
+    "T1136.001"
+   ],
+   "risk": "An account listed under Winlogon\\SpecialAccounts\\UserList with the value 0 does not appear on the sign-in screen or in the Settings account list. Attackers hide the accounts they create this way, often as members of Administrators.",
+   "recText": "No account hidden, or only accounts you know of",
+   "defText": "No UserList key",
+   "impact": "None",
+   "impactNote": "Read-only. Find out who created the account and why it is hidden; disable or delete it in Local Users and Groups, then delete its UserList value.",
+   "profiles": [],
+   "reboot": false,
+   "admin": false,
+   "basis": "VERIFIED: MITRE ATT&CK T1564.002 (Hidden Users: the SpecialAccounts\\UserList value)",
+   "refs": [
+    "https://attack.mitre.org/techniques/T1564/002/",
+    "https://attack.mitre.org/techniques/T1136/001/"
+   ],
+   "eval": "Test-PlHiddenAccounts",
+   "does": "Lists accounts hidden from the sign-in screen through Winlogon SpecialAccounts UserList.",
+   "effects": "Read-only. Some products hide a service account of their own on purpose; deleting its value only shows it on the sign-in screen, while disabling it can stop that product.",
+   "effBasis": "INFERENCE",
+   "effRefs": [],
+   "routes": [
+    {
+     "l": "Open Local Users and Groups",
+     "t": "lusrmgr.msc",
+     "x": "Disable or delete the accounts listed under Detail that you do not know. Home edition has no such console: use net user in a prompt started as administrator."
+    },
+    {
+     "l": "Open Registry Editor",
+     "t": "regedit.exe",
+     "x": "Delete the value named after the account under HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Winlogon\\SpecialAccounts\\UserList to show it on the sign-in screen again."
+    }
+   ]
+  },
+  {
+   "id": "NET-PORTPROXY",
+   "cat": "NET",
+   "title": "No port forwarding rules (netsh interface portproxy)",
+   "sev": "Medium",
+   "attack": [
+    "T1090.001"
+   ],
+   "risk": "A portproxy rule makes the PC listen on a port and forward each connection to another address. Attackers use it to reach hosts behind the PC or to hide a remote access port; Windows keeps the rules in the registry and the IP Helper service applies them.",
+   "recText": "No rules",
+   "defText": "None",
+   "impact": "None",
+   "impactNote": "Read-only. Tools such as WSL setups and some VPN or developer tools add rules on purpose; remove the ones you do not know with netsh interface portproxy delete.",
+   "profiles": [],
+   "reboot": false,
+   "admin": false,
+   "basis": "VERIFIED: netsh interface portproxy reference; MITRE ATT&CK T1090.001 (APT28 and Volt Typhoon use netsh portproxy); CISA AA23-144A (the PortProxy registry key); INFERENCE: one REG_SZ value per rule, listen address/port to connect address/port",
+   "refs": [
+    "https://learn.microsoft.com/en-us/windows-server/networking/technologies/netsh/netsh-interface-portproxy",
+    "https://attack.mitre.org/techniques/T1090/001/",
+    "https://www.cisa.gov/news-events/cybersecurity-advisories/aa23-144a"
+   ],
+   "eval": "Test-PlPortProxy",
+   "does": "Lists the port forwarding rules of netsh interface portproxy.",
+   "effects": "Read-only. Deleting a rule closes the forwarded port at once; a tool that added it on purpose (a WSL or container setup, for example) stops being reachable through it.",
+   "effBasis": "INFERENCE",
+   "effRefs": [],
+   "routes": [
+    {
+     "l": "Not changed by Palisade",
+     "t": "none",
+     "x": "In a prompt started as administrator, netsh interface portproxy show all lists the rules and netsh interface portproxy delete v4tov4 listenport=<port> listenaddress=<address> removes one (v4tov6, v6tov4 or v6tov6 for the other kinds)."
+    }
+   ]
+  },
+  {
+   "id": "RA-SHADOW",
+   "cat": "RA",
+   "title": "Remote Desktop shadowing asks the user first",
+   "sev": "Medium",
+   "attack": [
+    "T1021.001",
+    "T1113"
+   ],
+   "risk": "Shadowing lets someone with access watch or take over the Remote Desktop session of a user. With \"without the user's permission\" (2 or 4) it happens silently, which attackers use to watch a user type and take over their session.",
+   "recText": "Shadow 0, 1 or 3 (no shadowing, or only with the user's permission)",
+   "defText": "Full control with the user's permission (1)",
+   "impact": "None",
+   "impactNote": "Read-only. Set the policy \"Set rules for remote control of Remote Desktop Services user sessions\" to a value that asks the user, or to no remote control.",
+   "profiles": [],
+   "reboot": false,
+   "admin": false,
+   "basis": "VERIFIED: Win32_TSRemoteControlSetting (levels 0 to 4); TerminalServer.admx on Windows 10 22H2 (value Shadow, computer and user policy); Group Policy wins over the connection setting, computer policy over user policy; Elastic detection rule for silent shadowing (2 and 4)",
+   "refs": [
+    "https://learn.microsoft.com/en-us/windows/win32/termserv/win32-tsremotecontrolsetting",
+    "https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-admx-terminalserver",
+    "https://www.elastic.co/guide/en/security/current/potential-remote-desktop-shadowing-activity.html",
+    "https://attack.mitre.org/techniques/T1021/001/",
+    "https://attack.mitre.org/techniques/T1113/"
+   ],
+   "eval": "Test-PlRdpShadow",
+   "does": "Reads which Remote Desktop shadowing rule applies: the policy, or else the RDP-Tcp setting.",
+   "effects": "Read-only. A value that asks the user means helpdesk staff who shadow sessions must wait for the user to accept.",
+   "effBasis": "INFERENCE",
+   "effRefs": [],
+   "routes": [
+    {
+     "l": "Open Registry Editor",
+     "t": "regedit.exe",
+     "x": "Set Shadow to 0, 1 or 3 under HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows NT\\Terminal Services (the policy), or, with no policy, under HKLM\\SYSTEM\\CurrentControlSet\\Control\\Terminal Server\\WinStations\\RDP-Tcp."
+    }
+   ]
+  },
+  {
+   "id": "PERS-DRIFT",
+   "cat": "PERS",
+   "title": "Settings Palisade applied still hold (no drift)",
+   "sev": "Medium",
+   "attack": [
+    "T1685",
+    "T1112"
+   ],
+   "risk": "Palisade writes down every change it makes. When a setting it applied has changed since, something else changed it back: Group Policy or MDM, another tool, an update, a person, or malware lowering a protection.",
+   "recText": "Every setting is still as Palisade left it",
+   "defText": "n/a",
+   "impact": "None",
+   "impactNote": "Read-only. Each changed setting is listed under Detail with what Palisade set and when. Find out what changed it before applying it again.",
+   "profiles": [],
+   "reboot": false,
+   "admin": true,
+   "basis": "INFERENCE: the change journal of this PC (the state read back after each change) compared with the state now",
+   "refs": [
+    "https://attack.mitre.org/techniques/T1685/",
+    "https://attack.mitre.org/techniques/T1112/"
+   ],
+   "eval": "Test-PlJournalDrift",
+   "does": "Compares each setting Palisade changed on this PC, as read back after the change, with its state now.",
+   "effects": "Read-only. Applying a setting again that Group Policy or MDM manages lasts only until their next refresh; change it there instead.",
+   "effBasis": "INFERENCE",
+   "effRefs": [],
+   "routes": [
+    {
+     "l": "Not changed from one place",
+     "t": "none",
+     "x": "Each setting listed under Detail has its own row: apply it again there, or replay its entry on the Changes tab. If Group Policy or MDM manages the setting, change it there, or it changes back at the next refresh."
+    }
+   ]
+  },
+  {
+   "id": "PERS-SAFEBOOT",
+   "cat": "PERS",
+   "title": "Only Windows services start in Safe Mode",
+   "sev": "High",
+   "attack": [
+    "T1688",
+    "T1543.003"
+   ],
+   "risk": "Safe Mode starts only the services named under SafeBoot\\Minimal and SafeBoot\\Network, which leaves most security software out. Ransomware (REvil, LockBit 3.0, Black Basta and others) adds its own service there and restarts the PC in Safe Mode to encrypt files with nothing watching.",
+   "recText": "Every service in the Safe Mode lists is a Windows program",
+   "defText": "Windows services only",
+   "impact": "None",
+   "impactNote": "Read-only. Some security and backup software adds its own service on purpose; a service you do not know, an unsigned program or a missing one is the finding. Remove its key under SafeBoot in Registry Editor.",
+   "profiles": [],
+   "reboot": false,
+   "admin": true,
+   "basis": "VERIFIED: MITRE ATT&CK T1688 (Safe Mode Boot: services added to the Safe Mode list through the registry; AvosLocker, Black Basta, LockBit 3.0, REvil and others); INFERENCE: the SafeBoot\\Minimal and SafeBoot\\Network subkeys name the services and drivers that start (on the Windows 10 22H2 test PC every one with a program is a Windows binary)",
+   "refs": [
+    "https://attack.mitre.org/techniques/T1688/",
+    "https://attack.mitre.org/techniques/T1543/003/"
+   ],
+   "eval": "Test-PlSafeBootServices",
+   "does": "Lists the services and drivers in the Safe Mode lists (SafeBoot Minimal and Network) whose program is not part of Windows.",
+   "effects": "Read-only. Deleting the key of a security product that added itself on purpose only means that product does not run in Safe Mode.",
+   "effBasis": "INFERENCE",
+   "effRefs": [],
+   "routes": [
+    {
+     "l": "Open Registry Editor",
+     "t": "regedit.exe",
+     "x": "Delete the key named after the service under HKLM\\SYSTEM\\CurrentControlSet\\Control\\SafeBoot\\Minimal or Network, as Detail says, once you know it is not your security software. Palisade removes values, not whole keys."
+    }
+   ]
+  },
+  {
+   "id": "PRIV-SECLOGON",
+   "cat": "PRIV",
+   "title": "Secondary Logon service disabled",
+   "sev": "Low",
+   "attack": [
+    "T1134.002"
+   ],
+   "risk": "Secondary Logon starts programs under another account (Run as different user, runas.exe, CreateProcessWithLogonW). With stolen credentials it starts a program as that account without signing out; the DISA STIG requires it disabled.",
+   "recText": "seclogon Disabled",
+   "defText": "Manual",
+   "impact": "Medium",
+   "impactNote": "Run as different user and runas.exe stop working, and so do programs that ask for another account's password to start a part of themselves. Run as administrator is not affected.",
+   "profiles": [],
+   "reboot": false,
+   "admin": true,
+   "basis": "INFERENCE: DISA Windows 10 STIG V-74719 (WN10-00-000175, Disabled), from the HardeningKitty transcription; Microsoft's guidance on system services gives no recommendation for it; Manual and stopped on the Windows 10 22H2 test PC",
+   "refs": [
+    "https://public.cyber.mil/stigs/downloads/",
+    "https://learn.microsoft.com/en-us/windows-server/security/windows-services/security-guidelines-for-disabling-system-services-in-windows-server",
+    "https://attack.mitre.org/techniques/T1134/002/"
+   ],
+   "targets": [
+    {
+     "kind": "Service",
+     "name": "seclogon",
+     "rec": {
+      "start": "Disabled",
+      "status": "Stopped"
+     },
+     "def": {
+      "start": "Manual",
+      "status": null
+     },
+     "ok": [
+      "Disabled"
+     ],
+     "absentOk": true
+    }
+   ],
+   "does": "Stops and disables the Secondary Logon service.",
+   "effects": "Run as different user, runas.exe and programs that start a part of themselves under another account stop working. Run as administrator (UAC) uses another service and keeps working.",
+   "effBasis": "INFERENCE",
+   "effRefs": [
+    "https://learn.microsoft.com/en-us/windows-server/security/windows-services/security-guidelines-for-disabling-system-services-in-windows-server"
    ]
   },
   {
@@ -13242,10 +14169,11 @@
    ],
    "reboot": false,
    "admin": true,
-   "basis": "INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value",
+   "basis": "INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value; VERIFIED: KB5020282 (account lockout for the built-in Administrator, from the updates of October 11, 2022)",
    "refs": [
     "https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231",
-    "https://github.com/scipag/HardeningKitty/tree/master/lists"
+    "https://github.com/scipag/HardeningKitty/tree/master/lists",
+    "https://support.microsoft.com/help/5020282"
    ],
    "targets": [
     {
@@ -13259,7 +14187,52 @@
    "applies": {
     "notFamilies": [
      "Home"
-    ]
+    ],
+    "minUpdate": {
+     "date": "2022-10-11",
+     "builds": [
+      {
+       "build": 17763,
+       "ubr": 3532,
+       "kb": "KB5018419"
+      },
+      {
+       "build": 19042,
+       "ubr": 2130,
+       "kb": "KB5018410"
+      },
+      {
+       "build": 19043,
+       "ubr": 2130,
+       "kb": "KB5018410"
+      },
+      {
+       "build": 19044,
+       "ubr": 2130,
+       "kb": "KB5018410"
+      },
+      {
+       "build": 19045,
+       "ubr": 2130,
+       "kb": "KB5018410"
+      },
+      {
+       "build": 20348,
+       "ubr": 1129,
+       "kb": "KB5018421"
+      },
+      {
+       "build": 22000,
+       "ubr": 1098,
+       "kb": "KB5018418"
+      },
+      {
+       "build": 22621,
+       "ubr": 674,
+       "kb": "KB5018427"
+      }
+     ]
+    }
    },
    "does": "Lets the built-in Administrator account be locked out after failed sign-ins, like other accounts.",
    "effects": "Repeated wrong passwords can lock out the built-in Administrator, which removes a last-resort local admin until the lockout ends.",
@@ -16507,7 +17480,7 @@
    ],
    "reboot": false,
    "admin": false,
-   "basis": "INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value; first Windows build VERIFIED: Microsoft Networking blog, a setting of the Windows 11 DNS client",
+   "basis": "INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value; first Windows build VERIFIED: Microsoft Networking blog, a setting of the Windows 11 DNS client; INFERENCE: from Windows 11 22H2, the first release whose ADMX has it",
    "refs": [
     "https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231",
     "https://github.com/scipag/HardeningKitty/tree/master/lists",
@@ -16532,7 +17505,7 @@
     "notFamilies": [
      "Home"
     ],
-    "minBuild": 22000
+    "minBuild": 22621
    },
    "does": "Through Group Policy: turns off NetBIOS name resolution in the DNS client.",
    "effects": "Legacy devices that are only known by their NetBIOS name stop resolving by name.",
@@ -17738,10 +18711,11 @@
    ],
    "reboot": false,
    "admin": false,
-   "basis": "INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value",
+   "basis": "INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value; VERIFIED: the Windows 10 22H2 security baseline (setting added in September 2021); INFERENCE: the update of September 14, 2021",
    "refs": [
     "https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231",
-    "https://github.com/scipag/HardeningKitty/tree/master/lists"
+    "https://github.com/scipag/HardeningKitty/tree/master/lists",
+    "https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-10-version-22h2-security-baseline/3655724"
    ],
    "targets": [
     {
@@ -17761,7 +18735,32 @@
    "applies": {
     "notFamilies": [
      "Home"
-    ]
+    ],
+    "minUpdate": {
+     "date": "2021-09-14",
+     "builds": [
+      {
+       "build": 17763,
+       "ubr": 2183,
+       "kb": "KB5005568"
+      },
+      {
+       "build": 19041,
+       "ubr": 1237,
+       "kb": "KB5005565"
+      },
+      {
+       "build": 19042,
+       "ubr": 1237,
+       "kb": "KB5005565"
+      },
+      {
+       "build": 19043,
+       "ubr": 1237,
+       "kb": "KB5005565"
+      }
+     ]
+    }
    },
    "does": "Limits the print queue-specific files that are processed to color profiles.",
    "effects": "Printer drivers that depend on other vendor files copied to the queue may lose features.",
@@ -17925,10 +18924,11 @@
    ],
    "reboot": false,
    "admin": false,
-   "basis": "INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value",
+   "basis": "INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value; VERIFIED: Configure Credential Guard (Enterprise and Education only)",
    "refs": [
     "https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231",
-    "https://github.com/scipag/HardeningKitty/tree/master/lists"
+    "https://github.com/scipag/HardeningKitty/tree/master/lists",
+    "https://learn.microsoft.com/en-us/windows/security/identity-protection/credential-guard/configure"
    ],
    "targets": [
     {
@@ -17946,8 +18946,10 @@
     }
    ],
    "applies": {
-    "notFamilies": [
-     "Home"
+    "families": [
+     "Enterprise",
+     "Education",
+     "LTSC"
     ]
    },
    "does": "Turns on Credential Guard through policy, with UEFI lock.",
@@ -18828,7 +19830,7 @@
    ],
    "reboot": false,
    "admin": false,
-   "basis": "INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value; first Windows build VERIFIED: Windows LAPS overview: Windows 10 and Windows Server 2019 from the update of April 11, 2023 on, which the build number alone does not show",
+   "basis": "INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value; first Windows build VERIFIED: Windows LAPS overview: Windows 10 and Windows Server 2019 from the update of April 11, 2023 on (see MSB_CONDITIONS for the update); VERIFIED: Windows LAPS overview and the April 11, 2023 release notes (Windows LAPS arrived with that update; 20H2 and 21H1 Enterprise were the only Windows 10 releases left out)",
    "refs": [
     "https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231",
     "https://github.com/scipag/HardeningKitty/tree/master/lists",
@@ -18853,7 +19855,47 @@
     "notFamilies": [
      "Home"
     ],
-    "minBuild": 17763
+    "minBuild": 17763,
+    "minUpdate": {
+     "date": "2023-04-11",
+     "builds": [
+      {
+       "build": 17763,
+       "ubr": 4252,
+       "kb": "KB5025229"
+      },
+      {
+       "build": 19042,
+       "ubr": 2846,
+       "kb": "KB5025221"
+      },
+      {
+       "build": 19044,
+       "ubr": 2846,
+       "kb": "KB5025221"
+      },
+      {
+       "build": 19045,
+       "ubr": 2846,
+       "kb": "KB5025221"
+      },
+      {
+       "build": 20348,
+       "ubr": 1668,
+       "kb": "KB5025230"
+      },
+      {
+       "build": 22000,
+       "ubr": 1817,
+       "kb": "KB5025224"
+      },
+      {
+       "build": 22621,
+       "ubr": 1555,
+       "kb": "KB5025239"
+      }
+     ]
+    }
    },
    "does": "Backs up the LAPS-managed local admin password to Active Directory.",
    "effects": "Only works on Active Directory domain-joined PCs; Entra-joined or workgroup PCs need a different backup directory.",
@@ -18878,7 +19920,7 @@
    ],
    "reboot": false,
    "admin": false,
-   "basis": "INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value; first Windows build VERIFIED: Windows LAPS overview: Windows 10 and Windows Server 2019 from the update of April 11, 2023 on, which the build number alone does not show",
+   "basis": "INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value; first Windows build VERIFIED: Windows LAPS overview: Windows 10 and Windows Server 2019 from the update of April 11, 2023 on (see MSB_CONDITIONS for the update); VERIFIED: Windows LAPS overview and the April 11, 2023 release notes (Windows LAPS arrived with that update; 20H2 and 21H1 Enterprise were the only Windows 10 releases left out)",
    "refs": [
     "https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231",
     "https://github.com/scipag/HardeningKitty/tree/master/lists",
@@ -18903,7 +19945,47 @@
     "notFamilies": [
      "Home"
     ],
-    "minBuild": 17763
+    "minBuild": 17763,
+    "minUpdate": {
+     "date": "2023-04-11",
+     "builds": [
+      {
+       "build": 17763,
+       "ubr": 4252,
+       "kb": "KB5025229"
+      },
+      {
+       "build": 19042,
+       "ubr": 2846,
+       "kb": "KB5025221"
+      },
+      {
+       "build": 19044,
+       "ubr": 2846,
+       "kb": "KB5025221"
+      },
+      {
+       "build": 19045,
+       "ubr": 2846,
+       "kb": "KB5025221"
+      },
+      {
+       "build": 20348,
+       "ubr": 1668,
+       "kb": "KB5025230"
+      },
+      {
+       "build": 22000,
+       "ubr": 1817,
+       "kb": "KB5025224"
+      },
+      {
+       "build": 22621,
+       "ubr": 1555,
+       "kb": "KB5025239"
+      }
+     ]
+    }
    },
    "does": "Backs up the Directory Services Restore Mode password on domain controllers.",
    "effects": "Applies only to domain controllers; workstations ignore it.",
@@ -18928,7 +20010,7 @@
    ],
    "reboot": false,
    "admin": false,
-   "basis": "INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value; first Windows build VERIFIED: Windows LAPS overview: Windows 10 and Windows Server 2019 from the update of April 11, 2023 on, which the build number alone does not show",
+   "basis": "INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value; first Windows build VERIFIED: Windows LAPS overview: Windows 10 and Windows Server 2019 from the update of April 11, 2023 on (see MSB_CONDITIONS for the update); VERIFIED: Windows LAPS overview and the April 11, 2023 release notes (Windows LAPS arrived with that update; 20H2 and 21H1 Enterprise were the only Windows 10 releases left out)",
    "refs": [
     "https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231",
     "https://github.com/scipag/HardeningKitty/tree/master/lists",
@@ -18953,7 +20035,47 @@
     "notFamilies": [
      "Home"
     ],
-    "minBuild": 17763
+    "minBuild": 17763,
+    "minUpdate": {
+     "date": "2023-04-11",
+     "builds": [
+      {
+       "build": 17763,
+       "ubr": 4252,
+       "kb": "KB5025229"
+      },
+      {
+       "build": 19042,
+       "ubr": 2846,
+       "kb": "KB5025221"
+      },
+      {
+       "build": 19044,
+       "ubr": 2846,
+       "kb": "KB5025221"
+      },
+      {
+       "build": 19045,
+       "ubr": 2846,
+       "kb": "KB5025221"
+      },
+      {
+       "build": 20348,
+       "ubr": 1668,
+       "kb": "KB5025230"
+      },
+      {
+       "build": 22000,
+       "ubr": 1817,
+       "kb": "KB5025224"
+      },
+      {
+       "build": 22621,
+       "ubr": 1555,
+       "kb": "KB5025239"
+      }
+     ]
+    }
    },
    "does": "Encrypts the LAPS password stored in Active Directory.",
    "effects": "Needs domain functional level 2016 or later; only authorized decryptors can read the password.",
@@ -19404,10 +20526,11 @@
    ],
    "reboot": false,
    "admin": false,
-   "basis": "INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value",
+   "basis": "INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value; first Windows build VERIFIED: Policy CSP Privacy LetAppsActivateWithVoiceAboveLock, Windows 10 1903 and later",
    "refs": [
     "https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231",
-    "https://github.com/scipag/HardeningKitty/tree/master/lists"
+    "https://github.com/scipag/HardeningKitty/tree/master/lists",
+    "https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-privacy"
    ],
    "targets": [
     {
@@ -19427,7 +20550,8 @@
    "applies": {
     "notFamilies": [
      "Home"
-    ]
+    ],
+    "minBuild": 18362
    },
    "does": "Stops apps from being activated by voice while the PC is locked.",
    "effects": "Voice assistants do not respond on the lock screen.",
@@ -19730,10 +20854,11 @@
    ],
    "reboot": false,
    "admin": false,
-   "basis": "INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value",
+   "basis": "INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value; VERIFIED: Policy CSP Experience AllowWindowsConsumerFeatures (Enterprise and Education only)",
    "refs": [
     "https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231",
-    "https://github.com/scipag/HardeningKitty/tree/master/lists"
+    "https://github.com/scipag/HardeningKitty/tree/master/lists",
+    "https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-experience"
    ],
    "targets": [
     {
@@ -19751,8 +20876,10 @@
     }
    ],
    "applies": {
-    "notFamilies": [
-     "Home"
+    "families": [
+     "Enterprise",
+     "Education",
+     "LTSC"
     ]
    },
    "does": "Turns off Microsoft consumer experiences such as suggested and automatically installed promoted apps.",
@@ -20006,10 +21133,11 @@
    ],
    "reboot": false,
    "admin": false,
-   "basis": "INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value",
+   "basis": "INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value; first Windows build VERIFIED: added to Windows 11 24H2 with the update of August 29, 2025 (KB5064081); Windows 10 has no such policy; VERIFIED: KB5064081 (24H2 revision 5074 adds the policy)",
    "refs": [
     "https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231",
-    "https://github.com/scipag/HardeningKitty/tree/master/lists"
+    "https://github.com/scipag/HardeningKitty/tree/master/lists",
+    "https://support.microsoft.com/help/5064081"
    ],
    "targets": [
     {
@@ -20029,7 +21157,18 @@
    "applies": {
     "notFamilies": [
      "Home"
-    ]
+    ],
+    "minBuild": 26100,
+    "minUpdate": {
+     "date": "2025-08-29",
+     "builds": [
+      {
+       "build": 26100,
+       "ubr": 5074,
+       "kb": "KB5064081"
+      }
+     ]
+    }
    },
    "does": "Sets the Internet Explorer policy \"Disable Internet Explorer 11 Launch Via COM Automation\" to the Microsoft Security Baseline value.",
    "effects": "Scripts and programs can no longer start Internet Explorer 11 through COM automation (InternetExplorer.Application), so old automation that drives IE fails.",
@@ -26848,7 +27987,7 @@
    "title": "Microsoft Defender Antivirus: MAPS: Send file samples when further analysis is required",
    "sev": "Medium",
    "attack": [],
-   "risk": "Part of the Microsoft Security Baseline for Windows 11, version 25H2: Microsoft recommends SubmitSamplesConsent = 3 (Administrative Templates: Windows Components).",
+   "risk": "Part of the Microsoft Security Baseline for Windows 11, version 25H2: Microsoft recommends SubmitSamplesConsent = 3 (Administrative Templates: Windows Components). On Windows 10: The Windows 10 22H2 security baseline sends safe samples (1); sending all samples (3), as the Windows 11 baseline does, is accepted too.",
    "recText": "SubmitSamplesConsent = 3",
    "defText": "Not configured",
    "impact": "Medium",
@@ -26858,10 +27997,11 @@
    ],
    "reboot": false,
    "admin": false,
-   "basis": "INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value",
+   "basis": "INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value; INFERENCE: the Windows 10 22H2 security baseline as transcribed by HardeningKitty sets Send safe samples (1); Policy CSP Defender offers 3 from Windows 10 1507",
    "refs": [
     "https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231",
-    "https://github.com/scipag/HardeningKitty/tree/master/lists"
+    "https://github.com/scipag/HardeningKitty/tree/master/lists",
+    "https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-10-version-22h2-security-baseline/3655724"
    ],
    "targets": [
     {
@@ -26872,10 +28012,24 @@
      "rec": 3,
      "def": null,
      "eff": null,
-     "cmp": "eq",
+     "cmp": "in",
      "absentStatus": "Fail",
      "inferType": true,
-     "requireSet": true
+     "requireSet": true,
+     "ok": [
+      3
+     ],
+     "recRules": [
+      {
+       "maxBuild": 19045,
+       "rec": 1,
+       "ok": [
+        1,
+        3
+       ],
+       "why": "The Windows 10 22H2 security baseline sends safe samples (1); sending all samples (3), as the Windows 11 baseline does, is accepted too."
+      }
+     ]
     }
    ],
    "applies": {
