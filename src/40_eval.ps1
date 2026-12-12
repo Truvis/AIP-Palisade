@@ -713,18 +713,30 @@ function Test-PlDefenderExclusions {
     $found = New-Object System.Collections.Generic.List[string]
     $high = $false
     $riskyExt = @('exe', 'dll', 'ps1', 'psm1', 'bat', 'cmd', 'vbs', 'vbe', 'js', 'jse', 'hta', 'scr', 'msi', 'lnk', 'iso', 'img', 'zip', 'rar', '7z', 'wsf', 'sys')
-    foreach ($prop in @('ExclusionPath', 'ExclusionExtension', 'ExclusionProcess', 'ExclusionIpAddress')) {
+    # 1.20.0: the exclusions of attack surface reduction (all rules, and per rule), the programs allowed through
+    # controlled folder access, and the exclusions of brute-force and remote encryption protection.
+    $pathProps = @('ExclusionPath', 'AttackSurfaceReductionOnlyExclusions', 'AttackSurfaceReductionRules_RuleSpecificExclusions')
+    foreach ($prop in @('ExclusionPath', 'ExclusionExtension', 'ExclusionProcess', 'ExclusionIpAddress', 'AttackSurfaceReductionOnlyExclusions',
+            'AttackSurfaceReductionRules_RuleSpecificExclusions', 'ControlledFolderAccessAllowedApplications', 'BruteForceProtectionExclusions',
+            'RemoteEncryptionProtectionExclusions')) {
+        if ($p.PSObject.Properties.Name -notcontains $prop) { continue }
         foreach ($v in @(Get-PlList $p.$prop)) {
             $s = [string]$v
             if (-not $s -or $s -match '^N/A') { continue }
             $sev = 'Review'
-            if ($prop -eq 'ExclusionPath') {
+            if ($pathProps -contains $prop) {
                 $x = Expand-PlEnv $s
                 $cls = Get-PlPathClass -Path $x
                 if ($x -match '^[A-Za-z]:\\?$' -or $x -match '\*' -or $s -match '%' -or (@($rules.userWritableClasses) -contains $cls)) { $sev = 'HIGH' }
             }
             elseif ($prop -eq 'ExclusionExtension') { if ($riskyExt -contains $s.TrimStart('.', '*').ToLowerInvariant()) { $sev = 'HIGH' } }
             elseif ($prop -eq 'ExclusionProcess') { if (@($rules.lolbins) -contains (Get-PlLeafName -Path $s).ToLowerInvariant()) { $sev = 'HIGH' } }
+            elseif ($prop -eq 'ControlledFolderAccessAllowedApplications') {
+                # A program allowed to change protected folders is a way round them when it is a Windows tool that
+                # runs any script, or a file in a folder users can write, which anyone can replace.
+                $x = Expand-PlEnv $s
+                if ((@($rules.lolbins) -contains (Get-PlLeafName -Path $x).ToLowerInvariant()) -or (@($rules.userWritableClasses) -contains (Get-PlPathClass -Path $x))) { $sev = 'HIGH' }
+            }
             if ($sev -eq 'HIGH') { $high = $true }
             $found.Add(('[{0}] {1}: {2}' -f $sev, $prop, $s))
         }
@@ -732,6 +744,82 @@ function Test-PlDefenderExclusions {
     if ($found.Count -eq 0) { return (New-PlEval 'Pass' 'No exclusions' '' 'Default') }
     $st = 'Warn'; if ($high) { $st = 'Fail' }
     return (New-PlEval $st ('{0} exclusion(s)' -f $found.Count) ($found -join "`r`n") 'Changed')
+}
+
+function Test-PlThreatActions {
+    <#
+    .SYNOPSIS
+        Evaluates the default actions Defender takes on threats, by severity and for single threats.
+    .DESCRIPTION
+        Allow (6), NoAction (9) and None (11) leave a threat Defender found in place. Set for a severity, that
+        fails the check; set for one threat, it is what "Allow on device" in Windows Security writes, so it is
+        listed for review. Other actions (Clean, Quarantine, Remove, UserDefined, Block) are listed and pass.
+    .PARAMETER Check
+        The catalog check, as parsed from the embedded catalog JSON.
+    .PARAMETER Inventory
+        The inventory collected by this scan, or $null when the scan skipped it.
+    #>
+    param($Check, $Inventory)
+    $p = Get-PlMpPreference
+    $names = @{ 1 = 'Clean'; 2 = 'Quarantine'; 3 = 'Remove'; 6 = 'Allow'; 8 = 'UserDefined'; 9 = 'NoAction'; 10 = 'Block'; 11 = 'None' }
+    $through = @(6, 9, 11)
+    $lines = New-Object System.Collections.Generic.List[string]
+    $fail = 0
+    $review = 0
+    foreach ($sev in @('Low', 'Moderate', 'High', 'Severe', 'Unknown')) {
+        $prop = $sev + 'ThreatDefaultAction'
+        if ($p.PSObject.Properties.Name -notcontains $prop -or $null -eq $p.$prop) { continue }
+        $a = [int]$p.$prop
+        if ($a -eq 0) { continue }
+        $label = [string]$a
+        if ($names.ContainsKey($a)) { $label = $names[$a] + ' (' + $a + ')' }
+        if ($through -contains $a) { $fail++; $lines.Add(('[HIGH] {0} threats: {1}' -f $sev, $label)) }
+        else { $lines.Add(('{0} threats: {1}' -f $sev, $label)) }
+    }
+    $ids = @(Get-PlList $p.ThreatIDDefaultAction_Ids)
+    $acts = @(Get-PlList $p.ThreatIDDefaultAction_Actions)
+    for ($i = 0; $i -lt $ids.Count; $i++) {
+        $a = 0
+        if ($i -lt $acts.Count) { $a = [int]$acts[$i] }
+        $label = [string]$a
+        if ($names.ContainsKey($a)) { $label = $names[$a] + ' (' + $a + ')' }
+        if ($through -contains $a) { $review++; $lines.Add(('[Review] Threat {0}: {1}' -f $ids[$i], $label)) }
+        else { $lines.Add(('Threat {0}: {1}' -f $ids[$i], $label)) }
+    }
+    if ($lines.Count -eq 0) { return (New-PlEval 'Pass' 'Not set: the actions the security intelligence gives' '' 'Default') }
+    if ($fail -gt 0) { return (New-PlEval 'Fail' ('{0} severity level(s) set to leave threats in place' -f $fail) ($lines -join "`r`n") 'Changed') }
+    if ($review -gt 0) { return (New-PlEval 'Warn' ('{0} threat(s) allowed on this device' -f $review) ($lines -join "`r`n") 'Changed') }
+    return (New-PlEval 'Pass' ('{0} action(s) set, none leaves a threat in place' -f $lines.Count) ($lines -join "`r`n") 'Changed')
+}
+
+function Test-PlSecurityServices {
+    <#
+    .SYNOPSIS
+        Evaluates whether the VBS security services that are configured also run.
+    .DESCRIPTION
+        Looks at services 3 to 7 of SecurityServicesConfigured (System Guard Secure Launch, SMM firmware
+        measurement, kernel-mode stack protection and its audit mode, hypervisor-enforced paging translation);
+        Credential Guard (1) and memory integrity (2) have checks of their own.
+    .PARAMETER Check
+        The catalog check, as parsed from the embedded catalog JSON.
+    .PARAMETER Inventory
+        The inventory collected by this scan, or $null when the scan skipped it.
+    #>
+    param($Check, $Inventory)
+    $dg = Get-PlDeviceGuard
+    $names = @{ 3 = 'System Guard Secure Launch'; 4 = 'SMM firmware measurement'; 5 = 'Kernel-mode hardware-enforced stack protection'
+        6 = 'Kernel-mode hardware-enforced stack protection (audit mode)'; 7 = 'Hypervisor-enforced paging translation' }
+    $conf = @(Get-PlList $dg.SecurityServicesConfigured | ForEach-Object { [int]$_ } | Where-Object { $names.ContainsKey($_) } | Sort-Object -Unique)
+    $run = @(Get-PlList $dg.SecurityServicesRunning | ForEach-Object { [int]$_ })
+    if ($conf.Count -eq 0) { return (New-PlEval 'Pass' 'None configured' '' 'Default') }
+    $lines = New-Object System.Collections.Generic.List[string]
+    $off = 0
+    foreach ($c in $conf) {
+        if ($run -contains $c) { $lines.Add(('Running: {0}' -f $names[$c])) }
+        else { $off++; $lines.Add(('[Not running] {0}' -f $names[$c])) }
+    }
+    if ($off -gt 0) { return (New-PlEval 'Warn' ('{0} of {1} configured service(s) not running' -f $off, $conf.Count) ($lines -join "`r`n") 'Changed') }
+    return (New-PlEval 'Pass' ('{0} configured service(s), all running' -f $conf.Count) ($lines -join "`r`n") 'Changed')
 }
 
 function Test-PlAmsiProviders {

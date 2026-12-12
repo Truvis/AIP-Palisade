@@ -300,3 +300,117 @@ Describe 'Hiding places on this PC (1.15.0, reads only)' -Tag 'Windows' -Skip:(-
         $script:Hits.Count | Should -Be 0
     }
 }
+
+Describe 'Windows 11 detections in the hiding places and user files (1.20.0)' {
+    BeforeAll {
+        $script:WasAdmin = $script:Pl.IsAdmin
+        # The value of a persistent filter as the filtering service stores it (Windows 11 24H2): binary data with the
+        # name of the filter and the program it matches as a lowercase device path in UTF-16, at an even offset.
+        function script:New-TestFilter([string]$Name, [string]$App, [int]$Pad = 0) {
+            $b = New-Object System.Collections.Generic.List[byte]
+            for ($i = 0; $i -lt 24 + $Pad; $i++) { $b.Add(0) }
+            $b.AddRange([System.Text.Encoding]::Unicode.GetBytes($Name + "`0"))
+            $b.AddRange([byte[]](1, 0, 0, 0, 12, 0, 0, 0))
+            if ($App) { $b.AddRange([System.Text.Encoding]::Unicode.GetBytes($App + "`0")) }
+            return , $b.ToArray()
+        }
+        function script:Set-TestEvasionReads {
+            Mock Get-PlRegState { [pscustomobject]@{ Exists = $false; Type = ''; Data = $null } }
+            Mock Get-PlRegSubKeyNames { @() }
+            Mock Get-PlRegValue { $null }
+            Mock Test-PlOnDisk { $false }
+        }
+    }
+    AfterAll { $script:Pl.IsAdmin = $script:WasAdmin }
+    It 'flags a persistent network filter on a security program, at an even or odd offset, and leaves the stock filters' -TestCases @(
+        @{ Pad = 0 }
+        @{ Pad = 1 }
+    ) {
+        param($Pad)
+        $script:Pl.IsAdmin = $true
+        Set-TestEvasionReads
+        $script:TestFilters = @(
+            [pscustomobject]@{ Name = '{11111111-0000-0000-0000-000000000001}'; Type = 'Binary'; Data = ''; Expanded = (New-TestFilter -Name '@FirewallAPI.dll,-23505' -App '') }
+            [pscustomobject]@{ Name = '{11111111-0000-0000-0000-000000000002}'; Type = 'Binary'; Data = ''; Expanded = (New-TestFilter -Name 'Block a tool' -App '\device\harddiskvolume3\tools\putty.exe' -Pad $Pad) }
+            [pscustomobject]@{ Name = '{11111111-0000-0000-0000-000000000003}'; Type = 'Binary'; Data = ''; Expanded = (New-TestFilter -Name 'Some filter' -App '\device\harddiskvolume3\programdata\microsoft\windows defender\platform\4.18.25070.5-0\msmpeng.exe' -Pad $Pad) }
+        )
+        Mock Get-PlRegValues { $script:TestFilters } -ParameterFilter { $Path -like '*\BFE\Parameters\Policy\Persistent\Filter' }
+        $items = @(Get-PlHideEvasion)
+        $items.Count | Should -Be 1
+        $items[0].Name | Should -BeExactly 'Network blocked for msmpeng.exe'
+        $items[0].Severity | Should -Be 'High'
+        $items[0].FindingText | Should -Be 'PERS-EVASION'
+        $items[0].Location | Should -Match '000000000003\}\]$'
+    }
+    It 'flags any program behind a filter that carries the name EDRSilencer gives its filters' {
+        $script:Pl.IsAdmin = $true
+        Set-TestEvasionReads
+        $script:TestFilters = @([pscustomobject]@{ Name = '{2}'; Type = 'Binary'; Data = ''; Expanded = (New-TestFilter -Name 'Custom Outbound Filter' -App '\device\harddiskvolume3\program files\vendor\agent.exe') })
+        Mock Get-PlRegValues { $script:TestFilters } -ParameterFilter { $Path -like '*\BFE\*' }
+        $items = @(Get-PlHideEvasion)
+        $items.Count | Should -Be 1
+        $items[0].Command | Should -BeExactly '\device\harddiskvolume3\program files\vendor\agent.exe'
+    }
+    It 'does not read the filters without elevation, as only administrators can' {
+        $script:Pl.IsAdmin = $false
+        Set-TestEvasionReads
+        Mock Get-PlRegValues { throw 'not to be read' } -ParameterFilter { $Path -like '*\BFE\*' }
+        @(Get-PlHideEvasion).Count | Should -Be 0
+        Should -Invoke Get-PlRegValues -Times 0 -ParameterFilter { $Path -like '*\BFE\*' }
+    }
+    It 'lists each script Reset this PC runs, and scores what it does' -Skip:(-not $script:OnWindows) {
+        $script:Pl.IsAdmin = $true
+        Mock Get-PlRegSubKeyNames { @() }
+        Mock Get-PlRegValue { $null }
+        Mock Get-PlRegState { [pscustomobject]@{ Exists = $false; Type = ''; Data = $null } }
+        Mock Test-PlOnDisk { $false }
+        Mock Test-PlOnDisk { $true } -ParameterFilter { $Path -like '*\Recovery\OEM\*' }
+        Mock Read-PlTextHead { '<?xml version="1.0" encoding="utf-8"?><Reset><Run Phase="BasicReset_AfterImageApply"><Path>Fix.cmd</Path><Duration>2</Duration></Run><Run Phase="FactoryReset_AfterImageApply"><Path>Tools\Two.cmd</Path></Run></Reset>' } -ParameterFilter { $Path -like '*ResetConfig.xml' }
+        Mock Read-PlTextHead { 'powershell -enc SQBFAFgA' } -ParameterFilter { $Path -like '*Fix.cmd' }
+        Mock Read-PlTextHead { 'copy oem.reg %windir%\temp' } -ParameterFilter { $Path -like '*Two.cmd' }
+        $items = @(Get-PlHideEarlyBoot | Sort-Object Name)
+        $items.Count | Should -Be 2
+        $items[0].Name | Should -BeExactly 'Reset this PC script (BasicReset_AfterImageApply): Fix.cmd'
+        $items[0].SevRank | Should -BeGreaterOrEqual 3
+        $items[1].Name | Should -BeExactly 'Reset this PC script (FactoryReset_AfterImageApply): Tools\Two.cmd'
+        $items[1].Severity | Should -Be 'Medium'
+        @($items | Where-Object { $_.FindingText -ne 'PERS-EARLYBOOT' }).Count | Should -Be 0
+        $script:Pl.IsAdmin = $false
+        @(Get-PlHideEarlyBoot).Count | Should -Be 0
+    }
+    It 'reports Windows Terminal at sign-in only when it also runs commands, and reads past comments' {
+        $root = Join-Path $TestDrive 'u1'
+        $dir = Join-Path $root 'AppData\Local\Packages\Microsoft.WindowsTerminal_8wekyb3d8bbwe\LocalState'
+        [void](New-Item -ItemType Directory -Path $dir -Force)
+        $f = Join-Path $dir 'settings.json'
+        Mock Get-PlProfileDirs { @($root) }
+        [System.IO.File]::WriteAllText($f, "{`n  // `"startOnUserLogin`": true,`n  `"startupActions`": `"new-tab cmd /c calc`"`n}")
+        @(Get-PlUserFileStarts).Count | Should -Be 0
+        [System.IO.File]::WriteAllText($f, "{`n  /* start */ `"startOnUserLogin`": true,`n  `"startupActions`": `"`"`n}")
+        @(Get-PlUserFileStarts).Count | Should -Be 0
+        [System.IO.File]::WriteAllText($f, "{`n  `"startOnUserLogin`": true, // yes`n  `"startupActions`": `"new-tab -p \`"PowerShell\`" powershell -w hidden -enc SQBFAFgA`",`n  `"profiles`": { `"defaults`": { `"url`": `"http://a//b`" } }`n}")
+        $items = @(Get-PlUserFileStarts)
+        $items.Count | Should -Be 1
+        $items[0].Command | Should -BeExactly 'new-tab -p "PowerShell" powershell -w hidden -enc SQBFAFgA'
+        $items[0].FindingText | Should -Be 'PERS-ASEP'
+        $items[0].SevRank | Should -BeGreaterOrEqual 3
+    }
+    It 'reports a kernel, kernel modules or kernel options of its own in .wslconfig, in the wsl2 section only' {
+        $root = Join-Path $TestDrive 'u2'
+        [void](New-Item -ItemType Directory -Path $root -Force)
+        Mock Get-PlProfileDirs { @($root) }
+        $lines = @('[experimental]', 'kernel=C:\\x\\k', '[wsl2]', 'memory=4GB', '# kernel=C:\\y', 'kernel = C:\\Users\\a\\bzImage  # mine', 'kernelCommandLine = "vsyscall=emulate"', 'kernelModules=', '')
+        [System.IO.File]::WriteAllText((Join-Path $root '.wslconfig'), ($lines -join [string][char]10))
+        $items = @(Get-PlUserFileStarts | Sort-Object Name)
+        $items.Count | Should -Be 2
+        $items[0].Name | Should -BeExactly 'WSL 2 kernel: C:\\Users\\a\\bzImage'
+        $items[0].Path | Should -BeExactly 'C:\Users\a\bzImage'
+        $items[0].Severity | Should -Be 'Medium'
+        $items[1].Name | Should -BeExactly 'WSL 2 kernelCommandLine: vsyscall=emulate'
+        $items[1].Severity | Should -Be 'Low'
+    }
+    It 'takes the comments out of JSON and leaves strings with slashes as they are' {
+        $in = '{"a": "x//y", ' + '/* c */ "b": 1 ' + '// d'
+        Remove-PlJsonComments -Text $in | Should -BeExactly '{"a": "x//y",  "b": 1 '
+    }
+}

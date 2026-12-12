@@ -1852,8 +1852,11 @@ function Get-PlWatchedPlaces {
     .DESCRIPTION
         Returns @{ Places; Over }. Each place is a key path and its tail, the part below the key of the row. For
         the modes "value" and "values" the place is the key itself. For "subkeys" and "subvalues" it is every
-        subkey, and the subkey "deep" of each when the row names one. For "subsubkeys" it is every subkey of
-        every subkey. Over is true when a key holds more subkeys than the limit; the rest is then not listed.
+        subkey, and the subkey "deep" of each when the row names one (only that subkey with "deepOnly"). For
+        "subsubkeys" it is every subkey of every subkey, or of the subkey "mid" of every subkey. For "tree" it is
+        the key and every key below it, down to "depth" levels. A row with "onlySubRe" reads only the subkeys of the
+        first level whose name matches it. Over is true when a key holds more subkeys than the limit, or a tree
+        more keys; the rest is then not listed.
     .PARAMETER Entry
         The row of the "asep" or "asepExtra" rules table.
     .PARAMETER Key
@@ -1866,20 +1869,48 @@ function Get-PlWatchedPlaces {
     $places = New-Object System.Collections.Generic.List[object]
     $over = $false
     if ($mode -in @('value', 'values')) { $places.Add(@($Key, '')) }
+    elseif ($mode -eq 'tree') {
+        # Breadth first, so a tree too large to read whole is cut at its deepest level.
+        $depth = [int](Get-PlField $Entry 'depth' 1)
+        $places.Add(@($Key, ''))
+        $level = @(, @($Key, ''))
+        for ($d = 1; $d -le $depth -and $level.Length -gt 0; $d++) {
+            $next = New-Object System.Collections.Generic.List[object]
+            foreach ($node in $level) {
+                $subs = @(Get-PlRegSubKeyNames -Path ([string]$node[0]) | Select-Object -First ($Limit + 1))
+                if ($subs.Length -gt $Limit) { $over = $true }
+                foreach ($sub in @($subs | Select-Object -First $Limit)) {
+                    if ($places.Count -ge $Limit) { $over = $true; break }
+                    $tail = [string]$sub
+                    if ([string]$node[1]) { $tail = [string]$node[1] + '\' + $sub }
+                    $pl = @(([string]$node[0] + '\' + $sub), $tail)
+                    $places.Add($pl)
+                    $next.Add($pl)
+                }
+            }
+            $level = $next.ToArray()
+        }
+    }
     else {
         $deep = [string](Get-PlField $Entry 'deep' '')
+        $deepOnly = [bool](Get-PlField $Entry 'deepOnly' $false)
+        $mid = [string](Get-PlField $Entry 'mid' '')
         $skip = [string](Get-PlField $Entry 'skipSubRe' '')
+        $only = [string](Get-PlField $Entry 'onlySubRe' '')
         $subs = @(Get-PlRegSubKeyNames -Path $Key | Select-Object -First ($Limit + 1))
         if ($subs.Length -gt $Limit) { $over = $true }
         foreach ($sub in @($subs | Select-Object -First $Limit)) {
             if ($skip -and (Test-PlRegex -Text ([string]$sub) -Pattern $skip)) { continue }
+            if ($only -and -not (Test-PlRegex -Text ([string]$sub) -Pattern $only)) { continue }
             if ($mode -eq 'subsubkeys') {
-                $inner = @(Get-PlRegSubKeyNames -Path ($Key + '\' + $sub) | Select-Object -First ($Limit + 1))
+                $at = [string]$sub
+                if ($mid) { $at += '\' + $mid }
+                $inner = @(Get-PlRegSubKeyNames -Path ($Key + '\' + $at) | Select-Object -First ($Limit + 1))
                 if ($inner.Length -gt $Limit) { $over = $true }
-                foreach ($s2 in @($inner | Select-Object -First $Limit)) { $places.Add(@(($Key + '\' + $sub + '\' + $s2), ([string]$sub + '\' + $s2))) }
+                foreach ($s2 in @($inner | Select-Object -First $Limit)) { $places.Add(@(($Key + '\' + $at + '\' + $s2), ($at + '\' + $s2))) }
                 continue
             }
-            $places.Add(@(($Key + '\' + $sub), [string]$sub))
+            if (-not ($deep -and $deepOnly)) { $places.Add(@(($Key + '\' + $sub), [string]$sub)) }
             if ($deep) { $places.Add(@(($Key + '\' + $sub + '\' + $deep), ([string]$sub + '\' + $deep))) }
         }
     }
@@ -1975,7 +2006,7 @@ function Get-PlWatchedContent {
     $packed = [bool](Get-PlField $Entry 'packed' $false)
     foreach ($v in @(Get-PlRegValues -Path $Path)) {
         $vn = [string]$v.Name
-        if ($mode -in @('value', 'subkeys', 'subsubkeys') -and -not ($names -contains $vn)) { continue }
+        if ($mode -in @('value', 'subkeys', 'subsubkeys', 'tree') -and -not ($names -contains $vn)) { continue }
         if ($skipName -and (Test-PlRegex -Text $vn -Pattern $skipName)) { continue }
         $suffix = $Tail
         if ($mode -in @('values', 'subvalues') -or $names.Length -gt 1) {
@@ -2068,6 +2099,62 @@ function Get-PlNetworkProviderItems {
             }
             if (-not $st.Exists) { continue }
             New-PlWatchedItem -Entry $entry -Key $key -Name 'ProviderPath' -Type ([string]$st.Type) -Data $st.Data -Suffix $name
+        }
+    }
+}
+
+function Get-PlUserFileStarts {
+    <#
+    .SYNOPSIS
+        Lists what files of each user start at sign-in or with WSL 2 (PERS-ASEP).
+    .DESCRIPTION
+        Windows Terminal starts at sign-in when its settings say so (startOnUserLogin), and then runs the command
+        line in startupActions; .wslconfig can make WSL 2 start a Linux kernel, kernel modules or kernel options
+        of its own (docs/REVIEW.md, 1.20.0). The settings of Windows Terminal are JSON with comments.
+    #>
+    foreach ($pd in @(Get-PlProfileDirs)) {
+        foreach ($rel in @('AppData\Local\Packages\Microsoft.WindowsTerminal_8wekyb3d8bbwe\LocalState\settings.json',
+                'AppData\Local\Packages\Microsoft.WindowsTerminalPreview_8wekyb3d8bbwe\LocalState\settings.json',
+                'AppData\Local\Microsoft\Windows Terminal\settings.json')) {
+            $f = Join-Path $pd $rel
+            if (-not (Test-PlOnDisk -Path $f)) { continue }
+            $txt = Remove-PlJsonComments -Text (Read-PlTextHead -Path $f -Max 1048576)
+            if ($txt -notmatch '"startOnUserLogin"\s*:\s*true\b') { continue }
+            $m = [regex]::Match($txt, '"startupActions"\s*:\s*"((?:[^"\\]|\\.)*)"')
+            if (-not $m.Success) { continue }
+            $act = $m.Groups[1].Value
+            try { $act = [string](@(ConvertFrom-PlJson -Json ('["' + $act + '"]'))[0]) } catch { Write-PlLog ('Windows Terminal startupActions not decoded: ' + $_.Exception.Message) }
+            if (-not $act.Trim()) { continue }
+            $it = New-PlInvItem -Kind 'Persistence' -Name ('Windows Terminal at sign-in: ' + $act) -Path $f -Command $act -Location ($f + ' [startupActions]')
+            [void](Add-PlTextHits -Item $it -Text $act)
+            Set-PlInvMinSeverity $it 'Medium' 'Windows Terminal starts at every sign-in and runs these commands'
+            Add-PlFinding $it 'PERS-ASEP'
+            $it.Detail = 'Set in the settings of Windows Terminal (Startup, Launch on machine startup, and the startupActions setting). Expected when this user chose it; otherwise remove startupActions or turn off startOnUserLogin.'
+            $it.Origin = 'File'
+            $it.NonDefault = $true
+            Complete-PlInvItem $it
+        }
+        $wc = Join-Path $pd '.wslconfig'
+        if (-not (Test-PlOnDisk -Path $wc)) { continue }
+        $sect = ''
+        foreach ($line in ((Read-PlTextHead -Path $wc -Max 65536) -split "`r?`n")) {
+            $l = $line.Trim()
+            if ($l -match '^\[([^\]]+)\]') { $sect = $Matches[1].Trim().ToLowerInvariant(); continue }
+            if ($sect -ne 'wsl2' -or $l -notmatch '^(?i)(kernel|kernelModules|kernelCommandLine)\s*=\s*(.*)$') { continue }
+            $key = $Matches[1]
+            $val = ($Matches[2] -replace '\s+#.*$', '').Trim().Trim('"')
+            if (-not $val) { continue }
+            $it = New-PlInvItem -Kind 'Persistence' -Name ('WSL 2 ' + $key + ': ' + $val) -Command $val -Location ($wc + ' [wsl2] ' + $key)
+            if ($key -ieq 'kernelCommandLine') { Set-PlInvMinSeverity $it 'Low' 'WSL 2 starts its Linux kernel with options of this user' }
+            else {
+                $it.Path = $val.Replace('\\', '\')
+                Set-PlInvMinSeverity $it 'Medium' 'WSL 2 starts a Linux kernel, or kernel modules, from this file instead of the ones Microsoft ships'
+            }
+            Add-PlFinding $it 'PERS-ASEP'
+            $it.Detail = 'Developers set this on purpose. On a PC where nobody builds Linux kernels, a kernel of its own runs code beside every Linux distribution that no Windows tool sees: delete the line from .wslconfig.'
+            $it.Origin = 'File'
+            $it.NonDefault = $true
+            Complete-PlInvItem $it
         }
     }
 }
@@ -2435,6 +2522,9 @@ function Get-PlInvPersistence {
         Write-PlLog ('WMI subscription check failed: ' + $_.Exception.Message) 'Warn'
         Add-PlInvError -CheckIds @('PERS-WMI') -Message ('WMI event subscriptions could not be read: ' + $_.Exception.Message)
     }
+
+    # Windows Terminal and WSL 2 start from files of each user
+    Get-PlUserFileStarts
 
     # Unattend / sysprep answer files left on disk
     foreach ($raw in @($rules.unattendPaths)) {

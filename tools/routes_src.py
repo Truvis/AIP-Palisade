@@ -80,6 +80,9 @@ ROUTES = {
     'PLAT-SPECEXEC': [{'l': 'Not changed by Palisade', 't': 'none', 'x': 'The registry values that switch these mitigations off are listed under Detail. Remove them only when you know why they were set; Palisade reports them and does not edit them.'}],
     'CRED-HIVEACL': [{'l': 'Not changed by Palisade', 't': 'none', 'x': 'Microsoft describes the repair for CVE-2021-36934 (reset the permissions, then remove old shadow copies) in the source listed under Basis. Palisade does not rewrite file permissions.'}],
     'LOG-MININT': [{'l': 'Open Registry Editor', 't': 'regedit.exe', 'x': 'Delete the key named MiniNt under HKLM\\SYSTEM\\CurrentControlSet\\Control, then restart. Palisade removes values, not whole keys.'}],
+    'AV-THREATACTIONS': [{'l': 'Open Windows Security', 't': WSEC, 'x': 'Threats allowed on this device are under Virus & threat protection, Protection history, Allowed threats. Actions set for a severity come from Group Policy, Intune or Set-MpPreference and are changed there.'}],
+    'CRED-RESTRICTDELEG': [{'l': 'Open Local Group Policy Editor', 't': 'gpedit.msc', 'x': 'The policy is Restrict delegation of credentials to remote servers, under Computer Configuration, Administrative Templates, System, Credentials Delegation. Pick the mode there; Home edition has no such console.'}],
+    'PLAT-SECSVC': [{'l': 'Open Windows Security', 't': WSEC, 'x': 'Device security, Core isolation details shows which protections run. What a service needs from the firmware is set in the firmware setup of the PC.'}],
     'NET-WPP': [{'l': 'Open Printers & scanners', 't': 'ms-settings:printers', 'x': 'Windows protected print mode is switched under Printer preferences on Windows versions that have it. The check is a review.'}],
 }
 

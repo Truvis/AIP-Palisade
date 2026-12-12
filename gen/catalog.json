@@ -72,11 +72,13 @@
   "T1137.006": "Add-ins",
   "T1176": "Software Extensions",
   "T1176.001": "Browser Extensions",
+  "T1185": "Browser Session Hijacking",
   "T1187": "Forced Authentication",
   "T1189": "Drive-by Compromise",
   "T1190": "Exploit Public-Facing Application",
   "T1197": "BITS Jobs",
   "T1200": "Hardware Additions",
+  "T1202": "Indirect Command Execution",
   "T1203": "Exploitation for Client Execution",
   "T1204.002": "Malicious File",
   "T1210": "Exploitation of Remote Services",
@@ -136,6 +138,7 @@
   "T1556.008": "Network Provider DLL",
   "T1557": "Adversary-in-the-Middle",
   "T1557.001": "Name Resolution Poisoning and SMB Relay",
+  "T1558": "Steal or Forge Kerberos Tickets",
   "T1558.003": "Kerberoasting",
   "T1558.004": "AS-REP Roasting",
   "T1559": "Inter-Process Communication",
@@ -143,6 +146,7 @@
   "T1564.001": "Hidden Files and Directories",
   "T1564.002": "Hidden Users",
   "T1564.004": "NTFS File Attributes",
+  "T1564.006": "Run Virtual Instance",
   "T1564.012": "File/Path Exclusions",
   "T1565.001": "Stored Data Manipulation",
   "T1566.001": "Spearphishing Attachment",
@@ -153,6 +157,7 @@
   "T1570": "Lateral Tool Transfer",
   "T1571": "Non-Standard Port",
   "T1572": "Protocol Tunneling",
+  "T1574": "Hijack Execution Flow",
   "T1574.001": "DLL",
   "T1574.007": "Path Interception by PATH Environment Variable",
   "T1574.009": "Path Interception by Unquoted Path",
@@ -161,6 +166,7 @@
   "T1574.012": "COR_PROFILER",
   "T1574.014": "AppDomainManager",
   "T1602.001": "SNMP (MIB Dump)",
+  "T1611": "Escape to Host",
   "T1685": "Disable or Modify Tools",
   "T1685.001": "Disable or Modify Windows Event Log",
   "T1685.005": "Clear Windows Event Logs",
@@ -1596,7 +1602,7 @@
     "T1685",
     "T1564.012"
    ],
-   "risk": "Attackers add exclusions (whole drives, %TEMP%, user profiles, .exe/.ps1 extensions, powershell.exe) so their tooling is never scanned. Any exclusion is non-default and deserves review.",
+   "risk": "Attackers add exclusions (whole drives, %TEMP%, user profiles, .exe/.ps1 extensions, powershell.exe) so their tooling is never scanned. The exclusions of attack surface reduction rules, the programs allowed through controlled folder access, and the exclusions of brute-force and remote encryption protection open the same kind of hole in those protections. Any exclusion is non-default and deserves review.",
    "recText": "No exclusions, or only narrow, documented application paths.",
    "defText": "None configured",
    "impact": "None",
@@ -1604,8 +1610,9 @@
    "profiles": [],
    "reboot": false,
    "admin": true,
-   "basis": "INFERENCE: Get-MpPreference Exclusion* plus policy Exclusions keys; non-admins cannot read exclusions",
+   "basis": "INFERENCE: Get-MpPreference Exclusion* plus policy Exclusions keys; non-admins cannot read exclusions. VERIFIED (1.20.0): AttackSurfaceReductionOnlyExclusions and ControlledFolderAccessAllowedApplications (Set-MpPreference); INFERENCE: AttackSurfaceReductionRules_RuleSpecificExclusions, BruteForceProtectionExclusions and RemoteEncryptionProtectionExclusions, named only in the Defender WMI class and CSP",
    "refs": [
+    "https://learn.microsoft.com/en-us/powershell/module/defender/set-mppreference",
     "https://learn.microsoft.com/en-us/defender-endpoint/configure-exclusions-microsoft-defender-antivirus",
     "https://attack.mitre.org/techniques/T1685/",
     "https://attack.mitre.org/techniques/T1564/012/"
@@ -1614,7 +1621,7 @@
    "applies": {
     "defender": true
    },
-   "does": "Lists Defender exclusions that are broad (whole drives, user-writable folders, common file types) or look suspicious.",
+   "does": "Lists Defender exclusions, and those of attack surface reduction, controlled folder access, brute-force and remote encryption protection, that are broad (whole drives, user-writable folders, common file types) or look suspicious.",
    "effects": "Read-only. Removing an exclusion a vendor asked for (databases, backup agents, build folders) can slow that workload or cause scan conflicts.",
    "effBasis": "INFERENCE",
    "effRefs": [],
@@ -11095,6 +11102,317 @@
    ]
   },
   {
+   "id": "AV-THREATACTIONS",
+   "cat": "AV",
+   "title": "Defender default threat actions do not let threats through",
+   "sev": "High",
+   "attack": [
+    "T1685"
+   ],
+   "risk": "Defender acts on what it finds by severity. Setting a severity, or one threat, to Allow (6), NoAction (9) or None (11) means Defender finds the malware and leaves it running: a quiet way to switch protection off that the Defender status still shows as on.",
+   "recText": "No severity set to Allow, NoAction or None; per-threat overrides reviewed",
+   "defText": "Not set (0): the action the security intelligence gives",
+   "impact": "None",
+   "impactNote": "Read-only. Remove the overrides with Set-MpPreference or at their source (Group Policy, Intune).",
+   "profiles": [],
+   "reboot": false,
+   "admin": false,
+   "basis": "VERIFIED: Set-MpPreference ThreatAction values (0 default, 1 Clean, 2 Quarantine, 3 Remove, 6 Allow, 8 UserDefined, 9 NoAction, 10 Block, 11 None; 6 and 11 cannot be set while Tamper Protection is on); Policy CSP Defender ThreatSeverityDefaultAction",
+   "refs": [
+    "https://learn.microsoft.com/en-us/powershell/module/defender/set-mppreference",
+    "https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-defender",
+    "https://attack.mitre.org/techniques/T1685/"
+   ],
+   "eval": "Test-PlThreatActions",
+   "applies": {
+    "defender": true
+   },
+   "does": "Reports the actions Defender takes on threats by severity, and on single threats, where they are set.",
+   "effects": "Read-only. Allow (6) and None (11) cannot be set while Tamper Protection is on. A threat allowed with Allow on device in Windows Security is listed for review: removing it lets Defender quarantine that file again.",
+   "effBasis": "VERIFIED",
+   "effRefs": [
+    "https://learn.microsoft.com/en-us/powershell/module/defender/set-mppreference",
+    "https://learn.microsoft.com/en-us/windows/client-management/mdm/defender-csp"
+   ],
+   "routes": [
+    {
+     "l": "Open Windows Security",
+     "t": "ms-settings:windowsdefender",
+     "x": "Threats allowed on this device are under Virus & threat protection, Protection history, Allowed threats. Actions set for a severity come from Group Policy, Intune or Set-MpPreference and are changed there."
+    }
+   ]
+  },
+  {
+   "id": "CRED-RESTRICTDELEG",
+   "cat": "CRED",
+   "title": "Credentials not handed to remote servers (Restricted Admin or Remote Credential Guard required)",
+   "sev": "Medium",
+   "attack": [
+    "T1003.001",
+    "T1550.002",
+    "T1021.001"
+   ],
+   "risk": "A plain Remote Desktop connection hands the reusable password and tickets to the server, so a compromised server collects the credentials of every administrator who connects. The policy makes connections use Restricted Admin or Remote Credential Guard, which keep them on this PC.",
+   "recText": "Restrict delegation of credentials to remote servers enabled (RestrictedRemoteAdministration = 1)",
+   "defText": "Not configured: neither mode is enforced",
+   "impact": "Medium",
+   "impactNote": "Connections to servers that support neither mode fail, and with Restricted Admin the session reaches network resources as the server, not as the user.",
+   "profiles": [],
+   "reboot": false,
+   "admin": false,
+   "basis": "VERIFIED: Policy CSP ADMX_CredSsp RestrictedRemoteAdministration (CredentialsDelegation key; not configured: not enforced). Read-only: the value that holds the mode (Restricted Admin, Remote Credential Guard, either) is not documented by Microsoft, so Palisade does not write half a policy",
+   "refs": [
+    "https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-admx-credssp",
+    "https://learn.microsoft.com/en-us/windows/security/identity-protection/remote-credential-guard",
+    "https://attack.mitre.org/techniques/T1003/001/",
+    "https://attack.mitre.org/techniques/T1550/002/",
+    "https://attack.mitre.org/techniques/T1021/001/"
+   ],
+   "targets": [
+    {
+     "kind": "Registry",
+     "path": "HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows\\CredentialsDelegation",
+     "name": "RestrictedRemoteAdministration",
+     "type": "DWord",
+     "rec": 1,
+     "def": null,
+     "eff": 0,
+     "cmp": "eq",
+     "readonly": true
+    }
+   ],
+   "applies": {
+    "notFamilies": [
+     "Home"
+    ]
+   },
+   "does": "Reports whether credentials are kept from remote servers (Restrict delegation of credentials to remote servers).",
+   "effects": "Read-only. With the policy on, connections to servers that support neither Restricted Admin nor Remote Credential Guard fail. Palisade does not write it because the value that picks the mode is not documented.",
+   "effBasis": "VERIFIED",
+   "effRefs": [
+    "https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-admx-credssp"
+   ],
+   "routes": [
+    {
+     "l": "Open Local Group Policy Editor",
+     "t": "gpedit.msc",
+     "x": "The policy is Restrict delegation of credentials to remote servers, under Computer Configuration, Administrative Templates, System, Credentials Delegation. Pick the mode there; Home edition has no such console."
+    }
+   ]
+  },
+  {
+   "id": "NET-KERBARMOR",
+   "cat": "NET",
+   "title": "Kerberos client asks for claims, compound authentication and armoring",
+   "sev": "Low",
+   "attack": [
+    "T1558",
+    "T1557"
+   ],
+   "risk": "Kerberos armoring (FAST) wraps the sign-in exchange in a protected channel, which hides it from offline password guessing (AS-REP roasting) and lets domain controllers send signed errors. Clients ask for it only when this policy is on.",
+   "recText": "EnableCbacAndArmor = 1",
+   "defText": "Not configured: the client asks for neither",
+   "impact": "Low",
+   "impactNote": "Nothing changes with domains that do not support it; domain controllers that do support it start armoring this PC's requests.",
+   "profiles": [
+    "Strict"
+   ],
+   "reboot": false,
+   "admin": false,
+   "basis": "VERIFIED: Policy CSP Kerberos KerberosClientSupportsClaimsCompoundArmor (EnableCbacAndArmor under Policies\\System\\Kerberos\\Parameters; disabled or not configured: the client does not request claims or armor). INFERENCE: the enabled value is DWORD 1, as in every other ADMX of that key",
+   "refs": [
+    "https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-kerberos",
+    "https://attack.mitre.org/techniques/T1558/",
+    "https://attack.mitre.org/techniques/T1557/"
+   ],
+   "targets": [
+    {
+     "kind": "Registry",
+     "path": "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\System\\Kerberos\\Parameters",
+     "name": "EnableCbacAndArmor",
+     "type": "DWord",
+     "rec": 1,
+     "def": null,
+     "eff": 0,
+     "cmp": "eq"
+    }
+   ],
+   "applies": {
+    "domainJoined": true
+   },
+   "does": "Makes the Kerberos client ask for claims, compound authentication and armoring (EnableCbacAndArmor = 1).",
+   "effects": "Nothing changes with domain controllers that do not support armoring; those that do armor the requests of this PC. Applies to PCs joined to a domain.",
+   "effBasis": "VERIFIED",
+   "effRefs": [
+    "https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-kerberos"
+   ]
+  },
+  {
+   "id": "PLAT-SECSVC",
+   "cat": "PLAT",
+   "title": "Configured VBS security services are running",
+   "sev": "Medium",
+   "attack": [
+    "T1068",
+    "T1014",
+    "T1542"
+   ],
+   "risk": "A service of virtualization-based security that is configured but not running (System Guard Secure Launch, SMM firmware measurement, kernel-mode stack protection, hypervisor-enforced paging translation) protects nothing, and the policy that asked for it still reads as compliant. Firmware, missing hardware support or an incompatible driver are the usual reasons.",
+   "recText": "Every service from 3 to 7 in SecurityServicesConfigured is also in SecurityServicesRunning (Credential Guard and memory integrity have checks of their own)",
+   "defText": "None configured on most PCs",
+   "impact": "None",
+   "impactNote": "Read-only. Windows Security > Device security > Core isolation, and the System Information page (msinfo32), say why a service is not running.",
+   "profiles": [],
+   "reboot": false,
+   "admin": false,
+   "basis": "VERIFIED: Enable memory integrity (Win32_DeviceGuard SecurityServicesConfigured and SecurityServicesRunning: 1 Credential Guard, 2 memory integrity, 3 System Guard Secure Launch, 4 SMM firmware measurement, 5 kernel-mode hardware-enforced stack protection, 6 the same in audit mode, 7 hypervisor-enforced paging translation)",
+   "refs": [
+    "https://learn.microsoft.com/en-us/windows/security/hardware-security/enable-virtualization-based-protection-of-code-integrity",
+    "https://learn.microsoft.com/en-us/windows/security/hardware-security/system-guard/configure",
+    "https://attack.mitre.org/techniques/T1068/",
+    "https://attack.mitre.org/techniques/T1014/",
+    "https://attack.mitre.org/techniques/T1542/"
+   ],
+   "eval": "Test-PlSecurityServices",
+   "does": "Compares the VBS security services that are configured with those that run.",
+   "effects": "Read-only. A service that is configured but not running needs firmware, hardware or driver support it does not have; Windows Security, Device security says what is missing.",
+   "effBasis": "VERIFIED",
+   "effRefs": [
+    "https://learn.microsoft.com/en-us/windows/security/hardware-security/enable-virtualization-based-protection-of-code-integrity"
+   ],
+   "routes": [
+    {
+     "l": "Open Windows Security",
+     "t": "ms-settings:windowsdefender",
+     "x": "Device security, Core isolation details shows which protections run. What a service needs from the firmware is set in the firmware setup of the PC."
+    }
+   ]
+  },
+  {
+   "id": "EXEC-WSLKERNEL",
+   "cat": "EXEC",
+   "title": "WSL users cannot load their own kernel or debug the WSL virtual machine",
+   "sev": "Low",
+   "attack": [
+    "T1202",
+    "T1564.006"
+   ],
+   "risk": "WSL 2 runs a Linux kernel in a virtual machine. A user who can name their own kernel or kernel command line in .wslconfig, or open the debug shell, can run code beside every Linux distribution with nothing on the Windows side seeing it.",
+   "recText": "AllowKernelUserSetting, AllowKernelCommandLineUserSetting, AllowKernelDebugUserSetting and AllowDebugShell = 0",
+   "defText": "Not configured: allowed",
+   "impact": "Low",
+   "impactNote": "Users cannot use a custom kernel or kernel options from .wslconfig or the WSL debug shell. The settings apply to WSL from the Microsoft Store only.",
+   "profiles": [
+    "Strict"
+   ],
+   "reboot": false,
+   "admin": false,
+   "basis": "VERIFIED: Microsoft WSL ADMX (HKLM\\SOFTWARE\\Policies\\WSL, DWORD 1 allowed, 0 disabled) and Intune settings for WSL (Microsoft recommends Disabled; applies only to Store WSL). INFERENCE: not configured is allowed, as WSL behaves without the policy",
+   "refs": [
+    "https://learn.microsoft.com/en-us/windows/wsl/intune",
+    "https://github.com/microsoft/WSL/blob/master/intune/WSL.admx",
+    "https://attack.mitre.org/techniques/T1202/",
+    "https://attack.mitre.org/techniques/T1564/006/"
+   ],
+   "targets": [
+    {
+     "kind": "Registry",
+     "path": "HKLM\\SOFTWARE\\Policies\\WSL",
+     "name": "AllowKernelUserSetting",
+     "type": "DWord",
+     "rec": 0,
+     "def": null,
+     "eff": 1,
+     "cmp": "eq"
+    },
+    {
+     "kind": "Registry",
+     "path": "HKLM\\SOFTWARE\\Policies\\WSL",
+     "name": "AllowKernelCommandLineUserSetting",
+     "type": "DWord",
+     "rec": 0,
+     "def": null,
+     "eff": 1,
+     "cmp": "eq"
+    },
+    {
+     "kind": "Registry",
+     "path": "HKLM\\SOFTWARE\\Policies\\WSL",
+     "name": "AllowKernelDebugUserSetting",
+     "type": "DWord",
+     "rec": 0,
+     "def": null,
+     "eff": 1,
+     "cmp": "eq"
+    },
+    {
+     "kind": "Registry",
+     "path": "HKLM\\SOFTWARE\\Policies\\WSL",
+     "name": "AllowDebugShell",
+     "type": "DWord",
+     "rec": 0,
+     "def": null,
+     "eff": 1,
+     "cmp": "eq"
+    }
+   ],
+   "does": "Stops WSL users from setting their own Linux kernel, kernel command line or kernel debugging, and from opening the WSL debug shell.",
+   "effects": "Developers who build or test their own kernel cannot use it in WSL; distributions run on the kernel Microsoft ships. Applies to WSL from the Microsoft Store.",
+   "effBasis": "VERIFIED",
+   "effRefs": [
+    "https://learn.microsoft.com/en-us/windows/wsl/intune"
+   ]
+  },
+  {
+   "id": "EXEC-SANDBOXVGPU",
+   "cat": "EXEC",
+   "title": "Windows Sandbox does not share the graphics card",
+   "sev": "Low",
+   "attack": [
+    "T1611"
+   ],
+   "risk": "With virtualized GPU the sandbox renders through the GPU driver of the host, which is code running on the host that the sandbox can reach. Without it the sandbox renders in software and cannot touch the host GPU.",
+   "recText": "AllowVGPU = 0",
+   "defText": "Not configured: allowed (1)",
+   "impact": "Low",
+   "impactNote": "Graphics in Windows Sandbox are slower; 3D programs may not run in it.",
+   "profiles": [
+    "Strict"
+   ],
+   "reboot": false,
+   "admin": false,
+   "basis": "VERIFIED: Policy CSP WindowsSandbox AllowVGPU (0 not allowed, 1 allowed, default 1; Pro, Enterprise, Education; Windows 11 21H2 and later)",
+   "refs": [
+    "https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-windowssandbox",
+    "https://attack.mitre.org/techniques/T1611/"
+   ],
+   "targets": [
+    {
+     "kind": "Registry",
+     "path": "HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows\\Sandbox",
+     "name": "AllowVGPU",
+     "type": "DWord",
+     "rec": 0,
+     "def": null,
+     "eff": 1,
+     "cmp": "eq"
+    }
+   ],
+   "applies": {
+    "notFamilies": [
+     "Home"
+    ],
+    "minBuild": 22000
+   },
+   "does": "Stops Windows Sandbox from sharing the graphics card of the PC (AllowVGPU = 0).",
+   "effects": "Graphics in the sandbox are drawn in software: slower, and some 3D programs do not run. Takes effect the next time Windows Sandbox starts.",
+   "effBasis": "VERIFIED",
+   "effRefs": [
+    "https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-windowssandbox"
+   ],
+   "quietNote": true
+  },
+  {
    "id": "NET-RPCEPAUTH",
    "cat": "NET",
    "title": "RPC clients authenticate to the endpoint mapper",
@@ -11835,9 +12153,13 @@
     "T1553.003",
     "T1137.004",
     "T1137.006",
-    "T1176"
+    "T1176",
+    "T1546.008",
+    "T1202",
+    "T1574",
+    "T1185"
    ],
-   "risk": "Windows starts programs and loads DLLs by itself from many more places than the Run keys: logon scripts, Active Setup, policy and legacy run values, Group Policy scripts, crash and verifier debuggers, the commands for program file types, the known DLL list, shell extensions, LSA and security provider lists, Winsock, print and codec providers, the handlers that verify signatures, Office add-ins and more. A default Windows leaves each of them empty, with one known value, or with its own components only, so a file or command beyond that stands out. The check follows the autostart categories of Sysinternals Autoruns.",
+   "risk": "Windows starts programs and loads DLLs by itself from many more places than the Run keys: logon scripts, Active Setup, policy and legacy run values, Group Policy scripts, crash and verifier debuggers, the commands for program file types, the known DLL list, shell extensions, LSA and security provider lists, Winsock, print and codec providers, the handlers that verify signatures, Office add-ins, the debuggers and open commands of packaged apps, assistive technologies, provisioning commands, the install folder of WSL, the browser of WebView2, Windows Terminal started at sign-in with commands of its own, a Linux kernel of its own for WSL 2 and more. A default Windows leaves each of them empty, with one known value, or with its own components only, so a file or command beyond that stands out. The check follows the autostart categories of Sysinternals Autoruns.",
    "recText": "No findings",
    "defText": "n/a",
    "impact": "None",
@@ -11872,7 +12194,11 @@
     "https://attack.mitre.org/techniques/T1053/005/",
     "https://attack.mitre.org/techniques/T1137/004/",
     "https://attack.mitre.org/techniques/T1137/006/",
-    "https://attack.mitre.org/techniques/T1176/"
+    "https://attack.mitre.org/techniques/T1176/",
+    "https://attack.mitre.org/techniques/T1546/008/",
+    "https://attack.mitre.org/techniques/T1202/",
+    "https://attack.mitre.org/techniques/T1574/",
+    "https://attack.mitre.org/techniques/T1185/"
    ],
    "eval": "Test-PlInventoryFinding",
    "stage": "Post",
@@ -12644,7 +12970,7 @@
     "T1688",
     "T1037"
    ],
-   "risk": "SetupComplete.cmd and ErrorHandler.cmd run as SYSTEM after an installation or upgrade, the firmware can hand Windows a program to run (WPBT), a service added to Safe Mode runs where security tools do not, and a file set to replace a Windows file at the next restart gets past the protection of running files.",
+   "risk": "SetupComplete.cmd and ErrorHandler.cmd run as SYSTEM after an installation or upgrade, Reset this PC runs the scripts ResetConfig.xml names and keeps them through the reset, the firmware can hand Windows a program to run (WPBT), a service added to Safe Mode runs where security tools do not, and a file set to replace a Windows file at the next restart gets past the protection of running files.",
    "recText": "No findings",
    "defText": "n/a",
    "impact": "None",
@@ -12657,12 +12983,13 @@
     "https://learn.microsoft.com/en-us/windows-hardware/manufacture/desktop/add-a-custom-script-to-windows-setup",
     "https://eclypsium.com/research/everyone-gets-a-rootkit/",
     "https://attack.mitre.org/techniques/T1542/001/",
+    "https://learn.microsoft.com/en-us/windows-hardware/manufacture/desktop/resetconfig-xml-reference-s14",
     "https://attack.mitre.org/techniques/T1688/",
     "https://attack.mitre.org/techniques/T1037/"
    ],
    "eval": "Test-PlInventoryFinding",
    "stage": "Post",
-   "does": "Lists Windows Setup scripts, the program the firmware hands Windows, Safe Mode services of unsigned programs, the Safe Mode shell and files set to replace Windows files at restart.",
+   "does": "Lists Windows Setup scripts, the scripts Reset this PC runs, the program the firmware hands Windows, Safe Mode services of unsigned programs, the Safe Mode shell and files set to replace Windows files at restart.",
    "effects": "Read-only, except putting the Safe Mode shell back to cmd.exe. PC makers leave Setup scripts and WPBT programs on purpose; removing theirs takes away their tools.",
    "effBasis": "INFERENCE",
    "effRefs": [],
@@ -12682,7 +13009,7 @@
    "attack": [
     "T1685"
    ],
-   "risk": "ETWEnabled = 0 or the COMPlus_ETWEnabled variable stops .NET programs from reporting to Event Tracing for Windows, which security tools read; an AMSI provider that is not signed sees every script and can let any through; a code integrity policy can keep the drivers of security tools from loading.",
+   "risk": "ETWEnabled = 0 or the COMPlus_ETWEnabled variable stops .NET programs from reporting to Event Tracing for Windows, which security tools read; an AMSI provider that is not signed sees every script and can let any through; a code integrity policy, or the undocumented HVCIDisallowedImages list, can keep the drivers of security tools from loading; Sysmon moved off its altitude does not load; a persistent network filter (EDRSilencer) cuts a security product off from the network while it keeps running.",
    "recText": "No findings",
    "defText": "n/a",
    "impact": "None",
@@ -12690,15 +13017,17 @@
    "profiles": [],
    "reboot": false,
    "admin": false,
-   "basis": "VERIFIED: MITRE ATT&CK T1685, and that AMSI providers enroll under HKLM\\SOFTWARE\\Microsoft\\AMSI\\Providers with their COM class under HKLM\\SOFTWARE\\Classes\\CLSID (Microsoft Learn, AMSI developer audience); INFERENCE: the ETWEnabled value and variables, and the policy files of App Control",
+   "basis": "VERIFIED: MITRE ATT&CK T1685, and that AMSI providers enroll under HKLM\\SOFTWARE\\Microsoft\\AMSI\\Providers with their COM class under HKLM\\SOFTWARE\\Classes\\CLSID (Microsoft Learn, AMSI developer audience); INFERENCE: the ETWEnabled value and variables, and the policy files of App Control; 1.20.0: the persistent filters of EDRSilencer (its source) and how the filtering service stores them (seen on Windows 11 24H2, docs/REVIEW.md)",
    "refs": [
     "https://attack.mitre.org/techniques/T1685/",
-    "https://learn.microsoft.com/en-us/windows/win32/amsi/dev-audience"
+    "https://learn.microsoft.com/en-us/windows/win32/amsi/dev-audience",
+    "https://github.com/netero1010/EDRSilencer",
+    "https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/netsh-wfp"
    ],
    "eval": "Test-PlInventoryFinding",
    "stage": "Post",
-   "does": "Flags .NET event tracing switched off, AMSI providers that are not signed and code integrity policies.",
-   "effects": "Turning .NET event tracing back on lets security tools see .NET programs again; nothing a user does changes. An App Control policy your organization deploys is meant to be there.",
+   "does": "Flags .NET event tracing switched off, AMSI providers that are not signed, code integrity policies, and persistent network filters that block a security product.",
+   "effects": "Turning .NET event tracing back on lets security tools see .NET programs again; nothing a user does changes. An App Control policy your organization deploys is meant to be there. Removing a network filter lets the security product report again.",
    "effBasis": "INFERENCE",
    "effRefs": [],
    "routes": [

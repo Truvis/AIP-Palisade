@@ -58,6 +58,11 @@ U_DEFCFGCSP = 'https://learn.microsoft.com/en-us/windows/client-management/mdm/d
 U_MPPREF119 = 'https://learn.microsoft.com/en-us/powershell/module/defender/set-mppreference'
 U_RDSCSP = 'https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-remotedesktopservices'
 U_KB5066470 = 'https://support.microsoft.com/help/5066470'
+U_CREDSSPCSP = 'https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-admx-credssp'
+U_KERBCSP = 'https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-kerberos'
+U_WSLPOL = 'https://learn.microsoft.com/en-us/windows/wsl/intune'
+U_SANDBOXCSP = 'https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-windowssandbox'
+U_HVCI120 = 'https://learn.microsoft.com/en-us/windows/security/hardware-security/enable-virtualization-based-protection-of-code-integrity'
 U_IEMODE = 'https://learn.microsoft.com/en-us/deployedge/edge-ie-mode'
 U_IELIFE = 'https://learn.microsoft.com/en-us/lifecycle/faq/internet-explorer-microsoft-edge'
 U_FWCSP = 'https://learn.microsoft.com/en-us/windows/client-management/mdm/firewall-csp'
@@ -148,7 +153,7 @@ I('AV-TAMPER', 'Reports whether Tamper Protection is on; it stops tools and malw
   'Read-only, because only Windows Security or Intune can change it. While it is on, scripts and policies that try to switch Defender features off are ignored, including your own.')
 I('AV-SIGAGE', 'Checks that Defender\'s security intelligence (definitions) is recent.',
   'Read-only. Updating downloads new definitions in the background and needs no restart.')
-I('AV-EXCL', 'Lists Defender exclusions that are broad (whole drives, user-writable folders, common file types) or look suspicious.',
+I('AV-EXCL', 'Lists Defender exclusions, and those of attack surface reduction, controlled folder access, brute-force and remote encryption protection, that are broad (whole drives, user-writable folders, common file types) or look suspicious.',
   'Read-only. Removing an exclusion a vendor asked for (databases, backup agents, build folders) can slow that workload or cause scan conflicts.')
 I('AV-POLICYOFF', 'Removes policy values that switch Defender or its components off (DisableAntiSpyware, DisableRealtimeMonitoring and similar).',
   'Defender protection comes back. If another antivirus is meant to be primary, Defender returns to passive mode by itself; on managed devices the policy may be applied again.')
@@ -625,6 +630,24 @@ V('NET-WPP', 'Reports whether the policy that turns on Windows protected print m
 V('NET-RPCEPAUTH', 'Makes RPC clients authenticate to the endpoint mapper when the call they make carries credentials.',
   'Nothing changes on a modern network; only Windows NT4 endpoint mappers cannot process it. The setting takes effect after a restart.',
   U_RPCCSP)
+V('AV-THREATACTIONS', 'Reports the actions Defender takes on threats by severity, and on single threats, where they are set.',
+  'Read-only. Allow (6) and None (11) cannot be set while Tamper Protection is on. A threat allowed with Allow on device in Windows Security is listed for review: removing it lets Defender quarantine that file again.',
+  U_MPPREF119, U_DEFCFGCSP)
+V('CRED-RESTRICTDELEG', 'Reports whether credentials are kept from remote servers (Restrict delegation of credentials to remote servers).',
+  'Read-only. With the policy on, connections to servers that support neither Restricted Admin nor Remote Credential Guard fail. Palisade does not write it because the value that picks the mode is not documented.',
+  U_CREDSSPCSP)
+V('NET-KERBARMOR', 'Makes the Kerberos client ask for claims, compound authentication and armoring (EnableCbacAndArmor = 1).',
+  'Nothing changes with domain controllers that do not support armoring; those that do armor the requests of this PC. Applies to PCs joined to a domain.',
+  U_KERBCSP)
+V('PLAT-SECSVC', 'Compares the VBS security services that are configured with those that run.',
+  'Read-only. A service that is configured but not running needs firmware, hardware or driver support it does not have; Windows Security, Device security says what is missing.',
+  U_HVCI120)
+V('EXEC-WSLKERNEL', 'Stops WSL users from setting their own Linux kernel, kernel command line or kernel debugging, and from opening the WSL debug shell.',
+  'Developers who build or test their own kernel cannot use it in WSL; distributions run on the kernel Microsoft ships. Applies to WSL from the Microsoft Store.',
+  U_WSLPOL)
+V('EXEC-SANDBOXVGPU', 'Stops Windows Sandbox from sharing the graphics card of the PC (AllowVGPU = 0).',
+  'Graphics in the sandbox are drawn in software: slower, and some 3D programs do not run. Takes effect the next time Windows Sandbox starts.',
+  U_SANDBOXCSP)
 V('CRED-NETCREDS', 'Stops Credential Manager from saving passwords for network resources and other sign-ins that the domain account does not cover.',
   'Users type the password each time they connect to a Microsoft account service or a network resource their domain account cannot reach. The setting takes effect after a restart.',
   U_DOMAINCREDS)
@@ -726,10 +749,10 @@ I('PERS-ADS', 'Lists alternate data streams and hidden program files in the fold
   'Read-only. A few programs keep data of their own in streams (sync clients, older security tools); removing theirs makes them build it again.')
 I('PERS-OFFICE', 'Lists what Office loads at start from its STARTUP and XLSTART folders, macros in Normal.dotm and Outlook, and Trust Center values that let macros in.',
   'Putting a Trust Center value back makes Office ask about macros again, or refuse programs that write macros into documents (some add-ins and document generators do).')
-I('PERS-EARLYBOOT', 'Lists Windows Setup scripts, the program the firmware hands Windows, Safe Mode services of unsigned programs, the Safe Mode shell and files set to replace Windows files at restart.',
+I('PERS-EARLYBOOT', 'Lists Windows Setup scripts, the scripts Reset this PC runs, the program the firmware hands Windows, Safe Mode services of unsigned programs, the Safe Mode shell and files set to replace Windows files at restart.',
   'Read-only, except putting the Safe Mode shell back to cmd.exe. PC makers leave Setup scripts and WPBT programs on purpose; removing theirs takes away their tools.')
-I('PERS-EVASION', 'Flags .NET event tracing switched off, AMSI providers that are not signed and code integrity policies.',
-  'Turning .NET event tracing back on lets security tools see .NET programs again; nothing a user does changes. An App Control policy your organization deploys is meant to be there.')
+I('PERS-EVASION', 'Flags .NET event tracing switched off, AMSI providers that are not signed, code integrity policies, and persistent network filters that block a security product.',
+  'Turning .NET event tracing back on lets security tools see .NET programs again; nothing a user does changes. An App Control policy your organization deploys is meant to be there. Removing a network filter lets the security product report again.')
 I('PERS-DLLHIJACK', 'Flags DLLs that Windows does not ship, found where a Windows service or program loads them by name.',
   'Read-only. Deleting such a file stops what it does inside the service at the next start of that service.')
 I('PERS-PIPES', 'Flags named pipes open now under the default names of attack tools.',

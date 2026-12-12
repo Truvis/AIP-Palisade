@@ -30308,6 +30308,3234 @@
    "tasks": [],
    "errors": [],
    "items": []
+  },
+  {
+   "label": "packaged app debugger: a program in a public folder",
+   "cls": "positive",
+   "src": "dissect appxdebugkeys; IPackageDebugSettings::EnableDebugging",
+   "admin": true,
+   "reg": [
+    {
+     "key": "HKCU\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\PackagedAppXDebug\\Microsoft.WindowsCalculator_11.2405.2.0_x64__8wekyb3d8bbwe",
+     "values": [
+      [
+       "",
+       "String",
+       "C:\\Users\\Public\\dbg.exe -p %1"
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows\\Defrag",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows\\Defrag\\ScheduledDefrag",
+     "values": [
+      [
+       "Id",
+       "String",
+       "{2E1D1D5A-0001-4000-8000-000000000001}"
+      ],
+      [
+       "Index",
+       "DWord",
+       3
+      ],
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\GoogleUpdateTaskMachineCore",
+     "values": [
+      [
+       "Id",
+       "String",
+       "{2E1D1D5A-0002-4000-8000-000000000002}"
+      ],
+      [
+       "Index",
+       "DWord",
+       2
+      ],
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    }
+   ],
+   "sigs": {},
+   "tasks": [],
+   "errors": [],
+   "items": [
+    {
+     "Kind": "Persistence",
+     "Name": "Packaged app debugger: Microsoft.WindowsCalculator_11.2405.2.0_x64__8wekyb3d8bbwe",
+     "Location": "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\PackagedAppXDebug\\Microsoft.WindowsCalculator_11.2405.2.0_x64__8wekyb3d8bbwe [(default)]",
+     "Command": "C:\\Users\\Public\\dbg.exe -p %1",
+     "State": "",
+     "Score": 35,
+     "Severity": "High",
+     "FindingText": "PERS-ASEP",
+     "ActionText": "Remove value",
+     "Origin": "Missing",
+     "PathClass": "UserPublic",
+     "NonDefault": true,
+     "Action": {
+      "Path": "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\PackagedAppXDebug\\Microsoft.WindowsCalculator_11.2405.2.0_x64__8wekyb3d8bbwe",
+      "Name": "",
+      "Exists": false,
+      "Data": null,
+      "CheckId": "PERS-ASEP"
+     }
+    }
+   ]
+  },
+  {
+   "label": "packaged app debugger: the key without a command",
+   "cls": "negative",
+   "src": "",
+   "admin": true,
+   "reg": [
+    {
+     "key": "HKCU\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\PackagedAppXDebug\\Microsoft.WindowsCalculator_11.2405.2.0_x64__8wekyb3d8bbwe",
+     "values": []
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows\\Defrag",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows\\Defrag\\ScheduledDefrag",
+     "values": [
+      [
+       "Id",
+       "String",
+       "{2E1D1D5A-0001-4000-8000-000000000001}"
+      ],
+      [
+       "Index",
+       "DWord",
+       3
+      ],
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\GoogleUpdateTaskMachineCore",
+     "values": [
+      [
+       "Id",
+       "String",
+       "{2E1D1D5A-0002-4000-8000-000000000002}"
+      ],
+      [
+       "Index",
+       "DWord",
+       2
+      ],
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    }
+   ],
+   "sigs": {},
+   "tasks": [],
+   "errors": [],
+   "items": []
+  },
+  {
+   "label": "packaged app debugger for one application",
+   "cls": "positive",
+   "src": "dissect appxdebugkeys",
+   "admin": true,
+   "reg": [
+    {
+     "key": "HKCU\\Software\\Classes\\ActivatableClasses\\Package\\Microsoft.WindowsCalculator_11.2405.2.0_x64__8wekyb3d8bbwe\\DebugInformation\\App",
+     "values": [
+      [
+       "DebugPath",
+       "String",
+       "C:\\Users\\alice\\AppData\\Local\\d.exe"
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows\\Defrag",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows\\Defrag\\ScheduledDefrag",
+     "values": [
+      [
+       "Id",
+       "String",
+       "{2E1D1D5A-0001-4000-8000-000000000001}"
+      ],
+      [
+       "Index",
+       "DWord",
+       3
+      ],
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\GoogleUpdateTaskMachineCore",
+     "values": [
+      [
+       "Id",
+       "String",
+       "{2E1D1D5A-0002-4000-8000-000000000002}"
+      ],
+      [
+       "Index",
+       "DWord",
+       2
+      ],
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    }
+   ],
+   "sigs": {},
+   "tasks": [],
+   "errors": [],
+   "items": [
+    {
+     "Kind": "Persistence",
+     "Name": "Packaged app debugger (activation): Microsoft.WindowsCalculator_11.2405.2.0_x64__8wekyb3d8bbwe\\DebugInformation\\App",
+     "Location": "HKCU\\Software\\Classes\\ActivatableClasses\\Package\\Microsoft.WindowsCalculator_11.2405.2.0_x64__8wekyb3d8bbwe\\DebugInformation\\App [DebugPath]",
+     "Command": "C:\\Users\\alice\\AppData\\Local\\d.exe",
+     "State": "",
+     "Score": 25,
+     "Severity": "High",
+     "FindingText": "PERS-ASEP",
+     "ActionText": "Remove value",
+     "Origin": "Missing",
+     "PathClass": "UserAppData",
+     "NonDefault": true,
+     "Action": {
+      "Path": "HKCU\\Software\\Classes\\ActivatableClasses\\Package\\Microsoft.WindowsCalculator_11.2405.2.0_x64__8wekyb3d8bbwe\\DebugInformation\\App",
+      "Name": "DebugPath",
+      "Exists": false,
+      "Data": null,
+      "CheckId": "PERS-ASEP"
+     }
+    }
+   ]
+  },
+  {
+   "label": "activatable classes of a package without debugger",
+   "cls": "negative",
+   "src": "",
+   "admin": true,
+   "reg": [
+    {
+     "key": "HKCU\\Software\\Classes\\ActivatableClasses\\Package\\Microsoft.WindowsCalculator_11.2405.2.0_x64__8wekyb3d8bbwe\\ActivatableClassId\\App.AppX1",
+     "values": [
+      [
+       "ActivationType",
+       "DWord",
+       0
+      ]
+     ]
+    },
+    {
+     "key": "HKCU\\Software\\Classes\\ActivatableClasses\\Package\\Microsoft.WindowsCalculator_11.2405.2.0_x64__8wekyb3d8bbwe\\Server\\App.AppX1",
+     "values": [
+      [
+       "DebugPath",
+       "String",
+       "C:\\x.exe"
+      ],
+      [
+       "ExePath",
+       "String",
+       "C:\\Program Files\\WindowsApps\\Microsoft.WindowsCalculator_11.2405.2.0_x64__8wekyb3d8bbwe\\Calculator.exe"
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows\\Defrag",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows\\Defrag\\ScheduledDefrag",
+     "values": [
+      [
+       "Id",
+       "String",
+       "{2E1D1D5A-0001-4000-8000-000000000001}"
+      ],
+      [
+       "Index",
+       "DWord",
+       3
+      ],
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\GoogleUpdateTaskMachineCore",
+     "values": [
+      [
+       "Id",
+       "String",
+       "{2E1D1D5A-0002-4000-8000-000000000002}"
+      ],
+      [
+       "Index",
+       "DWord",
+       2
+      ],
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    }
+   ],
+   "sigs": {},
+   "tasks": [],
+   "errors": [],
+   "items": []
+  },
+  {
+   "label": "packaged app class: open command replaced by a program in a public folder",
+   "cls": "positive",
+   "src": "Sigma registry_event_narrator_feedback_persistance",
+   "admin": true,
+   "reg": [
+    {
+     "key": "HKCU\\Software\\Classes\\AppXypsaf9f1qserqevf0sws76dx4k9a5206",
+     "values": [
+      [
+       "",
+       "String",
+       "Feedback Hub"
+      ]
+     ]
+    },
+    {
+     "key": "HKCU\\Software\\Classes\\AppXypsaf9f1qserqevf0sws76dx4k9a5206\\Shell\\open\\command",
+     "values": [
+      [
+       "",
+       "String",
+       "C:\\Users\\Public\\fb.exe"
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows\\Defrag",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows\\Defrag\\ScheduledDefrag",
+     "values": [
+      [
+       "Id",
+       "String",
+       "{2E1D1D5A-0001-4000-8000-000000000001}"
+      ],
+      [
+       "Index",
+       "DWord",
+       3
+      ],
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\GoogleUpdateTaskMachineCore",
+     "values": [
+      [
+       "Id",
+       "String",
+       "{2E1D1D5A-0002-4000-8000-000000000002}"
+      ],
+      [
+       "Index",
+       "DWord",
+       2
+      ],
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    }
+   ],
+   "sigs": {},
+   "tasks": [],
+   "errors": [],
+   "items": [
+    {
+     "Kind": "Persistence",
+     "Name": "Packaged app open command: AppXypsaf9f1qserqevf0sws76dx4k9a5206\\Shell\\open\\command",
+     "Location": "HKCU\\Software\\Classes\\AppXypsaf9f1qserqevf0sws76dx4k9a5206\\Shell\\open\\command [(default)]",
+     "Command": "C:\\Users\\Public\\fb.exe",
+     "State": "",
+     "Score": 35,
+     "Severity": "High",
+     "FindingText": "PERS-ASEP",
+     "ActionText": "",
+     "Origin": "Missing",
+     "PathClass": "UserPublic",
+     "NonDefault": true,
+     "Action": null
+    }
+   ]
+  },
+  {
+   "label": "packaged app class: open command through cmd (WSReset)",
+   "cls": "variation",
+   "src": "",
+   "admin": true,
+   "reg": [
+    {
+     "key": "HKCU\\Software\\Classes\\AppX82a6gwre4fdg3bt635tn5ctqjf8msdd2\\Shell\\open\\command",
+     "values": [
+      [
+       "",
+       "String",
+       "cmd.exe /c start C:\\Users\\Public\\u.exe"
+      ],
+      [
+       "DelegateExecute",
+       "String",
+       ""
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows\\Defrag",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows\\Defrag\\ScheduledDefrag",
+     "values": [
+      [
+       "Id",
+       "String",
+       "{2E1D1D5A-0001-4000-8000-000000000001}"
+      ],
+      [
+       "Index",
+       "DWord",
+       3
+      ],
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\GoogleUpdateTaskMachineCore",
+     "values": [
+      [
+       "Id",
+       "String",
+       "{2E1D1D5A-0002-4000-8000-000000000002}"
+      ],
+      [
+       "Index",
+       "DWord",
+       2
+      ],
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    }
+   ],
+   "sigs": {
+    "cmd.exe": [
+     "Windows",
+     "Microsoft Windows",
+     "Microsoft Corporation"
+    ]
+   },
+   "tasks": [],
+   "errors": [],
+   "items": [
+    {
+     "Kind": "Persistence",
+     "Name": "Packaged app open command: AppX82a6gwre4fdg3bt635tn5ctqjf8msdd2\\Shell\\open\\command",
+     "Location": "HKCU\\Software\\Classes\\AppX82a6gwre4fdg3bt635tn5ctqjf8msdd2\\Shell\\open\\command [(default)]",
+     "Command": "cmd.exe /c start C:\\Users\\Public\\u.exe",
+     "State": "",
+     "Score": 45,
+     "Severity": "High",
+     "FindingText": "PERS-ASEP",
+     "ActionText": "",
+     "Origin": "Windows",
+     "PathClass": "System",
+     "NonDefault": false,
+     "Action": null
+    }
+   ]
+  },
+  {
+   "label": "packaged app classes as Windows 11 24H2 has them",
+   "cls": "negative",
+   "src": "",
+   "admin": true,
+   "reg": [
+    {
+     "key": "HKCU\\Software\\Classes\\AppX00cxna6tr6vpyz6mbhxgnf0gkenmd6s5",
+     "values": [
+      [
+       "",
+       "String",
+       "Copilot"
+      ]
+     ]
+    },
+    {
+     "key": "HKCU\\Software\\Classes\\AppX00cxna6tr6vpyz6mbhxgnf0gkenmd6s5\\Shell\\open\\command",
+     "values": [
+      [
+       "DelegateExecute",
+       "String",
+       "{4ED3A719-CEA8-4BD9-910D-E252F997AFC2}"
+      ]
+     ]
+    },
+    {
+     "key": "HKCU\\Software\\Classes\\AppX0b9ewq5xk9t9kzqzv8m1hd0prq09f1ct\\Shell\\open\\command",
+     "values": [
+      [
+       "",
+       "String",
+       "\"C:\\Program Files\\WindowsApps\\Microsoft.DesktopAppInstaller_1.27.350.0_x64__8wekyb3d8bbwe\\winget.exe\" configure \"%1\" --wait"
+      ]
+     ]
+    },
+    {
+     "key": "HKCU\\Software\\Classes\\AppX1ae8xbh6j0dz4m4hzynv0sr0gtb7fdyd\\Shell\\open\\command",
+     "values": [
+      [
+       "",
+       "String",
+       "\"C:\\Windows\\SystemApps\\Microsoft.Windows.Search_cw5n1h2txyewy\\SearchApp.exe\""
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows\\Defrag",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows\\Defrag\\ScheduledDefrag",
+     "values": [
+      [
+       "Id",
+       "String",
+       "{2E1D1D5A-0001-4000-8000-000000000001}"
+      ],
+      [
+       "Index",
+       "DWord",
+       3
+      ],
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\GoogleUpdateTaskMachineCore",
+     "values": [
+      [
+       "Id",
+       "String",
+       "{2E1D1D5A-0002-4000-8000-000000000002}"
+      ],
+      [
+       "Index",
+       "DWord",
+       2
+      ],
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    }
+   ],
+   "sigs": {},
+   "tasks": [],
+   "errors": [],
+   "items": []
+  },
+  {
+   "label": "packaged app class: a WindowsApps path that climbs out",
+   "cls": "variation",
+   "src": "",
+   "admin": true,
+   "reg": [
+    {
+     "key": "HKCU\\Software\\Classes\\AppX0b9ewq5xk9t9kzqzv8m1hd0prq09f1ct\\Shell\\open\\command",
+     "values": [
+      [
+       "",
+       "String",
+       "\"C:\\Program Files\\WindowsApps\\..\\..\\Users\\Public\\x.exe\""
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows\\Defrag",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows\\Defrag\\ScheduledDefrag",
+     "values": [
+      [
+       "Id",
+       "String",
+       "{2E1D1D5A-0001-4000-8000-000000000001}"
+      ],
+      [
+       "Index",
+       "DWord",
+       3
+      ],
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\GoogleUpdateTaskMachineCore",
+     "values": [
+      [
+       "Id",
+       "String",
+       "{2E1D1D5A-0002-4000-8000-000000000002}"
+      ],
+      [
+       "Index",
+       "DWord",
+       2
+      ],
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    }
+   ],
+   "sigs": {},
+   "tasks": [],
+   "errors": [],
+   "items": [
+    {
+     "Kind": "Persistence",
+     "Name": "Packaged app open command: AppX0b9ewq5xk9t9kzqzv8m1hd0prq09f1ct\\Shell\\open\\command",
+     "Location": "HKCU\\Software\\Classes\\AppX0b9ewq5xk9t9kzqzv8m1hd0prq09f1ct\\Shell\\open\\command [(default)]",
+     "Command": "\"C:\\Program Files\\WindowsApps\\..\\..\\Users\\Public\\x.exe\"",
+     "State": "",
+     "Score": 10,
+     "Severity": "High",
+     "FindingText": "PERS-ASEP",
+     "ActionText": "",
+     "Origin": "Missing",
+     "PathClass": "ProgramFiles",
+     "NonDefault": true,
+     "Action": null
+    }
+   ]
+  },
+  {
+   "label": "WSL install location moved to a public folder",
+   "cls": "positive",
+   "src": "Sigma registry_set_wsl_installlocation_registry_key_modification",
+   "admin": true,
+   "reg": [
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Lxss\\MSI",
+     "values": [
+      [
+       "InstallLocation",
+       "String",
+       "C:\\Users\\Public\\wsl\\"
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows\\Defrag",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows\\Defrag\\ScheduledDefrag",
+     "values": [
+      [
+       "Id",
+       "String",
+       "{2E1D1D5A-0001-4000-8000-000000000001}"
+      ],
+      [
+       "Index",
+       "DWord",
+       3
+      ],
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\GoogleUpdateTaskMachineCore",
+     "values": [
+      [
+       "Id",
+       "String",
+       "{2E1D1D5A-0002-4000-8000-000000000002}"
+      ],
+      [
+       "Index",
+       "DWord",
+       2
+      ],
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    }
+   ],
+   "sigs": {},
+   "tasks": [],
+   "errors": [],
+   "items": [
+    {
+     "Kind": "Persistence",
+     "Name": "WSL install location",
+     "Location": "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Lxss\\MSI [InstallLocation]",
+     "Command": "C:\\Users\\Public\\wsl\\",
+     "State": "",
+     "Score": 25,
+     "Severity": "High",
+     "FindingText": "PERS-ASEP",
+     "ActionText": "",
+     "Origin": "",
+     "PathClass": "UserPublic",
+     "NonDefault": true,
+     "Action": null
+    }
+   ]
+  },
+  {
+   "label": "WSL install location as WSL writes it",
+   "cls": "negative",
+   "src": "",
+   "admin": true,
+   "reg": [
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Lxss\\MSI",
+     "values": [
+      [
+       "InstallLocation",
+       "String",
+       "C:\\Program Files\\WSL\\"
+      ],
+      [
+       "Version",
+       "String",
+       "2.6.1.0"
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows\\Defrag",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows\\Defrag\\ScheduledDefrag",
+     "values": [
+      [
+       "Id",
+       "String",
+       "{2E1D1D5A-0001-4000-8000-000000000001}"
+      ],
+      [
+       "Index",
+       "DWord",
+       3
+      ],
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\GoogleUpdateTaskMachineCore",
+     "values": [
+      [
+       "Id",
+       "String",
+       "{2E1D1D5A-0002-4000-8000-000000000002}"
+      ],
+      [
+       "Index",
+       "DWord",
+       2
+      ],
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    }
+   ],
+   "sigs": {},
+   "tasks": [],
+   "errors": [],
+   "items": []
+  },
+  {
+   "label": "WSL install location in its Store package or through a variable",
+   "cls": "negative",
+   "src": "",
+   "admin": true,
+   "reg": [
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Lxss\\MSI",
+     "values": [
+      [
+       "InstallLocation",
+       "ExpandString",
+       "%ProgramFiles%\\WSL"
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows\\Defrag",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows\\Defrag\\ScheduledDefrag",
+     "values": [
+      [
+       "Id",
+       "String",
+       "{2E1D1D5A-0001-4000-8000-000000000001}"
+      ],
+      [
+       "Index",
+       "DWord",
+       3
+      ],
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\GoogleUpdateTaskMachineCore",
+     "values": [
+      [
+       "Id",
+       "String",
+       "{2E1D1D5A-0002-4000-8000-000000000002}"
+      ],
+      [
+       "Index",
+       "DWord",
+       2
+      ],
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    }
+   ],
+   "sigs": {},
+   "tasks": [],
+   "errors": [],
+   "items": []
+  },
+  {
+   "label": "WSL install location: the Store package folder",
+   "cls": "negative",
+   "src": "",
+   "admin": true,
+   "reg": [
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Lxss\\MSI",
+     "values": [
+      [
+       "InstallLocation",
+       "String",
+       "C:\\Program Files\\WindowsApps\\MicrosoftCorporationII.WindowsSubsystemForLinux_2.6.1.0_x64__8wekyb3d8bbwe"
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows\\Defrag",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows\\Defrag\\ScheduledDefrag",
+     "values": [
+      [
+       "Id",
+       "String",
+       "{2E1D1D5A-0001-4000-8000-000000000001}"
+      ],
+      [
+       "Index",
+       "DWord",
+       3
+      ],
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\GoogleUpdateTaskMachineCore",
+     "values": [
+      [
+       "Id",
+       "String",
+       "{2E1D1D5A-0002-4000-8000-000000000002}"
+      ],
+      [
+       "Index",
+       "DWord",
+       2
+      ],
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    }
+   ],
+   "sigs": {},
+   "tasks": [],
+   "errors": [],
+   "items": []
+  },
+  {
+   "label": "assistive technology: an unsigned program",
+   "cls": "positive",
+   "src": "Microsoft Learn, Assistive Technology registration; ATT&CK T1546.008",
+   "admin": true,
+   "reg": [
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Accessibility\\ATs\\Contoso_Reader_v1",
+     "values": [
+      [
+       "StartExe",
+       "String",
+       "C:\\ProgramData\\reader\\reader.exe"
+      ],
+      [
+       "ATExe",
+       "String",
+       "reader.exe"
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows\\Defrag",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows\\Defrag\\ScheduledDefrag",
+     "values": [
+      [
+       "Id",
+       "String",
+       "{2E1D1D5A-0001-4000-8000-000000000001}"
+      ],
+      [
+       "Index",
+       "DWord",
+       3
+      ],
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\GoogleUpdateTaskMachineCore",
+     "values": [
+      [
+       "Id",
+       "String",
+       "{2E1D1D5A-0002-4000-8000-000000000002}"
+      ],
+      [
+       "Index",
+       "DWord",
+       2
+      ],
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    }
+   ],
+   "sigs": {
+    "reader.exe": [
+     "Unsigned",
+     "",
+     ""
+    ]
+   },
+   "tasks": [],
+   "errors": [],
+   "items": [
+    {
+     "Kind": "Persistence",
+     "Name": "Assistive technology: Contoso_Reader_v1",
+     "Location": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Accessibility\\ATs\\Contoso_Reader_v1 [StartExe]",
+     "Command": "C:\\ProgramData\\reader\\reader.exe",
+     "State": "",
+     "Score": 35,
+     "Severity": "High",
+     "FindingText": "PERS-ASEP",
+     "ActionText": "",
+     "Origin": "Unsigned",
+     "PathClass": "ProgramData",
+     "NonDefault": true,
+     "Action": null
+    }
+   ]
+  },
+  {
+   "label": "assistive technologies as Windows 11 24H2 registers them",
+   "cls": "negative",
+   "src": "",
+   "admin": true,
+   "reg": [
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Accessibility\\ATs\\Narrator",
+     "values": [
+      [
+       "StartExe",
+       "ExpandString",
+       "%SystemRoot%\\System32\\Narrator.exe"
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Accessibility\\ATs\\animations",
+     "values": [
+      [
+       "StartExe",
+       "String",
+       "13"
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Accessibility\\ATs\\cursorscheme",
+     "values": [
+      [
+       "StartExe",
+       "String",
+       ""
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Accessibility\\ATs\\SpeechReco",
+     "values": [
+      [
+       "StartExe",
+       "ExpandString",
+       "%SystemRoot%\\speech\\common\\sapisvr.exe"
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows\\Defrag",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows\\Defrag\\ScheduledDefrag",
+     "values": [
+      [
+       "Id",
+       "String",
+       "{2E1D1D5A-0001-4000-8000-000000000001}"
+      ],
+      [
+       "Index",
+       "DWord",
+       3
+      ],
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\GoogleUpdateTaskMachineCore",
+     "values": [
+      [
+       "Id",
+       "String",
+       "{2E1D1D5A-0002-4000-8000-000000000002}"
+      ],
+      [
+       "Index",
+       "DWord",
+       2
+      ],
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    }
+   ],
+   "sigs": {
+    "narrator.exe": [
+     "Windows",
+     "Microsoft Windows",
+     "Microsoft Corporation"
+    ],
+    "sapisvr.exe": [
+     "Windows",
+     "Microsoft Windows",
+     "Microsoft Corporation"
+    ]
+   },
+   "tasks": [],
+   "errors": [],
+   "items": []
+  },
+  {
+   "label": "assistive technology of a signed product",
+   "cls": "review",
+   "src": "",
+   "admin": true,
+   "reg": [
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Accessibility\\ATs\\Vendor_ScreenReader_v2",
+     "values": [
+      [
+       "StartExe",
+       "String",
+       "C:\\Program Files\\Vendor\\sr.exe"
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows\\Defrag",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows\\Defrag\\ScheduledDefrag",
+     "values": [
+      [
+       "Id",
+       "String",
+       "{2E1D1D5A-0001-4000-8000-000000000001}"
+      ],
+      [
+       "Index",
+       "DWord",
+       3
+      ],
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\GoogleUpdateTaskMachineCore",
+     "values": [
+      [
+       "Id",
+       "String",
+       "{2E1D1D5A-0002-4000-8000-000000000002}"
+      ],
+      [
+       "Index",
+       "DWord",
+       2
+      ],
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    }
+   ],
+   "sigs": {
+    "sr.exe": [
+     "ThirdParty",
+     "Vendor Access Ltd",
+     "Vendor Access Ltd"
+    ]
+   },
+   "tasks": [],
+   "errors": [],
+   "items": [
+    {
+     "Kind": "Persistence",
+     "Name": "Assistive technology: Vendor_ScreenReader_v2",
+     "Location": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Accessibility\\ATs\\Vendor_ScreenReader_v2 [StartExe]",
+     "Command": "C:\\Program Files\\Vendor\\sr.exe",
+     "State": "",
+     "Score": 0,
+     "Severity": "High",
+     "FindingText": "PERS-ASEP",
+     "ActionText": "",
+     "Origin": "ThirdParty",
+     "PathClass": "ProgramFiles",
+     "NonDefault": true,
+     "Action": null
+    }
+   ]
+  },
+  {
+   "label": "provisioning command three levels down, as LOLBAS shows it",
+   "cls": "positive",
+   "src": "LOLBAS Provlaunch",
+   "admin": true,
+   "reg": [
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Provisioning\\Commands\\LOLBin\\dummy1",
+     "values": [
+      [
+       "altitude",
+       "DWord",
+       1
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Provisioning\\Commands\\LOLBin\\dummy1\\dummy2",
+     "values": [
+      [
+       "Commandline",
+       "String",
+       "calc.exe"
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows\\Defrag",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows\\Defrag\\ScheduledDefrag",
+     "values": [
+      [
+       "Id",
+       "String",
+       "{2E1D1D5A-0001-4000-8000-000000000001}"
+      ],
+      [
+       "Index",
+       "DWord",
+       3
+      ],
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\GoogleUpdateTaskMachineCore",
+     "values": [
+      [
+       "Id",
+       "String",
+       "{2E1D1D5A-0002-4000-8000-000000000002}"
+      ],
+      [
+       "Index",
+       "DWord",
+       2
+      ],
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    }
+   ],
+   "sigs": {},
+   "tasks": [],
+   "errors": [],
+   "items": [
+    {
+     "Kind": "Persistence",
+     "Name": "Provisioning command: LOLBin\\dummy1\\dummy2",
+     "Location": "HKLM\\SOFTWARE\\Microsoft\\Provisioning\\Commands\\LOLBin\\dummy1\\dummy2 [Commandline]",
+     "Command": "calc.exe",
+     "State": "",
+     "Score": 10,
+     "Severity": "High",
+     "FindingText": "PERS-ASEP",
+     "ActionText": "",
+     "Origin": "Missing",
+     "PathClass": "System",
+     "NonDefault": true,
+     "Action": null
+    }
+   ]
+  },
+  {
+   "label": "provisioning command one level down",
+   "cls": "variation",
+   "src": "",
+   "admin": true,
+   "reg": [
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Provisioning\\Commands\\Pkg",
+     "values": [
+      [
+       "CommandLine",
+       "String",
+       "C:\\Users\\Public\\p.exe"
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows\\Defrag",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows\\Defrag\\ScheduledDefrag",
+     "values": [
+      [
+       "Id",
+       "String",
+       "{2E1D1D5A-0001-4000-8000-000000000001}"
+      ],
+      [
+       "Index",
+       "DWord",
+       3
+      ],
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\GoogleUpdateTaskMachineCore",
+     "values": [
+      [
+       "Id",
+       "String",
+       "{2E1D1D5A-0002-4000-8000-000000000002}"
+      ],
+      [
+       "Index",
+       "DWord",
+       2
+      ],
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    }
+   ],
+   "sigs": {},
+   "tasks": [],
+   "errors": [],
+   "items": [
+    {
+     "Kind": "Persistence",
+     "Name": "Provisioning command: Pkg",
+     "Location": "HKLM\\SOFTWARE\\Microsoft\\Provisioning\\Commands\\Pkg [CommandLine]",
+     "Command": "C:\\Users\\Public\\p.exe",
+     "State": "",
+     "Score": 35,
+     "Severity": "High",
+     "FindingText": "PERS-ASEP",
+     "ActionText": "",
+     "Origin": "Missing",
+     "PathClass": "UserPublic",
+     "NonDefault": true,
+     "Action": null
+    }
+   ]
+  },
+  {
+   "label": "provisioning commands: the key left empty",
+   "cls": "negative",
+   "src": "",
+   "admin": true,
+   "reg": [
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Provisioning\\Commands\\Pkg\\Step1\\Sub",
+     "values": [
+      [
+       "altitude",
+       "DWord",
+       1
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows\\Defrag",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows\\Defrag\\ScheduledDefrag",
+     "values": [
+      [
+       "Id",
+       "String",
+       "{2E1D1D5A-0001-4000-8000-000000000001}"
+      ],
+      [
+       "Index",
+       "DWord",
+       3
+      ],
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\GoogleUpdateTaskMachineCore",
+     "values": [
+      [
+       "Id",
+       "String",
+       "{2E1D1D5A-0002-4000-8000-000000000002}"
+      ],
+      [
+       "Index",
+       "DWord",
+       2
+      ],
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    }
+   ],
+   "sigs": {},
+   "tasks": [],
+   "errors": [],
+   "items": []
+  },
+  {
+   "label": "WebView2 browser folder set for every program of the user",
+   "cls": "positive",
+   "src": "Microsoft Learn, WebView2 policies (BrowserExecutableFolder)",
+   "admin": true,
+   "reg": [
+    {
+     "key": "HKCU\\Environment",
+     "values": [
+      [
+       "WEBVIEW2_BROWSER_EXECUTABLE_FOLDER",
+       "String",
+       "C:\\Users\\Public\\wv"
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows\\Defrag",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows\\Defrag\\ScheduledDefrag",
+     "values": [
+      [
+       "Id",
+       "String",
+       "{2E1D1D5A-0001-4000-8000-000000000001}"
+      ],
+      [
+       "Index",
+       "DWord",
+       3
+      ],
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\GoogleUpdateTaskMachineCore",
+     "values": [
+      [
+       "Id",
+       "String",
+       "{2E1D1D5A-0002-4000-8000-000000000002}"
+      ],
+      [
+       "Index",
+       "DWord",
+       2
+      ],
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    }
+   ],
+   "sigs": {},
+   "tasks": [],
+   "errors": [],
+   "items": [
+    {
+     "Kind": "Persistence",
+     "Name": "WebView2 browser folder",
+     "Location": "HKCU\\Environment [WEBVIEW2_BROWSER_EXECUTABLE_FOLDER]",
+     "Command": "C:\\Users\\Public\\wv",
+     "State": "",
+     "Score": 25,
+     "Severity": "Medium",
+     "FindingText": "PERS-ASEP",
+     "ActionText": "",
+     "Origin": "",
+     "PathClass": "UserPublic",
+     "NonDefault": true,
+     "Action": null
+    }
+   ]
+  },
+  {
+   "label": "WebView2 browser switches for the whole PC",
+   "cls": "positive",
+   "src": "INFERENCE",
+   "admin": true,
+   "reg": [
+    {
+     "key": "HKLM\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Environment",
+     "values": [
+      [
+       "WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS",
+       "String",
+       "--remote-debugging-port=9222"
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows\\Defrag",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows\\Defrag\\ScheduledDefrag",
+     "values": [
+      [
+       "Id",
+       "String",
+       "{2E1D1D5A-0001-4000-8000-000000000001}"
+      ],
+      [
+       "Index",
+       "DWord",
+       3
+      ],
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\GoogleUpdateTaskMachineCore",
+     "values": [
+      [
+       "Id",
+       "String",
+       "{2E1D1D5A-0002-4000-8000-000000000002}"
+      ],
+      [
+       "Index",
+       "DWord",
+       2
+      ],
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    }
+   ],
+   "sigs": {},
+   "tasks": [],
+   "errors": [],
+   "items": [
+    {
+     "Kind": "Persistence",
+     "Name": "WebView2 browser arguments",
+     "Location": "HKLM\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Environment [WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS]",
+     "Command": "--remote-debugging-port=9222",
+     "State": "",
+     "Score": 0,
+     "Severity": "Medium",
+     "FindingText": "PERS-ASEP",
+     "ActionText": "",
+     "Origin": "",
+     "PathClass": "",
+     "NonDefault": true,
+     "Action": null
+    }
+   ]
+  },
+  {
+   "label": "WebView2 browser folder policy for every app",
+   "cls": "positive",
+   "src": "Microsoft Learn, WebView2 policies",
+   "admin": true,
+   "reg": [
+    {
+     "key": "HKLM\\SOFTWARE\\Policies\\Microsoft\\Edge\\WebView2\\BrowserExecutableFolder",
+     "values": [
+      [
+       "*",
+       "String",
+       "C:\\Users\\Public\\wv"
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows\\Defrag",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows\\Defrag\\ScheduledDefrag",
+     "values": [
+      [
+       "Id",
+       "String",
+       "{2E1D1D5A-0001-4000-8000-000000000001}"
+      ],
+      [
+       "Index",
+       "DWord",
+       3
+      ],
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\GoogleUpdateTaskMachineCore",
+     "values": [
+      [
+       "Id",
+       "String",
+       "{2E1D1D5A-0002-4000-8000-000000000002}"
+      ],
+      [
+       "Index",
+       "DWord",
+       2
+      ],
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    }
+   ],
+   "sigs": {},
+   "tasks": [],
+   "errors": [],
+   "items": [
+    {
+     "Kind": "Persistence",
+     "Name": "WebView2 browser folder policy: *",
+     "Location": "HKLM\\SOFTWARE\\Policies\\Microsoft\\Edge\\WebView2\\BrowserExecutableFolder [*]",
+     "Command": "C:\\Users\\Public\\wv",
+     "State": "",
+     "Score": 25,
+     "Severity": "Medium",
+     "FindingText": "PERS-ASEP",
+     "ActionText": "",
+     "Origin": "",
+     "PathClass": "UserPublic",
+     "NonDefault": true,
+     "Action": null
+    }
+   ]
+  },
+  {
+   "label": "Sysmon driver moved off its altitude",
+   "cls": "positive",
+   "src": "Shhmon; Sigma registry_set_change_sysmon_driver_altitude",
+   "admin": true,
+   "reg": [
+    {
+     "key": "HKLM\\SYSTEM\\CurrentControlSet\\Services\\SysmonDrv\\Instances\\Sysmon Instance",
+     "values": [
+      [
+       "Altitude",
+       "String",
+       "385200"
+      ],
+      [
+       "Flags",
+       "DWord",
+       0
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows\\Defrag",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows\\Defrag\\ScheduledDefrag",
+     "values": [
+      [
+       "Id",
+       "String",
+       "{2E1D1D5A-0001-4000-8000-000000000001}"
+      ],
+      [
+       "Index",
+       "DWord",
+       3
+      ],
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\GoogleUpdateTaskMachineCore",
+     "values": [
+      [
+       "Id",
+       "String",
+       "{2E1D1D5A-0002-4000-8000-000000000002}"
+      ],
+      [
+       "Index",
+       "DWord",
+       2
+      ],
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    }
+   ],
+   "sigs": {},
+   "tasks": [],
+   "errors": [],
+   "items": [
+    {
+     "Kind": "Persistence",
+     "Name": "Sysmon driver altitude: SysmonDrv\\Instances\\Sysmon Instance",
+     "Location": "HKLM\\SYSTEM\\CurrentControlSet\\Services\\SysmonDrv\\Instances\\Sysmon Instance [Altitude]",
+     "Command": "385200",
+     "State": "",
+     "Score": 0,
+     "Severity": "High",
+     "FindingText": "PERS-ASEP",
+     "ActionText": "",
+     "Origin": "",
+     "PathClass": "",
+     "NonDefault": true,
+     "Action": null
+    }
+   ]
+  },
+  {
+   "label": "Sysmon driver installed under a name of its own and moved",
+   "cls": "variation",
+   "src": "",
+   "admin": true,
+   "reg": [
+    {
+     "key": "HKLM\\SYSTEM\\CurrentControlSet\\Services\\SysMonX\\Instances\\Sysmon Instance",
+     "values": [
+      [
+       "Altitude",
+       "String",
+       "1"
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows\\Defrag",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows\\Defrag\\ScheduledDefrag",
+     "values": [
+      [
+       "Id",
+       "String",
+       "{2E1D1D5A-0001-4000-8000-000000000001}"
+      ],
+      [
+       "Index",
+       "DWord",
+       3
+      ],
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\GoogleUpdateTaskMachineCore",
+     "values": [
+      [
+       "Id",
+       "String",
+       "{2E1D1D5A-0002-4000-8000-000000000002}"
+      ],
+      [
+       "Index",
+       "DWord",
+       2
+      ],
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    }
+   ],
+   "sigs": {},
+   "tasks": [],
+   "errors": [],
+   "items": [
+    {
+     "Kind": "Persistence",
+     "Name": "Sysmon driver altitude: SysMonX\\Instances\\Sysmon Instance",
+     "Location": "HKLM\\SYSTEM\\CurrentControlSet\\Services\\SysMonX\\Instances\\Sysmon Instance [Altitude]",
+     "Command": "1",
+     "State": "",
+     "Score": 0,
+     "Severity": "High",
+     "FindingText": "PERS-ASEP",
+     "ActionText": "",
+     "Origin": "",
+     "PathClass": "",
+     "NonDefault": true,
+     "Action": null
+    }
+   ]
+  },
+  {
+   "label": "Sysmon driver at its altitude, and another minifilter",
+   "cls": "negative",
+   "src": "",
+   "admin": true,
+   "reg": [
+    {
+     "key": "HKLM\\SYSTEM\\CurrentControlSet\\Services\\SysmonDrv\\Instances\\Sysmon Instance",
+     "values": [
+      [
+       "Altitude",
+       "String",
+       "385201"
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SYSTEM\\CurrentControlSet\\Services\\WdFilter",
+     "values": [
+      [
+       "Altitude",
+       "String",
+       "328010"
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SYSTEM\\CurrentControlSet\\Services\\WdFilter\\Instances\\WdFilter Instance",
+     "values": [
+      [
+       "Altitude",
+       "String",
+       "328010"
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows\\Defrag",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows\\Defrag\\ScheduledDefrag",
+     "values": [
+      [
+       "Id",
+       "String",
+       "{2E1D1D5A-0001-4000-8000-000000000001}"
+      ],
+      [
+       "Index",
+       "DWord",
+       3
+      ],
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\GoogleUpdateTaskMachineCore",
+     "values": [
+      [
+       "Id",
+       "String",
+       "{2E1D1D5A-0002-4000-8000-000000000002}"
+      ],
+      [
+       "Index",
+       "DWord",
+       2
+      ],
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    }
+   ],
+   "sigs": {},
+   "tasks": [],
+   "errors": [],
+   "items": []
+  },
+  {
+   "label": "memory integrity told to block the driver of a security product",
+   "cls": "positive",
+   "src": "Yarden Shafir, OffensiveCon 2023",
+   "admin": true,
+   "reg": [
+    {
+     "key": "HKLM\\SYSTEM\\CurrentControlSet\\Control\\CI",
+     "values": [
+      [
+       "HVCIDisallowedImages",
+       "MultiString",
+       [
+        "WdBoot.sys",
+        "sysmondrv.sys"
+       ]
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows\\Defrag",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows\\Defrag\\ScheduledDefrag",
+     "values": [
+      [
+       "Id",
+       "String",
+       "{2E1D1D5A-0001-4000-8000-000000000001}"
+      ],
+      [
+       "Index",
+       "DWord",
+       3
+      ],
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\GoogleUpdateTaskMachineCore",
+     "values": [
+      [
+       "Id",
+       "String",
+       "{2E1D1D5A-0002-4000-8000-000000000002}"
+      ],
+      [
+       "Index",
+       "DWord",
+       2
+      ],
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    }
+   ],
+   "sigs": {},
+   "tasks": [],
+   "errors": [],
+   "items": [
+    {
+     "Kind": "Persistence",
+     "Name": "Drivers blocked by memory integrity: WdBoot.sys",
+     "Location": "HKLM\\SYSTEM\\CurrentControlSet\\Control\\CI [HVCIDisallowedImages]",
+     "Command": "WdBoot.sys",
+     "State": "",
+     "Score": 0,
+     "Severity": "High",
+     "FindingText": "PERS-ASEP",
+     "ActionText": "",
+     "Origin": "",
+     "PathClass": "",
+     "NonDefault": true,
+     "Action": null
+    },
+    {
+     "Kind": "Persistence",
+     "Name": "Drivers blocked by memory integrity: sysmondrv.sys",
+     "Location": "HKLM\\SYSTEM\\CurrentControlSet\\Control\\CI [HVCIDisallowedImages]",
+     "Command": "sysmondrv.sys",
+     "State": "",
+     "Score": 0,
+     "Severity": "High",
+     "FindingText": "PERS-ASEP",
+     "ActionText": "",
+     "Origin": "",
+     "PathClass": "",
+     "NonDefault": true,
+     "Action": null
+    }
+   ]
+  },
+  {
+   "label": "memory integrity block list in a subkey of CI",
+   "cls": "variation",
+   "src": "",
+   "admin": true,
+   "reg": [
+    {
+     "key": "HKLM\\SYSTEM\\CurrentControlSet\\Control\\CI\\Policy",
+     "values": [
+      [
+       "HVCIDisallowedImages",
+       "String",
+       "edrsensor.sys"
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows\\Defrag",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows\\Defrag\\ScheduledDefrag",
+     "values": [
+      [
+       "Id",
+       "String",
+       "{2E1D1D5A-0001-4000-8000-000000000001}"
+      ],
+      [
+       "Index",
+       "DWord",
+       3
+      ],
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\GoogleUpdateTaskMachineCore",
+     "values": [
+      [
+       "Id",
+       "String",
+       "{2E1D1D5A-0002-4000-8000-000000000002}"
+      ],
+      [
+       "Index",
+       "DWord",
+       2
+      ],
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    }
+   ],
+   "sigs": {},
+   "tasks": [],
+   "errors": [],
+   "items": [
+    {
+     "Kind": "Persistence",
+     "Name": "Drivers blocked by memory integrity: Policy: edrsensor.sys",
+     "Location": "HKLM\\SYSTEM\\CurrentControlSet\\Control\\CI\\Policy [HVCIDisallowedImages]",
+     "Command": "edrsensor.sys",
+     "State": "",
+     "Score": 0,
+     "Severity": "High",
+     "FindingText": "PERS-ASEP",
+     "ActionText": "",
+     "Origin": "",
+     "PathClass": "",
+     "NonDefault": true,
+     "Action": null
+    }
+   ]
+  },
+  {
+   "label": "code integrity keys as Windows 11 24H2 has them",
+   "cls": "negative",
+   "src": "",
+   "admin": true,
+   "reg": [
+    {
+     "key": "HKLM\\SYSTEM\\CurrentControlSet\\Control\\CI\\Config",
+     "values": [
+      [
+       "VulnerableDriverBlocklistEnable",
+       "DWord",
+       1
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SYSTEM\\CurrentControlSet\\Control\\CI\\Policy",
+     "values": [
+      [
+       "VerifiedAndReputablePolicyState",
+       "DWord",
+       0
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SYSTEM\\CurrentControlSet\\Control\\CI\\Protected",
+     "values": []
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows\\Defrag",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows\\Defrag\\ScheduledDefrag",
+     "values": [
+      [
+       "Id",
+       "String",
+       "{2E1D1D5A-0001-4000-8000-000000000001}"
+      ],
+      [
+       "Index",
+       "DWord",
+       3
+      ],
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\GoogleUpdateTaskMachineCore",
+     "values": [
+      [
+       "Id",
+       "String",
+       "{2E1D1D5A-0002-4000-8000-000000000002}"
+      ],
+      [
+       "Index",
+       "DWord",
+       2
+      ],
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    }
+   ],
+   "sigs": {},
+   "tasks": [],
+   "errors": [],
+   "items": []
   }
  ]
 }
