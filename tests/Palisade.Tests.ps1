@@ -2065,8 +2065,8 @@ Describe 'Reads that fail are said, never taken as safe (1.13.0)' {
         Get-PlOsArch | Should -BeExactly $(if ($env:PROCESSOR_ARCHITEW6432) { $env:PROCESSOR_ARCHITEW6432 } else { [string]$env:PROCESSOR_ARCHITECTURE })
     }
     It 'applies a setting that came with an update only from that update on: build <Build>.<Ubr> is <Applies>' -TestCases @(
-        @{ Build = 22631; Ubr = 9000; Applies = $false; Reason = 'Requires Windows 11 24H2 (build 26100) or later; this PC runs build 22631' }
-        @{ Build = 26100; Ubr = 4769; Applies = $false; Reason = 'Requires build 26100.4770 or later, an update of Windows 11 24H2; this PC runs build 26100.4769' }
+        @{ Build = 22631; Ubr = 9000; Applies = $false; Reason = 'Requires Windows 11 24H2 / LTSC 2024 (build 26100) or later; this PC runs build 22631' }
+        @{ Build = 26100; Ubr = 4769; Applies = $false; Reason = 'Requires build 26100.4770 or later, an update of Windows 11 24H2 / LTSC 2024; this PC runs build 26100.4769' }
         @{ Build = 26100; Ubr = 4770; Applies = $true; Reason = '' }
         @{ Build = 26200; Ubr = 100; Applies = $true; Reason = '' }
         @{ Build = 28000; Ubr = 1; Applies = $true; Reason = '' }
