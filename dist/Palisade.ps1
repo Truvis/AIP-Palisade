@@ -26,14 +26,15 @@
     the content of a default Windows. It reads scheduled tasks hidden from Task Scheduler, Store apps
     with how each was signed, and installed software that no longer gets security updates.
 
-    In the window, a setting is switched from its list: every row of the Security settings, Quick
-    hardening and Top findings lists has a Hardened tick box, and a double-click or Enter does the same as
-    the box. A review shows the one change first; after Apply the row is read again in place. A box that
-    cannot be clicked says why when the pointer is on it. Alt+Enter or a right-click opens a row of any
-    list: what it is, its current state, and every way to change it, each with the value it would write or
-    the reason it is not available now. A row Palisade only reads says where it is changed and opens that
-    Windows page. A double-click on a finding goes to the items its check flagged, and every command that
-    shows items elsewhere in the window selects them there.
+    In the window, settings are changed from their lists: every row of the Security settings, Quick
+    hardening and Top findings lists has a Hardened tick box. A click ticks or unticks it and writes
+    nothing; a bar at the bottom counts the ticks, and Review and apply shows every ticked change in one
+    review. After Apply the rows are read again in place. A box that cannot be clicked says why when the
+    pointer is on it. A double-click, Enter or Alt+Enter on a row of any list opens its details window:
+    what it is, its current state, and every way to change it, each with the value it would write or the
+    reason it is not available now; a right-click offers the same as a menu. A row Palisade only reads says
+    where it is changed and opens that Windows page, and every command that shows items elsewhere in the
+    window selects them there.
 
     The window comes in nine themes, three light (Light, Sand, Ocean) and six dark (Graphite, Midnight,
     Forest, and the playful Cyberpunk, Starship and Phosphor), and takes Light or Graphite after the Windows
@@ -265,7 +266,7 @@
     Show the version, the build, the SHA-256 of the file and where the journal and the reports are kept.
 
 .NOTES
-    Version : 1.13.1
+    Version : 1.14.0
     Copyright (c) 2026 TRUValue Information Security
     License : MIT License
     Website : https://truv.is
@@ -351,7 +352,7 @@ if ($PSVersionTable.PSEdition -ne 'Core' -and $env:PSModulePath) {
     $plModulePath = Get-PlDesktopModulePath -Path $env:PSModulePath -ShellHome $PSHOME
     if ($plModulePath -ne $env:PSModulePath) { $script:PlModulePathWas = $env:PSModulePath; $env:PSModulePath = $plModulePath }
 }
-$script:PlVersion = '1.13.1'
+$script:PlVersion = '1.14.0'
 $script:PlToolName = 'Palisade'
 $script:PlCompany = 'TRUValue Information Security'
 $script:PlCopyrightYear = '2026'
@@ -13005,12 +13006,15 @@ function Invoke-PlWorkerJob {
     }
     $items = @()
     if ($Job -eq 'PlanChecks') { $items = @(New-PlPlan -CheckIds @($a['CheckIds']) -Mode ([string]$a['Mode']) -Source ([string]$a['Source'])) }
+    elseif ($Job -eq 'PlanTicks') {
+        $items = @(foreach ($g in @($a['Groups'])) { New-PlPlan -CheckIds @($g['CheckIds']) -Mode ([string]$g['Mode']) -Source ([string]$g['Source']) })
+    }
     elseif ($Job -eq 'PlanProfile') { $items = @(New-PlProfilePlan -Profile $a['Profile']) }
     elseif ($Job -eq 'PlanActions') { $items = @(New-PlActionPlan -Actions @($a['Actions']) -Source ([string]$a['Source'])) }
     elseif ($Job -eq 'PlanJournal') { $items = @(New-PlPlanFromJournal -Records @($a['Records']) -Mode ([string]$a['Mode']) -AllowUntrusted:([bool]$a['AllowUntrusted']) -SourceFile ([string]$a['SourceFile'])) }
     else { throw "Unknown job '$Job'." }
     $ids = Get-PlUniqueStrings @($items | Where-Object { $_.CheckId } | ForEach-Object { $_.CheckId })
-    Send-PlMessage -Type 'PlanReady' -Data @{ Items = $items; Title = [string]$a['Title']; Label = [string]$a['Label']; RecheckIds = $ids; Quick = [string]$a['Quick']; CheckIds = @($a['CheckIds'] | Where-Object { $_ }) }
+    Send-PlMessage -Type 'PlanReady' -Data @{ Items = $items; Title = [string]$a['Title']; Label = [string]$a['Label']; RecheckIds = $ids; Quick = [string]$a['Quick']; CheckIds = @($a['CheckIds'] | Where-Object { $_ }); Ticked = [bool]$a['Ticked'] }
 }
 $script:PlBusyWhy = 'Another task is running. Wait for it to finish.'
 $script:PlTierNotes = @{
@@ -13040,9 +13044,12 @@ $script:PlSwitchText = @{
     NoOff         = 'The Windows default also meets this recommendation, so there is no off position. Open the row to see its values or to return it to the default.'
     AtDefault     = 'This is what Windows does by default, and it meets the recommendation, so there is nothing to switch off.'
     NoDefault     = 'Windows has no documented default for this setting, so there is nothing to switch back to. A change Palisade made is undone on the Changes tab.'
-    TickRec       = 'Tick to set the recommended value.'
-    UntickDefault = 'Untick to go back to the Windows default.'
-    UntickOff     = 'Untick to switch this protection off.'
+    TickRec       = 'Tick it, then Review and apply, to set the recommended value.'
+    UntickDefault = 'Untick it, then Review and apply, to go back to the Windows default.'
+    UntickOff     = 'Untick it, then Review and apply, to switch this protection off.'
+    TickedHarden  = 'Ticked: set to the recommended value when you click Review and apply. Click again to leave it as it is.'
+    TickedDefault = 'Unticked: back to the Windows default when you click Review and apply. Click again to leave it as it is.'
+    TickedOff     = 'Unticked: switched off when you click Review and apply. Click again to leave it as it is.'
 }
 $script:PlNoItemsWhy = @{
     Pass       = 'The last scan flagged nothing for this check, so there is no item to show.'
@@ -14238,8 +14245,8 @@ $script:PlMainXaml = @'
     <!--PL-BASE-STYLES-->
     <Style TargetType="Button" BasedOn="{StaticResource PlButton}">
       <Setter Property="Padding" Value="12,6"/>
-      <Setter Property="Margin" Value="0,0,8,0"/>
-      <Setter Property="MinWidth" Value="70"/>
+      <Setter Property="Margin" Value="0,4,8,4"/>
+      <Setter Property="MinWidth" Value="80"/>
     </Style>
     <Style x:Key="Primary" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
       <Setter Property="Background" Value="{DynamicResource Pl.PrimaryBg}"/>
@@ -14250,11 +14257,10 @@ $script:PlMainXaml = @'
     <Style x:Key="Icon" TargetType="TextBlock">
       <Setter Property="FontFamily" Value="Segoe Fluent Icons, Segoe MDL2 Assets"/>
       <Setter Property="FontSize" Value="14"/>
-      <Setter Property="Margin" Value="0,0,7,0"/>
+      <Setter Property="Margin" Value="0,0,6,0"/>
       <Setter Property="VerticalAlignment" Value="Center"/>
     </Style>
     <Style x:Key="TabIcon" TargetType="TextBlock" BasedOn="{StaticResource Icon}">
-      <Setter Property="Margin" Value="0,0,6,0"/>
       <Setter Property="Foreground" Value="{DynamicResource Pl.Accent}"/>
     </Style>
     <Style TargetType="DataGrid" BasedOn="{StaticResource PlDataGrid}">
@@ -14291,10 +14297,13 @@ $script:PlMainXaml = @'
       <Setter Property="ToolTipService.ShowDuration" Value="60000"/>
       <Setter Property="ToolTipService.InitialShowDelay" Value="700"/>
     </Style>
-    <!-- The Hardened tick box of a setting row. It shows what the last read found; a click runs the switch of the
-         row (Invoke-PlSwitchClick), and the tooltip says what that writes or why the box cannot be clicked. -->
+    <!-- The Hardened tick box of a setting row. It shows what the last read found, or the position it is ticked to:
+         a click ticks or unticks it (Invoke-PlSwitchClick) and writes nothing, and a frame marks a tick that
+         Review and apply has not made yet. The tooltip says what a click does or why the box cannot be clicked. -->
     <DataTemplate x:Key="SwitchCell">
-      <CheckBox IsChecked="{Binding SwitchOn, Mode=OneWay, FallbackValue=False}" IsEnabled="{Binding SwitchCan, Mode=OneWay, FallbackValue=False}" ToolTip="{Binding SwitchTip}" ToolTipService.ShowOnDisabled="True" ToolTipService.ShowDuration="60000" HorizontalAlignment="Center" VerticalAlignment="Center" AutomationProperties.Name="Hardened" AutomationProperties.HelpText="{Binding SwitchTip}"/>
+      <Border BorderBrush="{DynamicResource Pl.Brand}" BorderThickness="{Binding SwitchEdge, Mode=OneWay, FallbackValue=0}" CornerRadius="3" Padding="4,2" HorizontalAlignment="Center" VerticalAlignment="Center">
+        <CheckBox IsChecked="{Binding SwitchShow, Mode=OneWay, FallbackValue=False}" IsEnabled="{Binding SwitchCan, Mode=OneWay, FallbackValue=False}" ToolTip="{Binding SwitchHint}" ToolTipService.ShowOnDisabled="True" ToolTipService.ShowDuration="60000" VerticalAlignment="Center" AutomationProperties.Name="Hardened" AutomationProperties.HelpText="{Binding SwitchHint}"/>
+      </Border>
     </DataTemplate>
     <Style x:Key="TipRow" TargetType="DataGridRow">
       <Setter Property="ToolTip" Value="{Binding Tip}"/>
@@ -14326,10 +14335,10 @@ $script:PlMainXaml = @'
   </Window.Resources>
   <!--PL-FRAME-HEAD-->
   <DockPanel>
-    <Border DockPanel.Dock="Top" Background="{DynamicResource Pl.Header}" Padding="18,12">
+    <Border DockPanel.Dock="Top" Background="{DynamicResource Pl.Header}" Padding="16,12">
       <DockPanel>
-        <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" VerticalAlignment="Center">
-          <CheckBox x:Name="ChkSkipInv" ToolTip="Scan security settings only and skip the running and persistence inventory. Faster; the Running &amp; persistence tab stays empty." Content="Settings only (skip inventory)" Foreground="{DynamicResource Pl.HeaderFg}" VerticalAlignment="Center" Margin="0,0,10,0"/>
+        <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" VerticalAlignment="Center" Margin="0,0,-8,0">
+          <CheckBox x:Name="ChkSkipInv" ToolTip="Scan security settings only and skip the running and persistence inventory. Faster; the Running &amp; persistence tab stays empty." Content="Settings only (skip inventory)" Foreground="{DynamicResource Pl.HeaderFg}" VerticalAlignment="Center" Margin="0,0,12,0"/>
           <Button x:Name="BtnScan" ToolTip="Read every check and list what is running and persisting. Read-only: nothing on this PC is changed." AutomationProperties.Name="Scan" Style="{StaticResource Primary}"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE721;"/><TextBlock Text="Scan" VerticalAlignment="Center"/></StackPanel></Button>
           <Button x:Name="BtnExport" ToolTip="Save a report of the last scan: the full report or the parts you choose, as HTML, Markdown, text, CSV or JSON. Read-only." AutomationProperties.Name="Export report..."><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE74E;"/><TextBlock Text="Export report..." VerticalAlignment="Center"/></StackPanel></Button>
           <Button x:Name="BtnDataDir" ToolTip="Open the data folder that holds the change journal, reports, snapshots and the log." AutomationProperties.Name="Data folder"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE838;"/><TextBlock Text="Data folder" VerticalAlignment="Center"/></StackPanel></Button>
@@ -14337,7 +14346,7 @@ $script:PlMainXaml = @'
           <Button x:Name="BtnAbout" ToolTip="Show the version, the build, the SHA-256 of this file, where the data is kept and the everyday command lines." AutomationProperties.Name="About"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE946;"/><TextBlock Text="About" VerticalAlignment="Center"/></StackPanel></Button>
         </StackPanel>
         <DockPanel>
-          <Path x:Name="ImgLogo" DockPanel.Dock="Left" Width="32" Height="38" Margin="0,0,10,0" Stretch="Uniform" VerticalAlignment="Center" Fill="{DynamicResource Pl.Brand}"/>
+          <Path x:Name="ImgLogo" DockPanel.Dock="Left" Width="32" Height="38" Margin="0,0,12,0" Stretch="Uniform" VerticalAlignment="Center" Fill="{DynamicResource Pl.Brand}"/>
           <StackPanel Orientation="Vertical">
             <TextBlock Text="PALISADE" Foreground="{DynamicResource Pl.Brand}" FontSize="20" FontWeight="Bold"/>
             <TextBlock x:Name="TxtHost" Foreground="{DynamicResource Pl.HeaderFg}" TextWrapping="Wrap"/>
@@ -14345,23 +14354,31 @@ $script:PlMainXaml = @'
         </DockPanel>
       </DockPanel>
     </Border>
-    <Border DockPanel.Dock="Bottom" Background="{DynamicResource Pl.Bar}" Padding="14,7">
+    <Border DockPanel.Dock="Bottom" Background="{DynamicResource Pl.Bar}" Padding="12,6">
       <DockPanel>
         <ComboBox x:Name="CmbTheme" DockPanel.Dock="Right" Width="136" Margin="6,0,0,0" ToolTip="Choose the look of the window: follow the Windows app mode (light or dark), or always one theme: Light, Sand and Ocean are light; Graphite, Midnight and Forest are dark, and so are Cyberpunk (neon on night violet), Starship (a bridge console: orange and lavender on black) and Phosphor (a green-screen terminal). It applies at once and lasts until Palisade closes; -Theme sets it at start." AutomationProperties.Name="Theme"/>
-        <TextBlock x:Name="TxtTheme" DockPanel.Dock="Right" Text="Theme" VerticalAlignment="Center" Margin="14,0,0,0"/>
+        <TextBlock x:Name="TxtTheme" DockPanel.Dock="Right" Text="Theme" VerticalAlignment="Center" Margin="12,0,0,0"/>
         <ProgressBar x:Name="Prog" Width="280" Height="14" DockPanel.Dock="Right" VerticalAlignment="Center" Minimum="0" Maximum="100"/>
-        <Button x:Name="BtnStop" DockPanel.Dock="Right" Visibility="Collapsed" Margin="0,0,10,0" ToolTip="Stop the scan or re-check that is running, after the check it is reading now. Nothing on this PC is changed, and the window keeps the answers it had before." AutomationProperties.Name="Stop"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE711;"/><TextBlock Text="Stop" VerticalAlignment="Center"/></StackPanel></Button>
+        <Button x:Name="BtnStop" DockPanel.Dock="Right" Visibility="Collapsed" Margin="0,0,12,0" ToolTip="Stop the scan or re-check that is running, after the check it is reading now. Nothing on this PC is changed, and the window keeps the answers it had before." AutomationProperties.Name="Stop"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE711;"/><TextBlock Text="Stop" VerticalAlignment="Center"/></StackPanel></Button>
         <TextBlock x:Name="TxtStatus" Text="Ready." VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+      </DockPanel>
+    </Border>
+    <!-- The ticked changes of the Hardened boxes, shown while there are any (Update-PlTickBar). -->
+    <Border x:Name="BarTicks" DockPanel.Dock="Bottom" Visibility="Collapsed" Background="{DynamicResource Pl.Card}" BorderBrush="{DynamicResource Pl.Brand}" BorderThickness="4,0,0,0" Padding="12,4,4,4">
+      <DockPanel>
+        <Button x:Name="BtnTickClear" DockPanel.Dock="Right" ToolTip="Take every tick away. Nothing on this PC is changed." AutomationProperties.Name="Clear ticks"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE8E6;"/><TextBlock Text="Clear ticks" VerticalAlignment="Center"/></StackPanel></Button>
+        <Button x:Name="BtnTickReview" DockPanel.Dock="Right" Style="{StaticResource Primary}" ToolTip="Plan every ticked change and show them in one review, with the value before and after. Nothing is written until you click Apply there, and Cancel keeps the ticks." AutomationProperties.Name="Review and apply..."><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE8FF;"/><TextBlock Text="Review and apply..." VerticalAlignment="Center"/></StackPanel></Button>
+        <TextBlock x:Name="TxtTicks" VerticalAlignment="Center" TextWrapping="Wrap" Margin="0,0,12,0"/>
       </DockPanel>
     </Border>
     <TabControl x:Name="Tabs" Margin="12">
       <TabItem AutomationProperties.Name="Overview"><TabItem.Header><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource TabIcon}" Text="&#xE80F;"/><TextBlock Text="Overview" VerticalAlignment="Center"/></StackPanel></TabItem.Header>
-        <Grid Margin="14">
+        <Grid Margin="12">
           <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
           <WrapPanel x:Name="Cards" Grid.Row="0"/>
-          <GroupBox Grid.Row="1" Margin="0,14,0,14" Header="Hardening profiles: pick one, preview the changes, then approve them">
+          <GroupBox Grid.Row="1" Margin="0,4,0,12" Header="Hardening profiles: pick one, preview the changes, then approve them">
             <DockPanel>
-              <StackPanel DockPanel.Dock="Right" Orientation="Vertical" Margin="8,0,0,0">
+              <StackPanel DockPanel.Dock="Right" Orientation="Vertical" Margin="12,-4,-8,0">
                 <Button x:Name="BtnProfilePreview" ToolTip="Build the plan for the selected profile and open the review: every change with its before and after values and side effects. Nothing changes until you approve it." AutomationProperties.Name="Preview profile changes..." Style="{StaticResource Primary}"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE8FF;"/><TextBlock Text="Preview changes..." VerticalAlignment="Center"/></StackPanel></Button>
                 <Button x:Name="BtnProfileOpen" ToolTip="Load a profile file (.json, format palisade.profile/1) from anywhere, check it and preview its changes. Profile files can only pick checks Palisade already has." AutomationProperties.Name="Load profile file..."><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE8E5;"/><TextBlock Text="Load profile file..." VerticalAlignment="Center"/></StackPanel></Button>
                 <Button x:Name="BtnProfileFolder" ToolTip="Open the Profiles folder in the data folder. Profile files saved there, or in the profiles folder next to Palisade.ps1, appear in this list." AutomationProperties.Name="Open profiles folder"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE838;"/><TextBlock Text="Profiles folder" VerticalAlignment="Center"/></StackPanel></Button>
@@ -14380,10 +14397,10 @@ $script:PlMainXaml = @'
           </GroupBox>
           <Grid Grid.Row="2">
             <Grid.ColumnDefinitions><ColumnDefinition Width="3*"/><ColumnDefinition Width="2*"/></Grid.ColumnDefinitions>
-            <GroupBox Header="Top findings: tick a box or double-click a row to fix it (a review opens first); right-click for details" Grid.Column="0" Margin="0,0,14,0">
+            <GroupBox Header="Top findings: tick what to fix, then Review and apply at the bottom; double-click a row for its details" Grid.Column="0" Margin="0,0,12,0">
               <DataGrid x:Name="GridTop" RowStyle="{StaticResource CheckRow}">
                 <DataGrid.Columns>
-                  <DataGridTemplateColumn Header="Hardened" Width="70" SortMemberPath="SwitchOn" CellTemplate="{StaticResource SwitchCell}" ToolTipService.ToolTip="Ticked: every setting of the check has a value that passes. Tick the box to harden the setting, untick it to go back to the Windows default. A review shows the change first, and nothing is written until you click Apply. A greyed box cannot be switched here; point at it to see why."/>
+                  <DataGridTemplateColumn Header="Hardened" Width="70" SortMemberPath="SwitchOn" CellTemplate="{StaticResource SwitchCell}" ToolTipService.ToolTip="Ticked: every setting of the check has a value that passes. A click ticks or unticks the box and writes nothing: a frame marks the change, and Review and apply, in the bar at the bottom of the window, shows every ticked change in one review. Nothing is written until you click Apply there. A greyed box cannot be switched here; point at it to see why."/>
                   <DataGridTextColumn Header="Status" Binding="{Binding Status}" Width="60"/>
                   <DataGridTextColumn Header="Severity" Binding="{Binding Severity}" Width="65"/>
                   <DataGridTextColumn Header="ID" Binding="{Binding Id}" Width="105"/>
@@ -14407,26 +14424,26 @@ $script:PlMainXaml = @'
         </Grid>
       </TabItem>
       <TabItem AutomationProperties.Name="Security settings"><TabItem.Header><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource TabIcon}" Text="&#xEA18;"/><TextBlock Text="Security settings" VerticalAlignment="Center"/></StackPanel></TabItem.Header>
-        <Grid Margin="14">
+        <Grid Margin="12">
           <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="5"/><RowDefinition Height="240"/></Grid.RowDefinitions>
-          <WrapPanel Grid.Row="0" Margin="0,0,0,12">
-            <TextBlock Text="Search" VerticalAlignment="Center" Margin="0,0,4,0"/>
-            <TextBox x:Name="TxtCheckSearch" Width="180" Margin="0,0,10,0" VerticalContentAlignment="Center"/>
-            <TextBlock Text="Category" VerticalAlignment="Center" Margin="0,0,4,0"/>
-            <ComboBox x:Name="CmbCat" ToolTip="Show only the checks in one category." Width="200" Margin="0,0,10,0"/>
-            <TextBlock Text="Status" VerticalAlignment="Center" Margin="0,0,4,0"/>
-            <ComboBox x:Name="CmbStatus" ToolTip="Show only the checks with this status." Width="110" Margin="0,0,10,0"/>
-            <CheckBox x:Name="ChkChanged" ToolTip="Show only the checks whose current value differs from the Windows default." Content="Changed from Windows default" VerticalAlignment="Center" Margin="0,0,12,0"/>
+          <WrapPanel Grid.Row="0" Margin="0,-4,0,8">
+            <TextBlock Text="Search" VerticalAlignment="Center" Margin="0,4,6,4"/>
+            <TextBox x:Name="TxtCheckSearch" Width="180" Margin="0,4,12,4" VerticalContentAlignment="Center"/>
+            <TextBlock Text="Category" VerticalAlignment="Center" Margin="0,4,6,4"/>
+            <ComboBox x:Name="CmbCat" ToolTip="Show only the checks in one category." Width="200" Margin="0,4,12,4"/>
+            <TextBlock Text="Status" VerticalAlignment="Center" Margin="0,4,6,4"/>
+            <ComboBox x:Name="CmbStatus" ToolTip="Show only the checks with this status." Width="110" Margin="0,4,12,4"/>
+            <CheckBox x:Name="ChkChanged" ToolTip="Show only the checks whose current value differs from the Windows default." Content="Changed from Windows default" VerticalAlignment="Center" Margin="0,4,12,4"/>
             <Button x:Name="BtnCheckItem" ToolTip="Open the selected check: what it is, its current value, and every way to change it, each with the value it would write. The same as Alt+Enter on the row, or the first entry of its right-click menu." AutomationProperties.Name="Details and actions" Style="{StaticResource Primary}"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE8FF;"/><TextBlock Text="Details and actions" VerticalAlignment="Center"/></StackPanel></Button>
             <Button x:Name="BtnHarden" ToolTip="Plan the recommended value for the selected checks. A review shows before, after and side effects; nothing changes until you approve." AutomationProperties.Name="Harden selected..." Style="{StaticResource Primary}"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE72E;"/><TextBlock Text="Harden selected..." VerticalAlignment="Center"/></StackPanel></Button>
             <Button x:Name="BtnDefault" ToolTip="Plan a return to the Windows default for the selected checks. This can lower protection, so a review opens first." AutomationProperties.Name="Revert selected to Windows default..."><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE777;"/><TextBlock Text="Revert selected to Windows default..." VerticalAlignment="Center"/></StackPanel></Button>
             <Button x:Name="BtnRecheck" ToolTip="Read the selected checks again without a full scan. Read-only." AutomationProperties.Name="Re-check selected"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE72C;"/><TextBlock Text="Re-check selected" VerticalAlignment="Center"/></StackPanel></Button>
             <Button x:Name="BtnSaveProfile" ToolTip="Save the selected checks as a profile file (recommended values) so you can preview and apply the same set later, here or on another PC, from the window or with -Profile. Nothing on this PC changes." AutomationProperties.Name="Save selection as profile..."><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE74E;"/><TextBlock Text="Save as profile..." VerticalAlignment="Center"/></StackPanel></Button>
-            <TextBlock Text="To change one setting: tick or untick its Hardened box, double-click its row, or press Enter. A review shows the change before anything is written. A greyed box says why when you point at it. Alt+Enter, a right-click or Details opens everything else about the row. The buttons with &quot;selected&quot; act on every selected row." Foreground="{DynamicResource Pl.Muted}" VerticalAlignment="Center" TextWrapping="Wrap" Margin="4,4,0,0"/>
+            <TextBlock Text="To change settings: tick or untick their Hardened boxes, then click Review and apply in the bar at the bottom. One review shows every ticked change before anything is written. A greyed box says why when you point at it. A double-click, Enter or Details opens everything about a row, and a right-click lists its commands. The buttons with &quot;selected&quot; act on every selected row." Foreground="{DynamicResource Pl.Muted}" VerticalAlignment="Center" TextWrapping="Wrap" Margin="4,4,0,4"/>
           </WrapPanel>
           <DataGrid x:Name="GridChecks" Grid.Row="1" RowStyle="{StaticResource CheckRow}">
             <DataGrid.Columns>
-              <DataGridTemplateColumn Header="Hardened" Width="70" SortMemberPath="SwitchOn" CellTemplate="{StaticResource SwitchCell}" ToolTipService.ToolTip="Ticked: every setting of the check has a value that passes. Tick the box to harden the setting, untick it to go back to the Windows default. A review shows the change first, and nothing is written until you click Apply. A greyed box cannot be switched here; point at it to see why."/>
+              <DataGridTemplateColumn Header="Hardened" Width="70" SortMemberPath="SwitchOn" CellTemplate="{StaticResource SwitchCell}" ToolTipService.ToolTip="Ticked: every setting of the check has a value that passes. A click ticks or unticks the box and writes nothing: a frame marks the change, and Review and apply, in the bar at the bottom of the window, shows every ticked change in one review. Nothing is written until you click Apply there. A greyed box cannot be switched here; point at it to see why."/>
               <DataGridTextColumn Header="Status" Binding="{Binding Status}" Width="62"/>
               <DataGridTextColumn Header="Severity" Binding="{Binding Severity}" Width="62"/>
               <DataGridTextColumn Header="ID" Binding="{Binding Id}" Width="105"/>
@@ -14457,13 +14474,13 @@ $script:PlMainXaml = @'
         </Grid>
       </TabItem>
       <TabItem AutomationProperties.Name="Quick hardening"><TabItem.Header><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource TabIcon}" Text="&#xE945;"/><TextBlock Text="Quick hardening" VerticalAlignment="Center"/></StackPanel></TabItem.Header>
-        <Grid Margin="14">
+        <Grid Margin="12">
           <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
-          <TextBlock Grid.Row="0" TextWrapping="Wrap" Margin="0,0,0,8" Foreground="{DynamicResource Pl.Muted}"
-            Text="Each switch reflects the last scan. Ticking a box sets the hardened value. Unticking returns the setting to the Windows default, or turns the feature back on (Remote Desktop, for example). A box that is greyed out has no off position, because Windows passes the check by default, or cannot be switched right now: point at it for the reason. Every switch opens a before/after review first and is written to the change journal, so it can be restored from the Changes tab. A double-click or Enter on a row does the same as its box; Alt+Enter or a right-click opens its details."/>
+          <TextBlock Grid.Row="0" TextWrapping="Wrap" Margin="0,0,0,12" Foreground="{DynamicResource Pl.Muted}"
+            Text="Each switch reflects the last scan. Ticking a box marks the setting for its hardened value; unticking marks it for the Windows default, or turns the feature back on (Remote Desktop, for example). Review and apply, in the bar at the bottom, shows every marked change in one before/after review, and each change is written to the change journal, so it can be restored from the Changes tab. A box that is greyed out has no off position, because Windows passes the check by default, or cannot be switched right now: point at it for the reason. A double-click or Enter on a row opens its details."/>
           <DataGrid x:Name="GridToggles" Grid.Row="1" RowStyle="{StaticResource CheckRow}" SelectionMode="Single">
             <DataGrid.Columns>
-              <DataGridTemplateColumn Header="Hardened" Width="70" SortMemberPath="SwitchOn" CellTemplate="{StaticResource SwitchCell}" ToolTipService.ToolTip="Ticked: every setting of the check has a value that passes. Tick the box to harden the setting, untick it to go back to the Windows default. A review shows the change first, and nothing is written until you click Apply. A greyed box cannot be switched here; point at it to see why."/>
+              <DataGridTemplateColumn Header="Hardened" Width="70" SortMemberPath="SwitchOn" CellTemplate="{StaticResource SwitchCell}" ToolTipService.ToolTip="Ticked: every setting of the check has a value that passes. A click ticks or unticks the box and writes nothing: a frame marks the change, and Review and apply, in the bar at the bottom of the window, shows every ticked change in one review. Nothing is written until you click Apply there. A greyed box cannot be switched here; point at it to see why."/>
               <DataGridTextColumn Header="Setting" Binding="{Binding Label}" Width="250"/>
               <DataGridTextColumn Header="Status" Binding="{Binding Status}" Width="60"/>
               <DataGridTextColumn Header="Severity" Binding="{Binding Severity}" Width="62"/>
@@ -14476,21 +14493,21 @@ $script:PlMainXaml = @'
         </Grid>
       </TabItem>
       <TabItem AutomationProperties.Name="Running &amp; persistence"><TabItem.Header><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource TabIcon}" Text="&#xE7C4;"/><TextBlock Text="Running &amp; persistence" VerticalAlignment="Center"/></StackPanel></TabItem.Header>
-        <Grid Margin="14">
+        <Grid Margin="12">
           <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="5"/><RowDefinition Height="200"/></Grid.RowDefinitions>
-          <WrapPanel Grid.Row="0" Margin="0,0,0,12">
-            <TextBlock Text="Search" VerticalAlignment="Center" Margin="0,0,4,0"/>
-            <TextBox x:Name="TxtInvSearch" Width="180" Margin="0,0,10,0" VerticalContentAlignment="Center"/>
-            <TextBlock Text="Kind" VerticalAlignment="Center" Margin="0,0,4,0"/>
-            <ComboBox x:Name="CmbKind" ToolTip="Show only one kind of item, such as services, drivers, scheduled tasks or autostart entries." Width="120" Margin="0,0,10,0"/>
-            <CheckBox x:Name="ChkNonDefault" ToolTip="Hide items that ship with Windows and are expected to be there." Content="Not default Windows only" VerticalAlignment="Center" Margin="0,0,10,0" IsChecked="True"/>
-            <CheckBox x:Name="ChkFlagged" ToolTip="Show only items flagged with severity Low or higher." Content="Flagged only (Low and above)" VerticalAlignment="Center" Margin="0,0,14,0"/>
+          <WrapPanel Grid.Row="0" Margin="0,-4,0,8">
+            <TextBlock Text="Search" VerticalAlignment="Center" Margin="0,4,6,4"/>
+            <TextBox x:Name="TxtInvSearch" Width="180" Margin="0,4,12,4" VerticalContentAlignment="Center"/>
+            <TextBlock Text="Kind" VerticalAlignment="Center" Margin="0,4,6,4"/>
+            <ComboBox x:Name="CmbKind" ToolTip="Show only one kind of item, such as services, drivers, scheduled tasks or autostart entries." Width="120" Margin="0,4,12,4"/>
+            <CheckBox x:Name="ChkNonDefault" ToolTip="Hide items that ship with Windows and are expected to be there." Content="Not default Windows only" VerticalAlignment="Center" Margin="0,4,12,4" IsChecked="True"/>
+            <CheckBox x:Name="ChkFlagged" ToolTip="Show only items flagged with severity Low or higher." Content="Flagged only (Low and above)" VerticalAlignment="Center" Margin="0,4,12,4"/>
             <Button x:Name="BtnInvItem" ToolTip="Open the selected item: what it is, why it is flagged, and every way to change it (disable, enable, remove, or the Windows console that does the rest). The same as double-clicking the row or pressing Enter." AutomationProperties.Name="Details and actions" Style="{StaticResource Primary}"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE8FF;"/><TextBlock Text="Details and actions" VerticalAlignment="Center"/></StackPanel></Button>
-            <ComboBox x:Name="CmbInvAction" ToolTip="Choose what to do with the selected item, such as disabling a service, task, autostart entry or firewall rule." Width="210" Margin="0,0,6,0"/>
+            <ComboBox x:Name="CmbInvAction" ToolTip="Choose what to do with the selected item, such as disabling a service, task, autostart entry or firewall rule." Width="210" Margin="0,4,8,4"/>
             <Button x:Name="BtnInvAction" ToolTip="Review the chosen action first. Disabling or removing an entry stops it from running and can break the software that installed it; every action is journaled and can be restored." AutomationProperties.Name="Review action..."><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE8FF;"/><TextBlock Text="Review action..." VerticalAlignment="Center"/></StackPanel></Button>
             <Button x:Name="BtnOpenLoc" ToolTip="Open the selected item's file location in File Explorer." AutomationProperties.Name="Open file location"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE838;"/><TextBlock Text="Open file location" VerticalAlignment="Center"/></StackPanel></Button>
             <Button x:Name="BtnCopyInv" ToolTip="Copy the details of the selected items to the clipboard." AutomationProperties.Name="Copy details"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE8C8;"/><TextBlock Text="Copy details" VerticalAlignment="Center"/></StackPanel></Button>
-            <TextBlock Text="To change one item: double-click its row, press Enter, or right-click it. The action list and Review action act on every selected row." Foreground="{DynamicResource Pl.Muted}" VerticalAlignment="Center" TextWrapping="Wrap" Margin="4,4,0,0"/>
+            <TextBlock Text="To change one item: double-click its row, press Enter, or right-click it. The action list and Review action act on every selected row." Foreground="{DynamicResource Pl.Muted}" VerticalAlignment="Center" TextWrapping="Wrap" Margin="4,4,0,4"/>
           </WrapPanel>
           <DataGrid x:Name="GridInv" Grid.Row="1" RowStyle="{StaticResource SevRow}">
             <DataGrid.Columns>
@@ -14510,9 +14527,9 @@ $script:PlMainXaml = @'
         </Grid>
       </TabItem>
       <TabItem AutomationProperties.Name="Changes"><TabItem.Header><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource TabIcon}" Text="&#xE81C;"/><TextBlock Text="Changes" VerticalAlignment="Center"/></StackPanel></TabItem.Header>
-        <Grid Margin="14">
+        <Grid Margin="12">
           <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="5"/><RowDefinition Height="*"/></Grid.RowDefinitions>
-          <WrapPanel Grid.Row="0">
+          <WrapPanel Grid.Row="0" Margin="0,-4,0,8">
             <Button x:Name="BtnJrnReload" ToolTip="Reload the change journal from disk and verify its hash chain." AutomationProperties.Name="Reload journal"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE72C;"/><TextBlock Text="Reload journal" VerticalAlignment="Center"/></StackPanel></Button>
             <Button x:Name="BtnJrnOpen" ToolTip="Open a change file exported from this or another PC, to restore or replay its entries." AutomationProperties.Name="Open change file..."><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE8E5;"/><TextBlock Text="Open change file..." VerticalAlignment="Center"/></StackPanel></Button>
             <Button x:Name="BtnEntryItem" ToolTip="Open the selected change (or, when no change is selected, the selected batch): what was written, and the commands that restore it or apply it again. The same as double-clicking the row or pressing Enter." AutomationProperties.Name="Details and actions"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE8FF;"/><TextBlock Text="Details and actions" VerticalAlignment="Center"/></StackPanel></Button>
@@ -14520,10 +14537,10 @@ $script:PlMainXaml = @'
             <Button x:Name="BtnReplay" ToolTip="Apply the selected recorded changes again, for example on another PC. A review opens first, and the original side effects come back." AutomationProperties.Name="Replay selected (re-apply)..."><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE7A6;"/><TextBlock Text="Replay selected (re-apply)..." VerticalAlignment="Center"/></StackPanel></Button>
             <Button x:Name="BtnJrnExport" ToolTip="Save the selected journal entries to a change file that can be replayed elsewhere." AutomationProperties.Name="Export selected..."><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE74E;"/><TextBlock Text="Export selected..." VerticalAlignment="Center"/></StackPanel></Button>
             <Button x:Name="BtnJrnReport" ToolTip="Open the HTML report of applied changes with their before and after values." AutomationProperties.Name="Open change report"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE9F9;"/><TextBlock Text="Open change report" VerticalAlignment="Center"/></StackPanel></Button>
-            <CheckBox x:Name="ChkAllowUntrusted" ToolTip="Allow restoring or replaying entries that fail the integrity or allowlist check. Use only with change files you trust." Content="Allow entries that fail the allowlist or integrity check (advanced)" VerticalAlignment="Center" Margin="10,0,0,0"/>
-            <TextBlock Text="Select a batch above to list its changes below. Double-click a batch or a change, press Enter, or right-click it for details and actions." Foreground="{DynamicResource Pl.Muted}" VerticalAlignment="Center" TextWrapping="Wrap" Margin="4,4,0,0"/>
+            <CheckBox x:Name="ChkAllowUntrusted" ToolTip="Allow restoring or replaying entries that fail the integrity or allowlist check. Use only with change files you trust." Content="Allow entries that fail the allowlist or integrity check (advanced)" VerticalAlignment="Center" Margin="4,4,12,4"/>
+            <TextBlock Text="Select a batch above to list its changes below. Double-click a batch or a change, press Enter, or right-click it for details and actions." Foreground="{DynamicResource Pl.Muted}" VerticalAlignment="Center" TextWrapping="Wrap" Margin="4,4,0,4"/>
           </WrapPanel>
-          <TextBlock x:Name="TxtJournal" Grid.Row="1" TextWrapping="Wrap" Margin="0,6,0,6"/>
+          <TextBlock x:Name="TxtJournal" Grid.Row="1" TextWrapping="Wrap" Margin="0,0,0,8"/>
           <DataGrid x:Name="GridBatches" Grid.Row="2" RowStyle="{StaticResource ResultRow}">
             <DataGrid.Columns>
               <DataGridTextColumn Header="Time (UTC)" Binding="{Binding Time}" Width="170"/>
@@ -14555,19 +14572,19 @@ $script:PlMainXaml = @'
         </Grid>
       </TabItem>
       <TabItem AutomationProperties.Name="Compare with reference"><TabItem.Header><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource TabIcon}" Text="&#xE8AB;"/><TextBlock Text="Compare with reference" VerticalAlignment="Center"/></StackPanel></TabItem.Header>
-        <Grid Margin="14">
+        <Grid Margin="12">
           <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
-          <WrapPanel Grid.Row="0">
+          <WrapPanel Grid.Row="0" Margin="0,-4,0,8">
             <Button x:Name="BtnSnapSave" ToolTip="Save this PC's settings and inventory as a reference snapshot. Read-only." AutomationProperties.Name="Save this PC as a reference..."><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE722;"/><TextBlock Text="Save this PC as a reference..." VerticalAlignment="Center"/></StackPanel></Button>
             <Button x:Name="BtnSnapCompare" ToolTip="Compare this PC with a saved reference snapshot and list what differs. Read-only." AutomationProperties.Name="Compare with a reference..." Style="{StaticResource Primary}"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE8AB;"/><TextBlock Text="Compare with a reference..." VerticalAlignment="Center"/></StackPanel></Button>
             <Button x:Name="BtnSnapExport" ToolTip="Export the listed differences to a CSV file." AutomationProperties.Name="Export differences..."><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE74E;"/><TextBlock Text="Export differences..." VerticalAlignment="Center"/></StackPanel></Button>
-            <TextBlock Text="Area" VerticalAlignment="Center" Margin="10,0,4,0"/>
-            <ComboBox x:Name="CmbSnapArea" ToolTip="Show only one area of differences." Width="130" Margin="0,0,10,0"/>
-            <TextBlock Text="Search" VerticalAlignment="Center" Margin="0,0,4,0"/>
-            <TextBox x:Name="TxtSnapSearch" Width="200" VerticalContentAlignment="Center"/>
-            <TextBlock Text="Double-click a difference, or press Enter, to open the check that writes that setting." Foreground="{DynamicResource Pl.Muted}" VerticalAlignment="Center" TextWrapping="Wrap" Margin="4,4,0,0"/>
+            <TextBlock Text="Area" VerticalAlignment="Center" Margin="4,4,6,4"/>
+            <ComboBox x:Name="CmbSnapArea" ToolTip="Show only one area of differences." Width="130" Margin="0,4,12,4"/>
+            <TextBlock Text="Search" VerticalAlignment="Center" Margin="0,4,6,4"/>
+            <TextBox x:Name="TxtSnapSearch" Width="200" Margin="0,4,12,4" VerticalContentAlignment="Center"/>
+            <TextBlock Text="Double-click a difference, or press Enter, to open the check that writes that setting." Foreground="{DynamicResource Pl.Muted}" VerticalAlignment="Center" TextWrapping="Wrap" Margin="4,4,0,4"/>
           </WrapPanel>
-          <TextBlock x:Name="TxtSnap" Grid.Row="1" TextWrapping="Wrap" Margin="0,6,0,6" Foreground="{DynamicResource Pl.Muted}"
+          <TextBlock x:Name="TxtSnap" Grid.Row="1" TextWrapping="Wrap" Margin="0,0,0,8" Foreground="{DynamicResource Pl.Muted}"
             Text="Microsoft does not publish a complete list of Windows defaults. To see every setting on this PC that differs from stock Windows, save a reference on a freshly installed Windows of the same build and edition (Save this PC as a reference), then compare this PC with that file. Settings, policy values, services, audit and security policy, Defender, firewall, optional features and scheduled tasks are compared."/>
           <DataGrid x:Name="GridDrift" Grid.Row="2" RowStyle="{StaticResource DriftRow}">
             <DataGrid.Columns>
@@ -14582,8 +14599,8 @@ $script:PlMainXaml = @'
         </Grid>
       </TabItem>
       <TabItem AutomationProperties.Name="Log"><TabItem.Header><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource TabIcon}" Text="&#xE8FD;"/><TextBlock Text="Log" VerticalAlignment="Center"/></StackPanel></TabItem.Header>
-        <DockPanel Margin="14">
-          <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="0,0,0,12">
+        <DockPanel Margin="12">
+          <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="0,-4,0,8">
             <Button x:Name="BtnOpenLog" ToolTip="Open the Palisade log file." AutomationProperties.Name="Open log file"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE8E5;"/><TextBlock Text="Open log file" VerticalAlignment="Center"/></StackPanel></Button>
           </StackPanel>
           <TextBox x:Name="TxtLog" IsReadOnly="True" FontFamily="Consolas" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto"/>
@@ -14601,10 +14618,16 @@ $script:PlReviewXaml = @'
   <Window.Resources>
     <!--PL-BASE-STYLES-->
     <Style TargetType="Button" BasedOn="{StaticResource PlButton}"><Setter Property="Padding" Value="12,6"/><Setter Property="Margin" Value="8,0,0,0"/><Setter Property="MinWidth" Value="80"/></Style>
+    <Style x:Key="Primary" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+      <Setter Property="Background" Value="{DynamicResource Pl.PrimaryBg}"/>
+      <Setter Property="Foreground" Value="{DynamicResource Pl.PrimaryFg}"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource Pl.PrimaryBorder}"/>
+      <Setter Property="FontWeight" Value="SemiBold"/>
+    </Style>
     <Style x:Key="Icon" TargetType="TextBlock">
       <Setter Property="FontFamily" Value="Segoe Fluent Icons, Segoe MDL2 Assets"/>
       <Setter Property="FontSize" Value="14"/>
-      <Setter Property="Margin" Value="0,0,7,0"/>
+      <Setter Property="Margin" Value="0,0,6,0"/>
       <Setter Property="VerticalAlignment" Value="Center"/>
     </Style>
     <Style TargetType="ToolTip" BasedOn="{StaticResource PlToolTip}">
@@ -14626,13 +14649,14 @@ $script:PlReviewXaml = @'
     </Style>
   </Window.Resources>
   <!--PL-FRAME-HEAD-->
-  <DockPanel Margin="14">
-    <TextBlock x:Name="TxtReviewHead" DockPanel.Dock="Top" TextWrapping="Wrap" FontSize="13" Margin="0,0,0,8"/>
-    <DockPanel DockPanel.Dock="Bottom" Margin="0,8,0,0">
+  <DockPanel Margin="12">
+    <TextBlock x:Name="TxtReviewTitle" DockPanel.Dock="Top" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap"/>
+    <TextBlock x:Name="TxtReviewHead" DockPanel.Dock="Top" TextWrapping="Wrap" Foreground="{DynamicResource Pl.Muted}" Margin="0,2,0,12"/>
+    <DockPanel DockPanel.Dock="Bottom" Margin="0,12,0,0">
       <StackPanel Orientation="Horizontal" DockPanel.Dock="Right">
         <Button x:Name="BtnSelAll" ToolTip="Tick every change except the ones that start unticked for safety (lockout risk, already configured, lowering protection from a change file, unreadable, untrusted) and the ones the plan ruled out. The same set as -Include * on the command line." AutomationProperties.Name="Select all"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE8B3;"/><TextBlock Text="Select all" VerticalAlignment="Center"/></StackPanel></Button>
         <Button x:Name="BtnSelNone" ToolTip="Untick every change." AutomationProperties.Name="Select none"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE8E6;"/><TextBlock Text="Select none" VerticalAlignment="Center"/></StackPanel></Button>
-        <Button x:Name="BtnApply" ToolTip="Apply the ticked changes. Each one is read back to verify it and recorded with its before and after values so it can be restored." AutomationProperties.Name="Apply selected" Background="{DynamicResource Pl.PrimaryBg}" Foreground="{DynamicResource Pl.PrimaryFg}" BorderBrush="{DynamicResource Pl.PrimaryBorder}" FontWeight="SemiBold"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE8FB;"/><TextBlock Text="Apply selected" VerticalAlignment="Center"/></StackPanel></Button>
+        <Button x:Name="BtnApply" ToolTip="Apply the ticked changes. Each one is read back to verify it and recorded with its before and after values so it can be restored." AutomationProperties.Name="Apply selected" Style="{StaticResource Primary}"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE8FB;"/><TextBlock Text="Apply selected" VerticalAlignment="Center"/></StackPanel></Button>
         <Button x:Name="BtnCancel" ToolTip="Close without changing anything." AutomationProperties.Name="Cancel" IsCancel="True"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE711;"/><TextBlock Text="Cancel" VerticalAlignment="Center"/></StackPanel></Button>
       </StackPanel>
       <CheckBox x:Name="ChkRestorePoint" ToolTip="Create a System Restore point before applying. It takes a moment and uses disk space, and it can roll back changes the journal cannot." Content="Create a System Restore point first" VerticalAlignment="Center" IsChecked="True"/>
@@ -14668,11 +14692,11 @@ $script:PlItemXaml = @'
         Title="Details and actions" Width="940" Height="740" MinWidth="700" MinHeight="480" WindowStartupLocation="CenterOwner" ShowInTaskbar="False" FontFamily="Segoe UI" FontSize="12" Background="{DynamicResource Pl.Win}" Foreground="{DynamicResource Pl.Text}">
   <Window.Resources>
     <!--PL-BASE-STYLES-->
-    <Style TargetType="Button" BasedOn="{StaticResource PlButton}"><Setter Property="Padding" Value="12,7"/><Setter Property="MinWidth" Value="80"/></Style>
+    <Style TargetType="Button" BasedOn="{StaticResource PlButton}"><Setter Property="Padding" Value="12,6"/><Setter Property="Margin" Value="8,0,0,0"/><Setter Property="MinWidth" Value="80"/></Style>
     <Style x:Key="Icon" TargetType="TextBlock">
       <Setter Property="FontFamily" Value="Segoe Fluent Icons, Segoe MDL2 Assets"/>
       <Setter Property="FontSize" Value="14"/>
-      <Setter Property="Margin" Value="0,0,7,0"/>
+      <Setter Property="Margin" Value="0,0,6,0"/>
       <Setter Property="VerticalAlignment" Value="Center"/>
     </Style>
     <Style TargetType="ToolTip" BasedOn="{StaticResource PlToolTip}">
@@ -14688,50 +14712,50 @@ $script:PlItemXaml = @'
   <DockPanel Margin="12">
     <StackPanel DockPanel.Dock="Top">
       <TextBlock x:Name="TxtItemTitle" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap"/>
-      <TextBlock x:Name="TxtItemSub" Foreground="{DynamicResource Pl.Muted}" TextWrapping="Wrap" Margin="0,2,0,8"/>
-      <Grid Margin="0,0,0,8">
+      <TextBlock x:Name="TxtItemSub" Foreground="{DynamicResource Pl.Muted}" TextWrapping="Wrap" Margin="0,2,0,12"/>
+      <Grid Margin="0,0,0,12">
         <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" MinWidth="120"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
         <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-        <TextBlock x:Name="TxtItemK1" Grid.Row="0" Grid.Column="0" Foreground="{DynamicResource Pl.Muted}" Margin="0,1,8,1"/>
-        <TextBlock x:Name="TxtItemV1" Grid.Row="0" Grid.Column="1" TextWrapping="Wrap" FontWeight="SemiBold" Margin="0,1,0,1"/>
-        <TextBlock x:Name="TxtItemK2" Grid.Row="1" Grid.Column="0" Foreground="{DynamicResource Pl.Muted}" Margin="0,1,8,1"/>
-        <TextBlock x:Name="TxtItemV2" Grid.Row="1" Grid.Column="1" TextWrapping="Wrap" FontWeight="SemiBold" Margin="0,1,0,1"/>
-        <TextBlock x:Name="TxtItemK3" Grid.Row="2" Grid.Column="0" Foreground="{DynamicResource Pl.Muted}" Margin="0,1,8,1"/>
-        <TextBlock x:Name="TxtItemV3" Grid.Row="2" Grid.Column="1" TextWrapping="Wrap" FontWeight="SemiBold" Margin="0,1,0,1"/>
+        <TextBlock x:Name="TxtItemK1" Grid.Row="0" Grid.Column="0" Foreground="{DynamicResource Pl.Muted}" Margin="0,2,12,2"/>
+        <TextBlock x:Name="TxtItemV1" Grid.Row="0" Grid.Column="1" TextWrapping="Wrap" FontWeight="SemiBold" Margin="0,2,0,2"/>
+        <TextBlock x:Name="TxtItemK2" Grid.Row="1" Grid.Column="0" Foreground="{DynamicResource Pl.Muted}" Margin="0,2,12,2"/>
+        <TextBlock x:Name="TxtItemV2" Grid.Row="1" Grid.Column="1" TextWrapping="Wrap" FontWeight="SemiBold" Margin="0,2,0,2"/>
+        <TextBlock x:Name="TxtItemK3" Grid.Row="2" Grid.Column="0" Foreground="{DynamicResource Pl.Muted}" Margin="0,2,12,2"/>
+        <TextBlock x:Name="TxtItemV3" Grid.Row="2" Grid.Column="1" TextWrapping="Wrap" FontWeight="SemiBold" Margin="0,2,0,2"/>
       </Grid>
     </StackPanel>
-    <DockPanel DockPanel.Dock="Bottom" Margin="0,10,0,0">
+    <DockPanel DockPanel.Dock="Bottom" Margin="0,12,0,0">
       <StackPanel Orientation="Horizontal" DockPanel.Dock="Right">
-        <Button x:Name="BtnItemCopy" Margin="6,0,0,0" ToolTip="Copy this window's text (the row, its commands and its details) to the clipboard." AutomationProperties.Name="Copy details"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE8C8;"/><TextBlock Text="Copy details" VerticalAlignment="Center"/></StackPanel></Button>
-        <Button x:Name="BtnItemClose" Margin="6,0,0,0" ToolTip="Close this window without changing anything." AutomationProperties.Name="Close" IsCancel="True" IsDefault="True"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE711;"/><TextBlock Text="Close" VerticalAlignment="Center"/></StackPanel></Button>
+        <Button x:Name="BtnItemCopy" ToolTip="Copy this window's text (the row, its commands and its details) to the clipboard." AutomationProperties.Name="Copy details"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE8C8;"/><TextBlock Text="Copy details" VerticalAlignment="Center"/></StackPanel></Button>
+        <Button x:Name="BtnItemClose" ToolTip="Close this window without changing anything." AutomationProperties.Name="Close" IsCancel="True" IsDefault="True"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE711;"/><TextBlock Text="Close" VerticalAlignment="Center"/></StackPanel></Button>
       </StackPanel>
       <TextBlock x:Name="TxtItemHint" VerticalAlignment="Center" Foreground="{DynamicResource Pl.Muted}" TextWrapping="Wrap"/>
     </DockPanel>
-    <GroupBox DockPanel.Dock="Top" Header="What you can do" Margin="0,0,0,8">
+    <GroupBox DockPanel.Dock="Top" Header="What you can do" Margin="0,0,0,12">
       <StackPanel Margin="4">
-        <DockPanel Margin="0,3,0,3">
-          <Button x:Name="BtnItemAct1" DockPanel.Dock="Left" Width="330" HorizontalContentAlignment="Left" VerticalAlignment="Top" Visibility="Collapsed" ToolTip="Runs this command. Anything that changes this PC opens a review first." AutomationProperties.Name="Command 1"><StackPanel Orientation="Horizontal"><TextBlock x:Name="TxtItemIcon1" Style="{StaticResource Icon}" Text="&#xE8FB;"/><TextBlock x:Name="TxtItemLabel1" Text="Command" VerticalAlignment="Center"/></StackPanel></Button>
-          <TextBlock x:Name="TxtItemWhy1" TextWrapping="Wrap" VerticalAlignment="Center" Margin="10,0,0,0" Visibility="Collapsed"/>
+        <DockPanel>
+          <Button x:Name="BtnItemAct1" DockPanel.Dock="Left" Width="330" Margin="0,4,0,4" HorizontalContentAlignment="Left" VerticalAlignment="Top" Visibility="Collapsed" ToolTip="Runs this command. Anything that changes this PC opens a review first." AutomationProperties.Name="Command 1"><StackPanel Orientation="Horizontal"><TextBlock x:Name="TxtItemIcon1" Style="{StaticResource Icon}" Text="&#xE8FB;"/><TextBlock x:Name="TxtItemLabel1" Text="Command" VerticalAlignment="Center"/></StackPanel></Button>
+          <TextBlock x:Name="TxtItemWhy1" TextWrapping="Wrap" VerticalAlignment="Center" Margin="12,0,0,0" Visibility="Collapsed"/>
         </DockPanel>
-        <DockPanel Margin="0,3,0,3">
-          <Button x:Name="BtnItemAct2" DockPanel.Dock="Left" Width="330" HorizontalContentAlignment="Left" VerticalAlignment="Top" Visibility="Collapsed" ToolTip="Runs this command. Anything that changes this PC opens a review first." AutomationProperties.Name="Command 2"><StackPanel Orientation="Horizontal"><TextBlock x:Name="TxtItemIcon2" Style="{StaticResource Icon}" Text="&#xE8FB;"/><TextBlock x:Name="TxtItemLabel2" Text="Command" VerticalAlignment="Center"/></StackPanel></Button>
-          <TextBlock x:Name="TxtItemWhy2" TextWrapping="Wrap" VerticalAlignment="Center" Margin="10,0,0,0" Visibility="Collapsed"/>
+        <DockPanel>
+          <Button x:Name="BtnItemAct2" DockPanel.Dock="Left" Width="330" Margin="0,4,0,4" HorizontalContentAlignment="Left" VerticalAlignment="Top" Visibility="Collapsed" ToolTip="Runs this command. Anything that changes this PC opens a review first." AutomationProperties.Name="Command 2"><StackPanel Orientation="Horizontal"><TextBlock x:Name="TxtItemIcon2" Style="{StaticResource Icon}" Text="&#xE8FB;"/><TextBlock x:Name="TxtItemLabel2" Text="Command" VerticalAlignment="Center"/></StackPanel></Button>
+          <TextBlock x:Name="TxtItemWhy2" TextWrapping="Wrap" VerticalAlignment="Center" Margin="12,0,0,0" Visibility="Collapsed"/>
         </DockPanel>
-        <DockPanel Margin="0,3,0,3">
-          <Button x:Name="BtnItemAct3" DockPanel.Dock="Left" Width="330" HorizontalContentAlignment="Left" VerticalAlignment="Top" Visibility="Collapsed" ToolTip="Runs this command. Anything that changes this PC opens a review first." AutomationProperties.Name="Command 3"><StackPanel Orientation="Horizontal"><TextBlock x:Name="TxtItemIcon3" Style="{StaticResource Icon}" Text="&#xE8FB;"/><TextBlock x:Name="TxtItemLabel3" Text="Command" VerticalAlignment="Center"/></StackPanel></Button>
-          <TextBlock x:Name="TxtItemWhy3" TextWrapping="Wrap" VerticalAlignment="Center" Margin="10,0,0,0" Visibility="Collapsed"/>
+        <DockPanel>
+          <Button x:Name="BtnItemAct3" DockPanel.Dock="Left" Width="330" Margin="0,4,0,4" HorizontalContentAlignment="Left" VerticalAlignment="Top" Visibility="Collapsed" ToolTip="Runs this command. Anything that changes this PC opens a review first." AutomationProperties.Name="Command 3"><StackPanel Orientation="Horizontal"><TextBlock x:Name="TxtItemIcon3" Style="{StaticResource Icon}" Text="&#xE8FB;"/><TextBlock x:Name="TxtItemLabel3" Text="Command" VerticalAlignment="Center"/></StackPanel></Button>
+          <TextBlock x:Name="TxtItemWhy3" TextWrapping="Wrap" VerticalAlignment="Center" Margin="12,0,0,0" Visibility="Collapsed"/>
         </DockPanel>
-        <DockPanel Margin="0,3,0,3">
-          <Button x:Name="BtnItemAct4" DockPanel.Dock="Left" Width="330" HorizontalContentAlignment="Left" VerticalAlignment="Top" Visibility="Collapsed" ToolTip="Runs this command. Anything that changes this PC opens a review first." AutomationProperties.Name="Command 4"><StackPanel Orientation="Horizontal"><TextBlock x:Name="TxtItemIcon4" Style="{StaticResource Icon}" Text="&#xE8FB;"/><TextBlock x:Name="TxtItemLabel4" Text="Command" VerticalAlignment="Center"/></StackPanel></Button>
-          <TextBlock x:Name="TxtItemWhy4" TextWrapping="Wrap" VerticalAlignment="Center" Margin="10,0,0,0" Visibility="Collapsed"/>
+        <DockPanel>
+          <Button x:Name="BtnItemAct4" DockPanel.Dock="Left" Width="330" Margin="0,4,0,4" HorizontalContentAlignment="Left" VerticalAlignment="Top" Visibility="Collapsed" ToolTip="Runs this command. Anything that changes this PC opens a review first." AutomationProperties.Name="Command 4"><StackPanel Orientation="Horizontal"><TextBlock x:Name="TxtItemIcon4" Style="{StaticResource Icon}" Text="&#xE8FB;"/><TextBlock x:Name="TxtItemLabel4" Text="Command" VerticalAlignment="Center"/></StackPanel></Button>
+          <TextBlock x:Name="TxtItemWhy4" TextWrapping="Wrap" VerticalAlignment="Center" Margin="12,0,0,0" Visibility="Collapsed"/>
         </DockPanel>
-        <DockPanel Margin="0,3,0,3">
-          <Button x:Name="BtnItemAct5" DockPanel.Dock="Left" Width="330" HorizontalContentAlignment="Left" VerticalAlignment="Top" Visibility="Collapsed" ToolTip="Runs this command. Anything that changes this PC opens a review first." AutomationProperties.Name="Command 5"><StackPanel Orientation="Horizontal"><TextBlock x:Name="TxtItemIcon5" Style="{StaticResource Icon}" Text="&#xE8FB;"/><TextBlock x:Name="TxtItemLabel5" Text="Command" VerticalAlignment="Center"/></StackPanel></Button>
-          <TextBlock x:Name="TxtItemWhy5" TextWrapping="Wrap" VerticalAlignment="Center" Margin="10,0,0,0" Visibility="Collapsed"/>
+        <DockPanel>
+          <Button x:Name="BtnItemAct5" DockPanel.Dock="Left" Width="330" Margin="0,4,0,4" HorizontalContentAlignment="Left" VerticalAlignment="Top" Visibility="Collapsed" ToolTip="Runs this command. Anything that changes this PC opens a review first." AutomationProperties.Name="Command 5"><StackPanel Orientation="Horizontal"><TextBlock x:Name="TxtItemIcon5" Style="{StaticResource Icon}" Text="&#xE8FB;"/><TextBlock x:Name="TxtItemLabel5" Text="Command" VerticalAlignment="Center"/></StackPanel></Button>
+          <TextBlock x:Name="TxtItemWhy5" TextWrapping="Wrap" VerticalAlignment="Center" Margin="12,0,0,0" Visibility="Collapsed"/>
         </DockPanel>
-        <DockPanel Margin="0,3,0,3">
-          <Button x:Name="BtnItemAct6" DockPanel.Dock="Left" Width="330" HorizontalContentAlignment="Left" VerticalAlignment="Top" Visibility="Collapsed" ToolTip="Runs this command. Anything that changes this PC opens a review first." AutomationProperties.Name="Command 6"><StackPanel Orientation="Horizontal"><TextBlock x:Name="TxtItemIcon6" Style="{StaticResource Icon}" Text="&#xE8FB;"/><TextBlock x:Name="TxtItemLabel6" Text="Command" VerticalAlignment="Center"/></StackPanel></Button>
-          <TextBlock x:Name="TxtItemWhy6" TextWrapping="Wrap" VerticalAlignment="Center" Margin="10,0,0,0" Visibility="Collapsed"/>
+        <DockPanel>
+          <Button x:Name="BtnItemAct6" DockPanel.Dock="Left" Width="330" Margin="0,4,0,4" HorizontalContentAlignment="Left" VerticalAlignment="Top" Visibility="Collapsed" ToolTip="Runs this command. Anything that changes this PC opens a review first." AutomationProperties.Name="Command 6"><StackPanel Orientation="Horizontal"><TextBlock x:Name="TxtItemIcon6" Style="{StaticResource Icon}" Text="&#xE8FB;"/><TextBlock x:Name="TxtItemLabel6" Text="Command" VerticalAlignment="Center"/></StackPanel></Button>
+          <TextBlock x:Name="TxtItemWhy6" TextWrapping="Wrap" VerticalAlignment="Center" Margin="12,0,0,0" Visibility="Collapsed"/>
         </DockPanel>
       </StackPanel>
     </GroupBox>
@@ -14746,11 +14770,11 @@ $script:PlAboutXaml = @'
         Title="About Palisade" Width="900" Height="660" MinWidth="560" MinHeight="380" WindowStartupLocation="CenterOwner" ShowInTaskbar="False" FontFamily="Segoe UI" FontSize="12" Background="{DynamicResource Pl.Win}" Foreground="{DynamicResource Pl.Text}">
   <Window.Resources>
     <!--PL-BASE-STYLES-->
-    <Style TargetType="Button" BasedOn="{StaticResource PlButton}"><Setter Property="Padding" Value="12,7"/><Setter Property="MinWidth" Value="80"/></Style>
+    <Style TargetType="Button" BasedOn="{StaticResource PlButton}"><Setter Property="Padding" Value="12,6"/><Setter Property="Margin" Value="8,0,0,0"/><Setter Property="MinWidth" Value="80"/></Style>
     <Style x:Key="Icon" TargetType="TextBlock">
       <Setter Property="FontFamily" Value="Segoe Fluent Icons, Segoe MDL2 Assets"/>
       <Setter Property="FontSize" Value="14"/>
-      <Setter Property="Margin" Value="0,0,7,0"/>
+      <Setter Property="Margin" Value="0,0,6,0"/>
       <Setter Property="VerticalAlignment" Value="Center"/>
     </Style>
     <Style TargetType="ToolTip" BasedOn="{StaticResource PlToolTip}">
@@ -14764,7 +14788,7 @@ $script:PlAboutXaml = @'
   </Window.Resources>
   <!--PL-FRAME-HEAD-->
   <DockPanel Margin="12">
-    <DockPanel DockPanel.Dock="Top" Margin="0,0,0,10">
+    <DockPanel DockPanel.Dock="Top" Margin="0,0,0,12">
       <Path x:Name="ImgLogo" DockPanel.Dock="Left" Width="44" Height="52" Margin="0,0,12,0" Stretch="Uniform" VerticalAlignment="Center" Fill="{DynamicResource Pl.Mark}"/>
       <StackPanel VerticalAlignment="Center">
         <TextBlock Text="PALISADE" Foreground="{DynamicResource Pl.Mark}" FontSize="20" FontWeight="Bold"/>
@@ -14773,10 +14797,10 @@ $script:PlAboutXaml = @'
         <TextBlock x:Name="TxtAboutLicense" Foreground="{DynamicResource Pl.Muted}" TextWrapping="Wrap"/>
       </StackPanel>
     </DockPanel>
-    <DockPanel DockPanel.Dock="Bottom" Margin="0,10,0,0">
+    <DockPanel DockPanel.Dock="Bottom" Margin="0,12,0,0">
       <StackPanel Orientation="Horizontal" DockPanel.Dock="Right">
-        <Button x:Name="BtnAboutCopy" Margin="6,0,0,0" ToolTip="Copy this text to the clipboard, for a bug report. It names no computer and no user, apart from what the paths hold." AutomationProperties.Name="Copy"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE8C8;"/><TextBlock Text="Copy" VerticalAlignment="Center"/></StackPanel></Button>
-        <Button x:Name="BtnAboutClose" Margin="6,0,0,0" ToolTip="Close this window. Nothing here changes anything." AutomationProperties.Name="Close" IsCancel="True" IsDefault="True"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE711;"/><TextBlock Text="Close" VerticalAlignment="Center"/></StackPanel></Button>
+        <Button x:Name="BtnAboutCopy" ToolTip="Copy this text to the clipboard, for a bug report. It names no computer and no user, apart from what the paths hold." AutomationProperties.Name="Copy"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE8C8;"/><TextBlock Text="Copy" VerticalAlignment="Center"/></StackPanel></Button>
+        <Button x:Name="BtnAboutClose" ToolTip="Close this window. Nothing here changes anything." AutomationProperties.Name="Close" IsCancel="True" IsDefault="True"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE711;"/><TextBlock Text="Close" VerticalAlignment="Center"/></StackPanel></Button>
       </StackPanel>
       <TextBlock x:Name="TxtAboutHint" VerticalAlignment="Center" Foreground="{DynamicResource Pl.Muted}" TextWrapping="Wrap" Text="The text can be selected. Compare SHA-256 with the hash published with a release to know this file is the released one."/>
     </DockPanel>
@@ -14791,11 +14815,17 @@ $script:PlReportXaml = @'
         Title="Export report" Width="820" Height="700" MinWidth="600" MinHeight="480" WindowStartupLocation="CenterOwner" ShowInTaskbar="False" FontFamily="Segoe UI" FontSize="12" Background="{DynamicResource Pl.Win}" Foreground="{DynamicResource Pl.Text}">
   <Window.Resources>
     <!--PL-BASE-STYLES-->
-    <Style TargetType="Button" BasedOn="{StaticResource PlButton}"><Setter Property="Padding" Value="12,7"/><Setter Property="MinWidth" Value="80"/></Style>
+    <Style TargetType="Button" BasedOn="{StaticResource PlButton}"><Setter Property="Padding" Value="12,6"/><Setter Property="Margin" Value="8,0,0,0"/><Setter Property="MinWidth" Value="80"/></Style>
+    <Style x:Key="Primary" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+      <Setter Property="Background" Value="{DynamicResource Pl.PrimaryBg}"/>
+      <Setter Property="Foreground" Value="{DynamicResource Pl.PrimaryFg}"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource Pl.PrimaryBorder}"/>
+      <Setter Property="FontWeight" Value="SemiBold"/>
+    </Style>
     <Style x:Key="Icon" TargetType="TextBlock">
       <Setter Property="FontFamily" Value="Segoe Fluent Icons, Segoe MDL2 Assets"/>
       <Setter Property="FontSize" Value="14"/>
-      <Setter Property="Margin" Value="0,0,7,0"/>
+      <Setter Property="Margin" Value="0,0,6,0"/>
       <Setter Property="VerticalAlignment" Value="Center"/>
     </Style>
     <Style TargetType="ToolTip" BasedOn="{StaticResource PlToolTip}">
@@ -14809,41 +14839,41 @@ $script:PlReportXaml = @'
   </Window.Resources>
   <!--PL-FRAME-HEAD-->
   <DockPanel Margin="12">
-    <StackPanel DockPanel.Dock="Top" Margin="0,0,0,10">
+    <StackPanel DockPanel.Dock="Top" Margin="0,0,0,12">
       <TextBlock Text="Export report" FontSize="16" FontWeight="SemiBold"/>
       <TextBlock x:Name="TxtReportSub" Foreground="{DynamicResource Pl.Muted}" TextWrapping="Wrap" Margin="0,2,0,0"/>
     </StackPanel>
-    <DockPanel DockPanel.Dock="Bottom" Margin="0,10,0,0">
+    <DockPanel DockPanel.Dock="Bottom" Margin="0,12,0,0">
       <StackPanel Orientation="Horizontal" DockPanel.Dock="Right">
-        <Button x:Name="BtnReportSave" Margin="6,0,0,0" IsDefault="True" ToolTip="Choose where to save the report, then write it in the formats ticked. Read-only: nothing on this PC changes." AutomationProperties.Name="Save report"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE74E;"/><TextBlock Text="Save..." VerticalAlignment="Center"/></StackPanel></Button>
-        <Button x:Name="BtnReportCancel" Margin="6,0,0,0" IsCancel="True" ToolTip="Close this window without writing a report." AutomationProperties.Name="Cancel"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE711;"/><TextBlock Text="Cancel" VerticalAlignment="Center"/></StackPanel></Button>
+        <Button x:Name="BtnReportSave" IsDefault="True" Style="{StaticResource Primary}" ToolTip="Choose where to save the report, then write it in the formats ticked. Read-only: nothing on this PC changes." AutomationProperties.Name="Save report"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE74E;"/><TextBlock Text="Save..." VerticalAlignment="Center"/></StackPanel></Button>
+        <Button x:Name="BtnReportCancel" IsCancel="True" ToolTip="Close this window without writing a report." AutomationProperties.Name="Cancel"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE711;"/><TextBlock Text="Cancel" VerticalAlignment="Center"/></StackPanel></Button>
       </StackPanel>
       <TextBlock x:Name="TxtReportHint" VerticalAlignment="Center" Foreground="{DynamicResource Pl.Muted}" TextWrapping="Wrap"/>
     </DockPanel>
-    <GroupBox DockPanel.Dock="Bottom" Header="Formats" Margin="0,8,0,0">
+    <GroupBox DockPanel.Dock="Bottom" Header="Formats" Margin="0,12,0,0">
       <StackPanel Margin="4">
         <WrapPanel>
-          <CheckBox x:Name="ChkReportHtml" Content="HTML" Margin="0,3,18,3" ToolTip="A page to read in a browser, with the details of each finding." AutomationProperties.Name="HTML"/>
-          <CheckBox x:Name="ChkReportMd" Content="Markdown" Margin="0,3,18,3" ToolTip="Tables for a wiki, a ticket or a pull request." AutomationProperties.Name="Markdown"/>
-          <CheckBox x:Name="ChkReportTxt" Content="Text" Margin="0,3,18,3" ToolTip="Plain text, for an e-mail or a ticket." AutomationProperties.Name="Text"/>
-          <CheckBox x:Name="ChkReportCsv" Content="CSV" Margin="0,3,18,3" ToolTip="For a spreadsheet: the checks, the inventory and the audit policy each in a file of their own." AutomationProperties.Name="CSV"/>
-          <CheckBox x:Name="ChkReportJson" Content="JSON" Margin="0,3,18,3" ToolTip="Everything the scan read, for a script or another tool." AutomationProperties.Name="JSON"/>
+          <CheckBox x:Name="ChkReportHtml" Content="HTML" Margin="0,2,16,2" ToolTip="A page to read in a browser, with the details of each finding." AutomationProperties.Name="HTML"/>
+          <CheckBox x:Name="ChkReportMd" Content="Markdown" Margin="0,2,16,2" ToolTip="Tables for a wiki, a ticket or a pull request." AutomationProperties.Name="Markdown"/>
+          <CheckBox x:Name="ChkReportTxt" Content="Text" Margin="0,2,16,2" ToolTip="Plain text, for an e-mail or a ticket." AutomationProperties.Name="Text"/>
+          <CheckBox x:Name="ChkReportCsv" Content="CSV" Margin="0,2,16,2" ToolTip="For a spreadsheet: the checks, the inventory and the audit policy each in a file of their own." AutomationProperties.Name="CSV"/>
+          <CheckBox x:Name="ChkReportJson" Content="JSON" Margin="0,2,16,2" ToolTip="Everything the scan read, for a script or another tool." AutomationProperties.Name="JSON"/>
         </WrapPanel>
-        <CheckBox x:Name="ChkReportOpen" Content="Open the report when it is written" Margin="0,6,0,3" ToolTip="Opens the HTML report in the browser, or the text report, or else the folder with the files." AutomationProperties.Name="Open the report when it is written"/>
+        <CheckBox x:Name="ChkReportOpen" Content="Open the report when it is written" Margin="0,4,0,2" ToolTip="Opens the HTML report in the browser, or the text report, or else the folder with the files." AutomationProperties.Name="Open the report when it is written"/>
       </StackPanel>
     </GroupBox>
     <GroupBox Header="What the report holds">
       <DockPanel Margin="4">
-        <DockPanel DockPanel.Dock="Top" Margin="0,0,0,6">
+        <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8">
           <StackPanel Orientation="Horizontal" DockPanel.Dock="Right">
-            <Button x:Name="BtnReportAll" Margin="6,0,0,0" ToolTip="Tick every part." AutomationProperties.Name="Tick all parts"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE8B3;"/><TextBlock Text="Tick all" VerticalAlignment="Center"/></StackPanel></Button>
-            <Button x:Name="BtnReportNone" Margin="6,0,0,0" ToolTip="Untick every part." AutomationProperties.Name="Untick all parts"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE8E6;"/><TextBlock Text="Untick all" VerticalAlignment="Center"/></StackPanel></Button>
+            <Button x:Name="BtnReportAll" ToolTip="Tick every part." AutomationProperties.Name="Tick all parts"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE8B3;"/><TextBlock Text="Tick all" VerticalAlignment="Center"/></StackPanel></Button>
+            <Button x:Name="BtnReportNone" ToolTip="Untick every part." AutomationProperties.Name="Untick all parts"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE8E6;"/><TextBlock Text="Untick all" VerticalAlignment="Center"/></StackPanel></Button>
           </StackPanel>
           <CheckBox x:Name="ChkReportFull" Content="Full report: every check, the inventory and the audit policy" VerticalAlignment="Center" ToolTip="Untick to choose the parts below. A report of some parts holds their checks and the score of those checks, and lists each part of the inventory item by item." AutomationProperties.Name="Full report"/>
         </DockPanel>
         <Grid x:Name="GrdReportParts">
           <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-          <DockPanel Grid.Column="0" Margin="0,0,10,0">
+          <DockPanel Grid.Column="0" Margin="0,0,12,0">
             <TextBlock DockPanel.Dock="Top" Text="Security settings (check categories)" FontWeight="SemiBold" Margin="0,0,0,4"/>
             <ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel x:Name="PnlReportChecks"/></ScrollViewer>
           </DockPanel>
@@ -14914,8 +14944,7 @@ function Set-PlBusy {
     param([bool]$Busy, [string]$Text = '')
     $script:Ui.Busy = $Busy
     $c = $script:Ui.C
-    foreach ($n in @('BtnScan', 'BtnProfilePreview', 'BtnProfileOpen', 'BtnHarden', 'BtnDefault', 'BtnRecheck', 'BtnInvAction', 'BtnRestore', 'BtnReplay', 'BtnSnapSave', 'BtnSnapCompare')) { $c[$n].IsEnabled = -not $Busy }
-    $c.GridToggles.IsEnabled = -not $Busy
+    foreach ($n in @('BtnScan', 'BtnProfilePreview', 'BtnProfileOpen', 'BtnHarden', 'BtnDefault', 'BtnRecheck', 'BtnInvAction', 'BtnRestore', 'BtnReplay', 'BtnSnapSave', 'BtnSnapCompare', 'BtnTickReview')) { $c[$n].IsEnabled = -not $Busy }
     if ($Text) { $c.TxtStatus.Text = $Text }
     if (-not $Busy) { Set-PlProgress -Bar $c.Prog -Value 0 }
 }
@@ -15217,6 +15246,137 @@ function Set-PlRowSwitch {
     $Row | Add-Member -NotePropertyName SwitchOn -NotePropertyValue $on -Force
     $Row | Add-Member -NotePropertyName SwitchCan -NotePropertyValue $can -Force
     $Row | Add-Member -NotePropertyName SwitchTip -NotePropertyValue $tip -Force
+    $id = [string](Get-PlField $Row 'Id' '')
+    $ticks = Get-PlTicks
+    if ($id -and $ticks.Contains($id) -and (-not $can -or $on -eq [bool]$ticks[$id].Want)) { $ticks.Remove($id) }
+    Set-PlRowTick -Row $Row -Id $id
+}
+function Get-PlTicks {
+    if ($null -eq $script:Ui) { return , (New-PlOrderedMap) }
+    if ($null -eq $script:Ui.Ticks) { $script:Ui.Ticks = (New-PlOrderedMap) }
+    return , $script:Ui.Ticks
+}
+function Set-PlRowTick {
+    param($Row, [string]$Id)
+    if ($null -eq $Row) { return }
+    $show = [bool](Get-PlField $Row 'SwitchOn' $false)
+    $mark = $false
+    $hint = [string](Get-PlField $Row 'SwitchTip' '')
+    $ticks = Get-PlTicks
+    if ($Id -and $ticks.Contains($Id)) {
+        $show = [bool]$ticks[$Id].Want
+        $mark = $true
+        $hint = [string]$script:PlSwitchText[('Ticked' + [string]$ticks[$Id].Id)]
+    }
+    $edge = '0'
+    if ($mark) { $edge = '2' }
+    $Row | Add-Member -NotePropertyName SwitchShow -NotePropertyValue $show -Force
+    $Row | Add-Member -NotePropertyName SwitchMark -NotePropertyValue $mark -Force
+    $Row | Add-Member -NotePropertyName SwitchEdge -NotePropertyValue $edge -Force
+    $Row | Add-Member -NotePropertyName SwitchHint -NotePropertyValue $hint -Force
+}
+function Switch-PlTick {
+    param($Row)
+    $id = [string](Get-PlField $Row 'Id' '')
+    if (-not $id) { return 'None' }
+    $ticks = Get-PlTicks
+    $res = 'Unticked'
+    if ($ticks.Contains($id)) { $ticks.Remove($id) }
+    else {
+        $sw = Get-PlRowSwitch -Row $Row -IsAdmin ([bool]$script:Pl.IsAdmin)
+        if ($sw.Can) {
+            $ticks[$id] = @{ Want = (-not [bool]$sw.On); Id = [string]$sw.Id }
+            $res = 'Ticked'
+        }
+        else {
+            $script:Ui.C.TxtStatus.Text = ('Not ticked: ' + [string]$sw.Tip)
+            $res = 'None'
+        }
+    }
+    Update-PlTickRows -Id $id
+    Update-PlTickBar
+    return $res
+}
+function Update-PlTickRows {
+    param([string]$Id)
+    $c = $script:Ui.C
+    $rows = New-Object System.Collections.Generic.List[object]
+    foreach ($r in @($script:Ui.Results)) { if ($null -ne $r -and [string]$r.Id -eq $Id) { Set-PlRowTick -Row $r -Id $Id; $rows.Add($r) } }
+    foreach ($r in @($c.GridToggles.ItemsSource)) { if ($null -ne $r -and [string]$r.CheckId -eq $Id) { Set-PlRowTick -Row $r -Id $Id; $rows.Add($r) } }
+    foreach ($gn in @('GridChecks', 'GridTop', 'GridToggles')) {
+        $col = @($c[$gn].Columns | Where-Object { [string]$_.Header -eq 'Hardened' }) | Select-Object -First 1
+        if ($null -eq $col) { continue }
+        foreach ($r in $rows) {
+            $cell = $col.GetCellContent($r)
+            if ($null -ne $cell) { Update-PlCellView -Element $cell }
+        }
+    }
+}
+function Update-PlCellView {
+    param($Element)
+    if ($null -eq $Element) { return }
+    $el = $Element
+    if ($el -is [System.Windows.Controls.ContentPresenter] -and [System.Windows.Media.VisualTreeHelper]::GetChildrenCount($el) -gt 0) { $el = [System.Windows.Media.VisualTreeHelper]::GetChild($el, 0) }
+    $el.DataContext = $null
+    $el.ClearValue([System.Windows.FrameworkElement]::DataContextProperty)
+}
+function Update-PlTickBar {
+    $c = $script:Ui.C
+    $ticks = Get-PlTicks
+    if ($ticks.Count -eq 0) {
+        $c.BarTicks.Visibility = [System.Windows.Visibility]::Collapsed
+        $c.TxtTicks.Text = ''
+        return
+    }
+    $n = @{ Harden = 0; Default = 0; Off = 0 }
+    foreach ($v in @($ticks.Values)) { $n[[string]$v.Id] = [int]$n[[string]$v.Id] + 1 }
+    $parts = New-Object System.Collections.Generic.List[string]
+    if ($n['Harden'] -gt 0) { $parts.Add(('{0} to harden' -f $n['Harden'])) }
+    if ($n['Default'] -gt 0) { $parts.Add(('{0} back to the Windows default' -f $n['Default'])) }
+    if ($n['Off'] -gt 0) { $parts.Add(('{0} to switch off' -f $n['Off'])) }
+    $c.TxtTicks.Text = ('{0} change(s) ticked: {1}. Nothing is written until you apply them in the review.' -f $ticks.Count, ($parts -join ', '))
+    $c.BarTicks.Visibility = [System.Windows.Visibility]::Visible
+}
+function Clear-PlTicks {
+    param([string[]]$Ids, [switch]$All)
+    $ticks = Get-PlTicks
+    $gone = @(@($ticks.Keys) | Where-Object { $All -or @($Ids) -contains [string]$_ })
+    foreach ($id in $gone) { $ticks.Remove($id) }
+    foreach ($id in $gone) { Update-PlTickRows -Id ([string]$id) }
+    Update-PlTickBar
+    return $gone.Count
+}
+function Start-PlTickReview {
+    $ticks = Get-PlTicks
+    $modes = @{ Harden = 'Recommended'; Default = 'Default'; Off = 'Off' }
+    $sources = @{ Harden = 'Ticked to harden'; Default = 'Ticked back to the Windows default'; Off = 'Ticked to switch off' }
+    $ids = @{ Harden = (New-Object System.Collections.Generic.List[string]); Default = (New-Object System.Collections.Generic.List[string]); Off = (New-Object System.Collections.Generic.List[string]) }
+    $dropped = 0
+    foreach ($id in @($ticks.Keys)) {
+        $want = [bool]$ticks[$id].Want
+        $row = @($script:Ui.Results | Where-Object { $null -ne $_ -and [string]$_.Id -eq [string]$id }) | Select-Object -First 1
+        $sw = $null
+        if ($null -ne $row) { $sw = Get-PlRowSwitch -Row $row -IsAdmin ([bool]$script:Pl.IsAdmin) }
+        if ($null -eq $sw -or -not $sw.Can -or [bool]$sw.On -eq $want -or -not $modes.ContainsKey([string]$sw.Id)) {
+            $ticks.Remove($id)
+            Update-PlTickRows -Id ([string]$id)
+            $dropped++
+            continue
+        }
+        $ids[[string]$sw.Id].Add([string]$id)
+    }
+    Update-PlTickBar
+    $all = @(foreach ($k in @('Harden', 'Default', 'Off')) { $ids[$k].ToArray() })
+    $why = ''
+    if ($dropped -gt 0) { $why = (' {0} tick(s) were taken away: those settings cannot be switched now, or are already where they were ticked to.' -f $dropped) }
+    if ($all.Count -eq 0) {
+        $script:Ui.C.TxtStatus.Text = ('Nothing is ticked to apply.' + $why)
+        return
+    }
+    $groups = @(foreach ($k in @('Harden', 'Default', 'Off')) { if ($ids[$k].Count -gt 0) { @{ Mode = $modes[$k]; CheckIds = $ids[$k].ToArray(); Source = $sources[$k] } } })
+    $quick = ('{0} ticked settings' -f $all.Count)
+    if ($all.Count -eq 1) { $quick = [string]$all[0] }
+    Start-PlJob -Job 'PlanTicks' -JobArgs @{ Groups = $groups; CheckIds = $all; Title = ('Review the ticked changes ({0})' -f $all.Count); Label = 'Ticked changes'; Quick = $quick; Ticked = $true } -Status ('Building the plan for {0} ticked change(s)...{1}' -f $all.Count, $why)
 }
 function Select-PlGridRows {
     param($Grid, [object[]]$Rows, [switch]$All)
@@ -15255,7 +15415,7 @@ function Update-PlToggles {
     if ($null -ne $grid.SelectedItem) { $keep = [string]$grid.SelectedItem.Label }
     $rows = foreach ($r in @($script:Ui.Results)) {
         if (-not $r.Toggle) { continue }
-        [pscustomobject]@{
+        $row = [pscustomobject]@{
             Label      = $r.Toggle
             CheckId    = $r.Id
             SwitchOn   = [bool](Get-PlField $r 'SwitchOn' $false)
@@ -15270,6 +15430,8 @@ function Update-PlToggles {
             Tip        = $r.Tip
             Reboot     = $r.Reboot
         }
+        Set-PlRowTick -Row $row -Id ([string]$r.Id)
+        $row
     }
     $sorted = @($rows | Sort-Object -Property Label)
     $grid.ItemsSource = $sorted
@@ -15277,6 +15439,7 @@ function Update-PlToggles {
         $again = @($sorted | Where-Object { [string]$_.Label -eq $keep }) | Select-Object -First 1
         if ($null -ne $again) { $grid.SelectedItem = $again }
     }
+    Update-PlTickBar
 }
 function Set-PlInventoryView {
     param([object[]]$Items)
@@ -15505,7 +15668,8 @@ function Complete-PlApplyView {
         $where = 'The Changes tab has the entry and can restore it.'
         if ($oneWay -gt 0) { $where = 'The Changes tab has the entry; this change cannot be restored from there.' }
         $note = ('Applied and verified: {0} change(s), {1}. {2}' -f $s.Applied, $quick, $where)
-        if ([int]$s.Applied -eq 0) { $note = ('Nothing was written for {0}: it was already in that state.' -f $quick) }
+        if ([int]$s.Applied -eq 0 -and $items.Count -gt 1) { $note = ('Nothing was written for {0}: they were already in that state.' -f $quick) }
+        elseif ([int]$s.Applied -eq 0) { $note = ('Nothing was written for {0}: it was already in that state.' -f $quick) }
         if ($s.Reboot) { $note += ' Restart Windows to finish.' }
         $script:Ui.QuickNote = $note
         $c.TxtStatus.Text = $note
@@ -15533,6 +15697,7 @@ function New-PlReviewWindow {
     $title = [string]$Plan.Title
     if (-not $title) { $title = 'Review changes' }
     $win.Title = $title
+    $rc.TxtReviewTitle.Text = $title
     $inc = @($items | Where-Object { $_.Include }).Count
     $head = ('{0} change(s) proposed, {1} selected. Nothing is applied until you click Apply. Each change is verified by reading it back and recorded with its before and after values in the change journal.' -f $items.Count, $inc)
     if (-not $script:Pl.IsAdmin) { $head += ' This session is not elevated: this is a preview only.'; $rc.BtnApply.IsEnabled = $false }
@@ -15583,8 +15748,10 @@ function Show-PlReview {
     if (@($Plan.Items).Count -eq 0) {
         $asked = @(@(Get-PlField $Plan 'CheckIds' @()) | Where-Object { $_ })
         if ($quick -and $asked.Count -gt 0) {
+            if ([bool](Get-PlField $Plan 'Ticked' $false)) { [void](Clear-PlTicks -Ids $asked) }
             [void]$script:Ui.PendingJobs.Add(@{ Job = 'Recheck'; Args = @{ CheckIds = $asked }; Status = 'Reading the setting again...' })
             $script:Ui.QuickNote = ('Nothing to change for {0}: it is already in that state. The row was read again.' -f ($asked -join ', '))
+            if ($asked.Count -gt 1) { $script:Ui.QuickNote = ('Nothing to change for {0}: they are already in that state. The rows were read again.' -f ($asked -join ', ')) }
             $script:Ui.C.TxtStatus.Text = $script:Ui.QuickNote
             return
         }
@@ -15612,6 +15779,7 @@ function Show-PlReview {
         $ans = Show-PlMessage -Text ('{0} selected change(s) come from journal entries that failed the integrity or allowlist check. Apply them anyway?' -f $untrusted.Count) -Title 'Untrusted entries' -Buttons 'YesNo' -Icon 'Warning' -Default 'No'
         if ([string]$ans -ne 'Yes') { $script:Ui.C.TxtStatus.Text = 'Not applied: nothing was changed.'; return }
     }
+    if ([bool](Get-PlField $Plan 'Ticked' $false)) { [void](Clear-PlTicks -Ids @(Get-PlField $Plan 'CheckIds' @())) }
     Start-PlJob -Job 'Apply' -JobArgs @{ Items = $items; RestorePoint = [bool]$rc.ChkRestorePoint.IsChecked; Label = $title; RecheckIds = @($Plan.RecheckIds); Quick = $quick } -Status ('Applying {0} change(s)...' -f $chosen.Count)
 }
 function Get-PlUserProfileDir {
@@ -16176,53 +16344,22 @@ function Invoke-PlItemCommand {
     elseif ($id -eq 'Report') { Open-PlBatchReport -Batch $Row }
     else { throw ("The command '{0}' has nothing behind it." -f $id) }
 }
-function Invoke-PlRowSwitch {
-    param([string]$GridName, $Row)
-    $ctx = Get-PlItemContext -GridName $GridName -Row $Row
-    if ($null -eq $ctx -or [string]$ctx.Kind -ne 'Check') { return 'None' }
-    $sw = Get-PlRowSwitch -Row $ctx.Row -IsAdmin ([bool]$script:Pl.IsAdmin)
-    if (-not $sw.Can -or $null -eq $sw.Command) { return 'None' }
-    if ($script:Ui.Busy) {
-        $script:Ui.C.TxtStatus.Text = $script:PlBusyWhy
-        return 'Busy'
-    }
-    $null = Invoke-PlItemCommand -Command $sw.Command -Kind 'Check' -Row $ctx.Row
-    return 'Started'
-}
-function Get-PlRowDefaultCommand {
-    param($Context)
-    if ($null -eq $Context -or [string]$Context.Kind -ne 'Check') { return $null }
-    $sw = Get-PlRowSwitch -Row $Context.Row -IsAdmin ([bool]$script:Pl.IsAdmin)
-    if ($sw.Can -and $null -ne $sw.Command) { return $sw.Command }
-    $show = @(Get-PlCheckCommands -Row $Context.Row -IsAdmin ([bool]$script:Pl.IsAdmin) -Busy $false -From ([string]$Context.From) | Where-Object { [string]$_.Id -eq 'ShowItems' -and $_.Enabled }) | Select-Object -First 1
-    return $show
-}
-function Invoke-PlRowDefault {
-    param([string]$GridName, $Row)
-    if ($null -eq $Row) { $Row = Get-PlFocusRow -Grid $script:Ui.C[$GridName] }
-    if ($null -eq $Row) { [void](Show-PlMessage 'Select a row first.'); return }
-    $ctx = Get-PlItemContext -GridName $GridName -Row $Row
-    $cmd = Get-PlRowDefaultCommand -Context $ctx
-    if ($null -eq $cmd) { Open-PlRowItem -GridName $GridName -Row $Row; return }
-    if ([string]$cmd.Tier -ne 'Read' -and $script:Ui.Busy) {
-        $script:Ui.C.TxtStatus.Text = $script:PlBusyWhy
-        return
-    }
-    $null = Invoke-PlItemCommand -Command $cmd -Kind 'Check' -Row $ctx.Row
-}
 function Invoke-PlSwitchClick {
     param($Grid, $EventArgs)
     $cb = $EventArgs.OriginalSource
     if ($cb -isnot [System.Windows.Controls.CheckBox]) { return }
     $row = $cb.DataContext
-    $b = New-Object System.Windows.Data.Binding('SwitchOn')
+    $b = New-Object System.Windows.Data.Binding('SwitchShow')
     $b.Mode = [System.Windows.Data.BindingMode]::OneWay
     $b.FallbackValue = $false
     [void]$cb.SetBinding([System.Windows.Controls.Primitives.ToggleButton]::IsCheckedProperty, $b)
     if ($null -eq $row) { return }
     $EventArgs.Handled = $true
     if (-not $Grid.SelectedItems.Contains($row)) { $Grid.SelectedItem = $row }
-    if ((Invoke-PlRowSwitch -GridName ([string]$Grid.Name) -Row $row) -eq 'None') { Open-PlRowItem -GridName ([string]$Grid.Name) -Row $row }
+    $ctx = Get-PlItemContext -GridName ([string]$Grid.Name) -Row $row
+    if ($null -eq $ctx -or [string]$ctx.Kind -ne 'Check') { return }
+    [void](Switch-PlTick -Row $ctx.Row)
+    Update-PlCellView -Element $cb.Parent
 }
 function Open-PlRowItem {
     param([string]$GridName, $Row)
@@ -16264,33 +16401,20 @@ function Show-PlRowMenu {
     $ctx = Get-PlItemContext -GridName $name -Row $Row
     if ($null -eq $ctx) { return $false }
     $cmds = @(Get-PlRowCommands -Kind ([string]$ctx.Kind) -Row $ctx.Row -IsAdmin ([bool]$script:Pl.IsAdmin) -Busy ([bool]$script:Ui.Busy) -From ([string]$ctx.From) | Where-Object { $_.Enabled })
-    $flip = ''
-    $def = Get-PlRowDefaultCommand -Context $ctx
-    if ($null -ne $def -and @($cmds | Where-Object { [string]$_.Id -eq [string]$def.Id }).Count -eq 1) { $flip = [string]$def.Id }
     $open = New-Object System.Windows.Controls.MenuItem
     $open.Header = 'Details and actions'
-    $open.ToolTip = 'Opens this row: what it is and every way to change it, with the reason for anything that is not available now. The same as Alt+Enter.'
+    $open.ToolTip = 'Opens this row: what it is and every way to change it, with the reason for anything that is not available now. The same as a double-click or Enter.'
     $open.Tag = @{ Open = $ctx }
-    if (-not $flip) {
-        $open.FontWeight = [System.Windows.FontWeights]::Bold
-        $open.ToolTip = 'Opens this row: what it is and every way to change it, with the reason for anything that is not available now. The same as a double-click or Enter.'
-    }
-    $rest = New-Object System.Collections.Generic.List[object]
+    $open.FontWeight = [System.Windows.FontWeights]::Bold
+    [void]$menu.Items.Add($open)
+    if ($cmds.Count -gt 0) { [void]$menu.Items.Add((New-Object System.Windows.Controls.Separator)) }
     foreach ($cmd in $cmds) {
         $mi = New-Object System.Windows.Controls.MenuItem
         $mi.Header = ([string]$cmd.Label).Replace('_', '__')
         $mi.ToolTip = [string]$cmd.Explain
         $mi.Tag = @{ Command = $cmd; Ctx = $ctx }
-        if ($flip -and [string]$cmd.Id -eq $flip) {
-            $mi.FontWeight = [System.Windows.FontWeights]::Bold
-            $mi.ToolTip = ('The same as a double-click or Enter on this row. ' + [string]$cmd.Explain)
-            [void]$menu.Items.Add($mi)
-        }
-        else { $rest.Add($mi) }
+        [void]$menu.Items.Add($mi)
     }
-    [void]$menu.Items.Add($open)
-    if ($rest.Count -gt 0) { [void]$menu.Items.Add((New-Object System.Windows.Controls.Separator)) }
-    foreach ($mi in $rest) { [void]$menu.Items.Add($mi) }
     return $true
 }
 function Invoke-PlMenuClick {
@@ -16418,6 +16542,11 @@ function Register-PlUiActions {
         if ($ids.Count -eq 0) { [void](Show-PlMessage 'Select one or more checks first.'); return }
         Start-PlJob -Job 'Recheck' -JobArgs @{ CheckIds = $ids } -Status 'Re-checking...'
     }
+    $A['BtnTickReview'] = { Start-PlTickReview }
+    $A['BtnTickClear'] = {
+        $n = Clear-PlTicks -All
+        $script:Ui.C.TxtStatus.Text = ('Took away {0} tick(s). Nothing was changed.' -f $n)
+    }
     $A['BtnCheckItem'] = { Open-PlRowItem -GridName 'GridChecks' }
     $A['BtnInvItem'] = { Open-PlRowItem -GridName 'GridInv' }
     $A['BtnEntryItem'] = {
@@ -16486,7 +16615,7 @@ function Register-PlUiActions {
 }
 function Connect-PlUiEvents {
     $c = $script:Ui.C
-    foreach ($n in @('BtnScan', 'BtnStop', 'BtnExport', 'BtnDataDir', 'BtnElevate', 'BtnAbout', 'BtnProfilePreview', 'BtnProfileOpen', 'BtnProfileFolder', 'BtnProfileReload', 'BtnSaveProfile', 'BtnSnapSave', 'BtnSnapCompare', 'BtnSnapExport', 'BtnCheckItem', 'BtnHarden', 'BtnDefault', 'BtnRecheck', 'BtnInvItem', 'BtnInvAction', 'BtnOpenLoc', 'BtnCopyInv', 'BtnJrnReload', 'BtnJrnOpen', 'BtnEntryItem', 'BtnRestore', 'BtnReplay', 'BtnJrnExport', 'BtnJrnReport', 'BtnOpenLog')) {
+    foreach ($n in @('BtnScan', 'BtnStop', 'BtnExport', 'BtnDataDir', 'BtnElevate', 'BtnAbout', 'BtnProfilePreview', 'BtnProfileOpen', 'BtnProfileFolder', 'BtnProfileReload', 'BtnSaveProfile', 'BtnSnapSave', 'BtnSnapCompare', 'BtnSnapExport', 'BtnCheckItem', 'BtnHarden', 'BtnDefault', 'BtnRecheck', 'BtnInvItem', 'BtnInvAction', 'BtnOpenLoc', 'BtnCopyInv', 'BtnJrnReload', 'BtnJrnOpen', 'BtnEntryItem', 'BtnRestore', 'BtnReplay', 'BtnJrnExport', 'BtnJrnReport', 'BtnOpenLog', 'BtnTickReview', 'BtnTickClear')) {
         $c[$n].Add_Click({ Invoke-PlUiAction -Name $this.Name -EventArgs $_ })
     }
     foreach ($n in @('GridChecks', 'GridTop', 'GridToggles')) {
@@ -16514,7 +16643,7 @@ function Connect-PlUiEvents {
                 try {
                     if ($e.ChangedButton -ne [System.Windows.Input.MouseButton]::Left) { return }
                     $r = Get-PlRowFromEvent -EventArgs $e
-                    if ($null -ne $r) { Invoke-PlRowDefault -GridName ([string]$sender.Name) -Row $r.Item }
+                    if ($null -ne $r) { Open-PlRowItem -GridName ([string]$sender.Name) -Row $r.Item }
                 }
                 catch { Show-PlError $_ }
             })
@@ -16529,7 +16658,7 @@ function Connect-PlUiEvents {
                     if (-not $alt -and $mods -ne [System.Windows.Input.ModifierKeys]::None) { return }
                     if ($null -eq (Get-PlFocusRow -Grid $sender)) { return }
                     $e.Handled = $true
-                    if ($alt) { Open-PlRowItem -GridName ([string]$sender.Name) } else { Invoke-PlRowDefault -GridName ([string]$sender.Name) }
+                    Open-PlRowItem -GridName ([string]$sender.Name)
                 }
                 catch { Show-PlError $_ }
             })
@@ -16653,6 +16782,7 @@ function New-PlMainWindow {
         WorkerRs = $null; CheckSearchTimer = $null; InvSearchTimer = $null; LogBuffer = (New-Object System.Text.StringBuilder); LogLines = 0
         Drift = @(); DriftView = $null; DriftSummary = ''; DriftSearchTimer = $null; ExtraProfiles = $null
         ItemOpen = $false; ItemChoice = $null; ItemText = ''; MenuRow = $null; MenuMouse = $false; AboutOpen = $false; AboutText = ''; QuickNote = ''
+        Ticks = (New-PlOrderedMap)
         ReportOpen = $false; ReportLast = $null; ReportC = $null; ReportBase = ''
     }
     $c = $script:Ui.C

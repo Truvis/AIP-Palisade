@@ -9,6 +9,7 @@
 #   Profile list, Preview changes            -ListProfiles, -Profile <name | id | file.json> [-Apply]
 #   Load profile file                        -Profile C:\path\file.json
 #   Harden selected / Revert to defaults     -Check <ids> [-Mode Recommended | Default | Off] [-Apply]
+#   Hardened boxes, Review and apply         -Check <ids> [-Mode Recommended | Default | Off] [-Apply], one run per mode
 #   Save selection as profile                -SaveProfile <file.json> -Check <ids> [-Mode] [-ProfileName] [-ProfileDescription]
 #   Quick hardening switches                 -ListToggles, -Toggle <label> / -ToggleOff <label> [-Apply]
 #   Running & persistence actions            -ListInventory, -InventoryAction 'key=action' [-Apply]
