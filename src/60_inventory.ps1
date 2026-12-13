@@ -1206,9 +1206,13 @@ function Get-PlInvServices {
         Lists services with scoring, signatures and disable actions.
     #>
     $svc = @((Get-PlServiceTable).Values)
+    # The DLL of a hosted service is read for the checks that rate what the service runs (1.24.2): a Parameters
+    # key that denies reading leaves those unanswered, not PRIV-UNQUOTED, which reads the image path, or
+    # PRIV-SVCACL, which checks the image and its folder.
+    $dllFor = @('PERS-SERVICES', 'RA-RMM')
     Invoke-PlSignaturePrefetch -Paths @(foreach ($s in $svc) {
             $e = Resolve-PlBarePath (Get-PlExecutablePath -Command ([string]$s.PathName))
-            if (Test-PlServiceHostImage -Path $e) { Get-PlServiceDll -Name ([string]$s.Name) } else { $e }
+            if (Test-PlServiceHostImage -Path $e) { Invoke-PlReadFor -CheckIds $dllFor -Body { Get-PlServiceDll -Name ([string]$s.Name) } } else { $e }
         })
     $i = 0
     foreach ($s in $svc) {
@@ -1224,7 +1228,7 @@ function Get-PlInvServices {
         # program in another folder read as a Windows component.
         $lookalike = $false
         if (Test-PlServiceHostImage -Path $exe) {
-            $dll = Get-PlServiceDll -Name $name
+            $dll = Invoke-PlReadFor -CheckIds $dllFor -Body { Get-PlServiceDll -Name $name }
             if ($dll) { $path = $dll; $hosted = ' (svchost-hosted ' + $dll + ')' }
         }
         elseif ([string]::Equals((Get-PlLeafName -Path $exe), 'svchost.exe', [StringComparison]::OrdinalIgnoreCase)) { $lookalike = $true }
@@ -1274,7 +1278,7 @@ function Get-PlInvServices {
         $exe = Resolve-PlBarePath (Get-PlExecutablePath -Command $u.Image)
         $path = $exe
         if (Test-PlServiceHostImage -Path $exe) {
-            $dll = Get-PlServiceDll -Name $u.Name
+            $dll = Invoke-PlReadFor -CheckIds $dllFor -Body { Get-PlServiceDll -Name $u.Name }
             if ($dll) { $path = $dll }
         }
         $it = New-PlInvItem -Kind 'Service' -Name ($u.Name + ' (not listed by the service manager)') -Path $path -Command $u.Image -Location $u.Key
@@ -1579,7 +1583,9 @@ function Get-PlHiddenTaskItems {
         Every task has a key under TaskCache\Tree with the values Id, Index and SD. A task whose SD value was
         deleted is no longer listed by Task Scheduler or schtasks; Microsoft described this for the Tarrask
         malware of HAFNIUM (April 2022) and advises looking for tasks without SD. A key without Id is a folder.
-        When the tree cannot be read as administrator, the tasks check is marked as not fully evaluated.
+        When the tree cannot be read as administrator, the tasks check is marked as not fully evaluated. Without
+        elevation Windows 11 keeps the tree from standard users; the tasks check then says so in its answer,
+        which is about what a standard user can see (Get-PlInventory, 1.24.2).
     #>
     $tree = 'HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Schedule\TaskCache\Tree'
     if (-not (Test-PlRegKey $tree)) {
@@ -1672,7 +1678,9 @@ function Get-PlInvTasks {
             $it
         }
     }
-    Get-PlHiddenTaskItems
+    # Read for the checks it can tag (1.24.2): a task registration that could not be read leaves PRIV-TASKACL,
+    # which judges the tasks Task Scheduler lists, answered.
+    Invoke-PlReadFor -CheckIds @('PERS-TASKS', 'RA-RMM') -Body { Get-PlHiddenTaskItems }
 }
 
 function Get-PlStartupApproved {
@@ -3475,6 +3483,11 @@ function Get-PlInvAuditPolicy {
     }
 }
 
+# Checks whose answer without elevation is about what a standard user can see: Test-PlInventoryFinding says so
+# (Info), and since 1.24.2 a key that could not be read without elevation is named in that answer instead of
+# leaving it unanswered (Get-PlInventory). A part that failed still leaves them unanswered.
+$script:PlUserViewChecks = @('PERS-TASKS', 'RA-RMM')
+
 # Which checks each collector feeds: when a collector fails, these checks have no answer (they must not pass).
 # tools/pslint.py compares this table with the Add-PlFinding calls in the collectors.
 $script:PlInvFeeds = [ordered]@{
@@ -3553,6 +3566,26 @@ function Add-PlInvNote {
         if (-not $script:Pl.InvNotes.ContainsKey($id)) { $script:Pl.InvNotes[$id] = New-Object System.Collections.Generic.List[string] }
         if (-not $script:Pl.InvNotes[$id].Contains($Message)) { $script:Pl.InvNotes[$id].Add($Message) }
     }
+}
+
+function Invoke-PlReadFor {
+    <#
+    .SYNOPSIS
+        Runs a script block whose registry reads are for some checks only, and returns what it returns.
+    .DESCRIPTION
+        A key that denies reading while the block runs is noted for these checks ($script:Pl.ReadFor,
+        Add-PlRegUnread), so Get-PlInventory leaves only them unanswered and not every check of the part
+        (1.24.2). What was set before is set again afterwards, also when the block fails.
+    .PARAMETER CheckIds
+        The checks the reads are for: every check that what the block reads can change.
+    .PARAMETER Body
+        The reads.
+    #>
+    param([string[]]$CheckIds, [scriptblock]$Body)
+    $was = $script:Pl.ReadFor
+    $script:Pl.ReadFor = @($CheckIds)
+    try { & $Body }
+    finally { $script:Pl.ReadFor = $was }
 }
 
 function Set-PlInvItemVisible {
@@ -3664,7 +3697,8 @@ function Get-PlInventory {
         # listed, so the checks this part feeds are not evaluated, or say that their list may be incomplete.
         # Since 1.24.1 a key read for some checks only ($script:Pl.ReadFor) marks those checks alone, and the
         # policy walk judges its keys by where its rules look: a key no rule looks at, or above or below, holds
-        # no policy PERS-POLICY judges, which then says it was not read.
+        # no policy PERS-POLICY judges, which then says it was not read. Since 1.24.2, without elevation, a
+        # check whose answer is about what a standard user can see names the key in that answer instead.
         $script:Pl.ReadFor = $null
         if ([int]$script:Pl.RegUnreadCount -gt $unread) {
             $judge = ''
@@ -3674,7 +3708,10 @@ function Get-PlInventory {
             foreach ($id in @($script:PlInvFeeds[$k])) {
                 if (-not $id) { continue }
                 $mine = Get-PlRegUnreadSince -Since $unread -CheckId $id -Matters $judge
-                if ($mine) { Add-PlInvError -CheckIds @($id) -Message ('The {0} part of the inventory: {1}.' -f $k, $mine.TrimEnd('.')) }
+                if (-not $mine) { continue }
+                $said = ('The {0} part of the inventory: {1}.' -f $k, $mine.TrimEnd('.'))
+                if (-not $script:Pl.IsAdmin -and $script:PlUserViewChecks -contains $id) { Add-PlInvNote -CheckIds @($id) -Message $said }
+                else { Add-PlInvError -CheckIds @($id) -Message $said }
             }
             if ($judge) {
                 $aside = Get-PlRegUnreadSince -Since $unread -Matters $judge -Aside

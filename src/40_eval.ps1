@@ -2553,8 +2553,9 @@ function Test-PlInventoryFinding {
     if ($null -ne $found) { $hits = @($found | Sort-Object -Property SevRank -Descending) }
     if ($hits.Count -eq 0) {
         if ($errs.Count -gt 0) { return (New-PlEval 'Error' 'Not evaluated: part of the inventory could not be read' ((@($errs) + @($notes | Where-Object { $_ })) -join "`r`n")) }
-        if (-not $script:Pl.IsAdmin -and $id -in @('PERS-TASKS', 'RA-RMM')) {
-            return (New-PlEval 'Info' 'No findings in what a standard user can see' 'Without elevation, scheduled tasks and command lines of other accounts are not visible. Run Palisade as administrator for a complete answer.')
+        if (-not $script:Pl.IsAdmin -and $script:PlUserViewChecks -contains $id) {
+            $seen = 'Without elevation, scheduled tasks and command lines of other accounts are not visible. Run Palisade as administrator for a complete answer.'
+            return (New-PlEval 'Info' 'No findings in what a standard user can see' ((@($seen) + @($notes | Where-Object { $_ })) -join "`r`n"))
         }
         return (New-PlEval 'Pass' 'No findings' $notes 'Default')
     }

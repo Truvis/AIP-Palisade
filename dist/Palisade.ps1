@@ -270,7 +270,7 @@
     Show the version, the build, the SHA-256 of the file and where the journal and the reports are kept.
 
 .NOTES
-    Version : 1.24.1
+    Version : 1.24.2
     Copyright (c) 2026 TRUValue Information Security
     License : MIT License
     Website : https://truv.is
@@ -359,7 +359,7 @@ if ($PSVersionTable.PSEdition -ne 'Core' -and $env:PSModulePath) {
     $plModulePath = Get-PlDesktopModulePath -Path $env:PSModulePath -ShellHome $PSHOME
     if ($plModulePath -ne $env:PSModulePath) { $script:PlModulePathWas = $env:PSModulePath; $env:PSModulePath = $plModulePath }
 }
-$script:PlVersion = '1.24.1'
+$script:PlVersion = '1.24.2'
 $script:PlToolName = 'Palisade'
 $script:PlCompany = 'TRUValue Information Security'
 $script:PlCopyrightYear = '2026'
@@ -11006,8 +11006,9 @@ function Test-PlInventoryFinding {
     if ($null -ne $found) { $hits = @($found | Sort-Object -Property SevRank -Descending) }
     if ($hits.Count -eq 0) {
         if ($errs.Count -gt 0) { return (New-PlEval 'Error' 'Not evaluated: part of the inventory could not be read' ((@($errs) + @($notes | Where-Object { $_ })) -join "`r`n")) }
-        if (-not $script:Pl.IsAdmin -and $id -in @('PERS-TASKS', 'RA-RMM')) {
-            return (New-PlEval 'Info' 'No findings in what a standard user can see' 'Without elevation, scheduled tasks and command lines of other accounts are not visible. Run Palisade as administrator for a complete answer.')
+        if (-not $script:Pl.IsAdmin -and $script:PlUserViewChecks -contains $id) {
+            $seen = 'Without elevation, scheduled tasks and command lines of other accounts are not visible. Run Palisade as administrator for a complete answer.'
+            return (New-PlEval 'Info' 'No findings in what a standard user can see' ((@($seen) + @($notes | Where-Object { $_ })) -join "`r`n"))
         }
         return (New-PlEval 'Pass' 'No findings' $notes 'Default')
     }
@@ -12981,9 +12982,10 @@ function Test-PlServiceHostImage {
 }
 function Get-PlInvServices {
     $svc = @((Get-PlServiceTable).Values)
+    $dllFor = @('PERS-SERVICES', 'RA-RMM')
     Invoke-PlSignaturePrefetch -Paths @(foreach ($s in $svc) {
             $e = Resolve-PlBarePath (Get-PlExecutablePath -Command ([string]$s.PathName))
-            if (Test-PlServiceHostImage -Path $e) { Get-PlServiceDll -Name ([string]$s.Name) } else { $e }
+            if (Test-PlServiceHostImage -Path $e) { Invoke-PlReadFor -CheckIds $dllFor -Body { Get-PlServiceDll -Name ([string]$s.Name) } } else { $e }
         })
     $i = 0
     foreach ($s in $svc) {
@@ -12996,7 +12998,7 @@ function Get-PlInvServices {
         $hosted = ''
         $lookalike = $false
         if (Test-PlServiceHostImage -Path $exe) {
-            $dll = Get-PlServiceDll -Name $name
+            $dll = Invoke-PlReadFor -CheckIds $dllFor -Body { Get-PlServiceDll -Name $name }
             if ($dll) { $path = $dll; $hosted = ' (svchost-hosted ' + $dll + ')' }
         }
         elseif ([string]::Equals((Get-PlLeafName -Path $exe), 'svchost.exe', [StringComparison]::OrdinalIgnoreCase)) { $lookalike = $true }
@@ -13044,7 +13046,7 @@ function Get-PlInvServices {
         $exe = Resolve-PlBarePath (Get-PlExecutablePath -Command $u.Image)
         $path = $exe
         if (Test-PlServiceHostImage -Path $exe) {
-            $dll = Get-PlServiceDll -Name $u.Name
+            $dll = Invoke-PlReadFor -CheckIds $dllFor -Body { Get-PlServiceDll -Name $u.Name }
             if ($dll) { $path = $dll }
         }
         $it = New-PlInvItem -Kind 'Service' -Name ($u.Name + ' (not listed by the service manager)') -Path $path -Command $u.Image -Location $u.Key
@@ -13335,7 +13337,7 @@ function Get-PlInvTasks {
             $it
         }
     }
-    Get-PlHiddenTaskItems
+    Invoke-PlReadFor -CheckIds @('PERS-TASKS', 'RA-RMM') -Body { Get-PlHiddenTaskItems }
 }
 function Get-PlStartupApproved {
     $off = (New-PlMap)
@@ -14710,6 +14712,7 @@ function Get-PlInvAuditPolicy {
         Complete-PlInvItem $it
     }
 }
+$script:PlUserViewChecks = @('PERS-TASKS', 'RA-RMM')
 $script:PlInvFeeds = [ordered]@{
     Processes   = @('PERS-MASQUERADE', 'RA-RMM')
     Services    = @('PERS-SERVICES', 'PRIV-SVCACL', 'PRIV-UNQUOTED', 'RA-RMM')
@@ -14750,6 +14753,13 @@ function Add-PlInvNote {
         if (-not $script:Pl.InvNotes.ContainsKey($id)) { $script:Pl.InvNotes[$id] = New-Object System.Collections.Generic.List[string] }
         if (-not $script:Pl.InvNotes[$id].Contains($Message)) { $script:Pl.InvNotes[$id].Add($Message) }
     }
+}
+function Invoke-PlReadFor {
+    param([string[]]$CheckIds, [scriptblock]$Body)
+    $was = $script:Pl.ReadFor
+    $script:Pl.ReadFor = @($CheckIds)
+    try { & $Body }
+    finally { $script:Pl.ReadFor = $was }
 }
 function Set-PlInvItemVisible {
     param($Item)
@@ -14836,7 +14846,10 @@ function Get-PlInventory {
             foreach ($id in @($script:PlInvFeeds[$k])) {
                 if (-not $id) { continue }
                 $mine = Get-PlRegUnreadSince -Since $unread -CheckId $id -Matters $judge
-                if ($mine) { Add-PlInvError -CheckIds @($id) -Message ('The {0} part of the inventory: {1}.' -f $k, $mine.TrimEnd('.')) }
+                if (-not $mine) { continue }
+                $said = ('The {0} part of the inventory: {1}.' -f $k, $mine.TrimEnd('.'))
+                if (-not $script:Pl.IsAdmin -and $script:PlUserViewChecks -contains $id) { Add-PlInvNote -CheckIds @($id) -Message $said }
+                else { Add-PlInvError -CheckIds @($id) -Message $said }
             }
             if ($judge) {
                 $aside = Get-PlRegUnreadSince -Since $unread -Matters $judge -Aside
@@ -14871,18 +14884,18 @@ $script:PlSystemProcessDirs = @{
 $script:PlSystemProcessParents = @{ 'svchost.exe' = 'services.exe'; 'lsass.exe' = 'wininit.exe'; 'services.exe' = 'wininit.exe' }
 function Get-PlInvHiding {
     $parts = @(
-        @{ Name = 'BITS jobs'; Ids = @('PERS-BITS'); Body = { Get-PlHideBits } }
+        @{ Name = 'BITS jobs'; Ids = @('PERS-BITS', 'RA-RMM'); Body = { Get-PlHideBits } }
         @{ Name = 'PowerShell profiles'; Ids = @('PERS-PSPROFILE'); Body = { Get-PlHidePsProfiles } }
-        @{ Name = 'Shortcuts'; Ids = @('PERS-SHORTCUTS', 'PERS-BROWSEREXT'); Body = { Get-PlHideShortcuts } }
+        @{ Name = 'Shortcuts'; Ids = @('PERS-SHORTCUTS', 'PERS-BROWSEREXT', 'RA-RMM'); Body = { Get-PlHideShortcuts } }
         @{ Name = 'Browser extensions'; Ids = @('PERS-BROWSEREXT'); Body = { Get-PlHideBrowserExt } }
         @{ Name = 'Port forwarding'; Ids = @('PERS-PORTPROXY'); Body = { Get-PlHidePortProxy } }
         @{ Name = 'Hidden accounts'; Ids = @('PERS-HIDDENACCT'); Body = { Get-PlHideAccounts } }
-        @{ Name = 'Remote sign-in'; Ids = @('PERS-REMOTE'); Body = { Get-PlHideRemote } }
-        @{ Name = 'Streams and hidden files'; Ids = @('PERS-ADS'); Body = { Get-PlHideStreams } }
-        @{ Name = 'Office'; Ids = @('PERS-OFFICE'); Body = { Get-PlHideOffice } }
-        @{ Name = 'Early boot'; Ids = @('PERS-EARLYBOOT'); Body = { Get-PlHideEarlyBoot } }
-        @{ Name = 'Defense tampering'; Ids = @('PERS-EVASION'); Body = { Get-PlHideEvasion } }
-        @{ Name = 'Phantom DLLs'; Ids = @('PERS-DLLHIJACK'); Body = { Get-PlHidePhantomDlls } }
+        @{ Name = 'Remote sign-in'; Ids = @('PERS-REMOTE', 'RA-RMM'); Body = { Get-PlHideRemote } }
+        @{ Name = 'Streams and hidden files'; Ids = @('PERS-ADS', 'RA-RMM'); Body = { Get-PlHideStreams } }
+        @{ Name = 'Office'; Ids = @('PERS-OFFICE', 'RA-RMM'); Body = { Get-PlHideOffice } }
+        @{ Name = 'Early boot'; Ids = @('PERS-EARLYBOOT', 'RA-RMM'); Body = { Get-PlHideEarlyBoot } }
+        @{ Name = 'Defense tampering'; Ids = @('PERS-EVASION', 'RA-RMM'); Body = { Get-PlHideEvasion } }
+        @{ Name = 'Phantom DLLs'; Ids = @('PERS-DLLHIJACK', 'RA-RMM'); Body = { Get-PlHidePhantomDlls } }
         @{ Name = 'Named pipes'; Ids = @('PERS-PIPES'); Body = { Get-PlHidePipes } }
         @{ Name = 'Registry'; Ids = @('PERS-REGHIDE'); Body = { Get-PlHideRegistry } }
         @{ Name = 'Rootkit cross-checks'; Ids = @('PERS-ROOTKIT'); Body = { Get-PlHideRootkit } }
@@ -14893,7 +14906,7 @@ function Get-PlInvHiding {
         if (Test-PlStopRequested) { Write-PlLog ('Hiding places stopped in the window before ' + $p.Name); break }
         Send-PlMessage -Type 'Progress' -Data @{ Text = ('Hiding places: {0} ({1} of {2})' -f $p.Name, $n, $parts.Count) }
         $sw = [System.Diagnostics.Stopwatch]::StartNew()
-        try { & $p.Body }
+        try { Invoke-PlReadFor -CheckIds $p.Ids -Body $p.Body }
         catch {
             Write-PlLog ('Hiding places, {0}: {1}' -f $p.Name, $_.Exception.Message) 'Warn'
             Add-PlInvError -CheckIds @($p.Ids) -Message ('Hiding places, {0}, could not be read: {1}' -f $p.Name, $_.Exception.Message)
@@ -15862,6 +15875,7 @@ function Get-PlHideRegistry {
     $sw = [System.Diagnostics.Stopwatch]::StartNew()
     $keys = 0
     $ctl = '[\x00-\x1F]'
+    $closed = New-Object System.Collections.Generic.List[string]
     foreach ($r in $roots) {
         $h = Open-PlRegKey -Path $r.Path
         try {
@@ -15877,7 +15891,12 @@ function Get-PlHideRegistry {
                 $node = $stack.Pop()
                 $k = $h.Key
                 if ($node.Rel) {
-                    try { $k = $h.Key.OpenSubKey([string]$node.Rel) } catch { continue }
+                    try { $k = $h.Key.OpenSubKey([string]$node.Rel) }
+                    catch {
+                        $shut = $r.Path + '\' + $node.Rel
+                        if ($script:Pl.IsAdmin) { $closed.Add($shut) } else { Add-PlRegUnread -Path $shut -ErrorRecord $_ }
+                        continue
+                    }
                     if ($null -eq $k) { continue }
                 }
                 $keys++
@@ -15929,6 +15948,11 @@ function Get-PlHideRegistry {
             }
         }
         finally { Close-PlRegKey -Handle $h }
+    }
+    if ($closed.Count -gt 0) {
+        $eg = @($closed | Select-Object -First 3) -join '; '
+        Write-PlLog ('Registry walk: {0} key(s) administrators may not open, for example {1}' -f $closed.Count, $eg) 'Info'
+        Add-PlInvNote -CheckIds @('PERS-REGHIDE') -Message ('The registry walk could not open {0} key(s) that administrators may not open, so what they hold was not looked at, for example {1}.' -f $closed.Count, $eg)
     }
 }
 function Get-PlProcessIdSet {

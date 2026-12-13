@@ -38,7 +38,8 @@ Static checks for dist/Palisade.ps1 that do not need PowerShell:
      (New-PlCommand -Id) has a command-line form (ITEM_CLI) or is window-only (ITEM_ONLY)
  19. the inventory feeds table ($script:PlInvFeeds) names, for every collector, exactly the checks that
      collector can tag, and every inventory check has a collector: Re-check runs only the collectors a check
-     needs, and a collector that fails marks exactly its checks as errors
+     needs, and a collector that fails marks exactly its checks as errors; each place of the Hiding part
+     names exactly the checks its body can tag, as a place that fails or could not read a key marks those
  20. Export-Csv / ConvertTo-Csv outside Export-PlCsv (cells would reach a spreadsheet without the formula
      and hidden-character handling)
  21. every WMI call (Get-CimInstance, Invoke-CimMethod, Remove-CimInstance) has a time limit
@@ -634,6 +635,21 @@ def main():
             real = ids_of(fn, set())
             if real != feeds[key]:
                 add(fline, 'PlInvFeeds[%s] is %s but the collector can tag %s' % (key, sorted(feeds[key]), sorted(real)))
+        # The places of the Hiding part name their checks the same way: a place that fails, or whose key could
+        # not be read, marks only those (Get-PlInvHiding, Invoke-PlReadFor), so each must list every check its
+        # body can tag (1.24.2: RA-RMM, tagged by Measure-PlInvItem, was missing from eight).
+        hb = bodies.get('get-plinvhiding')
+        if hb:
+            places = 0
+            for pm in re.finditer(r"@\{ Name = '([^']+)'; Ids = @\(([^)]*)\); Body = \{ ([A-Za-z]+-Pl\w+) \} \}", code[hb[0]:hb[1]]):
+                places += 1
+                listed = set(re.findall(r"'([^']+)'", pm.group(2)))
+                real = ids_of(pm.group(3).lower(), set())
+                if listed != real:
+                    add(code[:hb[0] + pm.start()].count('\n') + 1, 'Get-PlInvHiding: the place %r lists %s but %s can tag %s' % (pm.group(1), sorted(listed), pm.group(3), sorted(real)))
+            if places == 0:
+                add(code[:hb[0]].count('\n') + 1, 'Get-PlInvHiding: no places found to compare with what they can tag')
+            WIRING_COUNTS['hidingplaces'] = places
         fed = set().union(*feeds.values()) if feeds else set()
         if fed != post:
             add(fline, 'inventory checks without a collector in PlInvFeeds: %s; listed but not inventory checks: %s' % (sorted(post - fed), sorted(fed - post)))

@@ -270,7 +270,7 @@
     Show the version, the build, the SHA-256 of the file and where the journal and the reports are kept.
 
 .NOTES
-    Version : 1.24.1
+    Version : 1.24.2
     Copyright (c) 2026 TRUValue Information Security
     License : MIT License
     Website : https://truv.is
@@ -399,7 +399,7 @@ if ($PSVersionTable.PSEdition -ne 'Core' -and $env:PSModulePath) {
     if ($plModulePath -ne $env:PSModulePath) { $script:PlModulePathWas = $env:PSModulePath; $env:PSModulePath = $plModulePath }
 }
 
-$script:PlVersion = '1.24.1'
+$script:PlVersion = '1.24.2'
 $script:PlToolName = 'Palisade'
 # Who holds the copyright and where to find the company and the project, written as the About box of the AIP
 # Linux Control Panel writes them: the About window, -About and the script help say the same.
@@ -13988,8 +13988,9 @@ function Test-PlInventoryFinding {
     if ($null -ne $found) { $hits = @($found | Sort-Object -Property SevRank -Descending) }
     if ($hits.Count -eq 0) {
         if ($errs.Count -gt 0) { return (New-PlEval 'Error' 'Not evaluated: part of the inventory could not be read' ((@($errs) + @($notes | Where-Object { $_ })) -join "`r`n")) }
-        if (-not $script:Pl.IsAdmin -and $id -in @('PERS-TASKS', 'RA-RMM')) {
-            return (New-PlEval 'Info' 'No findings in what a standard user can see' 'Without elevation, scheduled tasks and command lines of other accounts are not visible. Run Palisade as administrator for a complete answer.')
+        if (-not $script:Pl.IsAdmin -and $script:PlUserViewChecks -contains $id) {
+            $seen = 'Without elevation, scheduled tasks and command lines of other accounts are not visible. Run Palisade as administrator for a complete answer.'
+            return (New-PlEval 'Info' 'No findings in what a standard user can see' ((@($seen) + @($notes | Where-Object { $_ })) -join "`r`n"))
         }
         return (New-PlEval 'Pass' 'No findings' $notes 'Default')
     }
@@ -17167,9 +17168,13 @@ function Get-PlInvServices {
         Lists services with scoring, signatures and disable actions.
     #>
     $svc = @((Get-PlServiceTable).Values)
+    # The DLL of a hosted service is read for the checks that rate what the service runs (1.24.2): a Parameters
+    # key that denies reading leaves those unanswered, not PRIV-UNQUOTED, which reads the image path, or
+    # PRIV-SVCACL, which checks the image and its folder.
+    $dllFor = @('PERS-SERVICES', 'RA-RMM')
     Invoke-PlSignaturePrefetch -Paths @(foreach ($s in $svc) {
             $e = Resolve-PlBarePath (Get-PlExecutablePath -Command ([string]$s.PathName))
-            if (Test-PlServiceHostImage -Path $e) { Get-PlServiceDll -Name ([string]$s.Name) } else { $e }
+            if (Test-PlServiceHostImage -Path $e) { Invoke-PlReadFor -CheckIds $dllFor -Body { Get-PlServiceDll -Name ([string]$s.Name) } } else { $e }
         })
     $i = 0
     foreach ($s in $svc) {
@@ -17185,7 +17190,7 @@ function Get-PlInvServices {
         # program in another folder read as a Windows component.
         $lookalike = $false
         if (Test-PlServiceHostImage -Path $exe) {
-            $dll = Get-PlServiceDll -Name $name
+            $dll = Invoke-PlReadFor -CheckIds $dllFor -Body { Get-PlServiceDll -Name $name }
             if ($dll) { $path = $dll; $hosted = ' (svchost-hosted ' + $dll + ')' }
         }
         elseif ([string]::Equals((Get-PlLeafName -Path $exe), 'svchost.exe', [StringComparison]::OrdinalIgnoreCase)) { $lookalike = $true }
@@ -17235,7 +17240,7 @@ function Get-PlInvServices {
         $exe = Resolve-PlBarePath (Get-PlExecutablePath -Command $u.Image)
         $path = $exe
         if (Test-PlServiceHostImage -Path $exe) {
-            $dll = Get-PlServiceDll -Name $u.Name
+            $dll = Invoke-PlReadFor -CheckIds $dllFor -Body { Get-PlServiceDll -Name $u.Name }
             if ($dll) { $path = $dll }
         }
         $it = New-PlInvItem -Kind 'Service' -Name ($u.Name + ' (not listed by the service manager)') -Path $path -Command $u.Image -Location $u.Key
@@ -17540,7 +17545,9 @@ function Get-PlHiddenTaskItems {
         Every task has a key under TaskCache\Tree with the values Id, Index and SD. A task whose SD value was
         deleted is no longer listed by Task Scheduler or schtasks; Microsoft described this for the Tarrask
         malware of HAFNIUM (April 2022) and advises looking for tasks without SD. A key without Id is a folder.
-        When the tree cannot be read as administrator, the tasks check is marked as not fully evaluated.
+        When the tree cannot be read as administrator, the tasks check is marked as not fully evaluated. Without
+        elevation Windows 11 keeps the tree from standard users; the tasks check then says so in its answer,
+        which is about what a standard user can see (Get-PlInventory, 1.24.2).
     #>
     $tree = 'HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Schedule\TaskCache\Tree'
     if (-not (Test-PlRegKey $tree)) {
@@ -17633,7 +17640,9 @@ function Get-PlInvTasks {
             $it
         }
     }
-    Get-PlHiddenTaskItems
+    # Read for the checks it can tag (1.24.2): a task registration that could not be read leaves PRIV-TASKACL,
+    # which judges the tasks Task Scheduler lists, answered.
+    Invoke-PlReadFor -CheckIds @('PERS-TASKS', 'RA-RMM') -Body { Get-PlHiddenTaskItems }
 }
 
 function Get-PlStartupApproved {
@@ -19436,6 +19445,11 @@ function Get-PlInvAuditPolicy {
     }
 }
 
+# Checks whose answer without elevation is about what a standard user can see: Test-PlInventoryFinding says so
+# (Info), and since 1.24.2 a key that could not be read without elevation is named in that answer instead of
+# leaving it unanswered (Get-PlInventory). A part that failed still leaves them unanswered.
+$script:PlUserViewChecks = @('PERS-TASKS', 'RA-RMM')
+
 # Which checks each collector feeds: when a collector fails, these checks have no answer (they must not pass).
 # tools/pslint.py compares this table with the Add-PlFinding calls in the collectors.
 $script:PlInvFeeds = [ordered]@{
@@ -19514,6 +19528,26 @@ function Add-PlInvNote {
         if (-not $script:Pl.InvNotes.ContainsKey($id)) { $script:Pl.InvNotes[$id] = New-Object System.Collections.Generic.List[string] }
         if (-not $script:Pl.InvNotes[$id].Contains($Message)) { $script:Pl.InvNotes[$id].Add($Message) }
     }
+}
+
+function Invoke-PlReadFor {
+    <#
+    .SYNOPSIS
+        Runs a script block whose registry reads are for some checks only, and returns what it returns.
+    .DESCRIPTION
+        A key that denies reading while the block runs is noted for these checks ($script:Pl.ReadFor,
+        Add-PlRegUnread), so Get-PlInventory leaves only them unanswered and not every check of the part
+        (1.24.2). What was set before is set again afterwards, also when the block fails.
+    .PARAMETER CheckIds
+        The checks the reads are for: every check that what the block reads can change.
+    .PARAMETER Body
+        The reads.
+    #>
+    param([string[]]$CheckIds, [scriptblock]$Body)
+    $was = $script:Pl.ReadFor
+    $script:Pl.ReadFor = @($CheckIds)
+    try { & $Body }
+    finally { $script:Pl.ReadFor = $was }
 }
 
 function Set-PlInvItemVisible {
@@ -19625,7 +19659,8 @@ function Get-PlInventory {
         # listed, so the checks this part feeds are not evaluated, or say that their list may be incomplete.
         # Since 1.24.1 a key read for some checks only ($script:Pl.ReadFor) marks those checks alone, and the
         # policy walk judges its keys by where its rules look: a key no rule looks at, or above or below, holds
-        # no policy PERS-POLICY judges, which then says it was not read.
+        # no policy PERS-POLICY judges, which then says it was not read. Since 1.24.2, without elevation, a
+        # check whose answer is about what a standard user can see names the key in that answer instead.
         $script:Pl.ReadFor = $null
         if ([int]$script:Pl.RegUnreadCount -gt $unread) {
             $judge = ''
@@ -19635,7 +19670,10 @@ function Get-PlInventory {
             foreach ($id in @($script:PlInvFeeds[$k])) {
                 if (-not $id) { continue }
                 $mine = Get-PlRegUnreadSince -Since $unread -CheckId $id -Matters $judge
-                if ($mine) { Add-PlInvError -CheckIds @($id) -Message ('The {0} part of the inventory: {1}.' -f $k, $mine.TrimEnd('.')) }
+                if (-not $mine) { continue }
+                $said = ('The {0} part of the inventory: {1}.' -f $k, $mine.TrimEnd('.'))
+                if (-not $script:Pl.IsAdmin -and $script:PlUserViewChecks -contains $id) { Add-PlInvNote -CheckIds @($id) -Message $said }
+                else { Add-PlInvError -CheckIds @($id) -Message $said }
             }
             if ($judge) {
                 $aside = Get-PlRegUnreadSince -Since $unread -Matters $judge -Aside
@@ -19694,21 +19732,23 @@ function Get-PlInvHiding {
         remote sign-in, alternate data streams and hidden files, the start folders of Office, early boot,
         tampering with the tools that watch, phantom DLLs, named pipes of attack tools, programs and scripts
         stored in the registry, and the cross-checks for a rootkit. Each place is read on its own: one that fails
-        is logged and marks only its own check as not evaluated, and the others are still read.
+        is logged and marks only its own checks as not evaluated, and the others are still read. Since 1.24.2 a
+        key that a place could not read marks its own checks alone too (Invoke-PlReadFor), and each place lists
+        every check it can tag, RA-RMM included where it rates a program (tools/pslint.py keeps that true).
     #>
     $parts = @(
-        @{ Name = 'BITS jobs'; Ids = @('PERS-BITS'); Body = { Get-PlHideBits } }
+        @{ Name = 'BITS jobs'; Ids = @('PERS-BITS', 'RA-RMM'); Body = { Get-PlHideBits } }
         @{ Name = 'PowerShell profiles'; Ids = @('PERS-PSPROFILE'); Body = { Get-PlHidePsProfiles } }
-        @{ Name = 'Shortcuts'; Ids = @('PERS-SHORTCUTS', 'PERS-BROWSEREXT'); Body = { Get-PlHideShortcuts } }
+        @{ Name = 'Shortcuts'; Ids = @('PERS-SHORTCUTS', 'PERS-BROWSEREXT', 'RA-RMM'); Body = { Get-PlHideShortcuts } }
         @{ Name = 'Browser extensions'; Ids = @('PERS-BROWSEREXT'); Body = { Get-PlHideBrowserExt } }
         @{ Name = 'Port forwarding'; Ids = @('PERS-PORTPROXY'); Body = { Get-PlHidePortProxy } }
         @{ Name = 'Hidden accounts'; Ids = @('PERS-HIDDENACCT'); Body = { Get-PlHideAccounts } }
-        @{ Name = 'Remote sign-in'; Ids = @('PERS-REMOTE'); Body = { Get-PlHideRemote } }
-        @{ Name = 'Streams and hidden files'; Ids = @('PERS-ADS'); Body = { Get-PlHideStreams } }
-        @{ Name = 'Office'; Ids = @('PERS-OFFICE'); Body = { Get-PlHideOffice } }
-        @{ Name = 'Early boot'; Ids = @('PERS-EARLYBOOT'); Body = { Get-PlHideEarlyBoot } }
-        @{ Name = 'Defense tampering'; Ids = @('PERS-EVASION'); Body = { Get-PlHideEvasion } }
-        @{ Name = 'Phantom DLLs'; Ids = @('PERS-DLLHIJACK'); Body = { Get-PlHidePhantomDlls } }
+        @{ Name = 'Remote sign-in'; Ids = @('PERS-REMOTE', 'RA-RMM'); Body = { Get-PlHideRemote } }
+        @{ Name = 'Streams and hidden files'; Ids = @('PERS-ADS', 'RA-RMM'); Body = { Get-PlHideStreams } }
+        @{ Name = 'Office'; Ids = @('PERS-OFFICE', 'RA-RMM'); Body = { Get-PlHideOffice } }
+        @{ Name = 'Early boot'; Ids = @('PERS-EARLYBOOT', 'RA-RMM'); Body = { Get-PlHideEarlyBoot } }
+        @{ Name = 'Defense tampering'; Ids = @('PERS-EVASION', 'RA-RMM'); Body = { Get-PlHideEvasion } }
+        @{ Name = 'Phantom DLLs'; Ids = @('PERS-DLLHIJACK', 'RA-RMM'); Body = { Get-PlHidePhantomDlls } }
         @{ Name = 'Named pipes'; Ids = @('PERS-PIPES'); Body = { Get-PlHidePipes } }
         @{ Name = 'Registry'; Ids = @('PERS-REGHIDE'); Body = { Get-PlHideRegistry } }
         @{ Name = 'Rootkit cross-checks'; Ids = @('PERS-ROOTKIT'); Body = { Get-PlHideRootkit } }
@@ -19719,7 +19759,7 @@ function Get-PlInvHiding {
         if (Test-PlStopRequested) { Write-PlLog ('Hiding places stopped in the window before ' + $p.Name); break }
         Send-PlMessage -Type 'Progress' -Data @{ Text = ('Hiding places: {0} ({1} of {2})' -f $p.Name, $n, $parts.Count) }
         $sw = [System.Diagnostics.Stopwatch]::StartNew()
-        try { & $p.Body }
+        try { Invoke-PlReadFor -CheckIds $p.Ids -Body $p.Body }
         catch {
             Write-PlLog ('Hiding places, {0}: {1}' -f $p.Name, $_.Exception.Message) 'Warn'
             Add-PlInvError -CheckIds @($p.Ids) -Message ('Hiding places, {0}, could not be read: {1}' -f $p.Name, $_.Exception.Message)
@@ -20967,7 +21007,10 @@ function Get-PlHideRegistry {
     .DESCRIPTION
         HKCU\Software whole; HKLM\SOFTWARE without its Microsoft and Classes keys (whose size would take
         minutes); the parameters of the services. A name with a control character (a NUL first, as Poweliks
-        did) is hidden from regedit. The walk stops after 30 seconds and says how far it got.
+        did) is hidden from regedit. The walk stops after 30 seconds and says how far it got. A key it cannot
+        open is said (1.24.2): without elevation it is noted as unread, which leaves the check unanswered, as
+        elevation reads it; elevated, it is a key that administrators may not open, which the check names
+        (the Windows 11 test PC has seven, BTHPORT\Parameters\Keys among them).
     #>
     $roots = @(
         @{ Path = 'HKCU\Software'; Skip = @(); Depth = 64 }
@@ -20977,6 +21020,7 @@ function Get-PlHideRegistry {
     $sw = [System.Diagnostics.Stopwatch]::StartNew()
     $keys = 0
     $ctl = '[\x00-\x1F]'
+    $closed = New-Object System.Collections.Generic.List[string]
     foreach ($r in $roots) {
         $h = Open-PlRegKey -Path $r.Path
         try {
@@ -20992,7 +21036,12 @@ function Get-PlHideRegistry {
                 $node = $stack.Pop()
                 $k = $h.Key
                 if ($node.Rel) {
-                    try { $k = $h.Key.OpenSubKey([string]$node.Rel) } catch { continue }
+                    try { $k = $h.Key.OpenSubKey([string]$node.Rel) }
+                    catch {
+                        $shut = $r.Path + '\' + $node.Rel
+                        if ($script:Pl.IsAdmin) { $closed.Add($shut) } else { Add-PlRegUnread -Path $shut -ErrorRecord $_ }
+                        continue
+                    }
                     if ($null -eq $k) { continue }
                 }
                 $keys++
@@ -21044,6 +21093,11 @@ function Get-PlHideRegistry {
             }
         }
         finally { Close-PlRegKey -Handle $h }
+    }
+    if ($closed.Count -gt 0) {
+        $eg = @($closed | Select-Object -First 3) -join '; '
+        Write-PlLog ('Registry walk: {0} key(s) administrators may not open, for example {1}' -f $closed.Count, $eg) 'Info'
+        Add-PlInvNote -CheckIds @('PERS-REGHIDE') -Message ('The registry walk could not open {0} key(s) that administrators may not open, so what they hold was not looked at, for example {1}.' -f $closed.Count, $eg)
     }
 }
 

@@ -40,21 +40,23 @@ function Get-PlInvHiding {
         remote sign-in, alternate data streams and hidden files, the start folders of Office, early boot,
         tampering with the tools that watch, phantom DLLs, named pipes of attack tools, programs and scripts
         stored in the registry, and the cross-checks for a rootkit. Each place is read on its own: one that fails
-        is logged and marks only its own check as not evaluated, and the others are still read.
+        is logged and marks only its own checks as not evaluated, and the others are still read. Since 1.24.2 a
+        key that a place could not read marks its own checks alone too (Invoke-PlReadFor), and each place lists
+        every check it can tag, RA-RMM included where it rates a program (tools/pslint.py keeps that true).
     #>
     $parts = @(
-        @{ Name = 'BITS jobs'; Ids = @('PERS-BITS'); Body = { Get-PlHideBits } }
+        @{ Name = 'BITS jobs'; Ids = @('PERS-BITS', 'RA-RMM'); Body = { Get-PlHideBits } }
         @{ Name = 'PowerShell profiles'; Ids = @('PERS-PSPROFILE'); Body = { Get-PlHidePsProfiles } }
-        @{ Name = 'Shortcuts'; Ids = @('PERS-SHORTCUTS', 'PERS-BROWSEREXT'); Body = { Get-PlHideShortcuts } }
+        @{ Name = 'Shortcuts'; Ids = @('PERS-SHORTCUTS', 'PERS-BROWSEREXT', 'RA-RMM'); Body = { Get-PlHideShortcuts } }
         @{ Name = 'Browser extensions'; Ids = @('PERS-BROWSEREXT'); Body = { Get-PlHideBrowserExt } }
         @{ Name = 'Port forwarding'; Ids = @('PERS-PORTPROXY'); Body = { Get-PlHidePortProxy } }
         @{ Name = 'Hidden accounts'; Ids = @('PERS-HIDDENACCT'); Body = { Get-PlHideAccounts } }
-        @{ Name = 'Remote sign-in'; Ids = @('PERS-REMOTE'); Body = { Get-PlHideRemote } }
-        @{ Name = 'Streams and hidden files'; Ids = @('PERS-ADS'); Body = { Get-PlHideStreams } }
-        @{ Name = 'Office'; Ids = @('PERS-OFFICE'); Body = { Get-PlHideOffice } }
-        @{ Name = 'Early boot'; Ids = @('PERS-EARLYBOOT'); Body = { Get-PlHideEarlyBoot } }
-        @{ Name = 'Defense tampering'; Ids = @('PERS-EVASION'); Body = { Get-PlHideEvasion } }
-        @{ Name = 'Phantom DLLs'; Ids = @('PERS-DLLHIJACK'); Body = { Get-PlHidePhantomDlls } }
+        @{ Name = 'Remote sign-in'; Ids = @('PERS-REMOTE', 'RA-RMM'); Body = { Get-PlHideRemote } }
+        @{ Name = 'Streams and hidden files'; Ids = @('PERS-ADS', 'RA-RMM'); Body = { Get-PlHideStreams } }
+        @{ Name = 'Office'; Ids = @('PERS-OFFICE', 'RA-RMM'); Body = { Get-PlHideOffice } }
+        @{ Name = 'Early boot'; Ids = @('PERS-EARLYBOOT', 'RA-RMM'); Body = { Get-PlHideEarlyBoot } }
+        @{ Name = 'Defense tampering'; Ids = @('PERS-EVASION', 'RA-RMM'); Body = { Get-PlHideEvasion } }
+        @{ Name = 'Phantom DLLs'; Ids = @('PERS-DLLHIJACK', 'RA-RMM'); Body = { Get-PlHidePhantomDlls } }
         @{ Name = 'Named pipes'; Ids = @('PERS-PIPES'); Body = { Get-PlHidePipes } }
         @{ Name = 'Registry'; Ids = @('PERS-REGHIDE'); Body = { Get-PlHideRegistry } }
         @{ Name = 'Rootkit cross-checks'; Ids = @('PERS-ROOTKIT'); Body = { Get-PlHideRootkit } }
@@ -65,7 +67,7 @@ function Get-PlInvHiding {
         if (Test-PlStopRequested) { Write-PlLog ('Hiding places stopped in the window before ' + $p.Name); break }
         Send-PlMessage -Type 'Progress' -Data @{ Text = ('Hiding places: {0} ({1} of {2})' -f $p.Name, $n, $parts.Count) }
         $sw = [System.Diagnostics.Stopwatch]::StartNew()
-        try { & $p.Body }
+        try { Invoke-PlReadFor -CheckIds $p.Ids -Body $p.Body }
         catch {
             Write-PlLog ('Hiding places, {0}: {1}' -f $p.Name, $_.Exception.Message) 'Warn'
             Add-PlInvError -CheckIds @($p.Ids) -Message ('Hiding places, {0}, could not be read: {1}' -f $p.Name, $_.Exception.Message)
@@ -1313,7 +1315,10 @@ function Get-PlHideRegistry {
     .DESCRIPTION
         HKCU\Software whole; HKLM\SOFTWARE without its Microsoft and Classes keys (whose size would take
         minutes); the parameters of the services. A name with a control character (a NUL first, as Poweliks
-        did) is hidden from regedit. The walk stops after 30 seconds and says how far it got.
+        did) is hidden from regedit. The walk stops after 30 seconds and says how far it got. A key it cannot
+        open is said (1.24.2): without elevation it is noted as unread, which leaves the check unanswered, as
+        elevation reads it; elevated, it is a key that administrators may not open, which the check names
+        (the Windows 11 test PC has seven, BTHPORT\Parameters\Keys among them).
     #>
     $roots = @(
         @{ Path = 'HKCU\Software'; Skip = @(); Depth = 64 }
@@ -1323,6 +1328,7 @@ function Get-PlHideRegistry {
     $sw = [System.Diagnostics.Stopwatch]::StartNew()
     $keys = 0
     $ctl = '[\x00-\x1F]'
+    $closed = New-Object System.Collections.Generic.List[string]
     foreach ($r in $roots) {
         $h = Open-PlRegKey -Path $r.Path
         try {
@@ -1338,7 +1344,12 @@ function Get-PlHideRegistry {
                 $node = $stack.Pop()
                 $k = $h.Key
                 if ($node.Rel) {
-                    try { $k = $h.Key.OpenSubKey([string]$node.Rel) } catch { continue }
+                    try { $k = $h.Key.OpenSubKey([string]$node.Rel) }
+                    catch {
+                        $shut = $r.Path + '\' + $node.Rel
+                        if ($script:Pl.IsAdmin) { $closed.Add($shut) } else { Add-PlRegUnread -Path $shut -ErrorRecord $_ }
+                        continue
+                    }
                     if ($null -eq $k) { continue }
                 }
                 $keys++
@@ -1390,6 +1401,11 @@ function Get-PlHideRegistry {
             }
         }
         finally { Close-PlRegKey -Handle $h }
+    }
+    if ($closed.Count -gt 0) {
+        $eg = @($closed | Select-Object -First 3) -join '; '
+        Write-PlLog ('Registry walk: {0} key(s) administrators may not open, for example {1}' -f $closed.Count, $eg) 'Info'
+        Add-PlInvNote -CheckIds @('PERS-REGHIDE') -Message ('The registry walk could not open {0} key(s) that administrators may not open, so what they hold was not looked at, for example {1}.' -f $closed.Count, $eg)
     }
 }
 
