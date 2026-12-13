@@ -323,6 +323,9 @@ def check_commands(row, is_admin=True, busy=False, frm='Checks'):
         block = ''
         if status == 'N/A':
             block = 'Does not apply to this PC: ' + sentence(row.get('Current', ''))
+        elif len(rows) == 0 and status == 'Pass':
+            # What the check switches off is not installed (applies.serviceAbsent = Pass).
+            block = 'Nothing to change: ' + sentence(row.get('Current', ''))
         elif status == 'NeedsAdmin':
             block = 'Reading this setting needs administrator rights. Use Restart as administrator, then scan again.'
         elif len(rows) == 0:

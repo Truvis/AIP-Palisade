@@ -252,6 +252,7 @@ function Get-PlCheckCommands {
         $rows = @(@($Row.Targets) | Where-Object { $null -ne $_ -and -not [bool](Get-PlField $_ 'Readonly' $false) })
         $block = ''
         if ($status -eq 'N/A') { $block = 'Does not apply to this PC: ' + (Get-PlSentence -Text ([string]$Row.Current)) }
+        elseif ($rows.Count -eq 0 -and $status -eq 'Pass') { $block = 'Nothing to change: ' + (Get-PlSentence -Text ([string]$Row.Current)) }
         elseif ($status -eq 'NeedsAdmin') { $block = 'Reading this setting needs administrator rights. Use Restart as administrator, then scan again.' }
         elseif ($rows.Count -eq 0) { $block = 'This check could not be read: ' + (Get-PlSentence -Text ([string]$Row.Current)) + ' Use Check again first.' }
         elseif ($Busy) { $block = $script:PlBusyWhy }

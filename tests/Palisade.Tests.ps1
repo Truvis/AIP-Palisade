@@ -2831,12 +2831,15 @@ Describe 'What a check needs that this Windows 10 may not have: N/A with the rea
         Mock Test-PlEdgeInstalled { $true }
         foreach ($id in @('EXEC-EDGESS', 'EXEC-EDGESSFILES', 'EXEC-EDGEPUA')) { (Test-PlApplies -Check (Get-PlCheckById $id)).Reason | Should -BeLike 'Enforced only on PCs joined to a domain*' -Because $id }
     }
-    It 'leaves a baseline service that is not installed: <Id>' -TestCases @(
-        @{ Id = 'MSB-10621'; Svc = 'MrxSmb10'; Text = 'The SMB 1.0 client (the MrxSmb10 driver) is not installed on this PC, so there is nothing to switch off.' }
-        @{ Id = 'MSB-11050'; Svc = 'XboxGipSvc'; Text = 'The Xbox Accessory Management service (XboxGipSvc) is not installed on this PC, so there is nothing to switch off.' }
-        @{ Id = 'MSB-11056'; Svc = 'XboxNetApiSvc'; Text = 'The Xbox Live Networking service (XboxNetApiSvc) is not installed on this PC, so there is nothing to switch off.' }
+    It 'judges a baseline service that is not installed: <Id> is <Status>' -TestCases @(
+        # A risk that is not there passes; anything else is N/A, so an audit does not count it as compliant.
+        @{ Id = 'MSB-10621'; Svc = 'MrxSmb10'; Status = 'Pass'; Text = 'The SMB 1.0 client (the MrxSmb10 driver) is not installed on this PC, so there is nothing to switch off.' }
+        @{ Id = 'MSB-11050'; Svc = 'XboxGipSvc'; Status = 'N/A'; Text = 'The Xbox Accessory Management service (XboxGipSvc) is not installed on this PC, so there is nothing to switch off.' }
+        @{ Id = 'MSB-11051'; Svc = 'XboxGipSvc'; Status = 'N/A'; Text = 'The Xbox Accessory Management service (XboxGipSvc) is not installed on this PC, so there is nothing to switch off.' }
+        @{ Id = 'MSB-11056'; Svc = 'XboxNetApiSvc'; Status = 'N/A'; Text = 'The Xbox Live Networking service (XboxNetApiSvc) is not installed on this PC, so there is nothing to switch off.' }
+        @{ Id = 'MSB-11057'; Svc = 'XboxNetApiSvc'; Status = 'N/A'; Text = 'The Xbox Live Networking service (XboxNetApiSvc) is not installed on this PC, so there is nothing to switch off.' }
     ) {
-        param($Id, $Svc, $Text)
+        param($Id, $Svc, $Status, $Text)
         $script:NewOs = [pscustomobject]@{ Build = 19045; Ubr = 6466; Family = 'LTSC'; EditionId = 'EnterpriseS'; DomainJoined = $false; EntraJoined = $false; MdmEnrolled = $false; FactErrors = ''; IsAdmin = $true; ProductType = 1 }
         Mock Get-PlOsInfo { $script:NewOs }
         $script:SvcName = $Svc
@@ -2845,8 +2848,25 @@ Describe 'What a check needs that this Windows 10 may not have: N/A with the rea
         $a = Test-PlApplies -Check (Get-PlCheckById $Id)
         $a.Applies | Should -BeFalse
         $a.Reason | Should -BeExactly $Text
+        $r = Invoke-PlCheck -Check (Get-PlCheckById $Id) -Inventory $null
+        $r.Status | Should -Be $Status
+        $r.Current | Should -BeExactly $Text
+        # Nothing is offered to write, whichever the status.
+        foreach ($cmd in @(Get-PlCheckCommands -Row $r | Where-Object { $_.Id -in @('Harden', 'Default') })) {
+            [bool]$cmd.Enabled | Should -BeFalse
+            if ($Status -eq 'Pass') { [string]$cmd.Why | Should -BeExactly ('Nothing to change: ' + $Text) } else { [string]$cmd.Why | Should -BeLike 'Does not apply to this PC: *' }
+        }
+        @(New-PlPlan -CheckIds @($Id) -Mode Recommended).Count | Should -Be 0
         Mock Get-PlRegValue { 1 } -ParameterFilter { $Path -eq ('HKLM\SYSTEM\CurrentControlSet\Services\' + $script:SvcName) -and $Name -eq 'Type' }
         (Test-PlApplies -Check (Get-PlCheckById $Id)).Applies | Should -BeTrue
+    }
+    It 'fails SVC-SENSE on an onboarded PC whose sensor is not installed' {
+        Mock Test-PlMdeOnboarded { $true }
+        Mock Get-PlServiceTable { @{} }
+        (Invoke-PlCheck -Check (Get-PlCheckById 'SVC-SENSE') -Inventory $null).Status | Should -Be 'Fail'
+    }
+    It 'keeps Pass "(not installed)" for a check that switches off something risky: <_>' -ForEach @('NET-SMB1FEAT', 'NET-WEBCLIENT', 'NET-IIS', 'RA-SSHD', 'RA-REMREG', 'EXEC-PSV2', 'NET-LEGACYFEAT') {
+        foreach ($t in @((Get-PlCheckById $_).targets)) { [bool]$t.absentOk | Should -BeTrue -Because $_ }
     }
     It 'gives the baseline its first builds: <Id> from <Build>' -TestCases @(
         @{ Id = 'MSB-10977'; Build = 16299 }

@@ -270,7 +270,8 @@ function Test-PlApplies {
     $svc = [string](Get-PlField $a 'service' '')
     if ($svc -and -not (Test-PlServiceInstalled -Name $svc)) {
         if (-not $need) { $need = ('The {0} service is not installed on this PC.' -f $svc) }
-        return @{ Applies = $false; Reason = $need }
+        # Status: Pass when the check switches off something risky that is not there (serviceAbsent), N/A otherwise.
+        return @{ Applies = $false; Reason = $need; Status = [string](Get-PlField $a 'serviceAbsent' 'N/A') }
     }
     $fn = [string](Get-PlField $a 'requiresFn')
     if ($fn) {
@@ -427,7 +428,12 @@ function Invoke-PlCheck {
     $rows = $null; $unset = $false
     try {
         $ap = Test-PlApplies -Check $Check
-        if (-not $ap.Applies) { Set-PlResultStatus $res 'N/A'; $res.Current = $ap.Reason; return $res }
+        if (-not $ap.Applies) {
+            # A check that does not apply is N/A, or Pass when what it switches off is not installed (Test-PlApplies).
+            $st = 'N/A'
+            if ($ap.ContainsKey('Status') -and [string]$ap.Status) { $st = [string]$ap.Status }
+            Set-PlResultStatus $res $st; $res.Current = $ap.Reason; return $res
+        }
         if ([bool](Get-PlField $Check 'admin' $false) -and -not $script:Pl.IsAdmin) {
             Set-PlResultStatus $res 'NeedsAdmin'; $res.Current = 'Run Palisade elevated to evaluate this check'; return $res
         }

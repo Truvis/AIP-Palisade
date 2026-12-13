@@ -9323,7 +9323,7 @@
       "AutomaticDelayed",
       "Manual"
      ],
-     "absentOk": true,
+     "absentOk": false,
      "okStatus": [
       "Running"
      ],
@@ -17624,6 +17624,7 @@
      "Home"
     ],
     "service": "MrxSmb10",
+    "serviceAbsent": "Pass",
     "requiresText": "The SMB 1.0 client (the MrxSmb10 driver) is not installed on this PC, so there is nothing to switch off."
    },
    "does": "Disables the SMBv1 client driver.",
@@ -30357,10 +30358,11 @@
    ],
    "reboot": false,
    "admin": false,
-   "basis": "INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value",
+   "basis": "INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value; INFERENCE: a service that is not installed has no start type to set (editions without the Xbox apps may not have it)",
    "refs": [
     "https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231",
-    "https://github.com/scipag/HardeningKitty/tree/master/lists"
+    "https://github.com/scipag/HardeningKitty/tree/master/lists",
+    "https://learn.microsoft.com/en-us/windows-server/security/windows-services/security-guidelines-for-disabling-system-services-in-windows-server"
    ],
    "targets": [
     {
@@ -30383,7 +30385,9 @@
    "applies": {
     "notFamilies": [
      "Home"
-    ]
+    ],
+    "service": "XboxGipSvc",
+    "requiresText": "The Xbox Accessory Management service (XboxGipSvc) is not installed on this PC, so there is nothing to switch off."
    },
    "does": "Disables the Xbox Accessory Management Service.",
    "effects": "The Xbox Accessories app cannot configure or update controllers and headsets; basic controller input usually keeps working.",
@@ -30455,10 +30459,11 @@
    ],
    "reboot": false,
    "admin": false,
-   "basis": "INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value",
+   "basis": "INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value; INFERENCE: a service that is not installed has no start type to set (editions without the Xbox apps may not have it)",
    "refs": [
     "https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231",
-    "https://github.com/scipag/HardeningKitty/tree/master/lists"
+    "https://github.com/scipag/HardeningKitty/tree/master/lists",
+    "https://learn.microsoft.com/en-us/windows-server/security/windows-services/security-guidelines-for-disabling-system-services-in-windows-server"
    ],
    "targets": [
     {
@@ -30481,7 +30486,9 @@
    "applies": {
     "notFamilies": [
      "Home"
-    ]
+    ],
+    "service": "XblAuthManager",
+    "requiresText": "The Xbox Live Auth Manager service (XblAuthManager) is not installed on this PC, so there is nothing to switch off."
    },
    "does": "Disables Xbox Live sign-in for apps and games.",
    "effects": "Games and the Xbox app cannot sign in to the Xbox network: no achievements, multiplayer or PC Game Pass titles that need it.",
@@ -30553,10 +30560,11 @@
    ],
    "reboot": false,
    "admin": false,
-   "basis": "INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value",
+   "basis": "INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value; INFERENCE: a service that is not installed has no start type to set (editions without the Xbox apps may not have it)",
    "refs": [
     "https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231",
-    "https://github.com/scipag/HardeningKitty/tree/master/lists"
+    "https://github.com/scipag/HardeningKitty/tree/master/lists",
+    "https://learn.microsoft.com/en-us/windows-server/security/windows-services/security-guidelines-for-disabling-system-services-in-windows-server"
    ],
    "targets": [
     {
@@ -30579,7 +30587,9 @@
    "applies": {
     "notFamilies": [
      "Home"
-    ]
+    ],
+    "service": "XblGameSave",
+    "requiresText": "The Xbox Live Game Save service (XblGameSave) is not installed on this PC, so there is nothing to switch off."
    },
    "does": "Disables Xbox cloud saves for games.",
    "effects": "Games that sync saves through the Xbox network stop syncing them.",
@@ -30651,10 +30661,11 @@
    ],
    "reboot": false,
    "admin": false,
-   "basis": "INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value",
+   "basis": "INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value; INFERENCE: a service that is not installed has no start type to set (editions without the Xbox apps may not have it)",
    "refs": [
     "https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231",
-    "https://github.com/scipag/HardeningKitty/tree/master/lists"
+    "https://github.com/scipag/HardeningKitty/tree/master/lists",
+    "https://learn.microsoft.com/en-us/windows-server/security/windows-services/security-guidelines-for-disabling-system-services-in-windows-server"
    ],
    "targets": [
     {
@@ -30677,7 +30688,9 @@
    "applies": {
     "notFamilies": [
      "Home"
-    ]
+    ],
+    "service": "XboxNetApiSvc",
+    "requiresText": "The Xbox Live Networking service (XboxNetApiSvc) is not installed on this PC, so there is nothing to switch off."
    },
    "does": "Disables the Xbox Live networking service.",
    "effects": "Xbox multiplayer connectivity and party chat can fail.",

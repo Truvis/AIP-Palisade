@@ -1223,7 +1223,7 @@ chk('SVC-WU', 'SVC', 'Windows Update service not disabled', 'High', ['T1685'],
 chk('SVC-SENSE', 'SVC', 'Defender for Endpoint sensor running (if onboarded)', 'High', ['T1685'],
     'If the MDE sensor is installed but not running, the device is dark to the SOC.',
     'Sense Running', 'Present and stopped until the PC is onboarded', 'None', 'Reported only.', N,
-    targets=[svc('Sense', 'Automatic', 'Running', okStart=['Automatic', 'AutomaticDelayed', 'Manual'], okStatus=['Running'], absentOk=True, readonly=True)],
+    targets=[svc('Sense', 'Automatic', 'Running', okStart=['Automatic', 'AutomaticDelayed', 'Manual'], okStatus=['Running'], absentOk=False, readonly=True)],
     applies={'requiresFn': 'Test-PlMdeOnboarded', 'requiresText': 'This PC is not onboarded to Microsoft Defender for Endpoint, so its sensor (the Sense service) is not meant to run.'},
     basis='INFERENCE: MDE sensor service name; VERIFIED: OnboardingState = 1 under HKLM\\SOFTWARE\\Microsoft\\Windows Advanced Threat Protection\\Status is the compliance rule Microsoft gives for an onboarded device; INFERENCE: the OnboardingInfo policy, which onboards it, counts as set up to be',
     refs=['https://learn.microsoft.com/en-us/defender-endpoint/configure-endpoints-sccm', 'https://learn.microsoft.com/en-us/defender-endpoint/troubleshoot-onboarding'])
@@ -2072,13 +2072,18 @@ MSB_CONDITIONS = {
 }
 _XBOX = {'11050': ('XboxGipSvc', 'Xbox Accessory Management'), '11052': ('XblAuthManager', 'Xbox Live Auth Manager'),
          '11054': ('XblGameSave', 'Xbox Live Game Save'), '11056': ('XboxNetApiSvc', 'Xbox Live Networking')}
+# The baseline sets each Xbox service twice, as its Start value (the ids above) and as the service (the next id):
+# both are N/A on a PC without it. The Xbox services are not a risk in themselves, so their absence is not a pass.
+for _hid in list(_XBOX):
+    _XBOX[str(int(_hid) + 1)] = _XBOX[_hid]
 # A service that the baseline switches off and that a PC may not have: one that is not installed has nothing to
 # switch off, and setting its start type would only create an empty service key.
 for _hid, (_svc, _name) in _XBOX.items():
     MSB_CONDITIONS[_hid] = ({'service': _svc, 'requiresText': 'The %s service (%s) is not installed on this PC, so there is nothing to switch off.' % (_name, _svc)},
                             'INFERENCE: a service that is not installed has no start type to set (editions without the Xbox apps may not have it)',
                             R_SVCGUIDE)
-MSB_CONDITIONS['10621'] = ({'service': 'MrxSmb10', 'requiresText': 'The SMB 1.0 client (the MrxSmb10 driver) is not installed on this PC, so there is nothing to switch off.'},
+# The SMB 1.0 client is a risk in itself: a PC without it passes, as NET-SMB1FEAT passes without the feature.
+MSB_CONDITIONS['10621'] = ({'service': 'MrxSmb10', 'serviceAbsent': 'Pass', 'requiresText': 'The SMB 1.0 client (the MrxSmb10 driver) is not installed on this PC, so there is nothing to switch off.'},
                            'VERIFIED: SMBv1 is not installed by default from Windows 10 1709 on (the page says which editions keep the client and for how long); INFERENCE: the driver is registered only while the SMB 1.0/CIFS client feature is installed',
                            R_SMB1DEF)
 MSB_CONDITIONS_USED = set()
@@ -2266,7 +2271,7 @@ ATTACK_ACTIVE = ATTACK_DB['techniques']
 
 FAMILIES = {'Home', 'Pro', 'Enterprise', 'Education', 'LTSC', 'Server', 'Other'}
 APPLIES_KEYS = {'minBuild', 'maxBuild', 'minUbr', 'minUpdate', 'families', 'notFamilies', 'domainJoined', 'managed',
-                'joined', 'defender', 'windowsFirewall', 'requiresFn', 'service', 'requiresText', 'why'}
+                'joined', 'defender', 'windowsFirewall', 'requiresFn', 'service', 'serviceAbsent', 'requiresText', 'why'}
 RULE_KEYS = {'minBuild', 'maxBuild', 'minUpdate', 'families', 'notFamilies'}
 
 
@@ -2309,6 +2314,11 @@ def check_conditions(where, cond, extra):
         if not (isinstance(cond['requiresText'], str) and cond['requiresText'].endswith('.') and 'not' in cond['requiresText']):
             errs.append(where + ': requiresText must be a sentence that says what is not there')
     if 'service' in cond and not re.match(r'^[A-Za-z0-9_.-]+$', str(cond['service'])): errs.append(where + ': bad service name')
+    # A service that is not installed: Pass when the check switches off something risky (nothing on the PC is in
+    # the state it warns of), N/A otherwise. Either way the check is not hardened, and nothing is written.
+    if 'serviceAbsent' in cond:
+        if 'service' not in cond: errs.append(where + ': serviceAbsent without service')
+        if cond['serviceAbsent'] not in ('Pass', 'N/A'): errs.append(where + ': serviceAbsent must be Pass or N/A')
     return errs
 
 
