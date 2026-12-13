@@ -26,15 +26,42 @@ The two things 1.24.0 left open on the Windows 11 test PC: PERS-POLICY was not e
   - With that read guarded, the same key was still read for the Verifier DLL row of PERS-ASEP, and since 1.13.0 a key that a part could not read leaves every check of the part unanswered. So the 13 Errors stayed [VERIFIED on the test PC, a scan of the build in between].
   - Now a key of Image File Execution Options or SilentProcessExit that cannot be read leaves PERS-IFEO unanswered, naming the key, and PERS-ACCESSIBILITY too when the key is an accessibility program's.
   - A key that a collector reads for some checks only marks those checks: each watched place is read for the check of its row (`$script:Pl.ReadFor`, kept with each note of `Add-PlRegUnread`). A check that did not read the key does not name it. A key read for the part as a whole marks every check of the part, as before (Pester).
+  - Without elevation on this PC, 11 checks that said Error now answer, and the scan has 18 Errors instead of 29 (see Checked).
 
 ### Decided
 
 - The rule rests on where the rules look, which Palisade knows, and not on a list of keys Windows protects, whose content Palisade cannot read. A key that denies administrators where a rule looks, as a policy that switches off Defender could be hidden, still leaves PERS-POLICY an Error.
 - Reading keys with the backup privilege, which opens a key whatever its permissions, was not taken up: every registry read of Palisade would then pass over permissions, for one key no check judges.
+- Not changed: the Hiding, Services and Tasks parts read their keys for the part as a whole. Without elevation, the LmHosts and Nsi service keys and the task cache still leave every check of those parts unanswered (15 of the 18 Errors under Checked). Giving those reads their checks, as the watched places now have, is left for a later release.
 
 ### Checked
 
-[[CHECKED]]
+On the Windows 11 test PC: Windows 11 Enterprise 26H2, build 26300.10251, a VM in a workgroup.
+
+- `tools/build.py` exit 0: 623 checks, 627 functions and 0 findings from every check and harness, the two builds with the same syntax tree (625,108 nodes).
+- The twelve Pester suites without elevation, at the commit of 1.24.0 on main, started with `runas /trustlevel:0x20000`:
+  - Windows PowerShell 5.1.26100.10248: 6,707 passed, 5 failed, 4 skipped.
+  - PowerShell 7.7.1: 6,708 passed, 5 failed, 3 skipped.
+
+  The five that failed in each are those of R-267.
+- The twelve Pester suites at this commit ran 6,756 tests, none failing:
+  - Elevated: Windows PowerShell 5.1 passed 6,753 and skipped 3; PowerShell 7.7.1 passed 6,754 and skipped 2.
+  - Without elevation: Windows PowerShell passed 6,752 and skipped 4; PowerShell 7 passed 6,753 and skipped 3.
+
+  The skipped tests run only without elevation, only elevated (the boot store against `bcdedit`, a report of the audit policy) or only in the other edition. Nothing was left behind.
+- Live, elevated, PERS-POLICY on this PC's registry, in both shells (`policy-live.ps1`, outside the repository):
+  - as the PC is: Pass, naming the Defender for Endpoint key;
+  - with an empty key under `HKCU\Software\Policies` that only SYSTEM may open: still Pass, naming both keys;
+  - with a second such key below `HKCU\Software\Policies\Microsoft\Windows\System`, a key a rule names: Error, naming that key;
+  - with both removed: Pass again, nothing left behind.
+- Full scans, elevated, in Windows PowerShell 5.1 and PowerShell 7.2.24, 7.4.22, 7.5.13, 7.6.11 and 7.7.1:
+  - The same 623 answers in each: 418 Fail, 166 Pass, 19 N/A, 14 Info, 6 Warn and no Error.
+  - Against the scans of 1.24.0, PERS-POLICY went from Error to Pass. The rest that differs is what changes with time: the signature time, the days since the update, and whether the Windows Update service was running at that moment.
+  - The inventories differ only in the processes.
+- Full scans without elevation, in the same six:
+  - The same 623 answers in each: 391 Fail, 105 Pass, 73 that need elevation, 18 Error, 17 N/A, 14 Info and 5 Warn.
+  - Against 1.24.0, 11 checks of the Persistence part went from Error to Pass (R-268).
+  - The 18 Errors: PERS-IFEO and PERS-ASEP name the key of `DefenderAgentScan.exe`; PERS-POLICY names the Policy Manager key of Defender, below a key a rule names; 12 checks of the Hiding part name the LmHosts and Nsi keys; PERS-TASKS names the task cache; PRIV-UNQUOTED and RA-RMM name three service keys.
 
 ## 1.24.0: what each check needs that a Windows 11 PC may not have, and the two sets of detections side by side
 
