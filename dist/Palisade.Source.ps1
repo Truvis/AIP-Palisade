@@ -14652,6 +14652,62 @@ function Get-PlNotEffectiveHint {
     return 'The setting was written but reads back differently.'
 }
 
+function Get-PlRegKeyOwner {
+    <#
+    .SYNOPSIS
+        Returns the nearest key on a registry path that exists, with its owner: Path, Sid and Name.
+    .DESCRIPTION
+        A write that would make a key is refused at its parent, so the nearest key that exists is the one that
+        refused it. Returns $null when the owner of no key on the path can be read.
+    .PARAMETER Path
+        Registry key path.
+    #>
+    param([string]$Path)
+    $p = ([string]$Path).TrimEnd('\')
+    while ($p) {
+        $h = $null
+        try {
+            $h = Open-PlRegKey -Path $p
+            if ($null -ne $h.Key) {
+                $sid = $h.Key.GetAccessControl([System.Security.AccessControl.AccessControlSections]::Owner).GetOwner([System.Security.Principal.SecurityIdentifier])
+                $name = [string]$sid.Value
+                try { $name = [string]$sid.Translate([System.Security.Principal.NTAccount]).Value } catch { }
+                return [pscustomobject]@{ Path = $p; Sid = [string]$sid.Value; Name = $name }
+            }
+        }
+        catch { return $null }
+        finally { Close-PlRegKey -Handle $h }
+        $cut = $p.LastIndexOf('\', [StringComparison]::Ordinal)
+        if ($cut -lt 0) { break }
+        $p = $p.Substring(0, $cut)
+    }
+    return $null
+}
+
+function Get-PlRegRefusedHint {
+    <#
+    .SYNOPSIS
+        Explains a registry change that Windows refused: who owns the key, and whether Group Policy can still
+        set it.
+    .DESCRIPTION
+        Windows makes some keys with permissions that let administrators only read them. Seen on Windows 11
+        26H2: HKLM\SOFTWARE\Policies\Microsoft\Windows NT\Printers\DriverRanking belongs to SYSTEM and gives
+        Administrators read access only, so Palisade cannot change NET-WPRANK there. Group Policy is applied
+        by a service that runs as SYSTEM, so a policy value in a key of SYSTEM can still be set that way.
+        Returns '' when the owner cannot be read.
+    .PARAMETER Path
+        Registry key path of the target.
+    #>
+    param([string]$Path)
+    $o = Get-PlRegKeyOwner -Path $Path
+    if ($null -eq $o) { return '' }
+    $text = ('Windows refused it: {0} belongs to {1}, and its permissions do not let this account change it.' -f $o.Path, $o.Name)
+    if ([string]::Equals([string]$o.Sid, 'S-1-5-18', [StringComparison]::Ordinal) -and ([string]$o.Path).IndexOf('\Policies\', [StringComparison]::OrdinalIgnoreCase) -ge 0) {
+        $text += ' Group Policy can still set it, as Windows applies Group Policy as SYSTEM.'
+    }
+    return $text
+}
+
 function Get-PlJournalPath {
     <#
     .SYNOPSIS
@@ -15286,6 +15342,11 @@ function Invoke-PlPlan {
             }
             catch {
                 $result = 'Failed'; $msg = $_.Exception.Message
+                $root = $_.Exception.GetBaseException()
+                if ($kind -eq 'Registry' -and ($root -is [System.Security.SecurityException] -or $root -is [System.UnauthorizedAccessException])) {
+                    $why = Get-PlRegRefusedHint -Path ([string](Get-PlField $t 'path'))
+                    if ($why) { $msg = ($msg + ' ' + $why).Trim() }
+                }
                 try { Clear-PlCache -Kind $kind; $after = Get-PlTargetState $t } catch { }
             }
         }

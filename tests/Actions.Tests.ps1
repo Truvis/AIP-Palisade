@@ -895,3 +895,79 @@ Describe 'A name is on a list only character for character' {
         Test-PlWmiBenign -Class 'CommandLineEventConsumer' -Name 'SCM Event Log Consumer' | Should -BeFalse
     }
 }
+
+Describe 'A registry change that Windows refuses says whose key it is (1.24.0)' {
+    BeforeAll {
+        # A key of the tests under HKCU whose permissions let this account only read it, as Windows makes
+        # Printers\DriverRanking for Administrators on Windows 11 26H2. The owner is this account, so the tests
+        # can give the permissions back and remove the key.
+        $script:RefusedSub = 'Software\PalisadeTest-' + [guid]::NewGuid().ToString('N')
+        $me = [System.Security.Principal.WindowsIdentity]::GetCurrent().User
+        $k = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey($script:RefusedSub)
+        $k.SetValue('Value', 0, [Microsoft.Win32.RegistryValueKind]::DWord)
+        $acl = New-Object System.Security.AccessControl.RegistrySecurity
+        $acl.SetOwner($me)
+        $acl.SetAccessRuleProtection($true, $false)
+        $acl.AddAccessRule((New-Object System.Security.AccessControl.RegistryAccessRule($me, [System.Security.AccessControl.RegistryRights]::ReadKey, [System.Security.AccessControl.AccessControlType]::Allow)))
+        $k.SetAccessControl($acl)
+        $k.Close()
+        $script:RefusedOwner = $me.Translate([System.Security.Principal.NTAccount]).Value
+    }
+    AfterAll {
+        $me = [System.Security.Principal.WindowsIdentity]::GetCurrent().User
+        $k = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey($script:RefusedSub, [Microsoft.Win32.RegistryKeyPermissionCheck]::ReadWriteSubTree, [System.Security.AccessControl.RegistryRights]::ChangePermissions)
+        if ($null -ne $k) {
+            $acl = New-Object System.Security.AccessControl.RegistrySecurity
+            $acl.SetAccessRuleProtection($true, $false)
+            $acl.AddAccessRule((New-Object System.Security.AccessControl.RegistryAccessRule($me, [System.Security.AccessControl.RegistryRights]::FullControl, [System.Security.AccessControl.InheritanceFlags]::ContainerInherit, [System.Security.AccessControl.PropagationFlags]::None, [System.Security.AccessControl.AccessControlType]::Allow)))
+            $k.SetAccessControl($acl)
+            $k.Close()
+            [Microsoft.Win32.Registry]::CurrentUser.DeleteSubKeyTree($script:RefusedSub, $false)
+        }
+    }
+
+    It 'fails the change, names the key and its owner, and leaves the value as it was' {
+        Reset-TestEnv -Name 'refused'
+        $path = 'HKCU\' + $script:RefusedSub
+        $target = [pscustomobject]@{ kind = 'Registry'; path = $path; name = 'Value'; type = 'DWord' }
+        $before = Get-PlTargetState $target
+        $before.Data | Should -Be 0
+        $item = New-PlPlanItem -Target $target -Before $before -Desired ([pscustomobject]@{ Exists = $true; Type = 'DWord'; Data = 1 }) -Action 'Harden' -CheckId 'NET-WPRANK' -Title 'A refused change' -Source 'test'
+        $s = Invoke-PlPlan -Items @($item) -Label 'refused'
+        $s.Failed | Should -Be 1
+        $item.Status | Should -BeExactly 'Failed'
+        $item.Message | Should -BeLike ('*Windows refused it: {0} belongs to {1}, and its permissions do not let this account change it.' -f $path, $script:RefusedOwner)
+        $item.Message | Should -Not -BeLike '*Group Policy*' -Because 'the key is not a policy key of SYSTEM'
+        (Get-PlTargetState $target).Data | Should -Be 0
+    }
+
+    It 'names the key a new subkey would be made in, as the write is refused there' {
+        $o = Get-PlRegKeyOwner -Path ('HKCU\' + $script:RefusedSub + '\NoSuchKey\Deeper')
+        $o.Path | Should -BeExactly ('HKCU\' + $script:RefusedSub)
+        $o.Name | Should -BeExactly $script:RefusedOwner
+        $o.Sid | Should -BeExactly ([System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value)
+    }
+
+    It 'says that Group Policy can still set a policy value in a key of SYSTEM, and only then' {
+        $k = 'HKLM\SOFTWARE\Policies\Microsoft\Windows NT\Printers\DriverRanking'
+        Mock Get-PlRegKeyOwner { [pscustomobject]@{ Path = $k; Sid = 'S-1-5-18'; Name = 'NT AUTHORITY\SYSTEM' } }
+        Get-PlRegRefusedHint -Path $k | Should -BeExactly ('Windows refused it: {0} belongs to NT AUTHORITY\SYSTEM, and its permissions do not let this account change it. Group Policy can still set it, as Windows applies Group Policy as SYSTEM.' -f $k)
+        Mock Get-PlRegKeyOwner { [pscustomobject]@{ Path = $k; Sid = 'S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464'; Name = 'NT SERVICE\TrustedInstaller' } }
+        Get-PlRegRefusedHint -Path $k | Should -Not -BeLike '*Group Policy*'
+        Mock Get-PlRegKeyOwner { $null }
+        Get-PlRegRefusedHint -Path $k | Should -BeExactly ''
+    }
+
+    It 'adds nothing to a failure that is not a refusal' {
+        Reset-TestEnv -Name 'other'
+        $target = [pscustomobject]@{ kind = 'Registry'; path = 'HKLM\SOFTWARE\PalisadeTest'; name = 'Value'; type = 'DWord' }
+        Mock Get-PlTargetState { [pscustomobject]@{ Exists = $true; KeyExists = $true; Type = 'DWord'; Data = 0 } }
+        Mock Set-PlTargetState { throw 'The disk is full.' }
+        Mock Get-PlRegRefusedHint { 'must not be asked' }
+        $item = New-PlPlanItem -Target $target -Before ([pscustomobject]@{ Exists = $true; KeyExists = $true; Type = 'DWord'; Data = 0 }) -Desired ([pscustomobject]@{ Exists = $true; Type = 'DWord'; Data = 1 }) -Action 'Harden' -CheckId 'NET-WPRANK' -Title 'x' -Source 'test'
+        $s = Invoke-PlPlan -Items @($item) -Label 'other'
+        $s.Failed | Should -Be 1
+        $item.Message | Should -BeExactly 'The disk is full.'
+        Should -Invoke Get-PlRegRefusedHint -Times 0 -Exactly
+    }
+}

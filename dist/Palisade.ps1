@@ -11420,6 +11420,38 @@ function Get-PlNotEffectiveHint {
     if ($Kind -eq 'StartupFile') { return 'The file is not where the change should have left it; another program may have written it again.' }
     return 'The setting was written but reads back differently.'
 }
+function Get-PlRegKeyOwner {
+    param([string]$Path)
+    $p = ([string]$Path).TrimEnd('\')
+    while ($p) {
+        $h = $null
+        try {
+            $h = Open-PlRegKey -Path $p
+            if ($null -ne $h.Key) {
+                $sid = $h.Key.GetAccessControl([System.Security.AccessControl.AccessControlSections]::Owner).GetOwner([System.Security.Principal.SecurityIdentifier])
+                $name = [string]$sid.Value
+                try { $name = [string]$sid.Translate([System.Security.Principal.NTAccount]).Value } catch { }
+                return [pscustomobject]@{ Path = $p; Sid = [string]$sid.Value; Name = $name }
+            }
+        }
+        catch { return $null }
+        finally { Close-PlRegKey -Handle $h }
+        $cut = $p.LastIndexOf('\', [StringComparison]::Ordinal)
+        if ($cut -lt 0) { break }
+        $p = $p.Substring(0, $cut)
+    }
+    return $null
+}
+function Get-PlRegRefusedHint {
+    param([string]$Path)
+    $o = Get-PlRegKeyOwner -Path $Path
+    if ($null -eq $o) { return '' }
+    $text = ('Windows refused it: {0} belongs to {1}, and its permissions do not let this account change it.' -f $o.Path, $o.Name)
+    if ([string]::Equals([string]$o.Sid, 'S-1-5-18', [StringComparison]::Ordinal) -and ([string]$o.Path).IndexOf('\Policies\', [StringComparison]::OrdinalIgnoreCase) -ge 0) {
+        $text += ' Group Policy can still set it, as Windows applies Group Policy as SYSTEM.'
+    }
+    return $text
+}
 function Get-PlJournalPath {
     if ($script:Pl.JournalPath) { return $script:Pl.JournalPath }
     throw 'No change journal path (Palisade data directory not initialized).'
@@ -11844,6 +11876,11 @@ function Invoke-PlPlan {
             }
             catch {
                 $result = 'Failed'; $msg = $_.Exception.Message
+                $root = $_.Exception.GetBaseException()
+                if ($kind -eq 'Registry' -and ($root -is [System.Security.SecurityException] -or $root -is [System.UnauthorizedAccessException])) {
+                    $why = Get-PlRegRefusedHint -Path ([string](Get-PlField $t 'path'))
+                    if ($why) { $msg = ($msg + ' ' + $why).Trim() }
+                }
                 try { Clear-PlCache -Kind $kind; $after = Get-PlTargetState $t } catch { }
             }
         }

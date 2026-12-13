@@ -18,7 +18,7 @@
       5. With -Pester, the twelve Pester suites in each PowerShell (about 40 minutes in 5.1).
     The results go to one ZIP file on the desktop; copy it back and read it with tools/compare_vm.py.
 .PARAMETER Kit
-    The unpacked kit (the folder of this script).
+    The unpacked kit; by default the folder of this script.
 .PARAMETER Out
     Where the results go; by default a new folder on the desktop.
 .PARAMETER Pester
@@ -29,13 +29,16 @@
 #>
 [CmdletBinding()]
 param(
-    [string]$Kit = $PSScriptRoot,
+    [string]$Kit = '',
     [string]$Out = '',
     [switch]$Pester,
     [switch]$BitsJob
 )
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version 2
+# Not as the default of the parameter: Windows PowerShell 5.1 runs the defaults of an advanced script started
+# with -File before it sets $PSScriptRoot, so the kit would be an empty path there.
+if (-not $Kit) { $Kit = $PSScriptRoot }
 
 $admin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 if (-not $admin) { throw 'Run vm_test.ps1 as an administrator: Palisade reads most settings only elevated.' }
