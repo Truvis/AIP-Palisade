@@ -48,7 +48,60 @@ The request was "do all the checks and work like we did for win 10 that dont nee
 
 ### Checked
 
-- CHECKED124_PLACEHOLDER
+- On the Windows 11 test PC (Windows 11 Enterprise 26H2, build 26300.10251, a VM in a workgroup, no VBS or TPM), at the last commit:
+  - `tools/build.py` exit 0: 623 checks, 623 functions and 0 findings from every check and harness, and the two builds with the same syntax tree (620,535 nodes).
+  - `tests/combo_harness.py`: 0 problems over 824 OS variants (389,048 combinations, 276,016 round trips and 2,273,040 simulated writes).
+  - doccheck: 0 findings.
+- Without elevation, a full scan in Windows PowerShell 5.1.26100.10248 and in PowerShell 7.2.24, 7.4.22, 7.5.13, 7.6.11 and 7.7.1 gave the same 623 answers in each: 391 Fail, 94 Pass, 73 that need elevation, 29 Error, 17 N/A, 14 Info and 5 Warn.
+  - Each N/A gives its reason.
+  - The 29 Errors are inventory checks that cannot read the LmHosts and Nsi keys without elevation.
+  - The inventories differ only in the processes and the letter case of one path. PowerShell 7.7.1 from the Store also listed no BITS job, until R-262.
+- Without elevation, the scans of 1.23.1 and of this build, in Windows PowerShell 5.1 and PowerShell 7.7.1, differ in exactly four checks, and their inventories are the same:
+  - AV-AMSIPROV in its text;
+  - DATA-RECALL, from Fail to Pass;
+  - DATA-RECALLEXPORT, Pass with the sentence that Recall is not on this PC;
+  - NET-WPRANK, which is new.
+- The module probe of the VM kit (`tools/vm_probe.ps1`) in every version:
+  - In 7.2.24 and 7.7.1, PowerShell loads ConfigDefender, AppLocker and BitsTransfer through the compatibility layer by itself.
+  - With Palisade there are no compatibility sessions, and the firewall and mitigation values are the same everywhere.
+  - The one difference, no BITS rows in the Store PowerShell, is R-262.
+- A scan in PowerShell 7.7.1 with every Windows module forced through the layer (`-UseWindowsPowerShell`; ProcessMitigations cannot be proxied) gave the answers and the inventory of Windows PowerShell.
+- The main window and the details window were drawn off screen:
+  - With the rows of this PC: 17 N/A, greyed, and DATA-RECALL passing.
+  - With the facts of the PC replaced by those of Windows 11 Home 21H2 (22000.2960): 375 N/A, each row greyed and its box disabled.
+  - With the facts of Windows 11 Pro 24H2 (26100.5000): 22 N/A. PRIV-ADMINPROT is among them, naming KB5120998 and 26100.9278.
+- Elevated, at the commit before R-263 and R-264, in Windows PowerShell 5.1 and PowerShell 7.7.1:
+  - The full scans in the six versions gave the same 623 answers: 418 Fail, 165 Pass, 19 N/A, 14 Info, 6 Warn and 1 Error (PERS-POLICY, see Decided). Their inventories, 2,366 to 2,369 items, differ only in the processes.
+  - Live detections (`Test-Palisade120Detections.ps1`, outside the repository): 32 of 32 in each shell. These are the 26 of 1.23.1 and six for this release:
+    - a Windows Terminal default profile with a command line, listed High under PERS-ASEP;
+    - one that only opens a shell, not listed;
+    - an IFEO debugger on `VoiceAccess.exe`, listed High under PERS-ACCESSIBILITY and PERS-IFEO;
+    - a PowerShell profile in the Documents of a OneDrive folder, listed High under PERS-PSPROFILE;
+    - the eight stock code integrity policies, none listed as not default;
+    - AV-AMSIPROV, passing with the provider of Defender.
+
+    Every artifact was gone after removal.
+  - The settings of 1.21.0 (`scenarios-120.psd1`): 24 of 24 steps in each shell, and the full scan after each run matched the one before.
+  - The settings of this release (`scenarios-124.psd1`) passed 22 of 24 steps in each shell:
+    - Setting NET-WPRANK's policy to 0 was refused to the administrator. That led to R-264, and the step moved to the test run as SYSTEM below.
+    - The scan after the Windows PowerShell run counted 18 settings under PERS-DRIFT, not 17. MSB-10671 was applied and restored for the first time on this PC, and the drift check watches every setting in the journal; the PowerShell 7 run that followed kept 18.
+    - In the PowerShell 7 run, UPD-SUPPORT counted one day less, as the run crossed midnight.
+  - The twelve Pester suites ran 6,712 tests: Windows PowerShell passed 6,709 and skipped 3; PowerShell 7.7.1 passed 6,710 and skipped 2; none failed.
+- Elevated, at the last commit:
+  - NET-WPRANK with its policy set to 0 as SYSTEM, through a scheduled task that was then removed, in each shell:
+    - the check fails;
+    - the change, made as administrator, fails with "Access to the registry key ... is denied." and the sentence of R-264, and the value stays 0;
+    - the value is removed again as SYSTEM, and the check passes.
+  - `scenarios-124.psd1` without that step: 22 of 22 in each shell, and the full scan after each run matched the one before.
+  - The VM kit, built from this commit and started as its README gives (`powershell.exe -File ...\vm_test.ps1 -BitsJob`), with PowerShell 7.4.22 and 7.6.11:
+    - three scans with the same 623 answers, none different from the scan of this PC;
+    - the probes as above, with three BITS jobs read in each PowerShell.
+
+    `tools/compare_vm.py` reports only the Error of PERS-POLICY in each.
+  - The twelve Pester suites ran 6,716 tests: Windows PowerShell 5.1 passed 6,713 and skipped 3; PowerShell 7.7.1 passed 6,714 and skipped 2; none failed. The skipped tests are a command-line test that runs only without elevation, and the tests of the compatibility layer written for the other edition.
+  - Nothing was left behind: no test key or task, no BITS job of the kit, no policy value. The WSL install location and the 48 persistent filters of the filtering engine are as they were.
+- Without elevation, the suites failed five tests that need elevation: the three of LOG-AUTOLOGGER, and two that open keys only administrators may read. All five pass elevated. They are not marked to skip without elevation (not changed here).
+- Not run: Windows 11 Home, 21H2, 22H2 and 23H2, LTSC, SE, a PC in a domain or managed by Intune, a Copilot+ PC with Recall, and real hardware with VBS. Those are covered by the models only: the combination harness and the Pester block over every release and edition, both of which read the catalog and the code Palisade runs.
 
 ## 1.23.1: two false positives on Windows 11 26H2
 
