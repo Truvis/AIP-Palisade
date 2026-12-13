@@ -341,6 +341,9 @@ function Get-PlDesktopModulePath {
     foreach ($dir in ([string]$Path).Split(';')) {
         $d = $dir.Trim()
         if (-not $d -or $d -match '(?i)\\PowerShell\\' -or $d -match '(?i)\\Microsoft\.PowerShell_[^\\]*\\') { continue }
+        $isPwshHome = $false
+        try { $parent = [System.IO.Path]::GetDirectoryName($d.TrimEnd('\')); $isPwshHome = ($parent -and [System.IO.File]::Exists([System.IO.Path]::Combine($parent, 'pwsh.exe'))) } catch { }
+        if ($isPwshHome) { continue }
         $dup = $false
         foreach ($k in $keep) { if ([string]::Equals($k.TrimEnd('\'), $d.TrimEnd('\'), [StringComparison]::OrdinalIgnoreCase)) { $dup = $true } }
         if (-not $dup) { $keep.Add($d) }
@@ -6926,6 +6929,22 @@ function Initialize-PlState {
             if ($Shared.ContainsKey($k)) { $script:Pl[$k] = $Shared[$k] }
         }
     }
+    if ($isWin) { Import-PlNativeModule }
+}
+$script:PlPwshSupported = [version]'7.6'
+$script:PlNativeModules = @('ConfigDefender', 'Defender', 'NetSecurity', 'ScheduledTasks', 'SmbShare', 'NetTCPIP', 'AppLocker')
+function Import-PlNativeModule {
+    if ([string]$PSVersionTable.PSEdition -ne 'Core') { return }
+    $core = @{ SkipEditionCheck = $true }
+    foreach ($n in $script:PlNativeModules) {
+        if (Get-Module -Name $n) { continue }
+        if (-not (Get-Module -ListAvailable -Name $n @core)) { continue }
+        try { Import-Module -Name $n -ErrorAction Stop -WarningAction SilentlyContinue -Verbose:$false @core }
+        catch {
+            $note = ('The {0} module did not load in this PowerShell ({1}); it loads through the Windows PowerShell compatibility layer when used.' -f $n, $_.Exception.Message)
+            if ($script:Pl.LogPath) { Write-PlLog $note 'Warn' } else { $script:Pl.StartupNotes.Add($note) }
+        }
+    }
 }
 function Get-PlSharedState {
     $h = (New-PlMap)
@@ -7356,6 +7375,9 @@ function Initialize-PlDataDir {
     $script:Pl.LogPath = Join-Path $script:Pl.LogDir ('palisade-' + (Get-Date -Format 'yyyyMMdd') + '.log')
     $script:Pl.JournalPath = Join-Path $root 'changes.jsonl'
     foreach ($n in @($script:Pl.StartupNotes)) { Write-PlLog $n 'Warn' }
+    if ([string]$PSVersionTable.PSEdition -eq 'Core' -and [version]('{0}.{1}' -f $PSVersionTable.PSVersion.Major, $PSVersionTable.PSVersion.Minor) -lt $script:PlPwshSupported) {
+        Write-PlLog ('PowerShell {0} is no longer supported by Microsoft and gets no security updates; use PowerShell {1} or later, or Windows PowerShell 5.1.' -f $PSVersionTable.PSVersion, $script:PlPwshSupported) 'Warn'
+    }
     if ($script:PlModulePathWas) {
         Write-PlLog ('Windows PowerShell was started with the module folders of PowerShell 7; they were left out of the module path of this process. It was: ' + $script:PlModulePathWas) 'Info'
     }
@@ -7920,6 +7942,19 @@ function Get-PlFwProfileTable {
             $t
         })
 }
+function ConvertTo-PlFwText {
+    param([string]$Prop, $Value, [switch]$Rule)
+    $v = [string]$Value
+    if ($v -notmatch '^\d+$' -or $Prop -in @('LogMaxSizeKilobytes', 'LogFileName', 'Name', 'DisplayName')) { return $v }
+    $n = [int]$v
+    $map = $null
+    if ($Prop -in @('DefaultInboundAction', 'DefaultOutboundAction', 'Action')) { $map = @{ 0 = 'NotConfigured'; 2 = 'Allow'; 4 = 'Block' } }
+    elseif ($Prop -eq 'Direction') { $map = @{ 1 = 'Inbound'; 2 = 'Outbound' } }
+    elseif ($Rule -and $Prop -eq 'Enabled') { $map = @{ 1 = 'True'; 2 = 'False' } }
+    elseif (-not $Rule) { $map = @{ 0 = 'False'; 1 = 'True'; 2 = 'NotConfigured' } }
+    if ($null -ne $map -and $map.ContainsKey($n)) { return $map[$n] }
+    return $v
+}
 $script:PlFwComputerDefaults = @{ Enabled = 'True'; DefaultInboundAction = 'Block'; AllowInboundRules = 'True'; LogBlocked = 'False'; LogMaxSizeKilobytes = '4096' }
 function Resolve-PlFwEffective {
     param([string]$Prop, $Value)
@@ -7934,9 +7969,9 @@ function Get-PlFwProfileState {
     $a = (Get-PlFwProfileTable -Store Active)[$Profile]
     $l = (Get-PlFwProfileTable -Store Local)[$Profile]
     $local = $null
-    if ($null -ne $l) { $local = [string]$l.$Prop }
+    if ($null -ne $l) { $local = ConvertTo-PlFwText -Prop $Prop -Value $l.$Prop }
     $eff = $local
-    if ($null -ne $a) { $eff = [string]$a.$Prop }
+    if ($null -ne $a) { $eff = ConvertTo-PlFwText -Prop $Prop -Value $a.$Prop }
     return [pscustomobject]@{ Exists = $true; Local = $local; Effective = (Resolve-PlFwEffective -Prop $Prop -Value $eff) }
 }
 function Test-PlFwProfileEffective {
@@ -10512,10 +10547,29 @@ function Test-PlBcd {
     if ($bad.Count -eq 0) { return (New-PlEval 'Pass' 'No weakening boot options' $how 'Default') }
     return (New-PlEval 'Fail' ($bad -join '; ') ('Fix with bcdedit /set {current} <option> off (recoveryenabled yes, bootstatuspolicy displayallfailures), then restart. ' + $how) 'Changed')
 }
+function Get-PlSystemMitigation {
+    if (Get-Command -Name 'Get-ProcessMitigation' -ErrorAction SilentlyContinue) {
+        try { return (Get-ProcessMitigation -System -ErrorAction Stop) }
+        catch {
+            if ([string]$PSVersionTable.PSEdition -ne 'Core') { throw }
+            Write-PlLog ('Get-ProcessMitigation failed in this PowerShell ({0}); reading it with Windows PowerShell.' -f $_.Exception.Message) 'Warn'
+        }
+    }
+    elseif ([string]$PSVersionTable.PSEdition -ne 'Core') { return $null }
+    $cmd = "`$ErrorActionPreference='Stop'; `$m = Get-ProcessMitigation -System; " +
+        "'DEP=' + `$m.DEP.Enable; 'BottomUp=' + `$m.ASLR.BottomUp; 'HighEntropy=' + `$m.ASLR.HighEntropy; " +
+        "'SEHOP=' + `$m.SEHOP.Enable; 'CFG=' + `$m.CFG.Enable; 'Heap=' + `$m.Heap.TerminateOnError"
+    $r = Invoke-PlWinPS -Command $cmd
+    $v = (New-PlMap)
+    foreach ($line in @($r.Output)) { if ([string]$line -match '^(\w+)=(\w*)$') { $v[$Matches[1]] = $Matches[2] } }
+    if ($r.ExitCode -ne 0 -or $v.Count -ne 6) { return $null }
+    return @{ DEP = @{ Enable = $v.DEP }; ASLR = @{ BottomUp = $v.BottomUp; HighEntropy = $v.HighEntropy }
+        SEHOP = @{ Enable = $v.SEHOP }; CFG = @{ Enable = $v.CFG }; Heap = @{ TerminateOnError = $v.Heap } }
+}
 function Test-PlSystemMitigations {
     param($Check, $Inventory)
-    if (-not (Get-Command -Name 'Get-ProcessMitigation' -ErrorAction SilentlyContinue)) { return (New-PlEval 'Info' 'Get-ProcessMitigation is not available in this PowerShell host') }
-    $m = Get-ProcessMitigation -System -ErrorAction Stop
+    $m = Get-PlSystemMitigation
+    if ($null -eq $m) { return (New-PlEval 'Info' 'Get-ProcessMitigation is not available in this PowerShell host') }
     $probe = [ordered]@{
         'DEP'            = (Get-PlField (Get-PlField $m 'DEP') 'Enable')
         'ASLR BottomUp'  = (Get-PlField (Get-PlField $m 'ASLR') 'BottomUp')
@@ -16044,13 +16098,13 @@ function Get-PlSnapshotEntries {
         $props = @('Enabled', 'DefaultInboundAction', 'DefaultOutboundAction', 'AllowInboundRules', 'AllowLocalFirewallRules', 'AllowLocalIPsecRules',
             'AllowUnicastResponseToMulticast', 'NotifyOnListen', 'LogAllowed', 'LogBlocked', 'LogIgnored', 'LogMaxSizeKilobytes', 'LogFileName')
         foreach ($p in @(Get-NetFirewallProfile -PolicyStore ActiveStore -ErrorAction Stop)) {
-            foreach ($prop in $props) { & $add 'Firewall' ('FwProfile|' + [string]$p.Name + '|' + $prop) ([string]$p.$prop) ('Firewall ' + [string]$p.Name + ' ' + $prop) '' }
+            foreach ($prop in $props) { & $add 'Firewall' ('FwProfile|' + [string]$p.Name + '|' + $prop) (ConvertTo-PlFwText -Prop $prop -Value $p.$prop) ('Firewall ' + [string]$p.Name + ' ' + $prop) '' }
         }
     }
     catch { Add-PlSnapshotUnread -Area 'Firewall' -Why $_.Exception.Message }
     try {
         foreach ($r in @(Get-NetFirewallRule -PolicyStore ActiveStore -ErrorAction Stop)) {
-            $v = '{0} {1} {2}' -f [string]$r.Enabled, [string]$r.Direction, [string]$r.Action
+            $v = '{0} {1} {2}' -f (ConvertTo-PlFwText -Rule -Prop 'Enabled' -Value $r.Enabled), (ConvertTo-PlFwText -Rule -Prop 'Direction' -Value $r.Direction), (ConvertTo-PlFwText -Rule -Prop 'Action' -Value $r.Action)
             & $add 'FirewallRule' ('FwRule|' + [string]$r.Name) $v ('Firewall rule ' + [string]$r.DisplayName) ''
         }
     }

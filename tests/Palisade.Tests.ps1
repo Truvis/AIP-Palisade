@@ -1129,8 +1129,10 @@ Describe 'The data folder stays where it is unless its owner was read (1.11.0)' 
             $o = $pr.StandardOutput.ReadToEnd(); $null = $pr.StandardError.ReadToEnd(); $pr.WaitForExit()
             return $o.Trim()
         }
-        # Without Palisade the condition is there: Get-Acl cannot be loaded.
-        Invoke-Ps51 "try { (Get-Acl -LiteralPath `$env:SystemRoot -ErrorAction Stop).Owner } catch { 'failed' }" | Should -Be 'failed'
+        # Without Palisade the condition is there: Get-Acl cannot be loaded. Not with every PowerShell 7: the Security
+        # module of 7.2 loads in Windows PowerShell, so there either answer is the condition's.
+        $pre = Invoke-Ps51 "try { (Get-Acl -LiteralPath `$env:SystemRoot -ErrorAction Stop).Owner } catch { 'failed' }"
+        if ($PSVersionTable.PSVersion -ge [version]'7.3') { $pre | Should -Be 'failed' } else { $pre | Should -BeIn @('failed', 'NT SERVICE\TrustedInstaller') }
         $dist = Join-Path $script:RepoRoot 'dist/Palisade.ps1'
         Invoke-Ps51 ". '$dist' -EngineOnly; Get-PlOwnerSid -Path `$env:SystemRoot" | Should -Be 'S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464'
     }
@@ -2950,5 +2952,76 @@ Describe 'What a check needs that this Windows 10 may not have: N/A with the rea
             (New-PlRouteCommand -Route @{ l = 'Open Services'; t = 'services.msc'; x = 'Change it there.' }).Enabled | Should -BeTrue
         }
         finally { $script:PlAbsentRoutes = $keep }
+    }
+}
+
+Describe 'PowerShell 7 reads the Windows modules itself, not through the compatibility layer (1.23.0)' {
+    It 'leaves out the module folder of a PowerShell 7 unpacked from its ZIP file, wherever it is' {
+        $home7 = Join-Path ([System.IO.Path]::GetTempPath()) ('pl-pwsh-' + [guid]::NewGuid().ToString('N'))
+        New-Item -ItemType Directory -Path (Join-Path $home7 'Modules') -Force | Out-Null
+        try {
+            [System.IO.File]::WriteAllText((Join-Path $home7 'pwsh.exe'), '')
+            $other = 'C:\Tools\Modules'
+            $r = Get-PlDesktopModulePath -Path ((Join-Path $home7 'Modules') + ';' + $other + ';C:\Windows\system32\WindowsPowerShell\v1.0\Modules') -ShellHome 'C:\Windows\system32\WindowsPowerShell\v1.0'
+            $r | Should -Be ($other + ';C:\Windows\system32\WindowsPowerShell\v1.0\Modules')
+            Get-PlDesktopModulePath -Path 'C:\a<b\Modules' -ShellHome 'C:\W' | Should -Be 'C:\a<b\Modules;C:\W\Modules'
+        }
+        finally { Remove-Item -LiteralPath $home7 -Recurse -Force -ErrorAction SilentlyContinue }
+    }
+    It 'reads a firewall value that came as a number as its name: <Prop> <Value> is <Want>' -ForEach @(
+        @{ Prop = 'Enabled'; Value = 1; Rule = $false; Want = 'True' }
+        @{ Prop = 'Enabled'; Value = 0; Rule = $false; Want = 'False' }
+        @{ Prop = 'LogBlocked'; Value = 2; Rule = $false; Want = 'NotConfigured' }
+        @{ Prop = 'DefaultInboundAction'; Value = 4; Rule = $false; Want = 'Block' }
+        @{ Prop = 'DefaultOutboundAction'; Value = 2; Rule = $false; Want = 'Allow' }
+        @{ Prop = 'DefaultInboundAction'; Value = 0; Rule = $false; Want = 'NotConfigured' }
+        @{ Prop = 'LogMaxSizeKilobytes'; Value = 4096; Rule = $false; Want = '4096' }
+        @{ Prop = 'Enabled'; Value = 'True'; Rule = $false; Want = 'True' }
+        @{ Prop = 'Enabled'; Value = 2; Rule = $true; Want = 'False' }
+        @{ Prop = 'Direction'; Value = 1; Rule = $true; Want = 'Inbound' }
+        @{ Prop = 'Action'; Value = 4; Rule = $true; Want = 'Block' }
+    ) {
+        ConvertTo-PlFwText -Prop $Prop -Value $Value -Rule:$Rule | Should -Be $Want
+    }
+    It 'judges a firewall profile read through the compatibility layer as a native one' {
+        $script:Pl.Cache['FwActive'] = @{ Public = [pscustomobject]@{ Enabled = [uint16]1; DefaultInboundAction = [uint16]4 } }
+        $script:Pl.Cache['FwLocal'] = @{ Public = [pscustomobject]@{ Enabled = [uint16]2; DefaultInboundAction = [uint16]0 } }
+        Mock Get-PlFwProfileTable { if ($Store -eq 'Active') { $script:Pl.Cache['FwActive'] } else { $script:Pl.Cache['FwLocal'] } }
+        $s = Get-PlFwProfileState -Profile 'Public' -Prop 'Enabled'
+        $s.Local | Should -Be 'NotConfigured'
+        $s.Effective | Should -Be 'True'
+        (Get-PlFwProfileState -Profile 'Public' -Prop 'DefaultInboundAction').Effective | Should -Be 'Block'
+    }
+    It 'reads the system mitigations with Windows PowerShell when PowerShell 7 cannot load the module' -Skip:($PSVersionTable.PSEdition -ne 'Core') {
+        Mock Get-ProcessMitigation { throw 'Failed to generate proxies for remote module ''ProcessMitigations''.' }
+        Mock Invoke-PlWinPS { [pscustomobject]@{ ExitCode = 0; Output = @('DEP=NOTSET', 'BottomUp=NOTSET', 'HighEntropy=NOTSET', 'SEHOP=NOTSET', 'CFG=OFF', 'Heap=NOTSET') } }
+        $r = Test-PlSystemMitigations -Check (Get-PlCheckById 'PLAT-MITIGATIONS') -Inventory $null
+        $r.Status | Should -Be 'Fail'
+        $r.Current | Should -Match 'CFG'
+        Should -Invoke Invoke-PlWinPS -Times 1 -Exactly -ParameterFilter { $Command -match 'Get-ProcessMitigation -System' }
+        Mock Invoke-PlWinPS { [pscustomobject]@{ ExitCode = 1; Output = @('Get-ProcessMitigation : The term is not recognized') } }
+        (Test-PlSystemMitigations -Check (Get-PlCheckById 'PLAT-MITIGATIONS') -Inventory $null).Status | Should -Be 'Info'
+    }
+    It 'leaves a failed read of the system mitigations to the error path in Windows PowerShell' -Skip:($PSVersionTable.PSEdition -eq 'Core') {
+        Mock Get-ProcessMitigation { throw 'boom' }
+        Mock Invoke-PlWinPS { throw 'not called' }
+        { Get-PlSystemMitigation } | Should -Throw '*boom*'
+    }
+    It 'loads the Windows CDXML modules natively in PowerShell 7, and nothing in Windows PowerShell' {
+        Mock Import-Module { $null }
+        Mock Get-Module { if ($ListAvailable) { [pscustomobject]@{ Name = $Name } } }
+        Import-PlNativeModule
+        if ($PSVersionTable.PSEdition -eq 'Core') {
+            foreach ($n in @('ConfigDefender', 'NetSecurity', 'ScheduledTasks', 'SmbShare', 'NetTCPIP', 'AppLocker')) {
+                Should -Invoke Import-Module -Times 1 -Exactly -ParameterFilter { $Name -eq $n -and $SkipEditionCheck }
+            }
+            Should -Invoke Import-Module -Times 0 -Exactly -ParameterFilter { $Name -in @('ProcessMitigations', 'BitsTransfer', 'Dism') }
+        }
+        else { Should -Invoke Import-Module -Times 0 -Exactly }
+    }
+    It 'loads no CDXML module through a compatibility session in this PowerShell' -Skip:($PSVersionTable.PSEdition -ne 'Core' -or $env:OS -ne 'Windows_NT') {
+        Import-PlNativeModule
+        foreach ($n in @('ConfigDefender', 'NetSecurity')) { (Get-Module -Name $n).Path | Should -Match '\\System32\\WindowsPowerShell\\v1\.0\\Modules\\' }
+        (Get-Command -Name 'Get-NetFirewallProfile').Module.ModuleType | Should -Not -Be 'Script'
     }
 }

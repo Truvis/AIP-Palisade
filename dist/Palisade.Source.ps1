@@ -358,7 +358,7 @@ function Get-PlDesktopModulePath {
     .SYNOPSIS
         Returns the module path for Windows PowerShell without the module folders of PowerShell 7.
     .DESCRIPTION
-        Pure. PowerShell 7 puts its own module folders first in PSModulePath, and a Windows PowerShell 5.1 that it
+        Reads nothing but whether a pwsh.exe exists. PowerShell 7 puts its own module folders first in PSModulePath, and a Windows PowerShell 5.1 that it
         starts with Start-Process (or that any program it started starts) inherits them. Microsoft.PowerShell.Security
         is then loaded from PowerShell 7's folder and fails, so Get-Acl and Set-Acl do not work. Seen on the
         Windows 10 test VM: Palisade read that as a data folder with an owner it does not trust and moved the folder
@@ -366,7 +366,8 @@ function Get-PlDesktopModulePath {
         Start-Process.
         Dropped: a folder below a directory named PowerShell (Documents\PowerShell\Modules, Program Files\PowerShell\
         Modules, Program Files\PowerShell\7\Modules) and the folders of PowerShell from the Microsoft Store
-        (WindowsApps\Microsoft.PowerShell_...). WindowsPowerShell folders are kept, in their order, each once; the
+        (WindowsApps\Microsoft.PowerShell_...), and a Modules folder with pwsh.exe beside it: PowerShell 7 from the
+        ZIP file, unpacked anywhere (seen with 7.4.22, whose Security module broke Get-Acl the same way). WindowsPowerShell folders are kept, in their order, each once; the
         modules folder of Windows PowerShell itself is added at the end when it is missing.
     .PARAMETER Path
         The module path as the process has it.
@@ -378,6 +379,9 @@ function Get-PlDesktopModulePath {
     foreach ($dir in ([string]$Path).Split(';')) {
         $d = $dir.Trim()
         if (-not $d -or $d -match '(?i)\\PowerShell\\' -or $d -match '(?i)\\Microsoft\.PowerShell_[^\\]*\\') { continue }
+        $isPwshHome = $false
+        try { $parent = [System.IO.Path]::GetDirectoryName($d.TrimEnd('\')); $isPwshHome = ($parent -and [System.IO.File]::Exists([System.IO.Path]::Combine($parent, 'pwsh.exe'))) } catch { }
+        if ($isPwshHome) { continue }
         $dup = $false
         foreach ($k in $keep) { if ([string]::Equals($k.TrimEnd('\'), $d.TrimEnd('\'), [StringComparison]::OrdinalIgnoreCase)) { $dup = $true } }
         if (-not $dup) { $keep.Add($d) }
@@ -7057,6 +7061,47 @@ function Initialize-PlState {
             if ($Shared.ContainsKey($k)) { $script:Pl[$k] = $Shared[$k] }
         }
     }
+    # After the log path of a background runspace is known; the first runspace logs the notes later.
+    if ($isWin) { Import-PlNativeModule }
+}
+
+# The Windows modules Palisade reads that PowerShell 7 would otherwise load through its Windows PowerShell
+# compatibility layer: ConfigDefender declares no edition on Windows 10 22H2, and on releases before 1809 the
+# others do not declare Core either. Through the layer each one starts a hidden powershell.exe, writes proxy
+# modules under %TEMP% and returns deserialized objects: NetSecurity's firewall values came back as numbers
+# (Enabled 1, DefaultInboundAction 4) and were misread. All of them are CDXML modules over CIM, which
+# PowerShell 7 runs itself with -SkipEditionCheck (tested on 7.2.24, 7.4.22, 7.5.13, 7.6.11 and 7.7.1).
+# Binary modules (ProcessMitigations, BitsTransfer, Dism) are not in the list: they are .NET Framework code.
+# The oldest PowerShell 7 Microsoft still supports: 7.6 LTS, to November 2028; support for 7.4 LTS and 7.5
+# ended in November 2026 (PowerShell Support Lifecycle on Microsoft Learn). Palisade runs on 7.2 and later
+# (tested on 7.2.24, 7.4.22, 7.5.13, 7.6.11, 7.7.1) and says when the PowerShell is older than this.
+$script:PlPwshSupported = [version]'7.6'
+
+$script:PlNativeModules = @('ConfigDefender', 'Defender', 'NetSecurity', 'ScheduledTasks', 'SmbShare', 'NetTCPIP', 'AppLocker')
+
+function Import-PlNativeModule {
+    <#
+    .SYNOPSIS
+        In PowerShell 7, loads the Windows CDXML modules Palisade reads in this process, not through the
+        Windows PowerShell compatibility layer.
+    .DESCRIPTION
+        Runs in each runspace (Initialize-PlState), as modules are loaded per runspace. A module this Windows
+        does not have, or one that refuses to load, is left to autoloading as before and logged. In Windows
+        PowerShell 5.1 nothing is done. ConfigDefender comes before Defender: where both exist, Defender only
+        nests ConfigDefender, and importing it after makes no difference.
+    #>
+    if ([string]$PSVersionTable.PSEdition -ne 'Core') { return }
+    # -SkipEditionCheck is a parameter of PowerShell 7 only (cmdletcheck reads 5.1), so it is splatted.
+    $core = @{ SkipEditionCheck = $true }
+    foreach ($n in $script:PlNativeModules) {
+        if (Get-Module -Name $n) { continue }
+        if (-not (Get-Module -ListAvailable -Name $n @core)) { continue }
+        try { Import-Module -Name $n -ErrorAction Stop -WarningAction SilentlyContinue -Verbose:$false @core }
+        catch {
+            $note = ('The {0} module did not load in this PowerShell ({1}); it loads through the Windows PowerShell compatibility layer when used.' -f $n, $_.Exception.Message)
+            if ($script:Pl.LogPath) { Write-PlLog $note 'Warn' } else { $script:Pl.StartupNotes.Add($note) }
+        }
+    }
 }
 
 function Get-PlSharedState {
@@ -7911,6 +7956,9 @@ function Initialize-PlDataDir {
     $script:Pl.LogPath = Join-Path $script:Pl.LogDir ('palisade-' + (Get-Date -Format 'yyyyMMdd') + '.log')
     $script:Pl.JournalPath = Join-Path $root 'changes.jsonl'
     foreach ($n in @($script:Pl.StartupNotes)) { Write-PlLog $n 'Warn' }
+    if ([string]$PSVersionTable.PSEdition -eq 'Core' -and [version]('{0}.{1}' -f $PSVersionTable.PSVersion.Major, $PSVersionTable.PSVersion.Minor) -lt $script:PlPwshSupported) {
+        Write-PlLog ('PowerShell {0} is no longer supported by Microsoft and gets no security updates; use PowerShell {1} or later, or Windows PowerShell 5.1.' -f $PSVersionTable.PSVersion, $script:PlPwshSupported) 'Warn'
+    }
     if ($script:PlModulePathWas) {
         Write-PlLog ('Windows PowerShell was started with the module folders of PowerShell 7; they were left out of the module path of this process. It was: ' + $script:PlModulePathWas) 'Info'
     }
@@ -8908,6 +8956,36 @@ function Get-PlFwProfileTable {
         })
 }
 
+function ConvertTo-PlFwText {
+    <#
+    .SYNOPSIS
+        Gives a firewall value as the name NetSecurity shows (True, Block), also when it came as a number.
+    .DESCRIPTION
+        NetSecurity loaded through the Windows PowerShell compatibility layer of PowerShell 7 returns its enums
+        deserialized as numbers (Enabled 1, DefaultInboundAction 4). Import-PlNativeModule avoids that; this
+        reads them right if the module was still loaded that way. The numbers are the enums of NetSecurity:
+        GpoBoolean 0 False, 1 True, 2 NotConfigured; Action 0 NotConfigured, 2 Allow, 4 Block; a rule's Enabled
+        1 True, 2 False; Direction 1 Inbound, 2 Outbound.
+    .PARAMETER Prop
+        Property name of the firewall profile or rule.
+    .PARAMETER Value
+        The value read.
+    .PARAMETER Rule
+        The value is a firewall rule's, not a profile's.
+    #>
+    param([string]$Prop, $Value, [switch]$Rule)
+    $v = [string]$Value
+    if ($v -notmatch '^\d+$' -or $Prop -in @('LogMaxSizeKilobytes', 'LogFileName', 'Name', 'DisplayName')) { return $v }
+    $n = [int]$v
+    $map = $null
+    if ($Prop -in @('DefaultInboundAction', 'DefaultOutboundAction', 'Action')) { $map = @{ 0 = 'NotConfigured'; 2 = 'Allow'; 4 = 'Block' } }
+    elseif ($Prop -eq 'Direction') { $map = @{ 1 = 'Inbound'; 2 = 'Outbound' } }
+    elseif ($Rule -and $Prop -eq 'Enabled') { $map = @{ 1 = 'True'; 2 = 'False' } }
+    elseif (-not $Rule) { $map = @{ 0 = 'False'; 1 = 'True'; 2 = 'NotConfigured' } }
+    if ($null -ne $map -and $map.ContainsKey($n)) { return $map[$n] }
+    return $v
+}
+
 # The value Microsoft documents as the default "when managing a computer" for each firewall profile setting
 # Palisade changes (Set-NetFirewallProfile on Microsoft Learn). NotConfigured in the local store stands for it.
 $script:PlFwComputerDefaults = @{ Enabled = 'True'; DefaultInboundAction = 'Block'; AllowInboundRules = 'True'; LogBlocked = 'False'; LogMaxSizeKilobytes = '4096' }
@@ -8942,9 +9020,9 @@ function Get-PlFwProfileState {
     $a = (Get-PlFwProfileTable -Store Active)[$Profile]
     $l = (Get-PlFwProfileTable -Store Local)[$Profile]
     $local = $null
-    if ($null -ne $l) { $local = [string]$l.$Prop }
+    if ($null -ne $l) { $local = ConvertTo-PlFwText -Prop $Prop -Value $l.$Prop }
     $eff = $local
-    if ($null -ne $a) { $eff = [string]$a.$Prop }
+    if ($null -ne $a) { $eff = ConvertTo-PlFwText -Prop $Prop -Value $a.$Prop }
     return [pscustomobject]@{ Exists = $true; Local = $local; Effective = (Resolve-PlFwEffective -Prop $Prop -Value $eff) }
 }
 
@@ -13207,6 +13285,37 @@ function Test-PlBcd {
     return (New-PlEval 'Fail' ($bad -join '; ') ('Fix with bcdedit /set {current} <option> off (recoveryenabled yes, bootstatuspolicy displayallfailures), then restart. ' + $how) 'Changed')
 }
 
+function Get-PlSystemMitigation {
+    <#
+    .SYNOPSIS
+        Reads the system-wide exploit mitigations (Get-ProcessMitigation -System), or $null when this Windows
+        cannot.
+    .DESCRIPTION
+        The ProcessMitigations module is .NET Framework code, which PowerShell 7 runs itself only from Windows
+        10 1903. Before that it loads it through the Windows PowerShell compatibility layer, where the import
+        fails ("Failed to generate proxies"). In PowerShell 7 a read that fails is made again in a Windows
+        PowerShell 5.1 child process, which gives the six values the check reads. Windows 10 1607 has no such
+        module in either PowerShell: $null.
+    #>
+    if (Get-Command -Name 'Get-ProcessMitigation' -ErrorAction SilentlyContinue) {
+        try { return (Get-ProcessMitigation -System -ErrorAction Stop) }
+        catch {
+            if ([string]$PSVersionTable.PSEdition -ne 'Core') { throw }
+            Write-PlLog ('Get-ProcessMitigation failed in this PowerShell ({0}); reading it with Windows PowerShell.' -f $_.Exception.Message) 'Warn'
+        }
+    }
+    elseif ([string]$PSVersionTable.PSEdition -ne 'Core') { return $null }
+    $cmd = "`$ErrorActionPreference='Stop'; `$m = Get-ProcessMitigation -System; " +
+        "'DEP=' + `$m.DEP.Enable; 'BottomUp=' + `$m.ASLR.BottomUp; 'HighEntropy=' + `$m.ASLR.HighEntropy; " +
+        "'SEHOP=' + `$m.SEHOP.Enable; 'CFG=' + `$m.CFG.Enable; 'Heap=' + `$m.Heap.TerminateOnError"
+    $r = Invoke-PlWinPS -Command $cmd
+    $v = (New-PlMap)
+    foreach ($line in @($r.Output)) { if ([string]$line -match '^(\w+)=(\w*)$') { $v[$Matches[1]] = $Matches[2] } }
+    if ($r.ExitCode -ne 0 -or $v.Count -ne 6) { return $null }
+    return @{ DEP = @{ Enable = $v.DEP }; ASLR = @{ BottomUp = $v.BottomUp; HighEntropy = $v.HighEntropy }
+        SEHOP = @{ Enable = $v.SEHOP }; CFG = @{ Enable = $v.CFG }; Heap = @{ TerminateOnError = $v.Heap } }
+}
+
 function Test-PlSystemMitigations {
     <#
     .SYNOPSIS
@@ -13217,8 +13326,8 @@ function Test-PlSystemMitigations {
         The inventory collected by this scan, or $null when the scan skipped it.
     #>
     param($Check, $Inventory)
-    if (-not (Get-Command -Name 'Get-ProcessMitigation' -ErrorAction SilentlyContinue)) { return (New-PlEval 'Info' 'Get-ProcessMitigation is not available in this PowerShell host') }
-    $m = Get-ProcessMitigation -System -ErrorAction Stop
+    $m = Get-PlSystemMitigation
+    if ($null -eq $m) { return (New-PlEval 'Info' 'Get-ProcessMitigation is not available in this PowerShell host') }
     $probe = [ordered]@{
         'DEP'            = (Get-PlField (Get-PlField $m 'DEP') 'Enable')
         'ASLR BottomUp'  = (Get-PlField (Get-PlField $m 'ASLR') 'BottomUp')
@@ -21108,13 +21217,13 @@ function Get-PlSnapshotEntries {
         $props = @('Enabled', 'DefaultInboundAction', 'DefaultOutboundAction', 'AllowInboundRules', 'AllowLocalFirewallRules', 'AllowLocalIPsecRules',
             'AllowUnicastResponseToMulticast', 'NotifyOnListen', 'LogAllowed', 'LogBlocked', 'LogIgnored', 'LogMaxSizeKilobytes', 'LogFileName')
         foreach ($p in @(Get-NetFirewallProfile -PolicyStore ActiveStore -ErrorAction Stop)) {
-            foreach ($prop in $props) { & $add 'Firewall' ('FwProfile|' + [string]$p.Name + '|' + $prop) ([string]$p.$prop) ('Firewall ' + [string]$p.Name + ' ' + $prop) '' }
+            foreach ($prop in $props) { & $add 'Firewall' ('FwProfile|' + [string]$p.Name + '|' + $prop) (ConvertTo-PlFwText -Prop $prop -Value $p.$prop) ('Firewall ' + [string]$p.Name + ' ' + $prop) '' }
         }
     }
     catch { Add-PlSnapshotUnread -Area 'Firewall' -Why $_.Exception.Message }
     try {
         foreach ($r in @(Get-NetFirewallRule -PolicyStore ActiveStore -ErrorAction Stop)) {
-            $v = '{0} {1} {2}' -f [string]$r.Enabled, [string]$r.Direction, [string]$r.Action
+            $v = '{0} {1} {2}' -f (ConvertTo-PlFwText -Rule -Prop 'Enabled' -Value $r.Enabled), (ConvertTo-PlFwText -Rule -Prop 'Direction' -Value $r.Direction), (ConvertTo-PlFwText -Rule -Prop 'Action' -Value $r.Action)
             & $add 'FirewallRule' ('FwRule|' + [string]$r.Name) $v ('Firewall rule ' + [string]$r.DisplayName) ''
         }
     }

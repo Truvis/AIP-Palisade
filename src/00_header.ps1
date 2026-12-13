@@ -358,7 +358,7 @@ function Get-PlDesktopModulePath {
     .SYNOPSIS
         Returns the module path for Windows PowerShell without the module folders of PowerShell 7.
     .DESCRIPTION
-        Pure. PowerShell 7 puts its own module folders first in PSModulePath, and a Windows PowerShell 5.1 that it
+        Reads nothing but whether a pwsh.exe exists. PowerShell 7 puts its own module folders first in PSModulePath, and a Windows PowerShell 5.1 that it
         starts with Start-Process (or that any program it started starts) inherits them. Microsoft.PowerShell.Security
         is then loaded from PowerShell 7's folder and fails, so Get-Acl and Set-Acl do not work. Seen on the
         Windows 10 test VM: Palisade read that as a data folder with an owner it does not trust and moved the folder
@@ -366,7 +366,8 @@ function Get-PlDesktopModulePath {
         Start-Process.
         Dropped: a folder below a directory named PowerShell (Documents\PowerShell\Modules, Program Files\PowerShell\
         Modules, Program Files\PowerShell\7\Modules) and the folders of PowerShell from the Microsoft Store
-        (WindowsApps\Microsoft.PowerShell_...). WindowsPowerShell folders are kept, in their order, each once; the
+        (WindowsApps\Microsoft.PowerShell_...), and a Modules folder with pwsh.exe beside it: PowerShell 7 from the
+        ZIP file, unpacked anywhere (seen with 7.4.22, whose Security module broke Get-Acl the same way). WindowsPowerShell folders are kept, in their order, each once; the
         modules folder of Windows PowerShell itself is added at the end when it is missing.
     .PARAMETER Path
         The module path as the process has it.
@@ -378,6 +379,9 @@ function Get-PlDesktopModulePath {
     foreach ($dir in ([string]$Path).Split(';')) {
         $d = $dir.Trim()
         if (-not $d -or $d -match '(?i)\\PowerShell\\' -or $d -match '(?i)\\Microsoft\.PowerShell_[^\\]*\\') { continue }
+        $isPwshHome = $false
+        try { $parent = [System.IO.Path]::GetDirectoryName($d.TrimEnd('\')); $isPwshHome = ($parent -and [System.IO.File]::Exists([System.IO.Path]::Combine($parent, 'pwsh.exe'))) } catch { }
+        if ($isPwshHome) { continue }
         $dup = $false
         foreach ($k in $keep) { if ([string]::Equals($k.TrimEnd('\'), $d.TrimEnd('\'), [StringComparison]::OrdinalIgnoreCase)) { $dup = $true } }
         if (-not $dup) { $keep.Add($d) }

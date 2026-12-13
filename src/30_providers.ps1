@@ -389,6 +389,36 @@ function Get-PlFwProfileTable {
         })
 }
 
+function ConvertTo-PlFwText {
+    <#
+    .SYNOPSIS
+        Gives a firewall value as the name NetSecurity shows (True, Block), also when it came as a number.
+    .DESCRIPTION
+        NetSecurity loaded through the Windows PowerShell compatibility layer of PowerShell 7 returns its enums
+        deserialized as numbers (Enabled 1, DefaultInboundAction 4). Import-PlNativeModule avoids that; this
+        reads them right if the module was still loaded that way. The numbers are the enums of NetSecurity:
+        GpoBoolean 0 False, 1 True, 2 NotConfigured; Action 0 NotConfigured, 2 Allow, 4 Block; a rule's Enabled
+        1 True, 2 False; Direction 1 Inbound, 2 Outbound.
+    .PARAMETER Prop
+        Property name of the firewall profile or rule.
+    .PARAMETER Value
+        The value read.
+    .PARAMETER Rule
+        The value is a firewall rule's, not a profile's.
+    #>
+    param([string]$Prop, $Value, [switch]$Rule)
+    $v = [string]$Value
+    if ($v -notmatch '^\d+$' -or $Prop -in @('LogMaxSizeKilobytes', 'LogFileName', 'Name', 'DisplayName')) { return $v }
+    $n = [int]$v
+    $map = $null
+    if ($Prop -in @('DefaultInboundAction', 'DefaultOutboundAction', 'Action')) { $map = @{ 0 = 'NotConfigured'; 2 = 'Allow'; 4 = 'Block' } }
+    elseif ($Prop -eq 'Direction') { $map = @{ 1 = 'Inbound'; 2 = 'Outbound' } }
+    elseif ($Rule -and $Prop -eq 'Enabled') { $map = @{ 1 = 'True'; 2 = 'False' } }
+    elseif (-not $Rule) { $map = @{ 0 = 'False'; 1 = 'True'; 2 = 'NotConfigured' } }
+    if ($null -ne $map -and $map.ContainsKey($n)) { return $map[$n] }
+    return $v
+}
+
 # The value Microsoft documents as the default "when managing a computer" for each firewall profile setting
 # Palisade changes (Set-NetFirewallProfile on Microsoft Learn). NotConfigured in the local store stands for it.
 $script:PlFwComputerDefaults = @{ Enabled = 'True'; DefaultInboundAction = 'Block'; AllowInboundRules = 'True'; LogBlocked = 'False'; LogMaxSizeKilobytes = '4096' }
@@ -423,9 +453,9 @@ function Get-PlFwProfileState {
     $a = (Get-PlFwProfileTable -Store Active)[$Profile]
     $l = (Get-PlFwProfileTable -Store Local)[$Profile]
     $local = $null
-    if ($null -ne $l) { $local = [string]$l.$Prop }
+    if ($null -ne $l) { $local = ConvertTo-PlFwText -Prop $Prop -Value $l.$Prop }
     $eff = $local
-    if ($null -ne $a) { $eff = [string]$a.$Prop }
+    if ($null -ne $a) { $eff = ConvertTo-PlFwText -Prop $Prop -Value $a.$Prop }
     return [pscustomobject]@{ Exists = $true; Local = $local; Effective = (Resolve-PlFwEffective -Prop $Prop -Value $eff) }
 }
 
