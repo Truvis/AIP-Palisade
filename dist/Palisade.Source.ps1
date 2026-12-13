@@ -270,7 +270,7 @@
     Show the version, the build, the SHA-256 of the file and where the journal and the reports are kept.
 
 .NOTES
-    Version : 1.23.0
+    Version : 1.23.1
     Copyright (c) 2026 TRUValue Information Security
     License : MIT License
     Website : https://truv.is
@@ -399,7 +399,7 @@ if ($PSVersionTable.PSEdition -ne 'Core' -and $env:PSModulePath) {
     if ($plModulePath -ne $env:PSModulePath) { $script:PlModulePathWas = $env:PSModulePath; $env:PSModulePath = $plModulePath }
 }
 
-$script:PlVersion = '1.23.0'
+$script:PlVersion = '1.23.1'
 $script:PlToolName = 'Palisade'
 # Who holds the copyright and where to find the company and the project, written as the About box of the AIP
 # Linux Control Panel writes them: the About window, -About and the script help say the same.
@@ -5645,6 +5645,12 @@ $script:PlRulesJson = @'
    "attack": "T1546.008",
    "check": "PERS-ASEP",
    "hideStock": true,
+   "stock": [
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Accessibility\\ATs\\ScreenTint",
+     "data": "screentint"
+    }
+   ],
    "why": "An assistive technology that is not a Windows component is registered; Windows starts it at sign-in and on the sign-in screen when a user turns it on",
    "note": "An assistive technology is removed by uninstalling its product. By hand, delete its subkey in Registry Editor at the location shown.",
    "ref": "https://learn.microsoft.com/en-us/windows/win32/winauto/ease-of-access---assistive-technology-registration"
@@ -20060,6 +20066,10 @@ function Get-PlHideStreams {
             foreach ($s in @(Get-Item -LiteralPath $e.FullName -Stream '*' -ErrorAction SilentlyContinue)) {
                 $sn = [string]$s.Stream
                 if ($sn -eq ':$DATA' -or $script:PlBenignStreams -contains $sn) { continue }
+                # The state record of a streamed file (StorageFile.CreateStreamedFileAsync): Windows writes the file
+                # empty in the temporary folder, under the name the program gives it, with this stream of 32 bytes
+                # (docs/REVIEW.md, 1.23.1). Only at that size: 32 bytes leave no room for a program or a script.
+                if ($sn -ceq 'StreamedFileState' -and [long]$s.Length -eq 32) { continue }
                 $head = ''
                 try { $head = ((@(Get-Content -LiteralPath $e.FullName -Stream $sn -TotalCount 20 -ErrorAction Stop)) -join "`n") } catch { }
                 $it = New-PlInvItem -Kind 'Stream' -Name ($e.Name + ':' + $sn) -Path $e.FullName -Location $d

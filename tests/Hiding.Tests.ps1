@@ -495,6 +495,43 @@ Describe 'Windows 11 detections in the hiding places and user files (1.21.0)' {
     }
 }
 
+Describe 'Streams Windows writes for a streamed file (1.23.1)' -Tag 'Windows' -Skip:(-not $script:OnWindows) {
+    BeforeAll {
+        # StorageFile.CreateStreamedFileAsync leaves an empty file in the temporary folder with a 32-byte
+        # StreamedFileState stream (read on Windows 11 26H2). Three files next to it: the record as Windows
+        # writes it, the same name one byte longer, and another name at the same size.
+        $script:SfsTag = 'paltest_sfs_' + [guid]::NewGuid().ToString('N').Substring(0, 8)
+        $tmp = [System.IO.Path]::GetTempPath()
+        $script:SfsState = Join-Path $tmp ($script:SfsTag + '_state.xml')
+        $script:SfsLonger = Join-Path $tmp ($script:SfsTag + '_longer.xml')
+        $script:SfsOther = Join-Path $tmp ($script:SfsTag + '_other.xml')
+        foreach ($c in @(@($script:SfsState, 'StreamedFileState', 32), @($script:SfsLonger, 'StreamedFileState', 33), @($script:SfsOther, 'paltestdata', 32))) {
+            Set-Content -LiteralPath $c[0] -Value '' -NoNewline
+            Set-Content -LiteralPath $c[0] -Stream $c[1] -Value ('A' * $c[2]) -NoNewline -Encoding Ascii
+        }
+        $script:SfsItems = @(Get-PlHideStreams | Where-Object { ([string]$_.Path).Contains($script:SfsTag) })
+    }
+    AfterAll {
+        foreach ($p in @($script:SfsState, $script:SfsLonger, $script:SfsOther)) { Remove-Item -LiteralPath $p -Force -ErrorAction SilentlyContinue }
+    }
+    It 'made the three streams at the sizes the cases need' {
+        (Get-Item -LiteralPath $script:SfsState -Stream 'StreamedFileState').Length | Should -Be 32
+        (Get-Item -LiteralPath $script:SfsLonger -Stream 'StreamedFileState').Length | Should -Be 33
+        (Get-Item -LiteralPath $script:SfsOther -Stream 'paltestdata').Length | Should -Be 32
+    }
+    It 'leaves out the 32-byte state record of a streamed file' {
+        @($script:SfsItems | Where-Object { [string]$_.Path -eq $script:SfsState }).Count | Should -Be 0
+    }
+    It 'lists a StreamedFileState stream of another size, and a 32-byte stream of another name' {
+        foreach ($p in @($script:SfsLonger, $script:SfsOther)) {
+            $it = @($script:SfsItems | Where-Object { [string]$_.Path -eq $p })
+            $it.Count | Should -Be 1 -Because $p
+            [string]$it[0].Severity | Should -Be 'Medium'
+            @($it[0].Findings) | Should -Contain 'PERS-ADS'
+        }
+    }
+}
+
 Describe 'BITS jobs in a PowerShell 7 that would read them through the compatibility layer (1.23.0)' {
     BeforeAll { $script:WasAdmin = $script:Pl.IsAdmin; $script:Pl.IsAdmin = $true }
     AfterAll { $script:Pl.IsAdmin = $script:WasAdmin }

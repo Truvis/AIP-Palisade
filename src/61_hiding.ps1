@@ -763,6 +763,10 @@ function Get-PlHideStreams {
             foreach ($s in @(Get-Item -LiteralPath $e.FullName -Stream '*' -ErrorAction SilentlyContinue)) {
                 $sn = [string]$s.Stream
                 if ($sn -eq ':$DATA' -or $script:PlBenignStreams -contains $sn) { continue }
+                # The state record of a streamed file (StorageFile.CreateStreamedFileAsync): Windows writes the file
+                # empty in the temporary folder, under the name the program gives it, with this stream of 32 bytes
+                # (docs/REVIEW.md, 1.23.1). Only at that size: 32 bytes leave no room for a program or a script.
+                if ($sn -ceq 'StreamedFileState' -and [long]$s.Length -eq 32) { continue }
                 $head = ''
                 try { $head = ((@(Get-Content -LiteralPath $e.FullName -Stream $sn -TotalCount 20 -ErrorAction Stop)) -join "`n") } catch { }
                 $it = New-PlInvItem -Kind 'Stream' -Name ($e.Name + ':' + $sn) -Path $e.FullName -Location $d

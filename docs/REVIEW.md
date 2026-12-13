@@ -1,8 +1,48 @@
-# Palisade review: bugs, safety and performance (1.1), side effects and builds (1.2), profiles and command line (1.3), combinations and plan safety (1.3.1), sequences, outside text and model fidelity (1.3.2), changing one listed item and how actions are found (1.4.0), startup locations, apps and Windows versions (1.5.0), every listed kind changeable, what counts as part of Windows, and which release has which setting (1.6.0), an About button, checks against the published API, and what a theme would cost (1.7.0), Light and Graphite themes that follow Windows, and motion (1.8.0), switching a setting from its list, and commands that arrive where they point (1.9.0), every place that starts code against a default Windows, the snapshot of those places, and six locks (1.10.0), the first run on Windows (1.10.1), every event log, a logo, and a data folder that stays where it is (1.11.0), the audit policy and its event ids, what starts a process, marks, themes and room (1.12.0), reports of the parts you choose in five formats, with reads that fail said (1.13.0), three playful themes (1.13.1), ticks reviewed together, details on a double-click, and one spacing scale (1.14.0), hiding places, rootkit cross-checks and the LOLDrivers list (1.15.0), the first run on Windows 11 (1.16.0), Windows 11 variants (1.17.0), settings Windows 11 added (1.18.0), Windows 11 security checks, detections and baseline drift (1.19.0), and the variants of Windows 10 and which setting works on which (1.20.0), the Windows 11 detections and hardening kept from 1.19.0 (1.21.0), and what the Windows 10 detections read, in the hiding places, with one check per place (1.22.0), and what each check needs that a Windows 10 PC may not have (1.23.0)
+# Palisade review: bugs, safety and performance (1.1), side effects and builds (1.2), profiles and command line (1.3), combinations and plan safety (1.3.1), sequences, outside text and model fidelity (1.3.2), changing one listed item and how actions are found (1.4.0), startup locations, apps and Windows versions (1.5.0), every listed kind changeable, what counts as part of Windows, and which release has which setting (1.6.0), an About button, checks against the published API, and what a theme would cost (1.7.0), Light and Graphite themes that follow Windows, and motion (1.8.0), switching a setting from its list, and commands that arrive where they point (1.9.0), every place that starts code against a default Windows, the snapshot of those places, and six locks (1.10.0), the first run on Windows (1.10.1), every event log, a logo, and a data folder that stays where it is (1.11.0), the audit policy and its event ids, what starts a process, marks, themes and room (1.12.0), reports of the parts you choose in five formats, with reads that fail said (1.13.0), three playful themes (1.13.1), ticks reviewed together, details on a double-click, and one spacing scale (1.14.0), hiding places, rootkit cross-checks and the LOLDrivers list (1.15.0), the first run on Windows 11 (1.16.0), Windows 11 variants (1.17.0), settings Windows 11 added (1.18.0), Windows 11 security checks, detections and baseline drift (1.19.0), and the variants of Windows 10 and which setting works on which (1.20.0), the Windows 11 detections and hardening kept from 1.19.0 (1.21.0), and what the Windows 10 detections read, in the hiding places, with one check per place (1.22.0), and what each check needs that a Windows 10 PC may not have (1.23.0), and two false positives on Windows 11 26H2 (1.23.1)
 
 Scope: every feature of Palisade 1.0 (then called Bulwark) and every combination the engine can produce: each catalog check and target, each mode (Recommended, Default, Off), each quick toggle in both directions, restore and replay of each journaled change, and the Windows variants that change behaviour (build, edition, domain join, Defender active or passive, Windows Firewall or a third-party firewall). The 1.1 features (Microsoft baseline pack, reference snapshots) were reviewed the same way, and the baseline pack was cross-checked against the CIS and DISA STIG lists.
 
 Tags follow the project convention: [VERIFIED: source], [INFERENCE: basis], [ASSUMPTION: basis], [SPECULATION].
+
+## 1.23.1: two false positives on Windows 11 26H2
+
+The test PC was upgraded overnight from Windows 11 24H2 (26100.4946) to 26H2 (26300.10251, an enablement package on 26100). A scan of 1.21.0 on it (made before 1.22.0 and 1.23.0 were merged), without inventory, differed from the last one on 24H2 in four checks, each from the upgrade itself (R-244). The inventory flagged two things that Windows makes.
+
+### What changed
+
+- R-242 (bug, 1.21.0). The assistive technology Screen Tint, which the upgrade to 26H2 registered, was flagged High under PERS-ASEP. Its `StartExe` is the bare name `screentint`, which no file, App Paths entry, execution alias or package carries, so it is neither a number nor a Windows program, the two forms 24H2 uses.
+  - [VERIFIED on the test PC] The key was written at 01:35, while the upgrade was replacing system files (01:05 to 01:08); the other 31 entries keep the time of the Windows image.
+  - [VERIFIED on the test PC] `AtBroker.exe` lists `ScreenTint` with `colorfiltering`, `cursorindicator`, `livecaptions` and `voiceaccess` among the assistive technologies it handles itself, and so do Utilman, Narrator, sethc, osk and the Settings code. `featurestaging-ext-102.dll` names `Feature_ScreenTint`, so it may come to other 26H2 PCs as a staged feature.
+  - [INFERENCE] Windows starts it from that list, not by looking for a file named `screentint`.
+  - The row now takes `screentint` as stock in the `ScreenTint` subkey only. The same name in another subkey, or another program in that subkey, is flagged as before (three new cases in the startup-location harness).
+- R-243 (bug, 1.15.0). Empty files in the temporary folder with a 32-byte stream named `StreamedFileState` were listed under PERS-ADS at Medium: 42 of them here, named `xml_file.xml` to `xml_file (42).xml`.
+  - [VERIFIED on the test PC] `StorageFile.CreateStreamedFileAsync` makes exactly such a file under the name the program gives it, with a stream of 32 bytes: 8 zero bytes, 16 bytes of FF, a status and a 1. In the 42 files the status is 0x80070002 (file not found), so the program that asked for them never supplied the data.
+  - [VERIFIED on the test PC] `windows.storage.dll` and `SHCore.dll` hold the stream name.
+  - The stream is no longer listed when it has that name and exactly 32 bytes, which leave no room for a program or a script. Another size, or another name of that size, is listed as before (Pester).
+- R-244 (no change). The four checks a scan of 1.21.0 judged differently on 26H2:
+  - EXEC-PSV2 passes, as PowerShell 2.0 is no longer on the PC;
+  - UPD-RECENT passes, with a newer cumulative update;
+  - UPD-PENDING passes, as the restart has happened;
+  - MSB-10932 (Internet Explorer launched through COM) now applies, as its condition is a 26100 update from August 2025 or later.
+
+### Decided
+
+- Which program asked for the 42 streamed files was not found. They came two at a time, a minute apart, in three runs (12:35 to 12:40, 12:45 to 12:53 and 00:38 to 00:43), as the user who signs in, and the first run began before this session's first command. No event log entry or scheduled task matches. The name `xml_file` is in no file of the installed programs searched, so the program builds it as it runs. [UNVERIFIED] The rule does not depend on the program: what it skips is what Windows writes for any of them.
+- Screen Tint is taken by its exact name and data in its own subkey, not by a pattern for bare names. A bare name that Windows does not start itself could resolve to a file a user can place.
+
+### Checked
+
+- On the Windows 11 test PC (Windows 11 Enterprise 26H2, build 26300.10251, a VM in a workgroup): `tools/build.py` exit 0, 622 checks, 616 functions and 0 findings from every check and harness, the two builds with the same syntax tree (614,431 nodes).
+- Live, elevated, the detections under both shells (Windows PowerShell 5.1.26100.10248 and PowerShell 7.7.1; `Test-Palisade120Detections.ps1`, outside the repository): 26 of 26 in each. These were the 22 of 1.21.0 and four for this release:
+  - the Screen Tint entry as Windows registers it, not listed;
+  - the name `screentint` under another subkey, listed High under PERS-ASEP;
+  - a file made through `StorageFile.CreateStreamedFileAsync`, not listed;
+  - a `StreamedFileState` stream of 33 bytes, listed Medium under PERS-ADS.
+
+  Every artifact was gone after removal.
+- Live, elevated, the settings of 1.21.0 under both shells (`scenarios-120.psd1`): 24 of 24 steps in each, and the full scan after each run matched the one before.
+- The twelve Pester suites, elevated: 6,660 tests, none failing. Windows PowerShell 5.1.26100.10248 passed 6,657 and skipped 3; PowerShell 7.7.1 passed 6,658 and skipped 2. The skipped tests are a command-line test that runs only without elevation and the tests of the compatibility layer written for the other edition.
+- Found later, by the run of 1.24.0 without elevation: in PowerShell 7 the stream part of the hiding places stops at the first file it may not read, so PERS-ADS of this build says that the streams could not be read (R-260 in 1.24.0, since 1.15.0).
 
 ## 1.23.0: what each check needs that a Windows 10 PC may not have
 

@@ -4602,6 +4602,12 @@
    "attack": "T1546.008",
    "check": "PERS-ASEP",
    "hideStock": true,
+   "stock": [
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Accessibility\\ATs\\ScreenTint",
+     "data": "screentint"
+    }
+   ],
    "why": "An assistive technology that is not a Windows component is registered; Windows starts it at sign-in and on the sign-in screen when a user turns it on",
    "note": "An assistive technology is removed by uninstalling its product. By hand, delete its subkey in Registry Editor at the location shown.",
    "ref": "https://learn.microsoft.com/en-us/windows/win32/winauto/ease-of-access---assistive-technology-registration"
