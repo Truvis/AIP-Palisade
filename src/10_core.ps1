@@ -93,6 +93,7 @@ function Initialize-PlState {
         RegUnread     = (New-Object System.Collections.Generic.List[object])
         SlowMatchMs   = 0
         InvErrors     = (New-PlMap)
+        InvNotes      = (New-PlMap)
         SnapshotUnread = (New-PlMap)
         StartupNotes  = (New-Object System.Collections.Generic.List[string])
         Utf8NoBom     = (New-Object System.Text.UTF8Encoding($false))

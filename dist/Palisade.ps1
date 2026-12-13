@@ -270,7 +270,7 @@
     Show the version, the build, the SHA-256 of the file and where the journal and the reports are kept.
 
 .NOTES
-    Version : 1.24.0
+    Version : 1.24.1
     Copyright (c) 2026 TRUValue Information Security
     License : MIT License
     Website : https://truv.is
@@ -359,7 +359,7 @@ if ($PSVersionTable.PSEdition -ne 'Core' -and $env:PSModulePath) {
     $plModulePath = Get-PlDesktopModulePath -Path $env:PSModulePath -ShellHome $PSHOME
     if ($plModulePath -ne $env:PSModulePath) { $script:PlModulePathWas = $env:PSModulePath; $env:PSModulePath = $plModulePath }
 }
-$script:PlVersion = '1.24.0'
+$script:PlVersion = '1.24.1'
 $script:PlToolName = 'Palisade'
 $script:PlCompany = 'TRUValue Information Security'
 $script:PlCopyrightYear = '2026'
@@ -6916,6 +6916,7 @@ function Initialize-PlState {
         RegUnread     = (New-Object System.Collections.Generic.List[object])
         SlowMatchMs   = 0
         InvErrors     = (New-PlMap)
+        InvNotes      = (New-PlMap)
         SnapshotUnread = (New-PlMap)
         StartupNotes  = (New-Object System.Collections.Generic.List[string])
         Utf8NoBom     = (New-Object System.Text.UTF8Encoding($false))
@@ -7647,15 +7648,27 @@ function Add-PlRegUnread {
     $script:Pl.RegUnreadCount = 1 + [int]$script:Pl.RegUnreadCount
     $why = 'error'
     if ($null -ne $ErrorRecord) { $why = $ErrorRecord.Exception.GetBaseException().Message }
-    $script:Pl.RegUnread.Add([pscustomobject]@{ N = [int]$script:Pl.RegUnreadCount; Text = ('{0}: {1}' -f $Path, $why) })
+    $script:Pl.RegUnread.Add([pscustomobject]@{ N = [int]$script:Pl.RegUnreadCount; Path = $Path; Text = ('{0}: {1}' -f $Path, $why) })
     if ($script:Pl.RegUnread.Count -gt 200) { $script:Pl.RegUnread.RemoveAt(0) }
 }
 function Get-PlRegUnreadSince {
-    param([int]$Since)
-    $n = [int]$script:Pl.RegUnreadCount - $Since
-    if ($n -le 0) { return '' }
+    param([int]$Since, [string]$Matters = '', [switch]$Aside)
+    $total = [int]$script:Pl.RegUnreadCount - $Since
+    if ($total -le 0) { return '' }
+    $keys = New-Object System.Collections.Generic.HashSet[string]([StringComparer]::OrdinalIgnoreCase)
     $shown = New-Object System.Collections.Generic.List[string]
-    foreach ($e in $script:Pl.RegUnread) { if ([int]$e.N -gt $Since -and $shown.Count -lt 3) { $shown.Add([string]$e.Text) } }
+    $kept = 0
+    foreach ($e in $script:Pl.RegUnread) {
+        if ([int]$e.N -le $Since) { continue }
+        $kept++
+        $path = [string]$e.Path
+        if ($Matters -and ([bool](& $Matters -Path $path)) -eq [bool]$Aside) { continue }
+        if (-not $keys.Add($path)) { continue }
+        if ($shown.Count -lt 3) { $shown.Add([string]$e.Text) }
+    }
+    $n = $keys.Count
+    if (-not $Aside) { $n += $total - $kept }
+    if ($n -le 0) { return '' }
     $text = ('{0} registry key(s) could not be read' -f $n)
     if ($shown.Count -gt 0) { $text += ', for example ' + ($shown -join '; ') }
     return $text
@@ -10982,15 +10995,17 @@ function Test-PlInventoryFinding {
     $id = [string]$Check.id
     $errs = @()
     if ($null -ne $script:Pl.InvErrors -and $script:Pl.InvErrors.ContainsKey($id)) { $errs = @($script:Pl.InvErrors[$id]) }
+    $notes = ''
+    if ($null -ne $script:Pl.InvNotes -and $script:Pl.InvNotes.ContainsKey($id)) { $notes = (@($script:Pl.InvNotes[$id]) -join "`r`n") }
     $found = (Get-PlFindingIndex -Inventory $Inventory)[$id]
     $hits = @()
     if ($null -ne $found) { $hits = @($found | Sort-Object -Property SevRank -Descending) }
     if ($hits.Count -eq 0) {
-        if ($errs.Count -gt 0) { return (New-PlEval 'Error' 'Not evaluated: part of the inventory could not be read' ($errs -join "`r`n")) }
+        if ($errs.Count -gt 0) { return (New-PlEval 'Error' 'Not evaluated: part of the inventory could not be read' ((@($errs) + @($notes | Where-Object { $_ })) -join "`r`n")) }
         if (-not $script:Pl.IsAdmin -and $id -in @('PERS-TASKS', 'RA-RMM')) {
             return (New-PlEval 'Info' 'No findings in what a standard user can see' 'Without elevation, scheduled tasks and command lines of other accounts are not visible. Run Palisade as administrator for a complete answer.')
         }
-        return (New-PlEval 'Pass' 'No findings' '' 'Default')
+        return (New-PlEval 'Pass' 'No findings' $notes 'Default')
     }
     $max = [int]$hits[0].SevRank
     $detail = ($hits | Select-Object -First 25 | ForEach-Object {
@@ -10999,6 +11014,7 @@ function Test-PlInventoryFinding {
         }) -join "`r`n"
     if ($hits.Count -gt 25) { $detail += ("`r`n... and {0} more on the Running & persistence tab" -f ($hits.Count - 25)) }
     if ($errs.Count -gt 0) { $detail += ("`r`nThis list may be incomplete: " + ($errs -join ' ')) }
+    if ($notes) { $detail += ("`r`n" + $notes) }
     $st = 'Warn'; if ($max -ge 4) { $st = 'Fail' }
     return (New-PlEval $st ('{0} item(s) flagged' -f $hits.Count) $detail 'Changed')
 }
@@ -12367,6 +12383,49 @@ function Test-PlPolicyWeak {
         foreach ($b in @($bad)) { if (Test-PlValueEqual $Value $b) { return $p } }
     }
     return $null
+}
+function Get-PlRegexLiteralPrefix {
+    param([string]$Pattern)
+    $p = $Pattern
+    if ($p.StartsWith('(?i)', [StringComparison]::Ordinal)) { $p = $p.Substring(4) }
+    $depth = 0; $inClass = $false
+    for ($i = 0; $i -lt $p.Length; $i++) {
+        $c = [string]$p[$i]
+        if ($c -ceq '\') { $i++; continue }
+        if ($inClass) { if ($c -ceq ']') { $inClass = $false }; continue }
+        if ($c -ceq '[') { $inClass = $true }
+        elseif ($c -ceq '(') { $depth++ }
+        elseif ($c -ceq ')') { $depth-- }
+        elseif ($c -ceq '|' -and $depth -eq 0) { return '' }
+    }
+    $sb = New-Object System.Text.StringBuilder
+    $i = 0
+    while ($i -lt $p.Length) {
+        $c = [string]$p[$i]
+        if ($c -ceq '\') {
+            if ($i + 1 -ge $p.Length -or [char]::IsLetterOrDigit($p[$i + 1])) { break }
+            $c = [string]$p[$i + 1]; $i += 2
+        }
+        elseif ('.^$*+?()[]{}|'.IndexOf($c, [StringComparison]::Ordinal) -ge 0) { break }
+        else { $i++ }
+        if ($i -lt $p.Length -and '*+?{'.IndexOf([string]$p[$i], [StringComparison]::Ordinal) -ge 0) { break }
+        [void]$sb.Append($c)
+    }
+    return $sb.ToString().ToLowerInvariant()
+}
+function Test-PlPolicyKeyJudged {
+    param([string]$Path)
+    $rel = ''
+    foreach ($root in @('HKLM\SOFTWARE', 'HKCU\SOFTWARE')) {
+        if ($Path.StartsWith($root + '\Policies', [StringComparison]::OrdinalIgnoreCase)) { $rel = $Path.Substring($root.Length).ToLowerInvariant(); break }
+    }
+    if (-not $rel -or ($rel.Length -gt 9 -and -not $rel.StartsWith('\policies\', [StringComparison]::Ordinal))) { return $true }
+    foreach ($p in @((Get-PlRules).policyWeak)) {
+        $lit = Get-PlRegexLiteralPrefix -Pattern ([string]$p.keyRe)
+        if (-not $lit.StartsWith('\policies\', [StringComparison]::Ordinal)) { return $true }
+        if ($rel.StartsWith($lit, [StringComparison]::Ordinal) -or $lit.StartsWith($rel + '\', [StringComparison]::Ordinal)) { return $true }
+    }
+    return $false
 }
 function Test-PlInvAllowed {
     param([string]$Path, [string]$Name)
@@ -13802,7 +13861,13 @@ function Get-PlInvPersistence {
         $ifeo = $base + '\Image File Execution Options'
         foreach ($sub in @(Get-PlRegSubKeyNames -Path $ifeo)) {
             $kp = $ifeo + '\' + $sub
-            $dbg = Get-PlRegState -Path $kp -Name 'Debugger'
+            try { $dbg = Get-PlRegState -Path $kp -Name 'Debugger' }
+            catch {
+                $ids = @('PERS-IFEO')
+                if ($access -contains $sub.ToLowerInvariant()) { $ids += 'PERS-ACCESSIBILITY' }
+                Add-PlIfeoUnread -Path $kp -ErrorRecord $_ -CheckIds $ids
+                continue
+            }
             if (-not $dbg.Exists) { continue }
             $data = [string]$dbg.Data
             $dk = ('D|' + $sub + '|' + $data).ToUpperInvariant()
@@ -13823,7 +13888,8 @@ function Get-PlInvPersistence {
         $spe = $base + '\SilentProcessExit'
         foreach ($sub in @(Get-PlRegSubKeyNames -Path $spe)) {
             $kp = $spe + '\' + $sub
-            $mon = Get-PlRegState -Path $kp -Name 'MonitorProcess'
+            try { $mon = Get-PlRegState -Path $kp -Name 'MonitorProcess' }
+            catch { Add-PlIfeoUnread -Path $kp -ErrorRecord $_ -CheckIds @('PERS-IFEO'); continue }
             if (-not $mon.Exists) { continue }
             $data = [string]$mon.Data
             $dk = ('M|' + $sub + '|' + $data).ToUpperInvariant()
@@ -14660,6 +14726,22 @@ function Add-PlInvError {
         if (-not $script:Pl.InvErrors[$id].Contains($Message)) { $script:Pl.InvErrors[$id].Add($Message) }
     }
 }
+function Add-PlIfeoUnread {
+    param([string]$Path, $ErrorRecord, [string[]]$CheckIds)
+    $why = 'error'
+    if ($null -ne $ErrorRecord) { $why = $ErrorRecord.Exception.GetBaseException().Message }
+    Write-PlLog ('Key {0} could not be read: {1}' -f $Path, $why) 'Warn'
+    Add-PlInvError -CheckIds $CheckIds -Message ('The key {0} could not be read: {1}' -f $Path, $why)
+}
+function Add-PlInvNote {
+    param([string[]]$CheckIds, [string]$Message)
+    if ($null -eq $script:Pl.InvNotes) { $script:Pl.InvNotes = (New-PlMap) }
+    foreach ($id in @($CheckIds)) {
+        if (-not $id) { continue }
+        if (-not $script:Pl.InvNotes.ContainsKey($id)) { $script:Pl.InvNotes[$id] = New-Object System.Collections.Generic.List[string] }
+        if (-not $script:Pl.InvNotes[$id].Contains($Message)) { $script:Pl.InvNotes[$id].Add($Message) }
+    }
+}
 function Set-PlInvItemVisible {
     param($Item)
     $probe = [string]::Concat([string]$Item.Name, [string]$Item.Path, [string]$Item.Location, [string]$Item.State, [string]$Item.User, [string]$Item.Publisher, [string]$Item.Company, [string]$Item.Payload, [string]$Item.Reasons)
@@ -14711,6 +14793,7 @@ function Get-PlInventory {
         AuditPolicy = 'Get-PlInvAuditPolicy'
     }
     $script:Pl.InvErrors = (New-PlMap)
+    $script:Pl.InvNotes = (New-PlMap)
     $script:Pl.SlowMatchMs = 0
     $script:Pl.Cache.Remove('FindingIndex')
     $items = New-Object System.Collections.Generic.List[object]
@@ -14734,10 +14817,19 @@ function Get-PlInventory {
             Write-PlLog ('Inventory collector {0} failed: {1}' -f $k, $_.Exception.Message) 'Warn'
             Add-PlInvError -CheckIds @($script:PlInvFeeds[$k]) -Message ('The {0} part of the inventory stopped with an error: {1}' -f $k, $_.Exception.Message)
         }
-        $miss = Get-PlRegUnreadSince -Since $unread
+        $judge = ''
+        if ($k -eq 'Policies') { $judge = 'Test-PlPolicyKeyJudged' }
+        $miss = Get-PlRegUnreadSince -Since $unread -Matters $judge
         if ($miss) {
             Write-PlLog ('Inventory {0}: {1}' -f $k, $miss) 'Warn'
-            if (@($script:PlInvFeeds[$k]).Count -gt 0) { Add-PlInvError -CheckIds @($script:PlInvFeeds[$k]) -Message ('The {0} part of the inventory: {1}.' -f $k, $miss) }
+            if (@($script:PlInvFeeds[$k]).Count -gt 0) { Add-PlInvError -CheckIds @($script:PlInvFeeds[$k]) -Message ('The {0} part of the inventory: {1}.' -f $k, $miss.TrimEnd('.')) }
+        }
+        if ($judge) {
+            $aside = Get-PlRegUnreadSince -Since $unread -Matters $judge -Aside
+            if ($aside) {
+                Write-PlLog ('Inventory {0}: {1}, where no rule looks' -f $k, $aside) 'Info'
+                Add-PlInvNote -CheckIds @($script:PlInvFeeds[$k]) -Message ('The {0} part of the inventory: {1}. No rule of this check looks at these keys, above them or below them, so its answer does not depend on what they hold.' -f $k, $aside.TrimEnd('.'))
+            }
         }
         Write-PlLog ('Inventory {0}: done in {1:N1}s' -f $k, $sw.Elapsed.TotalSeconds)
     }

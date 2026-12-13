@@ -218,7 +218,7 @@ function Add-PlRegUnread {
     $script:Pl.RegUnreadCount = 1 + [int]$script:Pl.RegUnreadCount
     $why = 'error'
     if ($null -ne $ErrorRecord) { $why = $ErrorRecord.Exception.GetBaseException().Message }
-    $script:Pl.RegUnread.Add([pscustomobject]@{ N = [int]$script:Pl.RegUnreadCount; Text = ('{0}: {1}' -f $Path, $why) })
+    $script:Pl.RegUnread.Add([pscustomobject]@{ N = [int]$script:Pl.RegUnreadCount; Path = $Path; Text = ('{0}: {1}' -f $Path, $why) })
     if ($script:Pl.RegUnread.Count -gt 200) { $script:Pl.RegUnread.RemoveAt(0) }
 }
 
@@ -227,14 +227,35 @@ function Get-PlRegUnreadSince {
     .SYNOPSIS
         Returns the keys noted as unreadable since a count taken with $script:Pl.RegUnreadCount, as one text, or
         '' when there are none.
+    .DESCRIPTION
+        A key that was read twice, its values and then its subkeys, is counted once (1.24.1). With -Matters, only
+        the keys for which that function returns $true; the notes no longer kept (the last 200 are) count among
+        them, as their keys cannot be judged. With -Matters and -Aside, only the kept keys for which it returns
+        $false.
     .PARAMETER Since
         The count taken before the reads.
+    .PARAMETER Matters
+        Name of a function that takes -Path and says whether a key that could not be read matters to the caller.
+    .PARAMETER Aside
+        Return the keys that do not matter instead of those that do.
     #>
-    param([int]$Since)
-    $n = [int]$script:Pl.RegUnreadCount - $Since
-    if ($n -le 0) { return '' }
+    param([int]$Since, [string]$Matters = '', [switch]$Aside)
+    $total = [int]$script:Pl.RegUnreadCount - $Since
+    if ($total -le 0) { return '' }
+    $keys = New-Object System.Collections.Generic.HashSet[string]([StringComparer]::OrdinalIgnoreCase)
     $shown = New-Object System.Collections.Generic.List[string]
-    foreach ($e in $script:Pl.RegUnread) { if ([int]$e.N -gt $Since -and $shown.Count -lt 3) { $shown.Add([string]$e.Text) } }
+    $kept = 0
+    foreach ($e in $script:Pl.RegUnread) {
+        if ([int]$e.N -le $Since) { continue }
+        $kept++
+        $path = [string]$e.Path
+        if ($Matters -and ([bool](& $Matters -Path $path)) -eq [bool]$Aside) { continue }
+        if (-not $keys.Add($path)) { continue }
+        if ($shown.Count -lt 3) { $shown.Add([string]$e.Text) }
+    }
+    $n = $keys.Count
+    if (-not $Aside) { $n += $total - $kept }
+    if ($n -le 0) { return '' }
     $text = ('{0} registry key(s) could not be read' -f $n)
     if ($shown.Count -gt 0) { $text += ', for example ' + ($shown -join '; ') }
     return $text
