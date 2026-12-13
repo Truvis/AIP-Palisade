@@ -31,6 +31,7 @@ The request was "do all the checks and work like we did for win 10 that dont nee
 - A Windows Terminal `settings.json` whose `profiles` is a list of one profile was not read for its default profile (Windows PowerShell and PowerShell 7 hand back the one profile, not a list); found by the new Pester test before release and fixed with it.
 - R-263 (bug, 1.23.0). The VM kit did not start in Windows PowerShell 5.1 the way its README and `docs/WINDOWS11-BRIEF.md` give (`powershell.exe ... -File ...\vm_test.ps1`). `-Kit` took `$PSScriptRoot` as its default, and Windows PowerShell 5.1 evaluates the defaults of a script with `[CmdletBinding()]` started with `-File` before it sets `$PSScriptRoot`, `$PSCommandPath` and `$MyInvocation.MyCommand.Path`. So the kit was an empty path and the script stopped at once. The default is now taken in the body. [VERIFIED on the test PC, Windows PowerShell 5.1.26100.10248: empty under `-File` with `[CmdletBinding()]`; the folder without it, or when started with `-Command "& ..."`; PowerShell 7.7.1 gives the folder each way] The kit ran on the Windows 10 PC for 1.23.0, started in a way that review does not record; whether Windows PowerShell 5.1.19041 behaves the same is not known [UNVERIFIED]. Found by the elevated run of this release.
 - R-264 (text). A registry change that Windows refused was reported with the .NET message alone ("Requested registry access is not allowed."). It now names the key that refused it and its owner. For a policy key that belongs to SYSTEM it also says that Group Policy can still set the value, as Windows applies Group Policy as SYSTEM. Found with NET-WPRANK, whose key on this PC lets Administrators only read it (see Decided). [VERIFIED on the test PC: the live test under Checked] Four Pester tests in `tests/Actions.Tests.ps1`; one of them changes a key of the tests that lets the account only read it.
+
 ### Decided
 
 - Kept as they were, each confirmed by a source: Credential Guard on Enterprise, Education and LTSC (IoT Enterprise counts as Enterprise); Smart App Control from 22H2 on every edition (it can now be turned on without a reinstall, and no text said otherwise); Windows Sandbox not on Home; the protected print, IPPS, SMB NTLM blocking and NTLMv1 checks from 24H2, IPPS with its update (26100.4770); the vulnerable driver blocklist and NetBIOS from 22H2. [VERIFIED: the edition table of Windows security features and each feature page]
@@ -44,6 +45,7 @@ The request was "do all the checks and work like we did for win 10 that dont nee
   - The check stays as it is. It reads the value correctly and passes while the value is not set (the default). A 0 there can only have been written as SYSTEM, which is how Group Policy writes, or after the key's permissions were changed.
   - `UseWindowsReadyPrintDriverRanking` is not the policy value, and NET-WPRANK does not read it; the policy part of the inventory lists it as a configured value, without a finding.
 - PERS-POLICY is not evaluated (Error) in an elevated scan on this PC. `Policies\Microsoft\Windows Advanced Threat Protection\Task` denies administrators even reading its permissions, and since 1.13.0 a key that denies reading makes the checks that its part of the inventory feeds an Error when they have nothing else to report. The key was there before the upgrade: its parent was last written on 2025-08-13, the date of the Windows image [VERIFIED: the last write time; INFERENCE: that the image made it]. Not changed in this release: a key that administrators cannot read is also a place where a policy could hide, so accepting the protected keys of Windows needs their names and permissions pinned down first.
+
 ### Checked
 
 - CHECKED124_PLACEHOLDER
@@ -76,7 +78,18 @@ The test PC was upgraded overnight from Windows 11 24H2 (26100.4946) to 26H2 (26
 
 ### Checked
 
-- CHECKED_PLACEHOLDER
+- On the Windows 11 test PC (Windows 11 Enterprise 26H2, build 26300.10251, a VM in a workgroup): `tools/build.py` exit 0, 622 checks, 616 functions and 0 findings from every check and harness, the two builds with the same syntax tree (614,431 nodes).
+- Live, elevated, the detections under both shells (Windows PowerShell 5.1.26100.10248 and PowerShell 7.7.1; `Test-Palisade120Detections.ps1`, outside the repository): 26 of 26 in each. These were the 22 of 1.21.0 and four for this release:
+  - the Screen Tint entry as Windows registers it, not listed;
+  - the name `screentint` under another subkey, listed High under PERS-ASEP;
+  - a file made through `StorageFile.CreateStreamedFileAsync`, not listed;
+  - a `StreamedFileState` stream of 33 bytes, listed Medium under PERS-ADS.
+
+  Every artifact was gone after removal.
+- Live, elevated, the settings of 1.21.0 under both shells (`scenarios-120.psd1`): 24 of 24 steps in each, and the full scan after each run matched the one before.
+- The twelve Pester suites, elevated: 6,660 tests, none failing. Windows PowerShell 5.1.26100.10248 passed 6,657 and skipped 3; PowerShell 7.7.1 passed 6,658 and skipped 2. The skipped tests are a command-line test that runs only without elevation and the tests of the compatibility layer written for the other edition.
+- Found later, by the run of 1.24.0 without elevation: in PowerShell 7 the stream part of the hiding places stops at the first file it may not read, so PERS-ADS of this build says that the streams could not be read (R-260 in 1.24.0, since 1.15.0).
+
 ## 1.23.0: what each check needs that a Windows 10 PC may not have
 
 The request was "can we confirm we tested all the features and if a feature does not exist for the version of windows 10 in play that it is not shown and hidden or greyed out with a note version mismatch or missing installed feature?". Palisade already had the mechanism: a check whose conditions (`applies`) the PC does not meet shows N/A, greyed, with the reason as its value; it cannot be hardened, a profile leaves it out and the score does not count it. The review asked where a check was judged on a PC that does not have what it reads. Three sources were set against the catalog: the last scan of the Windows 10 test PC (622 rows, 73 N/A), the `supportedOn` of the 3,203 policies in the ADMX files of Windows 10 22H2, matched by key and value to 256 of the 499 registry targets, and Microsoft's pages for each program a check depends on, read by a research agent and tagged below.
