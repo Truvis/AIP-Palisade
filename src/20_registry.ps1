@@ -207,7 +207,8 @@ function Add-PlRegUnread {
         note lets the check or the inventory collector that read it say that it was not fully read, instead of
         passing on what a key that denies reading hid (Invoke-PlCheck, Get-PlInventory). A key that does not
         exist is not noted: opening it gives nothing and no error. The last 200 notes are kept, each with its
-        number and the reason.
+        number and the reason, and the checks a collector was reading for when it set $script:Pl.ReadFor
+        (1.24.1).
     .PARAMETER Path
         Registry key path.
     .PARAMETER ErrorRecord
@@ -218,7 +219,8 @@ function Add-PlRegUnread {
     $script:Pl.RegUnreadCount = 1 + [int]$script:Pl.RegUnreadCount
     $why = 'error'
     if ($null -ne $ErrorRecord) { $why = $ErrorRecord.Exception.GetBaseException().Message }
-    $script:Pl.RegUnread.Add([pscustomobject]@{ N = [int]$script:Pl.RegUnreadCount; Path = $Path; Text = ('{0}: {1}' -f $Path, $why) })
+    $for = [string[]]@(@($script:Pl.ReadFor) | Where-Object { $_ })
+    $script:Pl.RegUnread.Add([pscustomobject]@{ N = [int]$script:Pl.RegUnreadCount; Path = $Path; For = $for; Text = ('{0}: {1}' -f $Path, $why) })
     if ($script:Pl.RegUnread.Count -gt 200) { $script:Pl.RegUnread.RemoveAt(0) }
 }
 
@@ -228,18 +230,21 @@ function Get-PlRegUnreadSince {
         Returns the keys noted as unreadable since a count taken with $script:Pl.RegUnreadCount, as one text, or
         '' when there are none.
     .DESCRIPTION
-        A key that was read twice, its values and then its subkeys, is counted once (1.24.1). With -Matters, only
-        the keys for which that function returns $true; the notes no longer kept (the last 200 are) count among
-        them, as their keys cannot be judged. With -Matters and -Aside, only the kept keys for which it returns
-        $false.
+        A key that was read twice, its values and then its subkeys, is counted once (1.24.1). With -CheckId, a
+        note made while a collector read for other checks only ($script:Pl.ReadFor) is left out. With -Matters,
+        only the keys for which that function returns $true; the notes no longer kept (the last 200 are) count
+        among them, as their keys cannot be judged. With -Matters and -Aside, only the kept keys for which it
+        returns $false.
     .PARAMETER Since
         The count taken before the reads.
+    .PARAMETER CheckId
+        The check the notes are for.
     .PARAMETER Matters
         Name of a function that takes -Path and says whether a key that could not be read matters to the caller.
     .PARAMETER Aside
         Return the keys that do not matter instead of those that do.
     #>
-    param([int]$Since, [string]$Matters = '', [switch]$Aside)
+    param([int]$Since, [string]$CheckId = '', [string]$Matters = '', [switch]$Aside)
     $total = [int]$script:Pl.RegUnreadCount - $Since
     if ($total -le 0) { return '' }
     $keys = New-Object System.Collections.Generic.HashSet[string]([StringComparer]::OrdinalIgnoreCase)
@@ -249,6 +254,8 @@ function Get-PlRegUnreadSince {
         if ([int]$e.N -le $Since) { continue }
         $kept++
         $path = [string]$e.Path
+        $for = @($e.For | Where-Object { $_ })
+        if ($CheckId -and $for.Count -gt 0 -and $for -notcontains $CheckId) { continue }
         if ($Matters -and ([bool](& $Matters -Path $path)) -eq [bool]$Aside) { continue }
         if (-not $keys.Add($path)) { continue }
         if ($shown.Count -lt 3) { $shown.Add([string]$e.Text) }

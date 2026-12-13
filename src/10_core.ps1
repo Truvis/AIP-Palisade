@@ -91,6 +91,7 @@ function Initialize-PlState {
         RegexTimeouts = 0
         RegUnreadCount = 0
         RegUnread     = (New-Object System.Collections.Generic.List[object])
+        ReadFor       = $null
         SlowMatchMs   = 0
         InvErrors     = (New-PlMap)
         InvNotes      = (New-PlMap)

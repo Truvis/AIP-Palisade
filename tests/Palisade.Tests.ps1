@@ -1949,6 +1949,45 @@ Describe 'Reads that fail are said, never taken as safe (1.13.0)' {
         Get-PlRegUnreadSince -Since $n1 -Matters 'Test-FakeMatters' | Should -BeExactly '51 registry key(s) could not be read'
         Get-PlRegUnreadSince -Since $n1 -Matters 'Test-FakeMatters' -Aside | Should -BeLike '200 registry key(s) could not be read, for example HKLM\SOFTWARE\Aside-51: error;*'
     }
+    It 'charges a key read for some checks to those checks alone (1.24.1)' {
+        $n0 = [int]$script:Pl.RegUnreadCount
+        $script:Pl.ReadFor = @('PERS-ASEP')
+        Add-PlRegUnread -Path 'HKLM\SOFTWARE\ForAsep' -ErrorRecord $null
+        $script:Pl.ReadFor = $null
+        Add-PlRegUnread -Path 'HKLM\SOFTWARE\ForAll' -ErrorRecord $null
+        Get-PlRegUnreadSince -Since $n0 | Should -BeExactly '2 registry key(s) could not be read, for example HKLM\SOFTWARE\ForAsep: error; HKLM\SOFTWARE\ForAll: error'
+        Get-PlRegUnreadSince -Since $n0 -CheckId 'PERS-ASEP' | Should -BeExactly '2 registry key(s) could not be read, for example HKLM\SOFTWARE\ForAsep: error; HKLM\SOFTWARE\ForAll: error'
+        Get-PlRegUnreadSince -Since $n0 -CheckId 'PERS-WINLOGON' | Should -BeExactly '1 registry key(s) could not be read, for example HKLM\SOFTWARE\ForAll: error'
+        $n1 = [int]$script:Pl.RegUnreadCount
+        Mock Get-PlInvPersistence {
+            $script:Pl.ReadFor = @('PERS-ASEP')
+            Add-PlRegUnread -Path 'HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\DefenderAgentScan.exe' -ErrorRecord $null
+            New-PlInvItem -Kind 'Persistence' -Name 'x'
+        }
+        $null = @(Get-PlInventory -Only @('Persistence'))
+        $script:Pl.ReadFor | Should -BeNullOrEmpty -Because 'the inventory sets it back after each part'
+        @($script:Pl.InvErrors.Keys) | Should -Be @('PERS-ASEP')
+        @($script:Pl.InvErrors['PERS-ASEP']) | Should -Be @('The Persistence part of the inventory: 1 registry key(s) could not be read, for example HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\DefenderAgentScan.exe: error.')
+        $script:Pl.InvNotes.Count | Should -Be 0 -Because 'a check that never read the key need not name it'
+        Should -Invoke Write-PlLog -ParameterFilter { $Message -like 'Inventory Persistence: 1 registry key*' -and $Level -eq 'Warn' }
+    }
+    It 'reads each watched place for the check of its row (1.24.1)' {
+        Mock Get-PlWatchedPlaces { [pscustomobject]@{ Over = $false; Places = @(, @(([string]$Key + '\Probe.exe'), 'Probe.exe')) } }
+        Mock Get-PlWatchedContent { $script:SeenFor += , @([string]$Entry.id, (@($script:Pl.ReadFor) -join ',')); if ([string]$Entry.id -eq 'ifeoverifier') { Add-PlRegUnread -Path $Path -ErrorRecord $null } }
+        $script:SeenFor = @()
+        $script:Pl.ReadFor = @('BEFORE')
+        $null = @(Get-PlWatchedItems)
+        $script:Pl.ReadFor | Should -Be @('BEFORE') -Because 'the caller gets its own back'
+        $rows = @((Get-PlRules).asep | Where-Object { [string]$_.mode -ne 'special' })
+        @($script:SeenFor).Count | Should -BeGreaterThan 0
+        foreach ($s in $script:SeenFor) {
+            $row = @($rows | Where-Object { [string]$_.id -eq $s[0] })[0]
+            $s[1] | Should -BeExactly ([string]$row.check) -Because $s[0]
+        }
+        $ver = @($script:Pl.RegUnread | Where-Object { [string]$_.Path -like '*\Image File Execution Options\Probe.exe' })
+        $ver.Count | Should -Be 2
+        foreach ($v in $ver) { @($v.For) | Should -Be @('PERS-ASEP') }
+    }
     It 'reads the start of a key pattern that every match has: <Pattern>' -TestCases @(
         @{ Pattern = '(?i)\\policies\\microsoft\\windows defender$'; Want = '\policies\microsoft\windows defender' }
         @{ Pattern = '(?i)\\policies\\microsoft\\windows defender\\exclusions\\'; Want = '\policies\microsoft\windows defender\exclusions\' }
@@ -2015,7 +2054,7 @@ Describe 'Reads that fail are said, never taken as safe (1.13.0)' {
         $items = @(Get-PlInventory -Only @('Policies'))
         $script:Pl.InvErrors.ContainsKey('PERS-POLICY') | Should -BeFalse
         # Windows ends its message with a full stop; the sentence does not add a second one.
-        $note = 'The Policies part of the inventory: 1 registry key(s) could not be read, for example ' + $task + ': Requested registry access is not allowed. No rule of this check looks at these keys, above them or below them, so its answer does not depend on what they hold.'
+        $note = 'The Policies part of the inventory: 1 registry key(s) could not be read, for example ' + $task + ': Requested registry access is not allowed. No policy this check judges is read from these keys or from keys below them.'
         @($script:Pl.InvNotes['PERS-POLICY']) | Should -Be @($note)
         Should -Invoke Write-PlLog -ParameterFilter { $Message -like 'Inventory Policies: 1 registry key*where no rule looks' }
         Should -Invoke Write-PlLog -Exactly -Times 0 -ParameterFilter { $Level -eq 'Warn' }

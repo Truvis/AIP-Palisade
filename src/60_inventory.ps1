@@ -2160,44 +2160,51 @@ function Get-PlWatchedItems {
         evaluated instead of passing.
     #>
     $limit = 2000
-    foreach ($e in @((Get-PlRules).asep)) {
-        if ([string]$e.mode -eq 'special') { continue }
-        $each = [string](Get-PlField $e 'each' '')
-        foreach ($key in @($e.keys)) {
-            $pl = Get-PlWatchedPlaces -Entry $e -Key ([string]$key) -Limit $limit
-            $over = [bool]$pl.Over
-            $seen = 0
-            foreach ($p in $pl.Places) {
-                foreach ($c in @(Get-PlWatchedContent -Entry $e -Path ([string]$p[0]) -Tail ([string]$p[1]))) {
-                    $seen++
-                    if ($seen -gt $limit) { $over = $true; break }
-                    if (-not $each) {
-                        $dllName = [string](Get-PlField $e 'dllValue' '')
-                        if ($dllName) {
-                            # The value read names a function of the DLL in this value (Windows 11 24H2's
-                            # compatibility telemetry): the DLL is what runs, so it is judged.
-                            $dll = ([string](Get-PlRegValue -Path ([string]$c.Key) -Name $dllName -Default '')).Trim()
-                            if ($dll) {
-                                New-PlWatchedItem -Entry $e -Key ([string]$c.Key) -Name $dllName -Type 'String' -Data $dll -Suffix ([string]$c.Suffix) -AsDll
-                                continue
+    $readFor = $script:Pl.ReadFor
+    try {
+        foreach ($e in @((Get-PlRules).asep)) {
+            if ([string]$e.mode -eq 'special') { continue }
+            $each = [string](Get-PlField $e 'each' '')
+            # A key of the row that could not be read leaves the check of the row unanswered, not every check of the
+            # part (1.24.1): the verifier DLLs of Image File Execution Options are read for PERS-ASEP alone.
+            $script:Pl.ReadFor = @([string]$e.check)
+            foreach ($key in @($e.keys)) {
+                $pl = Get-PlWatchedPlaces -Entry $e -Key ([string]$key) -Limit $limit
+                $over = [bool]$pl.Over
+                $seen = 0
+                foreach ($p in $pl.Places) {
+                    foreach ($c in @(Get-PlWatchedContent -Entry $e -Path ([string]$p[0]) -Tail ([string]$p[1]))) {
+                        $seen++
+                        if ($seen -gt $limit) { $over = $true; break }
+                        if (-not $each) {
+                            $dllName = [string](Get-PlField $e 'dllValue' '')
+                            if ($dllName) {
+                                # The value read names a function of the DLL in this value (Windows 11 24H2's
+                                # compatibility telemetry): the DLL is what runs, so it is judged.
+                                $dll = ([string](Get-PlRegValue -Path ([string]$c.Key) -Name $dllName -Default '')).Trim()
+                                if ($dll) {
+                                    New-PlWatchedItem -Entry $e -Key ([string]$c.Key) -Name $dllName -Type 'String' -Data $dll -Suffix ([string]$c.Suffix) -AsDll
+                                    continue
+                                }
                             }
+                            New-PlWatchedItem -Entry $e -Key ([string]$c.Key) -Name ([string]$c.Name) -Type ([string]$c.Type) -Data $c.Data -Suffix ([string]$c.Suffix)
+                            continue
                         }
-                        New-PlWatchedItem -Entry $e -Key ([string]$c.Key) -Name ([string]$c.Name) -Type ([string]$c.Type) -Data $c.Data -Suffix ([string]$c.Suffix)
-                        continue
+                        foreach ($part in @(Split-PlWatchedList -Data $c.Data -Separators $each)) {
+                            $sfx = [string]$c.Suffix
+                            if ($sfx) { $sfx += ': ' }
+                            New-PlWatchedItem -Entry $e -Key ([string]$c.Key) -Name ([string]$c.Name) -Type ([string]$c.Type) -Data $part -Suffix ($sfx + $part)
+                        }
                     }
-                    foreach ($part in @(Split-PlWatchedList -Data $c.Data -Separators $each)) {
-                        $sfx = [string]$c.Suffix
-                        if ($sfx) { $sfx += ': ' }
-                        New-PlWatchedItem -Entry $e -Key ([string]$c.Key) -Name ([string]$c.Name) -Type ([string]$c.Type) -Data $part -Suffix ($sfx + $part)
-                    }
+                    if ($over) { break }
                 }
-                if ($over) { break }
-            }
-            if ($over) {
-                Add-PlInvError -CheckIds @('PERS-ASEP', 'PERS-WINLOGON') -Message ('{0} holds more than {1:N0} entries; the rest was not read.' -f $key, $limit)
+                if ($over) {
+                    Add-PlInvError -CheckIds @('PERS-ASEP', 'PERS-WINLOGON') -Message ('{0} holds more than {1:N0} entries; the rest was not read.' -f $key, $limit)
+                }
             }
         }
     }
+    finally { $script:Pl.ReadFor = $readFor }
 }
 
 function Get-PlNetworkProviderItems {
@@ -3639,6 +3646,7 @@ function Get-PlInventory {
         Send-PlMessage -Type 'Progress' -Data @{ Phase = 'Inventory'; Done = $n; Total = $collectors.Count; Text = ('Inventory: ' + $k) }
         $sw = [System.Diagnostics.Stopwatch]::StartNew()
         $unread = [int]$script:Pl.RegUnreadCount
+        $script:Pl.ReadFor = $null
         try {
             # Streamed into the list item by item: what a collector produced before it failed is kept.
             & $collectors[$k] | ForEach-Object {
@@ -3654,20 +3662,26 @@ function Get-PlInventory {
         }
         # A key that denied reading looks empty to the registry helpers (Add-PlRegUnread): what it holds was not
         # listed, so the checks this part feeds are not evaluated, or say that their list may be incomplete.
-        # The policy walk judges its keys by where its rules look (1.24.1): a key no rule looks at, or above or
-        # below, cannot change the answer of PERS-POLICY, which then says it was not read.
-        $judge = ''
-        if ($k -eq 'Policies') { $judge = 'Test-PlPolicyKeyJudged' }
-        $miss = Get-PlRegUnreadSince -Since $unread -Matters $judge
-        if ($miss) {
-            Write-PlLog ('Inventory {0}: {1}' -f $k, $miss) 'Warn'
-            if (@($script:PlInvFeeds[$k]).Count -gt 0) { Add-PlInvError -CheckIds @($script:PlInvFeeds[$k]) -Message ('The {0} part of the inventory: {1}.' -f $k, $miss.TrimEnd('.')) }
-        }
-        if ($judge) {
-            $aside = Get-PlRegUnreadSince -Since $unread -Matters $judge -Aside
-            if ($aside) {
-                Write-PlLog ('Inventory {0}: {1}, where no rule looks' -f $k, $aside) 'Info'
-                Add-PlInvNote -CheckIds @($script:PlInvFeeds[$k]) -Message ('The {0} part of the inventory: {1}. No rule of this check looks at these keys, above them or below them, so its answer does not depend on what they hold.' -f $k, $aside.TrimEnd('.'))
+        # Since 1.24.1 a key read for some checks only ($script:Pl.ReadFor) marks those checks alone, and the
+        # policy walk judges its keys by where its rules look: a key no rule looks at, or above or below, holds
+        # no policy PERS-POLICY judges, which then says it was not read.
+        $script:Pl.ReadFor = $null
+        if ([int]$script:Pl.RegUnreadCount -gt $unread) {
+            $judge = ''
+            if ($k -eq 'Policies') { $judge = 'Test-PlPolicyKeyJudged' }
+            $miss = Get-PlRegUnreadSince -Since $unread -Matters $judge
+            if ($miss) { Write-PlLog ('Inventory {0}: {1}' -f $k, $miss) 'Warn' }
+            foreach ($id in @($script:PlInvFeeds[$k])) {
+                if (-not $id) { continue }
+                $mine = Get-PlRegUnreadSince -Since $unread -CheckId $id -Matters $judge
+                if ($mine) { Add-PlInvError -CheckIds @($id) -Message ('The {0} part of the inventory: {1}.' -f $k, $mine.TrimEnd('.')) }
+            }
+            if ($judge) {
+                $aside = Get-PlRegUnreadSince -Since $unread -Matters $judge -Aside
+                if ($aside) {
+                    Write-PlLog ('Inventory {0}: {1}, where no rule looks' -f $k, $aside) 'Info'
+                    Add-PlInvNote -CheckIds @($script:PlInvFeeds[$k]) -Message ('The {0} part of the inventory: {1}. No policy this check judges is read from these keys or from keys below them.' -f $k, $aside.TrimEnd('.'))
+                }
             }
         }
         Write-PlLog ('Inventory {0}: done in {1:N1}s' -f $k, $sw.Elapsed.TotalSeconds)

@@ -6914,6 +6914,7 @@ function Initialize-PlState {
         RegexTimeouts = 0
         RegUnreadCount = 0
         RegUnread     = (New-Object System.Collections.Generic.List[object])
+        ReadFor       = $null
         SlowMatchMs   = 0
         InvErrors     = (New-PlMap)
         InvNotes      = (New-PlMap)
@@ -7648,11 +7649,12 @@ function Add-PlRegUnread {
     $script:Pl.RegUnreadCount = 1 + [int]$script:Pl.RegUnreadCount
     $why = 'error'
     if ($null -ne $ErrorRecord) { $why = $ErrorRecord.Exception.GetBaseException().Message }
-    $script:Pl.RegUnread.Add([pscustomobject]@{ N = [int]$script:Pl.RegUnreadCount; Path = $Path; Text = ('{0}: {1}' -f $Path, $why) })
+    $for = [string[]]@(@($script:Pl.ReadFor) | Where-Object { $_ })
+    $script:Pl.RegUnread.Add([pscustomobject]@{ N = [int]$script:Pl.RegUnreadCount; Path = $Path; For = $for; Text = ('{0}: {1}' -f $Path, $why) })
     if ($script:Pl.RegUnread.Count -gt 200) { $script:Pl.RegUnread.RemoveAt(0) }
 }
 function Get-PlRegUnreadSince {
-    param([int]$Since, [string]$Matters = '', [switch]$Aside)
+    param([int]$Since, [string]$CheckId = '', [string]$Matters = '', [switch]$Aside)
     $total = [int]$script:Pl.RegUnreadCount - $Since
     if ($total -le 0) { return '' }
     $keys = New-Object System.Collections.Generic.HashSet[string]([StringComparer]::OrdinalIgnoreCase)
@@ -7662,6 +7664,8 @@ function Get-PlRegUnreadSince {
         if ([int]$e.N -le $Since) { continue }
         $kept++
         $path = [string]$e.Path
+        $for = @($e.For | Where-Object { $_ })
+        if ($CheckId -and $for.Count -gt 0 -and $for -notcontains $CheckId) { continue }
         if ($Matters -and ([bool](& $Matters -Path $path)) -eq [bool]$Aside) { continue }
         if (-not $keys.Add($path)) { continue }
         if ($shown.Count -lt 3) { $shown.Add([string]$e.Text) }
@@ -13652,42 +13656,47 @@ function Get-PlWatchedContent {
 }
 function Get-PlWatchedItems {
     $limit = 2000
-    foreach ($e in @((Get-PlRules).asep)) {
-        if ([string]$e.mode -eq 'special') { continue }
-        $each = [string](Get-PlField $e 'each' '')
-        foreach ($key in @($e.keys)) {
-            $pl = Get-PlWatchedPlaces -Entry $e -Key ([string]$key) -Limit $limit
-            $over = [bool]$pl.Over
-            $seen = 0
-            foreach ($p in $pl.Places) {
-                foreach ($c in @(Get-PlWatchedContent -Entry $e -Path ([string]$p[0]) -Tail ([string]$p[1]))) {
-                    $seen++
-                    if ($seen -gt $limit) { $over = $true; break }
-                    if (-not $each) {
-                        $dllName = [string](Get-PlField $e 'dllValue' '')
-                        if ($dllName) {
-                            $dll = ([string](Get-PlRegValue -Path ([string]$c.Key) -Name $dllName -Default '')).Trim()
-                            if ($dll) {
-                                New-PlWatchedItem -Entry $e -Key ([string]$c.Key) -Name $dllName -Type 'String' -Data $dll -Suffix ([string]$c.Suffix) -AsDll
-                                continue
+    $readFor = $script:Pl.ReadFor
+    try {
+        foreach ($e in @((Get-PlRules).asep)) {
+            if ([string]$e.mode -eq 'special') { continue }
+            $each = [string](Get-PlField $e 'each' '')
+            $script:Pl.ReadFor = @([string]$e.check)
+            foreach ($key in @($e.keys)) {
+                $pl = Get-PlWatchedPlaces -Entry $e -Key ([string]$key) -Limit $limit
+                $over = [bool]$pl.Over
+                $seen = 0
+                foreach ($p in $pl.Places) {
+                    foreach ($c in @(Get-PlWatchedContent -Entry $e -Path ([string]$p[0]) -Tail ([string]$p[1]))) {
+                        $seen++
+                        if ($seen -gt $limit) { $over = $true; break }
+                        if (-not $each) {
+                            $dllName = [string](Get-PlField $e 'dllValue' '')
+                            if ($dllName) {
+                                $dll = ([string](Get-PlRegValue -Path ([string]$c.Key) -Name $dllName -Default '')).Trim()
+                                if ($dll) {
+                                    New-PlWatchedItem -Entry $e -Key ([string]$c.Key) -Name $dllName -Type 'String' -Data $dll -Suffix ([string]$c.Suffix) -AsDll
+                                    continue
+                                }
                             }
+                            New-PlWatchedItem -Entry $e -Key ([string]$c.Key) -Name ([string]$c.Name) -Type ([string]$c.Type) -Data $c.Data -Suffix ([string]$c.Suffix)
+                            continue
                         }
-                        New-PlWatchedItem -Entry $e -Key ([string]$c.Key) -Name ([string]$c.Name) -Type ([string]$c.Type) -Data $c.Data -Suffix ([string]$c.Suffix)
-                        continue
+                        foreach ($part in @(Split-PlWatchedList -Data $c.Data -Separators $each)) {
+                            $sfx = [string]$c.Suffix
+                            if ($sfx) { $sfx += ': ' }
+                            New-PlWatchedItem -Entry $e -Key ([string]$c.Key) -Name ([string]$c.Name) -Type ([string]$c.Type) -Data $part -Suffix ($sfx + $part)
+                        }
                     }
-                    foreach ($part in @(Split-PlWatchedList -Data $c.Data -Separators $each)) {
-                        $sfx = [string]$c.Suffix
-                        if ($sfx) { $sfx += ': ' }
-                        New-PlWatchedItem -Entry $e -Key ([string]$c.Key) -Name ([string]$c.Name) -Type ([string]$c.Type) -Data $part -Suffix ($sfx + $part)
-                    }
+                    if ($over) { break }
                 }
-                if ($over) { break }
-            }
-            if ($over) {
-                Add-PlInvError -CheckIds @('PERS-ASEP', 'PERS-WINLOGON') -Message ('{0} holds more than {1:N0} entries; the rest was not read.' -f $key, $limit)
+                if ($over) {
+                    Add-PlInvError -CheckIds @('PERS-ASEP', 'PERS-WINLOGON') -Message ('{0} holds more than {1:N0} entries; the rest was not read.' -f $key, $limit)
+                }
             }
         }
     }
+    finally { $script:Pl.ReadFor = $readFor }
 }
 function Get-PlNetworkProviderItems {
     $entry = $null
@@ -14805,6 +14814,7 @@ function Get-PlInventory {
         Send-PlMessage -Type 'Progress' -Data @{ Phase = 'Inventory'; Done = $n; Total = $collectors.Count; Text = ('Inventory: ' + $k) }
         $sw = [System.Diagnostics.Stopwatch]::StartNew()
         $unread = [int]$script:Pl.RegUnreadCount
+        $script:Pl.ReadFor = $null
         try {
             & $collectors[$k] | ForEach-Object {
                 if ($null -ne $_ -and $null -ne $_.PSObject.Properties['Collector']) {
@@ -14817,18 +14827,23 @@ function Get-PlInventory {
             Write-PlLog ('Inventory collector {0} failed: {1}' -f $k, $_.Exception.Message) 'Warn'
             Add-PlInvError -CheckIds @($script:PlInvFeeds[$k]) -Message ('The {0} part of the inventory stopped with an error: {1}' -f $k, $_.Exception.Message)
         }
-        $judge = ''
-        if ($k -eq 'Policies') { $judge = 'Test-PlPolicyKeyJudged' }
-        $miss = Get-PlRegUnreadSince -Since $unread -Matters $judge
-        if ($miss) {
-            Write-PlLog ('Inventory {0}: {1}' -f $k, $miss) 'Warn'
-            if (@($script:PlInvFeeds[$k]).Count -gt 0) { Add-PlInvError -CheckIds @($script:PlInvFeeds[$k]) -Message ('The {0} part of the inventory: {1}.' -f $k, $miss.TrimEnd('.')) }
-        }
-        if ($judge) {
-            $aside = Get-PlRegUnreadSince -Since $unread -Matters $judge -Aside
-            if ($aside) {
-                Write-PlLog ('Inventory {0}: {1}, where no rule looks' -f $k, $aside) 'Info'
-                Add-PlInvNote -CheckIds @($script:PlInvFeeds[$k]) -Message ('The {0} part of the inventory: {1}. No rule of this check looks at these keys, above them or below them, so its answer does not depend on what they hold.' -f $k, $aside.TrimEnd('.'))
+        $script:Pl.ReadFor = $null
+        if ([int]$script:Pl.RegUnreadCount -gt $unread) {
+            $judge = ''
+            if ($k -eq 'Policies') { $judge = 'Test-PlPolicyKeyJudged' }
+            $miss = Get-PlRegUnreadSince -Since $unread -Matters $judge
+            if ($miss) { Write-PlLog ('Inventory {0}: {1}' -f $k, $miss) 'Warn' }
+            foreach ($id in @($script:PlInvFeeds[$k])) {
+                if (-not $id) { continue }
+                $mine = Get-PlRegUnreadSince -Since $unread -CheckId $id -Matters $judge
+                if ($mine) { Add-PlInvError -CheckIds @($id) -Message ('The {0} part of the inventory: {1}.' -f $k, $mine.TrimEnd('.')) }
+            }
+            if ($judge) {
+                $aside = Get-PlRegUnreadSince -Since $unread -Matters $judge -Aside
+                if ($aside) {
+                    Write-PlLog ('Inventory {0}: {1}, where no rule looks' -f $k, $aside) 'Info'
+                    Add-PlInvNote -CheckIds @($script:PlInvFeeds[$k]) -Message ('The {0} part of the inventory: {1}. No policy this check judges is read from these keys or from keys below them.' -f $k, $aside.TrimEnd('.'))
+                }
             }
         }
         Write-PlLog ('Inventory {0}: done in {1:N1}s' -f $k, $sw.Elapsed.TotalSeconds)
