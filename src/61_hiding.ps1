@@ -154,6 +154,52 @@ function Add-PlTextHits {
     return $sum
 }
 
+function Test-PlBitsNative {
+    <#
+    .SYNOPSIS
+        Says whether this PowerShell reads BITS jobs with the BitsTransfer module itself.
+    .DESCRIPTION
+        Windows PowerShell always does. PowerShell 7 does where the module declares Core (Windows 10 2004 and
+        later); before that it loads it through the Windows PowerShell compatibility layer, where a job comes
+        back deserialized with an empty file list and no notify command line [tested on Windows 10 22H2 with the
+        module forced through the layer], so the program a job starts would be missed.
+    #>
+    if ([string]$PSVersionTable.PSEdition -ne 'Core') { return $true }
+    $loaded = Get-Module -Name 'BitsTransfer' | Select-Object -First 1
+    if ($null -ne $loaded) { return ([string]$loaded.Path -notlike '*remoteIpMoProxy*') }
+    $m = Get-Module -ListAvailable -Name 'BitsTransfer' | Sort-Object Version -Descending | Select-Object -First 1
+    return ($null -ne $m -and @($m.CompatiblePSEditions) -contains 'Core')
+}
+
+function Get-PlBitsJob {
+    <#
+    .SYNOPSIS
+        Lists the BITS jobs (of every account when elevated) with the fields Get-PlHideBits reads.
+    .DESCRIPTION
+        With the BitsTransfer module where this PowerShell runs it itself (Test-PlBitsNative); otherwise in a
+        Windows PowerShell 5.1 child process, which writes each job as JSON: DisplayName, JobId, JobState,
+        OwnerAccount, CreationTime, NotifyCmdLine (one string) and FileList (RemoteName, LocalName).
+    #>
+    $all = ''
+    if ($script:Pl.IsAdmin) { $all = ' -AllUsers' }
+    if (Test-PlBitsNative) {
+        Import-Module -Name 'BitsTransfer' -ErrorAction Stop
+        if ($script:Pl.IsAdmin) { return @(Get-BitsTransfer -AllUsers -ErrorAction Stop) }
+        return @(Get-BitsTransfer -ErrorAction Stop)
+    }
+    # Remove-TypeData: Windows PowerShell would write each file list as {"value":[...],"Count":n}.
+    $cmd = "`$ErrorActionPreference='Stop'; Remove-TypeData -TypeName System.Array -ErrorAction SilentlyContinue; Import-Module BitsTransfer; " +
+        "`$j = @(Get-BitsTransfer" + $all + " | ForEach-Object { [pscustomobject]@{ DisplayName = [string]`$_.DisplayName; JobId = [string]`$_.JobId; " +
+        "JobState = [string]`$_.JobState; OwnerAccount = [string]`$_.OwnerAccount; CreationTime = [string]`$_.CreationTime; " +
+        "NotifyCmdLine = ((@(`$_.NotifyCmdLine) | Where-Object { `$_ }) -join ' '); " +
+        "FileList = @(`$_.FileList | ForEach-Object { [pscustomobject]@{ RemoteName = [string]`$_.RemoteName; LocalName = [string]`$_.LocalName } }) } }); " +
+        "'PLBITS' + (ConvertTo-Json -InputObject `$j -Depth 4 -Compress)"
+    $r = Invoke-PlWinPS -Command $cmd
+    $line = @($r.Output | Where-Object { ([string]$_).StartsWith('PLBITS', [StringComparison]::Ordinal) }) | Select-Object -Last 1
+    if ($r.ExitCode -ne 0 -or -not $line) { throw ('Windows PowerShell did not list the BITS jobs (exit code {0}): {1}' -f $r.ExitCode, ((@($r.Output) | Where-Object { $_ }) -join ' ')) }
+    return @(ConvertFrom-PlJson -Json ([string]$line).Substring(6))
+}
+
 function Get-PlHideBits {
     <#
     .SYNOPSIS
@@ -163,9 +209,7 @@ function Get-PlHideBits {
         starts when the transfer completes or fails, which malware uses to come back. Elevated, the jobs of
         every account are read; otherwise only the current user's.
     #>
-    Import-Module -Name 'BitsTransfer' -ErrorAction Stop
-    if ($script:Pl.IsAdmin) { $jobs = @(Get-BitsTransfer -AllUsers -ErrorAction Stop) }
-    else { $jobs = @(Get-BitsTransfer -ErrorAction Stop) }
+    $jobs = @(Get-PlBitsJob)
     $uw = @((Get-PlRules).userWritableClasses)
     foreach ($j in $jobs) {
         $notify = ((@($j.NotifyCmdLine) | Where-Object { $_ }) -join ' ').Trim()

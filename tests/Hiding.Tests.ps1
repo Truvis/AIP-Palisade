@@ -494,3 +494,45 @@ Describe 'Windows 11 detections in the hiding places and user files (1.21.0)' {
         Remove-PlJsonComments -Text $in | Should -BeExactly '{"a": "x//y",  "b": 1 '
     }
 }
+
+Describe 'BITS jobs in a PowerShell 7 that would read them through the compatibility layer (1.23.0)' {
+    BeforeAll { $script:WasAdmin = $script:Pl.IsAdmin; $script:Pl.IsAdmin = $true }
+    AfterAll { $script:Pl.IsAdmin = $script:WasAdmin }
+    It 'reads the jobs in Windows PowerShell and still flags the program one starts' {
+        Mock Test-PlBitsNative { $false }
+        Mock Get-BitsTransfer { throw 'not called' }
+        $json = '[{"DisplayName":"updater","JobId":"{6C1D2D1E-0000-0000-0000-000000000001}","JobState":"Suspended","OwnerAccount":"PC\\u","CreationTime":"12/12/2026 18:00:00",' +
+            '"NotifyCmdLine":"C:\\Users\\Public\\evil.exe /run","FileList":[{"RemoteName":"https://example.invalid/a.bin","LocalName":"C:\\Users\\Public\\a.bin"}]}]'
+        Mock Invoke-PlWinPS { [pscustomobject]@{ ExitCode = 0; Output = @('', ('PLBITS' + $json)) } }
+        $rows = @(Get-PlHideBits)
+        $rows.Count | Should -Be 1
+        $rows[0].Command | Should -Be 'C:\Users\Public\evil.exe /run'
+        $rows[0].Detail | Should -Match 'https://example\.invalid/a\.bin -> C:\\Users\\Public\\a\.bin'
+        $rows[0].State | Should -Be 'Suspended'
+        @($rows[0].Findings) -join ' ' | Should -Match 'PERS-BITS'
+        Should -Invoke Invoke-PlWinPS -Times 1 -Exactly -ParameterFilter { $Command -match 'Get-BitsTransfer -AllUsers' -and $Command -match 'Remove-TypeData' }
+    }
+    It 'flags a download of a program into a folder users can write, read in Windows PowerShell' {
+        Mock Test-PlBitsNative { $false }
+        $json = '[{"DisplayName":"dl","JobId":"{6C1D2D1E-0000-0000-0000-000000000002}","JobState":"Transferring","OwnerAccount":"PC\\u","CreationTime":"x","NotifyCmdLine":"",' +
+            '"FileList":[{"RemoteName":"https://example.invalid/t.exe","LocalName":"C:\\Users\\Public\\t.exe"}]}]'
+        Mock Invoke-PlWinPS { [pscustomobject]@{ ExitCode = 0; Output = @('PLBITS' + $json) } }
+        @(@(Get-PlHideBits)[0].Findings) -join ' ' | Should -Match 'PERS-BITS'
+    }
+    It 'reads no job and an error from Windows PowerShell as such' {
+        Mock Test-PlBitsNative { $false }
+        Mock Invoke-PlWinPS { [pscustomobject]@{ ExitCode = 0; Output = @('PLBITS[]') } }
+        @(Get-PlHideBits).Count | Should -Be 0
+        Mock Invoke-PlWinPS { [pscustomobject]@{ ExitCode = 1; Output = @('The service cannot be started') } }
+        { Get-PlBitsJob } | Should -Throw '*did not list the BITS jobs*'
+    }
+    It 'reads natively in Windows PowerShell, and in PowerShell 7 only where the module declares Core and was not loaded through the layer' {
+        if ($PSVersionTable.PSEdition -ne 'Core') { Test-PlBitsNative | Should -BeTrue; return }
+        Mock Get-Module { if ($ListAvailable) { [pscustomobject]@{ Version = [version]'2.0'; CompatiblePSEditions = @('Desktop') } } }
+        Test-PlBitsNative | Should -BeFalse
+        Mock Get-Module { if ($ListAvailable) { [pscustomobject]@{ Version = [version]'2.0'; CompatiblePSEditions = @('Core', 'Desktop') } } }
+        Test-PlBitsNative | Should -BeTrue
+        Mock Get-Module { if (-not $ListAvailable) { [pscustomobject]@{ Path = 'C:\Users\u\AppData\Local\Temp\remoteIpMoProxy_BitsTransfer_2.0.0.0_localhost_x\remoteIpMoProxy_BitsTransfer.psm1' } } }
+        Test-PlBitsNative | Should -BeFalse
+    }
+}

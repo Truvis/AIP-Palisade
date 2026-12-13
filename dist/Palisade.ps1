@@ -14733,10 +14733,34 @@ function Add-PlTextHits {
     }
     return $sum
 }
+function Test-PlBitsNative {
+    if ([string]$PSVersionTable.PSEdition -ne 'Core') { return $true }
+    $loaded = Get-Module -Name 'BitsTransfer' | Select-Object -First 1
+    if ($null -ne $loaded) { return ([string]$loaded.Path -notlike '*remoteIpMoProxy*') }
+    $m = Get-Module -ListAvailable -Name 'BitsTransfer' | Sort-Object Version -Descending | Select-Object -First 1
+    return ($null -ne $m -and @($m.CompatiblePSEditions) -contains 'Core')
+}
+function Get-PlBitsJob {
+    $all = ''
+    if ($script:Pl.IsAdmin) { $all = ' -AllUsers' }
+    if (Test-PlBitsNative) {
+        Import-Module -Name 'BitsTransfer' -ErrorAction Stop
+        if ($script:Pl.IsAdmin) { return @(Get-BitsTransfer -AllUsers -ErrorAction Stop) }
+        return @(Get-BitsTransfer -ErrorAction Stop)
+    }
+    $cmd = "`$ErrorActionPreference='Stop'; Remove-TypeData -TypeName System.Array -ErrorAction SilentlyContinue; Import-Module BitsTransfer; " +
+        "`$j = @(Get-BitsTransfer" + $all + " | ForEach-Object { [pscustomobject]@{ DisplayName = [string]`$_.DisplayName; JobId = [string]`$_.JobId; " +
+        "JobState = [string]`$_.JobState; OwnerAccount = [string]`$_.OwnerAccount; CreationTime = [string]`$_.CreationTime; " +
+        "NotifyCmdLine = ((@(`$_.NotifyCmdLine) | Where-Object { `$_ }) -join ' '); " +
+        "FileList = @(`$_.FileList | ForEach-Object { [pscustomobject]@{ RemoteName = [string]`$_.RemoteName; LocalName = [string]`$_.LocalName } }) } }); " +
+        "'PLBITS' + (ConvertTo-Json -InputObject `$j -Depth 4 -Compress)"
+    $r = Invoke-PlWinPS -Command $cmd
+    $line = @($r.Output | Where-Object { ([string]$_).StartsWith('PLBITS', [StringComparison]::Ordinal) }) | Select-Object -Last 1
+    if ($r.ExitCode -ne 0 -or -not $line) { throw ('Windows PowerShell did not list the BITS jobs (exit code {0}): {1}' -f $r.ExitCode, ((@($r.Output) | Where-Object { $_ }) -join ' ')) }
+    return @(ConvertFrom-PlJson -Json ([string]$line).Substring(6))
+}
 function Get-PlHideBits {
-    Import-Module -Name 'BitsTransfer' -ErrorAction Stop
-    if ($script:Pl.IsAdmin) { $jobs = @(Get-BitsTransfer -AllUsers -ErrorAction Stop) }
-    else { $jobs = @(Get-BitsTransfer -ErrorAction Stop) }
+    $jobs = @(Get-PlBitsJob)
     $uw = @((Get-PlRules).userWritableClasses)
     foreach ($j in $jobs) {
         $notify = ((@($j.NotifyCmdLine) | Where-Object { $_ }) -join ' ').Trim()
