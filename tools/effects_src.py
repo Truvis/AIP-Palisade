@@ -157,8 +157,8 @@ I('AV-EXCL', 'Lists Defender exclusions, and those of attack surface reduction, 
   'Read-only. Removing an exclusion a vendor asked for (databases, backup agents, build folders) can slow that workload or cause scan conflicts.')
 I('AV-POLICYOFF', 'Removes policy values that switch Defender or its components off (DisableAntiSpyware, DisableRealtimeMonitoring and similar).',
   'Defender protection comes back. If another antivirus is meant to be primary, Defender returns to passive mode by itself; on managed devices the policy may be applied again.')
-I('AV-AMSIPROV', 'Checks that AMSI providers, which let antivirus scan scripts in memory, are registered and validly signed.',
-  'Read-only. A broken or unsigned provider can point to tampering; the usual fix is reinstalling the security product.')
+I('AV-AMSIPROV', 'Checks that an AMSI provider, which lets antivirus scan scripts in memory, is registered with its DLL on disk.',
+  'Read-only. A missing provider can point to tampering; the usual fix is reinstalling the security product. An unsigned provider is listed under PERS-EVASION.')
 I('AV-AMSIWSH', 'Removes the value that turns AMSI off for Windows Script Host (VBScript and JScript).',
   'Scripts run through wscript and cscript are scanned again, so ones that look malicious are blocked.')
 
@@ -626,6 +626,9 @@ V('NET-NTLMV1SSO', 'Blocks single sign-on with credentials derived for NTLMv1 (B
   U_KB5066470)
 V('NET-IPPS', 'Allows only IPP printers that support IPPS (IPP over TLS) to be installed.',
   'Adding an IPP printer that does not support IPPS fails. The policy page says nothing about printers installed before. A related policy, Configure IPP TLS certificate policy, decides whether certificate errors of an IPPS printer are ignored, which they are by default.',
+  U_PRINTERSCSP)
+I('NET-WPRANK', 'Makes Windows prefer the Microsoft IPP Class Driver for printers that support IPP (Windows Ready Print driver ranking).',
+  'Printers that support IPP, over the network or USB, get the Microsoft class driver when they are added instead of a driver of their maker; options only that driver offers are not available. This is the default.',
   U_PRINTERSCSP)
 V('NET-WPP', 'Reports whether the policy that turns on Windows protected print mode is set.',
   'Read-only. Turning the mode on uninstalls printers that use third-party drivers, deletes those drivers from the driver store and blocks new ones, so only printers that work with the inbox modern print stack (Mopria certified) keep printing.',

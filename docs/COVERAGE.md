@@ -75,10 +75,10 @@ Where Palisade and another list read the same registry value and both values are
 
 The 26H2 baseline changes four things relative to 25H2 (version 3.0 of the post, October 2026). Palisade still generates its checks from the 25H2 transcription and takes the changed values on top of it. [VERIFIED: https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-26h2-security-baseline/4560382]
 
-- Printer: Configure Windows Ready Print driver ranking, Enabled. Not checked: the Policy CSP lists the policy (1, Enabled, is its default) but no registry value.
+- Printer: Configure Windows Ready Print driver ranking, Enabled. NET-WPRANK since 1.24.0: the Policy CSP lists the policy (1, Enabled, is its default) but no registry value, which `Printing.admx` of Windows 11 26H2 gives. [VERIFIED: Printing.admx, ConfigureWindowsReadyPrintDriverRanking, `UseWindowsReadyPrintDriverRankingGroupPolicy`]
 - "Turn off encryption support" allows only TLS 1.2 and TLS 1.3. MSB-10815 accepts 10240 (0x2800) as well as the 25H2 value 2560. [VERIFIED: inetres.admx, item Protocols_TLS12_TLS13 = 10240]
 - Administrator protection: "Configure type of Admin Approval Mode" (curated check PRIV-ADMINPROT).
-- "Behavior of the elevation prompt for administrators running with Administrator protection": prompt for credentials on the secure desktop (1, the Policy CSP default). MSB-10232 recommends 1 since 1.19.0 and still accepts the 2 of the 25H2 transcription. [VERIFIED: Policy CSP LocalPoliciesSecurityOptions; INFERENCE: value name ConsentPromptBehaviorEnhancedAdmin from the transcription and the 24H2 GPO as quoted on the baseline post]
+- "Behavior of the elevation prompt for administrators running with Administrator protection": prompt for credentials on the secure desktop (1, the Policy CSP default). MSB-10232 recommends 1 since 1.19.0 and still accepts the 2 of the 25H2 transcription. [VERIFIED: Policy CSP LocalPoliciesSecurityOptions; the value name ConsentPromptBehaviorEnhancedAdmin is in `wsecedit.dll` and `appinfo.dll` of Windows 11 26H2 (1.24.0), beside TypeOfAdminApprovalMode]
 
 ## Seeing what is not default
 

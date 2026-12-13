@@ -1662,7 +1662,16 @@ function Get-PlUndoText {
     if ([string]$R.Status -eq 'N/A') { return 'Not applicable on this PC, so there is nothing to change or undo.' }
     # Judge by the target rows, not CanHarden: a check that needs elevation to read has no CanHarden yet.
     $rows = @(@($R.Targets) | Where-Object { -not [bool](Get-PlField $_ 'Readonly' $false) })
-    if ($rows.Count -eq 0) { return 'Nothing to undo: Palisade only reads this check.' }
+    if ($rows.Count -eq 0) {
+        # No rows were read: the check passed because what it switches off is not installed, or it was not read
+        # without elevation. Whether Palisade writes it is in the catalog (1.24.0; before, both said it only reads).
+        $c = Get-PlCheckById ([string]$R.Id)
+        $writes = @(@(Get-PlField $c 'targets' @()) | Where-Object { -not [bool](Get-PlField $_ 'readonly' $false) })
+        if ($null -eq $c -or $writes.Count -eq 0) { return 'Nothing to undo: Palisade only reads this check.' }
+        $ap = Test-PlApplies -Check $c
+        if (-not $ap.Applies) { return ('Nothing to change or undo on this PC: {0}' -f [string]$ap.Reason) }
+        $rows = $writes
+    }
     $kinds = @($rows | ForEach-Object { [string](Get-PlField $_ 'Kind' '') } | Where-Object { $_ } | Sort-Object -Unique)
     if ($kinds -contains 'Appx') { return 'Not reversible from Palisade: a removed app has to be reinstalled from the Microsoft Store.' }
     $t = 'Every change is recorded with its before value; restore it from the Changes tab.'

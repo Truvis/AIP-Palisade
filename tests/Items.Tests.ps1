@@ -1033,3 +1033,26 @@ if ($menus -lt 15) { 'only ' + $menus + ' menus built' }
         ($out -join "`n") | Should -Be 'done'
     }
 }
+
+Describe 'How a change is undone, for a check that read no rows (1.24.0)' {
+    BeforeEach { Set-TestOs }
+    It 'says there is nothing to change on this PC when a check passes because what it switches off is not there' {
+        Mock Test-PlRecallInstalled { $false }
+        $r = Invoke-PlCheck -Check (Get-PlCheckById 'DATA-RECALL') -Inventory $null
+        [string]$r.Status | Should -BeExactly 'Pass'
+        $t = Get-PlUndoText -R $r
+        $t | Should -Match '^Nothing to change or undo on this PC: Recall is not on this PC'
+        $t | Should -Not -Match 'only reads'
+    }
+    It 'gives the journal sentence for a check Palisade writes that was not read without elevation' {
+        $script:Pl.IsAdmin = $false
+        $c = @((Get-PlCatalog).checks | Where-Object { [bool](Get-PlField $_ 'admin' $false) -and @(@(Get-PlField $_ 'targets' @()) | Where-Object { -not [bool](Get-PlField $_ 'readonly' $false) }).Count -gt 0 -and (Test-PlApplies -Check $_).Applies } | Select-Object -First 1)[0]
+        $r = Invoke-PlCheck -Check $c -Inventory $null
+        [string]$r.Status | Should -BeExactly 'NeedsAdmin'
+        Get-PlUndoText -R $r | Should -Match '^Every change is recorded with its before value' -Because $c.id
+    }
+    It 'still says Palisade only reads a check that has no target it writes' {
+        $r = New-PlResult -Check (Get-PlCheckById 'AV-AMSIPROV')
+        Get-PlUndoText -R $r | Should -BeExactly 'Nothing to undo: Palisade only reads this check.'
+    }
+}

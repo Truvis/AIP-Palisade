@@ -479,12 +479,8 @@ ASEP += [
      'why': 'A command that is not a Windows program is set to run in the setup phase of the next boot, before anyone signs in',
      'note': 'The value is empty except while Windows is being installed, upgraded or reset. Outside of that, clear it in Registry Editor and set SetupType to 0.',
      'ref': ''},
-    {'id': 'safebootshell', 'label': 'Safe Mode command prompt', 'keys': [CCS + r'\Control\SafeBoot'], 'mode': 'value', 'names': ['AlternateShell'],
-     'kind': 'cmd', 'trust': 'none', 'sev': 'High', 'act': 'none', 'attack': 'T1547', 'check': 'PERS-ASEP',
-     'normalRe': r'(?i)^cmd\.exe$',
-     'why': 'The program that "Safe Mode with Command Prompt" starts is not the Windows command prompt',
-     'note': 'The default is "cmd.exe". Write it back in Registry Editor once you know what changed it.',
-     'ref': ''},
+    # 1.24.0: SafeBoot AlternateShell left this list: Get-PlHideEarlyBoot (src/61_hiding.ps1) judges it under
+    # PERS-EARLYBOOT, with an action that writes cmd.exe back, and one place is one check (ASEP_EXTRA x-safebootshell).
     # ---- Image hijacks
     {'id': 'aedebug', 'label': 'Crash debugger', 'keys': ['HKLM\\' + NTCV + '\\AeDebug', 'HKLM\\' + WOWNTCV + '\\AeDebug'], 'mode': 'value', 'names': ['Debugger'],
      'kind': 'cmd', 'trust': 'signed', 'sev': 'Medium', 'sevWritable': 'High', 'act': 'remove', 'attack': 'T1546', 'check': 'PERS-ASEP',
@@ -812,6 +808,7 @@ ASEP_EXTRA = [
     {'id': 'x-netprovider', 'label': 'Network provider order (hardware)', 'mode': 'value', 'names': ['ProviderOrder'],
      'keys': [CCS + r'\Control\NetworkProvider\HwOrder']},
     {'id': 'x-usercom', 'label': 'Per-user COM class', 'mode': 'subsubkeys', 'names': [''], 'keys': [r'HKCU\Software\Classes\CLSID']},
+    {'id': 'x-safebootshell', 'label': 'Safe Mode command prompt', 'mode': 'value', 'names': ['AlternateShell'], 'keys': [CCS + r'\Control\SafeBoot']},
 ]
 ASEP_MODES = ('value', 'values', 'subkeys', 'subvalues', 'subsubkeys', 'tree', 'special')
 ASEP_DATUM = ('data', 'name', 'key', 'keyor')
@@ -866,7 +863,11 @@ HOSTS_VENDOR_RE = r'(?i)(?:microsoft|windowsupdate|windows\.com|msftncsi|msftcon
 ROOTCA_BAD_RE = r'(?i)(?:superfish|edellroot|komodia|privdog|do_not_trust|fiddler|mitmproxy|portswigger|burp|charles proxy|sennheiser)'
 ROOTCA_INSPECT_RE = r'(?i)(?:zscaler|netskope|palo alto|fortinet|fortigate|cisco umbrella|blue coat|forcepoint|websense|iboss|menlo security|lightspeed|securly|goguardian|sophos ssl|cato networks)'
 
-ACCESSIBILITY = ['sethc.exe', 'utilman.exe', 'osk.exe', 'magnify.exe', 'narrator.exe', 'displayswitch.exe', 'atbroker.exe']
+# 1.24.0: voiceaccess.exe and eoaexperiences.exe (the text cursor indicator) of Windows 11. Their assistive technology
+# entries hold CopySettingsToLockedDesktop = 1, as those of Magnifier, Narrator and the on-screen keyboard do, and
+# Live Captions' does not (read on Windows 11 26H2, docs/REVIEW.md 1.24.0). A missing file is skipped (Windows 10).
+ACCESSIBILITY = ['sethc.exe', 'utilman.exe', 'osk.exe', 'magnify.exe', 'narrator.exe', 'displayswitch.exe', 'atbroker.exe',
+                 'voiceaccess.exe', 'eoaexperiences.exe']
 
 UNATTEND_PATHS = [r'%SystemRoot%\Panther\Unattend.xml', r'%SystemRoot%\Panther\Unattended.xml', r'%SystemRoot%\Panther\Unattend\Unattend.xml',
                   r'%SystemRoot%\Panther\Unattend\Unattended.xml', r'%SystemRoot%\System32\Sysprep\unattend.xml',

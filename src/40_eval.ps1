@@ -277,7 +277,8 @@ function Test-PlApplies {
     if ($fn) {
         if (-not [bool](& $fn)) {
             if (-not $need) { $need = 'A program this check needs is not installed on this PC.' }
-            return @{ Applies = $false; Reason = $need }
+            # As for a service: Pass when what is missing is the risk the check switches off (requiresAbsent, 1.24.0).
+            return @{ Applies = $false; Reason = $need; Status = [string](Get-PlField $a 'requiresAbsent' 'N/A') }
         }
     }
     return @{ Applies = $true; Reason = '' }
@@ -1064,7 +1065,11 @@ function Test-PlSecurityServices {
 function Test-PlAmsiProviders {
     <#
     .SYNOPSIS
-        Evaluates the registered AMSI providers and their signatures.
+        Evaluates whether an AMSI provider is registered whose DLL is there, so that scripts are scanned.
+    .DESCRIPTION
+        Each provider is listed with its DLL and signature. Whether a provider is one that should be there (not
+        signed, or signed by no one known) is judged by the hiding places (PERS-EVASION, Get-PlHideEvasion), which
+        can also remove it; this check judges only that something scans scripts (docs/REVIEW.md, 1.24.0).
     .PARAMETER Check
         The catalog check, as parsed from the embedded catalog JSON.
     .PARAMETER Inventory
@@ -1072,19 +1077,20 @@ function Test-PlAmsiProviders {
     #>
     param($Check, $Inventory)
     $subs = @(Get-PlRegSubKeyNames -Path 'HKLM\SOFTWARE\Microsoft\AMSI\Providers')
-    if ($subs.Count -eq 0) { return (New-PlEval 'Fail' 'No AMSI providers registered') }
+    if ($subs.Count -eq 0) { return (New-PlEval 'Fail' 'No AMSI providers registered' 'Scripts and macros run without being scanned. A broken antivirus install or tampering removes the provider; reinstalling or repairing the antivirus registers it again.') }
     $lines = New-Object System.Collections.Generic.List[string]
-    $bad = 0
+    $there = 0
     foreach ($c in $subs) {
         $n = [string](Get-PlRegValue -Path ('HKLM\SOFTWARE\Classes\CLSID\' + $c) -Name '' -Default '')
         $dll = Resolve-PlBarePath (Get-PlExecutablePath -Command ([string](Get-PlRegValue -Path ('HKLM\SOFTWARE\Classes\CLSID\' + $c + '\InprocServer32') -Name '' -Default '')))
         $sig = Get-PlSignatureInfo -Path $dll
-        if ($sig.Origin -in @('Unsigned', 'Invalid', 'Missing', 'Unknown')) { $bad++ }
+        if ($dll -and [string]$sig.Origin -ne 'Missing') { $there++ }
         $lines.Add(('{0} {1} {2} [{3}{4}]' -f $c, $n, $dll, $sig.Origin, $(if ($sig.Signer) { ', ' + $sig.Signer } else { '' })).Trim())
     }
+    $lines.Add('A provider that is not signed is judged in the inventory, under PERS-EVASION.')
     $cur = '{0} provider(s)' -f $subs.Count
-    if ($bad -gt 0) { return (New-PlEval 'Fail' ($cur + ', {0} with a missing, unsigned or invalid DLL' -f $bad) ($lines -join "`r`n") 'Changed') }
-    return (New-PlEval 'Pass' $cur ($lines -join "`r`n"))
+    if ($there -eq 0) { return (New-PlEval 'Fail' ($cur + ', none with its DLL on disk') ($lines -join "`r`n") 'Changed') }
+    return (New-PlEval 'Pass' ($cur + ', {0} with its DLL on disk' -f $there) ($lines -join "`r`n"))
 }
 
 function ConvertFrom-PlHosts {
@@ -1209,6 +1215,22 @@ function Test-PlEdgeInstalled {
         if ($root -and (Test-Path -LiteralPath (Join-Path $root 'Microsoft\Edge\Application\msedge.exe') -PathType Leaf)) { return $true }
     }
     return $false
+}
+
+function Test-PlRecallInstalled {
+    <#
+    .SYNOPSIS
+        Returns $true when Windows on this PC has Recall, enabled or not.
+    .DESCRIPTION
+        Recall is the optional feature "Recall", which Windows has only on Copilot+ PCs (Manage Recall, Microsoft
+        Learn); elsewhere the feature is not listed at all. Read through Win32_OptionalFeature, which needs no
+        elevation, once per scan. When it cannot be read the answer is $true, so the check is judged on its
+        policies rather than passed unread.
+    #>
+    return [bool](Get-PlCachedValue -Key 'RecallFeature' -Fetch {
+            try { return (@(Get-CimInstance -ClassName Win32_OptionalFeature -Filter "Name = 'Recall'" -OperationTimeoutSec $script:PlCimTimeoutSec -ErrorAction Stop).Count -gt 0) }
+            catch { Write-PlLog ('Win32_OptionalFeature not read: ' + $_.Exception.Message); return $true }
+        })
 }
 
 function Test-PlWslStoreInstalled {
@@ -2161,8 +2183,9 @@ function Test-PlRestrictedAdmin {
     .DESCRIPTION
         The policy "Remote host allows delegation of non-exportable credentials" (CredentialsDelegation
         AllowProtectedCreds) decides when it is set; otherwise Lsa DisableRestrictedAdmin = 0 turns acceptance on
-        and anything else, or no value, leaves it off. Accepted with Remote Desktop on: Fail. Accepted with Remote
-        Desktop off: Warn, because it takes effect as soon as Remote Desktop is turned on.
+        and anything else, or no value, leaves it off. Accepted by the policy: Info, as the Microsoft Security
+        Baseline sets it. Accepted through the Lsa value with Remote Desktop on: Fail; with Remote Desktop off: Warn,
+        because it takes effect as soon as Remote Desktop is turned on.
     .PARAMETER Check
         The catalog check, as parsed from the embedded catalog JSON.
     .PARAMETER Inventory
@@ -2184,6 +2207,12 @@ function Test-PlRestrictedAdmin {
     if (-not $accepted) {
         if (-not $from) { return (New-PlEval 'Pass' 'Not set: Restricted Admin logons are refused' '' 'Default') }
         return (New-PlEval 'Pass' ('Refused ({0})' -f $from) '' 'Changed')
+    }
+    # Set by policy, it is what the Microsoft Security Baseline asks for (MSB-10671, so that clients can connect with
+    # Remote Credential Guard): an administrator's choice, shown and not judged, or applying the baseline would make
+    # this check fail (docs/REVIEW.md, 1.24.0). The Lsa value, which attackers set, is judged below.
+    if ($pol.Exists) {
+        return (New-PlEval 'Info' ('Accepted ({0}), as the Microsoft Security Baseline sets it (MSB-10671)' -f $from) 'The policy lets clients connect with Remote Credential Guard, which sends no reusable password; it also accepts Restricted Admin connections, where a stolen NTLM hash is enough. If nobody connects to this PC that way, the policy can be removed.' 'Changed')
     }
     # Remote Desktop: the policy wins over the local setting; with neither, Windows refuses connections.
     $deny = 1

@@ -2137,6 +2137,7 @@ Describe 'Reads that fail are said, never taken as safe (1.13.0)' {
         $script:NewOs = [pscustomobject]@{ Build = 26100; Ubr = 4946; Family = 'Enterprise'; EditionId = 'Enterprise'; DomainJoined = $false; EntraJoined = $false; MdmEnrolled = $true; FactErrors = ''; IsAdmin = $true; ProductType = 1; IsVirtualMachine = $false }
         Mock Get-PlOsInfo { $script:NewOs }
         Mock Test-PlEdgeInstalled { $true }
+        Mock Test-PlRecallInstalled { $true }
         Mock Get-PlRegState { if ($null -eq $script:NewVal) { return [pscustomobject]@{ Exists = $false; KeyExists = $true; Type = $null; Data = $null } }; [pscustomobject]@{ Exists = $true; KeyExists = $true; Type = 'DWord'; Data = $script:NewVal } }
         $r = Invoke-PlCheck -Check (Get-PlCheckById $Id) -Inventory $null
         if ($Status -eq 'NotPass') { $r.Status | Should -BeIn @('Warn', 'Fail') } else { $r.Status | Should -Be $Status }
@@ -2952,6 +2953,138 @@ Describe 'What a check needs that this Windows 10 may not have: N/A with the rea
             (New-PlRouteCommand -Route @{ l = 'Open Services'; t = 'services.msc'; x = 'Change it there.' }).Enabled | Should -BeTrue
         }
         finally { $script:PlAbsentRoutes = $keep }
+    }
+}
+
+Describe 'What a check needs that this Windows 11 may not have: N/A with the reason (1.24.0)' {
+    BeforeAll {
+        $script:W11 = @(22000, 22621, 22631, 26100, 26200, 26300)
+        $script:Fams11 = @{ Home = 'Core'; Pro = 'Professional'; Enterprise = 'Enterprise'; Education = 'Education'; LTSC = 'EnterpriseS' }
+        function script:New-TestW11 ([int]$Build, [int]$Ubr = 99999, [string]$Family = 'Enterprise', [string]$EditionId = 'Enterprise') {
+            [pscustomobject]@{ Build = $Build; Ubr = $Ubr; Family = $Family; EditionId = $EditionId; DomainJoined = $false; EntraJoined = $false; MdmEnrolled = $false; FactErrors = ''; IsAdmin = $true; ProductType = 1 }
+        }
+    }
+    It 'says why on every release and edition of Windows 11 where a check does not apply' {
+        Mock Get-PlThirdPartyAv { $null }
+        Mock Get-PlThirdPartyFirewall { $null }
+        Mock Get-PlMpStatus { [pscustomobject]@{ AMRunningMode = 'Normal' } }
+        Mock Get-PlMissingMpPrefs { @() }
+        Mock Test-PlServiceInstalled { $true }
+        foreach ($fn in @('Test-PlOfficeInstalled', 'Test-PlPwsh7Installed', 'Test-PlEdgeInstalled', 'Test-PlMdeOnboarded', 'Test-PlWslStoreInstalled', 'Test-PlRecallInstalled')) { Mock $fn { $true } }
+        $checks = @((Get-PlCatalog).checks)
+        $na = 0
+        $seen = @{}
+        foreach ($b in $script:W11) {
+            foreach ($f in $script:Fams11.Keys) {
+                # Windows 11 has one LTSC release, 24H2 (Enterprise LTSC 2024 and IoT Enterprise LTSC 2024).
+                if ($f -eq 'LTSC' -and $b -ne 26100) { continue }
+                $script:NewOs = New-TestW11 -Build $b -Family $f -EditionId $script:Fams11[$f]
+                Mock Get-PlOsInfo { $script:NewOs }
+                $n = 0
+                foreach ($c in $checks) {
+                    $ap = Test-PlApplies -Check $c
+                    if ($ap.Applies) { $n++; continue }
+                    $na++
+                    [string]$ap.Reason | Should -Not -BeNullOrEmpty -Because ('{0} on {1} {2}' -f $c.id, $f, $b)
+                    $mb = Get-PlField (Get-PlField $c 'applies') 'minBuild'
+                    if ($null -ne $mb -and $b -lt [int]$mb) { [string]$ap.Reason | Should -Match ('this PC runs build ' + $b) -Because $c.id }
+                }
+                $seen[('{0}|{1}' -f $b, $f)] = $n
+            }
+        }
+        $na | Should -BeGreaterThan 1000
+        # A newer release never has fewer checks than the one before it, on the same edition.
+        foreach ($f in @('Home', 'Pro', 'Enterprise', 'Education')) {
+            for ($i = 1; $i -lt $script:W11.Count; $i++) { $seen[('{0}|{1}' -f $script:W11[$i], $f)] | Should -BeGreaterOrEqual $seen[('{0}|{1}' -f $script:W11[$i - 1], $f)] -Because ('{0} {1}' -f $f, $script:W11[$i]) }
+        }
+    }
+    It 'counts Windows 11 SE as Pro, IoT Enterprise as Enterprise and the LTSC editions as LTSC: <Id> is <Family>' -TestCases @(
+        @{ Id = 'CloudEdition'; Family = 'Pro' }
+        @{ Id = 'CloudEditionN'; Family = 'Pro' }
+        @{ Id = 'IoTEnterprise'; Family = 'Enterprise' }
+        @{ Id = 'IoTEnterpriseS'; Family = 'LTSC' }
+        @{ Id = 'EnterpriseS'; Family = 'LTSC' }
+        @{ Id = 'EnterpriseSN'; Family = 'LTSC' }
+        @{ Id = 'CoreSingleLanguage'; Family = 'Home' }
+        @{ Id = 'ProfessionalWorkstation'; Family = 'Pro' }
+        @{ Id = 'ProfessionalEducation'; Family = 'Pro' }
+        @{ Id = 'EducationN'; Family = 'Education' }
+    ) {
+        param($Id, $Family)
+        Get-PlEditionFamily -EditionId $Id | Should -Be $Family
+    }
+    It 'gives Administrator protection its update: <Build>.<Ubr> applies <Applies>' -TestCases @(
+        @{ Build = 22631; Ubr = 99999; Applies = $false; Like = 'Requires Windows 11 24H2 / LTSC 2024 (build 26100) or later; this PC runs build 22631.*' }
+        @{ Build = 26100; Ubr = 9277; Applies = $false; Like = '*26100.9278*' }
+        @{ Build = 26100; Ubr = 9278; Applies = $true; Like = '' }
+        @{ Build = 26200; Ubr = 8000; Applies = $false; Like = '*26200.9278*' }
+        @{ Build = 26200; Ubr = 9300; Applies = $true; Like = '' }
+        @{ Build = 26300; Ubr = 9457; Applies = $true; Like = '' }
+    ) {
+        param($Build, $Ubr, $Applies, $Like)
+        $script:NewOs = New-TestW11 -Build $Build -Ubr $Ubr -Family 'Home' -EditionId 'Core'
+        Mock Get-PlOsInfo { $script:NewOs }
+        $ap = Test-PlApplies -Check (Get-PlCheckById 'PRIV-ADMINPROT')
+        $ap.Applies | Should -Be $Applies
+        if ($Like) { [string]$ap.Reason | Should -BeLike $Like }
+    }
+    It 'gives the Remote Desktop lock its update on each release: <Build>.<Ubr> applies <Applies>' -TestCases @(
+        @{ Build = 19045; Ubr = 6466; Applies = $false }
+        @{ Build = 22000; Ubr = 2959; Applies = $false }
+        @{ Build = 22000; Ubr = 2960; Applies = $true }
+        @{ Build = 22621; Ubr = 3592; Applies = $false }
+        @{ Build = 22631; Ubr = 3593; Applies = $true }
+        @{ Build = 26100; Ubr = 1; Applies = $true }
+    ) {
+        param($Build, $Ubr, $Applies)
+        $script:NewOs = New-TestW11 -Build $Build -Ubr $Ubr
+        Mock Get-PlOsInfo { $script:NewOs }
+        (Test-PlApplies -Check (Get-PlCheckById 'RA-RDPLOCKDISC')).Applies | Should -Be $Applies
+    }
+    It 'passes <Id> "(not installed)" on a PC without Recall, and writes nothing' -TestCases @(
+        @{ Id = 'DATA-RECALL' }
+        @{ Id = 'DATA-RECALLEXPORT' }
+    ) {
+        param($Id)
+        $script:NewOs = New-TestW11 -Build 26100 -Ubr 9278
+        Mock Get-PlOsInfo { $script:NewOs }
+        Mock Test-PlRecallInstalled { $false }
+        $r = Invoke-PlCheck -Check (Get-PlCheckById $Id) -Inventory $null
+        $r.Status | Should -Be 'Pass'
+        $r.Current | Should -BeExactly 'Recall is not on this PC (Windows offers it on Copilot+ PCs only), so there is nothing to switch off.'
+        @(New-PlPlan -CheckIds @($Id) -Mode Recommended).Count | Should -Be 0
+        Mock Test-PlRecallInstalled { $true }
+        (Test-PlApplies -Check (Get-PlCheckById $Id)).Applies | Should -BeTrue
+    }
+    It 'reads Recall through WMI once and judges the policies when it cannot' {
+        [void]$script:Pl.Cache.Remove('RecallFeature')
+        Mock Get-CimInstance { @() } -ParameterFilter { $ClassName -eq 'Win32_OptionalFeature' }
+        Test-PlRecallInstalled | Should -BeFalse
+        Test-PlRecallInstalled | Should -BeFalse
+        Should -Invoke Get-CimInstance -Times 1 -Exactly -ParameterFilter { $ClassName -eq 'Win32_OptionalFeature' }
+        [void]$script:Pl.Cache.Remove('RecallFeature')
+        Mock Get-CimInstance { @([pscustomobject]@{ Name = 'Recall'; InstallState = 2 }) } -ParameterFilter { $ClassName -eq 'Win32_OptionalFeature' }
+        Test-PlRecallInstalled | Should -BeTrue
+        [void]$script:Pl.Cache.Remove('RecallFeature')
+        Mock Get-CimInstance { throw 'WMI is broken' } -ParameterFilter { $ClassName -eq 'Win32_OptionalFeature' }
+        Test-PlRecallInstalled | Should -BeTrue
+        [void]$script:Pl.Cache.Remove('RecallFeature')
+    }
+    It 'says what an older Windows 11 does instead: <Id> on <Build>' -TestCases @(
+        @{ Id = 'EXEC-VBSCRIPT'; Build = 22631; Like = '*VBScript is part of Windows and cannot be removed*' }
+        @{ Id = 'EXEC-WMIC'; Build = 22000; Like = '*wmic.exe is part of Windows and cannot be removed*' }
+    ) {
+        param($Id, $Build, $Like)
+        $script:NewOs = New-TestW11 -Build $Build
+        Mock Get-PlOsInfo { $script:NewOs }
+        $ap = Test-PlApplies -Check (Get-PlCheckById $Id)
+        $ap.Applies | Should -BeFalse
+        $ap.Reason | Should -BeLike $Like
+    }
+    It 'judges WMIC from 22H2, where it is a feature on demand' {
+        $script:NewOs = New-TestW11 -Build 22621
+        Mock Get-PlOsInfo { $script:NewOs }
+        (Test-PlApplies -Check (Get-PlCheckById 'EXEC-WMIC')).Applies | Should -BeTrue
     }
 }
 

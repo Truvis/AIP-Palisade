@@ -1105,10 +1105,7 @@ world('service manager extension: a Windows DLL', 'negative', [K(CCS + '\\Contro
 world('setup phase: a script through cmd', 'positive', [K('HKLM\\SYSTEM\\Setup', S('CmdLine', 'cmd.exe /c C:\\Users\\Public\\s.bat'), S('SetupType', 2, 'DWord'))],
       sigs={'cmd.exe': WIN}, flag={'Setup phase command': 'High'}, src='Autoruns Logon; Sigma asep common')
 world('setup phase: the stock key outside of setup', 'negative', [K('HKLM\\SYSTEM\\Setup', S('CmdLine', ''), S('SetupType', 0, 'DWord'), S('OsLoaderPath', '\\'))])
-world('Safe Mode: the stock command prompt', 'negative', [K(CCS + '\\Control\\SafeBoot', S('AlternateShell', 'cmd.exe'))])
-world('Safe Mode: the stock command prompt in upper case', 'variation', [K(CCS + '\\Control\\SafeBoot', S('AlternateShell', 'CMD.EXE'))], of='Safe Mode: the stock command prompt')
-world('Safe Mode: another program as command prompt', 'positive', [K(CCS + '\\Control\\SafeBoot', S('AlternateShell', 'C:\\ProgramData\\sb.exe'))],
-      flag={'Safe Mode command prompt': 'High'}, src='Autoruns Logon; Sigma asep currentcontrolset')
+# Safe Mode AlternateShell: judged by Get-PlHideEarlyBoot since 1.24.0 (tests/Hiding.Tests.ps1), no row here.
 # --- Image hijacks
 world('crash debugger: an unsigned program in a public folder', 'positive', [K('HKLM\\' + NTCV + '\\AeDebug', S('Debugger', '"C:\\Users\\Public\\dbg.exe" -p %ld -e %ld'), S('Auto', '1'))],
       sigs={'dbg.exe': UNSIGNED}, flag={'Crash debugger': 'High'}, src='Microsoft Learn: Configuring Automatic Debugging; Sigma aedebug')
