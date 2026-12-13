@@ -565,11 +565,16 @@ Describe 'BITS jobs in a PowerShell 7 that would read them through the compatibi
     }
     It 'reads natively in Windows PowerShell, and in PowerShell 7 only where the module declares Core and was not loaded through the layer' {
         if ($PSVersionTable.PSEdition -ne 'Core') { Test-PlBitsNative | Should -BeTrue; return }
+        Mock Test-PlPackagedShell { $false }
         Mock Get-Module { if ($ListAvailable) { [pscustomobject]@{ Version = [version]'2.0'; CompatiblePSEditions = @('Desktop') } } }
         Test-PlBitsNative | Should -BeFalse
         Mock Get-Module { if ($ListAvailable) { [pscustomobject]@{ Version = [version]'2.0'; CompatiblePSEditions = @('Core', 'Desktop') } } }
         Test-PlBitsNative | Should -BeTrue
         Mock Get-Module { if (-not $ListAvailable) { [pscustomobject]@{ Path = 'C:\Users\u\AppData\Local\Temp\remoteIpMoProxy_BitsTransfer_2.0.0.0_localhost_x\remoteIpMoProxy_BitsTransfer.psm1' } } }
+        Test-PlBitsNative | Should -BeFalse
+        # PowerShell 7 from the Microsoft Store lists none of the user's BITS jobs itself (1.24.0).
+        Mock Get-Module { if ($ListAvailable) { [pscustomobject]@{ Version = [version]'2.0'; CompatiblePSEditions = @('Core', 'Desktop') } } }
+        Mock Test-PlPackagedShell { $true }
         Test-PlBitsNative | Should -BeFalse
     }
 }

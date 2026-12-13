@@ -642,7 +642,18 @@ function Test-PlDismModuleUsable {
         failed once in this process is not tried again.
     #>
     if ($script:Pl.ContainsKey('DismFailed')) { return $false }
-    return (([string]$PSHOME).IndexOf('\WindowsApps\', [StringComparison]::OrdinalIgnoreCase) -lt 0)
+    return (-not (Test-PlPackagedShell))
+}
+
+function Test-PlPackagedShell {
+    <#
+    .SYNOPSIS
+        Says whether this PowerShell is the packaged app from the Microsoft Store (its folder under WindowsApps).
+    .DESCRIPTION
+        Two reads fail there that work in the same PowerShell installed from a ZIP or an MSI: the DISM cmdlets
+        (Test-PlDismModuleUsable) and the BITS jobs, which Get-BitsTransfer does not list (Test-PlBitsNative).
+    #>
+    return (([string]$PSHOME).IndexOf('\WindowsApps\', [StringComparison]::OrdinalIgnoreCase) -ge 0)
 }
 
 function Set-PlDismFailed {

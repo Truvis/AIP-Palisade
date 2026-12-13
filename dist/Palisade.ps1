@@ -8053,7 +8053,10 @@ function Set-PlSmbState {
 }
 function Test-PlDismModuleUsable {
     if ($script:Pl.ContainsKey('DismFailed')) { return $false }
-    return (([string]$PSHOME).IndexOf('\WindowsApps\', [StringComparison]::OrdinalIgnoreCase) -lt 0)
+    return (-not (Test-PlPackagedShell))
+}
+function Test-PlPackagedShell {
+    return (([string]$PSHOME).IndexOf('\WindowsApps\', [StringComparison]::OrdinalIgnoreCase) -ge 0)
 }
 function Set-PlDismFailed {
     param([string]$Message)
@@ -14800,6 +14803,7 @@ function Add-PlTextHits {
 }
 function Test-PlBitsNative {
     if ([string]$PSVersionTable.PSEdition -ne 'Core') { return $true }
+    if (Test-PlPackagedShell) { return $false }
     $loaded = Get-Module -Name 'BitsTransfer' | Select-Object -First 1
     if ($null -ne $loaded) { return ([string]$loaded.Path -notlike '*remoteIpMoProxy*') }
     $m = Get-Module -ListAvailable -Name 'BitsTransfer' | Sort-Object Version -Descending | Select-Object -First 1

@@ -164,9 +164,13 @@ function Test-PlBitsNative {
         Windows PowerShell always does. PowerShell 7 does where the module declares Core (Windows 10 2004 and
         later); before that it loads it through the Windows PowerShell compatibility layer, where a job comes
         back deserialized with an empty file list and no notify command line [tested on Windows 10 22H2 with the
-        module forced through the layer], so the program a job starts would be missed.
+        module forced through the layer], so the program a job starts would be missed. PowerShell 7 from the
+        Microsoft Store (Test-PlPackagedShell) loads the module itself but Get-BitsTransfer lists none of the
+        user's jobs there, which bitsadmin and Windows PowerShell started from it do list [seen with 7.7.1 on
+        Windows 11 26H2, 1.24.0]; it reads them through Windows PowerShell too.
     #>
     if ([string]$PSVersionTable.PSEdition -ne 'Core') { return $true }
+    if (Test-PlPackagedShell) { return $false }
     $loaded = Get-Module -Name 'BitsTransfer' | Select-Object -First 1
     if ($null -ne $loaded) { return ([string]$loaded.Path -notlike '*remoteIpMoProxy*') }
     $m = Get-Module -ListAvailable -Name 'BitsTransfer' | Sort-Object Version -Descending | Select-Object -First 1
