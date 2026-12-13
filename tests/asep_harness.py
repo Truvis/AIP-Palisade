@@ -1422,6 +1422,17 @@ world('assistive technologies as Windows 11 24H2 registers them', 'negative',
       [K(ATS + '\\Narrator', S('StartExe', '%SystemRoot%\\System32\\Narrator.exe', 'ExpandString')), K(ATS + '\\animations', S('StartExe', '13')),
        K(ATS + '\\cursorscheme', S('StartExe', '')), K(ATS + '\\SpeechReco', S('StartExe', '%SystemRoot%\\speech\\common\\sapisvr.exe', 'ExpandString'))],
       sigs={'narrator.exe': WIN, 'sapisvr.exe': WIN})
+# Read on Windows 11 26H2 (26300.10251): Screen Tint is registered with a bare name that no file carries;
+# AtBroker.exe lists it among the assistive technologies it starts itself.
+world('assistive technology Screen Tint as Windows 11 26H2 registers it', 'negative',
+      [K(ATS + '\\ScreenTint', S('ApplicationName', 'Screen Tint'), S('StartExe', 'screentint'), S('SimpleProfile', 'screentint'), S('CopySettingsToLockedDesktop', 1, 'DWord'))],
+      src='Windows 11 26H2 (26300.10251), read on a stock upgrade; the name in AtBroker.exe')
+world('assistive technology: the Screen Tint name under another subkey', 'positive',
+      [K(ATS + '\\Contoso_Tint', S('StartExe', 'screentint'))],
+      flag={'Assistive technology: Contoso_Tint': 'High'}, src='Windows stores this name for ScreenTint only')
+world('assistive technology: Screen Tint pointed at a program in ProgramData', 'positive',
+      [K(ATS + '\\ScreenTint', S('StartExe', 'C:\\ProgramData\\tint\\screentint.exe'))],
+      sigs={'screentint.exe': UNSIGNED}, flag={'Assistive technology: ScreenTint': 'High'}, src='ATT&CK T1546.008')
 world('assistive technology of a signed product', 'review', [K(ATS + '\\Vendor_ScreenReader_v2', S('StartExe', 'C:\\Program Files\\Vendor\\sr.exe'))],
       sigs={'sr.exe': tp('Vendor Access Ltd')}, flag={'Assistive technology: Vendor_ScreenReader_v2': 'High'})
 PROV = 'HKLM\\SOFTWARE\\Microsoft\\Provisioning\\Commands'

@@ -4,6 +4,35 @@ Scope: every feature of Palisade 1.0 (then called Bulwark) and every combination
 
 Tags follow the project convention: [VERIFIED: source], [INFERENCE: basis], [ASSUMPTION: basis], [SPECULATION].
 
+## 1.21.1: two false positives on Windows 11 26H2
+
+The test PC was upgraded overnight from Windows 11 24H2 (26100.4946) to 26H2 (26300.10251, an enablement package on 26100). A scan of 1.21.0 on it, without inventory, differed from the last one on 24H2 in four checks, each from the upgrade itself (R-229). The inventory flagged two things that Windows makes.
+
+### What changed
+
+- R-227 (bug, 1.21.0). The assistive technology Screen Tint, which the upgrade to 26H2 registered, was flagged High under PERS-ASEP. Its `StartExe` is the bare name `screentint`, which no file, App Paths entry, execution alias or package carries, so it is neither a number nor a Windows program, the two forms 24H2 uses.
+  - [VERIFIED on the test PC] The key was written at 01:35, while the upgrade was replacing system files (01:05 to 01:08); the other 31 entries keep the time of the Windows image.
+  - [VERIFIED on the test PC] `AtBroker.exe` lists `ScreenTint` with `colorfiltering`, `cursorindicator`, `livecaptions` and `voiceaccess` among the assistive technologies it handles itself, and so do Utilman, Narrator, sethc, osk and the Settings code. `featurestaging-ext-102.dll` names `Feature_ScreenTint`, so it may come to other 26H2 PCs as a staged feature.
+  - [INFERENCE] Windows starts it from that list, not by looking for a file named `screentint`.
+  - The row now takes `screentint` as stock in the `ScreenTint` subkey only. The same name in another subkey, or another program in that subkey, is flagged as before (three new cases in the startup-location harness).
+- R-228 (bug, 1.15.0). Empty files in the temporary folder with a 32-byte stream named `StreamedFileState` were listed under PERS-ADS at Medium: 42 of them here, named `xml_file.xml` to `xml_file (42).xml`.
+  - [VERIFIED on the test PC] `StorageFile.CreateStreamedFileAsync` makes exactly such a file under the name the program gives it, with a stream of 32 bytes: 8 zero bytes, 16 bytes of FF, a status and a 1. In the 42 files the status is 0x80070002 (file not found), so the program that asked for them never supplied the data.
+  - [VERIFIED on the test PC] `windows.storage.dll` and `SHCore.dll` hold the stream name.
+  - The stream is no longer listed when it has that name and exactly 32 bytes, which leave no room for a program or a script. Another size, or another name of that size, is listed as before (Pester).
+- R-229 (no change). The four checks a scan of 1.21.0 judged differently on 26H2:
+  - EXEC-PSV2 passes, as PowerShell 2.0 is no longer on the PC;
+  - UPD-RECENT passes, with a newer cumulative update;
+  - UPD-PENDING passes, as the restart has happened;
+  - MSB-10932 (Internet Explorer launched through COM) now applies, as its condition is a 26100 update from August 2025 or later.
+
+### Decided
+
+- WHICH_APP_PLACEHOLDER
+
+### Checked
+
+- CHECKED_PLACEHOLDER
+
 ## 1.21.0: the Windows 11 detections and hardening kept from 1.19.0
 
 The request was "yes, start 1.20.0 with group 1" (it became 1.21.0: the Windows 10 variants took 1.20.0 when they were merged first): the items 1.19.0 kept for a later batch whose sources give the place and the value. Three reads were done in parallel: the policies (WSL, Windows Sandbox, credential delegation, Kerberos armoring, Defender actions and exclusions, the VBS services), the persistence places, and the tampering. Each place below was then read on a Windows 11 Enterprise 24H2 PC (26100.4946) for what a stock Windows holds there.
