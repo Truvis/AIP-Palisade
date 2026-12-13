@@ -295,13 +295,13 @@ function Get-PlSnapshotEntries {
         $props = @('Enabled', 'DefaultInboundAction', 'DefaultOutboundAction', 'AllowInboundRules', 'AllowLocalFirewallRules', 'AllowLocalIPsecRules',
             'AllowUnicastResponseToMulticast', 'NotifyOnListen', 'LogAllowed', 'LogBlocked', 'LogIgnored', 'LogMaxSizeKilobytes', 'LogFileName')
         foreach ($p in @(Get-NetFirewallProfile -PolicyStore ActiveStore -ErrorAction Stop)) {
-            foreach ($prop in $props) { & $add 'Firewall' ('FwProfile|' + [string]$p.Name + '|' + $prop) ([string]$p.$prop) ('Firewall ' + [string]$p.Name + ' ' + $prop) '' }
+            foreach ($prop in $props) { & $add 'Firewall' ('FwProfile|' + [string]$p.Name + '|' + $prop) (ConvertTo-PlFwText -Prop $prop -Value $p.$prop) ('Firewall ' + [string]$p.Name + ' ' + $prop) '' }
         }
     }
     catch { Add-PlSnapshotUnread -Area 'Firewall' -Why $_.Exception.Message }
     try {
         foreach ($r in @(Get-NetFirewallRule -PolicyStore ActiveStore -ErrorAction Stop)) {
-            $v = '{0} {1} {2}' -f [string]$r.Enabled, [string]$r.Direction, [string]$r.Action
+            $v = '{0} {1} {2}' -f (ConvertTo-PlFwText -Rule -Prop 'Enabled' -Value $r.Enabled), (ConvertTo-PlFwText -Rule -Prop 'Direction' -Value $r.Direction), (ConvertTo-PlFwText -Rule -Prop 'Action' -Value $r.Action)
             & $add 'FirewallRule' ('FwRule|' + [string]$r.Name) $v ('Firewall rule ' + [string]$r.DisplayName) ''
         }
     }

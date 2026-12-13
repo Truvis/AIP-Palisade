@@ -1129,8 +1129,10 @@ Describe 'The data folder stays where it is unless its owner was read (1.11.0)' 
             $o = $pr.StandardOutput.ReadToEnd(); $null = $pr.StandardError.ReadToEnd(); $pr.WaitForExit()
             return $o.Trim()
         }
-        # Without Palisade the condition is there: Get-Acl cannot be loaded.
-        Invoke-Ps51 "try { (Get-Acl -LiteralPath `$env:SystemRoot -ErrorAction Stop).Owner } catch { 'failed' }" | Should -Be 'failed'
+        # Without Palisade the condition is there: Get-Acl cannot be loaded. Not with every PowerShell 7: the Security
+        # module of 7.2 loads in Windows PowerShell, so there either answer is the condition's.
+        $pre = Invoke-Ps51 "try { (Get-Acl -LiteralPath `$env:SystemRoot -ErrorAction Stop).Owner } catch { 'failed' }"
+        if ($PSVersionTable.PSVersion -ge [version]'7.3') { $pre | Should -Be 'failed' } else { $pre | Should -BeIn @('failed', 'NT SERVICE\TrustedInstaller') }
         $dist = Join-Path $script:RepoRoot 'dist/Palisade.ps1'
         Invoke-Ps51 ". '$dist' -EngineOnly; Get-PlOwnerSid -Path `$env:SystemRoot" | Should -Be 'S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464'
     }
@@ -2047,7 +2049,8 @@ Describe 'Reads that fail are said, never taken as safe (1.13.0)' {
         @{ Case = 'Windows LAPS policy without laps.dll'; Roots = @{ GPO = @{ BackupDirectory = 2 } }; Ad = $true; Entra = $false; WinLaps = $false; LegacyCse = $false; Status = 'Warn'; Text = '^Policy present but nothing on this PC applies it: Windows LAPS \(Group Policy\)$' }
         @{ Case = 'legacy policy without either client'; Roots = @{ Legacy = @{ AdmPwdEnabled = 1 } }; Ad = $true; Entra = $false; WinLaps = $false; LegacyCse = $false; Status = 'Warn'; Text = 'nothing on this PC applies it: Legacy Microsoft LAPS$' }
         @{ Case = 'legacy policy with the legacy client only'; Roots = @{ Legacy = @{ AdmPwdEnabled = 1 } }; Ad = $true; Entra = $false; WinLaps = $false; LegacyCse = $true; Status = 'Pass'; Text = '^Legacy Microsoft LAPS: password management on' }
-        @{ Case = 'legacy in force where Windows LAPS is missing'; Roots = @{ GPO = @{ BackupDirectory = 2 }; Legacy = @{ AdmPwdEnabled = 1 } }; Ad = $true; Entra = $false; WinLaps = $false; LegacyCse = $true; Status = 'Pass'; Text = '^Legacy Microsoft LAPS: .*Also set, and ignored while this one is: Windows LAPS \(Group Policy\)\.$' }
+        @{ Case = 'legacy in force where Windows LAPS is missing'; Roots = @{ GPO = @{ BackupDirectory = 2 }; Legacy = @{ AdmPwdEnabled = 1 } }; Ad = $true; Entra = $false; WinLaps = $false; LegacyCse = $true; Status = 'Pass'; Text = '^Legacy Microsoft LAPS: .*Also set, and applied by nothing on this PC: Windows LAPS \(Group Policy\)\.$' }
+        @{ Case = 'every root after the one in force is ignored, in order'; Roots = @{ CSP = @{ BackupDirectory = 2 }; Local = @{ BackupDirectory = 1 }; Legacy = @{ AdmPwdEnabled = 1 } }; Ad = $true; Entra = $false; WinLaps = $true; LegacyCse = $false; Status = 'Pass'; Text = 'ignored while this one is: Windows LAPS \(local configuration\), Legacy Microsoft LAPS\.$' }
     ) {
         param($Case, $Roots, $Ad, $Entra, $Status, $Text, $WinLaps, $LegacyCse)
         # Which LAPS clients the PC has: Windows LAPS and not the legacy client, unless the case says otherwise.
@@ -2130,8 +2133,10 @@ Describe 'Reads that fail are said, never taken as safe (1.13.0)' {
     ) {
         param($Id, $Value, $Status)
         $script:NewVal = $Value
-        $script:NewOs = [pscustomobject]@{ Build = 26100; Ubr = 4946; Family = 'Enterprise'; EditionId = 'Enterprise'; DomainJoined = $false; EntraJoined = $false; FactErrors = ''; IsAdmin = $true; ProductType = 1; IsVirtualMachine = $false }
+        # Enrolled in MDM with Edge installed, where Edge enforces its SmartScreen policies (1.23.0).
+        $script:NewOs = [pscustomobject]@{ Build = 26100; Ubr = 4946; Family = 'Enterprise'; EditionId = 'Enterprise'; DomainJoined = $false; EntraJoined = $false; MdmEnrolled = $true; FactErrors = ''; IsAdmin = $true; ProductType = 1; IsVirtualMachine = $false }
         Mock Get-PlOsInfo { $script:NewOs }
+        Mock Test-PlEdgeInstalled { $true }
         Mock Get-PlRegState { if ($null -eq $script:NewVal) { return [pscustomobject]@{ Exists = $false; KeyExists = $true; Type = $null; Data = $null } }; [pscustomobject]@{ Exists = $true; KeyExists = $true; Type = 'DWord'; Data = $script:NewVal } }
         $r = Invoke-PlCheck -Check (Get-PlCheckById $Id) -Inventory $null
         if ($Status -eq 'NotPass') { $r.Status | Should -BeIn @('Warn', 'Fail') } else { $r.Status | Should -Be $Status }
@@ -2186,6 +2191,7 @@ Describe 'Reads that fail are said, never taken as safe (1.13.0)' {
         $script:NewVal = $Value
         $script:NewOs = [pscustomobject]@{ Build = 26100; Ubr = 4946; Family = 'Enterprise'; EditionId = 'Enterprise'; DomainJoined = $true; EntraJoined = $false; FactErrors = ''; IsAdmin = $true; ProductType = 1; IsVirtualMachine = $false }
         Mock Get-PlOsInfo { $script:NewOs }
+        Mock Test-PlWslStoreInstalled { $true }
         Mock Get-PlRegState { if ($null -eq $script:NewVal) { return [pscustomobject]@{ Exists = $false; KeyExists = $true; Type = $null; Data = $null } }; [pscustomobject]@{ Exists = $true; KeyExists = $true; Type = 'DWord'; Data = $script:NewVal } }
         $r = Invoke-PlCheck -Check (Get-PlCheckById $Id) -Inventory $null
         if ($Status -eq 'NotPass') { $r.Status | Should -BeIn @('Warn', 'Fail') } else { $r.Status | Should -Be $Status }
@@ -2194,6 +2200,7 @@ Describe 'Reads that fail are said, never taken as safe (1.13.0)' {
     It 'fails EXEC-WSLKERNEL while one of its four values still allows' {
         $script:NewOs = [pscustomobject]@{ Build = 26100; Ubr = 4946; Family = 'Enterprise'; EditionId = 'Enterprise'; DomainJoined = $false; EntraJoined = $false; FactErrors = ''; IsAdmin = $true; ProductType = 1; IsVirtualMachine = $false }
         Mock Get-PlOsInfo { $script:NewOs }
+        Mock Test-PlWslStoreInstalled { $true }
         Mock Get-PlRegState { $d = 0; if ($Name -eq 'AllowDebugShell') { $d = 1 }; [pscustomobject]@{ Exists = $true; KeyExists = $true; Type = 'DWord'; Data = $d } }
         (Invoke-PlCheck -Check (Get-PlCheckById 'EXEC-WSLKERNEL') -Inventory $null).Status | Should -BeIn @('Warn', 'Fail')
         @((Get-PlCheckById 'EXEC-WSLKERNEL').targets).Count | Should -Be 4
@@ -2212,6 +2219,7 @@ Describe 'Reads that fail are said, never taken as safe (1.13.0)' {
         param($Id, $Family, $Build, $Domain, $Applies)
         $script:NewOs = [pscustomobject]@{ Build = $Build; Ubr = 1; Family = $Family; EditionId = $Family; DomainJoined = $Domain; EntraJoined = $false; FactErrors = ''; IsAdmin = $true; ProductType = 1; IsVirtualMachine = $false }
         Mock Get-PlOsInfo { $script:NewOs }
+        Mock Test-PlWslStoreInstalled { $true }
         (Test-PlApplies -Check (Get-PlCheckById $Id)).Applies | Should -Be $Applies
     }
     It 'reads the default threat actions of Defender: <Case> is <Status>' -TestCases @(
@@ -2766,5 +2774,254 @@ foreach ($p in $Paths) {
             $types[1].Data.Text | Should -BeExactly 'Re-check stopped after 1 of 3 checks. Nothing was changed; the others keep their earlier answers.'
         }
         finally { $script:Pl.Sync = $null }
+    }
+}
+
+Describe 'What a check needs that this Windows 10 may not have: N/A with the reason (1.23.0)' {
+    BeforeAll {
+        $script:W10 = @(14393, 15063, 16299, 17134, 17763, 18362, 18363, 19041, 19042, 19043, 19044, 19045)
+        $script:Ltsc = @(14393, 17763, 19044)
+        $script:Fams = @{ Home = 'Core'; Pro = 'Professional'; Enterprise = 'Enterprise'; Education = 'Education'; LTSC = 'EnterpriseS' }
+    }
+    It 'says why on every release and edition of Windows 10 where a check does not apply' {
+        Mock Get-PlThirdPartyAv { $null }
+        Mock Get-PlThirdPartyFirewall { $null }
+        Mock Get-PlMpStatus { [pscustomobject]@{ AMRunningMode = 'Normal' } }
+        Mock Get-PlMissingMpPrefs { @() }
+        Mock Test-PlServiceInstalled { $true }
+        foreach ($fn in @('Test-PlOfficeInstalled', 'Test-PlPwsh7Installed', 'Test-PlEdgeInstalled', 'Test-PlMdeOnboarded', 'Test-PlWslStoreInstalled')) { Mock $fn { $true } }
+        $checks = @((Get-PlCatalog).checks)
+        $na = 0
+        foreach ($b in $script:W10) {
+            foreach ($f in $script:Fams.Keys) {
+                if ($f -eq 'LTSC' -and $script:Ltsc -notcontains $b) { continue }
+                $script:NewOs = [pscustomobject]@{ Build = $b; Ubr = 99999; Family = $f; EditionId = $script:Fams[$f]; DomainJoined = $false; EntraJoined = $false; MdmEnrolled = $false; FactErrors = ''; IsAdmin = $true; ProductType = 1 }
+                Mock Get-PlOsInfo { $script:NewOs }
+                foreach ($c in $checks) {
+                    $ap = Test-PlApplies -Check $c
+                    if ($ap.Applies) { continue }
+                    $na++
+                    [string]$ap.Reason | Should -Not -BeNullOrEmpty -Because ('{0} on {1} {2}' -f $c.id, $f, $b)
+                    $mb = Get-PlField (Get-PlField $c 'applies') 'minBuild'
+                    if ($null -ne $mb -and $b -lt [int]$mb) { [string]$ap.Reason | Should -Match ('this PC runs build ' + $b) -Because $c.id }
+                }
+            }
+        }
+        $na | Should -BeGreaterThan 1000
+    }
+    It 'names what is missing: <Id> without <Fn>' -TestCases @(
+        @{ Id = 'EXEC-OFFICEMACRO'; Fn = 'Test-PlOfficeInstalled'; Text = 'Microsoft Office (Microsoft 365 Apps, or Office 2016 or later) is not installed on this PC.' }
+        @{ Id = 'LOG-PS7SBL'; Fn = 'Test-PlPwsh7Installed'; Text = 'PowerShell 7 (pwsh.exe) is not installed on this PC.' }
+        @{ Id = 'EXEC-EDGESSFILES'; Fn = 'Test-PlEdgeInstalled'; Text = 'Microsoft Edge is not installed on this PC*' }
+        @{ Id = 'EXEC-EDGEPUA'; Fn = 'Test-PlEdgeInstalled'; Text = 'Microsoft Edge is not installed on this PC*' }
+        @{ Id = 'SVC-SENSE'; Fn = 'Test-PlMdeOnboarded'; Text = 'This PC is not onboarded to Microsoft Defender for Endpoint*' }
+        @{ Id = 'EXEC-WSLKERNEL'; Fn = 'Test-PlWslStoreInstalled'; Text = 'WSL from the Microsoft Store is not installed on this PC*' }
+    ) {
+        param($Id, $Fn, $Text)
+        $script:NewOs = [pscustomobject]@{ Build = 19045; Ubr = 6466; Family = 'Enterprise'; EditionId = 'Enterprise'; DomainJoined = $true; EntraJoined = $false; MdmEnrolled = $false; FactErrors = ''; IsAdmin = $true; ProductType = 1 }
+        Mock Get-PlOsInfo { $script:NewOs }
+        Mock $Fn { $false }
+        $r = Invoke-PlCheck -Check (Get-PlCheckById $Id) -Inventory $null
+        $r.Status | Should -Be 'N/A'
+        $r.Current | Should -BeLike $Text
+        Mock $Fn { $true }
+        (Test-PlApplies -Check (Get-PlCheckById $Id)).Applies | Should -BeTrue
+    }
+    It 'keeps the Edge checks N/A on a PC that is not managed, whether or not Edge is there' {
+        $script:NewOs = [pscustomobject]@{ Build = 19045; Ubr = 6466; Family = 'Pro'; EditionId = 'Professional'; DomainJoined = $false; EntraJoined = $false; MdmEnrolled = $false; FactErrors = ''; IsAdmin = $true; ProductType = 1 }
+        Mock Get-PlOsInfo { $script:NewOs }
+        Mock Test-PlEdgeInstalled { $true }
+        foreach ($id in @('EXEC-EDGESS', 'EXEC-EDGESSFILES', 'EXEC-EDGEPUA')) { (Test-PlApplies -Check (Get-PlCheckById $id)).Reason | Should -BeLike 'Enforced only on PCs joined to a domain*' -Because $id }
+    }
+    It 'judges a baseline service that is not installed: <Id> is <Status>' -TestCases @(
+        # A risk that is not there passes; anything else is N/A, so an audit does not count it as compliant.
+        @{ Id = 'MSB-10621'; Svc = 'MrxSmb10'; Status = 'Pass'; Text = 'The SMB 1.0 client (the MrxSmb10 driver) is not installed on this PC, so there is nothing to switch off.' }
+        @{ Id = 'MSB-11050'; Svc = 'XboxGipSvc'; Status = 'N/A'; Text = 'The Xbox Accessory Management service (XboxGipSvc) is not installed on this PC, so there is nothing to switch off.' }
+        @{ Id = 'MSB-11051'; Svc = 'XboxGipSvc'; Status = 'N/A'; Text = 'The Xbox Accessory Management service (XboxGipSvc) is not installed on this PC, so there is nothing to switch off.' }
+        @{ Id = 'MSB-11056'; Svc = 'XboxNetApiSvc'; Status = 'N/A'; Text = 'The Xbox Live Networking service (XboxNetApiSvc) is not installed on this PC, so there is nothing to switch off.' }
+        @{ Id = 'MSB-11057'; Svc = 'XboxNetApiSvc'; Status = 'N/A'; Text = 'The Xbox Live Networking service (XboxNetApiSvc) is not installed on this PC, so there is nothing to switch off.' }
+    ) {
+        param($Id, $Svc, $Status, $Text)
+        $script:NewOs = [pscustomobject]@{ Build = 19045; Ubr = 6466; Family = 'LTSC'; EditionId = 'EnterpriseS'; DomainJoined = $false; EntraJoined = $false; MdmEnrolled = $false; FactErrors = ''; IsAdmin = $true; ProductType = 1 }
+        Mock Get-PlOsInfo { $script:NewOs }
+        $script:SvcName = $Svc
+        # The key may be there and empty (a value written and removed again); without Type it is no service.
+        Mock Get-PlRegValue { $null } -ParameterFilter { $Path -eq ('HKLM\SYSTEM\CurrentControlSet\Services\' + $script:SvcName) -and $Name -eq 'Type' }
+        $a = Test-PlApplies -Check (Get-PlCheckById $Id)
+        $a.Applies | Should -BeFalse
+        $a.Reason | Should -BeExactly $Text
+        $r = Invoke-PlCheck -Check (Get-PlCheckById $Id) -Inventory $null
+        $r.Status | Should -Be $Status
+        $r.Current | Should -BeExactly $Text
+        # Nothing is offered to write, whichever the status.
+        foreach ($cmd in @(Get-PlCheckCommands -Row $r | Where-Object { $_.Id -in @('Harden', 'Default') })) {
+            [bool]$cmd.Enabled | Should -BeFalse
+            if ($Status -eq 'Pass') { [string]$cmd.Why | Should -BeExactly ('Nothing to change: ' + $Text) } else { [string]$cmd.Why | Should -BeLike 'Does not apply to this PC: *' }
+        }
+        @(New-PlPlan -CheckIds @($Id) -Mode Recommended).Count | Should -Be 0
+        Mock Get-PlRegValue { 1 } -ParameterFilter { $Path -eq ('HKLM\SYSTEM\CurrentControlSet\Services\' + $script:SvcName) -and $Name -eq 'Type' }
+        (Test-PlApplies -Check (Get-PlCheckById $Id)).Applies | Should -BeTrue
+    }
+    It 'fails SVC-SENSE on an onboarded PC whose sensor is not installed' {
+        Mock Test-PlMdeOnboarded { $true }
+        Mock Get-PlServiceTable { @{} }
+        (Invoke-PlCheck -Check (Get-PlCheckById 'SVC-SENSE') -Inventory $null).Status | Should -Be 'Fail'
+    }
+    It 'keeps Pass "(not installed)" for a check that switches off something risky: <_>' -ForEach @('NET-SMB1FEAT', 'NET-WEBCLIENT', 'NET-IIS', 'RA-SSHD', 'RA-REMREG', 'EXEC-PSV2', 'NET-LEGACYFEAT') {
+        foreach ($t in @((Get-PlCheckById $_).targets)) { [bool]$t.absentOk | Should -BeTrue -Because $_ }
+    }
+    It 'gives the baseline its first builds: <Id> from <Build>' -TestCases @(
+        @{ Id = 'MSB-10977'; Build = 16299 }
+        @{ Id = 'MSB-10993'; Build = 16299 }
+        @{ Id = 'MSB-10671'; Build = 15063 }
+        @{ Id = 'MSB-10756'; Build = 15063 }
+        @{ Id = 'MSB-10987'; Build = 17134 }
+        @{ Id = 'MSB-10992'; Build = 18362 }
+        @{ Id = 'MSB-10991'; Build = 17763 }
+        @{ Id = 'DATA-BLPINEXCEPT'; Build = 15063 }
+    ) {
+        param($Id, $Build)
+        [int](Get-PlCheckById $Id).applies.minBuild | Should -Be $Build
+        $script:NewOs = [pscustomobject]@{ Build = 14393; Ubr = 9999; Family = 'LTSC'; EditionId = 'EnterpriseS'; DomainJoined = $false; EntraJoined = $false; MdmEnrolled = $false; FactErrors = ''; IsAdmin = $true; ProductType = 1 }
+        Mock Get-PlOsInfo { $script:NewOs }
+        Mock Get-PlThirdPartyAv { $null }
+        Mock Get-PlMpStatus { [pscustomobject]@{ AMRunningMode = 'Normal' } }
+        (Test-PlApplies -Check (Get-PlCheckById $Id)).Reason | Should -BeLike '*this PC runs build 14393.*'
+    }
+    It 'gives every baseline ASR rule the first build of the curated check of the same rule' {
+        $curated = @{}
+        foreach ($c in @((Get-PlCatalog).checks | Where-Object { $_.cat -eq 'ASR' })) { $curated[([string]@($c.targets)[0].id).ToLowerInvariant()] = [int]$c.applies.minBuild }
+        $n = 0
+        foreach ($c in @((Get-PlCatalog).checks | Where-Object { $_.id -like 'MSB-*' })) {
+            foreach ($t in @($c.targets)) {
+                if ([string]$t.kind -ne 'Registry' -or [string]$t.path -notmatch '(?i)\\ASR\\rules$') { continue }
+                [int]$c.applies.minBuild | Should -Be $curated[([string]$t.name).ToLowerInvariant()] -Because $c.id
+                $n++
+            }
+        }
+        $n | Should -BeGreaterThan 10
+    }
+    It 'leaves a Defender setting this Defender platform does not have: <Case>' -TestCases @(
+        @{ Case = 'none of them'; Props = @{ ExclusionPath = $null }; Id = 'AV-BRUTEFORCE'; Applies = $false }
+        @{ Case = 'the setting is there'; Props = @{ BruteForceProtectionConfiguredState = 0 }; Id = 'AV-BRUTEFORCE'; Applies = $true }
+        @{ Case = 'some of ten parsers'; Props = @{ DisableTlsParsing = $false }; Id = 'AV-NISPARSERS'; Applies = $true }
+    ) {
+        param($Case, $Props, $Id, $Applies)
+        $script:NewOs = [pscustomobject]@{ Build = 19045; Ubr = 6466; Family = 'Pro'; EditionId = 'Professional'; DomainJoined = $false; EntraJoined = $false; MdmEnrolled = $false; FactErrors = ''; IsAdmin = $true; ProductType = 1 }
+        Mock Get-PlOsInfo { $script:NewOs }
+        Mock Get-PlThirdPartyAv { $null }
+        Mock Get-PlMpStatus { [pscustomobject]@{ AMRunningMode = 'Normal' } }
+        $script:NewMp = [pscustomobject]$Props
+        Mock Get-PlMpPreference { $script:NewMp }
+        $a = Test-PlApplies -Check (Get-PlCheckById $Id)
+        $a.Applies | Should -Be $Applies
+        if (-not $Applies) { $a.Reason | Should -BeLike 'Microsoft Defender on this PC does not have the setting BruteForceProtectionConfiguredState; a newer Defender platform*' }
+        Mock Get-PlMpPreference { throw 'Defender is not running' }
+        (Test-PlApplies -Check (Get-PlCheckById $Id)).Applies | Should -BeTrue -Because 'a Defender that cannot be read is said by the check itself'
+    }
+    It 'says N/A for Tamper Protection when this Defender does not report it' {
+        Mock Get-PlMpStatus { [pscustomobject]@{ AMRunningMode = 'Normal' } }
+        $r = Test-PlTamperProtection -Check (Get-PlCheckById 'AV-TAMPER') -Inventory $null
+        $r.Status | Should -Be 'N/A'
+        $r.Current | Should -BeLike 'Microsoft Defender on this PC does not report Tamper Protection; it needs Defender platform 4.18.1906.3*'
+        Mock Get-PlMpStatus { [pscustomobject]@{ AMRunningMode = 'Normal'; IsTamperProtected = $false; TamperProtectionSource = '' } }
+        (Test-PlTamperProtection -Check (Get-PlCheckById 'AV-TAMPER') -Inventory $null).Status | Should -Be 'Fail'
+    }
+    It 'tells an installed service by its Type value' {
+        Mock Get-PlRegValue { 2 } -ParameterFilter { $Name -eq 'Type' }
+        Test-PlServiceInstalled -Name 'MrxSmb10' | Should -BeTrue
+        Mock Get-PlRegValue { $null } -ParameterFilter { $Name -eq 'Type' }
+        Test-PlServiceInstalled -Name 'MrxSmb10' | Should -BeFalse
+    }
+    It 'greys a route to a console or Settings page this PC does not have, with the reason' {
+        $script:NewOs = [pscustomobject]@{ Build = 14393; Ubr = 9999; Family = 'Home'; EditionId = 'Core'; DomainJoined = $false; EntraJoined = $false; MdmEnrolled = $false; FactErrors = ''; IsAdmin = $true; ProductType = 1 }
+        Mock Get-PlOsInfo { $script:NewOs }
+        Mock Test-Path { $false } -ParameterFilter { $LiteralPath -like '*\secpol.msc' -or $LiteralPath -like '*\gpedit.msc' }
+        $abs = Get-PlAbsentRoutes
+        $abs['secpol.msc'] | Should -BeLike 'This edition of Windows (Core) does not have secpol.msc.*'
+        $abs['gpedit.msc'] | Should -Not -BeNullOrEmpty
+        $abs['control:Microsoft.BitLockerDriveEncryption'] | Should -BeLike '*does not have BitLocker Drive Encryption*'
+        $abs['ms-settings:startupapps'] | Should -BeLike 'This Settings page came with Windows 10 1803 (build 17134); this PC runs build 14393*'
+        $abs.ContainsKey('services.msc') | Should -BeFalse
+        $keep = $script:PlAbsentRoutes
+        try {
+            $script:PlAbsentRoutes = $abs
+            $cmd = New-PlRouteCommand -Route @{ l = 'Open Local Security Policy'; t = 'secpol.msc'; x = 'Change it there.' }
+            $cmd.Enabled | Should -BeFalse
+            $cmd.Why | Should -BeExactly $abs['secpol.msc']
+            (New-PlRouteCommand -Route @{ l = 'Open Services'; t = 'services.msc'; x = 'Change it there.' }).Enabled | Should -BeTrue
+        }
+        finally { $script:PlAbsentRoutes = $keep }
+    }
+}
+
+Describe 'PowerShell 7 reads the Windows modules itself, not through the compatibility layer (1.23.0)' {
+    It 'leaves out the module folder of a PowerShell 7 unpacked from its ZIP file, wherever it is' {
+        $home7 = Join-Path ([System.IO.Path]::GetTempPath()) ('pl-pwsh-' + [guid]::NewGuid().ToString('N'))
+        New-Item -ItemType Directory -Path (Join-Path $home7 'Modules') -Force | Out-Null
+        try {
+            [System.IO.File]::WriteAllText((Join-Path $home7 'pwsh.exe'), '')
+            $other = 'C:\Tools\Modules'
+            $r = Get-PlDesktopModulePath -Path ((Join-Path $home7 'Modules') + ';' + $other + ';C:\Windows\system32\WindowsPowerShell\v1.0\Modules') -ShellHome 'C:\Windows\system32\WindowsPowerShell\v1.0'
+            $r | Should -Be ($other + ';C:\Windows\system32\WindowsPowerShell\v1.0\Modules')
+            Get-PlDesktopModulePath -Path 'C:\a<b\Modules' -ShellHome 'C:\W' | Should -Be 'C:\a<b\Modules;C:\W\Modules'
+        }
+        finally { Remove-Item -LiteralPath $home7 -Recurse -Force -ErrorAction SilentlyContinue }
+    }
+    It 'reads a firewall value that came as a number as its name: <Prop> <Value> is <Want>' -ForEach @(
+        @{ Prop = 'Enabled'; Value = 1; Rule = $false; Want = 'True' }
+        @{ Prop = 'Enabled'; Value = 0; Rule = $false; Want = 'False' }
+        @{ Prop = 'LogBlocked'; Value = 2; Rule = $false; Want = 'NotConfigured' }
+        @{ Prop = 'DefaultInboundAction'; Value = 4; Rule = $false; Want = 'Block' }
+        @{ Prop = 'DefaultOutboundAction'; Value = 2; Rule = $false; Want = 'Allow' }
+        @{ Prop = 'DefaultInboundAction'; Value = 0; Rule = $false; Want = 'NotConfigured' }
+        @{ Prop = 'LogMaxSizeKilobytes'; Value = 4096; Rule = $false; Want = '4096' }
+        @{ Prop = 'Enabled'; Value = 'True'; Rule = $false; Want = 'True' }
+        @{ Prop = 'Enabled'; Value = 2; Rule = $true; Want = 'False' }
+        @{ Prop = 'Direction'; Value = 1; Rule = $true; Want = 'Inbound' }
+        @{ Prop = 'Action'; Value = 4; Rule = $true; Want = 'Block' }
+    ) {
+        ConvertTo-PlFwText -Prop $Prop -Value $Value -Rule:$Rule | Should -Be $Want
+    }
+    It 'judges a firewall profile read through the compatibility layer as a native one' {
+        $script:Pl.Cache['FwActive'] = @{ Public = [pscustomobject]@{ Enabled = [uint16]1; DefaultInboundAction = [uint16]4 } }
+        $script:Pl.Cache['FwLocal'] = @{ Public = [pscustomobject]@{ Enabled = [uint16]2; DefaultInboundAction = [uint16]0 } }
+        Mock Get-PlFwProfileTable { if ($Store -eq 'Active') { $script:Pl.Cache['FwActive'] } else { $script:Pl.Cache['FwLocal'] } }
+        $s = Get-PlFwProfileState -Profile 'Public' -Prop 'Enabled'
+        $s.Local | Should -Be 'NotConfigured'
+        $s.Effective | Should -Be 'True'
+        (Get-PlFwProfileState -Profile 'Public' -Prop 'DefaultInboundAction').Effective | Should -Be 'Block'
+    }
+    It 'reads the system mitigations with Windows PowerShell when PowerShell 7 cannot load the module' -Skip:($PSVersionTable.PSEdition -ne 'Core') {
+        Mock Get-ProcessMitigation { throw 'Failed to generate proxies for remote module ''ProcessMitigations''.' }
+        Mock Invoke-PlWinPS { [pscustomobject]@{ ExitCode = 0; Output = @('DEP=NOTSET', 'BottomUp=NOTSET', 'HighEntropy=NOTSET', 'SEHOP=NOTSET', 'CFG=OFF', 'Heap=NOTSET') } }
+        $r = Test-PlSystemMitigations -Check (Get-PlCheckById 'PLAT-MITIGATIONS') -Inventory $null
+        $r.Status | Should -Be 'Fail'
+        $r.Current | Should -Match 'CFG'
+        Should -Invoke Invoke-PlWinPS -Times 1 -Exactly -ParameterFilter { $Command -match 'Get-ProcessMitigation -System' }
+        Mock Invoke-PlWinPS { [pscustomobject]@{ ExitCode = 1; Output = @('Get-ProcessMitigation : The term is not recognized') } }
+        (Test-PlSystemMitigations -Check (Get-PlCheckById 'PLAT-MITIGATIONS') -Inventory $null).Status | Should -Be 'Info'
+    }
+    It 'leaves a failed read of the system mitigations to the error path in Windows PowerShell' -Skip:($PSVersionTable.PSEdition -eq 'Core') {
+        Mock Get-ProcessMitigation { throw 'boom' }
+        Mock Invoke-PlWinPS { throw 'not called' }
+        { Get-PlSystemMitigation } | Should -Throw '*boom*'
+    }
+    It 'loads the Windows CDXML modules natively in PowerShell 7, and nothing in Windows PowerShell' {
+        Mock Import-Module { $null }
+        Mock Get-Module { if ($ListAvailable) { [pscustomobject]@{ Name = $Name } } }
+        Import-PlNativeModule
+        if ($PSVersionTable.PSEdition -eq 'Core') {
+            foreach ($n in @('ConfigDefender', 'NetSecurity', 'ScheduledTasks', 'SmbShare', 'NetTCPIP', 'AppLocker')) {
+                Should -Invoke Import-Module -Times 1 -Exactly -ParameterFilter { $Name -eq $n -and $SkipEditionCheck }
+            }
+            Should -Invoke Import-Module -Times 0 -Exactly -ParameterFilter { $Name -in @('ProcessMitigations', 'BitsTransfer', 'Dism') }
+        }
+        else { Should -Invoke Import-Module -Times 0 -Exactly }
+    }
+    It 'loads no CDXML module through a compatibility session in this PowerShell' -Skip:($PSVersionTable.PSEdition -ne 'Core' -or $env:OS -ne 'Windows_NT') {
+        Import-PlNativeModule
+        foreach ($n in @('ConfigDefender', 'NetSecurity')) { (Get-Module -Name $n).Path | Should -Match '\\System32\\WindowsPowerShell\\v1\.0\\Modules\\' }
+        (Get-Command -Name 'Get-NetFirewallProfile').Module.ModuleType | Should -Not -Be 'Script'
     }
 }

@@ -2,7 +2,7 @@
 """
 Writes the risk catalog (docs/Palisade-RiskCatalog.md and .csv) from gen/catalog.json.
 Same content and layout as `Palisade.ps1 -ListChecks -Format Markdown|Csv`, for reading
-without running PowerShell.
+without running PowerShell. Then writes docs/WINDOWS10-APPLICABILITY.md (tools/export_applicability.py).
 """
 import csv
 import json
@@ -68,6 +68,8 @@ def main():
                         k.get('toggle', ''), k.get('reboot', False), k.get('basis', ''), ' '.join(k.get('refs', [])),
                         k.get('does', ''), k.get('effects', ''), k.get('effBasis', ''), ' '.join(k.get('effRefs', []))])
     print('wrote docs/Palisade-RiskCatalog.md and .csv (%d checks)' % len(checks))
+    import export_applicability
+    export_applicability.main()
 
 
 if __name__ == '__main__':

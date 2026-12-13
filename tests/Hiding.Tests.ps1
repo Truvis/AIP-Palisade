@@ -191,6 +191,86 @@ Describe 'Hiding places: what each part judges (1.15.0)' {
     }
 }
 
+Describe 'Hiding places: what the Windows 10 detections of 1.20.0 added to them' {
+    # ACCT-HIDDEN, NET-PORTPROXY, RA-SHADOW and PERS-SAFEBOOT (1.20.0) read the same places as these checks; what
+    # they read that the hiding places did not came here in 1.22.0 (docs/REVIEW.md, 1.22.0).
+    It 'says whether IP Helper, which applies the port forwarding rules, runs: <Case>' -ForEach @(
+        @{ Case = 'running'; Svc = [pscustomobject]@{ Exists = $true; Status = 'Running'; Start = 'Automatic' }; Text = '^The IP Helper service \(iphlpsvc\), which applies the rules, is Running \(start type Automatic\)\. Removing' }
+        @{ Case = 'stopped'; Svc = [pscustomobject]@{ Exists = $true; Status = 'Stopped'; Start = 'Manual' }; Text = 'is Stopped \(start type Manual\)\. The rules take effect when it starts\. Removing' }
+        @{ Case = 'not installed'; Svc = [pscustomobject]@{ Exists = $false; Status = $null; Start = $null }; Text = 'is not installed: nothing applies them\. Removing' }
+    ) {
+        $script:IpSvc = $Svc
+        Mock Get-PlServiceState { $script:IpSvc }
+        Mock Get-PlRegSubKeyNames { @('v4tov4') } -ParameterFilter { $Path -eq 'HKLM\SYSTEM\CurrentControlSet\Services\PortProxy' }
+        Mock Get-PlRegSubKeyNames { @('tcp') } -ParameterFilter { $Path -like '*\PortProxy\v4tov4' }
+        Mock Get-PlRegValues {
+            [pscustomobject]@{ Name = '127.0.0.1/50999'; Type = 'String'; Data = '127.0.0.1/80' }
+            [pscustomobject]@{ Name = '127.0.0.1/50998'; Type = 'String'; Data = '127.0.0.1/81' }
+        }
+        $items = @(Get-PlHidePortProxy)
+        $items.Count | Should -Be 2
+        foreach ($i in $items) { $i.Detail | Should -Match $Text }
+        Should -Invoke Get-PlServiceState -Times 1 -Exactly
+    }
+    It 'says when a hidden account is a member of Administrators, by its SID or by its path on this PC' {
+        Mock Get-PlLocalUserTable {
+            [pscustomobject]@{ Name = 'support'; SID = 'S-1-5-21-1-2-3-1005'; Disabled = $false }
+            [pscustomobject]@{ Name = 'helpdesk'; SID = 'S-1-5-21-1-2-3-1006'; Disabled = $true }
+            [pscustomobject]@{ Name = 'backup'; SID = 'S-1-5-21-1-2-3-1007'; Disabled = $false }
+        }
+        Mock Get-PlRegValues {
+            [pscustomobject]@{ Name = 'support'; Type = 'DWord'; Data = 0 }
+            [pscustomobject]@{ Name = 'helpdesk'; Type = 'DWord'; Data = 0 }
+            [pscustomobject]@{ Name = 'backup'; Type = 'DWord'; Data = 0 }
+        }
+        # backup is in the group only as a domain account of the same name, which is another account.
+        Mock Get-PlAdminGroupMembers {
+            [pscustomobject]@{ Name = 'support'; Path = 'S-1-5-21-1-2-3-1005' }
+            [pscustomobject]@{ Name = 'helpdesk'; Path = ('WinNT://WORKGROUP/' + $env:COMPUTERNAME + '/helpdesk') }
+            [pscustomobject]@{ Name = 'backup'; Path = 'WinNT://CONTOSO/backup' }
+        }
+        $items = @(Get-PlHideAccounts)
+        @($items | ForEach-Object { '{0}={1}' -f $_.Name, $_.Severity }) | Should -Be @('support=High', 'helpdesk=Medium', 'backup=High')
+        @($items[0].ReasonList) -join ' ' | Should -Match 'and it is a member of Administrators'
+        @($items[1].ReasonList) -join ' ' | Should -Match '\(it is disabled\), and it is a member of Administrators'
+        @($items[2].ReasonList) -join ' ' | Should -Not -Match 'Administrators'
+        Should -Invoke Get-PlAdminGroupMembers -Times 1 -Exactly
+    }
+    It 'reads the shadowing rule of the user policy as well' {
+        Mock Get-PlServiceTable { @{} }
+        Mock Get-PlProfileDirs { @() }
+        Mock Test-PlOnDisk { $false }
+        Mock Get-PlRegValue { '' }
+        Mock Get-PlRegState { [pscustomobject]@{ Exists = $false; Type = ''; Data = $null } }
+        Mock Get-PlRegState { [pscustomobject]@{ Exists = $true; Type = 'DWord'; Data = 1 } } -ParameterFilter { $Path -eq 'HKLM\SOFTWARE\Policies\Microsoft\Windows NT\Terminal Services' -and $Name -eq 'Shadow' }
+        Mock Get-PlRegState { [pscustomobject]@{ Exists = $true; Type = 'DWord'; Data = 4 } } -ParameterFilter { $Path -eq 'HKCU\SOFTWARE\Policies\Microsoft\Windows NT\Terminal Services' -and $Name -eq 'Shadow' }
+        $items = @(Get-PlHideRemote)
+        $items.Count | Should -Be 1
+        $items[0].Name | Should -Be 'Remote Desktop shadowing without consent (4, user policy)'
+        $items[0].Location | Should -Be 'HKCU\SOFTWARE\Policies\Microsoft\Windows NT\Terminal Services [Shadow]'
+        $items[0].Severity | Should -Be 'Medium'
+        $items[0].Actions[0].Title | Should -Be 'Remove the shadowing policy'
+    }
+    It 'judges a Safe Mode service that svchost.exe hosts by its ServiceDll' -Skip:(-not $script:OnWindows) {
+        Mock Test-PlOnDisk { $false }
+        Mock Get-PlRegSubKeyNames { @('EvilSvc', 'WinSvc', 'Netlogon.sys') } -ParameterFilter { $Path -like '*\SafeBoot\Minimal' }
+        Mock Get-PlRegSubKeyNames { @() } -ParameterFilter { $Path -notlike '*\SafeBoot\Minimal' }
+        Mock Get-PlRegValue { $null }
+        Mock Get-PlRegValue { '%SystemRoot%\System32\svchost.exe -k netsvcs -p' } -ParameterFilter { $Name -eq 'ImagePath' -and ($Path -like '*\Services\EvilSvc' -or $Path -like '*\Services\WinSvc') }
+        Mock Get-PlRegValue { 'C:\ProgramData\Evil\evil.dll' } -ParameterFilter { $Path -like '*\Services\EvilSvc\Parameters' -and $Name -eq 'ServiceDll' }
+        Mock Get-PlRegValue { '%SystemRoot%\System32\winsvc.dll' } -ParameterFilter { $Path -like '*\Services\WinSvc' -and $Name -eq 'ServiceDll' }
+        Mock Get-PlRegState { [pscustomobject]@{ Exists = $false; Type = ''; Data = $null } }
+        Mock Get-PlSignatureInfo { [pscustomobject]@{ Origin = 'Windows'; Signer = 'Microsoft Windows' } }
+        Mock Get-PlSignatureInfo { [pscustomobject]@{ Origin = 'Unsigned'; Signer = '' } } -ParameterFilter { $Path -like '*evil.dll' }
+        $items = @(Get-PlHideEarlyBoot)
+        $items.Count | Should -Be 1
+        $items[0].Name | Should -Be 'Safe Mode (Minimal): EvilSvc'
+        $items[0].Path | Should -Be 'C:\ProgramData\Evil\evil.dll'
+        $items[0].Severity | Should -Be 'High'
+        $items[0].FindingText | Should -Be 'PERS-EARLYBOOT'
+    }
+}
+
 Describe 'Hiding places: the helpers that judge what is read (1.15.0)' {
     It 'tells a name one letter away from another' -ForEach @(
         @{ A = 'scvhost.exe'; B = 'svchost.exe'; Want = $true }
@@ -415,7 +495,7 @@ Describe 'Windows 11 detections in the hiding places and user files (1.21.0)' {
     }
 }
 
-Describe 'Streams Windows writes for a streamed file (1.21.1)' -Tag 'Windows' -Skip:(-not $script:OnWindows) {
+Describe 'Streams Windows writes for a streamed file (1.23.1)' -Tag 'Windows' -Skip:(-not $script:OnWindows) {
     BeforeAll {
         # StorageFile.CreateStreamedFileAsync leaves an empty file in the temporary folder with a 32-byte
         # StreamedFileState stream (read on Windows 11 26H2). Three files next to it: the record as Windows
@@ -449,5 +529,47 @@ Describe 'Streams Windows writes for a streamed file (1.21.1)' -Tag 'Windows' -S
             [string]$it[0].Severity | Should -Be 'Medium'
             @($it[0].Findings) | Should -Contain 'PERS-ADS'
         }
+    }
+}
+
+Describe 'BITS jobs in a PowerShell 7 that would read them through the compatibility layer (1.23.0)' {
+    BeforeAll { $script:WasAdmin = $script:Pl.IsAdmin; $script:Pl.IsAdmin = $true }
+    AfterAll { $script:Pl.IsAdmin = $script:WasAdmin }
+    It 'reads the jobs in Windows PowerShell and still flags the program one starts' {
+        Mock Test-PlBitsNative { $false }
+        Mock Get-BitsTransfer { throw 'not called' }
+        $json = '[{"DisplayName":"updater","JobId":"{6C1D2D1E-0000-0000-0000-000000000001}","JobState":"Suspended","OwnerAccount":"PC\\u","CreationTime":"12/12/2026 18:00:00",' +
+            '"NotifyCmdLine":"C:\\Users\\Public\\evil.exe /run","FileList":[{"RemoteName":"https://example.invalid/a.bin","LocalName":"C:\\Users\\Public\\a.bin"}]}]'
+        Mock Invoke-PlWinPS { [pscustomobject]@{ ExitCode = 0; Output = @('', ('PLBITS' + $json)) } }
+        $rows = @(Get-PlHideBits)
+        $rows.Count | Should -Be 1
+        $rows[0].Command | Should -Be 'C:\Users\Public\evil.exe /run'
+        $rows[0].Detail | Should -Match 'https://example\.invalid/a\.bin -> C:\\Users\\Public\\a\.bin'
+        $rows[0].State | Should -Be 'Suspended'
+        @($rows[0].Findings) -join ' ' | Should -Match 'PERS-BITS'
+        Should -Invoke Invoke-PlWinPS -Times 1 -Exactly -ParameterFilter { $Command -match 'Get-BitsTransfer -AllUsers' -and $Command -match 'Remove-TypeData' }
+    }
+    It 'flags a download of a program into a folder users can write, read in Windows PowerShell' {
+        Mock Test-PlBitsNative { $false }
+        $json = '[{"DisplayName":"dl","JobId":"{6C1D2D1E-0000-0000-0000-000000000002}","JobState":"Transferring","OwnerAccount":"PC\\u","CreationTime":"x","NotifyCmdLine":"",' +
+            '"FileList":[{"RemoteName":"https://example.invalid/t.exe","LocalName":"C:\\Users\\Public\\t.exe"}]}]'
+        Mock Invoke-PlWinPS { [pscustomobject]@{ ExitCode = 0; Output = @('PLBITS' + $json) } }
+        @(@(Get-PlHideBits)[0].Findings) -join ' ' | Should -Match 'PERS-BITS'
+    }
+    It 'reads no job and an error from Windows PowerShell as such' {
+        Mock Test-PlBitsNative { $false }
+        Mock Invoke-PlWinPS { [pscustomobject]@{ ExitCode = 0; Output = @('PLBITS[]') } }
+        @(Get-PlHideBits).Count | Should -Be 0
+        Mock Invoke-PlWinPS { [pscustomobject]@{ ExitCode = 1; Output = @('The service cannot be started') } }
+        { Get-PlBitsJob } | Should -Throw '*did not list the BITS jobs*'
+    }
+    It 'reads natively in Windows PowerShell, and in PowerShell 7 only where the module declares Core and was not loaded through the layer' {
+        if ($PSVersionTable.PSEdition -ne 'Core') { Test-PlBitsNative | Should -BeTrue; return }
+        Mock Get-Module { if ($ListAvailable) { [pscustomobject]@{ Version = [version]'2.0'; CompatiblePSEditions = @('Desktop') } } }
+        Test-PlBitsNative | Should -BeFalse
+        Mock Get-Module { if ($ListAvailable) { [pscustomobject]@{ Version = [version]'2.0'; CompatiblePSEditions = @('Core', 'Desktop') } } }
+        Test-PlBitsNative | Should -BeTrue
+        Mock Get-Module { if (-not $ListAvailable) { [pscustomobject]@{ Path = 'C:\Users\u\AppData\Local\Temp\remoteIpMoProxy_BitsTransfer_2.0.0.0_localhost_x\remoteIpMoProxy_BitsTransfer.psm1' } } }
+        Test-PlBitsNative | Should -BeFalse
     }
 }

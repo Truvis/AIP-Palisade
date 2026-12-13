@@ -158,6 +158,28 @@ function Get-PlThirdPartyFirewall {
     return $script:Pl.Cache['ThirdPartyFw']
 }
 
+function Get-PlMissingMpPrefs {
+    <#
+    .SYNOPSIS
+        Returns the Defender preferences a check reads when this Defender has none of them, and nothing otherwise.
+    .DESCRIPTION
+        Get-MpPreference lists every setting the installed Defender platform knows. A check whose settings are all
+        missing from it judges a feature this Defender does not have. When only some are missing the check is
+        judged on the rest, and when Get-MpPreference cannot be read nothing is decided here: the check then says
+        what went wrong.
+    .PARAMETER Check
+        The catalog check, as parsed from the embedded catalog JSON.
+    #>
+    param($Check)
+    $names = @(@(Get-PlList (Get-PlField $Check 'targets')) | Where-Object { [string](Get-PlField $_ 'kind') -eq 'MpPref' } | ForEach-Object { [string](Get-PlField $_ 'name') })
+    if ($names.Count -eq 0) { return @() }
+    try { $p = Get-PlMpPreference } catch { return @() }
+    if ($null -eq $p) { return @() }
+    $gone = @($names | Where-Object { $null -eq $p.PSObject.Properties[$_] })
+    if ($gone.Count -lt $names.Count) { return @() }
+    return $gone
+}
+
 function Test-PlApplies {
     <#
     .SYNOPSIS
@@ -230,13 +252,34 @@ function Test-PlApplies {
             if ($mode -match '(?i)passive') { return @{ Applies = $false; Reason = "Defender running mode: $mode" } }
         }
         catch { }
+        # A setting that this Defender does not have yet: Defender's platform is updated apart from Windows, and the
+        # newer settings (brute-force protection, the network inspection parsers) come with a platform update.
+        $gone = @(Get-PlMissingMpPrefs -Check $Check)
+        if ($gone.Count -gt 0) {
+            return @{ Applies = $false; Reason = ('Microsoft Defender on this PC does not have {0} {1}; a newer Defender platform, which Windows Update installs, brings it.' -f $(if ($gone.Count -eq 1) { 'the setting' } else { 'the settings' }), ($gone -join ', ')) }
+        }
     }
     if ([bool](Get-PlField $a 'windowsFirewall' $false)) {
         $fw = Get-PlThirdPartyFirewall
         if ($fw) { return @{ Applies = $false; Reason = "Third-party firewall is registered and enabled ($fw)" } }
     }
+    # What is missing is named (requiresText), so a check that does not apply says which program, service or
+    # enrolment it needs, as the conditions above name the release or the edition. The sentence is the whole reason:
+    # why says what a release or an edition does instead, which is not what a missing program is about.
+    $need = [string](Get-PlField $a 'requiresText' '')
+    $svc = [string](Get-PlField $a 'service' '')
+    if ($svc -and -not (Test-PlServiceInstalled -Name $svc)) {
+        if (-not $need) { $need = ('The {0} service is not installed on this PC.' -f $svc) }
+        # Status: Pass when the check switches off something risky that is not there (serviceAbsent), N/A otherwise.
+        return @{ Applies = $false; Reason = $need; Status = [string](Get-PlField $a 'serviceAbsent' 'N/A') }
+    }
     $fn = [string](Get-PlField $a 'requiresFn')
-    if ($fn) { if (-not [bool](& $fn)) { return @{ Applies = $false; Reason = 'Required component not present' } } }
+    if ($fn) {
+        if (-not [bool](& $fn)) {
+            if (-not $need) { $need = 'A program this check needs is not installed on this PC.' }
+            return @{ Applies = $false; Reason = $need }
+        }
+    }
     return @{ Applies = $true; Reason = '' }
 }
 
@@ -385,7 +428,12 @@ function Invoke-PlCheck {
     $rows = $null; $unset = $false
     try {
         $ap = Test-PlApplies -Check $Check
-        if (-not $ap.Applies) { Set-PlResultStatus $res 'N/A'; $res.Current = $ap.Reason; return $res }
+        if (-not $ap.Applies) {
+            # A check that does not apply is N/A, or Pass when what it switches off is not installed (Test-PlApplies).
+            $st = 'N/A'
+            if ($ap.ContainsKey('Status') -and [string]$ap.Status) { $st = [string]$ap.Status }
+            Set-PlResultStatus $res $st; $res.Current = $ap.Reason; return $res
+        }
         if ([bool](Get-PlField $Check 'admin' $false) -and -not $script:Pl.IsAdmin) {
             Set-PlResultStatus $res 'NeedsAdmin'; $res.Current = 'Run Palisade elevated to evaluate this check'; return $res
         }
@@ -855,6 +903,10 @@ function Test-PlTamperProtection {
     #>
     param($Check, $Inventory)
     $s = Get-PlMpStatus
+    # An older Defender does not report the property at all: it has no Tamper Protection to turn on.
+    if ($null -ne $s -and $null -eq $s.PSObject.Properties['IsTamperProtected']) {
+        return (New-PlEval 'N/A' 'Microsoft Defender on this PC does not report Tamper Protection; it needs Defender platform 4.18.1906.3 or later, which Windows Update installs.')
+    }
     $src = [string](Get-PlField $s 'TamperProtectionSource' '')
     if ([bool](Get-PlField $s 'IsTamperProtected' $false)) { return (New-PlEval 'Pass' ('On' + $(if ($src) { " (source: $src)" } else { '' }))) }
     return (New-PlEval 'Fail' 'Off' 'Turn on in Windows Security > Virus & threat protection settings > Tamper Protection, or through Intune.')
@@ -1128,6 +1180,72 @@ function Test-PlOfficeInstalled {
     return $false
 }
 
+function Test-PlServiceInstalled {
+    <#
+    .SYNOPSIS
+        Returns $true when a service or driver is registered on this PC.
+    .DESCRIPTION
+        Registered means its key under HKLM\SYSTEM\CurrentControlSet\Services has the Type value that every
+        installed service and driver has. Removing a Windows feature removes that, while a key left empty (by a
+        tool that wrote a single value there, for one) is not an installed service.
+    .PARAMETER Name
+        Service or driver name.
+    #>
+    param([string]$Name)
+    return ($null -ne (Get-PlRegValue -Path ('HKLM\SYSTEM\CurrentControlSet\Services\' + $Name) -Name 'Type' -Default $null))
+}
+
+function Test-PlEdgeInstalled {
+    <#
+    .SYNOPSIS
+        Returns $true when Microsoft Edge (the Chromium browser) is installed.
+    .DESCRIPTION
+        Looks for msedge.exe where its installer registers it (App Paths) and in its two install folders.
+        Windows 10 Enterprise LTSC 2019 and earlier LTSB releases come without it.
+    #>
+    $p = [string](Get-PlRegValue -Path 'HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\msedge.exe' -Name '' -Default '')
+    if ($p -and (Test-Path -LiteralPath $p.Trim('"') -PathType Leaf)) { return $true }
+    foreach ($root in @(${env:ProgramFiles(x86)}, $env:ProgramFiles)) {
+        if ($root -and (Test-Path -LiteralPath (Join-Path $root 'Microsoft\Edge\Application\msedge.exe') -PathType Leaf)) { return $true }
+    }
+    return $false
+}
+
+function Test-PlWslStoreInstalled {
+    <#
+    .SYNOPSIS
+        Returns $true when WSL from the Microsoft Store (the WSL package, not the Windows feature) is installed.
+    .DESCRIPTION
+        Only that package reads the WSL policies under HKLM\SOFTWARE\Policies\WSL. It installs wsl.exe under
+        Program Files\WSL and registers the package MicrosoftCorporationII.WindowsSubsystemForLinux; the
+        wsl.exe in System32 belongs to Windows and is there without it.
+    #>
+    foreach ($root in @($env:ProgramFiles, ${env:ProgramW6432})) {
+        if ($root -and (Test-Path -LiteralPath (Join-Path $root 'WSL\wsl.exe') -PathType Leaf)) { return $true }
+    }
+    $repo = 'HKLM\SOFTWARE\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\PackageRepository\Packages'
+    foreach ($n in @(Get-PlRegSubKeyNames -Path $repo)) {
+        if ([string]$n -match '(?i)^MicrosoftCorporationII\.WindowsSubsystemForLinux_') { return $true }
+    }
+    return $false
+}
+
+function Test-PlMdeOnboarded {
+    <#
+    .SYNOPSIS
+        Returns $true when this PC is onboarded to Microsoft Defender for Endpoint, or set up to be.
+    .DESCRIPTION
+        Onboarded: OnboardingState 1 under Windows Advanced Threat Protection\Status. Set up to be: the
+        onboarding policy (OnboardingInfo) is there, written by Group Policy, Intune or the onboarding script; a PC
+        with it whose sensor does not run is the case SVC-SENSE is for. The Sense service itself is part of
+        Windows 10 and stays stopped on a PC that is not onboarded.
+    #>
+    $st = Get-PlRegValue -Path 'HKLM\SOFTWARE\Microsoft\Windows Advanced Threat Protection\Status' -Name 'OnboardingState' -Default $null
+    if ($null -ne $st -and [string]$st -eq '1') { return $true }
+    $info = [string](Get-PlRegValue -Path 'HKLM\SOFTWARE\Policies\Microsoft\Windows Advanced Threat Protection' -Name 'OnboardingInfo' -Default '')
+    return [bool]$info
+}
+
 function Test-PlPwsh7Installed {
     <#
     .SYNOPSIS
@@ -1224,8 +1342,12 @@ function Test-PlLaps {
     $active = $working[0]
     $why = $why + "`r`n" + $about
     $more = ''
-    $others = @($set | Where-Object { $_.Path -ne $active.Path })
-    if ($others.Count -gt 0) { $more = ' Also set, and ignored while this one is: ' + ((@($others | ForEach-Object { $_.Name })) -join ', ') + '.' }
+    # A root after the one in force is ignored by Windows LAPS; a root nothing on this PC applies is only values,
+    # wherever it stands in the order, and the text says which is which.
+    $ignored = @($working | Select-Object -Skip 1 | ForEach-Object { $_.Name })
+    $idle = @($set | Where-Object { -not $_.Works } | ForEach-Object { $_.Name })
+    if ($ignored.Count -gt 0) { $more = ' Also set, and ignored while this one is: ' + ($ignored -join ', ') + '.' }
+    if ($idle.Count -gt 0) { $more += ' Also set, and applied by nothing on this PC: ' + ($idle -join ', ') + '.' }
     $os = Get-PlOsInfo
     $ad = [bool]$os.DomainJoined
     $entra = [bool]$os.EntraJoined
@@ -1768,6 +1890,37 @@ function Test-PlBcd {
     return (New-PlEval 'Fail' ($bad -join '; ') ('Fix with bcdedit /set {current} <option> off (recoveryenabled yes, bootstatuspolicy displayallfailures), then restart. ' + $how) 'Changed')
 }
 
+function Get-PlSystemMitigation {
+    <#
+    .SYNOPSIS
+        Reads the system-wide exploit mitigations (Get-ProcessMitigation -System), or $null when this Windows
+        cannot.
+    .DESCRIPTION
+        The ProcessMitigations module is .NET Framework code, which PowerShell 7 runs itself only from Windows
+        10 1903. Before that it loads it through the Windows PowerShell compatibility layer, where the import
+        fails ("Failed to generate proxies"). In PowerShell 7 a read that fails is made again in a Windows
+        PowerShell 5.1 child process, which gives the six values the check reads. Windows 10 1607 has no such
+        module in either PowerShell: $null.
+    #>
+    if (Get-Command -Name 'Get-ProcessMitigation' -ErrorAction SilentlyContinue) {
+        try { return (Get-ProcessMitigation -System -ErrorAction Stop) }
+        catch {
+            if ([string]$PSVersionTable.PSEdition -ne 'Core') { throw }
+            Write-PlLog ('Get-ProcessMitigation failed in this PowerShell ({0}); reading it with Windows PowerShell.' -f $_.Exception.Message) 'Warn'
+        }
+    }
+    elseif ([string]$PSVersionTable.PSEdition -ne 'Core') { return $null }
+    $cmd = "`$ErrorActionPreference='Stop'; `$m = Get-ProcessMitigation -System; " +
+        "'DEP=' + `$m.DEP.Enable; 'BottomUp=' + `$m.ASLR.BottomUp; 'HighEntropy=' + `$m.ASLR.HighEntropy; " +
+        "'SEHOP=' + `$m.SEHOP.Enable; 'CFG=' + `$m.CFG.Enable; 'Heap=' + `$m.Heap.TerminateOnError"
+    $r = Invoke-PlWinPS -Command $cmd
+    $v = (New-PlMap)
+    foreach ($line in @($r.Output)) { if ([string]$line -match '^(\w+)=(\w*)$') { $v[$Matches[1]] = $Matches[2] } }
+    if ($r.ExitCode -ne 0 -or $v.Count -ne 6) { return $null }
+    return @{ DEP = @{ Enable = $v.DEP }; ASLR = @{ BottomUp = $v.BottomUp; HighEntropy = $v.HighEntropy }
+        SEHOP = @{ Enable = $v.SEHOP }; CFG = @{ Enable = $v.CFG }; Heap = @{ TerminateOnError = $v.Heap } }
+}
+
 function Test-PlSystemMitigations {
     <#
     .SYNOPSIS
@@ -1778,8 +1931,8 @@ function Test-PlSystemMitigations {
         The inventory collected by this scan, or $null when the scan skipped it.
     #>
     param($Check, $Inventory)
-    if (-not (Get-Command -Name 'Get-ProcessMitigation' -ErrorAction SilentlyContinue)) { return (New-PlEval 'Info' 'Get-ProcessMitigation is not available in this PowerShell host') }
-    $m = Get-ProcessMitigation -System -ErrorAction Stop
+    $m = Get-PlSystemMitigation
+    if ($null -eq $m) { return (New-PlEval 'Info' 'Get-ProcessMitigation is not available in this PowerShell host') }
     $probe = [ordered]@{
         'DEP'            = (Get-PlField (Get-PlField $m 'DEP') 'Enable')
         'ASLR BottomUp'  = (Get-PlField (Get-PlField $m 'ASLR') 'BottomUp')
@@ -2131,123 +2284,6 @@ function Test-PlLsassDumpConfig {
     return (New-PlEval 'Pass' 'No dump of lsass.exe is set up' '' 'Default')
 }
 
-function Test-PlHiddenAccounts {
-    <#
-    .SYNOPSIS
-        Evaluates whether accounts are hidden from the sign-in screen through Winlogon SpecialAccounts UserList.
-    .DESCRIPTION
-        Each DWORD value 0 under the UserList key hides the account of that name. An enabled local account that
-        is hidden fails; a disabled one, or a name that is no local account, is a warning.
-    .PARAMETER Check
-        The catalog check, as parsed from the embedded catalog JSON.
-    .PARAMETER Inventory
-        The inventory collected by this scan, or $null when the scan skipped it.
-    #>
-    param($Check, $Inventory)
-    $k = 'HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon\SpecialAccounts\UserList'
-    $hidden = @(Get-PlRegValues -Path $k | Where-Object { [string]$_.Type -eq 'DWord' -and (ConvertTo-PlFlagNumber $_.Data) -eq 0 })
-    if ($hidden.Count -eq 0) { return (New-PlEval 'Pass' 'No account is hidden from the sign-in screen' '' 'Default') }
-    $users = @()
-    try { $users = @(Get-PlLocalUserTable) } catch { }
-    $admins = @()
-    try { $admins = @(Get-PlAdminGroupMembers) } catch { }
-    $fail = New-Object System.Collections.Generic.List[string]
-    $warn = New-Object System.Collections.Generic.List[string]
-    foreach ($v in $hidden) {
-        $n = [string]$v.Name
-        $u = $null
-        foreach ($x in $users) { if ([string]::Equals([string]$x.Name, $n, [StringComparison]::OrdinalIgnoreCase)) { $u = $x; break } }
-        if ($null -eq $u) { $warn.Add($n + ': hidden, but no local account has this name (a leftover, or a domain or Microsoft account)'); continue }
-        $sid = [string]$u.SID
-        $isAdmin = $false
-        foreach ($m in $admins) {
-            $p = [string]$m.Path
-            if (($sid -and [string]::Equals($p, $sid, [StringComparison]::OrdinalIgnoreCase)) -or $p.EndsWith('/' + $n, [StringComparison]::OrdinalIgnoreCase)) { $isAdmin = $true; break }
-        }
-        $state = 'enabled'
-        if ([bool]$u.Disabled) { $state = 'disabled' }
-        $line = '{0} ({1}, {2})' -f $n, $sid, $state
-        if ($isAdmin) { $line += ', member of Administrators' }
-        if ([bool]$u.Disabled) { $warn.Add($line) } else { $fail.Add($line) }
-    }
-    $detail = ((@($fail) + @($warn)) -join "`r`n") + "`r`n" + 'Key: ' + $k
-    if ($fail.Count -gt 0) { return (New-PlEval 'Fail' ('{0} hidden account(s), {1} of them enabled' -f $hidden.Count, $fail.Count) $detail 'Changed') }
-    return (New-PlEval 'Warn' ('{0} hidden account(s), none enabled' -f $hidden.Count) $detail 'Changed')
-}
-
-function Test-PlPortProxy {
-    <#
-    .SYNOPSIS
-        Evaluates whether netsh interface portproxy forwards ports, from the rules kept in the registry.
-    .DESCRIPTION
-        Each rule is a value under PortProxy\<v4tov4|v4tov6|v6tov4|v6tov6>\tcp: its name is the listen address
-        and port, its data the address and port it forwards to. The IP Helper service applies them.
-    .PARAMETER Check
-        The catalog check, as parsed from the embedded catalog JSON.
-    .PARAMETER Inventory
-        The inventory collected by this scan, or $null when the scan skipped it.
-    #>
-    param($Check, $Inventory)
-    $base = 'HKLM\SYSTEM\CurrentControlSet\Services\PortProxy'
-    $rules = New-Object System.Collections.Generic.List[string]
-    foreach ($m in @('v4tov4', 'v4tov6', 'v6tov4', 'v6tov6')) {
-        foreach ($v in @(Get-PlRegValues -Path ($base + '\' + $m + '\tcp'))) {
-            $rules.Add(('{0}: listens on {1}, forwards to {2}' -f $m, [string]$v.Name, [string]$v.Data))
-        }
-    }
-    if ($rules.Count -eq 0) { return (New-PlEval 'Pass' 'No port forwarding rules' '' 'Default') }
-    $svc = $null
-    try { $svc = Get-PlServiceState -Name 'iphlpsvc' } catch { }
-    $note = 'IP Helper (iphlpsvc), which applies the rules, could not be read.'
-    if ($null -ne $svc -and [bool]$svc.Exists) {
-        $note = 'IP Helper (iphlpsvc), which applies the rules: {0}, start type {1}.' -f [string]$svc.Status, [string]$svc.Start
-        if ([string]$svc.Status -ne 'Running') { $note += ' The rules are not applied while it is stopped.' }
-    }
-    return (New-PlEval 'Warn' ('{0} port forwarding rule(s)' -f $rules.Count) (($rules -join "`r`n") + "`r`n" + $note) 'Changed')
-}
-
-function Test-PlRdpShadow {
-    <#
-    .SYNOPSIS
-        Evaluates which Remote Desktop shadowing rule applies and whether it asks the user.
-    .DESCRIPTION
-        The computer policy wins, then the user policy of the user running the scan, then the RDP-Tcp connection
-        setting; with none of them, Windows asks for the user's permission (1). Values: 0 no remote control,
-        1 full control with permission, 2 full control without, 3 view with permission, 4 view without.
-    .PARAMETER Check
-        The catalog check, as parsed from the embedded catalog JSON.
-    .PARAMETER Inventory
-        The inventory collected by this scan, or $null when the scan skipped it.
-    #>
-    param($Check, $Inventory)
-    $names = @('no remote control', 'full control with the user''s permission', 'full control without the user''s permission', 'view with the user''s permission', 'view without the user''s permission')
-    $sources = @(
-        @{ Label = 'the computer policy'; Path = 'HKLM\SOFTWARE\Policies\Microsoft\Windows NT\Terminal Services' },
-        @{ Label = 'the user policy'; Path = 'HKCU\SOFTWARE\Policies\Microsoft\Windows NT\Terminal Services' },
-        @{ Label = 'the RDP-Tcp connection setting'; Path = 'HKLM\SYSTEM\CurrentControlSet\Control\Terminal Server\WinStations\RDP-Tcp' }
-    )
-    $found = @()
-    foreach ($s in $sources) {
-        $st = Get-PlRegState -Path $s.Path -Name 'Shadow'
-        if ($st.Exists) { $found += [pscustomobject]@{ Label = $s.Label; Path = $s.Path; Value = (ConvertTo-PlFlagNumber $st.Data); Raw = [string]$st.Data } }
-    }
-    $say = { param($v) if ($null -ne $v -and $v -ge 0 -and $v -le 4) { $names[[int]$v] } else { 'unknown value' } }
-    $eff = 1
-    $from = 'the Windows default'
-    if ($found.Count -gt 0) { $eff = $found[0].Value; $from = $found[0].Label }
-    $current = '{0} ({1}, from {2})' -f $eff, (& $say $eff), $from
-    $detail = (@($found | ForEach-Object { '{0}: {1}\Shadow = {2} ({3})' -f $_.Label, $_.Path, $_.Raw, (& $say $_.Value) }) -join "`r`n")
-    if ($eff -eq 2 -or $eff -eq 4) { return (New-PlEval 'Fail' $current ($detail + "`r`n" + 'Shadowing without the user''s permission lets anyone with access watch or take over a session silently.') 'Changed') }
-    if ($null -eq $eff -or $eff -lt 0 -or $eff -gt 4) { return (New-PlEval 'Warn' $current $detail 'Changed') }
-    $later = @($found | Select-Object -Skip 1 | Where-Object { $_.Value -eq 2 -or $_.Value -eq 4 })
-    if ($later.Count -gt 0) {
-        return (New-PlEval 'Warn' $current ($detail + "`r`n" + ('{0} allows shadowing without permission; it applies as soon as the settings above it are removed.' -f $later[0].Label)) 'Changed')
-    }
-    $def = 'Changed'
-    if ($found.Count -eq 0 -or ($found.Count -eq 1 -and $found[0].Label -eq 'the RDP-Tcp connection setting' -and $eff -eq 1)) { $def = 'Default' }
-    return (New-PlEval 'Pass' $current $detail $def)
-}
-
 function Test-PlDriftSetting {
     <#
     .SYNOPSIS
@@ -2365,80 +2401,6 @@ function Test-PlJournalDrift {
     if (-not $j.OwnerTrusted -or -not $j.ChainOk) { return (New-PlEval 'Warn' ('The journal fails its integrity check; {0} settings checked still hold' -f $held) $detail) }
     if ($checked -eq 0) { return (New-PlEval 'N/A' 'Palisade has not changed a setting on this PC' $detail) }
     return (New-PlEval 'Pass' ('All {0} settings Palisade changed still hold' -f $held) $detail)
-}
-
-function Get-PlSafeBootEntries {
-    <#
-    .SYNOPSIS
-        Lists the services and drivers of the Safe Mode lists that start a program, with the program's path.
-    .DESCRIPTION
-        Reads the subkeys of SafeBoot\Minimal and SafeBoot\Network. A subkey names a service, a driver, a driver
-        group or a device class (a GUID); only names that are an installed service or driver with an ImagePath
-        or a ServiceDll start a program. One row per name, with the lists it is in.
-    #>
-    $root = 'HKLM\SYSTEM\CurrentControlSet\Control\SafeBoot'
-    $svcRoot = 'HKLM\SYSTEM\CurrentControlSet\Services'
-    $rows = New-PlOrderedMap
-    foreach ($list in @('Minimal', 'Network')) {
-        foreach ($name in @(Get-PlRegSubKeyNames -Path ($root + '\' + $list))) {
-            $n = [string]$name
-            if ($n.StartsWith('{', [StringComparison]::Ordinal)) { continue }
-            $k = $n.ToUpperInvariant()
-            if ($rows.Contains($k)) { $rows[$k].Lists += ', ' + $list; continue }
-            $key = $svcRoot + '\' + $n
-            if (-not (Test-PlRegKey -Path $key)) { continue }
-            $dll = [string](Get-PlRegValue -Path ($key + '\Parameters') -Name 'ServiceDll')
-            if (-not $dll) { $dll = [string](Get-PlRegValue -Path $key -Name 'ServiceDll') }
-            $image = [string](Get-PlRegValue -Path $key -Name 'ImagePath')
-            if (-not $image -and -not $dll) { continue }
-            $cmd = $image
-            if ($dll) { $cmd = $dll }
-            $file = Resolve-PlBarePath -Path (Get-PlExecutablePath -Command $cmd)
-            $rows[$k] = [pscustomobject]@{ Name = $n; Lists = $list; Key = $root + '\' + $list + '\' + $n; File = $file }
-        }
-    }
-    return @($rows.Values)
-}
-
-function Test-PlSafeBootServices {
-    <#
-    .SYNOPSIS
-        Checks that only Windows programs start in Safe Mode (ATT&CK T1688, Safe Mode Boot).
-    .DESCRIPTION
-        Fail for a service or driver in a Safe Mode list whose program is unsigned or has a broken signature;
-        Warn for one signed by another publisher (security software adds itself on purpose), one whose program
-        is missing or whose signature could not be verified; Pass when every program is part of Windows or
-        signed by Microsoft.
-    .PARAMETER Check
-        The catalog check.
-    .PARAMETER Inventory
-        Not used.
-    #>
-    param($Check, $Inventory)
-    $entries = @(Get-PlSafeBootEntries)
-    $files = @($entries | ForEach-Object { [string]$_.File } | Where-Object { $_ } | Select-Object -Unique)
-    if ($files.Count -gt 0) { try { Invoke-PlSignaturePrefetch -Paths $files } catch { } }
-    $bad = New-Object System.Collections.Generic.List[string]
-    $review = New-Object System.Collections.Generic.List[string]
-    foreach ($e in $entries) {
-        $sig = Get-PlSignatureInfo -Path ([string]$e.File)
-        $origin = [string]$sig.Origin
-        if ($origin -in @('Windows', 'Microsoft')) { continue }
-        $line = '{0} (Safe Mode list {1}): {2}' -f $e.Name, $e.Lists, $e.File
-        switch ($origin) {
-            'Unsigned' { $bad.Add($line + ' - not signed') }
-            'Invalid' { $bad.Add($line + ' - the signature is not valid') }
-            'Missing' { $review.Add($line + ' - the program is not on disk (a leftover, or removed after use)') }
-            { $_ -in @('ThirdParty', 'ThirdParty-WHQL') } { $review.Add($line + ' - signed by ' + [string]$sig.Signer) }
-            default { $review.Add($line + ' - the signature could not be verified') }
-        }
-    }
-    $lines = @($bad) + @($review)
-    if ($lines.Count -gt 0) { $lines += ('Keys under HKLM\SYSTEM\CurrentControlSet\Control\SafeBoot; {0} programs in the lists in all.' -f $entries.Count) }
-    $detail = $lines -join "`r`n"
-    if ($bad.Count -gt 0) { return (New-PlEval 'Fail' ('{0} program(s) that are not part of Windows start in Safe Mode, {1} of them unsigned or badly signed' -f ($bad.Count + $review.Count), $bad.Count) $detail 'Changed') }
-    if ($review.Count -gt 0) { return (New-PlEval 'Warn' ('{0} program(s) that are not part of Windows start in Safe Mode' -f $review.Count) $detail 'Changed') }
-    return (New-PlEval 'Pass' ('All {0} programs in the Safe Mode lists are part of Windows' -f $entries.Count) '' 'Default')
 }
 
 function Test-PlHiveAcl {

@@ -1,13 +1,12 @@
 #Requires -Modules @{ ModuleName = 'Pester'; ModuleVersion = '5.5.0'; MaximumVersion = '5.999.999' }
 <#
     The detections added in 1.20.0 (docs/RESEARCH-1.20.md, section 11): Restricted Admin logons, dumps of LSASS
-    through crash reporting, accounts hidden from the sign-in screen, port forwarding rules, Remote Desktop
-    shadowing, drift of the settings Palisade applied and services that start in Safe Mode. BITS jobs that
-    start a program are PERS-BITS of the Hiding places part (1.15.0, tests/Hiding.Tests.ps1).
+    through crash reporting and drift of the settings Palisade applied. Hidden accounts, port forwarding, Remote
+    Desktop shadowing, Safe Mode services and BITS jobs are the hiding places of 1.15.0 (tests/Hiding.Tests.ps1).
 
-    The registry, the local accounts, the services and the change journal are mocked: everything here runs on
-    Windows PowerShell 5.1 and PowerShell 7 and changes nothing on the PC. The same conditions were also made
-    for real on the test PC and scanned (docs/REVIEW.md, 1.20.0).
+    The registry, the services and the change journal are mocked: everything here runs on Windows PowerShell 5.1
+    and PowerShell 7 and changes nothing on the PC. The same conditions were also made for real on the test PC
+    and scanned (docs/REVIEW.md, 1.20.0).
 
         python3 tools/build.py
         Invoke-Pester -Path ./tests/Detections.Tests.ps1 -Output Detailed
@@ -156,127 +155,6 @@ Describe 'Dumps of LSASS through crash reporting' {
     }
 }
 
-Describe 'Accounts hidden from the sign-in screen' {
-    BeforeAll {
-        Mock Get-PlRegValues { @($script:Values) }
-        Mock Get-PlLocalUserTable {
-            [pscustomobject]@{ Name = 'support'; SID = 'S-1-5-21-1-2-3-1005'; Disabled = $false }
-            [pscustomobject]@{ Name = 'Guest'; SID = 'S-1-5-21-1-2-3-501'; Disabled = $true }
-            [pscustomobject]@{ Name = 'kiosk'; SID = 'S-1-5-21-1-2-3-1006'; Disabled = $false }
-        }
-        Mock Get-PlAdminGroupMembers { [pscustomobject]@{ Name = 'support'; Path = 'WinNT://WORKGROUP/TESTPC/support' } }
-    }
-    BeforeEach { Set-TestOs; $script:Values = @() }
-
-    It 'passes with no UserList values' {
-        (Test-PlHiddenAccounts -Check $null -Inventory $null).Status | Should -Be 'Pass'
-    }
-
-    It 'ignores accounts that are listed with 1 (shown)' {
-        $script:Values = @([pscustomobject]@{ Name = 'support'; Type = 'DWord'; Data = 1 })
-        (Test-PlHiddenAccounts -Check $null -Inventory $null).Status | Should -Be 'Pass'
-    }
-
-    It 'fails for an enabled hidden account and says it is an administrator' {
-        $script:Values = @([pscustomobject]@{ Name = 'support'; Type = 'DWord'; Data = 0 })
-        $r = Test-PlHiddenAccounts -Check $null -Inventory $null
-        $r.Status | Should -Be 'Fail'
-        $r.Detail | Should -Match 'support \(S-1-5-21-1-2-3-1005, enabled\), member of Administrators'
-    }
-
-    It 'fails for an enabled hidden account that is not an administrator' {
-        $script:Values = @([pscustomobject]@{ Name = 'KIOSK'; Type = 'DWord'; Data = 0 })
-        $r = Test-PlHiddenAccounts -Check $null -Inventory $null
-        $r.Status | Should -Be 'Fail'
-        $r.Detail | Should -Not -Match 'Administrators'
-    }
-
-    It 'warns for a disabled account and for a name that is no local account' {
-        $script:Values = @([pscustomobject]@{ Name = 'Guest'; Type = 'DWord'; Data = 0 }, [pscustomobject]@{ Name = 'ghost'; Type = 'DWord'; Data = 0 })
-        $r = Test-PlHiddenAccounts -Check $null -Inventory $null
-        $r.Status | Should -Be 'Warn'
-        $r.Current | Should -Be '2 hidden account(s), none enabled'
-        $r.Detail | Should -Match 'ghost: hidden, but no local account has this name'
-    }
-}
-
-Describe 'Port forwarding rules' {
-    BeforeAll {
-        Mock Get-PlRegValues { @($script:Rules[$Path]) | Where-Object { $_ } }
-        Mock Get-PlServiceState { [pscustomobject]@{ Exists = $true; Start = 'Automatic'; Status = $script:IpHelper } }
-    }
-    BeforeEach { Set-TestOs; $script:Rules = @{}; $script:IpHelper = 'Running' }
-
-    It 'passes with no rules' {
-        (Test-PlPortProxy -Check $null -Inventory $null).Status | Should -Be 'Pass'
-    }
-
-    It 'warns for each rule and names the listen and forward addresses' {
-        $script:Rules['HKLM\SYSTEM\CurrentControlSet\Services\PortProxy\v4tov4\tcp'] = @([pscustomobject]@{ Name = '127.0.0.1/50999'; Type = 'String'; Data = '127.0.0.1/80' })
-        $script:Rules['HKLM\SYSTEM\CurrentControlSet\Services\PortProxy\v6tov4\tcp'] = @([pscustomobject]@{ Name = '::/3389'; Type = 'String'; Data = '10.0.0.5/3389' })
-        $r = Test-PlPortProxy -Check $null -Inventory $null
-        $r.Status | Should -Be 'Warn'
-        $r.Current | Should -Be '2 port forwarding rule(s)'
-        $r.Detail | Should -Match 'v4tov4: listens on 127\.0\.0\.1/50999, forwards to 127\.0\.0\.1/80'
-        $r.Detail | Should -Match 'v6tov4: listens on ::/3389'
-        $r.Detail | Should -Match 'Running, start type Automatic'
-    }
-
-    It 'says when IP Helper is stopped' {
-        $script:Rules['HKLM\SYSTEM\CurrentControlSet\Services\PortProxy\v4tov4\tcp'] = @([pscustomobject]@{ Name = '0.0.0.0/8080'; Type = 'String'; Data = '10.0.0.5/80' })
-        $script:IpHelper = 'Stopped'
-        (Test-PlPortProxy -Check $null -Inventory $null).Detail | Should -Match 'not applied while it is stopped'
-    }
-}
-
-Describe 'Remote Desktop shadowing' {
-    BeforeAll {
-        Mock Get-PlRegState { New-TestRegState $script:Reg[$Path + '|' + $Name] }
-        $script:Pol = 'HKLM\SOFTWARE\Policies\Microsoft\Windows NT\Terminal Services|Shadow'
-        $script:UserPol = 'HKCU\SOFTWARE\Policies\Microsoft\Windows NT\Terminal Services|Shadow'
-        $script:Tcp = 'HKLM\SYSTEM\CurrentControlSet\Control\Terminal Server\WinStations\RDP-Tcp|Shadow'
-    }
-    BeforeEach { Set-TestOs; $script:Reg = @{} }
-
-    It 'passes with the Windows default (full control with permission)' {
-        $script:Reg[$script:Tcp] = 1
-        $r = Test-PlRdpShadow -Check $null -Inventory $null
-        $r.Status | Should -Be 'Pass'
-        $r.Current | Should -Be "1 (full control with the user's permission, from the RDP-Tcp connection setting)"
-        $r.DefaultState | Should -Be 'Default'
-    }
-
-    It 'fails for shadowing without permission set by policy' -ForEach @(@{ v = 2 }, @{ v = 4 }) {
-        $script:Reg[$script:Tcp] = 1
-        $script:Reg[$script:Pol] = $v
-        $r = Test-PlRdpShadow -Check $null -Inventory $null
-        $r.Status | Should -Be 'Fail'
-        $r.Current | Should -Match ('^{0} \(.*without the user''s permission, from the computer policy\)$' -f $v)
-    }
-
-    It 'fails for shadowing without permission in the user policy when no computer policy is set' {
-        $script:Reg[$script:UserPol] = 4
-        (Test-PlRdpShadow -Check $null -Inventory $null).Current | Should -Match 'from the user policy'
-        (Test-PlRdpShadow -Check $null -Inventory $null).Status | Should -Be 'Fail'
-    }
-
-    It 'lets the computer policy win, and warns about the value under it' {
-        $script:Reg[$script:Pol] = 0
-        $script:Reg[$script:Tcp] = 2
-        $r = Test-PlRdpShadow -Check $null -Inventory $null
-        $r.Status | Should -Be 'Warn'
-        $r.Current | Should -Match '^0 \(no remote control, from the computer policy\)$'
-        $r.Detail | Should -Match 'the RDP-Tcp connection setting allows shadowing without permission'
-    }
-
-    It 'passes for view with permission' {
-        $script:Reg[$script:Pol] = 3
-        $r = Test-PlRdpShadow -Check $null -Inventory $null
-        $r.Status | Should -Be 'Pass'
-        $r.DefaultState | Should -Be 'Changed'
-    }
-}
-
 Describe 'Drift of the settings Palisade applied' {
     BeforeAll {
         $script:SmbGuest = @((Get-PlCheckById 'NET-SMBGUEST').targets)[0]
@@ -390,77 +268,9 @@ Describe 'Drift of the settings Palisade applied' {
     }
 }
 
-Describe 'Programs that start in Safe Mode' {
-    BeforeAll {
-        Mock Invoke-PlSignaturePrefetch { $null }
-        Mock Get-PlSignatureInfo { $script:Sig[[string]$Path] }
-    }
-    BeforeEach {
-        Set-TestOs
-        $script:Sig = @{
-            'C:\Windows\system32\svchost.exe' = [pscustomobject]@{ Origin = 'Windows'; Signer = 'Microsoft Windows'; Status = 'Valid' }
-            'C:\ProgramData\Microsoft\Windows Defender\Platform\MsMpEng.exe' = [pscustomobject]@{ Origin = 'Microsoft'; Signer = 'Microsoft Corporation'; Status = 'Valid' }
-            'C:\Users\Public\locker.exe' = [pscustomobject]@{ Origin = 'Unsigned'; Signer = ''; Status = 'NotSigned' }
-            'C:\Program Files\Vendor\av.exe' = [pscustomobject]@{ Origin = 'ThirdParty'; Signer = 'Vendor Ltd'; Status = 'Valid' }
-            'C:\Windows\Temp\gone.exe' = [pscustomobject]@{ Origin = 'Missing'; Signer = ''; Status = 'Missing' }
-        }
-    }
-
-    It 'passes when every program is part of Windows or signed by Microsoft' {
-        Mock Get-PlSafeBootEntries { @(
-            [pscustomobject]@{ Name = 'EventLog'; Lists = 'Minimal, Network'; Key = 'k'; File = 'C:\Windows\system32\svchost.exe' },
-            [pscustomobject]@{ Name = 'WinDefend'; Lists = 'Minimal'; Key = 'k'; File = 'C:\ProgramData\Microsoft\Windows Defender\Platform\MsMpEng.exe' }) }
-        $r = Test-PlSafeBootServices -Check $null -Inventory $null
-        $r.Status | Should -Be 'Pass'
-        $r.Current | Should -Be 'All 2 programs in the Safe Mode lists are part of Windows'
-    }
-
-    It 'fails for an unsigned program and lists the other ones to review' {
-        Mock Get-PlSafeBootEntries { @(
-            [pscustomobject]@{ Name = 'Locker'; Lists = 'Network'; Key = 'k'; File = 'C:\Users\Public\locker.exe' },
-            [pscustomobject]@{ Name = 'VendorAV'; Lists = 'Minimal, Network'; Key = 'k'; File = 'C:\Program Files\Vendor\av.exe' },
-            [pscustomobject]@{ Name = 'EventLog'; Lists = 'Minimal'; Key = 'k'; File = 'C:\Windows\system32\svchost.exe' }) }
-        $r = Test-PlSafeBootServices -Check $null -Inventory $null
-        $r.Status | Should -Be 'Fail'
-        $r.Current | Should -Be '2 program(s) that are not part of Windows start in Safe Mode, 1 of them unsigned or badly signed'
-        $r.Detail | Should -Match 'Locker \(Safe Mode list Network\): C:\\Users\\Public\\locker\.exe - not signed'
-        $r.Detail | Should -Match 'VendorAV \(Safe Mode list Minimal, Network\).* - signed by Vendor Ltd'
-        $r.Detail | Should -Not -Match 'EventLog'
-    }
-
-    It 'warns for security software and for a program that is gone' {
-        Mock Get-PlSafeBootEntries { @(
-            [pscustomobject]@{ Name = 'VendorAV'; Lists = 'Minimal'; Key = 'k'; File = 'C:\Program Files\Vendor\av.exe' },
-            [pscustomobject]@{ Name = 'Gone'; Lists = 'Minimal'; Key = 'k'; File = 'C:\Windows\Temp\gone.exe' }) }
-        $r = Test-PlSafeBootServices -Check $null -Inventory $null
-        $r.Status | Should -Be 'Warn'
-        $r.Detail | Should -Match 'Gone .* - the program is not on disk'
-    }
-
-    It 'reads services and drivers with a program, merges the two lists and skips the rest' {
-        $root = 'HKLM\SYSTEM\CurrentControlSet\Control\SafeBoot'
-        $svc = 'HKLM\SYSTEM\CurrentControlSet\Services'
-        Mock Get-PlRegSubKeyNames { @{ ($root + '\Minimal') = @('EventLog', '{4D36E967-E325-11CE-BFC1-08002BE10318}', 'Base', 'NTDS'); ($root + '\Network') = @('eventlog', 'Locker') }[$Path] }
-        Mock Test-PlRegKey { $Path -in @(($svc + '\EventLog'), ($svc + '\eventlog'), ($svc + '\NTDS'), ($svc + '\Locker')) }
-        Mock Get-PlRegValue {
-            @{ ($svc + '\EventLog|ImagePath') = '%SystemRoot%\System32\svchost.exe -k LocalServiceNetworkRestricted -p'
-                ($svc + '\EventLog\Parameters|ServiceDll') = '%SystemRoot%\System32\wevtsvc.dll'
-                ($svc + '\Locker|ImagePath') = '"C:\Users\Public\locker.exe" -svc' }[($Path + '|' + $Name)]
-        }
-        $e = @(Get-PlSafeBootEntries)
-        $e.Count | Should -Be 2
-        $e[0].Name | Should -Be 'EventLog'
-        $e[0].Lists | Should -Be 'Minimal, Network'
-        $e[0].File | Should -Match '(?i)\\System32\\wevtsvc\.dll$'
-        $e[1].Name | Should -Be 'Locker'
-        $e[1].File | Should -Be 'C:\Users\Public\locker.exe'
-    }
-}
-
 Describe 'The 1.20.0 checks in the catalog' {
     It '<id> has an evaluator, a side-effect note and a way to change it' -ForEach @(
-        @{ id = 'CRED-RESTRICTEDADMIN' }, @{ id = 'CRED-LSADUMP' }, @{ id = 'ACCT-HIDDEN' }, @{ id = 'NET-PORTPROXY' }, @{ id = 'RA-SHADOW' }, @{ id = 'PERS-DRIFT' },
-        @{ id = 'PERS-SAFEBOOT' }) {
+        @{ id = 'CRED-RESTRICTEDADMIN' }, @{ id = 'CRED-LSADUMP' }, @{ id = 'PERS-DRIFT' }) {
         $c = Get-PlCheckById $id
         $c | Should -Not -BeNullOrEmpty
         Get-Command -Name ([string]$c.eval) -CommandType Function | Should -Not -BeNullOrEmpty

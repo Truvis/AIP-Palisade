@@ -744,8 +744,8 @@ ASEP += [
     {'id': 'assistivetech', 'label': 'Assistive technology', 'keys': ['HKLM\\' + NTCV + r'\Accessibility\ATs'],
      'mode': 'subkeys', 'names': ['StartExe'], 'normalRe': r'^\d+$',
      'kind': 'cmd', 'trust': 'windows', 'sev': 'High', 'act': 'none', 'attack': 'T1546.008', 'check': 'PERS-ASEP', 'hideStock': True,
-     # 1.21.1: Screen Tint, which Windows 11 26H2 registers with a bare name and no file. AtBroker.exe lists it
-     # with colorfiltering, livecaptions and voiceaccess as one it starts itself (docs/REVIEW.md, 1.21.1).
+     # 1.23.1: Screen Tint, which Windows 11 26H2 registers with a bare name and no file. AtBroker.exe lists it
+     # with colorfiltering, livecaptions and voiceaccess as one it starts itself (docs/REVIEW.md, 1.23.1).
      'stock': [{'key': 'HKLM\\' + NTCV + r'\Accessibility\ATs\ScreenTint', 'data': 'screentint'}],
      'why': 'An assistive technology that is not a Windows component is registered; Windows starts it at sign-in and on the sign-in screen when a user turns it on',
      'note': 'An assistive technology is removed by uninstalling its product. By hand, delete its subkey in Registry Editor at the location shown.',

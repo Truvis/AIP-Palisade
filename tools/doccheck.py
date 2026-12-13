@@ -219,7 +219,7 @@ def k7(notices, tables):
 
 def project_files():
     out = set()
-    for pat in ('tools/*.py', 'tools/*.json', 'tests/*.Tests.ps1', 'tests/*_harness.py', 'tests/*corpus.json', 'tests/*.py', 'tests/*.ps1', 'docs/*.md'):
+    for pat in ('tools/*.py', 'tools/*.ps1', 'tools/*.json', 'tests/*.Tests.ps1', 'tests/*_harness.py', 'tests/*corpus.json', 'tests/*.py', 'tests/*.ps1', 'docs/*.md'):
         for p in ROOT.glob(pat):
             out.add(str(p.relative_to(ROOT)).replace('\\', '/'))
     out |= {'dist/Palisade.ps1', 'dist/Palisade.Source.ps1'}

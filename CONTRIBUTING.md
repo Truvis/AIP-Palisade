@@ -43,7 +43,8 @@ the later change knows that change best, so it is the one to do it.
 
 1. `git fetch origin` and `git rebase origin/main` on the branch that is behind.
 2. **Generated files** (`dist/Palisade.ps1`, `dist/Palisade.Source.ps1`, `dist/profiles/`, `gen/*.json`,
-   `docs/Palisade-RiskCatalog.md`, `docs/Palisade-RiskCatalog.csv`): never merge them by hand. Take the version
+   `docs/Palisade-RiskCatalog.md`, `docs/Palisade-RiskCatalog.csv`, `docs/WINDOWS10-APPLICABILITY.md`): never
+   merge them by hand. Take the version
    from `main` (`git checkout --theirs` during a rebase), finish the rebase, then run `tools/build.py` and
    `tools/export_catalog.py` and commit what they write.
 3. **Sources** (`src/`, `tools/`, `tests/`, `profiles/`, the documents): keep what `main` has and add the
