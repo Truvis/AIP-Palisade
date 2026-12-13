@@ -2545,15 +2545,18 @@ function Test-PlInventoryFinding {
     $id = [string]$Check.id
     $errs = @()
     if ($null -ne $script:Pl.InvErrors -and $script:Pl.InvErrors.ContainsKey($id)) { $errs = @($script:Pl.InvErrors[$id]) }
+    # What a part of the inventory could not read where the check does not look (Add-PlInvNote): said, not judged.
+    $notes = ''
+    if ($null -ne $script:Pl.InvNotes -and $script:Pl.InvNotes.ContainsKey($id)) { $notes = (@($script:Pl.InvNotes[$id]) -join "`r`n") }
     $found = (Get-PlFindingIndex -Inventory $Inventory)[$id]
     $hits = @()
     if ($null -ne $found) { $hits = @($found | Sort-Object -Property SevRank -Descending) }
     if ($hits.Count -eq 0) {
-        if ($errs.Count -gt 0) { return (New-PlEval 'Error' 'Not evaluated: part of the inventory could not be read' ($errs -join "`r`n")) }
+        if ($errs.Count -gt 0) { return (New-PlEval 'Error' 'Not evaluated: part of the inventory could not be read' ((@($errs) + @($notes | Where-Object { $_ })) -join "`r`n")) }
         if (-not $script:Pl.IsAdmin -and $id -in @('PERS-TASKS', 'RA-RMM')) {
             return (New-PlEval 'Info' 'No findings in what a standard user can see' 'Without elevation, scheduled tasks and command lines of other accounts are not visible. Run Palisade as administrator for a complete answer.')
         }
-        return (New-PlEval 'Pass' 'No findings' '' 'Default')
+        return (New-PlEval 'Pass' 'No findings' $notes 'Default')
     }
     $max = [int]$hits[0].SevRank
     $detail = ($hits | Select-Object -First 25 | ForEach-Object {
@@ -2562,6 +2565,7 @@ function Test-PlInventoryFinding {
         }) -join "`r`n"
     if ($hits.Count -gt 25) { $detail += ("`r`n... and {0} more on the Running & persistence tab" -f ($hits.Count - 25)) }
     if ($errs.Count -gt 0) { $detail += ("`r`nThis list may be incomplete: " + ($errs -join ' ')) }
+    if ($notes) { $detail += ("`r`n" + $notes) }
     $st = 'Warn'; if ($max -ge 4) { $st = 'Fail' }
     return (New-PlEval $st ('{0} item(s) flagged' -f $hits.Count) $detail 'Changed')
 }

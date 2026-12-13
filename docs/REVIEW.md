@@ -1,8 +1,67 @@
-# Palisade review: bugs, safety and performance (1.1), side effects and builds (1.2), profiles and command line (1.3), combinations and plan safety (1.3.1), sequences, outside text and model fidelity (1.3.2), changing one listed item and how actions are found (1.4.0), startup locations, apps and Windows versions (1.5.0), every listed kind changeable, what counts as part of Windows, and which release has which setting (1.6.0), an About button, checks against the published API, and what a theme would cost (1.7.0), Light and Graphite themes that follow Windows, and motion (1.8.0), switching a setting from its list, and commands that arrive where they point (1.9.0), every place that starts code against a default Windows, the snapshot of those places, and six locks (1.10.0), the first run on Windows (1.10.1), every event log, a logo, and a data folder that stays where it is (1.11.0), the audit policy and its event ids, what starts a process, marks, themes and room (1.12.0), reports of the parts you choose in five formats, with reads that fail said (1.13.0), three playful themes (1.13.1), ticks reviewed together, details on a double-click, and one spacing scale (1.14.0), hiding places, rootkit cross-checks and the LOLDrivers list (1.15.0), the first run on Windows 11 (1.16.0), Windows 11 variants (1.17.0), settings Windows 11 added (1.18.0), Windows 11 security checks, detections and baseline drift (1.19.0), and the variants of Windows 10 and which setting works on which (1.20.0), the Windows 11 detections and hardening kept from 1.19.0 (1.21.0), and what the Windows 10 detections read, in the hiding places, with one check per place (1.22.0), and what each check needs that a Windows 10 PC may not have (1.23.0), and two false positives on Windows 11 26H2 (1.23.1), and what each check needs that a Windows 11 PC may not have, with the Windows 10 and Windows 11 detections read side by side (1.24.0)
+# Palisade review: bugs, safety and performance (1.1), side effects and builds (1.2), profiles and command line (1.3), combinations and plan safety (1.3.1), sequences, outside text and model fidelity (1.3.2), changing one listed item and how actions are found (1.4.0), startup locations, apps and Windows versions (1.5.0), every listed kind changeable, what counts as part of Windows, and which release has which setting (1.6.0), an About button, checks against the published API, and what a theme would cost (1.7.0), Light and Graphite themes that follow Windows, and motion (1.8.0), switching a setting from its list, and commands that arrive where they point (1.9.0), every place that starts code against a default Windows, the snapshot of those places, and six locks (1.10.0), the first run on Windows (1.10.1), every event log, a logo, and a data folder that stays where it is (1.11.0), the audit policy and its event ids, what starts a process, marks, themes and room (1.12.0), reports of the parts you choose in five formats, with reads that fail said (1.13.0), three playful themes (1.13.1), ticks reviewed together, details on a double-click, and one spacing scale (1.14.0), hiding places, rootkit cross-checks and the LOLDrivers list (1.15.0), the first run on Windows 11 (1.16.0), Windows 11 variants (1.17.0), settings Windows 11 added (1.18.0), Windows 11 security checks, detections and baseline drift (1.19.0), and the variants of Windows 10 and which setting works on which (1.20.0), the Windows 11 detections and hardening kept from 1.19.0 (1.21.0), and what the Windows 10 detections read, in the hiding places, with one check per place (1.22.0), and what each check needs that a Windows 10 PC may not have (1.23.0), and two false positives on Windows 11 26H2 (1.23.1), and what each check needs that a Windows 11 PC may not have, with the Windows 10 and Windows 11 detections read side by side (1.24.0), and a policy key that no rule looks at, a key that stopped the inventory without elevation, and the tests that need it (1.24.1)
 
 Scope: every feature of Palisade 1.0 (then called Bulwark) and every combination the engine can produce: each catalog check and target, each mode (Recommended, Default, Off), each quick toggle in both directions, restore and replay of each journaled change, and the Windows variants that change behaviour (build, edition, domain join, Defender active or passive, Windows Firewall or a third-party firewall). The 1.1 features (Microsoft baseline pack, reference snapshots) were reviewed the same way, and the baseline pack was cross-checked against the CIS and DISA STIG lists.
 
 Tags follow the project convention: [VERIFIED: source], [INFERENCE: basis], [ASSUMPTION: basis], [SPECULATION].
+
+## 1.24.1: a policy key that no rule looks at, a key that stopped the inventory without elevation, and the tests that need it
+
+The two things 1.24.0 left open on the Windows 11 test PC: PERS-POLICY was not evaluated in any elevated scan, and five Pester tests failed without elevation. Finding the five led to a third: without elevation, the Persistence part of the inventory stopped at one key.
+
+### What changed
+
+- R-265 (bug, 1.13.0). PERS-POLICY said Error, "Not evaluated", in every elevated scan on the test PC. The policy walk met `HKLM\SOFTWARE\Policies\Microsoft\Windows Advanced Threat Protection\Task`, which administrators may not read, and since 1.13.0 any key of a part of the inventory that could not be read leaves the checks of that part unanswered.
+  - [VERIFIED on the test PC] As an administrator, opening the key to read it fails with "Requested registry access is not allowed", and so does opening it only to read its permissions. Its parent has no values, `Task` is its only subkey, its permissions are inherited (SYSTEM and Administrators full control, owner SYSTEM). The Defender for Endpoint service (Sense) is installed, starts manually and was stopped.
+  - [UNVERIFIED] What the key holds and what made it: no Microsoft page found names it, and it was not read as SYSTEM.
+  - Now a key that could not be read leaves PERS-POLICY unanswered only when one of its rules could judge a value in it: when the key is one a rule names, lies below one, or lies above one. Each rule names the key a program reads its policy from by the start of its pattern, from `\Policies` on (`Get-PlRegexLiteralPrefix`, `Test-PlPolicyKeyJudged`). A key anywhere else holds no policy the check judges, so the check answers, and its detail names the key and says so. A path outside the two roots, and a rule whose pattern does not start at `\Policies\`, count as judged (Pester).
+  - [INFERENCE] A policy value works only in the key the program reads it from: a copy of a rule's path below another key does nothing. So the rules are matched from `\Policies` on, where the walk starts.
+- R-266 (bug, 1.13.0). A key that could not be read was counted once per read: the walk reads the values of a key and then its subkeys, so one key made "2 registry key(s) could not be read". Each key now counts once. The sentence also ended in two full stops, as Windows ends its message with one ("is not allowed.."); it ends in one now (Pester).
+- R-267 (tests). Five tests failed without elevation and passed elevated. A run of the suites without elevation at the commit of 1.24.0 on main, in both shells, named them [VERIFIED on the test PC]:
+  - Three of LOG-AUTOLOGGER mock every read but took elevation from the PC, and the check needs elevation, so without it they got "Run Palisade elevated". They now set elevation themselves and run either way.
+  - Two run the Persistence part of the inventory: one with a root certificate store that cannot be read, one with a WMI subscription whose bindings cannot be read. Without elevation the part stopped before it reached what they test (R-268). With that fixed they run either way.
+  - No test was marked to skip.
+- R-268 (bug, 1.10.0 and 1.13.0). Without elevation, the Persistence part of the inventory stopped at `Image File Execution Options\DefenderAgentScan.exe`. Its permissions let SYSTEM change it and Administrators read it, and nobody else [VERIFIED on the test PC, in the 64-bit and the 32-bit view].
+  - The read of an IFEO debugger was not guarded, so nothing after the IFEO keys was read: SilentProcessExit, the accessibility programs, AppInit and the rest of the part. Its 13 checks said Error, "The Persistence part of the inventory stopped with an error".
+  - The review of 1.24.0 put all 29 Errors without elevation down to the LmHosts and Nsi keys; 13 of them were this.
+  - With that read guarded, the same key was still read for the Verifier DLL row of PERS-ASEP, and since 1.13.0 a key that a part could not read leaves every check of the part unanswered. So the 13 Errors stayed [VERIFIED on the test PC, a scan of the build in between].
+  - Now a key of Image File Execution Options or SilentProcessExit that cannot be read leaves PERS-IFEO unanswered, naming the key, and PERS-ACCESSIBILITY too when the key is an accessibility program's.
+  - A key that a collector reads for some checks only marks those checks: each watched place is read for the check of its row (`$script:Pl.ReadFor`, kept with each note of `Add-PlRegUnread`). A check that did not read the key does not name it. A key read for the part as a whole marks every check of the part, as before (Pester).
+  - Without elevation on this PC, 11 checks that said Error now answer, and the scan has 18 Errors instead of 29 (see Checked).
+
+### Decided
+
+- The rule rests on where the rules look, which Palisade knows, and not on a list of keys Windows protects, whose content Palisade cannot read. A key that denies administrators where a rule looks, as a policy that switches off Defender could be hidden, still leaves PERS-POLICY an Error.
+- Reading keys with the backup privilege, which opens a key whatever its permissions, was not taken up: every registry read of Palisade would then pass over permissions, for one key no check judges.
+- Not changed: the Hiding, Services and Tasks parts read their keys for the part as a whole. Without elevation, the LmHosts and Nsi service keys and the task cache still leave every check of those parts unanswered (15 of the 18 Errors under Checked). Giving those reads their checks, as the watched places now have, is left for a later release.
+
+### Checked
+
+On the Windows 11 test PC: Windows 11 Enterprise 26H2, build 26300.10251, a VM in a workgroup.
+
+- `tools/build.py` exit 0: 623 checks, 627 functions and 0 findings from every check and harness, the two builds with the same syntax tree (625,108 nodes).
+- The twelve Pester suites without elevation, at the commit of 1.24.0 on main, started with `runas /trustlevel:0x20000`:
+  - Windows PowerShell 5.1.26100.10248: 6,707 passed, 5 failed, 4 skipped.
+  - PowerShell 7.7.1: 6,708 passed, 5 failed, 3 skipped.
+
+  The five that failed in each are those of R-267.
+- The twelve Pester suites at this commit ran 6,756 tests, none failing:
+  - Elevated: Windows PowerShell 5.1 passed 6,753 and skipped 3; PowerShell 7.7.1 passed 6,754 and skipped 2.
+  - Without elevation: Windows PowerShell passed 6,752 and skipped 4; PowerShell 7 passed 6,753 and skipped 3.
+
+  The skipped tests run only without elevation, only elevated (the boot store against `bcdedit`, a report of the audit policy) or only in the other edition. Nothing was left behind.
+- Live, elevated, PERS-POLICY on this PC's registry, in both shells (`policy-live.ps1`, outside the repository):
+  - as the PC is: Pass, naming the Defender for Endpoint key;
+  - with an empty key under `HKCU\Software\Policies` that only SYSTEM may open: still Pass, naming both keys;
+  - with a second such key below `HKCU\Software\Policies\Microsoft\Windows\System`, a key a rule names: Error, naming that key;
+  - with both removed: Pass again, nothing left behind.
+- Full scans, elevated, in Windows PowerShell 5.1 and PowerShell 7.2.24, 7.4.22, 7.5.13, 7.6.11 and 7.7.1:
+  - The same 623 answers in each: 418 Fail, 166 Pass, 19 N/A, 14 Info, 6 Warn and no Error.
+  - Against the scans of 1.24.0, PERS-POLICY went from Error to Pass. The rest that differs is what changes with time: the signature time, the days since the update, and whether the Windows Update service was running at that moment.
+  - The inventories differ only in the processes.
+- Full scans without elevation, in the same six:
+  - The same 623 answers in each: 391 Fail, 105 Pass, 73 that need elevation, 18 Error, 17 N/A, 14 Info and 5 Warn.
+  - Against 1.24.0, 11 checks of the Persistence part went from Error to Pass (R-268).
+  - The 18 Errors: PERS-IFEO and PERS-ASEP name the key of `DefenderAgentScan.exe`; PERS-POLICY names the Policy Manager key of Defender, below a key a rule names; 12 checks of the Hiding part name the LmHosts and Nsi keys; PERS-TASKS names the task cache; PRIV-UNQUOTED and RA-RMM name three service keys.
 
 ## 1.24.0: what each check needs that a Windows 11 PC may not have, and the two sets of detections side by side
 
@@ -44,7 +103,7 @@ The request was "do all the checks and work like we did for win 10 that dont nee
   - So on such a PC an administrator cannot set the policy value, and Palisade's change of NET-WPRANK fails with the sentence of R-264. Group Policy can set it.
   - The check stays as it is. It reads the value correctly and passes while the value is not set (the default). A 0 there can only have been written as SYSTEM, which is how Group Policy writes, or after the key's permissions were changed.
   - `UseWindowsReadyPrintDriverRanking` is not the policy value, and NET-WPRANK does not read it; the policy part of the inventory lists it as a configured value, without a finding.
-- PERS-POLICY is not evaluated (Error) in an elevated scan on this PC. `Policies\Microsoft\Windows Advanced Threat Protection\Task` denies administrators even reading its permissions, and since 1.13.0 a key that denies reading makes the checks that its part of the inventory feeds an Error when they have nothing else to report. The key was there before the upgrade: its parent was last written on 2025-08-13, the date of the Windows image [VERIFIED: the last write time; INFERENCE: that the image made it]. Not changed in this release: a key that administrators cannot read is also a place where a policy could hide, so accepting the protected keys of Windows needs their names and permissions pinned down first.
+- PERS-POLICY is not evaluated (Error) in an elevated scan on this PC. `Policies\Microsoft\Windows Advanced Threat Protection\Task` denies administrators even reading its permissions, and since 1.13.0 a key that denies reading makes the checks that its part of the inventory feeds an Error when they have nothing else to report. The key was there before the upgrade: its parent was last written on 2025-08-13, the date of the Windows image [VERIFIED: the last write time; INFERENCE: that the image made it]. Not changed in this release: a key that administrators cannot read is also a place where a policy could hide, so accepting the protected keys of Windows needs their names and permissions pinned down first. Changed in 1.24.1 (R-265).
 
 ### Checked
 
@@ -54,7 +113,7 @@ The request was "do all the checks and work like we did for win 10 that dont nee
   - doccheck: 0 findings.
 - Without elevation, a full scan in Windows PowerShell 5.1.26100.10248 and in PowerShell 7.2.24, 7.4.22, 7.5.13, 7.6.11 and 7.7.1 gave the same 623 answers in each: 391 Fail, 94 Pass, 73 that need elevation, 29 Error, 17 N/A, 14 Info and 5 Warn.
   - Each N/A gives its reason.
-  - The 29 Errors are inventory checks that cannot read the LmHosts and Nsi keys without elevation.
+  - The 29 Errors are inventory checks that cannot read the LmHosts and Nsi keys without elevation. Corrected in 1.24.1: 13 of them came from a key of Image File Execution Options (R-268).
   - The inventories differ only in the processes and the letter case of one path. PowerShell 7.7.1 from the Store also listed no BITS job, until R-262.
 - Without elevation, the scans of 1.23.1 and of this build, in Windows PowerShell 5.1 and PowerShell 7.7.1, differ in exactly four checks, and their inventories are the same:
   - AV-AMSIPROV in its text;
