@@ -64,7 +64,9 @@ def when_not(a):
     if a.get('managed'):
         out.append('Not joined to a domain or Entra ID, and not enrolled in MDM: the program ignores the policy.')
     if a.get('service') and not a.get('requiresFn'):
-        out.append(a.get('requiresText') or 'The %s service is not installed on this PC.' % a['service'])
+        t = a.get('requiresText') or 'The %s service is not installed on this PC.' % a['service']
+        # A risk that is not installed passes instead (serviceAbsent): said so, as the column is about N/A.
+        out.append(('Pass, not N/A: ' + t) if a.get('serviceAbsent') == 'Pass' else t)
     if a.get('requiresFn'):
         out.append(a.get('requiresText', ''))
     return out
@@ -148,10 +150,14 @@ def main():
         elif a.get('notFamilies') and not c['id'].startswith('MSB-'):
             md.append('| %s | %s | not %s |' % (c['id'], cell(c['title']), ', '.join(a['notFamilies'])))
 
+    risky = sorted({c['id'] for c in checks for t in (c.get('targets') or [])
+                    if t.get('kind') in ('Service', 'Feature') and t.get('absentOk')
+                    and 'Disabled' in str(t.get('rec')) and not (c.get('applies') or {}).get('service')})
     md += ['', '## Checks that depend on what is installed or how the PC is managed', '',
-           'Checks that switch something off pass when it is not installed (the Telnet client, the IIS web server, '
-           'the OpenSSH server): there is nothing to switch off, and the row says "(not installed)". The checks '
-           'below need something present to judge, and show N/A without it.', '',
+           'A check that switches off something that is a risk in itself passes when it is not installed: nothing on '
+           'the PC is in the state the check warns of, and the row says "(not installed)". These are %s, and '
+           'MSB-10621 (the SMB 1.0 client driver). Anything else a check needs and the PC does not have makes it '
+           'N/A, so an audit does not count it as compliant. Neither is ever hardened: nothing is written.' % ', '.join(risky), '',
            '| Check | Title | N/A when |', '|---|---|---|']
     for c in checks:
         w = when_not(c.get('applies') or {})

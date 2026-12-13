@@ -106,7 +106,7 @@ Generated baseline checks (MSB-) are left out of Home as a group: the Microsoft 
 
 ## Checks that depend on what is installed or how the PC is managed
 
-Checks that switch something off pass when it is not installed (the Telnet client, the IIS web server, the OpenSSH server): there is nothing to switch off, and the row says "(not installed)". The checks below need something present to judge, and show N/A without it.
+A check that switches off something that is a risk in itself passes when it is not installed: nothing on the PC is in the state the check warns of, and the row says "(not installed)". These are EXEC-PSV2, EXEC-VBSCRIPT, EXEC-WMIC, NET-IIS, NET-LEGACYFEAT, NET-LPRFEAT, NET-MSMQ, NET-RRAS, NET-SMB1FEAT, NET-SNMPFEAT, NET-WEBCLIENT, PRIV-SECLOGON, RA-QUICKASSIST, RA-REMREG, RA-SSHD, RA-WINRM, and MSB-10621 (the SMB 1.0 client driver). Anything else a check needs and the PC does not have makes it N/A, so an audit does not count it as compliant. Neither is ever hardened: nothing is written.
 
 | Check | Title | N/A when |
 |---|---|---|
@@ -127,10 +127,14 @@ Checks that switch something off pass when it is not installed (the Telnet clien
 | NET-KERBARMOR | Kerberos client asks for claims, compound authentication and armoring | Not joined to a domain. |
 | EXEC-WSLKERNEL | WSL users cannot load their own kernel or debug the WSL virtual machine | WSL from the Microsoft Store is not installed on this PC; the WSL that is part of Windows does not read these policies. |
 | LOCK-OFFICEADDINS | Office loads signed add-ins from trusted publishers only | Microsoft Office (Microsoft 365 Apps, or Office 2016 or later) is not installed on this PC. |
-| MSB-10621 | Configure SMB v1 client driver | The SMB 1.0 client (the MrxSmb10 driver) is not installed on this PC, so there is nothing to switch off. |
+| MSB-10621 | Configure SMB v1 client driver | Pass, not N/A: The SMB 1.0 client (the MrxSmb10 driver) is not installed on this PC, so there is nothing to switch off. |
 | MSB-11050 | Xbox Accessory Management Service (XboxGipSvc) | The Xbox Accessory Management service (XboxGipSvc) is not installed on this PC, so there is nothing to switch off. |
+| MSB-11051 | Xbox Accessory Management Service (XboxGipSvc) (Service Startup type) | The Xbox Accessory Management service (XboxGipSvc) is not installed on this PC, so there is nothing to switch off. |
 | MSB-11052 | Xbox Live Auth Manager (XblAuthManager) | The Xbox Live Auth Manager service (XblAuthManager) is not installed on this PC, so there is nothing to switch off. |
+| MSB-11053 | Xbox Live Auth Manager (XblAuthManager) (Service Startup type) | The Xbox Live Auth Manager service (XblAuthManager) is not installed on this PC, so there is nothing to switch off. |
 | MSB-11054 | Xbox Live Game Save (XblGameSave) | The Xbox Live Game Save service (XblGameSave) is not installed on this PC, so there is nothing to switch off. |
+| MSB-11055 | Xbox Live Game Save (XblGameSave) (Service Startup type) | The Xbox Live Game Save service (XblGameSave) is not installed on this PC, so there is nothing to switch off. |
 | MSB-11056 | Xbox Live Networking Service (XboxNetApiSvc) | The Xbox Live Networking service (XboxNetApiSvc) is not installed on this PC, so there is nothing to switch off. |
+| MSB-11057 | Xbox Live Networking Service (XboxNetApiSvc) (Service Startup type) | The Xbox Live Networking service (XboxNetApiSvc) is not installed on this PC, so there is nothing to switch off. |
 
 78 checks need Microsoft Defender Antivirus active, and show N/A when another antivirus is primary or the setting is not in the Defender platform of the PC. 27 need Windows Defender Firewall in use.

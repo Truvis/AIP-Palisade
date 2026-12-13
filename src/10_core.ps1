@@ -108,6 +108,47 @@ function Initialize-PlState {
             if ($Shared.ContainsKey($k)) { $script:Pl[$k] = $Shared[$k] }
         }
     }
+    # After the log path of a background runspace is known; the first runspace logs the notes later.
+    if ($isWin) { Import-PlNativeModule }
+}
+
+# The Windows modules Palisade reads that PowerShell 7 would otherwise load through its Windows PowerShell
+# compatibility layer: ConfigDefender declares no edition on Windows 10 22H2, and on releases before 1809 the
+# others do not declare Core either. Through the layer each one starts a hidden powershell.exe, writes proxy
+# modules under %TEMP% and returns deserialized objects: NetSecurity's firewall values came back as numbers
+# (Enabled 1, DefaultInboundAction 4) and were misread. All of them are CDXML modules over CIM, which
+# PowerShell 7 runs itself with -SkipEditionCheck (tested on 7.2.24, 7.4.22, 7.5.13, 7.6.11 and 7.7.1).
+# Binary modules (ProcessMitigations, BitsTransfer, Dism) are not in the list: they are .NET Framework code.
+# The oldest PowerShell 7 Microsoft still supports: 7.6 LTS, to November 2028; support for 7.4 LTS and 7.5
+# ended in November 2026 (PowerShell Support Lifecycle on Microsoft Learn). Palisade runs on 7.2 and later
+# (tested on 7.2.24, 7.4.22, 7.5.13, 7.6.11, 7.7.1) and says when the PowerShell is older than this.
+$script:PlPwshSupported = [version]'7.6'
+
+$script:PlNativeModules = @('ConfigDefender', 'Defender', 'NetSecurity', 'ScheduledTasks', 'SmbShare', 'NetTCPIP', 'AppLocker')
+
+function Import-PlNativeModule {
+    <#
+    .SYNOPSIS
+        In PowerShell 7, loads the Windows CDXML modules Palisade reads in this process, not through the
+        Windows PowerShell compatibility layer.
+    .DESCRIPTION
+        Runs in each runspace (Initialize-PlState), as modules are loaded per runspace. A module this Windows
+        does not have, or one that refuses to load, is left to autoloading as before and logged. In Windows
+        PowerShell 5.1 nothing is done. ConfigDefender comes before Defender: where both exist, Defender only
+        nests ConfigDefender, and importing it after makes no difference.
+    #>
+    if ([string]$PSVersionTable.PSEdition -ne 'Core') { return }
+    # -SkipEditionCheck is a parameter of PowerShell 7 only (cmdletcheck reads 5.1), so it is splatted.
+    $core = @{ SkipEditionCheck = $true }
+    foreach ($n in $script:PlNativeModules) {
+        if (Get-Module -Name $n) { continue }
+        if (-not (Get-Module -ListAvailable -Name $n @core)) { continue }
+        try { Import-Module -Name $n -ErrorAction Stop -WarningAction SilentlyContinue -Verbose:$false @core }
+        catch {
+            $note = ('The {0} module did not load in this PowerShell ({1}); it loads through the Windows PowerShell compatibility layer when used.' -f $n, $_.Exception.Message)
+            if ($script:Pl.LogPath) { Write-PlLog $note 'Warn' } else { $script:Pl.StartupNotes.Add($note) }
+        }
+    }
 }
 
 function Get-PlSharedState {
@@ -962,6 +1003,9 @@ function Initialize-PlDataDir {
     $script:Pl.LogPath = Join-Path $script:Pl.LogDir ('palisade-' + (Get-Date -Format 'yyyyMMdd') + '.log')
     $script:Pl.JournalPath = Join-Path $root 'changes.jsonl'
     foreach ($n in @($script:Pl.StartupNotes)) { Write-PlLog $n 'Warn' }
+    if ([string]$PSVersionTable.PSEdition -eq 'Core' -and [version]('{0}.{1}' -f $PSVersionTable.PSVersion.Major, $PSVersionTable.PSVersion.Minor) -lt $script:PlPwshSupported) {
+        Write-PlLog ('PowerShell {0} is no longer supported by Microsoft and gets no security updates; use PowerShell {1} or later, or Windows PowerShell 5.1.' -f $PSVersionTable.PSVersion, $script:PlPwshSupported) 'Warn'
+    }
     if ($script:PlModulePathWas) {
         Write-PlLog ('Windows PowerShell was started with the module folders of PowerShell 7; they were left out of the module path of this process. It was: ' + $script:PlModulePathWas) 'Info'
     }

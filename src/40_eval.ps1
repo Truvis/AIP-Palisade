@@ -270,7 +270,8 @@ function Test-PlApplies {
     $svc = [string](Get-PlField $a 'service' '')
     if ($svc -and -not (Test-PlServiceInstalled -Name $svc)) {
         if (-not $need) { $need = ('The {0} service is not installed on this PC.' -f $svc) }
-        return @{ Applies = $false; Reason = $need }
+        # Status: Pass when the check switches off something risky that is not there (serviceAbsent), N/A otherwise.
+        return @{ Applies = $false; Reason = $need; Status = [string](Get-PlField $a 'serviceAbsent' 'N/A') }
     }
     $fn = [string](Get-PlField $a 'requiresFn')
     if ($fn) {
@@ -427,7 +428,12 @@ function Invoke-PlCheck {
     $rows = $null; $unset = $false
     try {
         $ap = Test-PlApplies -Check $Check
-        if (-not $ap.Applies) { Set-PlResultStatus $res 'N/A'; $res.Current = $ap.Reason; return $res }
+        if (-not $ap.Applies) {
+            # A check that does not apply is N/A, or Pass when what it switches off is not installed (Test-PlApplies).
+            $st = 'N/A'
+            if ($ap.ContainsKey('Status') -and [string]$ap.Status) { $st = [string]$ap.Status }
+            Set-PlResultStatus $res $st; $res.Current = $ap.Reason; return $res
+        }
         if ([bool](Get-PlField $Check 'admin' $false) -and -not $script:Pl.IsAdmin) {
             Set-PlResultStatus $res 'NeedsAdmin'; $res.Current = 'Run Palisade elevated to evaluate this check'; return $res
         }
@@ -1884,6 +1890,37 @@ function Test-PlBcd {
     return (New-PlEval 'Fail' ($bad -join '; ') ('Fix with bcdedit /set {current} <option> off (recoveryenabled yes, bootstatuspolicy displayallfailures), then restart. ' + $how) 'Changed')
 }
 
+function Get-PlSystemMitigation {
+    <#
+    .SYNOPSIS
+        Reads the system-wide exploit mitigations (Get-ProcessMitigation -System), or $null when this Windows
+        cannot.
+    .DESCRIPTION
+        The ProcessMitigations module is .NET Framework code, which PowerShell 7 runs itself only from Windows
+        10 1903. Before that it loads it through the Windows PowerShell compatibility layer, where the import
+        fails ("Failed to generate proxies"). In PowerShell 7 a read that fails is made again in a Windows
+        PowerShell 5.1 child process, which gives the six values the check reads. Windows 10 1607 has no such
+        module in either PowerShell: $null.
+    #>
+    if (Get-Command -Name 'Get-ProcessMitigation' -ErrorAction SilentlyContinue) {
+        try { return (Get-ProcessMitigation -System -ErrorAction Stop) }
+        catch {
+            if ([string]$PSVersionTable.PSEdition -ne 'Core') { throw }
+            Write-PlLog ('Get-ProcessMitigation failed in this PowerShell ({0}); reading it with Windows PowerShell.' -f $_.Exception.Message) 'Warn'
+        }
+    }
+    elseif ([string]$PSVersionTable.PSEdition -ne 'Core') { return $null }
+    $cmd = "`$ErrorActionPreference='Stop'; `$m = Get-ProcessMitigation -System; " +
+        "'DEP=' + `$m.DEP.Enable; 'BottomUp=' + `$m.ASLR.BottomUp; 'HighEntropy=' + `$m.ASLR.HighEntropy; " +
+        "'SEHOP=' + `$m.SEHOP.Enable; 'CFG=' + `$m.CFG.Enable; 'Heap=' + `$m.Heap.TerminateOnError"
+    $r = Invoke-PlWinPS -Command $cmd
+    $v = (New-PlMap)
+    foreach ($line in @($r.Output)) { if ([string]$line -match '^(\w+)=(\w*)$') { $v[$Matches[1]] = $Matches[2] } }
+    if ($r.ExitCode -ne 0 -or $v.Count -ne 6) { return $null }
+    return @{ DEP = @{ Enable = $v.DEP }; ASLR = @{ BottomUp = $v.BottomUp; HighEntropy = $v.HighEntropy }
+        SEHOP = @{ Enable = $v.SEHOP }; CFG = @{ Enable = $v.CFG }; Heap = @{ TerminateOnError = $v.Heap } }
+}
+
 function Test-PlSystemMitigations {
     <#
     .SYNOPSIS
@@ -1894,8 +1931,8 @@ function Test-PlSystemMitigations {
         The inventory collected by this scan, or $null when the scan skipped it.
     #>
     param($Check, $Inventory)
-    if (-not (Get-Command -Name 'Get-ProcessMitigation' -ErrorAction SilentlyContinue)) { return (New-PlEval 'Info' 'Get-ProcessMitigation is not available in this PowerShell host') }
-    $m = Get-ProcessMitigation -System -ErrorAction Stop
+    $m = Get-PlSystemMitigation
+    if ($null -eq $m) { return (New-PlEval 'Info' 'Get-ProcessMitigation is not available in this PowerShell host') }
     $probe = [ordered]@{
         'DEP'            = (Get-PlField (Get-PlField $m 'DEP') 'Enable')
         'ASLR BottomUp'  = (Get-PlField (Get-PlField $m 'ASLR') 'BottomUp')
