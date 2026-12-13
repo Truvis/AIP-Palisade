@@ -90,8 +90,17 @@ Describe 'Restricted Admin and Remote Credential Guard logons to this PC' {
         (Test-PlRestrictedAdmin -Check $null -Inventory $null).Status | Should -Be 'Pass'
         $script:Reg = @{ 'HKLM\SOFTWARE\Policies\Microsoft\Windows\CredentialsDelegation|AllowProtectedCreds' = 1; 'HKLM\SYSTEM\CurrentControlSet\Control\Terminal Server|fDenyTSConnections' = 0 }
         $r = Test-PlRestrictedAdmin -Check $null -Inventory $null
-        $r.Status | Should -Be 'Fail'
+        $r.Status | Should -Be 'Info'
         $r.Current | Should -Match 'AllowProtectedCreds = 1'
+        $r.Current | Should -Match 'MSB-10671'
+    }
+
+    It 'does not fail on a PC set to the Microsoft Security Baseline (1.24.0)' {
+        # MSB-10671 recommends AllowProtectedCreds = 1: the Baseline profile writes it, so the check must not judge it.
+        $rec = @((Get-PlCheckById 'MSB-10671').targets)[0]
+        $rec.name | Should -Be 'AllowProtectedCreds'
+        $script:Reg = @{ 'HKLM\SOFTWARE\Policies\Microsoft\Windows\CredentialsDelegation|AllowProtectedCreds' = [int]$rec.rec; 'HKLM\SYSTEM\CurrentControlSet\Control\Terminal Server|fDenyTSConnections' = 0 }
+        (Test-PlRestrictedAdmin -Check $null -Inventory $null).Status | Should -Not -BeIn @('Fail', 'Warn')
     }
 }
 

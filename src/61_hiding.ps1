@@ -113,10 +113,11 @@ function Remove-PlJsonComments {
 function Get-PlProfileDirs {
     <#
     .SYNOPSIS
-        Lists the profile folders of the local accounts, the current user's first.
+        Lists the profile folders of the people who sign in to this PC, the current user's first.
     .DESCRIPTION
         The other accounts' folders come from the profile list of Windows and are read only when Palisade runs
-        elevated: without that their files cannot be opened. Folders of service accounts are left out.
+        elevated: without that their files cannot be opened. Folders of service accounts are left out. Local and
+        domain accounts (S-1-5-21-) and Microsoft Entra ID accounts (S-1-12-1-, on an Entra joined PC) are kept.
     #>
     $out = New-Object System.Collections.Generic.List[string]
     $own = [Environment]::GetFolderPath('UserProfile')
@@ -124,7 +125,8 @@ function Get-PlProfileDirs {
     if (-not $script:Pl.IsAdmin) { return $out.ToArray() }
     $pl = 'HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList'
     foreach ($sid in @(Get-PlRegSubKeyNames -Path $pl)) {
-        if ($sid -notmatch '^S-1-5-21-') { continue }
+        # 1.24.0: Entra ID accounts too. Before, a PC joined to Microsoft Entra ID had only the scanning account's files read.
+        if ($sid -notmatch '^S-1-(?:5-21|12-1)-') { continue }
         $p = ([string](Get-PlRegValue -Path ($pl + '\' + $sid) -Name 'ProfileImagePath' -Default '')).TrimEnd('\')
         if (-not $p -or -not (Test-PlOnDisk -Path $p -Container)) { continue }
         $dup = $false
@@ -162,9 +164,13 @@ function Test-PlBitsNative {
         Windows PowerShell always does. PowerShell 7 does where the module declares Core (Windows 10 2004 and
         later); before that it loads it through the Windows PowerShell compatibility layer, where a job comes
         back deserialized with an empty file list and no notify command line [tested on Windows 10 22H2 with the
-        module forced through the layer], so the program a job starts would be missed.
+        module forced through the layer], so the program a job starts would be missed. PowerShell 7 from the
+        Microsoft Store (Test-PlPackagedShell) loads the module itself but Get-BitsTransfer lists none of the
+        user's jobs there, which bitsadmin and Windows PowerShell started from it do list [seen with 7.7.1 on
+        Windows 11 26H2, 1.24.0]; it reads them through Windows PowerShell too.
     #>
     if ([string]$PSVersionTable.PSEdition -ne 'Core') { return $true }
+    if (Test-PlPackagedShell) { return $false }
     $loaded = Get-Module -Name 'BitsTransfer' | Select-Object -First 1
     if ($null -ne $loaded) { return ([string]$loaded.Path -notlike '*remoteIpMoProxy*') }
     $m = Get-Module -ListAvailable -Name 'BitsTransfer' | Sort-Object Version -Descending | Select-Object -First 1
@@ -251,7 +257,8 @@ function Get-PlHidePsProfiles {
         commands of the kind malware uses (ATT&CK T1546.013).
     .DESCRIPTION
         A profile runs at the start of every PowerShell session that loads profiles. The profiles for all users
-        sit in the folders of Windows PowerShell and of PowerShell 7; those of each account in its Documents.
+        sit in the folders of Windows PowerShell and of PowerShell 7; those of each account in its Documents, or in
+        the Documents of its OneDrive folders.
         The text of each profile is matched with the command-line rules.
     #>
     $win = [Environment]::GetFolderPath('Windows')
@@ -267,10 +274,15 @@ function Get-PlHidePsProfiles {
     $myDocs = [Environment]::GetFolderPath('MyDocuments')
     if ($myDocs) { $docs.Add($myDocs) }
     foreach ($p in @(Get-PlProfileDirs)) {
-        $d = Join-Path $p 'Documents'
-        $dup = $false
-        foreach ($o in $docs.ToArray()) { if ([string]::Equals($o, $d, [StringComparison]::OrdinalIgnoreCase)) { $dup = $true } }
-        if (-not $dup) { $docs.Add($d) }
+        # 1.24.0: also Documents in each OneDrive folder of the profile, where OneDrive backup moves it (Windows 11
+        # setup offers it); the folder of the account that scans comes from Windows itself above.
+        $ds = @(Join-Path $p 'Documents')
+        foreach ($od in @(Get-ChildItem -LiteralPath $p -Directory -Filter 'OneDrive*' -Force -ErrorAction SilentlyContinue)) { $ds += (Join-Path $od.FullName 'Documents') }
+        foreach ($d in $ds) {
+            $dup = $false
+            foreach ($o in $docs.ToArray()) { if ([string]::Equals($o, $d, [StringComparison]::OrdinalIgnoreCase)) { $dup = $true } }
+            if (-not $dup) { $docs.Add($d) }
+        }
     }
     $cands = New-Object System.Collections.Generic.List[object]
     foreach ($m in $machine) { foreach ($n in $names) { $cands.Add(@{ Path = (Join-Path $m $n); All = $true }) } }
@@ -760,7 +772,11 @@ function Get-PlHideStreams {
         $entries = @(Get-Item -LiteralPath $d -Force -ErrorAction SilentlyContinue) + @(Get-ChildItem -LiteralPath $d -Force -ErrorAction SilentlyContinue | Select-Object -First 3000)
         foreach ($e in $entries) {
             if ($null -eq $e) { continue }
-            foreach ($s in @(Get-Item -LiteralPath $e.FullName -Stream '*' -ErrorAction SilentlyContinue)) {
+            # 1.24.0: PowerShell 7 throws Access is denied for a file it cannot open, past -ErrorAction (seen without
+            # elevation on Windows 11 26H2), which ended the whole part; such a file is skipped, as Windows PowerShell does.
+            $sl = @()
+            try { $sl = @(Get-Item -LiteralPath $e.FullName -Stream '*' -ErrorAction SilentlyContinue) } catch { Write-PlLog ('Streams not read: ' + $e.FullName + ': ' + $_.Exception.Message) }
+            foreach ($s in $sl) {
                 $sn = [string]$s.Stream
                 if ($sn -eq ':$DATA' -or $script:PlBenignStreams -contains $sn) { continue }
                 # The state record of a streamed file (StorageFile.CreateStreamedFileAsync): Windows writes the file
@@ -1033,6 +1049,35 @@ function Get-PlHideEarlyBoot {
     }
 }
 
+function Get-PlCiSystemPolicyIds {
+    <#
+    .SYNOPSIS
+        Returns the ids of the code integrity policies that Windows itself ships, as CiTool lists them.
+    .DESCRIPTION
+        A map of lowercase policy GUIDs without braces, read once per scan from `CiTool --list-policies --json`
+        (IsSystemPolicy). Empty where CiTool is missing (before Windows 11 22H2), cannot run (not elevated) or its
+        output cannot be read: every policy file is then listed as not part of a default Windows, as before 1.24.0.
+    #>
+    if ($script:Pl.Cache.ContainsKey('CiSystemPolicies')) { return $script:Pl.Cache['CiSystemPolicies'] }
+    $out = (New-PlMap)
+    $tool = Get-PlSystemTool 'CiTool.exe'
+    if ($script:Pl.IsAdmin -and $tool -and (Test-Path -LiteralPath $tool)) {
+        try {
+            $r = Invoke-PlNative -FilePath $tool -Arguments @('--list-policies', '--json')
+            $j = ConvertFrom-PlJson -Json (($r.Output | Where-Object { $_ }) -join "`n")
+            foreach ($p in @(Get-PlList (Get-PlField $j 'Policies'))) {
+                if ([bool](Get-PlField $p 'IsSystemPolicy' $false)) {
+                    $id = ([string](Get-PlField $p 'PolicyID' '')).Trim('{', '}').ToLowerInvariant()
+                    if ($id) { $out[$id] = $true }
+                }
+            }
+        }
+        catch { }
+    }
+    $script:Pl.Cache['CiSystemPolicies'] = $out
+    return $out
+}
+
 function Get-PlHideEvasion {
     <#
     .SYNOPSIS
@@ -1147,9 +1192,20 @@ function Get-PlHideEvasion {
     }
     $act = Join-Path $ci 'CiPolicies\Active'
     if (Test-PlOnDisk -Path $act -Container) {
+        $sys = Get-PlCiSystemPolicyIds
         foreach ($f in @(Get-ChildItem -LiteralPath $act -Filter '*.cip' -File -Force -ErrorAction SilentlyContinue)) {
             $it = New-PlInvItem -Kind 'Defense' -Name ('App Control policy ' + $f.Name) -Path $f.FullName -Location $act
             $it.State = ('Written {0:yyyy-MM-dd HH:mm}' -f $f.LastWriteTime)
+            # 1.24.0: the policies Windows itself ships (CiTool IsSystemPolicy; eight on Windows 11 26H2) are part of a
+            # default Windows, so that one added by anyone else stands out (docs/REVIEW.md, 1.24.0).
+            $id = ([System.IO.Path]::GetFileNameWithoutExtension($f.Name)).Trim('{', '}').ToLowerInvariant()
+            if ($sys.ContainsKey($id)) {
+                $it.Detail = 'An active code integrity policy that Windows itself ships (CiTool lists it as a system policy).'
+                $it.NonDefault = $false
+                [void](Complete-PlInvItem $it)
+                $it
+                continue
+            }
             $it.Detail = 'An active code integrity policy. Windows and management tools write these; one you cannot account for may be keeping security tools from loading.'
             $it.NonDefault = $true
             [void](Complete-PlInvItem $it)

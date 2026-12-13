@@ -1,6 +1,6 @@
 # Palisade risk catalog
 
-Palisade 1.23.1. 622 checks across 17 categories. Severity reflects the risk of the insecure state; Impact reflects the likelihood that the recommended setting breaks something. Technique IDs are validated against MITRE Enterprise ATT&CK v20.1.
+Palisade 1.24.0. 623 checks across 17 categories. Severity reflects the risk of the insecure state; Impact reflects the likelihood that the recommended setting breaks something. Technique IDs are validated against MITRE Enterprise ATT&CK v20.1.
 
 | Category | Checks |
 |---|---|
@@ -8,7 +8,7 @@ Palisade 1.23.1. 622 checks across 17 categories. Severity reflects the risk of 
 | Microsoft Defender Antivirus | 25 |
 | Attack Surface Reduction Rules | 18 |
 | Windows Firewall | 5 |
-| Network Protocols & Exposure | 50 |
+| Network Protocols & Exposure | 51 |
 | Remote Access | 12 |
 | Credential Protection | 17 |
 | Local Accounts & Password Policy | 12 |
@@ -157,7 +157,7 @@ Palisade 1.23.1. 622 checks across 17 categories. Severity reflects the risk of 
 | AV-SIGAGE | High | Defender security intelligence is current | T1685 | Antivirus signature age <= 3 days | Updated several times a day | None |  |
 | AV-EXCL | High | No broad or suspicious Defender exclusions | T1685, T1564.012 | No exclusions, or only narrow, documented application paths. | None configured | None |  |
 | AV-POLICYOFF | Critical | Defender not disabled through policy registry values | T1685 | Policy disable values absent or 0. | Not configured | Low | Essential, Strict, Baseline |
-| AV-AMSIPROV | High | AMSI providers registered and validly signed | T1685, T1546.015 | One or more providers under HKLM\SOFTWARE\Microsoft\AMSI\Providers, each DLL present and validly signed | Defender (or the active AV) registers a signed provider | None |  |
+| AV-AMSIPROV | High | An AMSI provider is registered, with its DLL on disk | T1685 | One or more providers under HKLM\SOFTWARE\Microsoft\AMSI\Providers with the DLL present | Defender (or the active AV) registers a signed provider | None |  |
 | AV-AMSIWSH | Critical | AMSI not disabled for Windows Script Host | T1685 | AmsiEnable absent or 1 (HKCU and HKLM) | Absent (AMSI on) | Low | Essential, Strict |
 | AV-BRUTEFORCE | Medium | Defender brute-force protection not switched off | T1110, T1021.001 | BruteForceProtectionConfiguredState = 1 (block); 0 (engine default) and 2 (audit) accepted | Not configured (0): the engine default applies | Low | Essential, Strict |
 | AV-REMOTEENC | Medium | Defender remote encryption protection not switched off | T1486 | RemoteEncryptionProtectionConfiguredState = 1 (block); 0 (engine default) and 2 (audit) accepted | Not configured (0): the engine default applies | Low | Essential, Strict |
@@ -490,22 +490,21 @@ Palisade 1.23.1. 622 checks across 17 categories. Severity reflects the risk of 
 **Basis:** INFERENCE: Microsoft Defender Antivirus ADMX value names
 - https://attack.mitre.org/techniques/T1685/
 
-### AV-AMSIPROV - AMSI providers registered and validly signed
+### AV-AMSIPROV - An AMSI provider is registered, with its DLL on disk
 
-**Risk.** The Antimalware Scan Interface lets AV inspect script content after deobfuscation. With no provider registered, PowerShell/VBA/JScript buffers are never inspected; an unsigned or missing provider DLL points to tampering or a provider registered to load attacker code into every script host.
+**Risk.** The Antimalware Scan Interface lets AV inspect script content after deobfuscation. With no provider registered, or none whose DLL is there, PowerShell/VBA/JScript buffers are never inspected. A provider that is not signed is judged in the inventory under PERS-EVASION (1.24.0: one check per place).
 
-**What it does.** Checks that AMSI providers, which let antivirus scan scripts in memory, are registered and validly signed.
+**What it does.** Checks that an AMSI provider, which lets antivirus scan scripts in memory, is registered with its DLL on disk.
 
-**Side effects (inferred).** Read-only. A broken or unsigned provider can point to tampering; the usual fix is reinstalling the security product.
+**Side effects (inferred).** Read-only. A missing provider can point to tampering; the usual fix is reinstalling the security product. An unsigned provider is listed under PERS-EVASION.
 
-**Impact (None).** Read-only. A missing provider usually means AV tampering or a broken AV install; an unsigned one needs investigation.
+**Impact (None).** Read-only. A missing provider usually means AV tampering or a broken AV install; reinstall or repair the antivirus.
 
-**ATT&CK:** T1685 Disable or Modify Tools; T1546.015 Component Object Model Hijacking
+**ATT&CK:** T1685 Disable or Modify Tools
 
-**Basis:** INFERENCE: AMSI provider registration key and COM InprocServer32 path; signature via Get-AuthenticodeSignature
+**Basis:** INFERENCE: AMSI provider registration key and COM InprocServer32 path; the DLL read from disk (1.24.0: its signature is judged under PERS-EVASION)
 - https://learn.microsoft.com/en-us/windows/win32/amsi/antimalware-scan-interface-portal
 - https://attack.mitre.org/techniques/T1685/
-- https://attack.mitre.org/techniques/T1546/015/
 
 ### AV-AMSIWSH - AMSI not disabled for Windows Script Host
 
@@ -1151,6 +1150,7 @@ Palisade 1.23.1. 622 checks across 17 categories. Severity reflects the risk of 
 | NET-SPOOLRPC | Medium | Print Spooler RPC packet privacy enforced (CVE-2021-1678) | T1557 | RpcAuthnLevelPrivacyEnabled absent or 1 | Enforced (1) since the September 14, 2021 updates | Low | Essential, Strict, Baseline |
 | NET-DOTNETTLS | Medium | .NET Framework apps use the OS TLS defaults and strong cryptography | T1557, T1689 | SchUseStrongCrypto = 1 and SystemDefaultTlsVersions = 1 for v2.0.50727 and v4.0.30319, 64-bit and 32-bit | Not set: depends on the version each app targets | Low | Essential, Strict |
 | NET-SMBNTLMBLOCK | Medium | SMB client blocks NTLM (Kerberos only) | T1187, T1557.001, T1550.002 | Set-SmbClientConfiguration -BlockNTLM $true | False (NTLM allowed) | High |  |
+| NET-WPRANK | Low | Windows prefers its own IPP class driver for printers (Windows Ready Print driver ranking) | T1068 | UseWindowsReadyPrintDriverRankingGroupPolicy absent or 1 | Enabled (1, the policy default) | Low | Strict |
 | NET-WPP | Low | Windows protected print mode (review) | T1068, T1547.012 | Configure Windows protected print = Enabled | Off | None |  |
 | NET-IPPS | Low | IPP printers installed only when they support IPPS | T1040, T1557 | RequireIpps = 1 | Not set (0): IPP printers without IPPS can be installed | Medium | Strict |
 | NET-TLSKEYMIN | Low | TLS clients refuse Diffie-Hellman and RSA keys shorter than 2048 bits | T1557 | ClientMinKeyBitLength >= 2048 for Diffie-Hellman and PKCS | Not set: 1024 bits minimum | Medium | Strict |
@@ -1842,6 +1842,25 @@ Palisade 1.23.1. 622 checks across 17 categories. Severity reflects the risk of 
 - https://attack.mitre.org/techniques/T1557/001/
 - https://attack.mitre.org/techniques/T1550/002/
 
+### NET-WPRANK - Windows prefers its own IPP class driver for printers (Windows Ready Print driver ranking)
+
+**Risk.** With Windows Ready Print driver ranking, Windows chooses the Microsoft IPP Class Driver for printers that support the Internet Printing Protocol, over the network or over USB, instead of a driver of the printer maker. Fewer third-party printer drivers run in the spooler. The Windows 11 26H2 security baseline sets it.
+
+**What it does.** Makes Windows prefer the Microsoft IPP Class Driver for printers that support IPP (Windows Ready Print driver ranking).
+
+**Side effects (inferred).** Printers that support IPP, over the network or USB, get the Microsoft class driver when they are added instead of a driver of their maker; options only that driver offers are not available. This is the default.
+
+- https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-printers
+
+**Impact (Low).** Printers that support IPP get the Microsoft class driver when they are added; features only a maker's driver offers are not available for them.
+
+**ATT&CK:** T1068 Exploitation for Privilege Escalation
+
+**Basis:** VERIFIED: Printing.admx of Windows 11 26H2, policy ConfigureWindowsReadyPrintDriverRanking (value UseWindowsReadyPrintDriverRankingGroupPolicy, 1 enabled, 0 disabled, supportedOn Windows 11 24H2); Policy CSP Printers (1, Enabled, the default); the Windows 11 26H2 security baseline (Enabled)
+- https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-printers
+- https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-26h2-security-baseline/4560382
+- https://attack.mitre.org/techniques/T1068/
+
 ### NET-WPP - Windows protected print mode (review)
 
 **Risk.** Windows protected print mode runs printing on the modern print stack only and refuses third-party printer drivers, which removes the class of spooler driver bugs behind PrintNightmare.
@@ -2255,7 +2274,7 @@ Palisade 1.23.1. 622 checks across 17 categories. Severity reflects the risk of 
 
 **ATT&CK:** T1021.001 Remote Desktop Protocol; T1563.002 RDP Hijacking
 
-**Basis:** VERIFIED: Policy CSP RemoteDesktopServices DisconnectOnLockLegacyAuthn (fDisconnectOnLockLegacy; Windows 11 24H2, and 22H2 with KB5037771 [10.0.22621.3593])
+**Basis:** VERIFIED: Policy CSP RemoteDesktopServices DisconnectOnLockLegacyAuthn (fDisconnectOnLockLegacy; Windows 11 24H2, 22H2 with KB5037771 [10.0.22621.3593] and 21H2 with KB5037770 [10.0.22000.2960]); INFERENCE: 23H2 with the same update as 22H2, the two sharing their revisions (1.24.0; before, 21H2 was left out and any 23H2 counted)
 - https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-remotedesktopservices
 - https://attack.mitre.org/techniques/T1021/001/
 - https://attack.mitre.org/techniques/T1563/002/
@@ -2279,7 +2298,7 @@ Palisade 1.23.1. 622 checks across 17 categories. Severity reflects the risk of 
 | CRED-RESTRICTDELEG | Medium | Credentials not handed to remote servers (Restricted Admin or Remote Credential Guard required) | T1003.001, T1550.002, T1021.001 | Restrict delegation of credentials to remote servers enabled (RestrictedRemoteAdministration = 1) | Not configured: neither mode is enforced | Medium |  |
 | CRED-NETCREDS | Medium | Credential Manager does not store network passwords | T1555.004 | DisableDomainCreds = 1 | Disabled | Medium |  |
 | CRED-PKU2U | Low | PKU2U does not accept online identities | T1550, T1021 | AllowOnlineID = 0 | Not configured (allowed) | Medium | Strict |
-| CRED-RESTRICTEDADMIN | High | Remote Desktop does not accept logons that need no password (Restricted Admin) | T1550.002, T1021.001 | DisableRestrictedAdmin not set, or not 0; AllowProtectedCreds not 1 | Not set: such logons are refused | None |  |
+| CRED-RESTRICTEDADMIN | High | Remote Desktop does not accept logons that need no password (Restricted Admin) | T1550.002, T1021.001 | DisableRestrictedAdmin not set, or not 0 (the policy AllowProtectedCreds = 1, which the Microsoft Security Baseline sets as MSB-10671, is shown as Info) | Not set: such logons are refused | None |  |
 | CRED-LSADUMP | Critical | No dump of LSASS set up through crash reporting | T1003.001 | No LocalDumps key for lsass.exe, no full dumps for every program, no local dump in SilentProcessExit for lsass.exe, no lsass dump file | Absent | None |  |
 
 ### CRED-LSAPPL - LSA protection (LSASS as a protected process)
@@ -2941,7 +2960,7 @@ Palisade 1.23.1. 622 checks across 17 categories. Severity reflects the risk of 
 
 **ATT&CK:** T1548.002 Bypass User Account Control
 
-**Basis:** VERIFIED: Policy CSP LocalPoliciesSecurityOptions UserAccountControl_TypeOfAdminApprovalMode (1 default legacy, 2 Administrator protection); Windows 11 26H2 security baseline; INFERENCE: registry value name from the 24H2 baseline GPO as quoted on the baseline post
+**Basis:** VERIFIED: Policy CSP LocalPoliciesSecurityOptions UserAccountControl_TypeOfAdminApprovalMode (1 default legacy, 2 Administrator protection); Windows 11 26H2 security baseline; Administrator protection (Microsoft Learn): available with KB5120998 (26100.9278 and 26200.9278, August 27, 2026), off by default, on Home, Pro, Enterprise and Education; INFERENCE: registry value name from the 24H2 baseline GPO as quoted on the baseline post
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-26h2-security-baseline/4560382
 - https://learn.microsoft.com/en-us/windows/security/application-security/application-control/administrator-protection
 - https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-localpoliciessecurityoptions
@@ -3132,7 +3151,7 @@ Palisade 1.23.1. 622 checks across 17 categories. Severity reflects the risk of 
 | EXEC-EDGEPUA | Low | Microsoft Edge SmartScreen blocks potentially unwanted apps | T1204.002 | SmartScreenPuaEnabled = 1 | Not set: users choose, off unless they turn it on | Low | Essential, Strict |
 | EXEC-WSLKERNEL | Low | WSL users cannot load their own kernel or debug the WSL virtual machine | T1202, T1564.006 | AllowKernelUserSetting, AllowKernelCommandLineUserSetting, AllowKernelDebugUserSetting and AllowDebugShell = 0 | Not configured: allowed | Low | Strict |
 | EXEC-SANDBOXVGPU | Low | Windows Sandbox does not share the graphics card | T1611 | AllowVGPU = 0 | Not configured: allowed (1) | Low | Strict |
-| EXEC-WMIC | Low | WMIC command-line tool removed | T1047 | WMIC capability not installed | Installed on Windows 10 and on Windows 11 before 24H2; removed from 24H2 and later (removed features list, August 2026) | Low |  |
+| EXEC-WMIC | Low | WMIC command-line tool removed | T1047 | WMIC capability not installed | Part of Windows 10 and of Windows 11 21H2; a feature on demand on 22H2 (installed) and 23H2 and 24H2 (not installed by default); removed on the upgrade to 25H2, and from 24H2 and 25H2 with the update of August 2026 | Low |  |
 | EXEC-VBSCRIPT | Medium | VBScript feature on demand removed | T1059.005, T1204.002 | VBSCRIPT capability not installed | Installed (Phase 1, until around 2027) | Medium |  |
 | EXEC-STOREAPPS | Medium | Store apps come from the Store, Windows or a known publisher | T1204.002, T1553.002 | No findings | n/a | None |  |
 | EXEC-IE11 | Medium | Internet Explorer 11 disabled as a standalone browser | T1189, T1203 | Policy "Disable Internet Explorer 11 as a standalone browser" on (NotifyDisableIEOptions set) | Not configured | Low | Essential, Strict |
@@ -3456,8 +3475,9 @@ Palisade 1.23.1. 622 checks across 17 categories. Severity reflects the risk of 
 
 **ATT&CK:** T1047 Windows Management Instrumentation
 
-**Basis:** VERIFIED: Windows deprecated features list (WMIC deprecated, removed and no longer offered as a feature on demand on Windows 11 24H2 and later); INFERENCE: capability name
+**Basis:** VERIFIED: Windows deprecated features list (WMIC deprecated, removed and no longer offered as a feature on demand on Windows 11 24H2 and later); WMIC removal from Windows (support.microsoft.com, September 2025: a feature on demand from 22H2, disabled by default from 23H2, removed on the upgrade to 25H2 and with the August 2026 update); INFERENCE: capability name
 - https://learn.microsoft.com/en-us/windows/whats-new/deprecated-features
+- https://support.microsoft.com/servicing/os/windows/docs/2025/09/windows-management-instrumentation-command-line-wmic-removal-from-windows
 - https://attack.mitre.org/techniques/T1047/
 
 ### EXEC-VBSCRIPT - VBScript feature on demand removed
@@ -3474,7 +3494,7 @@ Palisade 1.23.1. 622 checks across 17 categories. Severity reflects the risk of 
 
 **ATT&CK:** T1059.005 Visual Basic; T1204.002 Malicious File
 
-**Basis:** VERIFIED: VBScript deprecation timelines (feature on demand, on by default in 24H2, custom action and VBA impact) and Remove-WindowsCapability
+**Basis:** VERIFIED: VBScript deprecation timelines (feature on demand, pre-installed and on by default in every Windows 11 24H2, off by default around 2027, then removed; custom action and VBA impact) and Remove-WindowsCapability; INFERENCE: before 24H2 VBScript is part of Windows (the deprecation notice of October 2023 says it becomes a feature on demand in future releases)
 - https://techcommunity.microsoft.com/blog/windows-itpro-blog/vbscript-deprecation-timelines-and-next-steps/4148301
 - https://learn.microsoft.com/en-us/powershell/module/dism/remove-windowscapability
 - https://attack.mitre.org/techniques/T1059/005/
@@ -4439,7 +4459,7 @@ Palisade 1.23.1. 622 checks across 17 categories. Severity reflects the risk of 
 
 **ATT&CK:** T1113 Screen Capture; T1005 Data from Local System
 
-**Basis:** VERIFIED: Policy CSP WindowsAI and Manage Recall
+**Basis:** VERIFIED: Policy CSP WindowsAI and Manage Recall (Recall is the optional feature "Recall", on Copilot+ PCs only); 1.24.0: a PC without it passes, as Recall is the risk (docs/REVIEW.md)
 - https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-windowsai
 - https://learn.microsoft.com/en-us/windows/client-management/manage-recall
 - https://attack.mitre.org/techniques/T1113/
@@ -4638,7 +4658,7 @@ Palisade 1.23.1. 622 checks across 17 categories. Severity reflects the risk of 
 | PERS-LSA | High | No non-default LSA authentication, security or notification packages | T1547.002, T1547.005, T1556.002 | No findings | n/a | None |  |
 | PERS-WMI | High | No suspicious WMI event subscriptions | T1546.003 | No findings | n/a | None |  |
 | PERS-RUNKEYS | High | Run keys and Startup folders contain no suspicious entries | T1547.001 | No findings | n/a | None |  |
-| PERS-ASEP | High | Startup and load locations hold nothing beyond what a default Windows has | T1037.001, T1547.014, T1547.001, T1546.001, T1546.002, T1546.011, T1137.002, T1574.012, T1574.014, T1556.008, T1547, T1546, T1546.012, T1546.015, T1574.001, T1574.007, T1574.011, T1547.005, T1547.008, T1547.012, T1053.005, T1553.003, T1137.004, T1137.006, T1176, T1546.008, T1202, T1574, T1185 | No findings | n/a | None |  |
+| PERS-ASEP | High | Startup and load locations hold nothing beyond what a default Windows has | T1037.001, T1547.014, T1547.001, T1546.001, T1546.002, T1546.011, T1137.002, T1574.012, T1574.014, T1556.008, T1547, T1546, T1546.012, T1546.015, T1574.001, T1574.007, T1574.011, T1547.005, T1547.008, T1547.012, T1053.005, T1553.003, T1137.004, T1137.006, T1176, T1546.008, T1202, T1574, T1185, T1685 | No findings | n/a | None |  |
 | PERS-TASKS | High | No suspicious scheduled tasks | T1053.005 | No findings | n/a | None |  |
 | PERS-SERVICES | High | No suspicious services (including svchost ServiceDll) | T1543.003 | No findings | n/a | None |  |
 | PERS-DRIVERS | High | No unsigned or suspicious kernel drivers | T1543.003, T1014, T1068 | No findings | n/a | None |  |
@@ -4702,7 +4722,7 @@ Palisade 1.23.1. 622 checks across 17 categories. Severity reflects the risk of 
 
 ### PERS-ACCESSIBILITY - Accessibility binaries are genuine (sticky keys backdoor)
 
-**Risk.** Replacing sethc/utilman/osk/narrator/magnify/displayswitch/atbroker with cmd.exe, or pointing their IFEO Debugger at a shell, gives a SYSTEM shell at the logon screen.
+**Risk.** Replacing sethc/utilman/osk/narrator/magnify/displayswitch/atbroker, or Voice access and the text cursor indicator of Windows 11 (voiceaccess, eoaexperiences), with cmd.exe, or pointing their IFEO Debugger at a shell, gives a SYSTEM shell at the logon screen.
 
 **What it does.** Checks that sethc, utilman, osk, narrator, magnify and similar binaries are the genuine Microsoft files.
 
@@ -4798,7 +4818,7 @@ Palisade 1.23.1. 622 checks across 17 categories. Severity reflects the risk of 
 
 ### PERS-ASEP - Startup and load locations hold nothing beyond what a default Windows has
 
-**Risk.** Windows starts programs and loads DLLs by itself from many more places than the Run keys: logon scripts, Active Setup, policy and legacy run values, Group Policy scripts, crash and verifier debuggers, the commands for program file types, the known DLL list, shell extensions, LSA and security provider lists, Winsock, print and codec providers, the handlers that verify signatures, Office add-ins, the debuggers and open commands of packaged apps, assistive technologies, provisioning commands, the install folder of WSL, the browser of WebView2, Windows Terminal started at sign-in with commands of its own, a Linux kernel of its own for WSL 2 and more. A default Windows leaves each of them empty, with one known value, or with its own components only, so a file or command beyond that stands out. The check follows the autostart categories of Sysinternals Autoruns.
+**Risk.** Windows starts programs and loads DLLs by itself from many more places than the Run keys: logon scripts, Active Setup, policy and legacy run values, Group Policy scripts, crash and verifier debuggers, the commands for program file types, the known DLL list, shell extensions, LSA and security provider lists, Winsock, print and codec providers, the handlers that verify signatures, Office add-ins, the debuggers and open commands of packaged apps, assistive technologies, provisioning commands, the install folder of WSL, the browser of WebView2, Windows Terminal started at sign-in with commands of its own, a Linux kernel of its own for WSL 2, Sysmon moved off its altitude, the undocumented HVCIDisallowedImages list that keeps the drivers of security tools from loading, and more. A default Windows leaves each of them empty, with one known value, or with its own components only, so a file or command beyond that stands out. The check follows the autostart categories of Sysinternals Autoruns.
 
 **What it does.** Reads the places where Windows starts a program or loads a DLL by itself, and lists what is there beyond the content of a default Windows.
 
@@ -4806,7 +4826,7 @@ Palisade 1.23.1. 622 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (None).** Read-only. Review the items on the Running & Persistence tab, where entries can be disabled or removed with journaling.
 
-**ATT&CK:** T1037.001 Logon Script (Windows); T1547.014 Active Setup; T1547.001 Registry Run Keys / Startup Folder; T1546.001 Change Default File Association; T1546.002 Screensaver; T1546.011 Application Shimming; T1137.002 Office Test; T1574.012 COR_PROFILER; T1574.014 AppDomainManager; T1556.008 Network Provider DLL; T1547 Boot or Logon Autostart Execution; T1546 Event Triggered Execution; T1546.012 Image File Execution Options Injection; T1546.015 Component Object Model Hijacking; T1574.001 DLL; T1574.007 Path Interception by PATH Environment Variable; T1574.011 Services Registry Permissions Weakness; T1547.005 Security Support Provider; T1547.008 LSASS Driver; T1547.012 Print Processors; T1053.005 Scheduled Task; T1553.003 SIP and Trust Provider Hijacking; T1137.004 Outlook Home Page; T1137.006 Add-ins; T1176 Software Extensions; T1546.008 Accessibility Features; T1202 Indirect Command Execution; T1574 Hijack Execution Flow; T1185 Browser Session Hijacking
+**ATT&CK:** T1037.001 Logon Script (Windows); T1547.014 Active Setup; T1547.001 Registry Run Keys / Startup Folder; T1546.001 Change Default File Association; T1546.002 Screensaver; T1546.011 Application Shimming; T1137.002 Office Test; T1574.012 COR_PROFILER; T1574.014 AppDomainManager; T1556.008 Network Provider DLL; T1547 Boot or Logon Autostart Execution; T1546 Event Triggered Execution; T1546.012 Image File Execution Options Injection; T1546.015 Component Object Model Hijacking; T1574.001 DLL; T1574.007 Path Interception by PATH Environment Variable; T1574.011 Services Registry Permissions Weakness; T1547.005 Security Support Provider; T1547.008 LSASS Driver; T1547.012 Print Processors; T1053.005 Scheduled Task; T1553.003 SIP and Trust Provider Hijacking; T1137.004 Outlook Home Page; T1137.006 Add-ins; T1176 Software Extensions; T1546.008 Accessibility Features; T1202 Indirect Command Execution; T1574 Hijack Execution Flow; T1185 Browser Session Hijacking; T1685 Disable or Modify Tools
 
 **Basis:** VERIFIED: the Autoruns categories (Microsoft Learn) and, for the rows that name one, the location and its reported use per the MITRE ATT&CK technique page; INFERENCE: what a default Windows holds in each location, written from memory and cross-checked against the default values that public Sigma autostart rules filter out, until a snapshot of a clean installation is compared (docs/RESEARCH-1.5.md and docs/RESEARCH-1.10.md list each row)
 - https://learn.microsoft.com/en-us/sysinternals/downloads/autoruns
@@ -4839,6 +4859,7 @@ Palisade 1.23.1. 622 checks across 17 categories. Severity reflects the risk of 
 - https://attack.mitre.org/techniques/T1202/
 - https://attack.mitre.org/techniques/T1574/
 - https://attack.mitre.org/techniques/T1185/
+- https://attack.mitre.org/techniques/T1685/
 
 ### PERS-TASKS - No suspicious scheduled tasks
 
@@ -5197,7 +5218,7 @@ Palisade 1.23.1. 622 checks across 17 categories. Severity reflects the risk of 
 
 ### PERS-EVASION - The tools that watch this PC are not blinded
 
-**Risk.** ETWEnabled = 0 or the COMPlus_ETWEnabled variable stops .NET programs from reporting to Event Tracing for Windows, which security tools read; an AMSI provider that is not signed sees every script and can let any through; a code integrity policy, or the undocumented HVCIDisallowedImages list, can keep the drivers of security tools from loading; Sysmon moved off its altitude does not load; a persistent network filter (EDRSilencer) cuts a security product off from the network while it keeps running.
+**Risk.** ETWEnabled = 0 or the COMPlus_ETWEnabled variable stops .NET programs from reporting to Event Tracing for Windows, which security tools read; an AMSI provider that is not signed sees every script and can let any through; a code integrity policy can keep the drivers of security tools from loading; a persistent network filter (EDRSilencer) cuts a security product off from the network while it keeps running.
 
 **What it does.** Flags .NET event tracing switched off, AMSI providers that are not signed, code integrity policies, and persistent network filters that block a security product.
 

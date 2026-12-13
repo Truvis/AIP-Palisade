@@ -61,9 +61,11 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 CAT = json.loads((ROOT / 'gen' / 'catalog.json').read_text(encoding='ascii'))
 
 # Every release of Windows 10 that Palisade runs on (1607 to 22H2: 1507 and 1511 have no PowerShell 5.1), then
-# Windows 11. A condition on a first build is only tested where a release below that build is in the list.
-BUILDS = [14393, 15063, 16299, 17134, 17763, 18362, 18363, 19041, 19042, 19043, 19044, 19045, 22631, 26100, 26200, 28000]
-UBRS = {19045: [2006, 6466]}
+# Windows 11, every release with a build of its own (1.24.0: 21H2, 22H2 and 26H2 too). A condition on a first build
+# is only tested where a release below that build is in the list.
+BUILDS = [14393, 15063, 16299, 17134, 17763, 18362, 18363, 19041, 19042, 19043, 19044, 19045, 22000, 22621, 22631, 26100, 26200, 26300, 28000]
+# Twice where a monthly update brought settings (minUpdate, minUbr): before it and at a current revision.
+UBRS = {19045: [2006, 6466], 22621: [3000, 6060], 26100: [5000, 9278]}
 TEST_UBR = 5000  # the update number of the test PC in tests/Combinations.Tests.ps1
 FAMILIES = ['Home', 'Pro', 'Enterprise', 'Education', 'LTSC']
 FW_DEFAULTS = {'Enabled': 'True', 'DefaultInboundAction': 'Block', 'DefaultOutboundAction': 'Allow', 'AllowInboundRules': 'True',
@@ -806,9 +808,10 @@ def label(t):
 def main():
     os_variants = []
     for b, fam, dom, dfn, wfw in itertools.product(BUILDS, FAMILIES, (False, True), (True, False), (True, False)):
-        if b == 28000 and fam == 'LTSC':
+        # Windows 11 has one LTSC release, 24H2 (Enterprise LTSC 2024 and IoT Enterprise LTSC 2024).
+        if fam == 'LTSC' and b >= 22000 and b != 26100:
             continue
-        # Windows 10 22H2 twice: before the updates that brought settings (minUpdate) and at a current revision.
+        # A release twice where updates brought settings (minUpdate, minUbr): before them and at a current revision.
         for ubr in (UBRS.get(b) or [99999]):
             os_variants.append({'build': b, 'ubr': ubr, 'family': fam, 'domain': dom, 'defender': dfn, 'winfw': wfw, 'mdm': False})
     checks = CAT['checks']

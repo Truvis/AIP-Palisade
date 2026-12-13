@@ -1764,29 +1764,27 @@
   {
    "id": "AV-AMSIPROV",
    "cat": "AV",
-   "title": "AMSI providers registered and validly signed",
+   "title": "An AMSI provider is registered, with its DLL on disk",
    "sev": "High",
    "attack": [
-    "T1685",
-    "T1546.015"
+    "T1685"
    ],
-   "risk": "The Antimalware Scan Interface lets AV inspect script content after deobfuscation. With no provider registered, PowerShell/VBA/JScript buffers are never inspected; an unsigned or missing provider DLL points to tampering or a provider registered to load attacker code into every script host.",
-   "recText": "One or more providers under HKLM\\SOFTWARE\\Microsoft\\AMSI\\Providers, each DLL present and validly signed",
+   "risk": "The Antimalware Scan Interface lets AV inspect script content after deobfuscation. With no provider registered, or none whose DLL is there, PowerShell/VBA/JScript buffers are never inspected. A provider that is not signed is judged in the inventory under PERS-EVASION (1.24.0: one check per place).",
+   "recText": "One or more providers under HKLM\\SOFTWARE\\Microsoft\\AMSI\\Providers with the DLL present",
    "defText": "Defender (or the active AV) registers a signed provider",
    "impact": "None",
-   "impactNote": "Read-only. A missing provider usually means AV tampering or a broken AV install; an unsigned one needs investigation.",
+   "impactNote": "Read-only. A missing provider usually means AV tampering or a broken AV install; reinstall or repair the antivirus.",
    "profiles": [],
    "reboot": false,
    "admin": false,
-   "basis": "INFERENCE: AMSI provider registration key and COM InprocServer32 path; signature via Get-AuthenticodeSignature",
+   "basis": "INFERENCE: AMSI provider registration key and COM InprocServer32 path; the DLL read from disk (1.24.0: its signature is judged under PERS-EVASION)",
    "refs": [
     "https://learn.microsoft.com/en-us/windows/win32/amsi/antimalware-scan-interface-portal",
-    "https://attack.mitre.org/techniques/T1685/",
-    "https://attack.mitre.org/techniques/T1546/015/"
+    "https://attack.mitre.org/techniques/T1685/"
    ],
    "eval": "Test-PlAmsiProviders",
-   "does": "Checks that AMSI providers, which let antivirus scan scripts in memory, are registered and validly signed.",
-   "effects": "Read-only. A broken or unsigned provider can point to tampering; the usual fix is reinstalling the security product.",
+   "does": "Checks that an AMSI provider, which lets antivirus scan scripts in memory, is registered with its DLL on disk.",
+   "effects": "Read-only. A missing provider can point to tampering; the usual fix is reinstalling the security product. An unsigned provider is listed under PERS-EVASION.",
    "effBasis": "INFERENCE",
    "effRefs": [],
    "routes": [
@@ -6569,7 +6567,7 @@
    ],
    "reboot": true,
    "admin": false,
-   "basis": "VERIFIED: Policy CSP LocalPoliciesSecurityOptions UserAccountControl_TypeOfAdminApprovalMode (1 default legacy, 2 Administrator protection); Windows 11 26H2 security baseline; INFERENCE: registry value name from the 24H2 baseline GPO as quoted on the baseline post",
+   "basis": "VERIFIED: Policy CSP LocalPoliciesSecurityOptions UserAccountControl_TypeOfAdminApprovalMode (1 default legacy, 2 Administrator protection); Windows 11 26H2 security baseline; Administrator protection (Microsoft Learn): available with KB5120998 (26100.9278 and 26200.9278, August 27, 2026), off by default, on Home, Pro, Enterprise and Education; INFERENCE: registry value name from the 24H2 baseline GPO as quoted on the baseline post",
    "refs": [
     "https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-26h2-security-baseline/4560382",
     "https://learn.microsoft.com/en-us/windows/security/application-security/application-control/administrator-protection",
@@ -6590,7 +6588,23 @@
     }
    ],
    "applies": {
-    "minBuild": 26100
+    "minBuild": 26100,
+    "minUpdate": {
+     "date": "2026-08-27",
+     "builds": [
+      {
+       "build": 26100,
+       "ubr": 9278,
+       "kb": "KB5120998"
+      },
+      {
+       "build": 26200,
+       "ubr": 9278,
+       "kb": "KB5120998"
+      }
+     ]
+    },
+    "why": "Administrator protection came to Windows 11 24H2 and 25H2 with the update of August 27, 2026; before it, Windows does not read the value."
    },
    "does": "Turns on Administrator protection: each elevation uses a separate, temporary admin token after Windows Hello or credential confirmation.",
    "effects": "Every elevation asks for Windows Hello or credentials, some installers that expect the admin's own profile or drive mappings behave differently, and a restart is needed.",
@@ -8952,7 +8966,7 @@
    ],
    "reboot": false,
    "admin": false,
-   "basis": "VERIFIED: Policy CSP WindowsAI and Manage Recall",
+   "basis": "VERIFIED: Policy CSP WindowsAI and Manage Recall (Recall is the optional feature \"Recall\", on Copilot+ PCs only); 1.24.0: a PC without it passes, as Recall is the risk (docs/REVIEW.md)",
    "refs": [
     "https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-windowsai",
     "https://learn.microsoft.com/en-us/windows/client-management/manage-recall",
@@ -8983,7 +8997,10 @@
     }
    ],
    "applies": {
-    "minBuild": 26100
+    "minBuild": 26100,
+    "requiresFn": "Test-PlRecallInstalled",
+    "requiresAbsent": "Pass",
+    "requiresText": "Recall is not on this PC (Windows offers it on Copilot+ PCs only), so there is nothing to switch off."
    },
    "does": "Turns off Recall snapshots on Copilot+ PCs and removes the feature.",
    "effects": "Recall's searchable timeline of past screens is gone; enabling it again needs the policy reversed and the optional feature reinstalled.",
@@ -10492,6 +10509,52 @@
    ]
   },
   {
+   "id": "NET-WPRANK",
+   "cat": "NET",
+   "title": "Windows prefers its own IPP class driver for printers (Windows Ready Print driver ranking)",
+   "sev": "Low",
+   "attack": [
+    "T1068"
+   ],
+   "risk": "With Windows Ready Print driver ranking, Windows chooses the Microsoft IPP Class Driver for printers that support the Internet Printing Protocol, over the network or over USB, instead of a driver of the printer maker. Fewer third-party printer drivers run in the spooler. The Windows 11 26H2 security baseline sets it.",
+   "recText": "UseWindowsReadyPrintDriverRankingGroupPolicy absent or 1",
+   "defText": "Enabled (1, the policy default)",
+   "impact": "Low",
+   "impactNote": "Printers that support IPP get the Microsoft class driver when they are added; features only a maker's driver offers are not available for them.",
+   "profiles": [
+    "Strict"
+   ],
+   "reboot": false,
+   "admin": false,
+   "basis": "VERIFIED: Printing.admx of Windows 11 26H2, policy ConfigureWindowsReadyPrintDriverRanking (value UseWindowsReadyPrintDriverRankingGroupPolicy, 1 enabled, 0 disabled, supportedOn Windows 11 24H2); Policy CSP Printers (1, Enabled, the default); the Windows 11 26H2 security baseline (Enabled)",
+   "refs": [
+    "https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-printers",
+    "https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-26h2-security-baseline/4560382",
+    "https://attack.mitre.org/techniques/T1068/"
+   ],
+   "targets": [
+    {
+     "kind": "Registry",
+     "path": "HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows NT\\Printers\\DriverRanking",
+     "name": "UseWindowsReadyPrintDriverRankingGroupPolicy",
+     "type": "DWord",
+     "rec": 1,
+     "def": null,
+     "eff": 1,
+     "cmp": "eq"
+    }
+   ],
+   "applies": {
+    "minBuild": 26100
+   },
+   "does": "Makes Windows prefer the Microsoft IPP Class Driver for printers that support IPP (Windows Ready Print driver ranking).",
+   "effects": "Printers that support IPP, over the network or USB, get the Microsoft class driver when they are added instead of a driver of their maker; options only that driver offers are not available. This is the default.",
+   "effBasis": "INFERENCE",
+   "effRefs": [
+    "https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-printers"
+   ]
+  },
+  {
    "id": "NET-WPP",
    "cat": "NET",
    "title": "Windows protected print mode (review)",
@@ -10785,7 +10848,10 @@
     }
    ],
    "applies": {
-    "minBuild": 26100
+    "minBuild": 26100,
+    "requiresFn": "Test-PlRecallInstalled",
+    "requiresAbsent": "Pass",
+    "requiresText": "Recall is not on this PC (Windows offers it on Copilot+ PCs only), so there is nothing to switch off."
    },
    "does": "Keeps Recall snapshots from being exported.",
    "effects": "Recall does not offer to export snapshots. The policy is offered only to Enterprise and Education in the European Economic Area; elsewhere nothing changes. This is the default.",
@@ -11170,7 +11236,7 @@
    ],
    "reboot": false,
    "admin": false,
-   "basis": "VERIFIED: Policy CSP RemoteDesktopServices DisconnectOnLockLegacyAuthn (fDisconnectOnLockLegacy; Windows 11 24H2, and 22H2 with KB5037771 [10.0.22621.3593])",
+   "basis": "VERIFIED: Policy CSP RemoteDesktopServices DisconnectOnLockLegacyAuthn (fDisconnectOnLockLegacy; Windows 11 24H2, 22H2 with KB5037771 [10.0.22621.3593] and 21H2 with KB5037770 [10.0.22000.2960]); INFERENCE: 23H2 with the same update as 22H2, the two sharing their revisions (1.24.0; before, 21H2 was left out and any 23H2 counted)",
    "refs": [
     "https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-remotedesktopservices",
     "https://attack.mitre.org/techniques/T1021/001/",
@@ -11189,8 +11255,27 @@
     }
    ],
    "applies": {
-    "minBuild": 22621,
-    "minUbr": 3593
+    "minBuild": 22000,
+    "minUpdate": {
+     "date": "2024-05-14",
+     "builds": [
+      {
+       "build": 22000,
+       "ubr": 2960,
+       "kb": "KB5037770"
+      },
+      {
+       "build": 22621,
+       "ubr": 3593,
+       "kb": "KB5037771"
+      },
+      {
+       "build": 22631,
+       "ubr": 3593,
+       "kb": "KB5037771"
+      }
+     ]
+    }
    },
    "does": "Disconnects a remote session signed in with a password when it locks, instead of showing the remote lock screen.",
    "effects": "Locking a remote session ends the connection; the user signs in again to reconnect to the same session.",
@@ -11882,15 +11967,16 @@
    ],
    "risk": "wmic.exe starts processes, queries and changes the system locally and on other PCs, and is one of the most used built-in tools in intrusions. Microsoft has deprecated it and removed it from current Windows 11.",
    "recText": "WMIC capability not installed",
-   "defText": "Installed on Windows 10 and on Windows 11 before 24H2; removed from 24H2 and later (removed features list, August 2026)",
+   "defText": "Part of Windows 10 and of Windows 11 21H2; a feature on demand on 22H2 (installed) and 23H2 and 24H2 (not installed by default); removed on the upgrade to 25H2, and from 24H2 and 25H2 with the update of August 2026",
    "impact": "Low",
    "impactNote": "Scripts and management tools that call wmic.exe fail; PowerShell (Get-CimInstance) does the same work.",
    "profiles": [],
    "reboot": false,
    "admin": true,
-   "basis": "VERIFIED: Windows deprecated features list (WMIC deprecated, removed and no longer offered as a feature on demand on Windows 11 24H2 and later); INFERENCE: capability name",
+   "basis": "VERIFIED: Windows deprecated features list (WMIC deprecated, removed and no longer offered as a feature on demand on Windows 11 24H2 and later); WMIC removal from Windows (support.microsoft.com, September 2025: a feature on demand from 22H2, disabled by default from 23H2, removed on the upgrade to 25H2 and with the August 2026 update); INFERENCE: capability name",
    "refs": [
     "https://learn.microsoft.com/en-us/windows/whats-new/deprecated-features",
+    "https://support.microsoft.com/servicing/os/windows/docs/2025/09/windows-management-instrumentation-command-line-wmic-removal-from-windows",
     "https://attack.mitre.org/techniques/T1047/"
    ],
    "targets": [
@@ -11932,7 +12018,7 @@
    "profiles": [],
    "reboot": false,
    "admin": true,
-   "basis": "VERIFIED: VBScript deprecation timelines (feature on demand, on by default in 24H2, custom action and VBA impact) and Remove-WindowsCapability",
+   "basis": "VERIFIED: VBScript deprecation timelines (feature on demand, pre-installed and on by default in every Windows 11 24H2, off by default around 2027, then removed; custom action and VBA impact) and Remove-WindowsCapability; INFERENCE: before 24H2 VBScript is part of Windows (the deprecation notice of October 2023 says it becomes a feature on demand in future releases)",
    "refs": [
     "https://techcommunity.microsoft.com/blog/windows-itpro-blog/vbscript-deprecation-timelines-and-next-steps/4148301",
     "https://learn.microsoft.com/en-us/powershell/module/dism/remove-windowscapability",
@@ -11953,7 +12039,8 @@
     }
    ],
    "applies": {
-    "minBuild": 26100
+    "minBuild": 26100,
+    "why": "On this release VBScript is part of Windows and cannot be removed; block wscript.exe and cscript.exe with App Control or AppLocker, or watch for them with process auditing (LOG-PROCCREATE)."
    },
    "does": "Removes the VBScript feature on demand, so vbscript.dll is no longer available to scripts, installers or apps.",
    "effects": ".vbs files and legacy HTA or web content stop running, installers that use VBScript custom actions can fail, and Office VBA projects that reference VBScript (for example its RegExp object) can show errors. Adding it back from Optional features needs Windows Update or a feature source.",
@@ -12534,7 +12621,7 @@
     "T1021.001"
    ],
    "risk": "DisableRestrictedAdmin = 0, or the policy \"Remote host allows delegation of non-exportable credentials\", makes this PC accept Restricted Admin and Remote Credential Guard connections, which sign in without sending a reusable password. Attackers set the value so that a stolen NTLM hash is enough to open a Remote Desktop session (pass the hash).",
-   "recText": "DisableRestrictedAdmin not set, or not 0; AllowProtectedCreds not 1",
+   "recText": "DisableRestrictedAdmin not set, or not 0 (the policy AllowProtectedCreds = 1, which the Microsoft Security Baseline sets as MSB-10671, is shown as Info)",
    "defText": "Not set: such logons are refused",
    "impact": "None",
    "impactNote": "Read-only. Remove the value unless you connect to this PC with Remote Credential Guard or Restricted Admin on purpose.",
@@ -12723,7 +12810,7 @@
    "attack": [
     "T1546.008"
    ],
-   "risk": "Replacing sethc/utilman/osk/narrator/magnify/displayswitch/atbroker with cmd.exe, or pointing their IFEO Debugger at a shell, gives a SYSTEM shell at the logon screen.",
+   "risk": "Replacing sethc/utilman/osk/narrator/magnify/displayswitch/atbroker, or Voice access and the text cursor indicator of Windows 11 (voiceaccess, eoaexperiences), with cmd.exe, or pointing their IFEO Debugger at a shell, gives a SYSTEM shell at the logon screen.",
    "recText": "No findings",
    "defText": "n/a",
    "impact": "None",
@@ -12964,9 +13051,10 @@
     "T1546.008",
     "T1202",
     "T1574",
-    "T1185"
+    "T1185",
+    "T1685"
    ],
-   "risk": "Windows starts programs and loads DLLs by itself from many more places than the Run keys: logon scripts, Active Setup, policy and legacy run values, Group Policy scripts, crash and verifier debuggers, the commands for program file types, the known DLL list, shell extensions, LSA and security provider lists, Winsock, print and codec providers, the handlers that verify signatures, Office add-ins, the debuggers and open commands of packaged apps, assistive technologies, provisioning commands, the install folder of WSL, the browser of WebView2, Windows Terminal started at sign-in with commands of its own, a Linux kernel of its own for WSL 2 and more. A default Windows leaves each of them empty, with one known value, or with its own components only, so a file or command beyond that stands out. The check follows the autostart categories of Sysinternals Autoruns.",
+   "risk": "Windows starts programs and loads DLLs by itself from many more places than the Run keys: logon scripts, Active Setup, policy and legacy run values, Group Policy scripts, crash and verifier debuggers, the commands for program file types, the known DLL list, shell extensions, LSA and security provider lists, Winsock, print and codec providers, the handlers that verify signatures, Office add-ins, the debuggers and open commands of packaged apps, assistive technologies, provisioning commands, the install folder of WSL, the browser of WebView2, Windows Terminal started at sign-in with commands of its own, a Linux kernel of its own for WSL 2, Sysmon moved off its altitude, the undocumented HVCIDisallowedImages list that keeps the drivers of security tools from loading, and more. A default Windows leaves each of them empty, with one known value, or with its own components only, so a file or command beyond that stands out. The check follows the autostart categories of Sysinternals Autoruns.",
    "recText": "No findings",
    "defText": "n/a",
    "impact": "None",
@@ -13005,7 +13093,8 @@
     "https://attack.mitre.org/techniques/T1546/008/",
     "https://attack.mitre.org/techniques/T1202/",
     "https://attack.mitre.org/techniques/T1574/",
-    "https://attack.mitre.org/techniques/T1185/"
+    "https://attack.mitre.org/techniques/T1185/",
+    "https://attack.mitre.org/techniques/T1685/"
    ],
    "eval": "Test-PlInventoryFinding",
    "stage": "Post",
@@ -13816,7 +13905,7 @@
    "attack": [
     "T1685"
    ],
-   "risk": "ETWEnabled = 0 or the COMPlus_ETWEnabled variable stops .NET programs from reporting to Event Tracing for Windows, which security tools read; an AMSI provider that is not signed sees every script and can let any through; a code integrity policy, or the undocumented HVCIDisallowedImages list, can keep the drivers of security tools from loading; Sysmon moved off its altitude does not load; a persistent network filter (EDRSilencer) cuts a security product off from the network while it keeps running.",
+   "risk": "ETWEnabled = 0 or the COMPlus_ETWEnabled variable stops .NET programs from reporting to Event Tracing for Windows, which security tools read; an AMSI provider that is not signed sees every script and can let any through; a code integrity policy can keep the drivers of security tools from loading; a persistent network filter (EDRSilencer) cuts a security product off from the network while it keeps running.",
    "recText": "No findings",
    "defText": "n/a",
    "impact": "None",

@@ -419,11 +419,11 @@ chk('AV-POLICYOFF', 'AV', 'Defender not disabled through policy registry values'
         reg(HK_DEF_POL + r'\Real-Time Protection', 'DisableIOAVProtection', None, eff=0, cmp='in', ok=[0]),
         reg(HK_DEF_POL + r'\Real-Time Protection', 'DisableScanOnRealtimeEnable', None, eff=0, cmp='in', ok=[0]),
     ], basis='INFERENCE: Microsoft Defender Antivirus ADMX value names')
-chk('AV-AMSIPROV', 'AV', 'AMSI providers registered and validly signed', 'High', ['T1685', 'T1546.015'],
-    'The Antimalware Scan Interface lets AV inspect script content after deobfuscation. With no provider registered, PowerShell/VBA/JScript buffers are never inspected; an unsigned or missing provider DLL points to tampering or a provider registered to load attacker code into every script host.',
-    'One or more providers under HKLM\\SOFTWARE\\Microsoft\\AMSI\\Providers, each DLL present and validly signed', 'Defender (or the active AV) registers a signed provider', 'None',
-    'Read-only. A missing provider usually means AV tampering or a broken AV install; an unsigned one needs investigation.', N,
-    eval_='Test-PlAmsiProviders', basis='INFERENCE: AMSI provider registration key and COM InprocServer32 path; signature via Get-AuthenticodeSignature')
+chk('AV-AMSIPROV', 'AV', 'An AMSI provider is registered, with its DLL on disk', 'High', ['T1685'],
+    'The Antimalware Scan Interface lets AV inspect script content after deobfuscation. With no provider registered, or none whose DLL is there, PowerShell/VBA/JScript buffers are never inspected. A provider that is not signed is judged in the inventory under PERS-EVASION (1.24.0: one check per place).',
+    'One or more providers under HKLM\\SOFTWARE\\Microsoft\\AMSI\\Providers with the DLL present', 'Defender (or the active AV) registers a signed provider', 'None',
+    'Read-only. A missing provider usually means AV tampering or a broken AV install; reinstall or repair the antivirus.', N,
+    eval_='Test-PlAmsiProviders', basis='INFERENCE: AMSI provider registration key and COM InprocServer32 path; the DLL read from disk (1.24.0: its signature is judged under PERS-EVASION)')
 chk('AV-AMSIWSH', 'AV', 'AMSI not disabled for Windows Script Host', 'Critical', ['T1685'],
     'Setting AmsiEnable = 0 under Windows Script\\Settings switches off AMSI scanning for VBScript/JScript run by wscript/cscript. It is a known evasion value with no legitimate use.',
     'AmsiEnable absent or 1 (HKCU and HKLM)', 'Absent (AMSI on)', 'Low', 'Removing the value restores default AMSI behavior.', E,
@@ -919,8 +919,10 @@ chk('PRIV-ADMINPROT', 'PRIV', 'Administrator protection (Windows 11)', 'Medium',
     'Administrator protection replaces split-token UAC with a separate isolated admin account and Windows Hello authorization for every elevation, which eliminates token-sharing UAC bypasses. It reached general availability in 2026 and is part of the 24H2-26H2 baselines.',
     'TypeOfAdminApprovalMode = 2', 'Legacy Admin Approval Mode', 'Medium',
     'Every elevation needs Windows Hello or credential authorization. Microsoft does not recommend it for devices managed with Windows LAPS, Cloud PCs or devices that depend on Hyper-V; test app compatibility first. Restart required.', S,
-    targets=[reg(HK_POL_SYS, 'TypeOfAdminApprovalMode', 2, eff=1)], applies={'minBuild': 26100}, reboot=True,
-    basis='VERIFIED: Policy CSP LocalPoliciesSecurityOptions UserAccountControl_TypeOfAdminApprovalMode (1 default legacy, 2 Administrator protection); Windows 11 26H2 security baseline; INFERENCE: registry value name from the 24H2 baseline GPO as quoted on the baseline post', refs=[R_BASE26, R_ADMINPROT, R_LSPCSP, R_ADMINPROTBLOG])
+    targets=[reg(HK_POL_SYS, 'TypeOfAdminApprovalMode', 2, eff=1)], reboot=True,
+    applies={'minBuild': 26100, 'minUpdate': {'date': '2026-08-27', 'builds': [{'build': 26100, 'ubr': 9278, 'kb': 'KB5120998'}, {'build': 26200, 'ubr': 9278, 'kb': 'KB5120998'}]},
+             'why': 'Administrator protection came to Windows 11 24H2 and 25H2 with the update of August 27, 2026; before it, Windows does not read the value.'},
+    basis='VERIFIED: Policy CSP LocalPoliciesSecurityOptions UserAccountControl_TypeOfAdminApprovalMode (1 default legacy, 2 Administrator protection); Windows 11 26H2 security baseline; Administrator protection (Microsoft Learn): available with KB5120998 (26100.9278 and 26200.9278, August 27, 2026), off by default, on Home, Pro, Enterprise and Education; INFERENCE: registry value name from the 24H2 baseline GPO as quoted on the baseline post', refs=[R_BASE26, R_ADMINPROT, R_LSPCSP, R_ADMINPROTBLOG])
 chk('PRIV-AIE', 'PRIV', 'AlwaysInstallElevated disabled', 'Critical', ['T1548'],
     'With both HKLM and HKCU AlwaysInstallElevated = 1, any user can install an MSI as SYSTEM. It is a one-step privilege escalation.',
     'AlwaysInstallElevated absent or 0 (HKLM and HKCU)', 'Absent', 'Low', 'No expected breakage.', E,
@@ -1009,6 +1011,7 @@ chk('EXEC-AUTORUN', 'EXEC', 'AutoRun and AutoPlay disabled', 'Medium', ['T1091']
 OFFICE_APPS = ('word', 'excel', 'powerpoint')
 # Test-PlOfficeInstalled finds Microsoft 365 Apps (Click-to-Run) and the MSI Office of version 16.0.
 NO_OFFICE = 'Microsoft Office (Microsoft 365 Apps, or Office 2016 or later) is not installed on this PC.'
+NO_RECALL = 'Recall is not on this PC (Windows offers it on Copilot+ PCs only), so there is nothing to switch off.'
 chk('EXEC-OFFICEMACRO', 'EXEC', 'Office blocks macros in files from the internet', 'High', ['T1566.001', 'T1204.002'],
     'VBA macros in downloaded documents are a long-running initial-access vector. Current Microsoft 365 Apps block them by default, and the explicit policy makes that independent of channel and version.',
     'blockcontentexecutionfrominternet = 1 for Word, Excel and PowerPoint', 'Blocked by default in current Microsoft 365 Apps; policy not set', 'Low',
@@ -1190,7 +1193,8 @@ chk('DATA-RECALL', 'DATA', 'Recall snapshots disabled (Copilot+ PCs)', 'Medium',
     'Removes the Recall component; enabling it again needs the policy reversed and the feature re-added.', S,
     targets=[reg(r'HKLM\SOFTWARE\Policies\Microsoft\Windows\WindowsAI', 'AllowRecallEnablement', 0, eff=None, absentStatus='Info'),
              reg(r'HKLM\SOFTWARE\Policies\Microsoft\Windows\WindowsAI', 'DisableAIDataAnalysis', 1, eff=0)],
-    applies={'minBuild': 26100}, basis='VERIFIED: Policy CSP WindowsAI and Manage Recall', refs=[R_WINAI, R_RECALL])
+    applies={'minBuild': 26100, 'requiresFn': 'Test-PlRecallInstalled', 'requiresAbsent': 'Pass', 'requiresText': NO_RECALL},
+    basis='VERIFIED: Policy CSP WindowsAI and Manage Recall (Recall is the optional feature "Recall", on Copilot+ PCs only); 1.24.0: a PC without it passes, as Recall is the risk (docs/REVIEW.md)', refs=[R_WINAI, R_RECALL])
 
 # =========================================================== SVC
 chk('SVC-DEFENDER', 'SVC', 'Microsoft Defender Antivirus service running', 'Critical', ['T1685'],
@@ -1399,6 +1403,14 @@ chk('NET-SMBNTLMBLOCK', 'NET', 'SMB client blocks NTLM (Kerberos only)', 'Medium
     'Shares that need NTLM stop working: NAS boxes and workgroup PCs with local accounts, and shares opened by IP address. Add exceptions with the "Block NTLM Server Exception List" policy.', N,
     targets=[smb('Client', 'BlockNTLM', True, def_=False)], applies={'minBuild': 26100},
     basis='VERIFIED: Block NTLM connections on SMB (Windows 11 24H2 and Windows Server 2025, Set-SmbClientConfiguration -BlockNTLM, exception list policy)', refs=[R_SMBNTLM, R_SMBHARD])
+chk('NET-WPRANK', 'NET', 'Windows prefers its own IPP class driver for printers (Windows Ready Print driver ranking)', 'Low', ['T1068'],
+    'With Windows Ready Print driver ranking, Windows chooses the Microsoft IPP Class Driver for printers that support the Internet Printing Protocol, over the network or over USB, instead of a driver of the printer maker. Fewer third-party printer drivers run in the spooler. The Windows 11 26H2 security baseline sets it.',
+    'UseWindowsReadyPrintDriverRankingGroupPolicy absent or 1', 'Enabled (1, the policy default)', 'Low',
+    'Printers that support IPP get the Microsoft class driver when they are added; features only a maker\'s driver offers are not available for them.', S,
+    targets=[reg(r'HKLM\SOFTWARE\Policies\Microsoft\Windows NT\Printers\DriverRanking', 'UseWindowsReadyPrintDriverRankingGroupPolicy', 1, eff=1)],
+    applies={'minBuild': 26100},
+    basis='VERIFIED: Printing.admx of Windows 11 26H2, policy ConfigureWindowsReadyPrintDriverRanking (value UseWindowsReadyPrintDriverRankingGroupPolicy, 1 enabled, 0 disabled, supportedOn Windows 11 24H2); Policy CSP Printers (1, Enabled, the default); the Windows 11 26H2 security baseline (Enabled)',
+    refs=[R_PRINTCSP, R_BASE26])
 chk('NET-WPP', 'NET', 'Windows protected print mode (review)', 'Low', ['T1068', 'T1547.012'],
     'Windows protected print mode runs printing on the modern print stack only and refuses third-party printer drivers, which removes the class of spooler driver bugs behind PrintNightmare.',
     'Configure Windows protected print = Enabled', 'Off', 'None',
@@ -1438,7 +1450,8 @@ chk('DATA-BLPINEXCEPT', 'DATA', 'Devices cannot opt out of the BitLocker startup
 chk('DATA-RECALLEXPORT', 'DATA', 'Recall snapshots cannot be exported', 'Low', ['T1113', 'T1005'],
     'Where it is offered, exporting Recall lets a user hand their snapshots and the index to an app or website. An attacker in the session, or a user tricked into it, gets the whole history of the screen.',
     'AllowRecallExport absent or 0', 'Not allowed (0)', 'Low', 'Recall export is not offered.', E,
-    targets=[reg(r'HKLM\SOFTWARE\Policies\Microsoft\Windows\WindowsAI', 'AllowRecallExport', 0, eff=0)], applies={'minBuild': 26100},
+    targets=[reg(r'HKLM\SOFTWARE\Policies\Microsoft\Windows\WindowsAI', 'AllowRecallExport', 0, eff=0)],
+    applies={'minBuild': 26100, 'requiresFn': 'Test-PlRecallInstalled', 'requiresAbsent': 'Pass', 'requiresText': NO_RECALL},
     basis='VERIFIED: Policy CSP WindowsAI AllowRecallExport (0 default, not allowed; 1 allowed; Enterprise and Education in the European Economic Area)', refs=[R_WINAI])
 chk('EXEC-EDGESSFILES', 'EXEC', 'Microsoft Edge SmartScreen download warnings cannot be bypassed', 'Medium', ['T1204.002', 'T1566.002'],
     'EXEC-EDGESS stops users clicking past SmartScreen warnings about sites. Downloads have a policy of their own: without it, a user can still keep a file that SmartScreen flagged as unverified.',
@@ -1482,8 +1495,9 @@ chk('AV-NISPARSERS', 'AV', 'Network protection inspects every protocol it suppor
 chk('RA-RDPLOCKDISC', 'RA', 'A locked Remote Desktop session is disconnected', 'Low', ['T1021.001', 'T1563.002'],
     'When a remote session signed in with a password locks, Windows normally shows the lock screen of the remote PC, which anyone at the client can keep trying to unlock. Disconnecting the session instead ends it at the client and makes a sign-in with credentials necessary again.',
     'fDisconnectOnLockLegacy = 1', 'Not set: the remote lock screen is shown', 'Low', 'Locking a remote session disconnects it; signing in again reconnects to the same session.', S,
-    targets=[reg(HK_TSPOL, 'fDisconnectOnLockLegacy', 1, eff=0)], applies={'minBuild': 22621, 'minUbr': 3593},
-    basis='VERIFIED: Policy CSP RemoteDesktopServices DisconnectOnLockLegacyAuthn (fDisconnectOnLockLegacy; Windows 11 24H2, and 22H2 with KB5037771 [10.0.22621.3593])', refs=[R_RDSCSP])
+    targets=[reg(HK_TSPOL, 'fDisconnectOnLockLegacy', 1, eff=0)],
+    applies={'minBuild': 22000, 'minUpdate': {'date': '2024-05-14', 'builds': [{'build': 22000, 'ubr': 2960, 'kb': 'KB5037770'}, {'build': 22621, 'ubr': 3593, 'kb': 'KB5037771'}, {'build': 22631, 'ubr': 3593, 'kb': 'KB5037771'}]}},
+    basis='VERIFIED: Policy CSP RemoteDesktopServices DisconnectOnLockLegacyAuthn (fDisconnectOnLockLegacy; Windows 11 24H2, 22H2 with KB5037771 [10.0.22621.3593] and 21H2 with KB5037770 [10.0.22000.2960]); INFERENCE: 23H2 with the same update as 22H2, the two sharing their revisions (1.24.0; before, 21H2 was left out and any 23H2 counted)', refs=[R_RDSCSP])
 chk('NET-NTLMV1SSO', 'NET', 'NTLMv1 derived credentials blocked for single sign-on', 'Medium', ['T1557.001', 'T1003'],
     'Even with NTLMv1 removed, credentials derived for NTLMv1 can still be used for single sign-on through MS-CHAPv2 and some legacy protocols, which gives an attacker a crackable hash. BlockNtlmv1SSO = 0 keeps that path open (audit only).',
     'BlockNtlmv1SSO absent or 1', 'Not set: enforced (1) from the October 13, 2026 update where Credential Guard is off', 'Low',
@@ -1573,18 +1587,20 @@ chk('PLAT-BLPIN', 'PLAT', 'BitLocker asks for a PIN before Windows starts (TPM+P
     basis='VERIFIED: BitLocker countermeasures (preboot authentication) and Win32_EncryptableVolume GetKeyProtectors (types 4 and 6)', refs=[R_BLCOUNTER, R_BLKEYPROT])
 chk('EXEC-WMIC', 'EXEC', 'WMIC command-line tool removed', 'Low', ['T1047'],
     'wmic.exe starts processes, queries and changes the system locally and on other PCs, and is one of the most used built-in tools in intrusions. Microsoft has deprecated it and removed it from current Windows 11.',
-    'WMIC capability not installed', 'Installed on Windows 10 and on Windows 11 before 24H2; removed from 24H2 and later (removed features list, August 2026)', 'Low',
+    'WMIC capability not installed', 'Part of Windows 10 and of Windows 11 21H2; a feature on demand on 22H2 (installed) and 23H2 and 24H2 (not installed by default); removed on the upgrade to 25H2, and from 24H2 and 25H2 with the update of August 2026', 'Low',
     'Scripts and management tools that call wmic.exe fail; PowerShell (Get-CimInstance) does the same work.', N,
     targets=[feat('WMIC~~~~')], admin=True,
     applies={'minBuild': 22621, 'why': 'On this release wmic.exe is part of Windows and cannot be removed; block it with App Control or AppLocker, or watch for it with process auditing (LOG-PROCCREATE).'},
-    basis='VERIFIED: Windows deprecated features list (WMIC deprecated, removed and no longer offered as a feature on demand on Windows 11 24H2 and later); INFERENCE: capability name',
-    refs=['https://learn.microsoft.com/en-us/windows/whats-new/deprecated-features'])
+    basis='VERIFIED: Windows deprecated features list (WMIC deprecated, removed and no longer offered as a feature on demand on Windows 11 24H2 and later); WMIC removal from Windows (support.microsoft.com, September 2025: a feature on demand from 22H2, disabled by default from 23H2, removed on the upgrade to 25H2 and with the August 2026 update); INFERENCE: capability name',
+    refs=['https://learn.microsoft.com/en-us/windows/whats-new/deprecated-features',
+          'https://support.microsoft.com/servicing/os/windows/docs/2025/09/windows-management-instrumentation-command-line-wmic-removal-from-windows'])
 chk('EXEC-VBSCRIPT', 'EXEC', 'VBScript feature on demand removed', 'Medium', ['T1059.005', 'T1204.002'],
     'VBScript (vbscript.dll) runs .vbs droppers and legacy web and HTA content. Since Windows 11 24H2 it is an optional feature on demand that Microsoft is phasing out.',
     'VBSCRIPT capability not installed', 'Installed (Phase 1, until around 2027)', 'Medium',
     'Installers with VBScript custom actions, .vbs logon scripts and Office VBA projects that reference VBScript can fail. Adding it back downloads it from Windows Update.', N,
-    targets=[feat('VBSCRIPT~~~~')], applies={'minBuild': 26100}, admin=True,
-    basis='VERIFIED: VBScript deprecation timelines (feature on demand, on by default in 24H2, custom action and VBA impact) and Remove-WindowsCapability',
+    targets=[feat('VBSCRIPT~~~~')], admin=True,
+    applies={'minBuild': 26100, 'why': 'On this release VBScript is part of Windows and cannot be removed; block wscript.exe and cscript.exe with App Control or AppLocker, or watch for them with process auditing (LOG-PROCCREATE).'},
+    basis='VERIFIED: VBScript deprecation timelines (feature on demand, pre-installed and on by default in every Windows 11 24H2, off by default around 2027, then removed; custom action and VBA impact) and Remove-WindowsCapability; INFERENCE: before 24H2 VBScript is part of Windows (the deprecation notice of October 2023 says it becomes a feature on demand in future releases)',
     refs=[R_VBSDEP, R_CAPREMOVE])
 
 chk('UPD-EOLSOFT', 'UPD', 'No installed software past its end of support', 'Medium', ['T1203', 'T1190'],
@@ -1685,7 +1701,7 @@ chk('EXEC-EXPLORERPROT', 'EXEC', 'File Explorer keeps DEP, heap termination and 
     refs=[R_FECSP, R_CIS10])
 chk('CRED-RESTRICTEDADMIN', 'CRED', 'Remote Desktop does not accept logons that need no password (Restricted Admin)', 'High', ['T1550.002', 'T1021.001'],
     'DisableRestrictedAdmin = 0, or the policy "Remote host allows delegation of non-exportable credentials", makes this PC accept Restricted Admin and Remote Credential Guard connections, which sign in without sending a reusable password. Attackers set the value so that a stolen NTLM hash is enough to open a Remote Desktop session (pass the hash).',
-    'DisableRestrictedAdmin not set, or not 0; AllowProtectedCreds not 1', 'Not set: such logons are refused', 'None',
+    'DisableRestrictedAdmin not set, or not 0 (the policy AllowProtectedCreds = 1, which the Microsoft Security Baseline sets as MSB-10671, is shown as Info)', 'Not set: such logons are refused', 'None',
     'Read-only. Remove the value unless you connect to this PC with Remote Credential Guard or Restricted Admin on purpose.', N,
     eval_='Test-PlRestrictedAdmin',
     basis='VERIFIED: Remote Credential Guard (DisableRestrictedAdmin = 0 on the host accepts such connections); Policy CSP CredentialsDelegation (AllowProtectedCreds); security advisory 2871997 (off by default since 2014); MITRE ATT&CK T1550.002 (Aquatic Panda turned it on through the registry)',
@@ -1719,7 +1735,7 @@ def pers(id, title, sev, attack, risk, fn, admin=False, basis='INFERENCE: invent
 pers('PERS-IFEO', 'No Image File Execution Options debugger or SilentProcessExit hijacks', 'Critical', ['T1546.012'],
      'IFEO "Debugger" and SilentProcessExit "MonitorProcess" values make Windows launch attacker code whenever a target executable starts or exits.', 'Test-PlIfeoFinding')
 pers('PERS-ACCESSIBILITY', 'Accessibility binaries are genuine (sticky keys backdoor)', 'Critical', ['T1546.008'],
-     'Replacing sethc/utilman/osk/narrator/magnify/displayswitch/atbroker with cmd.exe, or pointing their IFEO Debugger at a shell, gives a SYSTEM shell at the logon screen.', 'Test-PlAccessibilityFinding')
+     'Replacing sethc/utilman/osk/narrator/magnify/displayswitch/atbroker, or Voice access and the text cursor indicator of Windows 11 (voiceaccess, eoaexperiences), with cmd.exe, or pointing their IFEO Debugger at a shell, gives a SYSTEM shell at the logon screen.', 'Test-PlAccessibilityFinding')
 pers('PERS-WINLOGON', 'Winlogon and the sign-in screen load nothing beyond the default', 'Critical', ['T1547.004', 'T1556', 'T1547'],
      'Programs appended to Winlogon Shell or Userinit, a shell set by policy, other Winlogon start values, Notify packages, credential providers and Group Policy extensions all run at every sign-in, several of them with the password in hand. Windows ships each with one known content or a set of its own components, so anything else stands out.',
      'Test-PlWinlogonFinding',
@@ -1736,8 +1752,8 @@ pers('PERS-RUNKEYS', 'Run keys and Startup folders contain no suspicious entries
 pers('PERS-ASEP', 'Startup and load locations hold nothing beyond what a default Windows has', 'High',
      ['T1037.001', 'T1547.014', 'T1547.001', 'T1546.001', 'T1546.002', 'T1546.011', 'T1137.002', 'T1574.012', 'T1574.014', 'T1556.008',
       'T1547', 'T1546', 'T1546.012', 'T1546.015', 'T1574.001', 'T1574.007', 'T1574.011', 'T1547.005', 'T1547.008', 'T1547.012', 'T1053.005',
-      'T1553.003', 'T1137.004', 'T1137.006', 'T1176', 'T1546.008', 'T1202', 'T1574', 'T1185'],
-     'Windows starts programs and loads DLLs by itself from many more places than the Run keys: logon scripts, Active Setup, policy and legacy run values, Group Policy scripts, crash and verifier debuggers, the commands for program file types, the known DLL list, shell extensions, LSA and security provider lists, Winsock, print and codec providers, the handlers that verify signatures, Office add-ins, the debuggers and open commands of packaged apps, assistive technologies, provisioning commands, the install folder of WSL, the browser of WebView2, Windows Terminal started at sign-in with commands of its own, a Linux kernel of its own for WSL 2 and more. A default Windows leaves each of them empty, with one known value, or with its own components only, so a file or command beyond that stands out. The check follows the autostart categories of Sysinternals Autoruns.',
+      'T1553.003', 'T1137.004', 'T1137.006', 'T1176', 'T1546.008', 'T1202', 'T1574', 'T1185', 'T1685'],
+     'Windows starts programs and loads DLLs by itself from many more places than the Run keys: logon scripts, Active Setup, policy and legacy run values, Group Policy scripts, crash and verifier debuggers, the commands for program file types, the known DLL list, shell extensions, LSA and security provider lists, Winsock, print and codec providers, the handlers that verify signatures, Office add-ins, the debuggers and open commands of packaged apps, assistive technologies, provisioning commands, the install folder of WSL, the browser of WebView2, Windows Terminal started at sign-in with commands of its own, a Linux kernel of its own for WSL 2, Sysmon moved off its altitude, the undocumented HVCIDisallowedImages list that keeps the drivers of security tools from loading, and more. A default Windows leaves each of them empty, with one known value, or with its own components only, so a file or command beyond that stands out. The check follows the autostart categories of Sysinternals Autoruns.',
      'Test-PlWatchedFinding',
      basis='VERIFIED: the Autoruns categories (Microsoft Learn) and, for the rows that name one, the location and its reported use per the MITRE ATT&CK technique page; INFERENCE: what a default Windows holds in each location, written from memory and cross-checked against the default values that public Sigma autostart rules filter out, until a snapshot of a clean installation is compared (docs/RESEARCH-1.5.md and docs/RESEARCH-1.10.md list each row)',
      refs=['https://learn.microsoft.com/en-us/sysinternals/downloads/autoruns', 'https://attack.mitre.org/techniques/T1547/001/', 'https://attack.mitre.org/techniques/T1037/001/',
@@ -1827,7 +1843,7 @@ pers('PERS-EARLYBOOT', 'Nothing unexpected runs around the start of Windows', 'H
      refs=['https://learn.microsoft.com/en-us/windows-hardware/manufacture/desktop/add-a-custom-script-to-windows-setup', 'https://eclypsium.com/research/everyone-gets-a-rootkit/', R_ATT + 'T1542/001/',
            'https://learn.microsoft.com/en-us/windows-hardware/manufacture/desktop/resetconfig-xml-reference-s14'])
 pers('PERS-EVASION', 'The tools that watch this PC are not blinded', 'High', ['T1685'],
-     'ETWEnabled = 0 or the COMPlus_ETWEnabled variable stops .NET programs from reporting to Event Tracing for Windows, which security tools read; an AMSI provider that is not signed sees every script and can let any through; a code integrity policy, or the undocumented HVCIDisallowedImages list, can keep the drivers of security tools from loading; Sysmon moved off its altitude does not load; a persistent network filter (EDRSilencer) cuts a security product off from the network while it keeps running.',
+     'ETWEnabled = 0 or the COMPlus_ETWEnabled variable stops .NET programs from reporting to Event Tracing for Windows, which security tools read; an AMSI provider that is not signed sees every script and can let any through; a code integrity policy can keep the drivers of security tools from loading; a persistent network filter (EDRSilencer) cuts a security product off from the network while it keeps running.',
      'Test-PlInventoryFinding',
      basis='VERIFIED: MITRE ATT&CK T1685, and that AMSI providers enroll under HKLM\\SOFTWARE\\Microsoft\\AMSI\\Providers with their COM class under HKLM\\SOFTWARE\\Classes\\CLSID (Microsoft Learn, AMSI developer audience); INFERENCE: the ETWEnabled value and variables, and the policy files of App Control; 1.21.0: the persistent filters of EDRSilencer (its source) and how the filtering service stores them (seen on Windows 11 24H2, docs/REVIEW.md)',
      refs=[R_ATT + 'T1685/', 'https://learn.microsoft.com/en-us/windows/win32/amsi/dev-audience', 'https://github.com/netero1010/EDRSilencer',
@@ -2271,7 +2287,7 @@ ATTACK_ACTIVE = ATTACK_DB['techniques']
 
 FAMILIES = {'Home', 'Pro', 'Enterprise', 'Education', 'LTSC', 'Server', 'Other'}
 APPLIES_KEYS = {'minBuild', 'maxBuild', 'minUbr', 'minUpdate', 'families', 'notFamilies', 'domainJoined', 'managed',
-                'joined', 'defender', 'windowsFirewall', 'requiresFn', 'service', 'serviceAbsent', 'requiresText', 'why'}
+                'joined', 'defender', 'windowsFirewall', 'requiresFn', 'requiresAbsent', 'service', 'serviceAbsent', 'requiresText', 'why'}
 RULE_KEYS = {'minBuild', 'maxBuild', 'minUpdate', 'families', 'notFamilies'}
 
 
@@ -2319,6 +2335,9 @@ def check_conditions(where, cond, extra):
     if 'serviceAbsent' in cond:
         if 'service' not in cond: errs.append(where + ': serviceAbsent without service')
         if cond['serviceAbsent'] not in ('Pass', 'N/A'): errs.append(where + ': serviceAbsent must be Pass or N/A')
+    if 'requiresAbsent' in cond:
+        if 'requiresFn' not in cond: errs.append(where + ': requiresAbsent without requiresFn')
+        if cond['requiresAbsent'] not in ('Pass', 'N/A'): errs.append(where + ': requiresAbsent must be Pass or N/A')
     return errs
 
 

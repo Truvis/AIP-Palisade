@@ -491,7 +491,9 @@ Describe 'A check for a setting that only newer Windows has does not apply to ol
     }
 
     It 'gives every setting of the first-build table a check that carries the condition' {
-        $want = @{ 22000 = 1; 22621 = 28; 26100 = 26 }
+        # Since 1.24.0: RA-RDPLOCKDISC moved from 22621 to 22000 (the May 2024 update reached 21H2 too, KB5037770),
+        # and NET-WPRANK came on 26100.
+        $want = @{ 22000 = 2; 22621 = 27; 26100 = 27 }
         foreach ($b in $want.Keys) {
             @((Get-PlCatalog).checks | Where-Object { [int](Get-PlField (Get-PlField $_ 'applies') 'minBuild' 0) -eq $b }).Count | Should -Be $want[$b] -Because ('build ' + $b)
         }

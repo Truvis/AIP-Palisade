@@ -2163,25 +2163,103 @@ function Get-PlNetworkProviderItems {
     }
 }
 
+function Get-PlTerminalDefaultCommand {
+    <#
+    .SYNOPSIS
+        Returns the command line of the default profile in the settings of Windows Terminal, or ''.
+    .DESCRIPTION
+        Pure. The profile whose guid is defaultProfile, in profiles.list or in profiles as a list; its commandline,
+        or that of profiles.defaults. A profile that a source generates (WSL, Azure) has none: '' then, as for
+        settings that cannot be read as JSON.
+    .PARAMETER Text
+        The settings, with their comments already taken out (Remove-PlJsonComments).
+    #>
+    param([string]$Text)
+    try { $j = ConvertFrom-PlJson -Json $Text } catch { return '' }
+    $def = ([string](Get-PlField $j 'defaultProfile' '')).Trim()
+    $profs = Get-PlField $j 'profiles'
+    $list = @()
+    $defaults = $null
+    # profiles is either an object with list and defaults, or the list itself (a list of one comes back as that one).
+    if ($null -ne $profs -and ($null -ne (Get-PlField $profs 'list') -or $null -ne (Get-PlField $profs 'defaults'))) {
+        $list = @(Get-PlList (Get-PlField $profs 'list')); $defaults = Get-PlField $profs 'defaults'
+    }
+    elseif ($null -ne $profs) { $list = @(Get-PlList $profs) }
+    $p = $null
+    foreach ($x in $list) {
+        if ($null -eq $x) { continue }
+        if ($def -and ([string](Get-PlField $x 'guid' '')).Trim() -ieq $def) { $p = $x; break }
+    }
+    if ($null -eq $p -and -not $def -and $list.Count -gt 0) { $p = $list[0] }
+    $cmd = ''
+    if ($null -ne $p) { $cmd = [string](Get-PlField $p 'commandline' '') }
+    if (-not $cmd -and $null -ne $p -and -not (Get-PlField $p 'source' '') -and $null -ne $defaults) { $cmd = [string](Get-PlField $defaults 'commandline' '') }
+    return $cmd.Trim()
+}
+
+function Test-PlPlainShellCommand {
+    <#
+    .SYNOPSIS
+        Whether a command line only opens a shell: cmd, Windows PowerShell, PowerShell or WSL with no arguments,
+        or WSL with only the distribution and start folder.
+    .PARAMETER Command
+        The command line.
+    #>
+    param([string]$Command)
+    $c = $Command.Trim()
+    $exe = ''
+    $rest = ''
+    if ($c.StartsWith('"', [StringComparison]::Ordinal)) {
+        $e = $c.IndexOf('"', 1, [StringComparison]::Ordinal)
+        if ($e -lt 0) { return $false }
+        $exe = $c.Substring(1, $e - 1); $rest = $c.Substring($e + 1).Trim()
+    }
+    else {
+        $sp = $c.IndexOf(' ', [StringComparison]::Ordinal)
+        if ($sp -lt 0) { $exe = $c } else { $exe = $c.Substring(0, $sp); $rest = $c.Substring($sp + 1).Trim() }
+    }
+    $leaf = [System.IO.Path]::GetFileName($exe).ToLowerInvariant()
+    if ($leaf -notin @('cmd.exe', 'cmd', 'powershell.exe', 'powershell', 'pwsh.exe', 'pwsh', 'wsl.exe', 'wsl')) { return $false }
+    if (-not $rest) { return $true }
+    if ($leaf -like 'wsl*') { return ($rest -match '^(?i)(?:(?:-d|--distribution)\s+[\w.-]+|~|--cd\s+~)(?:\s+(?:(?:-d|--distribution)\s+[\w.-]+|~|--cd\s+~))*$') }
+    if ($leaf -like 'pwsh*' -or $leaf -like 'powershell*') { return ($rest -match '^(?i)(?:-nologo|-noexit)(?:\s+(?:-nologo|-noexit))*$') }
+    return $false
+}
+
 function Get-PlUserFileStarts {
     <#
     .SYNOPSIS
         Lists what files of each user start at sign-in or with WSL 2 (PERS-ASEP).
     .DESCRIPTION
         Windows Terminal starts at sign-in when its settings say so (startOnUserLogin), and then runs the command
-        line in startupActions; .wslconfig can make WSL 2 start a Linux kernel, kernel modules or kernel options
+        line in startupActions, or with none the command line of its default profile (1.24.0); .wslconfig can make WSL 2 start a Linux kernel, kernel modules or kernel options
         of its own (docs/REVIEW.md, 1.21.0). The settings of Windows Terminal are JSON with comments.
     #>
     foreach ($pd in @(Get-PlProfileDirs)) {
         foreach ($rel in @('AppData\Local\Packages\Microsoft.WindowsTerminal_8wekyb3d8bbwe\LocalState\settings.json',
                 'AppData\Local\Packages\Microsoft.WindowsTerminalPreview_8wekyb3d8bbwe\LocalState\settings.json',
+                'AppData\Local\Packages\Microsoft.WindowsTerminalCanary_8wekyb3d8bbwe\LocalState\settings.json',
                 'AppData\Local\Microsoft\Windows Terminal\settings.json')) {
             $f = Join-Path $pd $rel
             if (-not (Test-PlOnDisk -Path $f)) { continue }
             $txt = Remove-PlJsonComments -Text (Read-PlTextHead -Path $f -Max 1048576)
             if ($txt -notmatch '"startOnUserLogin"\s*:\s*true\b') { continue }
             $m = [regex]::Match($txt, '"startupActions"\s*:\s*"((?:[^"\\]|\\.)*)"')
-            if (-not $m.Success) { continue }
+            if (-not $m.Success) {
+                # 1.24.0: without startupActions, Terminal opens its default profile at sign-in, and that profile's
+                # command line runs. A shell with no arguments only opens a window; anything more is listed.
+                $cmd = Get-PlTerminalDefaultCommand -Text $txt
+                if (-not $cmd -or (Test-PlPlainShellCommand -Command $cmd)) { continue }
+                $it = New-PlInvItem -Kind 'Persistence' -Name ('Windows Terminal at sign-in: ' + $cmd) -Path (Resolve-PlBarePath (Get-PlExecutablePath -Command $cmd)) -Command $cmd -Location ($f + ' [defaultProfile commandline]')
+                [void](Add-PlTextHits -Item $it -Text $cmd)
+                Set-PlInvMinSeverity $it 'Medium' 'Windows Terminal starts at every sign-in and runs the command line of its default profile'
+                Add-PlFinding $it 'PERS-ASEP'
+                $it.Detail = 'Set in the settings of Windows Terminal (Startup, Launch on machine startup, and the command line of the default profile). Expected when this user chose it; otherwise turn off startOnUserLogin or set the profile back to a plain shell.'
+                $it.Origin = 'File'
+                $it.NonDefault = $true
+                Complete-PlInvItem $it
+                continue
+            }
             $act = $m.Groups[1].Value
             try { $act = [string](@(ConvertFrom-PlJson -Json ('["' + $act + '"]'))[0]) } catch { Write-PlLog ('Windows Terminal startupActions not decoded: ' + $_.Exception.Message) }
             if (-not $act.Trim()) { continue }

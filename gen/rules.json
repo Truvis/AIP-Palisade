@@ -3375,27 +3375,6 @@
    "ref": ""
   },
   {
-   "id": "safebootshell",
-   "label": "Safe Mode command prompt",
-   "keys": [
-    "HKLM\\SYSTEM\\CurrentControlSet\\Control\\SafeBoot"
-   ],
-   "mode": "value",
-   "names": [
-    "AlternateShell"
-   ],
-   "kind": "cmd",
-   "trust": "none",
-   "sev": "High",
-   "act": "none",
-   "attack": "T1547",
-   "check": "PERS-ASEP",
-   "normalRe": "(?i)^cmd\\.exe$",
-   "why": "The program that \"Safe Mode with Command Prompt\" starts is not the Windows command prompt",
-   "note": "The default is \"cmd.exe\". Write it back in Registry Editor once you know what changed it.",
-   "ref": ""
-  },
-  {
    "id": "aedebug",
    "label": "Crash debugger",
    "keys": [
@@ -4923,6 +4902,17 @@
    "keys": [
     "HKCU\\Software\\Classes\\CLSID"
    ]
+  },
+  {
+   "id": "x-safebootshell",
+   "label": "Safe Mode command prompt",
+   "mode": "value",
+   "names": [
+    "AlternateShell"
+   ],
+   "keys": [
+    "HKLM\\SYSTEM\\CurrentControlSet\\Control\\SafeBoot"
+   ]
   }
  ],
  "eol": [
@@ -5083,7 +5073,9 @@
   "magnify.exe",
   "narrator.exe",
   "displayswitch.exe",
-  "atbroker.exe"
+  "atbroker.exe",
+  "voiceaccess.exe",
+  "eoaexperiences.exe"
  ],
  "unattendPaths": [
   "%SystemRoot%\\Panther\\Unattend.xml",
