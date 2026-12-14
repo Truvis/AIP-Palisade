@@ -1919,6 +1919,9 @@ Describe 'Reads that fail are said, never taken as safe (1.13.0)' {
         (Invoke-PlCheck -Check $c -Inventory $null).Status | Should -Be 'Pass' -Because 'a note made before the check is not the check''s'
     }
     It 'marks the checks a part of the inventory feeds when a key it read denied reading' {
+        # Elevated: without elevation RA-RMM names such a key in its answer instead (1.24.2), and this test
+        # must not depend on how the suites are started.
+        $script:Pl.IsAdmin = $true
         Mock Get-PlInvPolicies { Add-PlRegUnread -Path 'HKLM\SOFTWARE\Policies\Microsoft\Windows Defender' -ErrorRecord $null; New-PlInvItem -Kind 'Policy' -Name 'x = 1' }
         Mock Get-PlInvSoftware { Add-PlRegUnread -Path 'HKLM\SOFTWARE\Denied' -ErrorRecord $null; New-PlInvItem -Kind 'Software' -Name 'Tool' }
         Mock Get-PlInvNetwork { New-PlInvItem -Kind 'Share' -Name 'S' }
@@ -1926,6 +1929,7 @@ Describe 'Reads that fail are said, never taken as safe (1.13.0)' {
         $items.Count | Should -Be 3
         @($script:Pl.InvErrors['PERS-POLICY']) | Should -Be @('The Policies part of the inventory: 1 registry key(s) could not be read, for example HKLM\SOFTWARE\Policies\Microsoft\Windows Defender: error.')
         @($script:Pl.InvErrors['UPD-EOLSOFT']) | Should -Be @('The Software part of the inventory: 1 registry key(s) could not be read, for example HKLM\SOFTWARE\Denied: error.')
+        @($script:Pl.InvErrors['RA-RMM']) | Should -Be @('The Software part of the inventory: 1 registry key(s) could not be read, for example HKLM\SOFTWARE\Denied: error.')
         $script:Pl.InvErrors.ContainsKey('FW-RULES') | Should -BeFalse -Because 'the part that read every key it opened is complete'
         $script:Pl.InvNotes.Count | Should -Be 0
         Should -Invoke Write-PlLog -ParameterFilter { $Message -like 'Inventory Policies: 1 registry key*' }
@@ -2590,6 +2594,140 @@ Describe 'Reads that fail are said, never taken as safe (1.13.0)' {
             Get-PlPathClass -Path $x | Should -BeExactly $want -Because $x
         }
         Get-PlPathClass -Path '' | Should -BeExactly 'Unknown'
+    }
+}
+
+Describe 'A key a part could not read leaves only the checks it was read for (1.24.2)' {
+    BeforeAll {
+        $script:Denied = New-Object System.Management.Automation.ErrorRecord((New-Object System.Security.SecurityException('Requested registry access is not allowed.')), 'Denied', 'PermissionDenied', $null)
+        $script:HideParts = @('Get-PlHideBits', 'Get-PlHidePsProfiles', 'Get-PlHideShortcuts', 'Get-PlHideBrowserExt', 'Get-PlHidePortProxy', 'Get-PlHideAccounts',
+            'Get-PlHideRemote', 'Get-PlHideStreams', 'Get-PlHideOffice', 'Get-PlHideEarlyBoot', 'Get-PlHideEvasion', 'Get-PlHidePhantomDlls', 'Get-PlHidePipes',
+            'Get-PlHideRegistry', 'Get-PlHideRootkit')
+        $script:Seen = 'Without elevation, scheduled tasks and command lines of other accounts are not visible. Run Palisade as administrator for a complete answer.'
+    }
+    BeforeEach {
+        Initialize-PlState
+        Mock Write-PlLog { return }
+    }
+    It 'reads a block for some checks and sets back what was set before, also when the block fails' {
+        $script:Pl.ReadFor = @('BEFORE')
+        $got = @(Invoke-PlReadFor -CheckIds @('PERS-ADS', 'RA-RMM') -Body { (@($script:Pl.ReadFor) -join ','); 'second' })
+        $got | Should -Be @('PERS-ADS,RA-RMM', 'second')
+        $script:Pl.ReadFor | Should -Be @('BEFORE')
+        { Invoke-PlReadFor -CheckIds @('PERS-ADS') -Body { throw 'read failed' } } | Should -Throw 'read failed'
+        $script:Pl.ReadFor | Should -Be @('BEFORE')
+    }
+    It 'marks the checks of the Hiding place that could not read a key, and not those of the other places' {
+        foreach ($f in $script:HideParts) { Mock $f { return } }
+        Mock Get-PlHideEarlyBoot { Add-PlRegUnread -Path 'HKLM\SYSTEM\CurrentControlSet\Services\LmHosts\Parameters' -ErrorRecord $script:Denied }
+        $said = 'The Hiding part of the inventory: 1 registry key(s) could not be read, for example HKLM\SYSTEM\CurrentControlSet\Services\LmHosts\Parameters: Requested registry access is not allowed.'
+        $script:Pl.IsAdmin = $true
+        $null = @(Get-PlInventory -Only @('Hiding'))
+        @($script:Pl.InvErrors.Keys | Sort-Object) | Should -Be @('PERS-EARLYBOOT', 'RA-RMM')
+        @($script:Pl.InvErrors['PERS-EARLYBOOT']) | Should -Be @($said)
+        # Without elevation RA-RMM answers about what a standard user can see, and names the key in that answer.
+        $script:Pl.IsAdmin = $false
+        $null = @(Get-PlInventory -Only @('Hiding'))
+        @($script:Pl.InvErrors.Keys) | Should -Be @('PERS-EARLYBOOT')
+        @($script:Pl.InvNotes['RA-RMM']) | Should -Be @($said)
+        $r = Test-PlInventoryFinding -Check (Get-PlCheckById 'RA-RMM') -Inventory @()
+        $r.Status | Should -Be 'Info'
+        $r.Detail | Should -BeExactly ($script:Seen + "`r`n" + $said)
+        # A place that fails marks every check it can tag, RA-RMM among them (tools/pslint.py keeps the lists).
+        Mock Get-PlHideEarlyBoot { throw 'The boot configuration could not be read.' }
+        $script:Pl.IsAdmin = $true
+        $null = @(Get-PlInventory -Only @('Hiding'))
+        @($script:Pl.InvErrors.Keys | Sort-Object) | Should -Be @('PERS-EARLYBOOT', 'RA-RMM')
+    }
+    It 'leaves PRIV-UNQUOTED and PRIV-SVCACL answered when the DLL of a hosted service could not be read' -Tag 'Windows' -Skip:($env:OS -ne 'Windows_NT') {
+        $script:SvcHostCmd = ([string]$env:SystemRoot).TrimEnd('\') + '\system32\svchost.exe -k LocalService -p'
+        Mock Get-PlServiceTable { $t = New-PlMap; $t['NSI'] = [pscustomobject]@{ Name = 'nsi'; DisplayName = 'Network Store Interface Service'; PathName = $script:SvcHostCmd; StartMode = 'Auto'; State = 'Running'; StartName = 'NT Authority\LocalService'; ProcessId = 0 }; return $t }
+        Mock Get-PlUnlistedServices { return }
+        Mock Get-PlRegValue { if ($Path -like '*\Parameters') { Add-PlRegUnread -Path $Path -ErrorRecord $script:Denied }; return $Default }
+        Mock Invoke-PlSignaturePrefetch { return }
+        Mock Get-PlSignatureInfo { [pscustomobject]@{ Origin = 'Windows'; Signer = 'Microsoft Windows'; Status = 'Valid'; Company = 'Microsoft Corporation' } }
+        Mock Add-PlWritableChecks { return }
+        $said = 'The Services part of the inventory: 1 registry key(s) could not be read, for example HKLM\SYSTEM\CurrentControlSet\Services\nsi\Parameters: Requested registry access is not allowed.'
+        $script:Pl.IsAdmin = $true
+        $items = @(Get-PlInventory -Only @('Services'))
+        $items.Count | Should -Be 1
+        @($script:Pl.InvErrors.Keys | Sort-Object) | Should -Be @('PERS-SERVICES', 'RA-RMM')
+        @($script:Pl.InvErrors['PERS-SERVICES']) | Should -Be @($said) -Because 'read once for the signatures and once for the item: one key'
+        $script:Pl.ReadFor | Should -BeNullOrEmpty
+        # A key read for the whole part still marks every check of the part.
+        Mock Get-PlUnlistedServices { Add-PlRegUnread -Path 'HKLM\SYSTEM\CurrentControlSet\Services\Other' -ErrorRecord $script:Denied }
+        $null = @(Get-PlInventory -Only @('Services'))
+        @($script:Pl.InvErrors.Keys | Sort-Object) | Should -Be @('PERS-SERVICES', 'PRIV-SVCACL', 'PRIV-UNQUOTED', 'RA-RMM')
+        @($script:Pl.InvErrors['PRIV-UNQUOTED'])[0] | Should -BeLike '*1 registry key(s)*Services\Other:*'
+    }
+    It 'names the task registrations in the answer of PERS-TASKS without elevation, and leaves PRIV-TASKACL answered elevated' -Tag 'Windows' -Skip:($env:OS -ne 'Windows_NT') {
+        Mock Get-ScheduledTask { @() }
+        Mock Invoke-PlSignaturePrefetch { return }
+        Mock Test-PlRegKey { Add-PlRegUnread -Path $Path -ErrorRecord $script:Denied; $false }
+        $tree = 'HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Schedule\TaskCache\Tree'
+        $said = 'The Tasks part of the inventory: 1 registry key(s) could not be read, for example ' + $tree + ': Requested registry access is not allowed.'
+        $script:Pl.IsAdmin = $false
+        $items = @(Get-PlInventory -Only @('Tasks'))
+        $script:Pl.InvErrors.Count | Should -Be 0
+        @($script:Pl.InvNotes['PERS-TASKS']) | Should -Be @($said)
+        @($script:Pl.InvNotes['RA-RMM']) | Should -Be @($said)
+        $script:Pl.InvNotes.ContainsKey('PRIV-TASKACL') | Should -BeFalse
+        $r = Test-PlInventoryFinding -Check (Get-PlCheckById 'PERS-TASKS') -Inventory $items
+        $r.Status | Should -Be 'Info'
+        $r.Current | Should -BeExactly 'No findings in what a standard user can see'
+        $r.Detail | Should -BeExactly ($script:Seen + "`r`n" + $said)
+        # Elevated, the tree is one an administrator reads: not reading it leaves the checks it is read for unanswered.
+        $script:Pl.IsAdmin = $true
+        $script:Pl.Cache.Remove('FindingIndex')
+        $items = @(Get-PlInventory -Only @('Tasks'))
+        @($script:Pl.InvErrors.Keys | Sort-Object) | Should -Be @('PERS-TASKS', 'RA-RMM')
+        $script:Pl.InvNotes.Count | Should -Be 0
+        (Test-PlInventoryFinding -Check (Get-PlCheckById 'PERS-TASKS') -Inventory $items).Status | Should -Be 'Error'
+    }
+    It 'says the keys the registry walk could not open: unread without elevation, named elevated' -Tag 'Windows' -Skip:($env:OS -ne 'Windows_NT') {
+        # A key of the tests under HKCU that only SYSTEM may open. The owner is this account, so the test can
+        # give the permissions back and remove the key.
+        $sub = 'Software\PalisadeTest-' + [guid]::NewGuid().ToString('N')
+        $path = 'HKCU\' + $sub
+        $me = [System.Security.Principal.WindowsIdentity]::GetCurrent().User
+        $system = New-Object System.Security.Principal.SecurityIdentifier('S-1-5-18')
+        $k = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey($sub)
+        try {
+            $acl = New-Object System.Security.AccessControl.RegistrySecurity
+            $acl.SetOwner($me)
+            $acl.SetAccessRuleProtection($true, $false)
+            $acl.AddAccessRule((New-Object System.Security.AccessControl.RegistryAccessRule($system, [System.Security.AccessControl.RegistryRights]::FullControl, [System.Security.AccessControl.AccessControlType]::Allow)))
+            $k.SetAccessControl($acl)
+            $k.Close()
+            foreach ($f in $script:HideParts) { if ($f -ne 'Get-PlHideRegistry') { Mock $f { return } } }
+            $script:Pl.IsAdmin = $false
+            $null = @(Get-PlInventory -Only @('Hiding'))
+            $mine = @($script:Pl.RegUnread | Where-Object { [string]$_.Path -eq $path })
+            $mine.Count | Should -Be 1
+            @($mine[0].For) | Should -Be @('PERS-REGHIDE')
+            $script:Pl.InvErrors.ContainsKey('PERS-REGHIDE') | Should -BeTrue
+            $script:Pl.InvNotes.ContainsKey('PERS-REGHIDE') | Should -BeFalse
+            $script:Pl.IsAdmin = $true
+            $n0 = [int]$script:Pl.RegUnreadCount
+            $null = @(Get-PlInventory -Only @('Hiding'))
+            @($script:Pl.RegUnread | Where-Object { [int]$_.N -gt $n0 -and [string]$_.Path -eq $path }).Count | Should -Be 0
+            $script:Pl.InvErrors.ContainsKey('PERS-REGHIDE') | Should -BeFalse
+            $note = @($script:Pl.InvNotes['PERS-REGHIDE'])
+            $note.Count | Should -Be 1
+            $note[0] | Should -Match ('^The registry walk could not open \d+ key\(s\) that administrators may not open, so what they hold was not looked at, for example .*' + [regex]::Escape($path))
+        }
+        finally {
+            $k = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey($sub, [Microsoft.Win32.RegistryKeyPermissionCheck]::ReadWriteSubTree, [System.Security.AccessControl.RegistryRights]::ChangePermissions)
+            if ($null -ne $k) {
+                $acl = New-Object System.Security.AccessControl.RegistrySecurity
+                $acl.SetAccessRuleProtection($true, $false)
+                $acl.AddAccessRule((New-Object System.Security.AccessControl.RegistryAccessRule($me, [System.Security.AccessControl.RegistryRights]::FullControl, [System.Security.AccessControl.InheritanceFlags]::ContainerInherit, [System.Security.AccessControl.PropagationFlags]::None, [System.Security.AccessControl.AccessControlType]::Allow)))
+                $k.SetAccessControl($acl)
+                $k.Close()
+                [Microsoft.Win32.Registry]::CurrentUser.DeleteSubKeyTree($sub, $false)
+            }
+        }
+        [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey($sub) | Should -BeNullOrEmpty -Because 'the test leaves nothing behind'
     }
 }
 

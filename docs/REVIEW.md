@@ -1,8 +1,59 @@
-# Palisade review: bugs, safety and performance (1.1), side effects and builds (1.2), profiles and command line (1.3), combinations and plan safety (1.3.1), sequences, outside text and model fidelity (1.3.2), changing one listed item and how actions are found (1.4.0), startup locations, apps and Windows versions (1.5.0), every listed kind changeable, what counts as part of Windows, and which release has which setting (1.6.0), an About button, checks against the published API, and what a theme would cost (1.7.0), Light and Graphite themes that follow Windows, and motion (1.8.0), switching a setting from its list, and commands that arrive where they point (1.9.0), every place that starts code against a default Windows, the snapshot of those places, and six locks (1.10.0), the first run on Windows (1.10.1), every event log, a logo, and a data folder that stays where it is (1.11.0), the audit policy and its event ids, what starts a process, marks, themes and room (1.12.0), reports of the parts you choose in five formats, with reads that fail said (1.13.0), three playful themes (1.13.1), ticks reviewed together, details on a double-click, and one spacing scale (1.14.0), hiding places, rootkit cross-checks and the LOLDrivers list (1.15.0), the first run on Windows 11 (1.16.0), Windows 11 variants (1.17.0), settings Windows 11 added (1.18.0), Windows 11 security checks, detections and baseline drift (1.19.0), and the variants of Windows 10 and which setting works on which (1.20.0), the Windows 11 detections and hardening kept from 1.19.0 (1.21.0), and what the Windows 10 detections read, in the hiding places, with one check per place (1.22.0), and what each check needs that a Windows 10 PC may not have (1.23.0), and two false positives on Windows 11 26H2 (1.23.1), and what each check needs that a Windows 11 PC may not have, with the Windows 10 and Windows 11 detections read side by side (1.24.0), and a policy key that no rule looks at, a key that stopped the inventory without elevation, and the tests that need it (1.24.1)
+# Palisade review: bugs, safety and performance (1.1), side effects and builds (1.2), profiles and command line (1.3), combinations and plan safety (1.3.1), sequences, outside text and model fidelity (1.3.2), changing one listed item and how actions are found (1.4.0), startup locations, apps and Windows versions (1.5.0), every listed kind changeable, what counts as part of Windows, and which release has which setting (1.6.0), an About button, checks against the published API, and what a theme would cost (1.7.0), Light and Graphite themes that follow Windows, and motion (1.8.0), switching a setting from its list, and commands that arrive where they point (1.9.0), every place that starts code against a default Windows, the snapshot of those places, and six locks (1.10.0), the first run on Windows (1.10.1), every event log, a logo, and a data folder that stays where it is (1.11.0), the audit policy and its event ids, what starts a process, marks, themes and room (1.12.0), reports of the parts you choose in five formats, with reads that fail said (1.13.0), three playful themes (1.13.1), ticks reviewed together, details on a double-click, and one spacing scale (1.14.0), hiding places, rootkit cross-checks and the LOLDrivers list (1.15.0), the first run on Windows 11 (1.16.0), Windows 11 variants (1.17.0), settings Windows 11 added (1.18.0), Windows 11 security checks, detections and baseline drift (1.19.0), and the variants of Windows 10 and which setting works on which (1.20.0), the Windows 11 detections and hardening kept from 1.19.0 (1.21.0), and what the Windows 10 detections read, in the hiding places, with one check per place (1.22.0), and what each check needs that a Windows 10 PC may not have (1.23.0), and two false positives on Windows 11 26H2 (1.23.1), and what each check needs that a Windows 11 PC may not have, with the Windows 10 and Windows 11 detections read side by side (1.24.0), and a policy key that no rule looks at, a key that stopped the inventory without elevation, and the tests that need it (1.24.1), and each unreadable key charged to the checks it was read for across the Hiding, Services and Tasks parts (1.24.2)
 
 Scope: every feature of Palisade 1.0 (then called Bulwark) and every combination the engine can produce: each catalog check and target, each mode (Recommended, Default, Off), each quick toggle in both directions, restore and replay of each journaled change, and the Windows variants that change behaviour (build, edition, domain join, Defender active or passive, Windows Firewall or a third-party firewall). The 1.1 features (Microsoft baseline pack, reference snapshots) were reviewed the same way, and the baseline pack was cross-checked against the CIS and DISA STIG lists.
 
 Tags follow the project convention: [VERIFIED: source], [INFERENCE: basis], [ASSUMPTION: basis], [SPECULATION].
+
+## 1.24.2: each unreadable key charged to the checks it was read for, across the Hiding, Services and Tasks parts
+
+1.24.1 left one thing open on the Windows 11 test PC. Without elevation, 15 of the 18 Errors still came from the Hiding, Services and Tasks parts: there, a key that could not be read left every check of the part unanswered. Making each read name its checks turned up two more bugs, R-270 and R-273.
+
+### What changed
+
+- R-269 (bug, 1.13.0). Without elevation, 12 checks of the Hiding part said Error because of two keys: `Services\LmHosts\Parameters` and `Services\Nsi\Parameters`, which a standard user may not read [VERIFIED on the test PC; an administrator reads both].
+  - The Early boot place reads them, for the DLL of each service that starts in safe mode with networking; LmHosts and NSI are both listed under `SafeBoot\Network` [VERIFIED on the test PC]. No other place reads them.
+  - Now each place is read for its own checks (`Invoke-PlReadFor`, which sets `$script:Pl.ReadFor` of 1.24.1 and sets it back), so a key a place could not read leaves only that place's checks unanswered (Pester).
+- R-270 (bug, 1.15.0). Eight of the fifteen places rate the programs they find with `Measure-PlInvItem`, which tags RA-RMM. Their lists of checks did not name RA-RMM [VERIFIED: pslint's call tracing on each place's body]. So a place that failed left RA-RMM answered on a list that missed that place's programs.
+  - Each place now lists every check it can tag.
+  - `tools/pslint.py` (rule 19) now compares each place's list with what its body can tag, as it already did for the parts. A copy of the build with RA-RMM taken off the BITS place was caught.
+- R-271 (bug, 1.13.0). Without elevation, PRIV-UNQUOTED said Error because the Parameters keys of three hosted services (nsi, lmhosts, ZTHELPER) could not be read.
+  - That key holds the DLL a hosted service runs, which the rating reads: PERS-SERVICES and RA-RMM. PRIV-UNQUOTED reads the image path, and PRIV-SVCACL checks the image and its folder (`Add-PlWritableChecks -Exe`) [VERIFIED: source].
+  - Now the DLL is read for PERS-SERVICES and RA-RMM alone (Pester). A key the Services part reads for every service still marks all four checks.
+- R-272 (bug, 1.13.0). Without elevation, PERS-TASKS said Error because the search for hidden tasks could not open `Schedule\TaskCache\Tree`, which Windows 11 keeps from standard users [VERIFIED on the test PC].
+  - The search was written not to count that without elevation. It records an error only "as administrator", and the corpus case "task tree cannot be opened, as a standard user" expects none. Since 1.13.0 the unreadable key itself left the Tasks part unanswered, which undid that.
+  - Without elevation, PERS-TASKS and RA-RMM answer Info, "No findings in what a standard user can see", and say to run elevated. Now a key that could not be read without elevation is named in that answer instead of leaving them unanswered (`$script:PlUserViewChecks`; Pester).
+  - The search is read for PERS-TASKS and RA-RMM alone. Elevated, a tree that cannot be opened still leaves them unanswered, as before (Pester).
+- R-273 (bug, 1.15.0). The registry walk of PERS-REGHIDE skipped every key it could not open, and said nothing.
+  - Walking the same keys on the test PC, it could not open 7 elevated and 114 without elevation (7 under `HKLM\SOFTWARE`, 107 under the services) [VERIFIED on the test PC, with a copy of the walk outside the repository].
+  - The 7 are `Policies\Microsoft\Windows Advanced Threat Protection\Task` in both views, and these keys below the services: `PolicyAgent\Parameters\Cache`, `NDIS\Parameters\Reserved`, `mpssvc\Parameters\AppCs`, `BTHPORT\Parameters\Keys` and `ADOVMPPackage\Final`.
+  - Now, without elevation, a key the walk cannot open is noted as unread, which leaves PERS-REGHIDE unanswered, as elevation reads it. Elevated, the keys that administrators may not open are named in the check's detail, and the check answers. A test locks a key under HKCU to SYSTEM and finds it both ways (Pester).
+
+### Decided
+
+- Without elevation, a key that could not be read is named in the answer of PERS-TASKS and RA-RMM, not turned into Error. That answer is already Info and not Pass: it says the list holds only what a standard user can see, and says to run elevated. A part that failed still leaves them unanswered, and so does a key that could not be read elevated.
+- PERS-REGHIDE names, elevated, the keys administrators may not open, instead of saying Error. Its walk already leaves out keys by design (the Microsoft and Classes keys, and anything deeper than three levels below the services), and the 7 keys on the test PC belong to Windows and Defender for Endpoint. An Error there would be in every elevated scan of that PC. Reading them as SYSTEM, or with the backup privilege, was not taken up, as decided in 1.24.1.
+- Seen, not changed: PRIV-SVCACL checks whether standard users can change the program of a privileged service, but for a hosted service that program is the service host. The DLL it loads is not checked.
+
+### Checked
+
+On the Windows 11 test PC: Windows 11 Enterprise 26H2, build 26300.10251, a VM in a workgroup.
+
+- `tools/build.py` exit 0: 623 checks, 628 functions and 0 findings from every check and harness, the two builds with the same syntax tree (626,145 nodes). `tests/combo_harness.py`: 0 problems.
+- The new comparison in pslint caught a copy of the build whose BITS place no longer listed RA-RMM; the build itself passes it.
+- The twelve Pester suites ran 6,761 tests, none failing:
+  - Elevated: Windows PowerShell 5.1.26100.10248 passed 6,758 and skipped 3; PowerShell 7.7.1 passed 6,759 and skipped 2.
+  - Without elevation (`runas /trustlevel:0x20000`), one test failed in each shell: it took elevation from the PC, and without it RA-RMM now names the key instead of being unanswered (R-272). It is now pinned to elevated, like the five tests of R-267. Windows PowerShell passed 6,756 and skipped 4; PowerShell 7 passed 6,757 and skipped 3. After the fix, its Describe and the new one passed elevated and without elevation in both shells (190 and 5 tests elevated; 189 and 5 without elevation, plus the `bcdedit` test, which needs elevation).
+
+  The skipped tests are those of 1.24.1. Nothing was left behind.
+- Full scans, elevated, in Windows PowerShell 5.1 and PowerShell 7.2.24, 7.4.22, 7.5.13, 7.6.11 and 7.7.1:
+  - The same 623 answers in each: 418 Fail, 166 Pass, 19 N/A, 14 Info, 6 Warn and no Error.
+  - Against the scans of 1.24.1 nothing changed but the state of the Windows Update service at that moment. PERS-REGHIDE passes and names the 7 keys of R-273.
+- Full scans without elevation, in the same six:
+  - The same 623 answers in each: 391 Fail, 117 Pass, 73 that need elevation, 17 N/A, 16 Info, 5 Warn and 4 Error.
+  - Against 1.24.1, PRIV-UNQUOTED and 11 checks of the Hiding part went from Error to Pass, and PERS-TASKS and RA-RMM from Error to Info, each naming the keys.
+  - PERS-REGHIDE still says Error, now because of the 114 keys of R-273, not because of the Early boot place.
+  - The 4 Errors: PERS-IFEO and PERS-ASEP name the key of `DefenderAgentScan.exe`; PERS-POLICY names the Policy Manager key of Defender; PERS-REGHIDE names the keys its walk could not open.
+  - PERS-SERVICES and PERS-EARLYBOOT have findings, and say that their list may be incomplete because of the keys of R-271 and R-269.
 
 ## 1.24.1: a policy key that no rule looks at, a key that stopped the inventory without elevation, and the tests that need it
 
@@ -32,7 +83,7 @@ The two things 1.24.0 left open on the Windows 11 test PC: PERS-POLICY was not e
 
 - The rule rests on where the rules look, which Palisade knows, and not on a list of keys Windows protects, whose content Palisade cannot read. A key that denies administrators where a rule looks, as a policy that switches off Defender could be hidden, still leaves PERS-POLICY an Error.
 - Reading keys with the backup privilege, which opens a key whatever its permissions, was not taken up: every registry read of Palisade would then pass over permissions, for one key no check judges.
-- Not changed: the Hiding, Services and Tasks parts read their keys for the part as a whole. Without elevation, the LmHosts and Nsi service keys and the task cache still leave every check of those parts unanswered (15 of the 18 Errors under Checked). Giving those reads their checks, as the watched places now have, is left for a later release.
+- Not changed: the Hiding, Services and Tasks parts read their keys for the part as a whole. Without elevation, the LmHosts and Nsi service keys and the task cache still leave every check of those parts unanswered (15 of the 18 Errors under Checked). Giving those reads their checks, as the watched places now have, is left for a later release. Done in 1.24.2 (R-269 to R-272).
 
 ### Checked
 

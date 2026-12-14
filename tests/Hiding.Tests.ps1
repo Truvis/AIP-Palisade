@@ -77,7 +77,8 @@ Describe 'Hiding places: a part of the inventory with its own checks (1.15.0)' {
         $script:Pl.InvErrors = New-PlMap
         $items = @(Get-PlInvHiding)
         $items.Count | Should -Be 1
-        @($script:Pl.InvErrors.Keys) | Should -Be @('PERS-BITS')
+        # The BITS place rates the programs of its jobs, so RA-RMM is left unanswered too (1.24.2).
+        @($script:Pl.InvErrors.Keys | Sort-Object) | Should -Be @('PERS-BITS', 'RA-RMM')
         @($script:Pl.InvErrors['PERS-BITS'])[0] | Should -Match 'BITS jobs, could not be read: The BITS service is not running\.'
         foreach ($f in $script:Parts) { Should -Invoke $f -Times 1 -Exactly }
     }
