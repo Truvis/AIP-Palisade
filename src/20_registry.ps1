@@ -323,7 +323,9 @@ function Get-PlRegValues {
     .SYNOPSIS
         Lists every value under a registry key with its type, raw data and expanded data.
     .DESCRIPTION
-        Emits @{ Name; Type; Data (raw); Expanded } for every value under a key.
+        Emits @{ Name; Type; Data (raw); Expanded } for every value under a key. Text and DWORD values, most of
+        what a key holds, are converted here as ConvertTo-PlRegData converts them, without a call for each: the
+        Persistence part reads some 16,000 values, and a call costs about 0.1 ms in Windows PowerShell 5.1.
     .PARAMETER Path
         Registry key path.
     #>
@@ -336,7 +338,10 @@ function Get-PlRegValues {
                 $kind = $h.Key.GetValueKind($n).ToString()
                 $raw = $h.Key.GetValue($n, $null, [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
                 $exp = $h.Key.GetValue($n, $null)
-                [pscustomobject]@{ Name = $n; Type = $kind; Data = (ConvertTo-PlRegData -Type $kind -Data $raw); Expanded = $exp }
+                if ($kind -eq 'String' -or $kind -eq 'ExpandString') { $data = [string]$raw }
+                elseif ($kind -eq 'DWord') { $data = [int]$raw }
+                else { $data = ConvertTo-PlRegData -Type $kind -Data $raw }
+                [pscustomobject]@{ Name = $n; Type = $kind; Data = $data; Expanded = $exp }
             }
         }
         finally { Close-PlRegKey -Handle $h }

@@ -158,6 +158,8 @@ Describe 'Watched startup locations agree with the model, item for item' -Tag 'W
         Mock Get-PlRegValue { Get-FakeValue -Path $Path -Name $Name -Default $Default }
         Mock Test-PlRegKey { Test-FakeKey -Path $Path }
         Mock Get-PlSignatureInfo { Get-FakeSig -Path $Path }
+        # The corpus names files that exist on any Windows: their real signatures are not wanted here.
+        Mock Invoke-PlSignaturePrefetch { return }
         Mock Get-PlTaskFileCommand { [string]$script:FakeTasks[$TaskPath] }
     }
 
@@ -491,6 +493,8 @@ Describe 'Reading the new kinds of location' -Tag 'Windows' -Skip:($env:OS -ne '
         Mock Get-PlRegValue { Get-FakeValue -Path $Path -Name $Name -Default $Default }
         Mock Test-PlRegKey { Test-FakeKey -Path $Path }
         Mock Get-PlSignatureInfo { Get-FakeSig -Path $Path }
+        # The corpus names files that exist on any Windows: their real signatures are not wanted here.
+        Mock Invoke-PlSignaturePrefetch { return }
     }
 
     It 'reads the scripts of every policy object: two levels below the key' {

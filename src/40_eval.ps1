@@ -85,6 +85,11 @@ function Get-PlCheckById {
     return $null
 }
 
+# The sort order of severities and statuses, built once rather than at each call (Get-PlSeverityRank, Get-PlStatusRank).
+# Names compare without regard to case, as the @{} each call used to build compared them.
+$script:PlSeverityRanks = @{ Critical = 5; High = 4; Medium = 3; Low = 2; Info = 1; None = 0 }
+$script:PlStatusRanks = @{ Fail = 1; Error = 2; Warn = 3; NeedsAdmin = 4; Info = 5; Pass = 6; 'N/A' = 7 }
+
 function Get-PlSeverityRank {
     <#
     .SYNOPSIS
@@ -93,8 +98,7 @@ function Get-PlSeverityRank {
         Severity name.
     #>
     param([string]$Severity)
-    $r = @{ Critical = 5; High = 4; Medium = 3; Low = 2; Info = 1; None = 0 }
-    if ($r.ContainsKey($Severity)) { return $r[$Severity] }
+    if ($script:PlSeverityRanks.ContainsKey($Severity)) { return $script:PlSeverityRanks[$Severity] }
     return 0
 }
 
@@ -106,8 +110,7 @@ function Get-PlStatusRank {
         Status name.
     #>
     param([string]$Status)
-    $r = @{ Fail = 1; Error = 2; Warn = 3; NeedsAdmin = 4; Info = 5; Pass = 6; 'N/A' = 7 }
-    if ($r.ContainsKey($Status)) { return $r[$Status] }
+    if ($script:PlStatusRanks.ContainsKey($Status)) { return $script:PlStatusRanks[$Status] }
     return 8
 }
 
@@ -189,13 +192,15 @@ function Test-PlApplies {
         The catalog check, as parsed from the embedded catalog JSON.
     #>
     param($Check)
-    $a = Get-PlField $Check 'applies'
-    if ($null -eq $a) { return @{ Applies = $true; Reason = '' } }
+    $applies = Get-PlField $Check 'applies'
+    if ($null -eq $applies) { return @{ Applies = $true; Reason = '' } }
+    # Every condition read at once (Get-PlFieldMap): a missing one reads as $null.
+    $a = Get-PlFieldMap $applies
     $os = Get-PlOsInfo
     # What this release or edition does instead, said after the reason (WMIC is part of Windows 10, for example).
-    $why = [string](Get-PlField $a 'why' '')
+    $why = [string]$a['why']
     if ($why) { $why = ' ' + $why }
-    $min = Get-PlField $a 'minBuild'
+    $min = $a['minBuild']
     if ($null -ne $min -and $os.Build -lt [int]$min) {
         # Named as the release people know, with the build this PC runs: "Requires build 22621" alone says little.
         $rel = Get-PlReleaseInfo -Build ([int]$min)
@@ -204,47 +209,47 @@ function Test-PlApplies {
         return @{ Applies = $false; Reason = ('Requires {0} or later; this PC runs build {1}.{2}' -f $what, $os.Build, $why) }
     }
     # minUbr: the setting came with a cumulative update of the release minBuild names; later builds have it.
-    $mu = Get-PlField $a 'minUbr'
+    $mu = $a['minUbr']
     if ($null -ne $mu -and $null -ne $min -and $os.Build -eq [int]$min -and [int]$os.Ubr -lt [int]$mu) {
         $rel = Get-PlReleaseInfo -Build ([int]$min)
         $what = ''
         if ($null -ne $rel) { $what = ', an update of ' + [string]$rel.Name }
         return @{ Applies = $false; Reason = ('Requires build {0}.{1} or later{2}; this PC runs build {0}.{3}.{4}' -f $min, $mu, $what, $os.Ubr, $why) }
     }
-    $max = Get-PlField $a 'maxBuild'
+    $max = $a['maxBuild']
     if ($null -ne $max -and $os.Build -gt [int]$max) {
         $rel = Get-PlReleaseInfo -Build ([int]$max)
         $what = 'build ' + [string]$max
         if ($null -ne $rel) { $what = ('{0} (build {1})' -f [string]$rel.Name, $max) }
         return @{ Applies = $false; Reason = ('Applies up to {0}; this PC runs build {1}.{2}' -f $what, $os.Build, $why) }
     }
-    $mu = Get-PlField $a 'minUpdate'
+    $mu = $a['minUpdate']
     if ($null -ne $mu) {
         $u = Test-PlMinUpdate -Condition $mu -Build ([int]$os.Build) -Ubr ([int]$os.Ubr)
         if (-not $u.Ok) { return @{ Applies = $false; Reason = ([string]$u.Reason + '.' + $why) } }
     }
-    $fams = @(Get-PlList (Get-PlField $a 'families'))
+    $fams = @(Get-PlList $a['families'])
     if ($fams.Count -gt 0 -and $fams -notcontains $os.Family) { return @{ Applies = $false; Reason = ('Applies to ' + ($fams -join '/') + ' editions only; this PC runs ' + [string]$os.EditionId + '.' + $why) } }
-    $nf = @(Get-PlList (Get-PlField $a 'notFamilies'))
+    $nf = @(Get-PlList $a['notFamilies'])
     if ($nf -contains $os.Family) { return @{ Applies = $false; Reason = ('Not supported on ' + $os.Family + ' edition.' + $why) } }
-    $dj = Get-PlField $a 'domainJoined'
+    $dj = $a['domainJoined']
     if ($null -ne $dj -and [bool]$dj) {
         if ($null -eq $os.DomainJoined) { return @{ Applies = $false; Reason = ('For domain-joined devices; whether this one is could not be read (' + [string]$os.FactErrors + ')') } }
         if (-not $os.DomainJoined) { return @{ Applies = $false; Reason = 'Domain-joined devices only' } }
     }
     # Some programs apply a policy only on a managed PC (Microsoft Edge, for SmartScreen): elsewhere the value
     # is written and read back, and nothing enforces it.
-    if ([bool](Get-PlField $a 'managed' $false) -and -not [bool]$os.MdmEnrolled -and -not [bool]$os.EntraJoined -and $os.DomainJoined -ne $true) {
+    if ([bool]$a['managed'] -and -not [bool]$os.MdmEnrolled -and -not [bool]$os.EntraJoined -and $os.DomainJoined -ne $true) {
         if ($null -eq $os.DomainJoined) { return @{ Applies = $false; Reason = ('Enforced only on PCs joined to a domain or to Microsoft Entra ID, or enrolled in device management (MDM); whether this one is joined could not be read (' + [string]$os.FactErrors + ')') } }
         return @{ Applies = $false; Reason = ('Enforced only on PCs joined to a domain or to Microsoft Entra ID, or enrolled in device management (MDM); this PC is none of these.' + $why) }
     }
     # Joined to Active Directory or to Microsoft Entra ID (Windows LAPS backs up to either).
-    $jn = Get-PlField $a 'joined'
+    $jn = $a['joined']
     if ($null -ne $jn -and [bool]$jn -and -not [bool]$os.EntraJoined) {
         if ($null -eq $os.DomainJoined) { return @{ Applies = $false; Reason = ('For devices joined to a domain or to Microsoft Entra ID; whether this one is joined to a domain could not be read (' + [string]$os.FactErrors + ')') } }
         if (-not $os.DomainJoined) { return @{ Applies = $false; Reason = 'Devices joined to a domain or to Microsoft Entra ID only' } }
     }
-    if ([bool](Get-PlField $a 'defender' $false)) {
+    if ([bool]$a['defender']) {
         $av = Get-PlThirdPartyAv
         if ($av) { return @{ Applies = $false; Reason = "Third-party antivirus is primary ($av); Defender runs passive" } }
         try {
@@ -259,26 +264,26 @@ function Test-PlApplies {
             return @{ Applies = $false; Reason = ('Microsoft Defender on this PC does not have {0} {1}; a newer Defender platform, which Windows Update installs, brings it.' -f $(if ($gone.Count -eq 1) { 'the setting' } else { 'the settings' }), ($gone -join ', ')) }
         }
     }
-    if ([bool](Get-PlField $a 'windowsFirewall' $false)) {
+    if ([bool]$a['windowsFirewall']) {
         $fw = Get-PlThirdPartyFirewall
         if ($fw) { return @{ Applies = $false; Reason = "Third-party firewall is registered and enabled ($fw)" } }
     }
     # What is missing is named (requiresText), so a check that does not apply says which program, service or
     # enrolment it needs, as the conditions above name the release or the edition. The sentence is the whole reason:
     # why says what a release or an edition does instead, which is not what a missing program is about.
-    $need = [string](Get-PlField $a 'requiresText' '')
-    $svc = [string](Get-PlField $a 'service' '')
+    $need = [string]$a['requiresText']
+    $svc = [string]$a['service']
     if ($svc -and -not (Test-PlServiceInstalled -Name $svc)) {
         if (-not $need) { $need = ('The {0} service is not installed on this PC.' -f $svc) }
         # Status: Pass when the check switches off something risky that is not there (serviceAbsent), N/A otherwise.
-        return @{ Applies = $false; Reason = $need; Status = [string](Get-PlField $a 'serviceAbsent' 'N/A') }
+        return @{ Applies = $false; Reason = $need; Status = $(if ($a.ContainsKey('serviceAbsent')) { [string]$a['serviceAbsent'] } else { 'N/A' }) }
     }
-    $fn = [string](Get-PlField $a 'requiresFn')
+    $fn = [string]$a['requiresFn']
     if ($fn) {
         if (-not [bool](& $fn)) {
             if (-not $need) { $need = 'A program this check needs is not installed on this PC.' }
             # As for a service: Pass when what is missing is the risk the check switches off (requiresAbsent, 1.24.0).
-            return @{ Applies = $false; Reason = $need; Status = [string](Get-PlField $a 'requiresAbsent' 'N/A') }
+            return @{ Applies = $false; Reason = $need; Status = $(if ($a.ContainsKey('requiresAbsent')) { [string]$a['requiresAbsent'] } else { 'N/A' }) }
         }
     }
     return @{ Applies = $true; Reason = '' }
@@ -334,68 +339,62 @@ function Get-PlCheckAdvice {
     return [string](Get-PlField $Check 'impactNote' '')
 }
 
-function Get-PlCheckTip {
-    <#
-    .SYNOPSIS
-        Builds the tooltip text of a check: what it does, its side effects and the advice before applying
-        it.
-    .DESCRIPTION
-        Plain-text summary shown as a row tooltip and in the review dialog: what the check does, what people
-        may notice once it is applied, and the catalog's advice before applying it.
-    .PARAMETER Check
-        The catalog check, as parsed from the embedded catalog JSON.
-    #>
-    param($Check)
-    return (Join-PlTip -Does ([string](Get-PlField $Check 'does' '')) -SideEffects ([string](Get-PlField $Check 'effects' '')) -Advice (Get-PlCheckAdvice -Check $Check))
-}
-
 function New-PlResult {
     <#
     .SYNOPSIS
         Creates the result object of a check with everything the GUI, reports and plans need.
+    .DESCRIPTION
+        The fields of the check are read at once (Get-PlFieldMap). Advice is what Get-PlCheckAdvice gives; Tip, the
+        tooltip of the check, joins what it does, its side effects and that advice (Join-PlTip).
     .PARAMETER Check
         The catalog check, as parsed from the embedded catalog JSON.
+    .PARAMETER Fields
+        The fields of the check as Get-PlFieldMap gives them, when the caller has them already.
     #>
-    param($Check)
+    param($Check, $Fields)
     [void](Get-PlCatalog)
-    $cat = [string]$Check.cat
-    $attack = @(Get-PlList (Get-PlField $Check 'attack'))
-    $profiles = @(Get-PlList (Get-PlField $Check 'profiles'))
+    $f = $Fields
+    if ($null -eq $f) { $f = Get-PlFieldMap $Check }
+    $cat = [string]$f['cat']
+    $attack = @(Get-PlList $f['attack'])
+    $profiles = @(Get-PlList $f['profiles'])
+    $advice = ''
+    if (-not [bool]$f['quietNote']) { $advice = [string]$f['impactNote'] }
     return [pscustomobject]@{
-        Id           = [string]$Check.id
+        Id           = [string]$f['id']
         Category     = $cat
         CategoryName = [string]$script:Pl.CategoryNames[$cat]
-        Title        = [string]$Check.title
-        Severity     = [string]$Check.sev
-        SevRank      = (Get-PlSeverityRank ([string]$Check.sev))
+        Title        = [string]$f['title']
+        Severity     = [string]$f['sev']
+        SevRank      = (Get-PlSeverityRank ([string]$f['sev']))
         Status       = 'Error'
         StatusRank   = 2
         Current      = ''
-        Recommended  = [string](Get-PlField $Check 'recText' '')
-        Default      = [string](Get-PlField $Check 'defText' '')
+        Recommended  = [string]$f['recText']
+        Default      = [string]$f['defText']
         DefaultState = 'Unknown'
-        Impact       = [string](Get-PlField $Check 'impact' 'None')
-        ImpactNote   = [string](Get-PlField $Check 'impactNote' '')
-        Does         = [string](Get-PlField $Check 'does' '')
-        SideEffects  = [string](Get-PlField $Check 'effects' '')
-        EffBasis     = [string](Get-PlField $Check 'effBasis' '')
-        EffRefs      = @(Get-PlList (Get-PlField $Check 'effRefs'))
-        Advice       = (Get-PlCheckAdvice -Check $Check)
-        Tip          = (Get-PlCheckTip -Check $Check)
-        Reboot       = [bool](Get-PlField $Check 'reboot' $false)
+        Impact       = $(if ($f.ContainsKey('impact')) { [string]$f['impact'] } else { 'None' })
+        ImpactNote   = [string]$f['impactNote']
+        Does         = [string]$f['does']
+        SideEffects  = [string]$f['effects']
+        EffBasis     = [string]$f['effBasis']
+        EffRefs      = @(Get-PlList $f['effRefs'])
+        Advice       = $advice
+        Tip          = (Join-PlTip -Does ([string]$f['does']) -SideEffects ([string]$f['effects']) -Advice $advice)
+        Reboot       = [bool]$f['reboot']
         Profiles     = ($profiles -join ', ')
-        Toggle       = [string](Get-PlField $Check 'toggle' '')
+        Toggle       = [string]$f['toggle']
         Attack       = ($attack -join ', ')
         AttackIds    = $attack
-        Risk         = [string](Get-PlField $Check 'risk' '')
+        Risk         = [string]$f['risk']
         Detail       = ''
-        Basis        = [string](Get-PlField $Check 'basis' '')
-        Refs         = @(Get-PlList (Get-PlField $Check 'refs'))
+        Basis        = [string]$f['basis']
+        Refs         = @(Get-PlList $f['refs'])
         Targets      = @()
         CanHarden    = $false
         CanDefault   = $false
         CanOff       = $false
-        IsPost       = ([string](Get-PlField $Check 'stage' '') -eq 'Post')
+        IsPost       = ([string]$f['stage'] -eq 'Post')
         Evaluated    = (Get-Date)
     }
 }
@@ -425,7 +424,9 @@ function Invoke-PlCheck {
         The inventory collected by this scan, or $null when the scan skipped it.
     #>
     param($Check, $Inventory)
-    $res = New-PlResult -Check $Check
+    # The fields of the check, read once for the result and for the steps below (Get-PlFieldMap).
+    $cf = Get-PlFieldMap $Check
+    $res = New-PlResult -Check $Check -Fields $cf
     $rows = $null; $unset = $false
     try {
         $ap = Test-PlApplies -Check $Check
@@ -435,17 +436,17 @@ function Invoke-PlCheck {
             if ($ap.ContainsKey('Status') -and [string]$ap.Status) { $st = [string]$ap.Status }
             Set-PlResultStatus $res $st; $res.Current = $ap.Reason; return $res
         }
-        if ([bool](Get-PlField $Check 'admin' $false) -and -not $script:Pl.IsAdmin) {
+        if ([bool]$cf['admin'] -and -not $script:Pl.IsAdmin) {
             Set-PlResultStatus $res 'NeedsAdmin'; $res.Current = 'Run Palisade elevated to evaluate this check'; return $res
         }
-        $evalFn = [string](Get-PlField $Check 'eval' '')
+        $evalFn = [string]$cf['eval']
         if ($evalFn) {
             $unread = [int]$script:Pl.RegUnreadCount
-            $r = & $evalFn -Check $Check -Inventory $Inventory
-            Set-PlResultStatus $res ([string](Get-PlField $r 'Status' 'Error'))
-            $res.Current = [string](Get-PlField $r 'Current' '')
-            $res.Detail = [string](Get-PlField $r 'Detail' '')
-            $res.DefaultState = [string](Get-PlField $r 'DefaultState' 'Unknown')
+            $r = Get-PlFieldMap (& $evalFn -Check $Check -Inventory $Inventory)
+            Set-PlResultStatus $res $(if ($r.ContainsKey('Status')) { [string]$r['Status'] } else { 'Error' })
+            $res.Current = [string]$r['Current']
+            $res.Detail = [string]$r['Detail']
+            $res.DefaultState = $(if ($r.ContainsKey('DefaultState')) { [string]$r['DefaultState'] } else { 'Unknown' })
             # The registry helpers answer a key that denies reading as a missing one. A pass built on that is no
             # pass: what the key holds was not seen (Add-PlRegUnread).
             $miss = Get-PlRegUnreadSince -Since $unread
@@ -473,7 +474,8 @@ function Invoke-PlCheck {
                 # DefStatus and OffStatus: the status this setting is expected to have once its Windows default, or its off
                 # value, has been written; empty when that is not known. The switch of a row (Get-PlRowSwitch) offers
                 # "untick" only for a change after which the check no longer passes.
-                $row = [pscustomobject]@{ Key = ''; Kind = [string](Get-PlField $t 'kind'); Location = ''; Current = ''; Recommended = ''; Default = ''; Off = ''; Status = 'Error'; DefaultState = 'Unknown'; Readonly = [bool](Get-PlField $t 'readonly' $false); ToRec = $false; ToDef = $false; ToOff = $false; DefStatus = ''; OffStatus = '' }
+                $tf = Get-PlFieldMap $t
+                $row = [pscustomobject]@{ Key = ''; Kind = [string]$tf['kind']; Location = ''; Current = ''; Recommended = ''; Default = ''; Off = ''; Status = 'Error'; DefaultState = 'Unknown'; Readonly = [bool]$tf['readonly']; ToRec = $false; ToDef = $false; ToOff = $false; DefStatus = ''; OffStatus = '' }
                 try {
                     $row.Key = Get-PlTargetKey $t
                     $row.Location = Get-PlTargetLabel $t
@@ -492,7 +494,7 @@ function Invoke-PlCheck {
                     $row.Status = Test-PlTargetPass -Target $t -State $state
                     if ([string]$row.Status -ne 'Pass' -and [bool](Get-PlField $state 'Exists' $true)) { $unset = $false }
                     $row.ToRec = ($null -ne $recState -and [string]$row.Status -ne 'Pass')
-                    $rr = Get-PlField $t 'recRules'
+                    $rr = $tf['recRules']
                     if ($null -ne $rr -and [string]$row.Status -ne 'Pass') {
                         $sel = Select-PlRule -Rules $rr
                         $w = ''
@@ -543,7 +545,7 @@ function Invoke-PlCheck {
             $res.Detail = (($rows | ForEach-Object { '[{0}] {1}: {2}' -f $_.Status, $_.Location, $_.Current }) -join "`r`n")
             if ($relNotes.Count -gt 0) { $res.Detail = $res.Detail + "`r`n" + ($relNotes -join "`r`n") }
         }
-        $rtFn = [string](Get-PlField $Check 'runtimeFn' '')
+        $rtFn = [string]$cf['runtimeFn']
         if ($rtFn -and $res.Status -eq 'Pass') {
             $rt = & $rtFn -Check $Check
             $rs = [string](Get-PlField $rt 'Status' 'Pass')
@@ -551,7 +553,7 @@ function Invoke-PlCheck {
             $d = [string](Get-PlField $rt 'Detail' '')
             if ($d) { $res.Detail = ($res.Detail + "`r`nRuntime: " + $d).Trim() }
         }
-        elseif ($rtFn -and [bool](Get-PlField $Check 'runtimeDefault' $false) -and $null -ne $rows -and $unset -and $res.Status -in @('Warn', 'Fail')) {
+        elseif ($rtFn -and [bool]$cf['runtimeDefault'] -and $null -ne $rows -and $unset -and $res.Status -in @('Warn', 'Fail')) {
             # Windows turns some protections on by default on hardware that qualifies without writing the values
             # the check reads (Credential Guard on Windows 11 22H2 and later). Not set, and running, is a pass; a
             # value that is set to something else is not, as it takes effect at the next restart.
@@ -562,9 +564,9 @@ function Invoke-PlCheck {
                 $res.Detail = ($res.Detail + "`r`nRuntime: " + [string](Get-PlField $rt 'Detail' '') + ' The values above are not set: Windows turned it on by default.').Trim()
             }
         }
-        if ([bool](Get-PlField $Check 'info' $false) -and ($res.Status -eq 'Pass' -or $res.Status -eq 'Fail')) { Set-PlResultStatus $res 'Info' }
+        if ([bool]$cf['info'] -and ($res.Status -eq 'Pass' -or $res.Status -eq 'Fail')) { Set-PlResultStatus $res 'Info' }
         # On a virtual machine the firmware, the TPM and VBS are settings of the machine on its host.
-        $vmNote = [string](Get-PlField $Check 'vmNote' '')
+        $vmNote = [string]$cf['vmNote']
         if ($vmNote -and $res.Status -in @('Fail', 'Warn') -and [bool](Get-PlField (Get-PlOsInfo) 'IsVirtualMachine' $false)) {
             $res.Detail = ($res.Detail + "`r`nOn a virtual machine: " + $vmNote).Trim()
         }
@@ -1225,9 +1227,12 @@ function Test-PlRecallInstalled {
         Recall is the optional feature "Recall", which Windows has only on Copilot+ PCs (Manage Recall, Microsoft
         Learn); elsewhere the feature is not listed at all. Read through Win32_OptionalFeature, which needs no
         elevation, once per scan. When it cannot be read the answer is $true, so the check is judged on its
-        policies rather than passed unread.
+        policies rather than passed unread. Elevated, the scan has listed the optional features before this
+        check (Initialize-PlFeatureCache), and the list answers without the WMI read (1 to 2 s): both lists
+        held the same 135 features on Windows 11 26H2 (1.26.0).
     #>
     return [bool](Get-PlCachedValue -Key 'RecallFeature' -Fetch {
+            if ($script:Pl.Cache.ContainsKey('Features')) { return $script:Pl.Cache['Features'].ContainsKey('RECALL') }
             try { return (@(Get-CimInstance -ClassName Win32_OptionalFeature -Filter "Name = 'Recall'" -OperationTimeoutSec $script:PlCimTimeoutSec -ErrorAction Stop).Count -gt 0) }
             catch { Write-PlLog ('Win32_OptionalFeature not read: ' + $_.Exception.Message); return $true }
         })

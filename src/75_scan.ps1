@@ -33,10 +33,17 @@ function Invoke-PlScan {
     $post = @($checks | Where-Object { [string](Get-PlField $_ 'stage' '') -eq 'Post' })
     $results = New-Object System.Collections.Generic.List[object]
     $total = $checks.Count
-    if (-not (Test-PlStopRequested) -and $script:Pl.IsAdmin -and @($checks | Where-Object { @(Get-PlList (Get-PlField $_ 'targets')) | Where-Object { [string](Get-PlField $_ 'kind') -eq 'Feature' } }).Count -gt 0) {
-        # One DISM enumeration instead of one Get-WindowsOptionalFeature call per feature target.
-        Send-PlMessage -Type 'Progress' -Data @{ Phase = 'Checks'; Done = 0; Total = $total; Text = 'Reading optional features...' }
-        try { Initialize-PlFeatureCache } catch { Write-PlLog ('Optional feature list unavailable, falling back to per-feature queries: ' + $_.Exception.Message) 'Warn' }
+    if (-not (Test-PlStopRequested) -and $script:Pl.IsAdmin) {
+        # One DISM list of each kind instead of one query per feature target, read by dism.exe while the first
+        # checks run (Start-PlDismPrefetch): the first check that reads a feature waits for what is left.
+        $lists = (New-PlMap)
+        foreach ($c in $checks) {
+            foreach ($t in @(Get-PlList (Get-PlField $c 'targets'))) {
+                if ([string](Get-PlField $t 'kind') -ne 'Feature') { continue }
+                if (Test-PlCapabilityName ([string](Get-PlField $t 'name'))) { $lists['Capabilities'] = $true } else { $lists['Features'] = $true }
+            }
+        }
+        if ($lists.Count -gt 0) { Start-PlDismPrefetch -Kinds @($lists.Keys) }
     }
     $done = 0
     Write-PlLog ('Scan started: {0} checks on {1} ({2} build {3}.{4}, {5}), elevated: {6}' -f $total, $os.ComputerName, $os.EditionId, $os.Build, $os.Ubr, $os.PSEdition, $script:Pl.IsAdmin)
