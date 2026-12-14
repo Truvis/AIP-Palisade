@@ -270,7 +270,7 @@
     Show the version, the build, the SHA-256 of the file and where the journal and the reports are kept.
 
 .NOTES
-    Version : 1.25.0
+    Version : 1.26.0
     Copyright (c) 2026 TRUValue Information Security
     License : MIT License
     Website : https://truv.is
@@ -399,7 +399,7 @@ if ($PSVersionTable.PSEdition -ne 'Core' -and $env:PSModulePath) {
     if ($plModulePath -ne $env:PSModulePath) { $script:PlModulePathWas = $env:PSModulePath; $env:PSModulePath = $plModulePath }
 }
 
-$script:PlVersion = '1.25.0'
+$script:PlVersion = '1.26.0'
 $script:PlToolName = 'Palisade'
 # Who holds the copyright and where to find the company and the project, written as the About box of the AIP
 # Linux Control Panel writes them: the About window, -About and the script help say the same.
@@ -7214,6 +7214,30 @@ function Get-PlField {
     return $p.Value
 }
 
+function Get-PlFieldMap {
+    <#
+    .SYNOPSIS
+        Returns every field of an object or hashtable in one map, for code that reads many fields of one object.
+    .DESCRIPTION
+        One call instead of one Get-PlField per field. A function call costs about 0.15 ms in Windows PowerShell
+        5.1, and a check read some 30 fields of its catalog entry each time it was evaluated (1.26.0). Names are
+        compared as Get-PlField compares them, without regard to case. A missing name reads as $null, and
+        ContainsKey tells it from a field that holds $null, where Get-PlField would give its default. $null
+        gives an empty map.
+    .PARAMETER Object
+        The object or hashtable to read; $null is allowed.
+    #>
+    param($Object)
+    $m = [System.Collections.Hashtable]::new([System.StringComparer]::OrdinalIgnoreCase)
+    if ($null -eq $Object) { return $m }
+    if ($Object -is [System.Collections.IDictionary]) {
+        foreach ($k in $Object.Keys) { $m[[string]$k] = $Object[$k] }
+        return $m
+    }
+    foreach ($p in $Object.PSObject.Properties) { $m[$p.Name] = $p.Value }
+    return $m
+}
+
 function Get-PlJsonField {
     <#
     .SYNOPSIS
@@ -7766,29 +7790,23 @@ function ConvertTo-PlOutputLines {
     for ($i = 0; $i -lt $n; $i++) { $parts[$i] }
 }
 
-function Invoke-PlNative {
+function Start-PlNative {
     <#
     .SYNOPSIS
-        Runs a console tool by absolute path and returns its exit code and output lines; a tool that does not
-        finish in time is stopped and the call throws.
+        Starts a console tool by absolute path, without a window, and starts reading what it writes; Wait-PlNative
+        collects the result.
     .DESCRIPTION
-        The tool runs without a window. What it writes to its output and to its errors is read while it runs
-        (a tool that fills one of the two pipes while the other is waited for would wait for ever), decoded
-        with the console's code page as PowerShell decodes a tool it runs, and returned as lines: the output
-        first, then the errors. Each argument is quoted by ConvertTo-PlNativeArgument, so a path with spaces
-        or a command text reaches the tool as one argument, unchanged.
-        A tool that has not ended after TimeoutSec seconds is stopped and the call throws. A check then shows
-        an error and a change fails, instead of a scan or an apply that never ends: a stuck WMI provider, a
-        component store locked by servicing or a hung service can hold a tool for ever.
+        The first half of Invoke-PlNative, apart for a tool that runs while Palisade does other work (the lists of
+        dism.exe at the start of a scan, Start-PlDismPrefetch). What the tool writes to its output and to its errors
+        is read while it runs: a tool that fills one of the two pipes while the other is waited for would wait for
+        ever. Each argument is quoted by ConvertTo-PlNativeArgument, so a path with spaces or a command text reaches
+        the tool as one argument, unchanged.
     .PARAMETER FilePath
         Absolute path of the console tool.
     .PARAMETER Arguments
         Command-line arguments passed to the tool.
-    .PARAMETER TimeoutSec
-        Seconds to wait for the tool. Reads and quick changes keep the default; a change that can take long
-        (a Windows feature, the security policy) passes more.
     #>
-    param([string]$FilePath, [string[]]$Arguments, [int]$TimeoutSec = 120)
+    param([string]$FilePath, [string[]]$Arguments)
     # A missing tool must stop here with a clear error, not fail to start further down.
     if (-not (Test-Path -LiteralPath $FilePath -PathType Leaf)) { throw "Tool not found: $FilePath" }
     $psi = New-Object System.Diagnostics.ProcessStartInfo
@@ -7806,17 +7824,62 @@ function Invoke-PlNative {
     try {
         $out = $p.StandardOutput.ReadToEndAsync()
         $err = $p.StandardError.ReadToEndAsync()
+    }
+    catch { $p.Dispose(); throw }
+    return [pscustomobject]@{ Process = $p; Out = $out; Err = $err; FilePath = $FilePath }
+}
+
+function Wait-PlNative {
+    <#
+    .SYNOPSIS
+        Waits for a tool that Start-PlNative started and returns its exit code and output lines; a tool that does
+        not finish in time is stopped and the call throws.
+    .DESCRIPTION
+        What the tool wrote is decoded with the console's code page, as PowerShell decodes a tool it runs, and
+        returned as lines: the output first, then the errors. A tool that has not ended TimeoutSec seconds after
+        this call is stopped, and the call throws: a check then shows an error and a change fails, instead of a
+        scan or an apply that never ends. A stuck WMI provider, a component store locked by servicing or a hung
+        service can hold a tool for ever.
+    .PARAMETER Run
+        What Start-PlNative returned.
+    .PARAMETER TimeoutSec
+        Seconds to wait for the tool.
+    #>
+    param($Run, [int]$TimeoutSec = 120)
+    $p = $Run.Process
+    try {
         if (-not $p.WaitForExit($TimeoutSec * 1000)) {
             try { $p.Kill() } catch { }
             [void]$p.WaitForExit(5000)
-            throw ('{0} did not finish within {1} s and was stopped.' -f [System.IO.Path]::GetFileName($FilePath), $TimeoutSec)
+            throw ('{0} did not finish within {1} s and was stopped.' -f [System.IO.Path]::GetFileName([string]$Run.FilePath), $TimeoutSec)
         }
         # Without a time limit, this also waits until both pipes have been read to the end.
         $p.WaitForExit()
-        $lines = @(ConvertTo-PlOutputLines -Text $out.Result) + @(ConvertTo-PlOutputLines -Text $err.Result)
+        $lines = @(ConvertTo-PlOutputLines -Text $Run.Out.Result) + @(ConvertTo-PlOutputLines -Text $Run.Err.Result)
         return [pscustomobject]@{ ExitCode = $p.ExitCode; Output = [string[]]$lines }
     }
     finally { $p.Dispose() }
+}
+
+function Invoke-PlNative {
+    <#
+    .SYNOPSIS
+        Runs a console tool by absolute path and returns its exit code and output lines; a tool that does not
+        finish in time is stopped and the call throws.
+    .DESCRIPTION
+        Start-PlNative and Wait-PlNative in one: the tool runs without a window, both of its pipes are read while
+        it runs, and its output and errors come back as lines, the output first. A tool that has not ended after
+        TimeoutSec seconds is stopped and the call throws.
+    .PARAMETER FilePath
+        Absolute path of the console tool.
+    .PARAMETER Arguments
+        Command-line arguments passed to the tool.
+    .PARAMETER TimeoutSec
+        Seconds to wait for the tool. Reads and quick changes keep the default; a change that can take long
+        (a Windows feature, the security policy) passes more.
+    #>
+    param([string]$FilePath, [string[]]$Arguments, [int]$TimeoutSec = 120)
+    return (Wait-PlNative -Run (Start-PlNative -FilePath $FilePath -Arguments $Arguments) -TimeoutSec $TimeoutSec)
 }
 
 function Get-PlTrustedOwnerSids {
@@ -8529,7 +8592,9 @@ function Get-PlRegValues {
     .SYNOPSIS
         Lists every value under a registry key with its type, raw data and expanded data.
     .DESCRIPTION
-        Emits @{ Name; Type; Data (raw); Expanded } for every value under a key.
+        Emits @{ Name; Type; Data (raw); Expanded } for every value under a key. Text and DWORD values, most of
+        what a key holds, are converted here as ConvertTo-PlRegData converts them, without a call for each: the
+        Persistence part reads some 16,000 values, and a call costs about 0.1 ms in Windows PowerShell 5.1.
     .PARAMETER Path
         Registry key path.
     #>
@@ -8542,7 +8607,10 @@ function Get-PlRegValues {
                 $kind = $h.Key.GetValueKind($n).ToString()
                 $raw = $h.Key.GetValue($n, $null, [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
                 $exp = $h.Key.GetValue($n, $null)
-                [pscustomobject]@{ Name = $n; Type = $kind; Data = (ConvertTo-PlRegData -Type $kind -Data $raw); Expanded = $exp }
+                if ($kind -eq 'String' -or $kind -eq 'ExpandString') { $data = [string]$raw }
+                elseif ($kind -eq 'DWord') { $data = [int]$raw }
+                else { $data = ConvertTo-PlRegData -Type $kind -Data $raw }
+                [pscustomobject]@{ Name = $n; Type = $kind; Data = $data; Expanded = $exp }
             }
         }
         finally { Close-PlRegKey -Handle $h }
@@ -8610,7 +8678,8 @@ function Clear-PlCache {
     if (-not $Kind) { $script:Pl.Cache = (New-PlMap); return }
     $map = @{
         MpPref = @('MpPref', 'MpStatus'); MpAsr = @('MpPref', 'MpStatus'); FwProfile = @('FwActive', 'FwLocal')
-        Smb = @('SmbServer', 'SmbClient'); Feature = @('Features', 'Capabilities'); Audit = @('Audit'); SecPol = @('SecPol')
+        Smb = @('SmbServer', 'SmbClient'); Feature = @('Features', 'Capabilities', 'CapabilityOrder', 'DismRun:Features', 'DismRun:Capabilities')
+        Audit = @('Audit'); SecPol = @('SecPol')
         Service = @('Services'); LocalUser = @('LocalUsers')
     }
     if ($Kind -eq 'Appx') {
@@ -9265,6 +9334,59 @@ function Set-PlDismFailed {
     Write-PlLog ('The DISM cmdlets failed ({0}); optional features are read and changed with dism.exe.' -f $Message) 'Warn'
 }
 
+function Get-PlDismListArguments {
+    <#
+    .SYNOPSIS
+        Returns the arguments of dism.exe that list every optional feature or feature on demand as a table.
+    .PARAMETER Kind
+        Features or Capabilities.
+    #>
+    param([ValidateSet('Features', 'Capabilities')][string]$Kind)
+    return [string[]]@('/English', '/Online', ('/Get-' + $Kind), '/Format:Table')
+}
+
+function Start-PlDismPrefetch {
+    <#
+    .SYNOPSIS
+        Starts dism.exe listing the optional features or the features on demand, so the list is ready when the
+        first check of the scan that reads one comes.
+    .DESCRIPTION
+        Each list takes dism.exe 5 to 7 seconds, which a scan used to wait before its first check (Windows 11
+        26H2 in a VM, 1.26.0). Started here, the list is read while the checks before the first feature check run,
+        and that check waits only for what is left (Initialize-PlFeatureCache, Initialize-PlCapabilityCache).
+        dism.exe, not the DISM cmdlets, which would run in this process and hold the scan; the answers are the
+        same, and PowerShell from the Microsoft Store already read them this way. Both lists can be read at
+        once: two dism.exe started together each ended with exit code 0, in 6.6 s for both. A list that cannot
+        be started, or fails, is read again the usual way when it is needed; a list no check waited for (a scan
+        stopped early) is left to finish on its own. Elevated only: without elevation dism.exe refuses.
+    .PARAMETER Kinds
+        Features, Capabilities or both.
+    #>
+    param([string[]]$Kinds)
+    foreach ($k in @($Kinds)) {
+        if ($k -notin @('Features', 'Capabilities')) { continue }
+        $key = 'DismRun:' + $k
+        if ($script:Pl.Cache.ContainsKey($k) -or $script:Pl.Cache.ContainsKey($key)) { continue }
+        try { $script:Pl.Cache[$key] = Start-PlNative -FilePath (Get-PlSystemTool 'dism.exe') -Arguments (Get-PlDismListArguments -Kind $k) }
+        catch { Write-PlLog ('dism.exe /Get-{0} could not be started with the scan: {1}' -f $k, $_.Exception.Message) 'Warn' }
+    }
+}
+
+function Receive-PlDismPrefetch {
+    <#
+    .SYNOPSIS
+        Hands over the dism.exe that Start-PlDismPrefetch started for a list, once, or returns $null.
+    .PARAMETER Kind
+        Features or Capabilities.
+    #>
+    param([string]$Kind)
+    $key = 'DismRun:' + $Kind
+    if (-not $script:Pl.Cache.ContainsKey($key)) { return $null }
+    $run = $script:Pl.Cache[$key]
+    [void]$script:Pl.Cache.Remove($key)
+    return $run
+}
+
 function Get-PlDismList {
     <#
     .SYNOPSIS
@@ -9276,9 +9398,12 @@ function Get-PlDismList {
         becomes DisabledWithPayloadRemoved and "Not Present" NotPresent, the names of the cmdlets' states.
     .PARAMETER Kind
         Features or Capabilities.
+    .PARAMETER Run
+        The dism.exe that Start-PlDismPrefetch started for this list, to wait for instead of starting one.
     #>
-    param([ValidateSet('Features', 'Capabilities')][string]$Kind)
-    $r = Invoke-PlNative -FilePath (Get-PlSystemTool 'dism.exe') -Arguments @('/English', '/Online', ('/Get-' + $Kind), '/Format:Table') -TimeoutSec 600
+    param([ValidateSet('Features', 'Capabilities')][string]$Kind, $Run)
+    if ($null -ne $Run) { $r = Wait-PlNative -Run $Run -TimeoutSec 600 }
+    else { $r = Invoke-PlNative -FilePath (Get-PlSystemTool 'dism.exe') -Arguments (Get-PlDismListArguments -Kind $Kind) -TimeoutSec 600 }
     if ($r.ExitCode -ne 0) { throw ('dism.exe /Get-{0} failed with exit code {1}: {2}' -f $Kind, $r.ExitCode, ((@($r.Output) | Where-Object { $_ }) -join ' ')) }
     $n = 0
     foreach ($line in @($r.Output)) {
@@ -9312,10 +9437,23 @@ function Initialize-PlFeatureCache {
     .SYNOPSIS
         Reads the state of all Windows optional features in one call and caches it.
     .DESCRIPTION
-        With the DISM cmdlets where they work, else with dism.exe (Test-PlDismModuleUsable). Without elevation
-        both refuse, and the error is thrown.
+        From the dism.exe that the scan started (Start-PlDismPrefetch) when there is one; else with the DISM
+        cmdlets where they work, else with dism.exe (Test-PlDismModuleUsable). Without elevation both refuse, and
+        the error is thrown.
     #>
     $t = (New-PlMap)
+    $run = Receive-PlDismPrefetch -Kind Features
+    if ($null -ne $run) {
+        try {
+            foreach ($f in @(Get-PlDismList -Kind Features -Run $run)) { $t[([string]$f.Name).ToUpperInvariant()] = [string]$f.State }
+            $script:Pl.Cache['Features'] = $t
+            return
+        }
+        catch {
+            Write-PlLog ('The optional features dism.exe listed for this scan could not be read, so they are read again: ' + $_.Exception.Message) 'Warn'
+            $t = (New-PlMap)
+        }
+    }
     if (Test-PlDismModuleUsable) {
         try {
             foreach ($f in @(Get-WindowsOptionalFeature -Online -ErrorAction Stop)) { $t[([string]$f.FeatureName).ToUpperInvariant()] = [string]$f.State }
@@ -9374,10 +9512,21 @@ function Initialize-PlCapabilityCache {
     <#
     .SYNOPSIS
         Reads all features on demand in one call and caches name and state by upper-case identity.
+    .DESCRIPTION
+        From the dism.exe that the scan started (Start-PlDismPrefetch) when there is one; else as optional
+        features are read (Initialize-PlFeatureCache).
     #>
     $t = (New-PlMap)
     $list = $null
-    if (Test-PlDismModuleUsable) {
+    $run = Receive-PlDismPrefetch -Kind Capabilities
+    if ($null -ne $run) {
+        try { $list = @(Get-PlDismList -Kind Capabilities -Run $run) }
+        catch {
+            Write-PlLog ('The features on demand dism.exe listed for this scan could not be read, so they are read again: ' + $_.Exception.Message) 'Warn'
+            $list = $null
+        }
+    }
+    if ($null -eq $list -and (Test-PlDismModuleUsable)) {
         try { $list = @(Get-WindowsCapability -Online -ErrorAction Stop) }
         catch {
             if (-not $script:Pl.IsAdmin) { throw }
@@ -9398,15 +9547,21 @@ function Find-PlCapability {
     .DESCRIPTION
         The catalog stores the stable prefix (VBSCRIPT~~~~); Windows reports the full identity, which can carry a
         version (VBScript~~~~0.0.1.0). Matching is case-insensitive and picks the first identity in sorted order.
-        Errors (DISM unavailable, not elevated) are thrown, never reported as "not present".
+        Errors (DISM unavailable, not elevated) are thrown, never reported as "not present". The identities are
+        sorted once for the table that is cached, not once per call.
     .PARAMETER Name
         Capability name prefix from the catalog.
     #>
     param([string]$Name)
     if (-not $script:Pl.Cache.ContainsKey('Capabilities')) { Initialize-PlCapabilityCache }
     $table = $script:Pl.Cache['Capabilities']
+    $order = $script:Pl.Cache['CapabilityOrder']
+    if ($null -eq $order -or -not [object]::ReferenceEquals($order.Table, $table)) {
+        $order = [pscustomobject]@{ Table = $table; Keys = [string[]]@($table.Keys | Sort-Object) }
+        $script:Pl.Cache['CapabilityOrder'] = $order
+    }
     $prefix = $Name.ToUpperInvariant()
-    foreach ($k in @($table.Keys | Sort-Object)) {
+    foreach ($k in $order.Keys) {
         if (([string]$k).StartsWith($prefix, [StringComparison]::Ordinal)) { return $table[$k] }
     }
     return $null
@@ -9458,6 +9613,10 @@ function Get-PlFeatureState {
     #>
     param([string]$Name)
     if (Test-PlCapabilityName $Name) { return (Get-PlCapabilityState -Name $Name) }
+    if (-not $script:Pl.Cache.ContainsKey('Features') -and $script:Pl.Cache.ContainsKey('DismRun:Features')) {
+        # The first feature this scan reads: the list started with the scan (Start-PlDismPrefetch).
+        try { Initialize-PlFeatureCache } catch { Write-PlLog ('Optional feature list unavailable, falling back to per-feature queries: ' + $_.Exception.Message) 'Warn' }
+    }
     if (-not $script:Pl.Cache.ContainsKey('Features') -and -not (Test-PlDismModuleUsable)) { Initialize-PlFeatureCache }
     if ($script:Pl.Cache.ContainsKey('Features')) {
         $t = $script:Pl.Cache['Features']
@@ -11520,6 +11679,11 @@ function Get-PlCheckById {
     return $null
 }
 
+# The sort order of severities and statuses, built once rather than at each call (Get-PlSeverityRank, Get-PlStatusRank).
+# Names compare without regard to case, as the @{} each call used to build compared them.
+$script:PlSeverityRanks = @{ Critical = 5; High = 4; Medium = 3; Low = 2; Info = 1; None = 0 }
+$script:PlStatusRanks = @{ Fail = 1; Error = 2; Warn = 3; NeedsAdmin = 4; Info = 5; Pass = 6; 'N/A' = 7 }
+
 function Get-PlSeverityRank {
     <#
     .SYNOPSIS
@@ -11528,8 +11692,7 @@ function Get-PlSeverityRank {
         Severity name.
     #>
     param([string]$Severity)
-    $r = @{ Critical = 5; High = 4; Medium = 3; Low = 2; Info = 1; None = 0 }
-    if ($r.ContainsKey($Severity)) { return $r[$Severity] }
+    if ($script:PlSeverityRanks.ContainsKey($Severity)) { return $script:PlSeverityRanks[$Severity] }
     return 0
 }
 
@@ -11541,8 +11704,7 @@ function Get-PlStatusRank {
         Status name.
     #>
     param([string]$Status)
-    $r = @{ Fail = 1; Error = 2; Warn = 3; NeedsAdmin = 4; Info = 5; Pass = 6; 'N/A' = 7 }
-    if ($r.ContainsKey($Status)) { return $r[$Status] }
+    if ($script:PlStatusRanks.ContainsKey($Status)) { return $script:PlStatusRanks[$Status] }
     return 8
 }
 
@@ -11624,13 +11786,15 @@ function Test-PlApplies {
         The catalog check, as parsed from the embedded catalog JSON.
     #>
     param($Check)
-    $a = Get-PlField $Check 'applies'
-    if ($null -eq $a) { return @{ Applies = $true; Reason = '' } }
+    $applies = Get-PlField $Check 'applies'
+    if ($null -eq $applies) { return @{ Applies = $true; Reason = '' } }
+    # Every condition read at once (Get-PlFieldMap): a missing one reads as $null.
+    $a = Get-PlFieldMap $applies
     $os = Get-PlOsInfo
     # What this release or edition does instead, said after the reason (WMIC is part of Windows 10, for example).
-    $why = [string](Get-PlField $a 'why' '')
+    $why = [string]$a['why']
     if ($why) { $why = ' ' + $why }
-    $min = Get-PlField $a 'minBuild'
+    $min = $a['minBuild']
     if ($null -ne $min -and $os.Build -lt [int]$min) {
         # Named as the release people know, with the build this PC runs: "Requires build 22621" alone says little.
         $rel = Get-PlReleaseInfo -Build ([int]$min)
@@ -11639,47 +11803,47 @@ function Test-PlApplies {
         return @{ Applies = $false; Reason = ('Requires {0} or later; this PC runs build {1}.{2}' -f $what, $os.Build, $why) }
     }
     # minUbr: the setting came with a cumulative update of the release minBuild names; later builds have it.
-    $mu = Get-PlField $a 'minUbr'
+    $mu = $a['minUbr']
     if ($null -ne $mu -and $null -ne $min -and $os.Build -eq [int]$min -and [int]$os.Ubr -lt [int]$mu) {
         $rel = Get-PlReleaseInfo -Build ([int]$min)
         $what = ''
         if ($null -ne $rel) { $what = ', an update of ' + [string]$rel.Name }
         return @{ Applies = $false; Reason = ('Requires build {0}.{1} or later{2}; this PC runs build {0}.{3}.{4}' -f $min, $mu, $what, $os.Ubr, $why) }
     }
-    $max = Get-PlField $a 'maxBuild'
+    $max = $a['maxBuild']
     if ($null -ne $max -and $os.Build -gt [int]$max) {
         $rel = Get-PlReleaseInfo -Build ([int]$max)
         $what = 'build ' + [string]$max
         if ($null -ne $rel) { $what = ('{0} (build {1})' -f [string]$rel.Name, $max) }
         return @{ Applies = $false; Reason = ('Applies up to {0}; this PC runs build {1}.{2}' -f $what, $os.Build, $why) }
     }
-    $mu = Get-PlField $a 'minUpdate'
+    $mu = $a['minUpdate']
     if ($null -ne $mu) {
         $u = Test-PlMinUpdate -Condition $mu -Build ([int]$os.Build) -Ubr ([int]$os.Ubr)
         if (-not $u.Ok) { return @{ Applies = $false; Reason = ([string]$u.Reason + '.' + $why) } }
     }
-    $fams = @(Get-PlList (Get-PlField $a 'families'))
+    $fams = @(Get-PlList $a['families'])
     if ($fams.Count -gt 0 -and $fams -notcontains $os.Family) { return @{ Applies = $false; Reason = ('Applies to ' + ($fams -join '/') + ' editions only; this PC runs ' + [string]$os.EditionId + '.' + $why) } }
-    $nf = @(Get-PlList (Get-PlField $a 'notFamilies'))
+    $nf = @(Get-PlList $a['notFamilies'])
     if ($nf -contains $os.Family) { return @{ Applies = $false; Reason = ('Not supported on ' + $os.Family + ' edition.' + $why) } }
-    $dj = Get-PlField $a 'domainJoined'
+    $dj = $a['domainJoined']
     if ($null -ne $dj -and [bool]$dj) {
         if ($null -eq $os.DomainJoined) { return @{ Applies = $false; Reason = ('For domain-joined devices; whether this one is could not be read (' + [string]$os.FactErrors + ')') } }
         if (-not $os.DomainJoined) { return @{ Applies = $false; Reason = 'Domain-joined devices only' } }
     }
     # Some programs apply a policy only on a managed PC (Microsoft Edge, for SmartScreen): elsewhere the value
     # is written and read back, and nothing enforces it.
-    if ([bool](Get-PlField $a 'managed' $false) -and -not [bool]$os.MdmEnrolled -and -not [bool]$os.EntraJoined -and $os.DomainJoined -ne $true) {
+    if ([bool]$a['managed'] -and -not [bool]$os.MdmEnrolled -and -not [bool]$os.EntraJoined -and $os.DomainJoined -ne $true) {
         if ($null -eq $os.DomainJoined) { return @{ Applies = $false; Reason = ('Enforced only on PCs joined to a domain or to Microsoft Entra ID, or enrolled in device management (MDM); whether this one is joined could not be read (' + [string]$os.FactErrors + ')') } }
         return @{ Applies = $false; Reason = ('Enforced only on PCs joined to a domain or to Microsoft Entra ID, or enrolled in device management (MDM); this PC is none of these.' + $why) }
     }
     # Joined to Active Directory or to Microsoft Entra ID (Windows LAPS backs up to either).
-    $jn = Get-PlField $a 'joined'
+    $jn = $a['joined']
     if ($null -ne $jn -and [bool]$jn -and -not [bool]$os.EntraJoined) {
         if ($null -eq $os.DomainJoined) { return @{ Applies = $false; Reason = ('For devices joined to a domain or to Microsoft Entra ID; whether this one is joined to a domain could not be read (' + [string]$os.FactErrors + ')') } }
         if (-not $os.DomainJoined) { return @{ Applies = $false; Reason = 'Devices joined to a domain or to Microsoft Entra ID only' } }
     }
-    if ([bool](Get-PlField $a 'defender' $false)) {
+    if ([bool]$a['defender']) {
         $av = Get-PlThirdPartyAv
         if ($av) { return @{ Applies = $false; Reason = "Third-party antivirus is primary ($av); Defender runs passive" } }
         try {
@@ -11694,26 +11858,26 @@ function Test-PlApplies {
             return @{ Applies = $false; Reason = ('Microsoft Defender on this PC does not have {0} {1}; a newer Defender platform, which Windows Update installs, brings it.' -f $(if ($gone.Count -eq 1) { 'the setting' } else { 'the settings' }), ($gone -join ', ')) }
         }
     }
-    if ([bool](Get-PlField $a 'windowsFirewall' $false)) {
+    if ([bool]$a['windowsFirewall']) {
         $fw = Get-PlThirdPartyFirewall
         if ($fw) { return @{ Applies = $false; Reason = "Third-party firewall is registered and enabled ($fw)" } }
     }
     # What is missing is named (requiresText), so a check that does not apply says which program, service or
     # enrolment it needs, as the conditions above name the release or the edition. The sentence is the whole reason:
     # why says what a release or an edition does instead, which is not what a missing program is about.
-    $need = [string](Get-PlField $a 'requiresText' '')
-    $svc = [string](Get-PlField $a 'service' '')
+    $need = [string]$a['requiresText']
+    $svc = [string]$a['service']
     if ($svc -and -not (Test-PlServiceInstalled -Name $svc)) {
         if (-not $need) { $need = ('The {0} service is not installed on this PC.' -f $svc) }
         # Status: Pass when the check switches off something risky that is not there (serviceAbsent), N/A otherwise.
-        return @{ Applies = $false; Reason = $need; Status = [string](Get-PlField $a 'serviceAbsent' 'N/A') }
+        return @{ Applies = $false; Reason = $need; Status = $(if ($a.ContainsKey('serviceAbsent')) { [string]$a['serviceAbsent'] } else { 'N/A' }) }
     }
-    $fn = [string](Get-PlField $a 'requiresFn')
+    $fn = [string]$a['requiresFn']
     if ($fn) {
         if (-not [bool](& $fn)) {
             if (-not $need) { $need = 'A program this check needs is not installed on this PC.' }
             # As for a service: Pass when what is missing is the risk the check switches off (requiresAbsent, 1.24.0).
-            return @{ Applies = $false; Reason = $need; Status = [string](Get-PlField $a 'requiresAbsent' 'N/A') }
+            return @{ Applies = $false; Reason = $need; Status = $(if ($a.ContainsKey('requiresAbsent')) { [string]$a['requiresAbsent'] } else { 'N/A' }) }
         }
     }
     return @{ Applies = $true; Reason = '' }
@@ -11769,68 +11933,62 @@ function Get-PlCheckAdvice {
     return [string](Get-PlField $Check 'impactNote' '')
 }
 
-function Get-PlCheckTip {
-    <#
-    .SYNOPSIS
-        Builds the tooltip text of a check: what it does, its side effects and the advice before applying
-        it.
-    .DESCRIPTION
-        Plain-text summary shown as a row tooltip and in the review dialog: what the check does, what people
-        may notice once it is applied, and the catalog's advice before applying it.
-    .PARAMETER Check
-        The catalog check, as parsed from the embedded catalog JSON.
-    #>
-    param($Check)
-    return (Join-PlTip -Does ([string](Get-PlField $Check 'does' '')) -SideEffects ([string](Get-PlField $Check 'effects' '')) -Advice (Get-PlCheckAdvice -Check $Check))
-}
-
 function New-PlResult {
     <#
     .SYNOPSIS
         Creates the result object of a check with everything the GUI, reports and plans need.
+    .DESCRIPTION
+        The fields of the check are read at once (Get-PlFieldMap). Advice is what Get-PlCheckAdvice gives; Tip, the
+        tooltip of the check, joins what it does, its side effects and that advice (Join-PlTip).
     .PARAMETER Check
         The catalog check, as parsed from the embedded catalog JSON.
+    .PARAMETER Fields
+        The fields of the check as Get-PlFieldMap gives them, when the caller has them already.
     #>
-    param($Check)
+    param($Check, $Fields)
     [void](Get-PlCatalog)
-    $cat = [string]$Check.cat
-    $attack = @(Get-PlList (Get-PlField $Check 'attack'))
-    $profiles = @(Get-PlList (Get-PlField $Check 'profiles'))
+    $f = $Fields
+    if ($null -eq $f) { $f = Get-PlFieldMap $Check }
+    $cat = [string]$f['cat']
+    $attack = @(Get-PlList $f['attack'])
+    $profiles = @(Get-PlList $f['profiles'])
+    $advice = ''
+    if (-not [bool]$f['quietNote']) { $advice = [string]$f['impactNote'] }
     return [pscustomobject]@{
-        Id           = [string]$Check.id
+        Id           = [string]$f['id']
         Category     = $cat
         CategoryName = [string]$script:Pl.CategoryNames[$cat]
-        Title        = [string]$Check.title
-        Severity     = [string]$Check.sev
-        SevRank      = (Get-PlSeverityRank ([string]$Check.sev))
+        Title        = [string]$f['title']
+        Severity     = [string]$f['sev']
+        SevRank      = (Get-PlSeverityRank ([string]$f['sev']))
         Status       = 'Error'
         StatusRank   = 2
         Current      = ''
-        Recommended  = [string](Get-PlField $Check 'recText' '')
-        Default      = [string](Get-PlField $Check 'defText' '')
+        Recommended  = [string]$f['recText']
+        Default      = [string]$f['defText']
         DefaultState = 'Unknown'
-        Impact       = [string](Get-PlField $Check 'impact' 'None')
-        ImpactNote   = [string](Get-PlField $Check 'impactNote' '')
-        Does         = [string](Get-PlField $Check 'does' '')
-        SideEffects  = [string](Get-PlField $Check 'effects' '')
-        EffBasis     = [string](Get-PlField $Check 'effBasis' '')
-        EffRefs      = @(Get-PlList (Get-PlField $Check 'effRefs'))
-        Advice       = (Get-PlCheckAdvice -Check $Check)
-        Tip          = (Get-PlCheckTip -Check $Check)
-        Reboot       = [bool](Get-PlField $Check 'reboot' $false)
+        Impact       = $(if ($f.ContainsKey('impact')) { [string]$f['impact'] } else { 'None' })
+        ImpactNote   = [string]$f['impactNote']
+        Does         = [string]$f['does']
+        SideEffects  = [string]$f['effects']
+        EffBasis     = [string]$f['effBasis']
+        EffRefs      = @(Get-PlList $f['effRefs'])
+        Advice       = $advice
+        Tip          = (Join-PlTip -Does ([string]$f['does']) -SideEffects ([string]$f['effects']) -Advice $advice)
+        Reboot       = [bool]$f['reboot']
         Profiles     = ($profiles -join ', ')
-        Toggle       = [string](Get-PlField $Check 'toggle' '')
+        Toggle       = [string]$f['toggle']
         Attack       = ($attack -join ', ')
         AttackIds    = $attack
-        Risk         = [string](Get-PlField $Check 'risk' '')
+        Risk         = [string]$f['risk']
         Detail       = ''
-        Basis        = [string](Get-PlField $Check 'basis' '')
-        Refs         = @(Get-PlList (Get-PlField $Check 'refs'))
+        Basis        = [string]$f['basis']
+        Refs         = @(Get-PlList $f['refs'])
         Targets      = @()
         CanHarden    = $false
         CanDefault   = $false
         CanOff       = $false
-        IsPost       = ([string](Get-PlField $Check 'stage' '') -eq 'Post')
+        IsPost       = ([string]$f['stage'] -eq 'Post')
         Evaluated    = (Get-Date)
     }
 }
@@ -11860,7 +12018,9 @@ function Invoke-PlCheck {
         The inventory collected by this scan, or $null when the scan skipped it.
     #>
     param($Check, $Inventory)
-    $res = New-PlResult -Check $Check
+    # The fields of the check, read once for the result and for the steps below (Get-PlFieldMap).
+    $cf = Get-PlFieldMap $Check
+    $res = New-PlResult -Check $Check -Fields $cf
     $rows = $null; $unset = $false
     try {
         $ap = Test-PlApplies -Check $Check
@@ -11870,17 +12030,17 @@ function Invoke-PlCheck {
             if ($ap.ContainsKey('Status') -and [string]$ap.Status) { $st = [string]$ap.Status }
             Set-PlResultStatus $res $st; $res.Current = $ap.Reason; return $res
         }
-        if ([bool](Get-PlField $Check 'admin' $false) -and -not $script:Pl.IsAdmin) {
+        if ([bool]$cf['admin'] -and -not $script:Pl.IsAdmin) {
             Set-PlResultStatus $res 'NeedsAdmin'; $res.Current = 'Run Palisade elevated to evaluate this check'; return $res
         }
-        $evalFn = [string](Get-PlField $Check 'eval' '')
+        $evalFn = [string]$cf['eval']
         if ($evalFn) {
             $unread = [int]$script:Pl.RegUnreadCount
-            $r = & $evalFn -Check $Check -Inventory $Inventory
-            Set-PlResultStatus $res ([string](Get-PlField $r 'Status' 'Error'))
-            $res.Current = [string](Get-PlField $r 'Current' '')
-            $res.Detail = [string](Get-PlField $r 'Detail' '')
-            $res.DefaultState = [string](Get-PlField $r 'DefaultState' 'Unknown')
+            $r = Get-PlFieldMap (& $evalFn -Check $Check -Inventory $Inventory)
+            Set-PlResultStatus $res $(if ($r.ContainsKey('Status')) { [string]$r['Status'] } else { 'Error' })
+            $res.Current = [string]$r['Current']
+            $res.Detail = [string]$r['Detail']
+            $res.DefaultState = $(if ($r.ContainsKey('DefaultState')) { [string]$r['DefaultState'] } else { 'Unknown' })
             # The registry helpers answer a key that denies reading as a missing one. A pass built on that is no
             # pass: what the key holds was not seen (Add-PlRegUnread).
             $miss = Get-PlRegUnreadSince -Since $unread
@@ -11908,7 +12068,8 @@ function Invoke-PlCheck {
                 # DefStatus and OffStatus: the status this setting is expected to have once its Windows default, or its off
                 # value, has been written; empty when that is not known. The switch of a row (Get-PlRowSwitch) offers
                 # "untick" only for a change after which the check no longer passes.
-                $row = [pscustomobject]@{ Key = ''; Kind = [string](Get-PlField $t 'kind'); Location = ''; Current = ''; Recommended = ''; Default = ''; Off = ''; Status = 'Error'; DefaultState = 'Unknown'; Readonly = [bool](Get-PlField $t 'readonly' $false); ToRec = $false; ToDef = $false; ToOff = $false; DefStatus = ''; OffStatus = '' }
+                $tf = Get-PlFieldMap $t
+                $row = [pscustomobject]@{ Key = ''; Kind = [string]$tf['kind']; Location = ''; Current = ''; Recommended = ''; Default = ''; Off = ''; Status = 'Error'; DefaultState = 'Unknown'; Readonly = [bool]$tf['readonly']; ToRec = $false; ToDef = $false; ToOff = $false; DefStatus = ''; OffStatus = '' }
                 try {
                     $row.Key = Get-PlTargetKey $t
                     $row.Location = Get-PlTargetLabel $t
@@ -11927,7 +12088,7 @@ function Invoke-PlCheck {
                     $row.Status = Test-PlTargetPass -Target $t -State $state
                     if ([string]$row.Status -ne 'Pass' -and [bool](Get-PlField $state 'Exists' $true)) { $unset = $false }
                     $row.ToRec = ($null -ne $recState -and [string]$row.Status -ne 'Pass')
-                    $rr = Get-PlField $t 'recRules'
+                    $rr = $tf['recRules']
                     if ($null -ne $rr -and [string]$row.Status -ne 'Pass') {
                         $sel = Select-PlRule -Rules $rr
                         $w = ''
@@ -11978,7 +12139,7 @@ function Invoke-PlCheck {
             $res.Detail = (($rows | ForEach-Object { '[{0}] {1}: {2}' -f $_.Status, $_.Location, $_.Current }) -join "`r`n")
             if ($relNotes.Count -gt 0) { $res.Detail = $res.Detail + "`r`n" + ($relNotes -join "`r`n") }
         }
-        $rtFn = [string](Get-PlField $Check 'runtimeFn' '')
+        $rtFn = [string]$cf['runtimeFn']
         if ($rtFn -and $res.Status -eq 'Pass') {
             $rt = & $rtFn -Check $Check
             $rs = [string](Get-PlField $rt 'Status' 'Pass')
@@ -11986,7 +12147,7 @@ function Invoke-PlCheck {
             $d = [string](Get-PlField $rt 'Detail' '')
             if ($d) { $res.Detail = ($res.Detail + "`r`nRuntime: " + $d).Trim() }
         }
-        elseif ($rtFn -and [bool](Get-PlField $Check 'runtimeDefault' $false) -and $null -ne $rows -and $unset -and $res.Status -in @('Warn', 'Fail')) {
+        elseif ($rtFn -and [bool]$cf['runtimeDefault'] -and $null -ne $rows -and $unset -and $res.Status -in @('Warn', 'Fail')) {
             # Windows turns some protections on by default on hardware that qualifies without writing the values
             # the check reads (Credential Guard on Windows 11 22H2 and later). Not set, and running, is a pass; a
             # value that is set to something else is not, as it takes effect at the next restart.
@@ -11997,9 +12158,9 @@ function Invoke-PlCheck {
                 $res.Detail = ($res.Detail + "`r`nRuntime: " + [string](Get-PlField $rt 'Detail' '') + ' The values above are not set: Windows turned it on by default.').Trim()
             }
         }
-        if ([bool](Get-PlField $Check 'info' $false) -and ($res.Status -eq 'Pass' -or $res.Status -eq 'Fail')) { Set-PlResultStatus $res 'Info' }
+        if ([bool]$cf['info'] -and ($res.Status -eq 'Pass' -or $res.Status -eq 'Fail')) { Set-PlResultStatus $res 'Info' }
         # On a virtual machine the firmware, the TPM and VBS are settings of the machine on its host.
-        $vmNote = [string](Get-PlField $Check 'vmNote' '')
+        $vmNote = [string]$cf['vmNote']
         if ($vmNote -and $res.Status -in @('Fail', 'Warn') -and [bool](Get-PlField (Get-PlOsInfo) 'IsVirtualMachine' $false)) {
             $res.Detail = ($res.Detail + "`r`nOn a virtual machine: " + $vmNote).Trim()
         }
@@ -12660,9 +12821,12 @@ function Test-PlRecallInstalled {
         Recall is the optional feature "Recall", which Windows has only on Copilot+ PCs (Manage Recall, Microsoft
         Learn); elsewhere the feature is not listed at all. Read through Win32_OptionalFeature, which needs no
         elevation, once per scan. When it cannot be read the answer is $true, so the check is judged on its
-        policies rather than passed unread.
+        policies rather than passed unread. Elevated, the scan has listed the optional features before this
+        check (Initialize-PlFeatureCache), and the list answers without the WMI read (1 to 2 s): both lists
+        held the same 135 features on Windows 11 26H2 (1.26.0).
     #>
     return [bool](Get-PlCachedValue -Key 'RecallFeature' -Fetch {
+            if ($script:Pl.Cache.ContainsKey('Features')) { return $script:Pl.Cache['Features'].ContainsKey('RECALL') }
             try { return (@(Get-CimInstance -ClassName Win32_OptionalFeature -Filter "Name = 'Recall'" -OperationTimeoutSec $script:PlCimTimeoutSec -ErrorAction Stop).Count -gt 0) }
             catch { Write-PlLog ('Win32_OptionalFeature not read: ' + $_.Exception.Message); return $true }
         })
@@ -16611,6 +16775,10 @@ function New-PlInvItem {
     <#
     .SYNOPSIS
         Creates one inventory item with empty scoring fields.
+    .DESCRIPTION
+        A scan builds some 2,400 items. A text is handed to Limit-PlText only when it is longer than its limit, and the
+        lists are made with ::new() rather than New-Object, which in Windows PowerShell 5.1 cost more than the rest of
+        the item (1.26.0).
     .PARAMETER Kind
         Item kind, for example Service or Task.
     .PARAMETER Name
@@ -16625,15 +16793,19 @@ function New-PlInvItem {
         Detail text of the item.
     #>
     param([string]$Kind, [string]$Name, [string]$Path = '', [string]$Command = '', [string]$Location = '', [string]$Detail = '')
+    if ($Name.Length -gt 2048) { $Name = Limit-PlText -Text $Name -Max 2048 }
+    if ($Command.Length -gt $script:PlMaxCommandText) { $Command = Limit-PlText -Text $Command -Max $script:PlMaxCommandText }
+    if ($Location.Length -gt 2048) { $Location = Limit-PlText -Text $Location -Max 2048 }
+    if ($Detail.Length -gt 8192) { $Detail = Limit-PlText -Text $Detail -Max 8192 }
     return [pscustomobject]@{
         Id         = [guid]::NewGuid().ToString('N')
         Kind       = $Kind
         Collector  = ''
-        Name       = (Limit-PlText -Text $Name -Max 2048)
+        Name       = $Name
         Path       = $Path
-        Command    = (Limit-PlText -Text $Command -Max $script:PlMaxCommandText)
-        Location   = (Limit-PlText -Text $Location -Max 2048)
-        Detail     = (Limit-PlText -Text $Detail -Max 8192)
+        Command    = $Command
+        Location   = $Location
+        Detail     = $Detail
         State      = ''
         User       = ''
         ProcessId  = $null
@@ -16647,8 +16819,8 @@ function New-PlInvItem {
         Severity   = 'Info'
         SevRank    = 1
         Reasons    = ''
-        ReasonList = (New-Object System.Collections.Generic.List[string])
-        Findings   = (New-Object System.Collections.Generic.List[string])
+        ReasonList = [System.Collections.Generic.List[string]]::new()
+        Findings   = [System.Collections.Generic.List[string]]::new()
         FindingText = ''
         Related    = ''
         NonDefault = $false
@@ -16704,6 +16876,9 @@ function Add-PlFinding {
     if (-not $Item.Findings.Contains($CheckId)) { $Item.Findings.Add($CheckId) }
 }
 
+# The names of the severity ranks of an item (Complete-PlInvItem), built once.
+$script:PlSevNames = @{ 5 = 'Critical'; 4 = 'High'; 3 = 'Medium'; 2 = 'Low'; 1 = 'Info' }
+
 function Complete-PlInvItem {
     <#
     .SYNOPSIS
@@ -16715,12 +16890,13 @@ function Complete-PlInvItem {
     $band = Get-PlSeverityRank (Get-PlSeverityFromScore -Score $Item.Score)
     if ($band -lt 1) { $band = 1 }
     $rank = [Math]::Max($band, [int]$Item.MinSevRank)
-    $names = @{ 5 = 'Critical'; 4 = 'High'; 3 = 'Medium'; 2 = 'Low'; 1 = 'Info' }
     $Item.SevRank = $rank
-    $Item.Severity = $names[$rank]
+    $Item.Severity = $script:PlSevNames[$rank]
     $Item.Reasons = ($Item.ReasonList -join '; ')
     $Item.FindingText = ($Item.Findings -join ', ')
-    $Item.ActionText = ((@($Item.Actions) | ForEach-Object { $_.Label }) -join ' | ')
+    # A loop, not ForEach-Object: the same labels, without a pipeline for each of the 2,400 items of a scan (1.26.0).
+    $labels = foreach ($a in @($Item.Actions)) { $a.Label }
+    $Item.ActionText = ($labels -join ' | ')
     return $Item
 }
 
@@ -17848,47 +18024,39 @@ function Get-PlWatchedVerdict {
     return [pscustomobject]@{ Flag = $false; Severity = ''; Why = '' }
 }
 
-function New-PlWatchedItem {
+function Resolve-PlWatchedTarget {
     <#
     .SYNOPSIS
-        Builds, scores and judges the inventory item for one value found in a watched startup location.
+        Works out what one value found in a watched startup location names: its text, the kind of the row and
+        the file it runs; $null when the value is left out.
     .DESCRIPTION
-        Emits nothing when the value is empty or holds the Windows default, or holds in its own subkey what
-        Windows stores there (the "stock" pairs of the row), and for a row marked "hideStock" nothing for
-        content that is a Windows component and not flagged. Any other content is listed, and
-        flagged by the rule of its row (Get-PlWatchedVerdict). A value Palisade may change gets its action:
-        remove the value, or write the default back. Both are journaled and pass the journal allowlist.
+        A value is left out when it is empty or holds the Windows default (normalRe, normalRawRe), or holds in its
+        own subkey what Windows stores there (the "stock" pairs of the row). Apart from New-PlWatchedItem so that
+        Get-PlWatchedItems can name the files of every value first and verify their signatures together
+        (Invoke-PlSignaturePrefetch), not one by one as the items are built.
     .PARAMETER Entry
         The row of the "asep" rules table.
     .PARAMETER Key
         Registry key the value was read from.
-    .PARAMETER Name
-        Name of the value ('' for the default value).
-    .PARAMETER Type
-        Registry type of the value.
     .PARAMETER Data
         Data of the value, not expanded.
-    .PARAMETER Suffix
-        The subkey or value name that tells this item from its siblings; added to the item name.
     .PARAMETER AsDll
-        The data is the DLL named by the "dllValue" of the row rather than the content of the row; a bare name
-        then stands for the file in the system folder. (Not a parameter named Kind: PowerShell names ignore case,
-        so it would be the variable $kind below.)
+        The data is the DLL named by the "dllValue" of the row (see New-PlWatchedItem).
     #>
-    param($Entry, [string]$Key, [string]$Name, [string]$Type, $Data, [string]$Suffix = '', [switch]$AsDll)
+    param($Entry, [string]$Key, $Data, [switch]$AsDll)
     $text = ((@($Data) | ForEach-Object { [string]$_ }) -join ' ').Trim()
-    if (-not $text) { return }
+    if (-not $text) { return $null }
     $expanded = ([string](Expand-PlEnv $text)).Trim()
     foreach ($pair in @(@('normalRe', $expanded), @('normalRawRe', $text))) {
         $re = [string](Get-PlField $Entry $pair[0] '')
-        if ($re -and (Test-PlRegex -Text ([string]$pair[1]) -Pattern $re)) { return }
+        if ($re -and (Test-PlRegex -Text ([string]$pair[1]) -Pattern $re)) { return $null }
     }
     # What Windows itself stores in this subkey without naming a program (MSiSCSI's failure command
     # "customScript.cmd"), so no signature can vouch for it. Only in that subkey: the same text anywhere else
     # is judged like any other.
     foreach ($st in @(Get-PlField $Entry 'stock' @())) {
         if ([string]::Equals([string](Get-PlField $st 'key' ''), $Key, [StringComparison]::OrdinalIgnoreCase) -and
-            [string]::Equals([string](Get-PlField $st 'data' ''), $text, [StringComparison]::OrdinalIgnoreCase)) { return }
+            [string]::Equals([string](Get-PlField $st 'data' ''), $text, [StringComparison]::OrdinalIgnoreCase)) { return $null }
     }
     $kind = [string]$Entry.kind
     $bare = [string](Get-PlField $Entry 'bare' '')
@@ -17920,6 +18088,46 @@ function New-PlWatchedItem {
         if ($path -notmatch '\.[A-Za-z0-9]{2,4}$') { $path += '.dll' }
         $path = Join-Path $sysDir $path
     }
+    return @{ Text = $text; Kind = $kind; Path = $path }
+}
+
+function New-PlWatchedItem {
+    <#
+    .SYNOPSIS
+        Builds, scores and judges the inventory item for one value found in a watched startup location.
+    .DESCRIPTION
+        Emits nothing when the value is empty or holds the Windows default, or holds in its own subkey what
+        Windows stores there (the "stock" pairs of the row), and for a row marked "hideStock" nothing for
+        content that is a Windows component and not flagged. Any other content is listed, and
+        flagged by the rule of its row (Get-PlWatchedVerdict). A value Palisade may change gets its action:
+        remove the value, or write the default back. Both are journaled and pass the journal allowlist.
+    .PARAMETER Entry
+        The row of the "asep" rules table.
+    .PARAMETER Key
+        Registry key the value was read from.
+    .PARAMETER Name
+        Name of the value ('' for the default value).
+    .PARAMETER Type
+        Registry type of the value.
+    .PARAMETER Data
+        Data of the value, not expanded.
+    .PARAMETER Suffix
+        The subkey or value name that tells this item from its siblings; added to the item name.
+    .PARAMETER AsDll
+        The data is the DLL named by the "dllValue" of the row rather than the content of the row; a bare name
+        then stands for the file in the system folder. (Not a parameter named Kind: PowerShell names ignore case,
+        so it would be the variable $kind below.)
+    .PARAMETER Resolved
+        What Resolve-PlWatchedTarget gave for this value, when the caller has it already; $null when it gave
+        nothing, and then no item is built.
+    #>
+    param($Entry, [string]$Key, [string]$Name, [string]$Type, $Data, [string]$Suffix = '', [switch]$AsDll, $Resolved)
+    $rv = $Resolved
+    if (-not $PSBoundParameters.ContainsKey('Resolved')) { $rv = Resolve-PlWatchedTarget -Entry $Entry -Key $Key -Data $Data -AsDll:$AsDll }
+    if ($null -eq $rv) { return }
+    $text = [string]$rv.Text
+    $kind = [string]$rv.Kind
+    $path = [string]$rv.Path
     $label = [string]$Entry.label
     if ($Suffix) { $label += ': ' + $Suffix }
     $shown = $Name
@@ -18101,6 +18309,32 @@ function Split-PlWatchedList {
     return $out.ToArray()
 }
 
+function Get-PlWatchedSpec {
+    <#
+    .SYNOPSIS
+        Reads once what Get-PlWatchedContent needs from a row of the "asep" rules, for all the keys the row reads.
+    .DESCRIPTION
+        A row can read thousands of keys (every subkey of a list of classes). Its mode, its datum, the names it
+        reads and its other fields are the same for each, and reading them for each key cost about a third of
+        the time of the Persistence part in Windows PowerShell 5.1 (1.26.0).
+    .PARAMETER Entry
+        The row of the "asep" or "asepExtra" rules table.
+    #>
+    param($Entry)
+    $mode = [string]$Entry.mode
+    $names = @($Entry.names | ForEach-Object { [string]$_ })
+    return @{
+        Mode     = $mode
+        Datum    = [string](Get-PlField $Entry 'datum' 'data')
+        Names    = $names
+        SkipName = [string](Get-PlField $Entry 'skipNameRe' '')
+        Packed   = [bool](Get-PlField $Entry 'packed' $false)
+        # Only the values the row names are read, and a value's name is added to the item's when the row reads more than one.
+        OnlyNamed = ($mode -in @('value', 'subkeys', 'subsubkeys', 'tree'))
+        NameSuffix = ($mode -in @('values', 'subvalues') -or $names.Length -gt 1)
+    }
+}
+
 function Get-PlWatchedContent {
     <#
     .SYNOPSIS
@@ -18117,10 +18351,12 @@ function Get-PlWatchedContent {
         Registry key to read, from Get-PlWatchedPlaces.
     .PARAMETER Tail
         The part of the path below the key of the row.
+    .PARAMETER Spec
+        What Get-PlWatchedSpec read from the row, when the caller has it already.
     #>
-    param($Entry, [string]$Path, [string]$Tail)
-    $mode = [string]$Entry.mode
-    $datum = [string](Get-PlField $Entry 'datum' 'data')
+    param($Entry, [string]$Path, [string]$Tail, $Spec)
+    if ($null -eq $Spec) { $Spec = Get-PlWatchedSpec -Entry $Entry }
+    $datum = $Spec.Datum
     if ($datum -in @('key', 'keyor')) {
         $leaf = $Tail
         $at = $Tail.LastIndexOf('\', [StringComparison]::Ordinal)
@@ -18133,15 +18369,17 @@ function Get-PlWatchedContent {
         [pscustomobject]@{ Key = $Path; Name = ''; Type = 'String'; Data = $text; Suffix = $Tail }
         return
     }
-    $names = @($Entry.names | ForEach-Object { [string]$_ })
-    $skipName = [string](Get-PlField $Entry 'skipNameRe' '')
-    $packed = [bool](Get-PlField $Entry 'packed' $false)
+    $names = $Spec.Names
+    $skipName = $Spec.SkipName
+    $packed = $Spec.Packed
+    $onlyNamed = $Spec.OnlyNamed
+    $nameSuffix = $Spec.NameSuffix
     foreach ($v in @(Get-PlRegValues -Path $Path)) {
         $vn = [string]$v.Name
-        if ($mode -in @('value', 'subkeys', 'subsubkeys', 'tree') -and -not ($names -contains $vn)) { continue }
+        if ($onlyNamed -and -not ($names -contains $vn)) { continue }
         if ($skipName -and (Test-PlRegex -Text $vn -Pattern $skipName)) { continue }
         $suffix = $Tail
-        if ($mode -in @('values', 'subvalues') -or $names.Length -gt 1) {
+        if ($nameSuffix) {
             if ($suffix) { $suffix += '\' }
             if ($vn) { $suffix += $vn } else { $suffix += '(default)' }
         }
@@ -18161,9 +18399,14 @@ function Get-PlWatchedItems {
         value that holds a list is judged element by element when the row says so. A location with more
         entries than the limit is not read to the end, and the check that depends on it is marked as not fully
         evaluated instead of passing.
+        In two passes: the first reads every location and names the file of each value (Resolve-PlWatchedTarget),
+        the signatures of those files are verified together (Invoke-PlSignaturePrefetch), and the second builds
+        the items in the order the values were read. One by one, the signatures took a quarter of the time of the
+        Persistence part (261 files, 4.3 s, on Windows 11 26H2 in Windows PowerShell 5.1, 1.26.0).
     #>
     $limit = 2000
     $readFor = $script:Pl.ReadFor
+    $work = New-Object System.Collections.Generic.List[object]
     try {
         foreach ($e in @((Get-PlRules).asep)) {
             if ([string]$e.mode -eq 'special') { continue }
@@ -18171,12 +18414,13 @@ function Get-PlWatchedItems {
             # A key of the row that could not be read leaves the check of the row unanswered, not every check of the
             # part (1.24.1): the verifier DLLs of Image File Execution Options are read for PERS-ASEP alone.
             $script:Pl.ReadFor = @([string]$e.check)
+            $spec = Get-PlWatchedSpec -Entry $e
             foreach ($key in @($e.keys)) {
                 $pl = Get-PlWatchedPlaces -Entry $e -Key ([string]$key) -Limit $limit
                 $over = [bool]$pl.Over
                 $seen = 0
                 foreach ($p in $pl.Places) {
-                    foreach ($c in @(Get-PlWatchedContent -Entry $e -Path ([string]$p[0]) -Tail ([string]$p[1]))) {
+                    foreach ($c in @(Get-PlWatchedContent -Entry $e -Path ([string]$p[0]) -Tail ([string]$p[1]) -Spec $spec)) {
                         $seen++
                         if ($seen -gt $limit) { $over = $true; break }
                         if (-not $each) {
@@ -18186,17 +18430,20 @@ function Get-PlWatchedItems {
                                 # compatibility telemetry): the DLL is what runs, so it is judged.
                                 $dll = ([string](Get-PlRegValue -Path ([string]$c.Key) -Name $dllName -Default '')).Trim()
                                 if ($dll) {
-                                    New-PlWatchedItem -Entry $e -Key ([string]$c.Key) -Name $dllName -Type 'String' -Data $dll -Suffix ([string]$c.Suffix) -AsDll
+                                    $work.Add(@{ Entry = $e; Key = [string]$c.Key; Name = $dllName; Type = 'String'; Data = $dll; Suffix = [string]$c.Suffix; AsDll = $true
+                                            Resolved = (Resolve-PlWatchedTarget -Entry $e -Key ([string]$c.Key) -Data $dll -AsDll) })
                                     continue
                                 }
                             }
-                            New-PlWatchedItem -Entry $e -Key ([string]$c.Key) -Name ([string]$c.Name) -Type ([string]$c.Type) -Data $c.Data -Suffix ([string]$c.Suffix)
+                            $work.Add(@{ Entry = $e; Key = [string]$c.Key; Name = [string]$c.Name; Type = [string]$c.Type; Data = $c.Data; Suffix = [string]$c.Suffix; AsDll = $false
+                                    Resolved = (Resolve-PlWatchedTarget -Entry $e -Key ([string]$c.Key) -Data $c.Data) })
                             continue
                         }
                         foreach ($part in @(Split-PlWatchedList -Data $c.Data -Separators $each)) {
                             $sfx = [string]$c.Suffix
                             if ($sfx) { $sfx += ': ' }
-                            New-PlWatchedItem -Entry $e -Key ([string]$c.Key) -Name ([string]$c.Name) -Type ([string]$c.Type) -Data $part -Suffix ($sfx + $part)
+                            $work.Add(@{ Entry = $e; Key = [string]$c.Key; Name = [string]$c.Name; Type = [string]$c.Type; Data = $part; Suffix = ($sfx + $part); AsDll = $false
+                                    Resolved = (Resolve-PlWatchedTarget -Entry $e -Key ([string]$c.Key) -Data $part) })
                         }
                     }
                     if ($over) { break }
@@ -18205,6 +18452,12 @@ function Get-PlWatchedItems {
                     Add-PlInvError -CheckIds @('PERS-ASEP', 'PERS-WINLOGON') -Message ('{0} holds more than {1:N0} entries; the rest was not read.' -f $key, $limit)
                 }
             }
+        }
+        Invoke-PlSignaturePrefetch -Paths @(foreach ($w in $work) { if ($null -ne $w.Resolved -and $w.Resolved.Path) { [string]$w.Resolved.Path } })
+        foreach ($w in $work) {
+            if ($null -eq $w.Resolved) { continue }
+            $script:Pl.ReadFor = @([string]$w.Entry.check)
+            New-PlWatchedItem -Entry $w.Entry -Key $w.Key -Name $w.Name -Type $w.Type -Data $w.Data -Suffix $w.Suffix -AsDll:([bool]$w.AsDll) -Resolved $w.Resolved
         }
     }
     finally { $script:Pl.ReadFor = $readFor }
@@ -21054,6 +21307,7 @@ function Get-PlHideRegistry {
     $keys = 0
     $ctl = '[\x00-\x1F]'
     $closed = New-Object System.Collections.Generic.List[string]
+    $payloadKinds = @([Microsoft.Win32.RegistryValueKind]::String, [Microsoft.Win32.RegistryValueKind]::ExpandString, [Microsoft.Win32.RegistryValueKind]::Binary, [Microsoft.Win32.RegistryValueKind]::MultiString)
     foreach ($r in $roots) {
         $h = Open-PlRegKey -Path $r.Path
         try {
@@ -21096,8 +21350,13 @@ function Get-PlHideRegistry {
                         $kind = $k.GetValueKind($vn)
                         $why = $null
                         if ($vn -match $ctl) { $why = @{ Sev = 'High'; Why = 'The name of a registry value holds a control character, which regedit cannot show' } }
-                        elseif (@([Microsoft.Win32.RegistryValueKind]::String, [Microsoft.Win32.RegistryValueKind]::ExpandString, [Microsoft.Win32.RegistryValueKind]::Binary, [Microsoft.Win32.RegistryValueKind]::MultiString) -contains $kind) {
-                            $why = Test-PlStoredPayload -Data ($k.GetValue($vn, $null, [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames))
+                        elseif ($payloadKinds -contains $kind) {
+                            # Test-PlStoredPayload finds nothing in a text under 256 characters or binary data under 512
+                            # bytes, which is most of what the walk reads: those are not handed to it (1.26.0).
+                            $data = $k.GetValue($vn, $null, [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
+                            if (($data -is [string] -and $data.Length -ge 256) -or ($data -is [byte[]] -and $data.Length -ge 512) -or $data -is [string[]]) {
+                                $why = Test-PlStoredPayload -Data $data
+                            }
                         }
                         if ($null -eq $why) { continue }
                         $label = $vn
@@ -21590,12 +21849,13 @@ function Get-PlStartupEntries {
         if ($null -eq $row) { continue }
         $e = $row
         if ([string]$row.mode -eq 'special') { $e = [pscustomobject]@{ id = $row.id; label = $row.label; keys = $row.keys; mode = 'value'; names = $row.names } }
+        $spec = Get-PlWatchedSpec -Entry $e
         foreach ($key in @($e.keys)) {
             $pl = Get-PlWatchedPlaces -Entry $e -Key ([string]$key) -Limit $limit
             if ([bool]$pl.Over) { $over.Add([string]$key) }
             $n = 0
             foreach ($p in $pl.Places) {
-                foreach ($c in @(Get-PlWatchedContent -Entry $e -Path ([string]$p[0]) -Tail ([string]$p[1]))) {
+                foreach ($c in @(Get-PlWatchedContent -Entry $e -Path ([string]$p[0]) -Tail ([string]$p[1]) -Spec $spec)) {
                     $n++
                     if ($n -gt $limit) { break }
                     $text = ConvertTo-PlStartupText -Type ([string]$c.Type) -Data $c.Data
@@ -23246,10 +23506,17 @@ function Invoke-PlScan {
     $post = @($checks | Where-Object { [string](Get-PlField $_ 'stage' '') -eq 'Post' })
     $results = New-Object System.Collections.Generic.List[object]
     $total = $checks.Count
-    if (-not (Test-PlStopRequested) -and $script:Pl.IsAdmin -and @($checks | Where-Object { @(Get-PlList (Get-PlField $_ 'targets')) | Where-Object { [string](Get-PlField $_ 'kind') -eq 'Feature' } }).Count -gt 0) {
-        # One DISM enumeration instead of one Get-WindowsOptionalFeature call per feature target.
-        Send-PlMessage -Type 'Progress' -Data @{ Phase = 'Checks'; Done = 0; Total = $total; Text = 'Reading optional features...' }
-        try { Initialize-PlFeatureCache } catch { Write-PlLog ('Optional feature list unavailable, falling back to per-feature queries: ' + $_.Exception.Message) 'Warn' }
+    if (-not (Test-PlStopRequested) -and $script:Pl.IsAdmin) {
+        # One DISM list of each kind instead of one query per feature target, read by dism.exe while the first
+        # checks run (Start-PlDismPrefetch): the first check that reads a feature waits for what is left.
+        $lists = (New-PlMap)
+        foreach ($c in $checks) {
+            foreach ($t in @(Get-PlList (Get-PlField $c 'targets'))) {
+                if ([string](Get-PlField $t 'kind') -ne 'Feature') { continue }
+                if (Test-PlCapabilityName ([string](Get-PlField $t 'name'))) { $lists['Capabilities'] = $true } else { $lists['Features'] = $true }
+            }
+        }
+        if ($lists.Count -gt 0) { Start-PlDismPrefetch -Kinds @($lists.Keys) }
     }
     $done = 0
     Write-PlLog ('Scan started: {0} checks on {1} ({2} build {3}.{4}, {5}), elevated: {6}' -f $total, $os.ComputerName, $os.EditionId, $os.Build, $os.Ubr, $os.PSEdition, $script:Pl.IsAdmin)
@@ -25157,6 +25424,23 @@ $script:PlMainXaml = @'
       <Setter Property="Margin" Value="0,0,6,0"/>
       <Setter Property="VerticalAlignment" Value="Center"/>
     </Style>
+    <!-- The note in an empty detail pane: shown while the text box it covers (its Tag) holds no text. -->
+    <Style x:Key="EmptyNote" TargetType="TextBlock">
+      <Setter Property="Foreground" Value="{DynamicResource Pl.Muted}"/>
+      <Setter Property="TextWrapping" Value="Wrap"/>
+      <Setter Property="Margin" Value="12"/>
+      <Setter Property="IsHitTestVisible" Value="False"/>
+      <Setter Property="Visibility" Value="Collapsed"/>
+      <Style.Triggers>
+        <Trigger Property="Tag" Value=""><Setter Property="Visibility" Value="Visible"/></Trigger>
+      </Style.Triggers>
+    </Style>
+    <Style x:Key="Hint" TargetType="TextBlock">
+      <Setter Property="Foreground" Value="{DynamicResource Pl.Muted}"/>
+      <Setter Property="TextWrapping" Value="Wrap"/>
+      <Setter Property="VerticalAlignment" Value="Center"/>
+      <Setter Property="Margin" Value="4,4,0,4"/>
+    </Style>
     <Style x:Key="TabIcon" TargetType="TextBlock" BasedOn="{StaticResource Icon}">
       <Setter Property="Foreground" Value="{DynamicResource Pl.Accent}"/>
     </Style>
@@ -25268,26 +25552,31 @@ $script:PlMainXaml = @'
         <TextBlock x:Name="TxtTicks" VerticalAlignment="Center" TextWrapping="Wrap" Margin="0,0,12,0"/>
       </DockPanel>
     </Border>
+    <!-- Each tab that lists rows has the same order: what the list shows (search first), then what to do with the selected rows,
+         its primary command first, then a sentence on how a row opens. One button of a tab is primary (xamlcheck X14). The list
+         and its detail pane share the height of the tab, so a small window still shows rows of both. A column of a fixed width
+         keeps it as its minimum: WPF would otherwise squeeze it to a few letters when the window is narrow, and the list scrolls
+         sideways instead. -->
     <TabControl x:Name="Tabs" Margin="12">
       <TabItem AutomationProperties.Name="Overview"><TabItem.Header><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource TabIcon}" Text="&#xE80F;"/><TextBlock Text="Overview" VerticalAlignment="Center"/></StackPanel></TabItem.Header>
         <Grid Margin="12">
-          <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+          <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="2*" MinHeight="224"/><RowDefinition Height="3*" MinHeight="110"/></Grid.RowDefinitions>
           <WrapPanel x:Name="Cards" Grid.Row="0"/>
           <GroupBox Grid.Row="1" Margin="0,4,0,12" Header="Hardening profiles: pick one, preview the changes, then approve them">
             <DockPanel>
-              <StackPanel DockPanel.Dock="Right" Orientation="Vertical" Margin="12,-4,-8,0">
+              <WrapPanel DockPanel.Dock="Top" Margin="0,-4,0,4">
                 <Button x:Name="BtnProfilePreview" ToolTip="Build the plan for the selected profile and open the review: every change with its before and after values and side effects. Nothing changes until you approve it." AutomationProperties.Name="Preview profile changes..." Style="{StaticResource Primary}"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE8FF;"/><TextBlock Text="Preview changes..." VerticalAlignment="Center"/></StackPanel></Button>
                 <Button x:Name="BtnProfileOpen" ToolTip="Load a profile file (.json, format palisade.profile/1) from anywhere, check it and preview its changes. Profile files can only pick checks Palisade already has." AutomationProperties.Name="Load profile file..."><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE8E5;"/><TextBlock Text="Load profile file..." VerticalAlignment="Center"/></StackPanel></Button>
                 <Button x:Name="BtnProfileFolder" ToolTip="Open the Profiles folder in the data folder. Profile files saved there, or in the profiles folder next to Palisade.ps1, appear in this list." AutomationProperties.Name="Open profiles folder"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE838;"/><TextBlock Text="Profiles folder" VerticalAlignment="Center"/></StackPanel></Button>
                 <Button x:Name="BtnProfileReload" ToolTip="Read the profile folders again, for example after editing a profile file. Read-only." AutomationProperties.Name="Reload profiles"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE72C;"/><TextBlock Text="Reload" VerticalAlignment="Center"/></StackPanel></Button>
-              </StackPanel>
-              <DataGrid x:Name="GridProfiles" Height="240" RowStyle="{StaticResource TipRow}" SelectionMode="Single" AutomationProperties.Name="Hardening profiles">
+              </WrapPanel>
+              <DataGrid x:Name="GridProfiles" RowStyle="{StaticResource TipRow}" SelectionMode="Single" AutomationProperties.Name="Hardening profiles">
                 <DataGrid.Columns>
-                  <DataGridTextColumn Header="Profile" Binding="{Binding Name}" Width="170"/>
-                  <DataGridTextColumn Header="Checks" Binding="{Binding CheckCount}" Width="60"/>
-                  <DataGridTextColumn Header="Not passing" Binding="{Binding NotPassing}" Width="85"/>
-                  <DataGridTextColumn Header="Source" Binding="{Binding SourceText}" Width="120"/>
-                  <DataGridTextColumn Header="What it is for" Binding="{Binding Description}" Width="*"/>
+                  <DataGridTextColumn Header="Profile" Binding="{Binding Name}" Width="170" MinWidth="170"/>
+                  <DataGridTextColumn Header="Checks" Binding="{Binding CheckCount}" Width="60" MinWidth="60"/>
+                  <DataGridTextColumn Header="Not passing" Binding="{Binding NotPassing}" Width="85" MinWidth="85"/>
+                  <DataGridTextColumn Header="Source" Binding="{Binding SourceText}" Width="120" MinWidth="120"/>
+                  <DataGridTextColumn Header="What it is for" Binding="{Binding Description}" Width="*" MinWidth="200"/>
                 </DataGrid.Columns>
               </DataGrid>
             </DockPanel>
@@ -25297,23 +25586,23 @@ $script:PlMainXaml = @'
             <GroupBox Header="Top findings: tick what to fix, then Review and apply at the bottom; double-click a row for its details" Grid.Column="0" Margin="0,0,12,0">
               <DataGrid x:Name="GridTop" RowStyle="{StaticResource CheckRow}">
                 <DataGrid.Columns>
-                  <DataGridTemplateColumn Header="Hardened" Width="70" SortMemberPath="SwitchOn" CellTemplate="{StaticResource SwitchCell}" ToolTipService.ToolTip="Ticked: every setting of the check has a value that passes. A click ticks or unticks the box and writes nothing: a frame marks the change, and Review and apply, in the bar at the bottom of the window, shows every ticked change in one review. Nothing is written until you click Apply there. A greyed box cannot be switched here; point at it to see why."/>
-                  <DataGridTextColumn Header="Status" Binding="{Binding Status}" Width="60"/>
-                  <DataGridTextColumn Header="Severity" Binding="{Binding Severity}" Width="65"/>
-                  <DataGridTextColumn Header="ID" Binding="{Binding Id}" Width="105"/>
-                  <DataGridTextColumn Header="Check" Binding="{Binding Title}" Width="*"/>
-                  <DataGridTextColumn Header="Current" Binding="{Binding Current}" Width="230"/>
+                  <DataGridTemplateColumn Header="Hardened" Width="70" MinWidth="70" SortMemberPath="SwitchOn" CellTemplate="{StaticResource SwitchCell}" ToolTipService.ToolTip="Ticked: every setting of the check has a value that passes. A click ticks or unticks the box and writes nothing: a frame marks the change, and Review and apply, in the bar at the bottom of the window, shows every ticked change in one review. Nothing is written until you click Apply there. A greyed box cannot be switched here; point at it to see why."/>
+                  <DataGridTextColumn Header="Status" Binding="{Binding Status}" Width="60" MinWidth="60"/>
+                  <DataGridTextColumn Header="Severity" Binding="{Binding Severity}" Width="65" MinWidth="65"/>
+                  <DataGridTextColumn Header="ID" Binding="{Binding Id}" Width="105" MinWidth="105"/>
+                  <DataGridTextColumn Header="Check" Binding="{Binding Title}" Width="3*" MinWidth="160"/>
+                  <DataGridTextColumn Header="Current" Binding="{Binding Current}" Width="2*" MinWidth="120"/>
                 </DataGrid.Columns>
               </DataGrid>
             </GroupBox>
             <GroupBox Header="By category: double-click to list that category" Grid.Column="1">
               <DataGrid x:Name="GridCats">
                 <DataGrid.Columns>
-                  <DataGridTextColumn Header="Category" Binding="{Binding Category}" Width="*"/>
-                  <DataGridTextColumn Header="Fail" Binding="{Binding Fail}" Width="45"/>
-                  <DataGridTextColumn Header="Warn" Binding="{Binding Warn}" Width="45"/>
-                  <DataGridTextColumn Header="Pass" Binding="{Binding Pass}" Width="45"/>
-                  <DataGridTextColumn Header="Other" Binding="{Binding Other}" Width="45"/>
+                  <DataGridTextColumn Header="Category" Binding="{Binding Category}" Width="*" MinWidth="140"/>
+                  <DataGridTextColumn Header="Fail" Binding="{Binding Fail}" Width="45" MinWidth="45"/>
+                  <DataGridTextColumn Header="Warn" Binding="{Binding Warn}" Width="45" MinWidth="45"/>
+                  <DataGridTextColumn Header="Pass" Binding="{Binding Pass}" Width="45" MinWidth="45"/>
+                  <DataGridTextColumn Header="Other" Binding="{Binding Other}" Width="45" MinWidth="45"/>
                 </DataGrid.Columns>
               </DataGrid>
             </GroupBox>
@@ -25322,8 +25611,8 @@ $script:PlMainXaml = @'
       </TabItem>
       <TabItem AutomationProperties.Name="Security settings"><TabItem.Header><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource TabIcon}" Text="&#xEA18;"/><TextBlock Text="Security settings" VerticalAlignment="Center"/></StackPanel></TabItem.Header>
         <Grid Margin="12">
-          <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="5"/><RowDefinition Height="240"/></Grid.RowDefinitions>
-          <WrapPanel Grid.Row="0" Margin="0,-4,0,8">
+          <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="2*" MinHeight="120"/><RowDefinition Height="5"/><RowDefinition Height="*" MinHeight="96"/></Grid.RowDefinitions>
+          <WrapPanel Grid.Row="0" Margin="0,-4,0,0">
             <TextBlock Text="Search" VerticalAlignment="Center" Margin="0,4,6,4"/>
             <TextBox x:Name="TxtCheckSearch" Width="180" Margin="0,4,12,4" VerticalContentAlignment="Center"/>
             <TextBlock Text="Category" VerticalAlignment="Center" Margin="0,4,6,4"/>
@@ -25331,40 +25620,43 @@ $script:PlMainXaml = @'
             <TextBlock Text="Status" VerticalAlignment="Center" Margin="0,4,6,4"/>
             <ComboBox x:Name="CmbStatus" ToolTip="Show only the checks with this status." Width="110" Margin="0,4,12,4"/>
             <CheckBox x:Name="ChkChanged" ToolTip="Show only the checks whose current value differs from the Windows default." Content="Changed from Windows default" VerticalAlignment="Center" Margin="0,4,12,4"/>
-            <Button x:Name="BtnCheckItem" ToolTip="Open the selected check: what it is, its current value, and every way to change it, each with the value it would write. The same as Alt+Enter on the row, or the first entry of its right-click menu." AutomationProperties.Name="Details and actions" Style="{StaticResource Primary}"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE8FF;"/><TextBlock Text="Details and actions" VerticalAlignment="Center"/></StackPanel></Button>
+          </WrapPanel>
+          <WrapPanel Grid.Row="1" Margin="0,0,0,8">
             <Button x:Name="BtnHarden" ToolTip="Plan the recommended value for the selected checks. A review shows before, after and side effects; nothing changes until you approve." AutomationProperties.Name="Harden selected..." Style="{StaticResource Primary}"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE72E;"/><TextBlock Text="Harden selected..." VerticalAlignment="Center"/></StackPanel></Button>
             <Button x:Name="BtnDefault" ToolTip="Plan a return to the Windows default for the selected checks. This can lower protection, so a review opens first." AutomationProperties.Name="Revert selected to Windows default..."><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE777;"/><TextBlock Text="Revert selected to Windows default..." VerticalAlignment="Center"/></StackPanel></Button>
             <Button x:Name="BtnRecheck" ToolTip="Read the selected checks again without a full scan. Read-only." AutomationProperties.Name="Re-check selected"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE72C;"/><TextBlock Text="Re-check selected" VerticalAlignment="Center"/></StackPanel></Button>
             <Button x:Name="BtnSaveProfile" ToolTip="Save the selected checks as a profile file (recommended values) so you can preview and apply the same set later, here or on another PC, from the window or with -Profile. Nothing on this PC changes." AutomationProperties.Name="Save selection as profile..."><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE74E;"/><TextBlock Text="Save as profile..." VerticalAlignment="Center"/></StackPanel></Button>
-            <TextBlock Text="To change settings: tick or untick their Hardened boxes, then click Review and apply in the bar at the bottom. One review shows every ticked change before anything is written. A greyed box says why when you point at it. A double-click, Enter or Details opens everything about a row, and a right-click lists its commands. The buttons with &quot;selected&quot; act on every selected row." Foreground="{DynamicResource Pl.Muted}" VerticalAlignment="Center" TextWrapping="Wrap" Margin="4,4,0,4"/>
+            <Button x:Name="BtnCheckItem" ToolTip="Open the selected check: what it is, its current value, and every way to change it, each with the value it would write. The same as Alt+Enter on the row, or the first entry of its right-click menu." AutomationProperties.Name="Details and actions"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE8FF;"/><TextBlock Text="Details and actions" VerticalAlignment="Center"/></StackPanel></Button>
+            <TextBlock Style="{StaticResource Hint}" Text="Tick the Hardened boxes of what to change, then Review and apply in the bar at the bottom: nothing is written before that review. The buttons act on the selected rows; a double-click or Enter opens a row, and a right-click lists its commands."/>
           </WrapPanel>
-          <DataGrid x:Name="GridChecks" Grid.Row="1" RowStyle="{StaticResource CheckRow}">
+          <DataGrid x:Name="GridChecks" Grid.Row="2" RowStyle="{StaticResource CheckRow}">
             <DataGrid.Columns>
-              <DataGridTemplateColumn Header="Hardened" Width="70" SortMemberPath="SwitchOn" CellTemplate="{StaticResource SwitchCell}" ToolTipService.ToolTip="Ticked: every setting of the check has a value that passes. A click ticks or unticks the box and writes nothing: a frame marks the change, and Review and apply, in the bar at the bottom of the window, shows every ticked change in one review. Nothing is written until you click Apply there. A greyed box cannot be switched here; point at it to see why."/>
-              <DataGridTextColumn Header="Status" Binding="{Binding Status}" Width="62"/>
-              <DataGridTextColumn Header="Severity" Binding="{Binding Severity}" Width="62"/>
-              <DataGridTextColumn Header="ID" Binding="{Binding Id}" Width="105"/>
-              <DataGridTextColumn Header="Category" Binding="{Binding CategoryName}" Width="150"/>
-              <DataGridTextColumn Header="Check" Binding="{Binding Title}" Width="*"/>
-              <DataGridTextColumn Header="Current" Binding="{Binding Current}" Width="220"/>
-              <DataGridTextColumn Header="Recommended" Binding="{Binding Recommended}" Width="200"/>
-              <DataGridTextColumn Header="Windows default" Binding="{Binding Default}" Width="150"/>
-              <DataGridTextColumn Header="Vs default" Binding="{Binding DefaultState}" Width="70"/>
-              <DataGridTextColumn Header="Impact" Binding="{Binding Impact}" Width="60"/>
-              <DataGridCheckBoxColumn Header="Needs restart" Binding="{Binding Reboot, Mode=OneWay}" Width="104" IsReadOnly="True" ElementStyle="{StaticResource PlGridCheck}" CellStyle="{StaticResource PlMarkCell}" ToolTipService.ToolTip="Read only: it reports something and cannot be clicked. A check mark means Windows must restart before this change takes full effect. Palisade never restarts the computer itself: after applying, it says when a restart is needed."/>
+              <DataGridTemplateColumn Header="Hardened" Width="70" MinWidth="70" SortMemberPath="SwitchOn" CellTemplate="{StaticResource SwitchCell}" ToolTipService.ToolTip="Ticked: every setting of the check has a value that passes. A click ticks or unticks the box and writes nothing: a frame marks the change, and Review and apply, in the bar at the bottom of the window, shows every ticked change in one review. Nothing is written until you click Apply there. A greyed box cannot be switched here; point at it to see why."/>
+              <DataGridTextColumn Header="Status" Binding="{Binding Status}" Width="62" MinWidth="62"/>
+              <DataGridTextColumn Header="Severity" Binding="{Binding Severity}" Width="62" MinWidth="62"/>
+              <DataGridTextColumn Header="ID" Binding="{Binding Id}" Width="105" MinWidth="105"/>
+              <DataGridTextColumn Header="Check" Binding="{Binding Title}" Width="2*" MinWidth="180"/>
+              <DataGridTextColumn Header="Current" Binding="{Binding Current}" Width="*" MinWidth="110"/>
+              <DataGridTextColumn Header="Recommended" Binding="{Binding Recommended}" Width="*" MinWidth="110"/>
+              <DataGridTextColumn Header="Windows default" Binding="{Binding Default}" Width="*" MinWidth="110"/>
+              <DataGridTextColumn Header="Vs default" Binding="{Binding DefaultState}" Width="70" MinWidth="70"/>
+              <DataGridTextColumn Header="Impact" Binding="{Binding Impact}" Width="72" MinWidth="72"/>
+              <DataGridCheckBoxColumn Header="Needs restart" Binding="{Binding Reboot, Mode=OneWay}" Width="104" MinWidth="104" IsReadOnly="True" ElementStyle="{StaticResource PlGridCheck}" CellStyle="{StaticResource PlMarkCell}" ToolTipService.ToolTip="Read only: it reports something and cannot be clicked. A check mark means Windows must restart before this change takes full effect. Palisade never restarts the computer itself: after applying, it says when a restart is needed."/>
+              <DataGridTextColumn Header="Category" Binding="{Binding CategoryName}" Width="150" MinWidth="150"/>
             </DataGrid.Columns>
           </DataGrid>
-          <GridSplitter Grid.Row="2" Height="5" HorizontalAlignment="Stretch" Background="{DynamicResource Pl.Split}"/>
-          <Grid Grid.Row="3">
+          <GridSplitter Grid.Row="3" Height="5" HorizontalAlignment="Stretch" Background="{DynamicResource Pl.Split}"/>
+          <Grid Grid.Row="4">
             <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
             <TextBox x:Name="TxtCheckDetail" Grid.Column="0" IsReadOnly="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" FontFamily="Consolas" Margin="0,0,6,0"/>
+            <TextBlock Grid.Column="0" Style="{StaticResource EmptyNote}" Tag="{Binding Text, ElementName=TxtCheckDetail}" Text="Select a check to read what it does, the side effects people may notice, how to undo it, why it matters and its sources. The settings it reads are listed on the right."/>
             <DataGrid x:Name="GridTargets" Grid.Column="1" RowStyle="{StaticResource StatusRow}">
               <DataGrid.Columns>
-                <DataGridTextColumn Header="Status" Binding="{Binding Status}" Width="55"/>
-                <DataGridTextColumn Header="Setting" Binding="{Binding Location}" Width="*"/>
-                <DataGridTextColumn Header="Current" Binding="{Binding Current}" Width="150"/>
-                <DataGridTextColumn Header="Recommended" Binding="{Binding Recommended}" Width="150"/>
-                <DataGridTextColumn Header="Default" Binding="{Binding Default}" Width="120"/>
+                <DataGridTextColumn Header="Status" Binding="{Binding Status}" Width="55" MinWidth="55"/>
+                <DataGridTextColumn Header="Setting" Binding="{Binding Location}" Width="2*" MinWidth="150"/>
+                <DataGridTextColumn Header="Current" Binding="{Binding Current}" Width="*" MinWidth="90"/>
+                <DataGridTextColumn Header="Recommended" Binding="{Binding Recommended}" Width="*" MinWidth="90"/>
+                <DataGridTextColumn Header="Default" Binding="{Binding Default}" Width="*" MinWidth="90"/>
               </DataGrid.Columns>
             </DataGrid>
           </Grid>
@@ -25373,124 +25665,136 @@ $script:PlMainXaml = @'
       <TabItem AutomationProperties.Name="Quick hardening"><TabItem.Header><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource TabIcon}" Text="&#xE945;"/><TextBlock Text="Quick hardening" VerticalAlignment="Center"/></StackPanel></TabItem.Header>
         <Grid Margin="12">
           <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
-          <TextBlock Grid.Row="0" TextWrapping="Wrap" Margin="0,0,0,12" Foreground="{DynamicResource Pl.Muted}"
-            Text="Each switch reflects the last scan. Ticking a box marks the setting for its hardened value; unticking marks it for the Windows default, or turns the feature back on (Remote Desktop, for example). Review and apply, in the bar at the bottom, shows every marked change in one before/after review, and each change is written to the change journal, so it can be restored from the Changes tab. A box that is greyed out has no off position, because Windows passes the check by default, or cannot be switched right now: point at it for the reason. A double-click or Enter on a row opens its details."/>
+          <TextBlock Grid.Row="0" Style="{StaticResource Hint}" Margin="0,0,0,12"
+            Text="Each box shows the last scan. Tick it for the hardened value; untick it for the Windows default, or to switch the feature back on (Remote Desktop, for example). Review and apply, in the bar at the bottom, shows every ticked change in one before/after review, and the Changes tab can undo each one. A greyed box says why when you point at it; a double-click or Enter opens a row."/>
           <DataGrid x:Name="GridToggles" Grid.Row="1" RowStyle="{StaticResource CheckRow}" SelectionMode="Single">
             <DataGrid.Columns>
-              <DataGridTemplateColumn Header="Hardened" Width="70" SortMemberPath="SwitchOn" CellTemplate="{StaticResource SwitchCell}" ToolTipService.ToolTip="Ticked: every setting of the check has a value that passes. A click ticks or unticks the box and writes nothing: a frame marks the change, and Review and apply, in the bar at the bottom of the window, shows every ticked change in one review. Nothing is written until you click Apply there. A greyed box cannot be switched here; point at it to see why."/>
-              <DataGridTextColumn Header="Setting" Binding="{Binding Label}" Width="250"/>
-              <DataGridTextColumn Header="Status" Binding="{Binding Status}" Width="60"/>
-              <DataGridTextColumn Header="Severity" Binding="{Binding Severity}" Width="62"/>
-              <DataGridTextColumn Header="Current" Binding="{Binding Current}" Width="220"/>
-              <DataGridTextColumn Header="Impact" Binding="{Binding Impact}" Width="60"/>
-              <DataGridCheckBoxColumn Header="Needs restart" Binding="{Binding Reboot, Mode=OneWay}" Width="104" IsReadOnly="True" ElementStyle="{StaticResource PlGridCheck}" CellStyle="{StaticResource PlMarkCell}" ToolTipService.ToolTip="Read only: it reports something and cannot be clicked. A check mark means Windows must restart before this change takes full effect. Palisade never restarts the computer itself: after applying, it says when a restart is needed."/>
-              <DataGridTextColumn Header="Side effects you may notice" Binding="{Binding SideEffects}" Width="*"/>
+              <DataGridTemplateColumn Header="Hardened" Width="70" MinWidth="70" SortMemberPath="SwitchOn" CellTemplate="{StaticResource SwitchCell}" ToolTipService.ToolTip="Ticked: every setting of the check has a value that passes. A click ticks or unticks the box and writes nothing: a frame marks the change, and Review and apply, in the bar at the bottom of the window, shows every ticked change in one review. Nothing is written until you click Apply there. A greyed box cannot be switched here; point at it to see why."/>
+              <DataGridTextColumn Header="Setting" Binding="{Binding Label}" Width="250" MinWidth="250"/>
+              <DataGridTextColumn Header="Status" Binding="{Binding Status}" Width="60" MinWidth="60"/>
+              <DataGridTextColumn Header="Severity" Binding="{Binding Severity}" Width="62" MinWidth="62"/>
+              <DataGridTextColumn Header="Current" Binding="{Binding Current}" Width="220" MinWidth="220"/>
+              <DataGridTextColumn Header="Impact" Binding="{Binding Impact}" Width="72" MinWidth="72"/>
+              <DataGridCheckBoxColumn Header="Needs restart" Binding="{Binding Reboot, Mode=OneWay}" Width="104" MinWidth="104" IsReadOnly="True" ElementStyle="{StaticResource PlGridCheck}" CellStyle="{StaticResource PlMarkCell}" ToolTipService.ToolTip="Read only: it reports something and cannot be clicked. A check mark means Windows must restart before this change takes full effect. Palisade never restarts the computer itself: after applying, it says when a restart is needed."/>
+              <DataGridTextColumn Header="Side effects you may notice" Binding="{Binding SideEffects}" Width="*" MinWidth="200"/>
             </DataGrid.Columns>
           </DataGrid>
         </Grid>
       </TabItem>
       <TabItem AutomationProperties.Name="Running &amp; persistence"><TabItem.Header><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource TabIcon}" Text="&#xE7C4;"/><TextBlock Text="Running &amp; persistence" VerticalAlignment="Center"/></StackPanel></TabItem.Header>
         <Grid Margin="12">
-          <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="5"/><RowDefinition Height="200"/></Grid.RowDefinitions>
-          <WrapPanel Grid.Row="0" Margin="0,-4,0,8">
+          <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="2*" MinHeight="120"/><RowDefinition Height="5"/><RowDefinition Height="*" MinHeight="96"/></Grid.RowDefinitions>
+          <WrapPanel Grid.Row="0" Margin="0,-4,0,0">
             <TextBlock Text="Search" VerticalAlignment="Center" Margin="0,4,6,4"/>
             <TextBox x:Name="TxtInvSearch" Width="180" Margin="0,4,12,4" VerticalContentAlignment="Center"/>
             <TextBlock Text="Kind" VerticalAlignment="Center" Margin="0,4,6,4"/>
             <ComboBox x:Name="CmbKind" ToolTip="Show only one kind of item, such as services, drivers, scheduled tasks or autostart entries." Width="120" Margin="0,4,12,4"/>
             <CheckBox x:Name="ChkNonDefault" ToolTip="Hide items that ship with Windows and are expected to be there." Content="Not default Windows only" VerticalAlignment="Center" Margin="0,4,12,4" IsChecked="True"/>
             <CheckBox x:Name="ChkFlagged" ToolTip="Show only items flagged with severity Low or higher." Content="Flagged only (Low and above)" VerticalAlignment="Center" Margin="0,4,12,4"/>
+          </WrapPanel>
+          <WrapPanel Grid.Row="1" Margin="0,0,0,8">
             <Button x:Name="BtnInvItem" ToolTip="Open the selected item: what it is, why it is flagged, and every way to change it (disable, enable, remove, or the Windows console that does the rest). The same as double-clicking the row or pressing Enter." AutomationProperties.Name="Details and actions" Style="{StaticResource Primary}"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE8FF;"/><TextBlock Text="Details and actions" VerticalAlignment="Center"/></StackPanel></Button>
-            <ComboBox x:Name="CmbInvAction" ToolTip="Choose what to do with the selected item, such as disabling a service, task, autostart entry or firewall rule." Width="210" Margin="0,4,8,4"/>
-            <Button x:Name="BtnInvAction" ToolTip="Review the chosen action first. Disabling or removing an entry stops it from running and can break the software that installed it; every action is journaled and can be restored." AutomationProperties.Name="Review action..."><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE8FF;"/><TextBlock Text="Review action..." VerticalAlignment="Center"/></StackPanel></Button>
             <Button x:Name="BtnOpenLoc" ToolTip="Open the selected item's file location in File Explorer." AutomationProperties.Name="Open file location"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE838;"/><TextBlock Text="Open file location" VerticalAlignment="Center"/></StackPanel></Button>
             <Button x:Name="BtnCopyInv" ToolTip="Copy the details of the selected items to the clipboard." AutomationProperties.Name="Copy details"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE8C8;"/><TextBlock Text="Copy details" VerticalAlignment="Center"/></StackPanel></Button>
-            <TextBlock Text="To change one item: double-click its row, press Enter, or right-click it. The action list and Review action act on every selected row." Foreground="{DynamicResource Pl.Muted}" VerticalAlignment="Center" TextWrapping="Wrap" Margin="4,4,0,4"/>
+            <TextBlock Text="Action" VerticalAlignment="Center" Margin="4,4,6,4"/>
+            <ComboBox x:Name="CmbInvAction" AutomationProperties.Name="Action" ToolTip="Choose what to do with the selected items, such as disabling a service, task, autostart entry or firewall rule." Width="210" Margin="0,4,8,4"/>
+            <Button x:Name="BtnInvAction" ToolTip="Review the chosen action first. Disabling or removing an entry stops it from running and can break the software that installed it; every action is journaled and can be restored." AutomationProperties.Name="Review action..."><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE8FF;"/><TextBlock Text="Review action..." VerticalAlignment="Center"/></StackPanel></Button>
+            <TextBlock Style="{StaticResource Hint}" Text="A double-click, Enter or a right-click opens one item with every way to change it. The Action list and Review action act on every selected row."/>
           </WrapPanel>
-          <DataGrid x:Name="GridInv" Grid.Row="1" RowStyle="{StaticResource SevRow}">
+          <DataGrid x:Name="GridInv" Grid.Row="2" RowStyle="{StaticResource SevRow}">
             <DataGrid.Columns>
-              <DataGridTextColumn Header="Severity" Binding="{Binding Severity}" Width="62"/>
-              <DataGridTextColumn Header="Kind" Binding="{Binding Kind}" Width="85"/>
-              <DataGridTextColumn Header="Name" Binding="{Binding Name}" Width="230"/>
-              <DataGridTextColumn Header="Origin" Binding="{Binding Origin}" Width="95"/>
-              <DataGridTextColumn Header="Signer" Binding="{Binding Publisher}" Width="150"/>
-              <DataGridTextColumn Header="State" Binding="{Binding State}" Width="120"/>
-              <DataGridTextColumn Header="User" Binding="{Binding User}" Width="110"/>
-              <DataGridTextColumn Header="Path" Binding="{Binding Path}" Width="260"/>
-              <DataGridTextColumn Header="Why flagged" Binding="{Binding Reasons}" Width="*"/>
+              <DataGridTextColumn Header="Severity" Binding="{Binding Severity}" Width="62" MinWidth="62"/>
+              <DataGridTextColumn Header="Kind" Binding="{Binding Kind}" Width="85" MinWidth="85"/>
+              <DataGridTextColumn Header="Name" Binding="{Binding Name}" Width="2*" MinWidth="150"/>
+              <DataGridTextColumn Header="Origin" Binding="{Binding Origin}" Width="95" MinWidth="95"/>
+              <DataGridTextColumn Header="Signer" Binding="{Binding Publisher}" Width="140" MinWidth="140"/>
+              <DataGridTextColumn Header="State" Binding="{Binding State}" Width="110" MinWidth="110"/>
+              <DataGridTextColumn Header="User" Binding="{Binding User}" Width="110" MinWidth="110"/>
+              <DataGridTextColumn Header="Path" Binding="{Binding Path}" Width="2*" MinWidth="160"/>
+              <DataGridTextColumn Header="Why flagged" Binding="{Binding Reasons}" Width="3*" MinWidth="160"/>
             </DataGrid.Columns>
           </DataGrid>
-          <GridSplitter Grid.Row="2" Height="5" HorizontalAlignment="Stretch" Background="{DynamicResource Pl.Split}"/>
-          <TextBox x:Name="TxtInvDetail" Grid.Row="3" IsReadOnly="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" FontFamily="Consolas"/>
+          <GridSplitter Grid.Row="3" Height="5" HorizontalAlignment="Stretch" Background="{DynamicResource Pl.Split}"/>
+          <TextBox x:Name="TxtInvDetail" Grid.Row="4" IsReadOnly="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" FontFamily="Consolas"/>
+          <TextBlock Grid.Row="4" Style="{StaticResource EmptyNote}" Tag="{Binding Text, ElementName=TxtInvDetail}" Text="Select an item to read what it is, its signature and path, each reason it is flagged and the check that reports it."/>
         </Grid>
       </TabItem>
       <TabItem AutomationProperties.Name="Changes"><TabItem.Header><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource TabIcon}" Text="&#xE81C;"/><TextBlock Text="Changes" VerticalAlignment="Center"/></StackPanel></TabItem.Header>
         <Grid Margin="12">
-          <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="5"/><RowDefinition Height="*"/></Grid.RowDefinitions>
-          <WrapPanel Grid.Row="0" Margin="0,-4,0,8">
-            <Button x:Name="BtnJrnReload" ToolTip="Reload the change journal from disk and verify its hash chain." AutomationProperties.Name="Reload journal"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE72C;"/><TextBlock Text="Reload journal" VerticalAlignment="Center"/></StackPanel></Button>
-            <Button x:Name="BtnJrnOpen" ToolTip="Open a change file exported from this or another PC, to restore or replay its entries." AutomationProperties.Name="Open change file..."><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE8E5;"/><TextBlock Text="Open change file..." VerticalAlignment="Center"/></StackPanel></Button>
-            <Button x:Name="BtnEntryItem" ToolTip="Open the selected change (or, when no change is selected, the selected batch): what was written, and the commands that restore it or apply it again. The same as double-clicking the row or pressing Enter." AutomationProperties.Name="Details and actions"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE8FF;"/><TextBlock Text="Details and actions" VerticalAlignment="Center"/></StackPanel></Button>
-            <Button x:Name="BtnRestore" ToolTip="Undo the selected changes by writing back the recorded before values. A review opens first; the protection those changes added goes away again." AutomationProperties.Name="Restore selected (undo)..." Style="{StaticResource Primary}"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE7A7;"/><TextBlock Text="Restore selected (undo)..." VerticalAlignment="Center"/></StackPanel></Button>
-            <Button x:Name="BtnReplay" ToolTip="Apply the selected recorded changes again, for example on another PC. A review opens first, and the original side effects come back." AutomationProperties.Name="Replay selected (re-apply)..."><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE7A6;"/><TextBlock Text="Replay selected (re-apply)..." VerticalAlignment="Center"/></StackPanel></Button>
-            <Button x:Name="BtnJrnExport" ToolTip="Save the selected journal entries to a change file that can be replayed elsewhere." AutomationProperties.Name="Export selected..."><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE74E;"/><TextBlock Text="Export selected..." VerticalAlignment="Center"/></StackPanel></Button>
-            <Button x:Name="BtnJrnReport" ToolTip="Open the HTML report of applied changes with their before and after values." AutomationProperties.Name="Open change report"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE9F9;"/><TextBlock Text="Open change report" VerticalAlignment="Center"/></StackPanel></Button>
-            <CheckBox x:Name="ChkAllowUntrusted" ToolTip="Allow restoring or replaying entries that fail the integrity or allowlist check. Use only with change files you trust." Content="Allow entries that fail the allowlist or integrity check (advanced)" VerticalAlignment="Center" Margin="4,4,12,4"/>
-            <TextBlock Text="Select a batch above to list its changes below. Double-click a batch or a change, press Enter, or right-click it for details and actions." Foreground="{DynamicResource Pl.Muted}" VerticalAlignment="Center" TextWrapping="Wrap" Margin="4,4,0,4"/>
+          <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*" MinHeight="100"/><RowDefinition Height="5"/><RowDefinition Height="*" MinHeight="100"/></Grid.RowDefinitions>
+          <DockPanel Grid.Row="0" Margin="0,-4,0,0">
+            <WrapPanel DockPanel.Dock="Right">
+              <Button x:Name="BtnJrnReload" ToolTip="Reload the change journal from disk and verify its hash chain." AutomationProperties.Name="Reload journal"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE72C;"/><TextBlock Text="Reload journal" VerticalAlignment="Center"/></StackPanel></Button>
+              <Button x:Name="BtnJrnOpen" ToolTip="Open a change file exported from this or another PC, to restore or replay its entries." AutomationProperties.Name="Open change file..."><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE8E5;"/><TextBlock Text="Open change file..." VerticalAlignment="Center"/></StackPanel></Button>
+              <Button x:Name="BtnJrnReport" ToolTip="Open the HTML report of applied changes with their before and after values." AutomationProperties.Name="Open change report"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE9F9;"/><TextBlock Text="Open change report" VerticalAlignment="Center"/></StackPanel></Button>
+            </WrapPanel>
+            <WrapPanel>
+              <Button x:Name="BtnRestore" ToolTip="Undo the selected changes by writing back the recorded before values. A review opens first; the protection those changes added goes away again." AutomationProperties.Name="Restore selected (undo)..." Style="{StaticResource Primary}"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE7A7;"/><TextBlock Text="Restore selected (undo)..." VerticalAlignment="Center"/></StackPanel></Button>
+              <Button x:Name="BtnReplay" ToolTip="Apply the selected recorded changes again, for example on another PC. A review opens first, and the original side effects come back." AutomationProperties.Name="Replay selected (re-apply)..."><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE7A6;"/><TextBlock Text="Replay selected (re-apply)..." VerticalAlignment="Center"/></StackPanel></Button>
+              <Button x:Name="BtnJrnExport" ToolTip="Save the selected journal entries to a change file that can be replayed elsewhere." AutomationProperties.Name="Export selected..."><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE74E;"/><TextBlock Text="Export selected..." VerticalAlignment="Center"/></StackPanel></Button>
+              <Button x:Name="BtnEntryItem" ToolTip="Open the selected change (or, when no change is selected, the selected batch): what was written, and the commands that restore it or apply it again. The same as double-clicking the row or pressing Enter." AutomationProperties.Name="Details and actions"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE8FF;"/><TextBlock Text="Details and actions" VerticalAlignment="Center"/></StackPanel></Button>
+            </WrapPanel>
+          </DockPanel>
+          <WrapPanel Grid.Row="1" Margin="0,0,0,8">
+            <CheckBox x:Name="ChkAllowUntrusted" ToolTip="Allow restoring or replaying entries that fail the integrity or allowlist check. Use only with change files you trust." Content="Allow entries that fail the allowlist or integrity check (advanced)" VerticalAlignment="Center" Margin="0,4,12,4"/>
+            <TextBlock Style="{StaticResource Hint}" Text="Select a batch to list its changes below. A double-click, Enter or a right-click opens a batch or a change with its commands."/>
           </WrapPanel>
-          <TextBlock x:Name="TxtJournal" Grid.Row="1" TextWrapping="Wrap" Margin="0,0,0,8"/>
-          <DataGrid x:Name="GridBatches" Grid.Row="2" RowStyle="{StaticResource ResultRow}">
+          <TextBlock x:Name="TxtJournal" Grid.Row="2" TextWrapping="Wrap" Margin="0,0,0,8"/>
+          <DataGrid x:Name="GridBatches" Grid.Row="3" RowStyle="{StaticResource ResultRow}">
             <DataGrid.Columns>
-              <DataGridTextColumn Header="Time (UTC)" Binding="{Binding Time}" Width="170"/>
-              <DataGridTextColumn Header="Source" Binding="{Binding Source}" Width="*"/>
-              <DataGridTextColumn Header="Action" Binding="{Binding Action}" Width="80"/>
-              <DataGridTextColumn Header="Changes" Binding="{Binding Count}" Width="60"/>
-              <DataGridTextColumn Header="Applied" Binding="{Binding Applied}" Width="60"/>
-              <DataGridTextColumn Header="Not effective" Binding="{Binding NotEffective}" Width="80"/>
-              <DataGridTextColumn Header="Failed" Binding="{Binding Failed}" Width="55"/>
-              <DataGridCheckBoxColumn Header="Trusted" Binding="{Binding Trusted, Mode=OneWay}" Width="76" IsReadOnly="True" ElementStyle="{StaticResource PlGridCheck}" CellStyle="{StaticResource PlMarkCell}" ToolTipService.ToolTip="Read only: it reports something and cannot be clicked. A check mark means the batch passed the integrity check: no entry was changed after Palisade wrote it (each entry holds the hash of the one before), and the change history file is owned by Administrators or SYSTEM. No mark: the row is shaded, and its changes start unticked when you restore or replay them."/>
-              <DataGridTextColumn Header="Computer" Binding="{Binding Computer}" Width="120"/>
-              <DataGridTextColumn Header="User" Binding="{Binding User}" Width="150"/>
+              <DataGridTextColumn Header="Time (UTC)" Binding="{Binding Time}" Width="170" MinWidth="170"/>
+              <DataGridTextColumn Header="Source" Binding="{Binding Source}" Width="*" MinWidth="160"/>
+              <DataGridTextColumn Header="Action" Binding="{Binding Action}" Width="80" MinWidth="80"/>
+              <DataGridTextColumn Header="Changes" Binding="{Binding Count}" Width="70" MinWidth="70"/>
+              <DataGridTextColumn Header="Applied" Binding="{Binding Applied}" Width="70" MinWidth="70"/>
+              <DataGridTextColumn Header="Not effective" Binding="{Binding NotEffective}" Width="95" MinWidth="95"/>
+              <DataGridTextColumn Header="Failed" Binding="{Binding Failed}" Width="60" MinWidth="60"/>
+              <DataGridCheckBoxColumn Header="Trusted" Binding="{Binding Trusted, Mode=OneWay}" Width="76" MinWidth="76" IsReadOnly="True" ElementStyle="{StaticResource PlGridCheck}" CellStyle="{StaticResource PlMarkCell}" ToolTipService.ToolTip="Read only: it reports something and cannot be clicked. A check mark means the batch passed the integrity check: no entry was changed after Palisade wrote it (each entry holds the hash of the one before), and the change history file is owned by Administrators or SYSTEM. No mark: the row is shaded, and its changes start unticked when you restore or replay them."/>
+              <DataGridTextColumn Header="Computer" Binding="{Binding Computer}" Width="120" MinWidth="120"/>
+              <DataGridTextColumn Header="User" Binding="{Binding User}" Width="150" MinWidth="150"/>
             </DataGrid.Columns>
           </DataGrid>
-          <GridSplitter Grid.Row="3" Height="5" HorizontalAlignment="Stretch" Background="{DynamicResource Pl.Split}"/>
-          <DataGrid x:Name="GridEntries" Grid.Row="4" RowStyle="{StaticResource ResultRow}">
+          <GridSplitter Grid.Row="4" Height="5" HorizontalAlignment="Stretch" Background="{DynamicResource Pl.Split}"/>
+          <DataGrid x:Name="GridEntries" Grid.Row="5" RowStyle="{StaticResource ResultRow}">
             <DataGrid.Columns>
-              <DataGridTextColumn Header="Time (UTC)" Binding="{Binding Time}" Width="150"/>
-              <DataGridTextColumn Header="Action" Binding="{Binding Action}" Width="70"/>
-              <DataGridTextColumn Header="Check" Binding="{Binding CheckId}" Width="100"/>
-              <DataGridTextColumn Header="Setting" Binding="{Binding Location}" Width="*"/>
-              <DataGridTextColumn Header="Before" Binding="{Binding Before}" Width="170"/>
-              <DataGridTextColumn Header="After" Binding="{Binding After}" Width="170"/>
-              <DataGridTextColumn Header="Read back" Binding="{Binding ReadBack}" Width="170"/>
-              <DataGridTextColumn Header="Result" Binding="{Binding Result}" Width="85"/>
-              <DataGridCheckBoxColumn Header="Can undo" Binding="{Binding Reversible, Mode=OneWay}" Width="84" IsReadOnly="True" ElementStyle="{StaticResource PlGridCheck}" CellStyle="{StaticResource PlMarkCell}" ToolTipService.ToolTip="Read only: it reports something and cannot be clicked. A check mark means the entry holds the value from before the change, so Restore can put it back. No mark: the change was one way (a removed Store app, an ended process, a removed file share or WMI subscription, a cleared password), and Restore skips it."/>
+              <DataGridTextColumn Header="Time (UTC)" Binding="{Binding Time}" Width="150" MinWidth="150"/>
+              <DataGridTextColumn Header="Action" Binding="{Binding Action}" Width="70" MinWidth="70"/>
+              <DataGridTextColumn Header="Check" Binding="{Binding CheckId}" Width="100" MinWidth="100"/>
+              <DataGridTextColumn Header="Setting" Binding="{Binding Location}" Width="*" MinWidth="160"/>
+              <DataGridTextColumn Header="Before" Binding="{Binding Before}" Width="170" MinWidth="170"/>
+              <DataGridTextColumn Header="After" Binding="{Binding After}" Width="170" MinWidth="170"/>
+              <DataGridTextColumn Header="Read back" Binding="{Binding ReadBack}" Width="170" MinWidth="170"/>
+              <DataGridTextColumn Header="Result" Binding="{Binding Result}" Width="85" MinWidth="85"/>
+              <DataGridCheckBoxColumn Header="Can undo" Binding="{Binding Reversible, Mode=OneWay}" Width="84" MinWidth="84" IsReadOnly="True" ElementStyle="{StaticResource PlGridCheck}" CellStyle="{StaticResource PlMarkCell}" ToolTipService.ToolTip="Read only: it reports something and cannot be clicked. A check mark means the entry holds the value from before the change, so Restore can put it back. No mark: the change was one way (a removed Store app, an ended process, a removed file share or WMI subscription, a cleared password), and Restore skips it."/>
             </DataGrid.Columns>
           </DataGrid>
         </Grid>
       </TabItem>
       <TabItem AutomationProperties.Name="Compare with reference"><TabItem.Header><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource TabIcon}" Text="&#xE8AB;"/><TextBlock Text="Compare with reference" VerticalAlignment="Center"/></StackPanel></TabItem.Header>
         <Grid Margin="12">
-          <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
-          <WrapPanel Grid.Row="0" Margin="0,-4,0,8">
-            <Button x:Name="BtnSnapSave" ToolTip="Save this PC's settings and inventory as a reference snapshot. Read-only." AutomationProperties.Name="Save this PC as a reference..."><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE722;"/><TextBlock Text="Save this PC as a reference..." VerticalAlignment="Center"/></StackPanel></Button>
-            <Button x:Name="BtnSnapCompare" ToolTip="Compare this PC with a saved reference snapshot and list what differs. Read-only." AutomationProperties.Name="Compare with a reference..." Style="{StaticResource Primary}"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE8AB;"/><TextBlock Text="Compare with a reference..." VerticalAlignment="Center"/></StackPanel></Button>
-            <Button x:Name="BtnSnapExport" ToolTip="Export the listed differences to a CSV file." AutomationProperties.Name="Export differences..."><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE74E;"/><TextBlock Text="Export differences..." VerticalAlignment="Center"/></StackPanel></Button>
-            <TextBlock Text="Area" VerticalAlignment="Center" Margin="4,4,6,4"/>
-            <ComboBox x:Name="CmbSnapArea" ToolTip="Show only one area of differences." Width="130" Margin="0,4,12,4"/>
+          <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+          <WrapPanel Grid.Row="0" Margin="0,-4,0,0">
             <TextBlock Text="Search" VerticalAlignment="Center" Margin="0,4,6,4"/>
             <TextBox x:Name="TxtSnapSearch" Width="200" Margin="0,4,12,4" VerticalContentAlignment="Center"/>
-            <TextBlock Text="Double-click a difference, or press Enter, to open the check that writes that setting." Foreground="{DynamicResource Pl.Muted}" VerticalAlignment="Center" TextWrapping="Wrap" Margin="4,4,0,4"/>
+            <TextBlock Text="Area" VerticalAlignment="Center" Margin="0,4,6,4"/>
+            <ComboBox x:Name="CmbSnapArea" ToolTip="Show only one area of differences." Width="130" Margin="0,4,12,4"/>
           </WrapPanel>
-          <TextBlock x:Name="TxtSnap" Grid.Row="1" TextWrapping="Wrap" Margin="0,0,0,8" Foreground="{DynamicResource Pl.Muted}"
+          <WrapPanel Grid.Row="1" Margin="0,0,0,8">
+            <Button x:Name="BtnSnapCompare" ToolTip="Compare this PC with a saved reference snapshot and list what differs. Read-only." AutomationProperties.Name="Compare with a reference..." Style="{StaticResource Primary}"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE8AB;"/><TextBlock Text="Compare with a reference..." VerticalAlignment="Center"/></StackPanel></Button>
+            <Button x:Name="BtnSnapSave" ToolTip="Save this PC's settings and inventory as a reference snapshot. Read-only." AutomationProperties.Name="Save this PC as a reference..."><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE722;"/><TextBlock Text="Save this PC as a reference..." VerticalAlignment="Center"/></StackPanel></Button>
+            <Button x:Name="BtnSnapExport" ToolTip="Export the listed differences to a CSV file." AutomationProperties.Name="Export differences..."><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE74E;"/><TextBlock Text="Export differences..." VerticalAlignment="Center"/></StackPanel></Button>
+            <TextBlock Style="{StaticResource Hint}" Text="A double-click or Enter on a difference opens the check that writes that setting."/>
+          </WrapPanel>
+          <TextBlock x:Name="TxtSnap" Grid.Row="2" TextWrapping="Wrap" Margin="0,0,0,8" Foreground="{DynamicResource Pl.Muted}"
             Text="Microsoft does not publish a complete list of Windows defaults. To see every setting on this PC that differs from stock Windows, save a reference on a freshly installed Windows of the same build and edition (Save this PC as a reference), then compare this PC with that file. Settings, policy values, services, audit and security policy, Defender, firewall, optional features and scheduled tasks are compared."/>
-          <DataGrid x:Name="GridDrift" Grid.Row="2" RowStyle="{StaticResource DriftRow}">
+          <DataGrid x:Name="GridDrift" Grid.Row="3" RowStyle="{StaticResource DriftRow}">
             <DataGrid.Columns>
-              <DataGridTextColumn Header="Change" Binding="{Binding Change}" Width="115"/>
-              <DataGridTextColumn Header="Area" Binding="{Binding Area}" Width="90"/>
-              <DataGridTextColumn Header="Setting" Binding="{Binding Setting}" Width="*"/>
-              <DataGridTextColumn Header="Reference" Binding="{Binding Reference}" Width="230"/>
-              <DataGridTextColumn Header="This computer" Binding="{Binding Current}" Width="230"/>
-              <DataGridTextColumn Header="Check" Binding="{Binding CheckId}" Width="95"/>
+              <DataGridTextColumn Header="Change" Binding="{Binding Change}" Width="115" MinWidth="115"/>
+              <DataGridTextColumn Header="Area" Binding="{Binding Area}" Width="90" MinWidth="90"/>
+              <DataGridTextColumn Header="Setting" Binding="{Binding Setting}" Width="2*" MinWidth="200"/>
+              <DataGridTextColumn Header="Reference" Binding="{Binding Reference}" Width="*" MinWidth="140"/>
+              <DataGridTextColumn Header="This computer" Binding="{Binding Current}" Width="*" MinWidth="140"/>
+              <DataGridTextColumn Header="Check" Binding="{Binding CheckId}" Width="95" MinWidth="95"/>
             </DataGrid.Columns>
           </DataGrid>
         </Grid>

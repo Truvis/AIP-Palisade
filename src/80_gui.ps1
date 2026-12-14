@@ -30,6 +30,23 @@ $script:PlMainXaml = @'
       <Setter Property="Margin" Value="0,0,6,0"/>
       <Setter Property="VerticalAlignment" Value="Center"/>
     </Style>
+    <!-- The note in an empty detail pane: shown while the text box it covers (its Tag) holds no text. -->
+    <Style x:Key="EmptyNote" TargetType="TextBlock">
+      <Setter Property="Foreground" Value="{DynamicResource Pl.Muted}"/>
+      <Setter Property="TextWrapping" Value="Wrap"/>
+      <Setter Property="Margin" Value="12"/>
+      <Setter Property="IsHitTestVisible" Value="False"/>
+      <Setter Property="Visibility" Value="Collapsed"/>
+      <Style.Triggers>
+        <Trigger Property="Tag" Value=""><Setter Property="Visibility" Value="Visible"/></Trigger>
+      </Style.Triggers>
+    </Style>
+    <Style x:Key="Hint" TargetType="TextBlock">
+      <Setter Property="Foreground" Value="{DynamicResource Pl.Muted}"/>
+      <Setter Property="TextWrapping" Value="Wrap"/>
+      <Setter Property="VerticalAlignment" Value="Center"/>
+      <Setter Property="Margin" Value="4,4,0,4"/>
+    </Style>
     <Style x:Key="TabIcon" TargetType="TextBlock" BasedOn="{StaticResource Icon}">
       <Setter Property="Foreground" Value="{DynamicResource Pl.Accent}"/>
     </Style>
@@ -141,26 +158,31 @@ $script:PlMainXaml = @'
         <TextBlock x:Name="TxtTicks" VerticalAlignment="Center" TextWrapping="Wrap" Margin="0,0,12,0"/>
       </DockPanel>
     </Border>
+    <!-- Each tab that lists rows has the same order: what the list shows (search first), then what to do with the selected rows,
+         its primary command first, then a sentence on how a row opens. One button of a tab is primary (xamlcheck X14). The list
+         and its detail pane share the height of the tab, so a small window still shows rows of both. A column of a fixed width
+         keeps it as its minimum: WPF would otherwise squeeze it to a few letters when the window is narrow, and the list scrolls
+         sideways instead. -->
     <TabControl x:Name="Tabs" Margin="12">
       <TabItem AutomationProperties.Name="Overview"><TabItem.Header><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource TabIcon}" Text="&#xE80F;"/><TextBlock Text="Overview" VerticalAlignment="Center"/></StackPanel></TabItem.Header>
         <Grid Margin="12">
-          <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+          <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="2*" MinHeight="224"/><RowDefinition Height="3*" MinHeight="110"/></Grid.RowDefinitions>
           <WrapPanel x:Name="Cards" Grid.Row="0"/>
           <GroupBox Grid.Row="1" Margin="0,4,0,12" Header="Hardening profiles: pick one, preview the changes, then approve them">
             <DockPanel>
-              <StackPanel DockPanel.Dock="Right" Orientation="Vertical" Margin="12,-4,-8,0">
+              <WrapPanel DockPanel.Dock="Top" Margin="0,-4,0,4">
                 <Button x:Name="BtnProfilePreview" ToolTip="Build the plan for the selected profile and open the review: every change with its before and after values and side effects. Nothing changes until you approve it." AutomationProperties.Name="Preview profile changes..." Style="{StaticResource Primary}"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE8FF;"/><TextBlock Text="Preview changes..." VerticalAlignment="Center"/></StackPanel></Button>
                 <Button x:Name="BtnProfileOpen" ToolTip="Load a profile file (.json, format palisade.profile/1) from anywhere, check it and preview its changes. Profile files can only pick checks Palisade already has." AutomationProperties.Name="Load profile file..."><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE8E5;"/><TextBlock Text="Load profile file..." VerticalAlignment="Center"/></StackPanel></Button>
                 <Button x:Name="BtnProfileFolder" ToolTip="Open the Profiles folder in the data folder. Profile files saved there, or in the profiles folder next to Palisade.ps1, appear in this list." AutomationProperties.Name="Open profiles folder"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE838;"/><TextBlock Text="Profiles folder" VerticalAlignment="Center"/></StackPanel></Button>
                 <Button x:Name="BtnProfileReload" ToolTip="Read the profile folders again, for example after editing a profile file. Read-only." AutomationProperties.Name="Reload profiles"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE72C;"/><TextBlock Text="Reload" VerticalAlignment="Center"/></StackPanel></Button>
-              </StackPanel>
-              <DataGrid x:Name="GridProfiles" Height="240" RowStyle="{StaticResource TipRow}" SelectionMode="Single" AutomationProperties.Name="Hardening profiles">
+              </WrapPanel>
+              <DataGrid x:Name="GridProfiles" RowStyle="{StaticResource TipRow}" SelectionMode="Single" AutomationProperties.Name="Hardening profiles">
                 <DataGrid.Columns>
-                  <DataGridTextColumn Header="Profile" Binding="{Binding Name}" Width="170"/>
-                  <DataGridTextColumn Header="Checks" Binding="{Binding CheckCount}" Width="60"/>
-                  <DataGridTextColumn Header="Not passing" Binding="{Binding NotPassing}" Width="85"/>
-                  <DataGridTextColumn Header="Source" Binding="{Binding SourceText}" Width="120"/>
-                  <DataGridTextColumn Header="What it is for" Binding="{Binding Description}" Width="*"/>
+                  <DataGridTextColumn Header="Profile" Binding="{Binding Name}" Width="170" MinWidth="170"/>
+                  <DataGridTextColumn Header="Checks" Binding="{Binding CheckCount}" Width="60" MinWidth="60"/>
+                  <DataGridTextColumn Header="Not passing" Binding="{Binding NotPassing}" Width="85" MinWidth="85"/>
+                  <DataGridTextColumn Header="Source" Binding="{Binding SourceText}" Width="120" MinWidth="120"/>
+                  <DataGridTextColumn Header="What it is for" Binding="{Binding Description}" Width="*" MinWidth="200"/>
                 </DataGrid.Columns>
               </DataGrid>
             </DockPanel>
@@ -170,23 +192,23 @@ $script:PlMainXaml = @'
             <GroupBox Header="Top findings: tick what to fix, then Review and apply at the bottom; double-click a row for its details" Grid.Column="0" Margin="0,0,12,0">
               <DataGrid x:Name="GridTop" RowStyle="{StaticResource CheckRow}">
                 <DataGrid.Columns>
-                  <DataGridTemplateColumn Header="Hardened" Width="70" SortMemberPath="SwitchOn" CellTemplate="{StaticResource SwitchCell}" ToolTipService.ToolTip="Ticked: every setting of the check has a value that passes. A click ticks or unticks the box and writes nothing: a frame marks the change, and Review and apply, in the bar at the bottom of the window, shows every ticked change in one review. Nothing is written until you click Apply there. A greyed box cannot be switched here; point at it to see why."/>
-                  <DataGridTextColumn Header="Status" Binding="{Binding Status}" Width="60"/>
-                  <DataGridTextColumn Header="Severity" Binding="{Binding Severity}" Width="65"/>
-                  <DataGridTextColumn Header="ID" Binding="{Binding Id}" Width="105"/>
-                  <DataGridTextColumn Header="Check" Binding="{Binding Title}" Width="*"/>
-                  <DataGridTextColumn Header="Current" Binding="{Binding Current}" Width="230"/>
+                  <DataGridTemplateColumn Header="Hardened" Width="70" MinWidth="70" SortMemberPath="SwitchOn" CellTemplate="{StaticResource SwitchCell}" ToolTipService.ToolTip="Ticked: every setting of the check has a value that passes. A click ticks or unticks the box and writes nothing: a frame marks the change, and Review and apply, in the bar at the bottom of the window, shows every ticked change in one review. Nothing is written until you click Apply there. A greyed box cannot be switched here; point at it to see why."/>
+                  <DataGridTextColumn Header="Status" Binding="{Binding Status}" Width="60" MinWidth="60"/>
+                  <DataGridTextColumn Header="Severity" Binding="{Binding Severity}" Width="65" MinWidth="65"/>
+                  <DataGridTextColumn Header="ID" Binding="{Binding Id}" Width="105" MinWidth="105"/>
+                  <DataGridTextColumn Header="Check" Binding="{Binding Title}" Width="3*" MinWidth="160"/>
+                  <DataGridTextColumn Header="Current" Binding="{Binding Current}" Width="2*" MinWidth="120"/>
                 </DataGrid.Columns>
               </DataGrid>
             </GroupBox>
             <GroupBox Header="By category: double-click to list that category" Grid.Column="1">
               <DataGrid x:Name="GridCats">
                 <DataGrid.Columns>
-                  <DataGridTextColumn Header="Category" Binding="{Binding Category}" Width="*"/>
-                  <DataGridTextColumn Header="Fail" Binding="{Binding Fail}" Width="45"/>
-                  <DataGridTextColumn Header="Warn" Binding="{Binding Warn}" Width="45"/>
-                  <DataGridTextColumn Header="Pass" Binding="{Binding Pass}" Width="45"/>
-                  <DataGridTextColumn Header="Other" Binding="{Binding Other}" Width="45"/>
+                  <DataGridTextColumn Header="Category" Binding="{Binding Category}" Width="*" MinWidth="140"/>
+                  <DataGridTextColumn Header="Fail" Binding="{Binding Fail}" Width="45" MinWidth="45"/>
+                  <DataGridTextColumn Header="Warn" Binding="{Binding Warn}" Width="45" MinWidth="45"/>
+                  <DataGridTextColumn Header="Pass" Binding="{Binding Pass}" Width="45" MinWidth="45"/>
+                  <DataGridTextColumn Header="Other" Binding="{Binding Other}" Width="45" MinWidth="45"/>
                 </DataGrid.Columns>
               </DataGrid>
             </GroupBox>
@@ -195,8 +217,8 @@ $script:PlMainXaml = @'
       </TabItem>
       <TabItem AutomationProperties.Name="Security settings"><TabItem.Header><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource TabIcon}" Text="&#xEA18;"/><TextBlock Text="Security settings" VerticalAlignment="Center"/></StackPanel></TabItem.Header>
         <Grid Margin="12">
-          <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="5"/><RowDefinition Height="240"/></Grid.RowDefinitions>
-          <WrapPanel Grid.Row="0" Margin="0,-4,0,8">
+          <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="2*" MinHeight="120"/><RowDefinition Height="5"/><RowDefinition Height="*" MinHeight="96"/></Grid.RowDefinitions>
+          <WrapPanel Grid.Row="0" Margin="0,-4,0,0">
             <TextBlock Text="Search" VerticalAlignment="Center" Margin="0,4,6,4"/>
             <TextBox x:Name="TxtCheckSearch" Width="180" Margin="0,4,12,4" VerticalContentAlignment="Center"/>
             <TextBlock Text="Category" VerticalAlignment="Center" Margin="0,4,6,4"/>
@@ -204,40 +226,43 @@ $script:PlMainXaml = @'
             <TextBlock Text="Status" VerticalAlignment="Center" Margin="0,4,6,4"/>
             <ComboBox x:Name="CmbStatus" ToolTip="Show only the checks with this status." Width="110" Margin="0,4,12,4"/>
             <CheckBox x:Name="ChkChanged" ToolTip="Show only the checks whose current value differs from the Windows default." Content="Changed from Windows default" VerticalAlignment="Center" Margin="0,4,12,4"/>
-            <Button x:Name="BtnCheckItem" ToolTip="Open the selected check: what it is, its current value, and every way to change it, each with the value it would write. The same as Alt+Enter on the row, or the first entry of its right-click menu." AutomationProperties.Name="Details and actions" Style="{StaticResource Primary}"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE8FF;"/><TextBlock Text="Details and actions" VerticalAlignment="Center"/></StackPanel></Button>
+          </WrapPanel>
+          <WrapPanel Grid.Row="1" Margin="0,0,0,8">
             <Button x:Name="BtnHarden" ToolTip="Plan the recommended value for the selected checks. A review shows before, after and side effects; nothing changes until you approve." AutomationProperties.Name="Harden selected..." Style="{StaticResource Primary}"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE72E;"/><TextBlock Text="Harden selected..." VerticalAlignment="Center"/></StackPanel></Button>
             <Button x:Name="BtnDefault" ToolTip="Plan a return to the Windows default for the selected checks. This can lower protection, so a review opens first." AutomationProperties.Name="Revert selected to Windows default..."><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE777;"/><TextBlock Text="Revert selected to Windows default..." VerticalAlignment="Center"/></StackPanel></Button>
             <Button x:Name="BtnRecheck" ToolTip="Read the selected checks again without a full scan. Read-only." AutomationProperties.Name="Re-check selected"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE72C;"/><TextBlock Text="Re-check selected" VerticalAlignment="Center"/></StackPanel></Button>
             <Button x:Name="BtnSaveProfile" ToolTip="Save the selected checks as a profile file (recommended values) so you can preview and apply the same set later, here or on another PC, from the window or with -Profile. Nothing on this PC changes." AutomationProperties.Name="Save selection as profile..."><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE74E;"/><TextBlock Text="Save as profile..." VerticalAlignment="Center"/></StackPanel></Button>
-            <TextBlock Text="To change settings: tick or untick their Hardened boxes, then click Review and apply in the bar at the bottom. One review shows every ticked change before anything is written. A greyed box says why when you point at it. A double-click, Enter or Details opens everything about a row, and a right-click lists its commands. The buttons with &quot;selected&quot; act on every selected row." Foreground="{DynamicResource Pl.Muted}" VerticalAlignment="Center" TextWrapping="Wrap" Margin="4,4,0,4"/>
+            <Button x:Name="BtnCheckItem" ToolTip="Open the selected check: what it is, its current value, and every way to change it, each with the value it would write. The same as Alt+Enter on the row, or the first entry of its right-click menu." AutomationProperties.Name="Details and actions"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE8FF;"/><TextBlock Text="Details and actions" VerticalAlignment="Center"/></StackPanel></Button>
+            <TextBlock Style="{StaticResource Hint}" Text="Tick the Hardened boxes of what to change, then Review and apply in the bar at the bottom: nothing is written before that review. The buttons act on the selected rows; a double-click or Enter opens a row, and a right-click lists its commands."/>
           </WrapPanel>
-          <DataGrid x:Name="GridChecks" Grid.Row="1" RowStyle="{StaticResource CheckRow}">
+          <DataGrid x:Name="GridChecks" Grid.Row="2" RowStyle="{StaticResource CheckRow}">
             <DataGrid.Columns>
-              <DataGridTemplateColumn Header="Hardened" Width="70" SortMemberPath="SwitchOn" CellTemplate="{StaticResource SwitchCell}" ToolTipService.ToolTip="Ticked: every setting of the check has a value that passes. A click ticks or unticks the box and writes nothing: a frame marks the change, and Review and apply, in the bar at the bottom of the window, shows every ticked change in one review. Nothing is written until you click Apply there. A greyed box cannot be switched here; point at it to see why."/>
-              <DataGridTextColumn Header="Status" Binding="{Binding Status}" Width="62"/>
-              <DataGridTextColumn Header="Severity" Binding="{Binding Severity}" Width="62"/>
-              <DataGridTextColumn Header="ID" Binding="{Binding Id}" Width="105"/>
-              <DataGridTextColumn Header="Category" Binding="{Binding CategoryName}" Width="150"/>
-              <DataGridTextColumn Header="Check" Binding="{Binding Title}" Width="*"/>
-              <DataGridTextColumn Header="Current" Binding="{Binding Current}" Width="220"/>
-              <DataGridTextColumn Header="Recommended" Binding="{Binding Recommended}" Width="200"/>
-              <DataGridTextColumn Header="Windows default" Binding="{Binding Default}" Width="150"/>
-              <DataGridTextColumn Header="Vs default" Binding="{Binding DefaultState}" Width="70"/>
-              <DataGridTextColumn Header="Impact" Binding="{Binding Impact}" Width="60"/>
-              <DataGridCheckBoxColumn Header="Needs restart" Binding="{Binding Reboot, Mode=OneWay}" Width="104" IsReadOnly="True" ElementStyle="{StaticResource PlGridCheck}" CellStyle="{StaticResource PlMarkCell}" ToolTipService.ToolTip="Read only: it reports something and cannot be clicked. A check mark means Windows must restart before this change takes full effect. Palisade never restarts the computer itself: after applying, it says when a restart is needed."/>
+              <DataGridTemplateColumn Header="Hardened" Width="70" MinWidth="70" SortMemberPath="SwitchOn" CellTemplate="{StaticResource SwitchCell}" ToolTipService.ToolTip="Ticked: every setting of the check has a value that passes. A click ticks or unticks the box and writes nothing: a frame marks the change, and Review and apply, in the bar at the bottom of the window, shows every ticked change in one review. Nothing is written until you click Apply there. A greyed box cannot be switched here; point at it to see why."/>
+              <DataGridTextColumn Header="Status" Binding="{Binding Status}" Width="62" MinWidth="62"/>
+              <DataGridTextColumn Header="Severity" Binding="{Binding Severity}" Width="62" MinWidth="62"/>
+              <DataGridTextColumn Header="ID" Binding="{Binding Id}" Width="105" MinWidth="105"/>
+              <DataGridTextColumn Header="Check" Binding="{Binding Title}" Width="2*" MinWidth="180"/>
+              <DataGridTextColumn Header="Current" Binding="{Binding Current}" Width="*" MinWidth="110"/>
+              <DataGridTextColumn Header="Recommended" Binding="{Binding Recommended}" Width="*" MinWidth="110"/>
+              <DataGridTextColumn Header="Windows default" Binding="{Binding Default}" Width="*" MinWidth="110"/>
+              <DataGridTextColumn Header="Vs default" Binding="{Binding DefaultState}" Width="70" MinWidth="70"/>
+              <DataGridTextColumn Header="Impact" Binding="{Binding Impact}" Width="72" MinWidth="72"/>
+              <DataGridCheckBoxColumn Header="Needs restart" Binding="{Binding Reboot, Mode=OneWay}" Width="104" MinWidth="104" IsReadOnly="True" ElementStyle="{StaticResource PlGridCheck}" CellStyle="{StaticResource PlMarkCell}" ToolTipService.ToolTip="Read only: it reports something and cannot be clicked. A check mark means Windows must restart before this change takes full effect. Palisade never restarts the computer itself: after applying, it says when a restart is needed."/>
+              <DataGridTextColumn Header="Category" Binding="{Binding CategoryName}" Width="150" MinWidth="150"/>
             </DataGrid.Columns>
           </DataGrid>
-          <GridSplitter Grid.Row="2" Height="5" HorizontalAlignment="Stretch" Background="{DynamicResource Pl.Split}"/>
-          <Grid Grid.Row="3">
+          <GridSplitter Grid.Row="3" Height="5" HorizontalAlignment="Stretch" Background="{DynamicResource Pl.Split}"/>
+          <Grid Grid.Row="4">
             <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
             <TextBox x:Name="TxtCheckDetail" Grid.Column="0" IsReadOnly="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" FontFamily="Consolas" Margin="0,0,6,0"/>
+            <TextBlock Grid.Column="0" Style="{StaticResource EmptyNote}" Tag="{Binding Text, ElementName=TxtCheckDetail}" Text="Select a check to read what it does, the side effects people may notice, how to undo it, why it matters and its sources. The settings it reads are listed on the right."/>
             <DataGrid x:Name="GridTargets" Grid.Column="1" RowStyle="{StaticResource StatusRow}">
               <DataGrid.Columns>
-                <DataGridTextColumn Header="Status" Binding="{Binding Status}" Width="55"/>
-                <DataGridTextColumn Header="Setting" Binding="{Binding Location}" Width="*"/>
-                <DataGridTextColumn Header="Current" Binding="{Binding Current}" Width="150"/>
-                <DataGridTextColumn Header="Recommended" Binding="{Binding Recommended}" Width="150"/>
-                <DataGridTextColumn Header="Default" Binding="{Binding Default}" Width="120"/>
+                <DataGridTextColumn Header="Status" Binding="{Binding Status}" Width="55" MinWidth="55"/>
+                <DataGridTextColumn Header="Setting" Binding="{Binding Location}" Width="2*" MinWidth="150"/>
+                <DataGridTextColumn Header="Current" Binding="{Binding Current}" Width="*" MinWidth="90"/>
+                <DataGridTextColumn Header="Recommended" Binding="{Binding Recommended}" Width="*" MinWidth="90"/>
+                <DataGridTextColumn Header="Default" Binding="{Binding Default}" Width="*" MinWidth="90"/>
               </DataGrid.Columns>
             </DataGrid>
           </Grid>
@@ -246,124 +271,136 @@ $script:PlMainXaml = @'
       <TabItem AutomationProperties.Name="Quick hardening"><TabItem.Header><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource TabIcon}" Text="&#xE945;"/><TextBlock Text="Quick hardening" VerticalAlignment="Center"/></StackPanel></TabItem.Header>
         <Grid Margin="12">
           <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
-          <TextBlock Grid.Row="0" TextWrapping="Wrap" Margin="0,0,0,12" Foreground="{DynamicResource Pl.Muted}"
-            Text="Each switch reflects the last scan. Ticking a box marks the setting for its hardened value; unticking marks it for the Windows default, or turns the feature back on (Remote Desktop, for example). Review and apply, in the bar at the bottom, shows every marked change in one before/after review, and each change is written to the change journal, so it can be restored from the Changes tab. A box that is greyed out has no off position, because Windows passes the check by default, or cannot be switched right now: point at it for the reason. A double-click or Enter on a row opens its details."/>
+          <TextBlock Grid.Row="0" Style="{StaticResource Hint}" Margin="0,0,0,12"
+            Text="Each box shows the last scan. Tick it for the hardened value; untick it for the Windows default, or to switch the feature back on (Remote Desktop, for example). Review and apply, in the bar at the bottom, shows every ticked change in one before/after review, and the Changes tab can undo each one. A greyed box says why when you point at it; a double-click or Enter opens a row."/>
           <DataGrid x:Name="GridToggles" Grid.Row="1" RowStyle="{StaticResource CheckRow}" SelectionMode="Single">
             <DataGrid.Columns>
-              <DataGridTemplateColumn Header="Hardened" Width="70" SortMemberPath="SwitchOn" CellTemplate="{StaticResource SwitchCell}" ToolTipService.ToolTip="Ticked: every setting of the check has a value that passes. A click ticks or unticks the box and writes nothing: a frame marks the change, and Review and apply, in the bar at the bottom of the window, shows every ticked change in one review. Nothing is written until you click Apply there. A greyed box cannot be switched here; point at it to see why."/>
-              <DataGridTextColumn Header="Setting" Binding="{Binding Label}" Width="250"/>
-              <DataGridTextColumn Header="Status" Binding="{Binding Status}" Width="60"/>
-              <DataGridTextColumn Header="Severity" Binding="{Binding Severity}" Width="62"/>
-              <DataGridTextColumn Header="Current" Binding="{Binding Current}" Width="220"/>
-              <DataGridTextColumn Header="Impact" Binding="{Binding Impact}" Width="60"/>
-              <DataGridCheckBoxColumn Header="Needs restart" Binding="{Binding Reboot, Mode=OneWay}" Width="104" IsReadOnly="True" ElementStyle="{StaticResource PlGridCheck}" CellStyle="{StaticResource PlMarkCell}" ToolTipService.ToolTip="Read only: it reports something and cannot be clicked. A check mark means Windows must restart before this change takes full effect. Palisade never restarts the computer itself: after applying, it says when a restart is needed."/>
-              <DataGridTextColumn Header="Side effects you may notice" Binding="{Binding SideEffects}" Width="*"/>
+              <DataGridTemplateColumn Header="Hardened" Width="70" MinWidth="70" SortMemberPath="SwitchOn" CellTemplate="{StaticResource SwitchCell}" ToolTipService.ToolTip="Ticked: every setting of the check has a value that passes. A click ticks or unticks the box and writes nothing: a frame marks the change, and Review and apply, in the bar at the bottom of the window, shows every ticked change in one review. Nothing is written until you click Apply there. A greyed box cannot be switched here; point at it to see why."/>
+              <DataGridTextColumn Header="Setting" Binding="{Binding Label}" Width="250" MinWidth="250"/>
+              <DataGridTextColumn Header="Status" Binding="{Binding Status}" Width="60" MinWidth="60"/>
+              <DataGridTextColumn Header="Severity" Binding="{Binding Severity}" Width="62" MinWidth="62"/>
+              <DataGridTextColumn Header="Current" Binding="{Binding Current}" Width="220" MinWidth="220"/>
+              <DataGridTextColumn Header="Impact" Binding="{Binding Impact}" Width="72" MinWidth="72"/>
+              <DataGridCheckBoxColumn Header="Needs restart" Binding="{Binding Reboot, Mode=OneWay}" Width="104" MinWidth="104" IsReadOnly="True" ElementStyle="{StaticResource PlGridCheck}" CellStyle="{StaticResource PlMarkCell}" ToolTipService.ToolTip="Read only: it reports something and cannot be clicked. A check mark means Windows must restart before this change takes full effect. Palisade never restarts the computer itself: after applying, it says when a restart is needed."/>
+              <DataGridTextColumn Header="Side effects you may notice" Binding="{Binding SideEffects}" Width="*" MinWidth="200"/>
             </DataGrid.Columns>
           </DataGrid>
         </Grid>
       </TabItem>
       <TabItem AutomationProperties.Name="Running &amp; persistence"><TabItem.Header><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource TabIcon}" Text="&#xE7C4;"/><TextBlock Text="Running &amp; persistence" VerticalAlignment="Center"/></StackPanel></TabItem.Header>
         <Grid Margin="12">
-          <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="5"/><RowDefinition Height="200"/></Grid.RowDefinitions>
-          <WrapPanel Grid.Row="0" Margin="0,-4,0,8">
+          <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="2*" MinHeight="120"/><RowDefinition Height="5"/><RowDefinition Height="*" MinHeight="96"/></Grid.RowDefinitions>
+          <WrapPanel Grid.Row="0" Margin="0,-4,0,0">
             <TextBlock Text="Search" VerticalAlignment="Center" Margin="0,4,6,4"/>
             <TextBox x:Name="TxtInvSearch" Width="180" Margin="0,4,12,4" VerticalContentAlignment="Center"/>
             <TextBlock Text="Kind" VerticalAlignment="Center" Margin="0,4,6,4"/>
             <ComboBox x:Name="CmbKind" ToolTip="Show only one kind of item, such as services, drivers, scheduled tasks or autostart entries." Width="120" Margin="0,4,12,4"/>
             <CheckBox x:Name="ChkNonDefault" ToolTip="Hide items that ship with Windows and are expected to be there." Content="Not default Windows only" VerticalAlignment="Center" Margin="0,4,12,4" IsChecked="True"/>
             <CheckBox x:Name="ChkFlagged" ToolTip="Show only items flagged with severity Low or higher." Content="Flagged only (Low and above)" VerticalAlignment="Center" Margin="0,4,12,4"/>
+          </WrapPanel>
+          <WrapPanel Grid.Row="1" Margin="0,0,0,8">
             <Button x:Name="BtnInvItem" ToolTip="Open the selected item: what it is, why it is flagged, and every way to change it (disable, enable, remove, or the Windows console that does the rest). The same as double-clicking the row or pressing Enter." AutomationProperties.Name="Details and actions" Style="{StaticResource Primary}"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE8FF;"/><TextBlock Text="Details and actions" VerticalAlignment="Center"/></StackPanel></Button>
-            <ComboBox x:Name="CmbInvAction" ToolTip="Choose what to do with the selected item, such as disabling a service, task, autostart entry or firewall rule." Width="210" Margin="0,4,8,4"/>
-            <Button x:Name="BtnInvAction" ToolTip="Review the chosen action first. Disabling or removing an entry stops it from running and can break the software that installed it; every action is journaled and can be restored." AutomationProperties.Name="Review action..."><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE8FF;"/><TextBlock Text="Review action..." VerticalAlignment="Center"/></StackPanel></Button>
             <Button x:Name="BtnOpenLoc" ToolTip="Open the selected item's file location in File Explorer." AutomationProperties.Name="Open file location"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE838;"/><TextBlock Text="Open file location" VerticalAlignment="Center"/></StackPanel></Button>
             <Button x:Name="BtnCopyInv" ToolTip="Copy the details of the selected items to the clipboard." AutomationProperties.Name="Copy details"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE8C8;"/><TextBlock Text="Copy details" VerticalAlignment="Center"/></StackPanel></Button>
-            <TextBlock Text="To change one item: double-click its row, press Enter, or right-click it. The action list and Review action act on every selected row." Foreground="{DynamicResource Pl.Muted}" VerticalAlignment="Center" TextWrapping="Wrap" Margin="4,4,0,4"/>
+            <TextBlock Text="Action" VerticalAlignment="Center" Margin="4,4,6,4"/>
+            <ComboBox x:Name="CmbInvAction" AutomationProperties.Name="Action" ToolTip="Choose what to do with the selected items, such as disabling a service, task, autostart entry or firewall rule." Width="210" Margin="0,4,8,4"/>
+            <Button x:Name="BtnInvAction" ToolTip="Review the chosen action first. Disabling or removing an entry stops it from running and can break the software that installed it; every action is journaled and can be restored." AutomationProperties.Name="Review action..."><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE8FF;"/><TextBlock Text="Review action..." VerticalAlignment="Center"/></StackPanel></Button>
+            <TextBlock Style="{StaticResource Hint}" Text="A double-click, Enter or a right-click opens one item with every way to change it. The Action list and Review action act on every selected row."/>
           </WrapPanel>
-          <DataGrid x:Name="GridInv" Grid.Row="1" RowStyle="{StaticResource SevRow}">
+          <DataGrid x:Name="GridInv" Grid.Row="2" RowStyle="{StaticResource SevRow}">
             <DataGrid.Columns>
-              <DataGridTextColumn Header="Severity" Binding="{Binding Severity}" Width="62"/>
-              <DataGridTextColumn Header="Kind" Binding="{Binding Kind}" Width="85"/>
-              <DataGridTextColumn Header="Name" Binding="{Binding Name}" Width="230"/>
-              <DataGridTextColumn Header="Origin" Binding="{Binding Origin}" Width="95"/>
-              <DataGridTextColumn Header="Signer" Binding="{Binding Publisher}" Width="150"/>
-              <DataGridTextColumn Header="State" Binding="{Binding State}" Width="120"/>
-              <DataGridTextColumn Header="User" Binding="{Binding User}" Width="110"/>
-              <DataGridTextColumn Header="Path" Binding="{Binding Path}" Width="260"/>
-              <DataGridTextColumn Header="Why flagged" Binding="{Binding Reasons}" Width="*"/>
+              <DataGridTextColumn Header="Severity" Binding="{Binding Severity}" Width="62" MinWidth="62"/>
+              <DataGridTextColumn Header="Kind" Binding="{Binding Kind}" Width="85" MinWidth="85"/>
+              <DataGridTextColumn Header="Name" Binding="{Binding Name}" Width="2*" MinWidth="150"/>
+              <DataGridTextColumn Header="Origin" Binding="{Binding Origin}" Width="95" MinWidth="95"/>
+              <DataGridTextColumn Header="Signer" Binding="{Binding Publisher}" Width="140" MinWidth="140"/>
+              <DataGridTextColumn Header="State" Binding="{Binding State}" Width="110" MinWidth="110"/>
+              <DataGridTextColumn Header="User" Binding="{Binding User}" Width="110" MinWidth="110"/>
+              <DataGridTextColumn Header="Path" Binding="{Binding Path}" Width="2*" MinWidth="160"/>
+              <DataGridTextColumn Header="Why flagged" Binding="{Binding Reasons}" Width="3*" MinWidth="160"/>
             </DataGrid.Columns>
           </DataGrid>
-          <GridSplitter Grid.Row="2" Height="5" HorizontalAlignment="Stretch" Background="{DynamicResource Pl.Split}"/>
-          <TextBox x:Name="TxtInvDetail" Grid.Row="3" IsReadOnly="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" FontFamily="Consolas"/>
+          <GridSplitter Grid.Row="3" Height="5" HorizontalAlignment="Stretch" Background="{DynamicResource Pl.Split}"/>
+          <TextBox x:Name="TxtInvDetail" Grid.Row="4" IsReadOnly="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" FontFamily="Consolas"/>
+          <TextBlock Grid.Row="4" Style="{StaticResource EmptyNote}" Tag="{Binding Text, ElementName=TxtInvDetail}" Text="Select an item to read what it is, its signature and path, each reason it is flagged and the check that reports it."/>
         </Grid>
       </TabItem>
       <TabItem AutomationProperties.Name="Changes"><TabItem.Header><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource TabIcon}" Text="&#xE81C;"/><TextBlock Text="Changes" VerticalAlignment="Center"/></StackPanel></TabItem.Header>
         <Grid Margin="12">
-          <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="5"/><RowDefinition Height="*"/></Grid.RowDefinitions>
-          <WrapPanel Grid.Row="0" Margin="0,-4,0,8">
-            <Button x:Name="BtnJrnReload" ToolTip="Reload the change journal from disk and verify its hash chain." AutomationProperties.Name="Reload journal"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE72C;"/><TextBlock Text="Reload journal" VerticalAlignment="Center"/></StackPanel></Button>
-            <Button x:Name="BtnJrnOpen" ToolTip="Open a change file exported from this or another PC, to restore or replay its entries." AutomationProperties.Name="Open change file..."><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE8E5;"/><TextBlock Text="Open change file..." VerticalAlignment="Center"/></StackPanel></Button>
-            <Button x:Name="BtnEntryItem" ToolTip="Open the selected change (or, when no change is selected, the selected batch): what was written, and the commands that restore it or apply it again. The same as double-clicking the row or pressing Enter." AutomationProperties.Name="Details and actions"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE8FF;"/><TextBlock Text="Details and actions" VerticalAlignment="Center"/></StackPanel></Button>
-            <Button x:Name="BtnRestore" ToolTip="Undo the selected changes by writing back the recorded before values. A review opens first; the protection those changes added goes away again." AutomationProperties.Name="Restore selected (undo)..." Style="{StaticResource Primary}"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE7A7;"/><TextBlock Text="Restore selected (undo)..." VerticalAlignment="Center"/></StackPanel></Button>
-            <Button x:Name="BtnReplay" ToolTip="Apply the selected recorded changes again, for example on another PC. A review opens first, and the original side effects come back." AutomationProperties.Name="Replay selected (re-apply)..."><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE7A6;"/><TextBlock Text="Replay selected (re-apply)..." VerticalAlignment="Center"/></StackPanel></Button>
-            <Button x:Name="BtnJrnExport" ToolTip="Save the selected journal entries to a change file that can be replayed elsewhere." AutomationProperties.Name="Export selected..."><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE74E;"/><TextBlock Text="Export selected..." VerticalAlignment="Center"/></StackPanel></Button>
-            <Button x:Name="BtnJrnReport" ToolTip="Open the HTML report of applied changes with their before and after values." AutomationProperties.Name="Open change report"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE9F9;"/><TextBlock Text="Open change report" VerticalAlignment="Center"/></StackPanel></Button>
-            <CheckBox x:Name="ChkAllowUntrusted" ToolTip="Allow restoring or replaying entries that fail the integrity or allowlist check. Use only with change files you trust." Content="Allow entries that fail the allowlist or integrity check (advanced)" VerticalAlignment="Center" Margin="4,4,12,4"/>
-            <TextBlock Text="Select a batch above to list its changes below. Double-click a batch or a change, press Enter, or right-click it for details and actions." Foreground="{DynamicResource Pl.Muted}" VerticalAlignment="Center" TextWrapping="Wrap" Margin="4,4,0,4"/>
+          <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*" MinHeight="100"/><RowDefinition Height="5"/><RowDefinition Height="*" MinHeight="100"/></Grid.RowDefinitions>
+          <DockPanel Grid.Row="0" Margin="0,-4,0,0">
+            <WrapPanel DockPanel.Dock="Right">
+              <Button x:Name="BtnJrnReload" ToolTip="Reload the change journal from disk and verify its hash chain." AutomationProperties.Name="Reload journal"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE72C;"/><TextBlock Text="Reload journal" VerticalAlignment="Center"/></StackPanel></Button>
+              <Button x:Name="BtnJrnOpen" ToolTip="Open a change file exported from this or another PC, to restore or replay its entries." AutomationProperties.Name="Open change file..."><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE8E5;"/><TextBlock Text="Open change file..." VerticalAlignment="Center"/></StackPanel></Button>
+              <Button x:Name="BtnJrnReport" ToolTip="Open the HTML report of applied changes with their before and after values." AutomationProperties.Name="Open change report"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE9F9;"/><TextBlock Text="Open change report" VerticalAlignment="Center"/></StackPanel></Button>
+            </WrapPanel>
+            <WrapPanel>
+              <Button x:Name="BtnRestore" ToolTip="Undo the selected changes by writing back the recorded before values. A review opens first; the protection those changes added goes away again." AutomationProperties.Name="Restore selected (undo)..." Style="{StaticResource Primary}"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE7A7;"/><TextBlock Text="Restore selected (undo)..." VerticalAlignment="Center"/></StackPanel></Button>
+              <Button x:Name="BtnReplay" ToolTip="Apply the selected recorded changes again, for example on another PC. A review opens first, and the original side effects come back." AutomationProperties.Name="Replay selected (re-apply)..."><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE7A6;"/><TextBlock Text="Replay selected (re-apply)..." VerticalAlignment="Center"/></StackPanel></Button>
+              <Button x:Name="BtnJrnExport" ToolTip="Save the selected journal entries to a change file that can be replayed elsewhere." AutomationProperties.Name="Export selected..."><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE74E;"/><TextBlock Text="Export selected..." VerticalAlignment="Center"/></StackPanel></Button>
+              <Button x:Name="BtnEntryItem" ToolTip="Open the selected change (or, when no change is selected, the selected batch): what was written, and the commands that restore it or apply it again. The same as double-clicking the row or pressing Enter." AutomationProperties.Name="Details and actions"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE8FF;"/><TextBlock Text="Details and actions" VerticalAlignment="Center"/></StackPanel></Button>
+            </WrapPanel>
+          </DockPanel>
+          <WrapPanel Grid.Row="1" Margin="0,0,0,8">
+            <CheckBox x:Name="ChkAllowUntrusted" ToolTip="Allow restoring or replaying entries that fail the integrity or allowlist check. Use only with change files you trust." Content="Allow entries that fail the allowlist or integrity check (advanced)" VerticalAlignment="Center" Margin="0,4,12,4"/>
+            <TextBlock Style="{StaticResource Hint}" Text="Select a batch to list its changes below. A double-click, Enter or a right-click opens a batch or a change with its commands."/>
           </WrapPanel>
-          <TextBlock x:Name="TxtJournal" Grid.Row="1" TextWrapping="Wrap" Margin="0,0,0,8"/>
-          <DataGrid x:Name="GridBatches" Grid.Row="2" RowStyle="{StaticResource ResultRow}">
+          <TextBlock x:Name="TxtJournal" Grid.Row="2" TextWrapping="Wrap" Margin="0,0,0,8"/>
+          <DataGrid x:Name="GridBatches" Grid.Row="3" RowStyle="{StaticResource ResultRow}">
             <DataGrid.Columns>
-              <DataGridTextColumn Header="Time (UTC)" Binding="{Binding Time}" Width="170"/>
-              <DataGridTextColumn Header="Source" Binding="{Binding Source}" Width="*"/>
-              <DataGridTextColumn Header="Action" Binding="{Binding Action}" Width="80"/>
-              <DataGridTextColumn Header="Changes" Binding="{Binding Count}" Width="60"/>
-              <DataGridTextColumn Header="Applied" Binding="{Binding Applied}" Width="60"/>
-              <DataGridTextColumn Header="Not effective" Binding="{Binding NotEffective}" Width="80"/>
-              <DataGridTextColumn Header="Failed" Binding="{Binding Failed}" Width="55"/>
-              <DataGridCheckBoxColumn Header="Trusted" Binding="{Binding Trusted, Mode=OneWay}" Width="76" IsReadOnly="True" ElementStyle="{StaticResource PlGridCheck}" CellStyle="{StaticResource PlMarkCell}" ToolTipService.ToolTip="Read only: it reports something and cannot be clicked. A check mark means the batch passed the integrity check: no entry was changed after Palisade wrote it (each entry holds the hash of the one before), and the change history file is owned by Administrators or SYSTEM. No mark: the row is shaded, and its changes start unticked when you restore or replay them."/>
-              <DataGridTextColumn Header="Computer" Binding="{Binding Computer}" Width="120"/>
-              <DataGridTextColumn Header="User" Binding="{Binding User}" Width="150"/>
+              <DataGridTextColumn Header="Time (UTC)" Binding="{Binding Time}" Width="170" MinWidth="170"/>
+              <DataGridTextColumn Header="Source" Binding="{Binding Source}" Width="*" MinWidth="160"/>
+              <DataGridTextColumn Header="Action" Binding="{Binding Action}" Width="80" MinWidth="80"/>
+              <DataGridTextColumn Header="Changes" Binding="{Binding Count}" Width="70" MinWidth="70"/>
+              <DataGridTextColumn Header="Applied" Binding="{Binding Applied}" Width="70" MinWidth="70"/>
+              <DataGridTextColumn Header="Not effective" Binding="{Binding NotEffective}" Width="95" MinWidth="95"/>
+              <DataGridTextColumn Header="Failed" Binding="{Binding Failed}" Width="60" MinWidth="60"/>
+              <DataGridCheckBoxColumn Header="Trusted" Binding="{Binding Trusted, Mode=OneWay}" Width="76" MinWidth="76" IsReadOnly="True" ElementStyle="{StaticResource PlGridCheck}" CellStyle="{StaticResource PlMarkCell}" ToolTipService.ToolTip="Read only: it reports something and cannot be clicked. A check mark means the batch passed the integrity check: no entry was changed after Palisade wrote it (each entry holds the hash of the one before), and the change history file is owned by Administrators or SYSTEM. No mark: the row is shaded, and its changes start unticked when you restore or replay them."/>
+              <DataGridTextColumn Header="Computer" Binding="{Binding Computer}" Width="120" MinWidth="120"/>
+              <DataGridTextColumn Header="User" Binding="{Binding User}" Width="150" MinWidth="150"/>
             </DataGrid.Columns>
           </DataGrid>
-          <GridSplitter Grid.Row="3" Height="5" HorizontalAlignment="Stretch" Background="{DynamicResource Pl.Split}"/>
-          <DataGrid x:Name="GridEntries" Grid.Row="4" RowStyle="{StaticResource ResultRow}">
+          <GridSplitter Grid.Row="4" Height="5" HorizontalAlignment="Stretch" Background="{DynamicResource Pl.Split}"/>
+          <DataGrid x:Name="GridEntries" Grid.Row="5" RowStyle="{StaticResource ResultRow}">
             <DataGrid.Columns>
-              <DataGridTextColumn Header="Time (UTC)" Binding="{Binding Time}" Width="150"/>
-              <DataGridTextColumn Header="Action" Binding="{Binding Action}" Width="70"/>
-              <DataGridTextColumn Header="Check" Binding="{Binding CheckId}" Width="100"/>
-              <DataGridTextColumn Header="Setting" Binding="{Binding Location}" Width="*"/>
-              <DataGridTextColumn Header="Before" Binding="{Binding Before}" Width="170"/>
-              <DataGridTextColumn Header="After" Binding="{Binding After}" Width="170"/>
-              <DataGridTextColumn Header="Read back" Binding="{Binding ReadBack}" Width="170"/>
-              <DataGridTextColumn Header="Result" Binding="{Binding Result}" Width="85"/>
-              <DataGridCheckBoxColumn Header="Can undo" Binding="{Binding Reversible, Mode=OneWay}" Width="84" IsReadOnly="True" ElementStyle="{StaticResource PlGridCheck}" CellStyle="{StaticResource PlMarkCell}" ToolTipService.ToolTip="Read only: it reports something and cannot be clicked. A check mark means the entry holds the value from before the change, so Restore can put it back. No mark: the change was one way (a removed Store app, an ended process, a removed file share or WMI subscription, a cleared password), and Restore skips it."/>
+              <DataGridTextColumn Header="Time (UTC)" Binding="{Binding Time}" Width="150" MinWidth="150"/>
+              <DataGridTextColumn Header="Action" Binding="{Binding Action}" Width="70" MinWidth="70"/>
+              <DataGridTextColumn Header="Check" Binding="{Binding CheckId}" Width="100" MinWidth="100"/>
+              <DataGridTextColumn Header="Setting" Binding="{Binding Location}" Width="*" MinWidth="160"/>
+              <DataGridTextColumn Header="Before" Binding="{Binding Before}" Width="170" MinWidth="170"/>
+              <DataGridTextColumn Header="After" Binding="{Binding After}" Width="170" MinWidth="170"/>
+              <DataGridTextColumn Header="Read back" Binding="{Binding ReadBack}" Width="170" MinWidth="170"/>
+              <DataGridTextColumn Header="Result" Binding="{Binding Result}" Width="85" MinWidth="85"/>
+              <DataGridCheckBoxColumn Header="Can undo" Binding="{Binding Reversible, Mode=OneWay}" Width="84" MinWidth="84" IsReadOnly="True" ElementStyle="{StaticResource PlGridCheck}" CellStyle="{StaticResource PlMarkCell}" ToolTipService.ToolTip="Read only: it reports something and cannot be clicked. A check mark means the entry holds the value from before the change, so Restore can put it back. No mark: the change was one way (a removed Store app, an ended process, a removed file share or WMI subscription, a cleared password), and Restore skips it."/>
             </DataGrid.Columns>
           </DataGrid>
         </Grid>
       </TabItem>
       <TabItem AutomationProperties.Name="Compare with reference"><TabItem.Header><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource TabIcon}" Text="&#xE8AB;"/><TextBlock Text="Compare with reference" VerticalAlignment="Center"/></StackPanel></TabItem.Header>
         <Grid Margin="12">
-          <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
-          <WrapPanel Grid.Row="0" Margin="0,-4,0,8">
-            <Button x:Name="BtnSnapSave" ToolTip="Save this PC's settings and inventory as a reference snapshot. Read-only." AutomationProperties.Name="Save this PC as a reference..."><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE722;"/><TextBlock Text="Save this PC as a reference..." VerticalAlignment="Center"/></StackPanel></Button>
-            <Button x:Name="BtnSnapCompare" ToolTip="Compare this PC with a saved reference snapshot and list what differs. Read-only." AutomationProperties.Name="Compare with a reference..." Style="{StaticResource Primary}"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE8AB;"/><TextBlock Text="Compare with a reference..." VerticalAlignment="Center"/></StackPanel></Button>
-            <Button x:Name="BtnSnapExport" ToolTip="Export the listed differences to a CSV file." AutomationProperties.Name="Export differences..."><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE74E;"/><TextBlock Text="Export differences..." VerticalAlignment="Center"/></StackPanel></Button>
-            <TextBlock Text="Area" VerticalAlignment="Center" Margin="4,4,6,4"/>
-            <ComboBox x:Name="CmbSnapArea" ToolTip="Show only one area of differences." Width="130" Margin="0,4,12,4"/>
+          <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+          <WrapPanel Grid.Row="0" Margin="0,-4,0,0">
             <TextBlock Text="Search" VerticalAlignment="Center" Margin="0,4,6,4"/>
             <TextBox x:Name="TxtSnapSearch" Width="200" Margin="0,4,12,4" VerticalContentAlignment="Center"/>
-            <TextBlock Text="Double-click a difference, or press Enter, to open the check that writes that setting." Foreground="{DynamicResource Pl.Muted}" VerticalAlignment="Center" TextWrapping="Wrap" Margin="4,4,0,4"/>
+            <TextBlock Text="Area" VerticalAlignment="Center" Margin="0,4,6,4"/>
+            <ComboBox x:Name="CmbSnapArea" ToolTip="Show only one area of differences." Width="130" Margin="0,4,12,4"/>
           </WrapPanel>
-          <TextBlock x:Name="TxtSnap" Grid.Row="1" TextWrapping="Wrap" Margin="0,0,0,8" Foreground="{DynamicResource Pl.Muted}"
+          <WrapPanel Grid.Row="1" Margin="0,0,0,8">
+            <Button x:Name="BtnSnapCompare" ToolTip="Compare this PC with a saved reference snapshot and list what differs. Read-only." AutomationProperties.Name="Compare with a reference..." Style="{StaticResource Primary}"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE8AB;"/><TextBlock Text="Compare with a reference..." VerticalAlignment="Center"/></StackPanel></Button>
+            <Button x:Name="BtnSnapSave" ToolTip="Save this PC's settings and inventory as a reference snapshot. Read-only." AutomationProperties.Name="Save this PC as a reference..."><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE722;"/><TextBlock Text="Save this PC as a reference..." VerticalAlignment="Center"/></StackPanel></Button>
+            <Button x:Name="BtnSnapExport" ToolTip="Export the listed differences to a CSV file." AutomationProperties.Name="Export differences..."><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE74E;"/><TextBlock Text="Export differences..." VerticalAlignment="Center"/></StackPanel></Button>
+            <TextBlock Style="{StaticResource Hint}" Text="A double-click or Enter on a difference opens the check that writes that setting."/>
+          </WrapPanel>
+          <TextBlock x:Name="TxtSnap" Grid.Row="2" TextWrapping="Wrap" Margin="0,0,0,8" Foreground="{DynamicResource Pl.Muted}"
             Text="Microsoft does not publish a complete list of Windows defaults. To see every setting on this PC that differs from stock Windows, save a reference on a freshly installed Windows of the same build and edition (Save this PC as a reference), then compare this PC with that file. Settings, policy values, services, audit and security policy, Defender, firewall, optional features and scheduled tasks are compared."/>
-          <DataGrid x:Name="GridDrift" Grid.Row="2" RowStyle="{StaticResource DriftRow}">
+          <DataGrid x:Name="GridDrift" Grid.Row="3" RowStyle="{StaticResource DriftRow}">
             <DataGrid.Columns>
-              <DataGridTextColumn Header="Change" Binding="{Binding Change}" Width="115"/>
-              <DataGridTextColumn Header="Area" Binding="{Binding Area}" Width="90"/>
-              <DataGridTextColumn Header="Setting" Binding="{Binding Setting}" Width="*"/>
-              <DataGridTextColumn Header="Reference" Binding="{Binding Reference}" Width="230"/>
-              <DataGridTextColumn Header="This computer" Binding="{Binding Current}" Width="230"/>
-              <DataGridTextColumn Header="Check" Binding="{Binding CheckId}" Width="95"/>
+              <DataGridTextColumn Header="Change" Binding="{Binding Change}" Width="115" MinWidth="115"/>
+              <DataGridTextColumn Header="Area" Binding="{Binding Area}" Width="90" MinWidth="90"/>
+              <DataGridTextColumn Header="Setting" Binding="{Binding Setting}" Width="2*" MinWidth="200"/>
+              <DataGridTextColumn Header="Reference" Binding="{Binding Reference}" Width="*" MinWidth="140"/>
+              <DataGridTextColumn Header="This computer" Binding="{Binding Current}" Width="*" MinWidth="140"/>
+              <DataGridTextColumn Header="Check" Binding="{Binding CheckId}" Width="95" MinWidth="95"/>
             </DataGrid.Columns>
           </DataGrid>
         </Grid>
