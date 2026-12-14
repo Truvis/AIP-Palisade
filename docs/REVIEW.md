@@ -1,8 +1,99 @@
-# Palisade review: bugs, safety and performance (1.1), side effects and builds (1.2), profiles and command line (1.3), combinations and plan safety (1.3.1), sequences, outside text and model fidelity (1.3.2), changing one listed item and how actions are found (1.4.0), startup locations, apps and Windows versions (1.5.0), every listed kind changeable, what counts as part of Windows, and which release has which setting (1.6.0), an About button, checks against the published API, and what a theme would cost (1.7.0), Light and Graphite themes that follow Windows, and motion (1.8.0), switching a setting from its list, and commands that arrive where they point (1.9.0), every place that starts code against a default Windows, the snapshot of those places, and six locks (1.10.0), the first run on Windows (1.10.1), every event log, a logo, and a data folder that stays where it is (1.11.0), the audit policy and its event ids, what starts a process, marks, themes and room (1.12.0), reports of the parts you choose in five formats, with reads that fail said (1.13.0), three playful themes (1.13.1), ticks reviewed together, details on a double-click, and one spacing scale (1.14.0), hiding places, rootkit cross-checks and the LOLDrivers list (1.15.0), the first run on Windows 11 (1.16.0), Windows 11 variants (1.17.0), settings Windows 11 added (1.18.0), Windows 11 security checks, detections and baseline drift (1.19.0), and the variants of Windows 10 and which setting works on which (1.20.0), the Windows 11 detections and hardening kept from 1.19.0 (1.21.0), and what the Windows 10 detections read, in the hiding places, with one check per place (1.22.0), and what each check needs that a Windows 10 PC may not have (1.23.0), and two false positives on Windows 11 26H2 (1.23.1), and what each check needs that a Windows 11 PC may not have, with the Windows 10 and Windows 11 detections read side by side (1.24.0), and a policy key that no rule looks at, a key that stopped the inventory without elevation, and the tests that need it (1.24.1), and each unreadable key charged to the checks it was read for across the Hiding, Services and Tasks parts (1.24.2), and the DLL a hosted service runs, checked for who can change it (1.25.0)
+# Palisade review: bugs, safety and performance (1.1), side effects and builds (1.2), profiles and command line (1.3), combinations and plan safety (1.3.1), sequences, outside text and model fidelity (1.3.2), changing one listed item and how actions are found (1.4.0), startup locations, apps and Windows versions (1.5.0), every listed kind changeable, what counts as part of Windows, and which release has which setting (1.6.0), an About button, checks against the published API, and what a theme would cost (1.7.0), Light and Graphite themes that follow Windows, and motion (1.8.0), switching a setting from its list, and commands that arrive where they point (1.9.0), every place that starts code against a default Windows, the snapshot of those places, and six locks (1.10.0), the first run on Windows (1.10.1), every event log, a logo, and a data folder that stays where it is (1.11.0), the audit policy and its event ids, what starts a process, marks, themes and room (1.12.0), reports of the parts you choose in five formats, with reads that fail said (1.13.0), three playful themes (1.13.1), ticks reviewed together, details on a double-click, and one spacing scale (1.14.0), hiding places, rootkit cross-checks and the LOLDrivers list (1.15.0), the first run on Windows 11 (1.16.0), Windows 11 variants (1.17.0), settings Windows 11 added (1.18.0), Windows 11 security checks, detections and baseline drift (1.19.0), and the variants of Windows 10 and which setting works on which (1.20.0), the Windows 11 detections and hardening kept from 1.19.0 (1.21.0), and what the Windows 10 detections read, in the hiding places, with one check per place (1.22.0), and what each check needs that a Windows 10 PC may not have (1.23.0), and two false positives on Windows 11 26H2 (1.23.1), and what each check needs that a Windows 11 PC may not have, with the Windows 10 and Windows 11 detections read side by side (1.24.0), and a policy key that no rule looks at, a key that stopped the inventory without elevation, and the tests that need it (1.24.1), and each unreadable key charged to the checks it was read for across the Hiding, Services and Tasks parts (1.24.2), and the DLL a hosted service runs, checked for who can change it (1.25.0), and a faster scan, and a window whose lists stay readable at any size (1.26.0)
 
 Scope: every feature of Palisade 1.0 (then called Bulwark) and every combination the engine can produce: each catalog check and target, each mode (Recommended, Default, Off), each quick toggle in both directions, restore and replay of each journaled change, and the Windows variants that change behaviour (build, edition, domain join, Defender active or passive, Windows Firewall or a third-party firewall). The 1.1 features (Microsoft baseline pack, reference snapshots) were reviewed the same way, and the baseline pack was cross-checked against the CIS and DISA STIG lists.
 
 Tags follow the project convention: [VERIFIED: source], [INFERENCE: basis], [ASSUMPTION: basis], [SPECULATION].
+
+## 1.26.0: a faster scan, and a window whose lists stay readable at any size
+
+Two things were asked for after 1.25.0: performance work, and a window that is clean and organized in a way that makes sense. A scan was timed check by check and part by part on the Windows 11 test PC, and every tab of the window was drawn after a real scan at its default size, at 1100 by 720 and at its minimum size.
+
+### What changed
+
+- R-275 (performance). Each settings check read some 30 fields of its catalog entry, of its targets and of what its evaluator returned, one `Get-PlField` call at a time. In Windows PowerShell 5.1 a function call costs about 0.15 ms, so most of the 38 seconds the settings checks took went into those calls [VERIFIED on the test PC: function profile].
+  - Now each of those objects is read once into a table (`Get-PlFieldMap`), and `Test-PlApplies`, `New-PlResult` and `Invoke-PlCheck` read the table.
+  - A field that is there and holds nothing still differs from one that is missing: the defaults of `serviceAbsent`, `requiresAbsent`, `impact` and an evaluator without a status are those of 1.25.0 (Pester, every catalog check against the single-field readers).
+  - `Get-PlCheckTip`, no longer called, is gone; `New-PlResult` builds the same tooltip.
+- R-276 (performance). An elevated scan listed the optional features with dism.exe before the first check, 5 to 7 seconds with the window on "Reading optional features...". The features on demand were listed later, when a check first needed one, for as long again.
+  - Now both lists are started together when the scan starts (`Start-PlDismPrefetch`, about 0.1 s), dism.exe reads them while the checks run, and the first check that reads a feature waits only for what is left. On the test PC two dism.exe started together each ended with exit code 0, in 6.6 seconds for both.
+  - A list dism.exe could not give (an exit code, a time-out) is read again the old way, and the log says so (Pester, exit 740).
+  - Recall is answered from the list instead of a WMI query of about 1.9 seconds. The list and `Win32_OptionalFeature` held the same 135 features on the test PC [VERIFIED on the test PC].
+  - The sorted names of the features on demand are kept with the list instead of being sorted again for each lookup.
+- R-277 (performance, 1.10.0). The Persistence part took 17 to 18 seconds in Windows PowerShell 5.1, and 4.3 of them went into reading the signatures of 261 files one at a time.
+  - Now it first works out every file its places name, then reads their signatures together (`Invoke-PlSignaturePrefetch`, as the Services and Tasks parts already did), then rates the items (Pester, the order of the two steps).
+  - What a watched place reads is worked out once per place, not once per value (`Get-PlWatchedSpec`), and text and DWORD values are converted where they are read (`Get-PlRegValues`; Pester, every value type).
+  - The part takes 11.6 seconds; 62 signatures are still read one at a time.
+- R-278 (performance, 1.15.0). The registry walk of PERS-REGHIDE handed every value it read to the payload test, 3.8 seconds in Windows PowerShell 5.1. The test finds nothing in text under 256 characters or binary data under 512 bytes, which is most of what the walk reads [VERIFIED: source of `Test-PlStoredPayload`].
+  - Now only a value that can hold a payload is tested: 1.9 seconds in Windows PowerShell and 3.1 instead of 4.8 in PowerShell 7, with the same findings.
+  - A test plants a program, a script, a script in an expandable string and a script in a list of strings in a key of the user, beside a program and a script that are too short: the walk finds the four and passes the two (Pester, live).
+- R-279 (performance). A scan makes some 2,400 inventory items, and each cut four texts to their limits with a call each, made two lists with `New-Object` and listed its actions with a pipeline. Now a text is cut only when it is longer than its limit, the lists are made with `::new()` and the actions with a loop. The items are the same (Pester and the harnesses).
+- R-280 (bug). The window at 1100 by 720, a common laptop size:
+  - Security settings listed 2 of its rows and Running & persistence 4, because the detail pane below them kept 240 and 200 pixels, empty until a row was selected [VERIFIED: drawn on the test PC].
+  - On the Overview, the top findings and the categories shrank to their headings, as the profile list kept 240 pixels.
+  - The Check column of Security settings, the name of each check, got what the fixed columns left: 20 pixels at the default size of 1340 by 860 and below. Below that, WPF squeezed the fixed columns to a few letters ("Harde", "Seve"), and the Why flagged column of Running & persistence had 20 pixels too [VERIFIED: drawn, and measured from the layout].
+  - Security settings had two primary buttons side by side, Details and actions and Harden selected, and Running & persistence a drop-down without a label beside its primary button.
+  - Now:
+    - the list and its detail pane share the height of the tab, two to one, and the Overview's profiles and findings two to three, each with a minimum: three profiles and three findings still show at the smallest size;
+    - the names of checks and items, the values and the paths take the room that is left, in proportion, and a column of a fixed width keeps that width, so a narrow window scrolls the list sideways instead of cutting its headings;
+    - every tab that lists rows has the same two rows: what the list shows, Search first, then what to do with the selected rows, the tab's one primary command first;
+    - the profile buttons of the Overview sit in a row above the list; the Changes tab keeps the commands for the journal as a whole on the right;
+    - the Action list of Running & persistence has a label;
+    - an empty detail pane says what it will show, and the hints under the buttons say less.
+  - `tools/xamlcheck.py` rule X14 now also holds every tab, and every window without tabs, to one primary button at most (two seeded cases in its self-test).
+- The pictures of the main window in the README are drawn again on the Windows 11 test PC with 1.26.0. The names of the PC and the user, and the SIDs of its accounts, are replaced in every text drawn.
+
+### Decided
+
+- Four slow reads are left as they are, as the time goes to Windows and not to Palisade:
+  - the installed updates of UPD-RECENT, 2.5 to 2.9 seconds;
+  - the first read of the services from WMI, shared by the checks after it;
+  - some 1,200 event logs, each read from the event log service, 3.8 seconds;
+  - the signatures of the running processes.
+- The DISM lists are started only elevated, as before, and only when the scan has a check that reads one of them.
+- The window keeps its default size, 1340 by 860, and its minimum, 1000 by 640. At the minimum, Security settings shows four rows and scrolls sideways.
+- The review, details, About and Export report windows did not change, and neither did their pictures from 1.14.0 on Windows 10.
+- 1.26.0 rather than 1.25.1: the window's layout changed, as in 1.14.0.
+
+### Checked
+
+On the Windows 11 test PC: Windows 11 Enterprise 26H2, build 26300.10251, a VM in a workgroup.
+
+- `tools/build.py` exit 0: 623 checks, 637 functions and 0 findings from every check and harness, the two builds with the same syntax tree (631,634 nodes). `tests/combo_harness.py`: 0 problems.
+- A full scan of each build, timed in the same session (`time-scan.ps1`, outside the repository), elevated, one after the other:
+
+  | | 1.25.0 | 1.26.0 |
+  |---|---|---|
+  | Windows PowerShell 5.1, whole scan | 96.9 s | 66.4 s |
+  | settings checks | 37.8 s | 20.0 s |
+  | inventory | 58.7 s | 46.2 s |
+  | Persistence part | 17.9 s | 11.6 s |
+  | Hiding part | 7.5 s | 5.5 s |
+  | EventLogs part | 5.0 s | 3.8 s |
+  | PowerShell 7.7.1, whole scan | 57.7 s | 46.9 s |
+  | settings checks | 20.4 s | 13.9 s |
+  | inventory | 37.2 s | 32.9 s |
+  | Persistence part | 9.5 s | 6.4 s |
+
+  The two builds gave the same status for each of the 623 checks in each shell, and each shell the same as the other. A single check that read a list of DISM waits for what is left of it: UPD-SUPPORT, the first, went from 10.9 s to 1.2 s in Windows PowerShell, and NET-SNMPFEAT from 5.5 s to under 1 s. Times vary by a few seconds from one scan to the next; the Processes part, 8 to 10 s, is the signatures of the running programs and did not change.
+- The twelve Pester suites ran 6,781 tests, none failing:
+  - Elevated: Windows PowerShell 5.1.26100.10248 passed 6,778 and skipped 3; PowerShell 7.7.1 passed 6,779 and skipped 2.
+  - Without elevation (`runas /trustlevel:0x20000`): Windows PowerShell passed 6,777 and skipped 4; PowerShell 7 passed 6,778 and skipped 3.
+
+  The skipped tests are those of 1.24.2. Nothing was left behind.
+- Live, in both shells: the registry walk test of R-278 wrote its six values to a new key of the user and deleted the key.
+- Full scans, elevated and without elevation, in Windows PowerShell 5.1 and PowerShell 7.2.24, 7.4.22, 7.5.13, 7.6.11 and 7.7.1: the same 623 answers in all six each way, and the same answers as 1.25.0. The inventory held 2,233 to 2,368 items, within four of 1.25.0 in each shell, the difference being programs that started or ended between the scans.
+- The window after a real scan, in Windows PowerShell 5.1, measured from its layout (`measure-gui.ps1`, outside the repository: the rows of each list wholly in view, and every column narrower than its width) and drawn off screen in Light and Graphite (`render-gui.ps1`):
+
+  | Rows in view | 1.25.0 at 1340 by 860 | 1.26.0 | 1.25.0 at 1100 by 720 | 1.26.0 | 1.25.0 at 1000 by 640 | 1.26.0 |
+  |---|---|---|---|---|---|---|
+  | Hardening profiles | 6 | 3 | 6 | 3 | 6 | 3 |
+  | Top findings | 6 | 8 | 0 | 5 | 0 | 3 |
+  | Security settings | 7 | 10 | 2 | 6 | 0 | 4 |
+  | Quick hardening | 17 | 18 | 11 | 12 | 8 | 9 |
+  | Running & persistence | 10 | 10 | 4 | 7 | 1 | 4 |
+
+  In 1.25.0, 11 columns of Security settings and 8 of Running & persistence were narrower than their width at 1100 by 720, and the Check column had 20 pixels at all three sizes; in 1.26.0 no column is narrower than its width at any of them, and the Check column has 226 pixels at 1340 by 860. Each tab has one primary button or none. Every control of 1.25.0 is still in the window, with the same name, so the code behind it is unchanged (pslint: 50 buttons wired). The pictures in the README were drawn at 1340 by 880, where the Overview gives the profiles the same 135 pixels as the final build.
+- For the picture of the comparison, two policy values, EnableMulticast under `HKLM\SOFTWARE\Policies\Microsoft\Windows NT\DNSClient` and AllowCrossDeviceClipboard under `HKLM\SOFTWARE\Policies\Microsoft\Windows\System`, were set after a reference was saved and removed after the picture, with the DNSClient key the script had made. Read back afterwards: neither is there.
 
 ## 1.25.0: the DLL a hosted service runs, checked for who can change it
 
