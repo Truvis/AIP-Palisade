@@ -6750,7 +6750,7 @@
     "T1574.010"
    ],
    "risk": "If a standard user can modify a service binary (or its DLL), they can replace it and run code as the service account at the next start.",
-   "recText": "No service binary grants write to Users/Authenticated Users/Everyone",
+   "recText": "No service binary, and no DLL the service host runs for a service, grants write to Users/Authenticated Users/Everyone",
    "defText": "Windows binaries are TrustedInstaller-owned",
    "impact": "None",
    "impactNote": "Read-only. Fix the file ACL or reinstall the vendor software.",
@@ -6763,7 +6763,7 @@
    ],
    "eval": "Test-PlInventoryFinding",
    "stage": "Post",
-   "does": "Finds service programs that standard users can modify.",
+   "does": "Finds service programs, and the DLLs the service host runs for services, that standard users can modify.",
    "effects": "Read-only. Tightening the file permissions can break the vendor's own updater; reinstalling the software is the clean fix.",
    "effBasis": "INFERENCE",
    "effRefs": [],

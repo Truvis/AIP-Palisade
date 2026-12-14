@@ -405,7 +405,7 @@ I('PRIV-MSIUSER', 'Stops users from changing Windows Installer options during in
   'Nothing visible; this is the Windows default.')
 I('PRIV-UNQUOTED', 'Finds services whose program path contains spaces but no quotes.',
   'Read-only. Adding quotes is safe for the service, but a mistyped path stops it from starting.')
-I('PRIV-SVCACL', 'Finds service programs that standard users can modify.',
+I('PRIV-SVCACL', 'Finds service programs, and the DLLs the service host runs for services, that standard users can modify.',
   'Read-only. Tightening the file permissions can break the vendor\'s own updater; reinstalling the software is the clean fix.')
 I('PRIV-PATHACL', 'Finds folders on the system PATH that standard users can write to.',
   'Read-only. Removing the PATH entry breaks tools found through it, and changing folder permissions can break the installer that owns it.')
