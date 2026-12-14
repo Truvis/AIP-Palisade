@@ -13,7 +13,9 @@ Rules:
       common parameter; what stands before the script file on such a line is for powershell.exe and is left alone
   K3  every parameter of the script is named in the README's "Command line" section
   K4  the counts the README and the script help state (checks, curated, generated from the baseline, quick
-      toggles, built-in profiles, the ATT&CK version) are the counts of the catalog and the profiles
+      toggles, built-in profiles, the ATT&CK version) are the counts of the catalog and the profiles, and every
+      count of startup and load locations in the README is the number of rows of the rules (it said 81 from
+      1.20.0 to 1.25.0, when there were 92 and then 91)
   K5  one version: the script variable, the script help, and a section of README and of docs/REVIEW.md
   K6  the README's layout names every tool, table, harness, corpus, suite and document that exists, and no file
       that does not
@@ -154,11 +156,12 @@ def k3(facts, readme):
             find('K3', 'README "Command line"', 'the parameter -%s is not named there' % p)
 
 
-def k4(facts, readme, catalog, profiles):
+def k4(facts, readme, catalog, profiles, rules):
     checks = catalog['checks']
     baseline = sum(1 for c in checks if c['id'].startswith('MSB-'))
     want = {'checks': len(checks), 'curated': len(checks) - baseline, 'baseline': baseline,
-            'toggles': sum(1 for c in checks if c.get('toggle')), 'profiles': len(profiles), 'attack': catalog['attackVersion']}
+            'toggles': sum(1 for c in checks if c.get('toggle')), 'profiles': len(profiles), 'attack': catalog['attackVersion'],
+            'asep': len(rules.get('asep', []))}
     stated = [
         ('README', readme, r'runs (\d+) checks: (\d+) curated checks.*?plus (\d+) checks generated from', ('checks', 'curated', 'baseline')),
         ('README', readme, r'Quick hardening \| (\d+) switches', ('toggles',)),
@@ -177,6 +180,14 @@ def k4(facts, readme, catalog, profiles):
             have = got if name == 'attack' else number(got)
             if have != want[name]:
                 find('K4', where, 'says %s for %s, the catalog has %s' % (got, name, want[name]))
+    # A count said in many places is checked in every one of them.
+    said = re.findall(r'(\d+) startup and load locations', readme)
+    if not said:
+        find('K4', 'README', 'no sentence states the number of startup and load locations; reword the check with the document')
+    for got in said:
+        STATS['counts'] += 1
+        if number(got) != want['asep']:
+            find('K4', 'README', 'says %s startup and load locations, the rules have %s' % (got, want['asep']))
 
 
 def k5(facts, readme, review):
@@ -234,12 +245,13 @@ def check_project():
     notices = (ROOT / 'docs' / 'THIRD-PARTY-NOTICES.md').read_text(encoding='utf-8')
     catalog = json.loads((ROOT / 'gen' / 'catalog.json').read_text(encoding='ascii'))
     profiles = json.loads((ROOT / 'gen' / 'profiles.json').read_text(encoding='ascii'))
+    rules = json.loads((ROOT / 'gen' / 'rules.json').read_text(encoding='utf-8'))
     about = about_lines((ROOT / 'src' / '70_report.ps1').read_text(encoding='ascii'))
     files = project_files()
     k1(facts)
     k2(facts, about, readme)
     k3(facts, readme)
-    k4(facts, readme, catalog, profiles)
+    k4(facts, readme, catalog, profiles, rules)
     k5(facts, readme, review)
     k6(readme, files)
     k7(notices, {f for f in files if f.startswith('tools/') and f.endswith('.json')})
@@ -274,7 +286,9 @@ $script:PlVersion = '9.1.0'
 '''
 README = '''# Seed
 It runs 3 checks: 2 curated checks with notes, plus 1 checks generated from the baseline. Enterprise ATT&CK v1.0. Version 9.1.0.
+It reads 2 startup and load locations.
 | Quick hardening | 1 switches |
+| Running | the 2 startup and load locations |
 ```powershell
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\\Palisade.ps1 -NoGui
 ```
@@ -290,18 +304,19 @@ tools/a.py       a tool;  tools/t.json  a table
 REVIEW = '# Review\n## 9.1.0\n'
 NOTICES = 'tools/t.json comes from somewhere.\n'
 CATALOG = {'attackVersion': '1.0', 'checks': [{'id': 'A-1', 'toggle': 'x'}, {'id': 'A-2'}, {'id': 'MSB-1'}]}
+RULES = {'asep': [{'id': 'R1'}, {'id': 'R2'}]}
 ABOUT = "$script:PlAboutCommands = @(\n    [pscustomobject]@{ What = 'Scan'; Args = '-NoGui' }\n)\n"
 FILES = {'tools/a.py', 'tools/t.json'}
 
 
-def run_seed(header=HEADER, readme=README, review=REVIEW, notices=NOTICES, catalog=None, profiles=(1, 2), about=ABOUT, files=None):
+def run_seed(header=HEADER, readme=README, review=REVIEW, notices=NOTICES, catalog=None, profiles=(1, 2), about=ABOUT, files=None, rules=None):
     del FINDINGS[:]
     facts = script_facts(header)
     files = FILES if files is None else files
     k1(facts)
     k2(facts, about_lines(about), readme)
     k3(facts, readme)
-    k4(facts, readme, catalog or CATALOG, list(profiles))
+    k4(facts, readme, catalog or CATALOG, list(profiles), rules or RULES)
     k5(facts, readme, review)
     k6(readme, files)
     k7(notices, {f for f in files if f.endswith('.json')})
@@ -322,6 +337,9 @@ SEEDS = [
     ('K4', 'a stale toggle count', dict(readme=README.replace('1 switches', '4 switches'))),
     ('K4', 'a stale ATT&CK version', dict(catalog=dict(CATALOG, attackVersion='2.0'))),
     ('K4', 'a reworded sentence the check no longer finds', dict(readme=README.replace('It runs 3 checks:', 'It has 3 checks:'))),
+    ('K4', 'a startup location count that lags in one place of two', dict(readme=README.replace('the 2 startup and load', 'the 3 startup and load'))),
+    ('K4', 'startup locations added to the rules and not to the README', dict(rules={'asep': [{'id': 'R1'}, {'id': 'R2'}, {'id': 'R3'}]})),
+    ('K4', 'no sentence states the startup location count', dict(readme=README.replace(' startup and load locations', ' places'))),
     ('K5', 'a help version that lags', dict(header=HEADER.replace('Version : 9.1.0', 'Version : 9.0.0'))),
     ('K5', 'a review without a section for the version', dict(review='# Review\n## 9.0.0\n')),
     ('K6', 'a tool the layout does not name', dict(files=FILES | {'tools/b.py'})),
