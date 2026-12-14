@@ -1037,8 +1037,8 @@ function Get-PlAboutInfo {
     <#
     .SYNOPSIS
         Returns what this copy of Palisade is and where it runs: version, build, copyright, license, website,
-        contact and GitHub, the script file and its SHA-256, PowerShell, Windows, elevation, what is inside, and where
-        the data is kept.
+        contact, where to send feedback and GitHub, the script file and its SHA-256, PowerShell, Windows,
+        elevation, what is inside, and where the data is kept.
     .DESCRIPTION
         Reads only and creates nothing. Sha256 is the hash of the script file taken when Palisade started
         (StartSha256) or, without one, taken now; FileNote says so when the file on disk no longer has that
@@ -1102,6 +1102,7 @@ function Get-PlAboutInfo {
         License      = $script:PlLicense
         Website      = $script:PlWebsite
         Contact      = $script:PlContact
+        Feedback     = $script:PlFeedback
         GitHub       = $script:PlRepository
         File         = (ConvertTo-PlVisibleText -Text ([string]$ScriptPath))
         Sha256       = [string]$sha
@@ -1147,6 +1148,7 @@ function Get-PlAboutText {
         [pscustomobject]@{ K = 'License'; V = [string]$Info.License }
         [pscustomobject]@{ K = 'Website'; V = [string]$Info.Website }
         [pscustomobject]@{ K = 'Contact'; V = [string]$Info.Contact }
+        [pscustomobject]@{ K = 'Feedback'; V = [string]$Info.Feedback }
         [pscustomobject]@{ K = 'GitHub'; V = [string]$Info.GitHub }
         [pscustomobject]@{ K = 'File'; V = [string]$Info.File }
         [pscustomobject]@{ K = 'SHA-256'; V = [string]$Info.Sha256 }

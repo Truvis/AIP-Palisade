@@ -270,11 +270,12 @@
     Show the version, the build, the SHA-256 of the file and where the journal and the reports are kept.
 
 .NOTES
-    Version : 1.26.0
+    Version : 1.26.1
     Copyright (c) 2026 TRUValue Information Security
     License : MIT License
     Website : https://truv.is
     Contact : truvis.thornton@truv.is
+    Feedback: send all bugs, feedback, comments and questions to truvis.thornton@truv.is
     GitHub  : https://github.com/Truvis/AIP-Palisade
     Builds  : Palisade.Source.ps1 is the commented build (every function documented). Palisade.ps1 is
               the production build: the same code with comments and blank lines removed, checked
@@ -399,7 +400,7 @@ if ($PSVersionTable.PSEdition -ne 'Core' -and $env:PSModulePath) {
     if ($plModulePath -ne $env:PSModulePath) { $script:PlModulePathWas = $env:PSModulePath; $env:PSModulePath = $plModulePath }
 }
 
-$script:PlVersion = '1.26.0'
+$script:PlVersion = '1.26.1'
 $script:PlToolName = 'Palisade'
 # Who holds the copyright and where to find the company and the project, written as the About box of the AIP
 # Linux Control Panel writes them: the About window, -About and the script help say the same.
@@ -408,4 +409,7 @@ $script:PlCopyrightYear = '2026'
 $script:PlLicense = 'MIT License'
 $script:PlWebsite = 'https://truv.is'
 $script:PlContact = 'truvis.thornton@truv.is'
+# Where bugs, feedback, comments and questions go: the About window says it under the license, and -About and
+# the text of the About window as a fact of its own.
+$script:PlFeedback = ('Send all bugs, feedback, comments and questions to {0}.' -f $script:PlContact)
 $script:PlRepository = 'https://github.com/Truvis/AIP-Palisade'

@@ -609,6 +609,7 @@ $script:PlAboutXaml = @'
         <TextBlock x:Name="TxtAboutSub" Foreground="{DynamicResource Pl.Muted}" TextWrapping="Wrap"/>
         <TextBlock x:Name="TxtAboutCopyright" FontWeight="Bold" Margin="0,6,0,0" TextWrapping="Wrap"/>
         <TextBlock x:Name="TxtAboutLicense" Foreground="{DynamicResource Pl.Muted}" TextWrapping="Wrap"/>
+        <TextBlock x:Name="TxtAboutFeedback" Margin="0,6,0,0" TextWrapping="Wrap"/>
       </StackPanel>
     </DockPanel>
     <DockPanel DockPanel.Dock="Bottom" Margin="0,12,0,0">
@@ -2637,9 +2638,11 @@ function New-PlAboutWindow {
     $w = New-PlWindow -Xaml $script:PlAboutXaml -Dialog
     $win = $w.Window; $ac = $w.C
     $ac.TxtAboutSub.Text = ('Version {0}, {1}' -f $info.Version, $info.Build)
-    # As the About box of the AIP Linux Control Panel: the copyright in bold, the license under it.
+    # As the About box of the AIP Linux Control Panel: the copyright in bold, the license under it. Then where to
+    # send bugs, feedback, comments and questions.
     $ac.TxtAboutCopyright.Text = ('Copyright {0} {1} {2}' -f [char]0xA9, $script:PlCopyrightYear, $script:PlCompany)
     $ac.TxtAboutLicense.Text = ('Released under the ' + $script:PlLicense)
+    $ac.TxtAboutFeedback.Text = $script:PlFeedback
     $script:Ui.AboutText = [string](Get-PlAboutText -Info $info)
     $ac.TxtAbout.Text = $script:Ui.AboutText
     $ac.BtnAboutCopy.Add_Click({

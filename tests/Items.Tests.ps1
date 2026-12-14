@@ -248,6 +248,7 @@ foreach ($need in @(('Palisade ' + $script:PlVersion), 'SHA-256', 'COMMAND LINE'
 if ([string]$w.C.TxtAboutSub.Text -notlike ('Version ' + $script:PlVersion + ',*')) { 'no version under the title' }
 if ([string]$w.C.TxtAboutCopyright.Text -cne ('Copyright ' + [char]0xA9 + ' 2026 TRUValue Information Security') -or $w.C.TxtAboutCopyright.FontWeight -ne [System.Windows.FontWeights]::Bold) { 'the copyright line is [' + $w.C.TxtAboutCopyright.Text + ']' }
 if ([string]$w.C.TxtAboutLicense.Text -cne 'Released under the MIT License') { 'the license line is [' + $w.C.TxtAboutLicense.Text + ']' }
+if ([string]$w.C.TxtAboutFeedback.Text -cne 'Send all bugs, feedback, comments and questions to truvis.thornton@truv.is.') { 'the feedback line is [' + $w.C.TxtAboutFeedback.Text + ']' }
 if (-not $w.C.BtnAboutClose.IsCancel -or -not $w.C.BtnAboutClose.IsDefault) { 'Close is not the default and cancel button' }
 if (-not $w.C.TxtAbout.IsReadOnly) { 'the text can be edited' }
 if ([string]$w.Info.Sha256 -cne (Get-FileHash -LiteralPath $ScriptPath -Algorithm SHA256).Hash.ToLowerInvariant()) { 'the hash is not the hash of the file' }

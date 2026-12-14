@@ -272,7 +272,7 @@ PowerShell could not be run where Palisade was built, so the build checks what i
 
 ## Screenshots
 
-These are Palisade 1.26.0 on a Windows 11 Enterprise 26H2 VM, run elevated over Remote Desktop: its real windows after a real scan of that PC, drawn to images in Light and, last, in four of the dark themes. No Apply button was pressed: each dialog was opened, drawn and closed. For the comparison, two policy values were set after the reference was saved and removed after the picture. The VM is a test machine without a TPM, so several findings are real ones. The names of the PC and of the signed-in user were written as PC-01 and user before each picture was taken.
+These are Palisade 1.26.0, and 1.26.1 for the About window, on a Windows 11 Enterprise 26H2 VM, run elevated over Remote Desktop: its real windows after a real scan of that PC, drawn to images in Light and, last, in four of the dark themes. No Apply button was pressed: each dialog was opened, drawn and closed. For the comparison, two policy values were set after the reference was saved and removed after the picture. The VM is a test machine without a TPM, so several findings are real ones. The names of the PC and of the signed-in user were written as PC-01 and user before each picture was taken.
 
 `tools/screens.ps1` draws them all again into `docs/screens`, or the ones `-Picture` names, after a read-only scan of the PC it runs on. It needs the desktop session connected, as Windows draws nothing without a display, and it stops when it cannot draw. Picture 7 is the only one that changes the PC: it sets the two policy values for a moment and removes them, needs elevation, and is skipped when either value is already set.
 
@@ -312,7 +312,7 @@ These are Palisade 1.26.0 on a Windows 11 Enterprise 26H2 VM, run elevated over 
 
 ![Details window of NET-LLMNR](docs/screens/Palisade-9-details-window.png)
 
-**About.** The copyright and license under the title, as in the About box of the AIP Linux Control Panel; then the version and build, the website, the contact address and GitHub, the file and its SHA-256 to compare with a release, PowerShell, Windows, the session, the theme, what is inside, where the data is kept, the everyday command lines for this copy, and the notices. `-About` prints these facts on the command line.
+**About.** The copyright and license under the title, as in the About box of the AIP Linux Control Panel, and under them where to send bugs, feedback, comments and questions; then the version and build, the website, the contact address and GitHub, the file and its SHA-256 to compare with a release, PowerShell, Windows, the session, the theme, what is inside, where the data is kept, the everyday command lines for this copy, and the notices. `-About` prints these facts on the command line.
 
 ![About window](docs/screens/Palisade-10-about.png)
 
@@ -450,7 +450,7 @@ Every tab that lists rows is laid out the same way. The first row says what the 
 | Compare with reference | Save this PC as a reference snapshot, or compare it with one: every setting that changed, exists only here, or exists only in the reference. |
 | Log | The session log, also written to the `Logs` folder of the data folder: `%ProgramData%\Palisade\Logs`, or `%LOCALAPPDATA%\Palisade\Logs` when Palisade runs without elevation. |
 
-The About button (top right) says what is running and whose it is: the copyright and license, the website, the contact address and GitHub, then the version, which of the two builds, the script file and the SHA-256 it had when Palisade started (with a note when the file on disk has changed since, or is gone), PowerShell and Windows, whether the session is elevated, how many checks, quick toggles and profiles are inside, the data folder, journal, reports and log, the everyday command lines for this file, and the notices for what the script carries from others. Copy puts the text on the clipboard for a bug report; it names no computer and no user apart from what the paths hold. `-About` prints the same facts as one object, creates nothing, and also runs on macOS and Linux. To know a file is the released one, compare its `Sha256` with the hash published with the release.
+The About button (top right) says what is running and whose it is: the copyright and license, where to send bugs, feedback, comments and questions, the website, the contact address and GitHub, then the version, which of the two builds, the script file and the SHA-256 it had when Palisade started (with a note when the file on disk has changed since, or is gone), PowerShell and Windows, whether the session is elevated, how many checks, quick toggles and profiles are inside, the data folder, journal, reports and log, the everyday command lines for this file, and the notices for what the script carries from others. Copy puts the text on the clipboard for a bug report; it names no computer and no user apart from what the paths hold. `-About` prints the same facts as one object, creates nothing, and also runs on macOS and Linux. To know a file is the released one, compare its `Sha256` with the hash published with the release.
 
 ### Changing a setting
 
@@ -878,6 +878,7 @@ On any other kind of PC, start on a VM you can throw away: run the Pester suites
 
 | Version | What it brought |
 |---|---|
+| 1.26.1 | The About window, its text, `-About` and the script help say where to send bugs, feedback, comments and questions |
 | 1.26.0 | A scan that takes 31% less time in Windows PowerShell 5.1 and 19% less in PowerShell 7, and a window whose lists stay readable at any size |
 | 1.25.0 | `PRIV-SVCACL` also checks the DLL that the service host runs for a service, not only the service host |
 | 1.24.2 | A registry key that cannot be read leaves only the checks it was read for unanswered, across the Hiding, Services and Tasks parts |
@@ -1017,4 +1018,6 @@ docs/                      Palisade-RiskCatalog.md / .csv, COVERAGE.md, REVIEW.m
 
 ## Copyright and license
 
-Copyright (c) 2026 TRUValue Information Security. Released under the MIT License: see [`LICENSE`](LICENSE). The About window, `-About` and `Get-Help .\Palisade.ps1 -Full` say the same, with the website (https://truv.is), the contact address (truvis.thornton@truv.is) and GitHub. What the script carries from others keeps its own terms: see [`docs/THIRD-PARTY-NOTICES.md`](docs/THIRD-PARTY-NOTICES.md).
+Copyright (c) 2026 TRUValue Information Security. Released under the MIT License: see [`LICENSE`](LICENSE). The About window, `-About` and `Get-Help .\Palisade.ps1 -Full` say the same, with the website (https://truv.is), the contact address (truvis.thornton@truv.is) and GitHub.
+
+Send all bugs, feedback, comments and questions to truvis.thornton@truv.is. What the script carries from others keeps its own terms: see [`docs/THIRD-PARTY-NOTICES.md`](docs/THIRD-PARTY-NOTICES.md).
