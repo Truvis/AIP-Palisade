@@ -257,8 +257,11 @@
     Apply a profile file after a restore point, asking for confirmation first.
 
 .EXAMPLE
-    powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Palisade.ps1 -Restore -Batch last -Apply -Confirm:$false
-    Put back the values the most recent batch of changes replaced, without a prompt.
+    powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "& .\Palisade.ps1 -Restore -Batch last -Apply -Confirm:$false; exit $LASTEXITCODE"
+    Put back the values the most recent batch of changes replaced, without a prompt, from cmd.exe, a task or a
+    management tool. Windows PowerShell 5.1 cannot take -Confirm:$false after -File; -Command can, and
+    "exit $LASTEXITCODE" keeps Palisade's exit code. In a PowerShell window, run
+    .\Palisade.ps1 -Restore -Batch last -Apply -Confirm:$false instead.
 
 .EXAMPLE
     powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Palisade.ps1 -NoGui -ReportSection CRED,ACCT,AuditPolicy -ReportFormat Html,Markdown -OutputPath C:\Reports
@@ -270,7 +273,7 @@
     Show the version, the build, the SHA-256 of the file and where the journal and the reports are kept.
 
 .NOTES
-    Version : 1.26.2
+    Version : 1.26.3
     Copyright (c) 2026 TRUValue Information Security
     License : MIT License
     Website : https://truv.is
@@ -360,7 +363,7 @@ if ($PSVersionTable.PSEdition -ne 'Core' -and $env:PSModulePath) {
     $plModulePath = Get-PlDesktopModulePath -Path $env:PSModulePath -ShellHome $PSHOME
     if ($plModulePath -ne $env:PSModulePath) { $script:PlModulePathWas = $env:PSModulePath; $env:PSModulePath = $plModulePath }
 }
-$script:PlVersion = '1.26.2'
+$script:PlVersion = '1.26.3'
 $script:PlToolName = 'Palisade'
 $script:PlCompany = 'TRUValue Information Security'
 $script:PlCopyrightYear = '2026'

@@ -4,6 +4,44 @@ Scope: every feature of Palisade 1.0 (then called Bulwark) and every combination
 
 Tags follow the project convention: [VERIFIED: source], [INFERENCE: basis], [ASSUMPTION: basis], [SPECULATION].
 
+## 1.26.3: the -Restore example of the help, in Windows PowerShell
+
+Asked for: fix the `-Restore` example of the script help, which Windows PowerShell 5.1 cannot run, as a version of its own with the full test cycle. It was found while testing the deployment package (1.26.2, "Decided after the release").
+
+### What changed
+
+- R-283 (documentation, 1.10.0 or earlier: the repository starts at 1.10.0). The example of the script help for an unattended restore read `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Palisade.ps1 -Restore -Batch last -Apply -Confirm:$false`.
+  - Windows PowerShell 5.1 stops at `-Confirm:$false` after `-File`, before the script runs: "Cannot convert 'System.String' to the type 'System.Management.Automation.SwitchParameter' required by parameter 'Confirm'" [VERIFIED on the Windows 11 test PC, 1.26.2]. PowerShell 7 takes it.
+  - The example is now `powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "& .\Palisade.ps1 -Restore -Batch last -Apply -Confirm:$false; exit $LASTEXITCODE"`.
+  - Its text says why, and gives the form to type in a PowerShell window. Without `exit $LASTEXITCODE`, `-Command` ends with 1 whatever Palisade returned [VERIFIED, 1.26.2].
+  - No other help example, About command, README line or line of `deploy/DEPLOY.md` has the form. The elevated restart of the window passes plain words only (`Start-PlElevated`).
+- `tools/doccheck.py` K8, new: no command line that starts Palisade with `powershell.exe -File` passes a value after a colon. It reads the help examples, the README and `deploy/DEPLOY.md`, and `-Command` and `pwsh.exe -File` lines pass.
+  - Two seeded defects are new, 25 in all. The clean documents hold a `-Command` and a `pwsh.exe -File` line with `-Confirm:$false`.
+  - On the help of 1.26.2, K8 reports the old example, and nothing else.
+- README: the release history. "Get it" says that releases from 1.26.2 on carry the deployment package, and so does `deploy/DEPLOY.md`.
+
+### Checked
+
+On the Windows 11 test PC: Windows 11 Enterprise 26H2, build 26300.10251, the VM of 1.23.1 to 1.26.2.
+
+- `tools/build.py` at this commit: exit 0, 623 checks, 639 functions and 0 findings from every check and harness, the two builds with the same syntax tree (632,751 nodes). doccheck: 25 seeded defects over 8 rules, each caught; 114 command lines with 165 parameters named, 0 findings. `dist/Palisade.ps1` SHA-256 448cfd0f..., `dist/Palisade.Source.ps1` 9890024a.... `tests/combo_harness.py`: 389,048 target and OS combinations, 276,016 round trips, 0 problems.
+- The example live, elevated, from `cmd.exe` in `dist`, in Windows PowerShell 5.1, with `AllowCrossDeviceClipboard` not set before:
+  - The example of 1.26.2, with `-WhatIf` added, stopped with "Cannot convert 'System.String' to the type 'System.Management.Automation.SwitchParameter'" and changed nothing.
+  - `-Toggle 'Clipboard sync across devices off' -Apply -Confirm:$false` in the `-Command` form: exit 0, DATA-CLIPSYNC applied, the value 0.
+  - The new example, exactly as the help has it: exit 0, one change restored, the value not set again, as before the test.
+- `Get-Help -Examples` of both builds, in Windows PowerShell 5.1 and PowerShell 7.7.1, shows the new example and the form for a PowerShell window.
+- The twelve Pester suites, 6,785 tests, none failing:
+  - Elevated: Windows PowerShell 5.1.26100.10248 passed 6,782 and skipped 3; PowerShell 7.7.1 passed 6,783 and skipped 2.
+  - Without elevation (`runas /trustlevel:0x20000`): Windows PowerShell passed 6,781 and skipped 4; PowerShell 7 passed 6,782 and skipped 3.
+
+  The counts are those of 1.26.2 on this PC, and the skipped tests the same.
+- Full scans of v1.26.2 and 1.26.3, one after the other, in Windows PowerShell 5.1 and PowerShell 7.2.24, 7.4.22, 7.5.13, 7.6.11 and 7.7.1:
+  - Elevated: the same 623 answers in all twelve, 418 Fail, 166 Pass, 19 N/A, 14 Info, 6 Warn and no Error.
+  - Without elevation: the same 623 answers in all twelve, 391 Fail, 117 Pass, 73 that need elevation, 17 N/A, 16 Info, 5 Warn and 4 Error, the 4 Errors of 1.26.2 on this PC.
+
+  A help example changes nothing a scan reads, as expected.
+- Not run on the Windows 10 test PC. Windows PowerShell 5.1 there binds the arguments of `-File` the same way [INFERENCE: the same 5.1 engine, 5.1.19041 against 5.1.26100], but that is not tested.
+
 ## 1.26.2: 1.23.1 to 1.26.1 tested on Windows 10, and the firewall rules a standard user may not read there
 
 1.23.1 to 1.26.1 had been tested on the Windows 11 test PC only. Asked for: test release v1.26.1 on the Windows 10 test PC, redo there the live checks of each release that apply to Windows 10, and fix what that finds. It found one bug, on Windows 10 only.

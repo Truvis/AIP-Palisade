@@ -21,6 +21,10 @@ Rules:
   K6  the README's layout names every tool, table, harness, corpus, suite, document and file of the deployment
       package (deploy/) that exists, and no file that does not
   K7  every data table under tools/ (*.json) is named in docs/THIRD-PARTY-NOTICES.md with where it came from
+  K8  no command line that starts Palisade with "powershell.exe -File" passes a value with a colon, such as
+      -Confirm:$false: Windows PowerShell 5.1 stops at it with "Cannot convert 'System.String' to the type
+      'System.Management.Automation.SwitchParameter'" before the script runs (the -Restore example of the help
+      did, up to 1.26.2). "-Command" and "pwsh.exe -File" take it.
 
     python3 tools/doccheck.py                 # check the project, exit 1 on any finding
     python3 tools/doccheck.py --selftest      # every rule must catch its seeded defect and pass the clean twin
@@ -38,6 +42,9 @@ WORDS = {'one': 1, 'two': 2, 'three': 3, 'four': 4, 'five': 5, 'six': 6, 'seven'
 # Palisade.ps1 and Palisade.Source.ps1, not Install-Palisade.ps1 or Uninstall-Palisade.ps1.
 SCRIPT_RE = re.compile(r'(?<![\w-])Palisade(?:\.Source)?\.ps1["\']?')
 FLAG_RE = re.compile(r'(?<![\w$.-])-([A-Za-z][A-Za-z0-9]+)')
+# Windows PowerShell started with -File (not pwsh, not -Command), and a parameter given a value after a colon.
+FILE51_RE = re.compile(r'(?i)(?<![\w-])powershell(?:\.exe)?\b(?:(?!\s-(?:Command|c)\b).)*\s-File\b')
+COLON_RE = re.compile(r'(?<![\w$.-])-([A-Za-z][A-Za-z0-9]*:\S+)')
 
 FINDINGS = []
 STATS = {'parameters': 0, 'lines': 0, 'flags': 0, 'counts': 0, 'files': 0}
@@ -113,6 +120,9 @@ def flags_of(line, known, where, whole=False):
         part = line[m.end():]
     # The command ends at a pipe or at the end of its statement: what follows '; ' is another command.
     part = re.split(r' \| |;\s', part)[0] if not whole else part
+    if not whole and FILE51_RE.search(line[:m.start()]):
+        for v in COLON_RE.findall(part):
+            find('K8', where, 'powershell.exe -File cannot pass -%s: use -Command "& ...; exit $LASTEXITCODE": %s' % (v, line.strip()[:110]))
     STATS['lines'] += 1
     for f in FLAG_RE.findall(part):
         STATS['flags'] += 1
@@ -314,7 +324,9 @@ REVIEW = '# Review\n## 9.1.0\n'
 NOTICES = 'tools/t.json comes from somewhere.\n'
 CATALOG = {'attackVersion': '1.0', 'checks': [{'id': 'A-1', 'toggle': 'x'}, {'id': 'A-2'}, {'id': 'MSB-1'}]}
 RULES = {'asep': [{'id': 'R1'}, {'id': 'R2'}]}
-GUIDE = '```powershell\npowershell.exe -NoProfile -File "C:\\P\\Palisade.ps1" -Scan\n```\n'
+GUIDE = ('```powershell\npowershell.exe -NoProfile -File "C:\\P\\Palisade.ps1" -Scan\n'
+         'powershell.exe -NoProfile -Command "& \'C:\\P\\Palisade.ps1\' -Apply -Confirm:$false; exit $LASTEXITCODE"\n'
+         'pwsh.exe -NoProfile -File "C:\\P\\Palisade.ps1" -Apply -Confirm:$false\n```\n')
 ABOUT = "$script:PlAboutCommands = @(\n    [pscustomobject]@{ What = 'Scan'; Args = '-NoGui' }\n)\n"
 FILES = {'tools/a.py', 'tools/t.json'}
 
@@ -357,6 +369,8 @@ SEEDS = [
     ('K6', 'a file of the deployment package the layout does not name', dict(files=FILES | {'deploy/Setup.ps1'})),
     ('K6', 'a file the layout names that is gone', dict(files={'tools/t.json'})),
     ('K7', 'a data table without a notice', dict(notices='nothing\n')),
+    ('K8', 'a help example that passes -Confirm:$false after powershell.exe -File', dict(header=HEADER.replace('Palisade.ps1 -NoGui', 'Palisade.ps1 -NoGui -Confirm:$false'))),
+    ('K8', 'a guide command line that does the same', dict(guide=GUIDE.replace('Palisade.ps1" -Scan', 'Palisade.ps1" -Scan -WhatIf:$false'))),
 ]
 
 
