@@ -36,7 +36,24 @@ Tags follow the project convention: [VERIFIED: source], [INFERENCE: basis], [ASS
 
 ### Checked
 
-[[CHECKED]]
+On the Windows 11 test PC: Windows 11 Enterprise 26H2, build 26300.10251, a VM in a workgroup.
+
+- `tools/build.py` exit 0: 623 checks, 628 functions and 0 findings from every check and harness, the two builds with the same syntax tree (626,145 nodes). `tests/combo_harness.py`: 0 problems.
+- The new comparison in pslint caught a copy of the build whose BITS place no longer listed RA-RMM; the build itself passes it.
+- The twelve Pester suites ran 6,761 tests, none failing:
+  - Elevated: Windows PowerShell 5.1.26100.10248 passed 6,758 and skipped 3; PowerShell 7.7.1 passed 6,759 and skipped 2.
+  - Without elevation (`runas /trustlevel:0x20000`), one test failed in each shell: it took elevation from the PC, and without it RA-RMM now names the key instead of being unanswered (R-272). It is now pinned to elevated, like the five tests of R-267. Windows PowerShell passed 6,756 and skipped 4; PowerShell 7 passed 6,757 and skipped 3. After the fix, its Describe and the new one passed elevated and without elevation in both shells (190 and 5 tests elevated; 189 and 5 without elevation, plus the `bcdedit` test, which needs elevation).
+
+  The skipped tests are those of 1.24.1. Nothing was left behind.
+- Full scans, elevated, in Windows PowerShell 5.1 and PowerShell 7.2.24, 7.4.22, 7.5.13, 7.6.11 and 7.7.1:
+  - The same 623 answers in each: 418 Fail, 166 Pass, 19 N/A, 14 Info, 6 Warn and no Error.
+  - Against the scans of 1.24.1 nothing changed but the state of the Windows Update service at that moment. PERS-REGHIDE passes and names the 7 keys of R-273.
+- Full scans without elevation, in the same six:
+  - The same 623 answers in each: 391 Fail, 117 Pass, 73 that need elevation, 17 N/A, 16 Info, 5 Warn and 4 Error.
+  - Against 1.24.1, PRIV-UNQUOTED and 11 checks of the Hiding part went from Error to Pass, and PERS-TASKS and RA-RMM from Error to Info, each naming the keys.
+  - PERS-REGHIDE still says Error, now because of the 114 keys of R-273, not because of the Early boot place.
+  - The 4 Errors: PERS-IFEO and PERS-ASEP name the key of `DefenderAgentScan.exe`; PERS-POLICY names the Policy Manager key of Defender; PERS-REGHIDE names the keys its walk could not open.
+  - PERS-SERVICES and PERS-EARLYBOOT have findings, and say that their list may be incomplete because of the keys of R-271 and R-269.
 
 ## 1.24.1: a policy key that no rule looks at, a key that stopped the inventory without elevation, and the tests that need it
 

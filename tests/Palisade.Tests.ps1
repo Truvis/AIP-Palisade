@@ -1919,6 +1919,9 @@ Describe 'Reads that fail are said, never taken as safe (1.13.0)' {
         (Invoke-PlCheck -Check $c -Inventory $null).Status | Should -Be 'Pass' -Because 'a note made before the check is not the check''s'
     }
     It 'marks the checks a part of the inventory feeds when a key it read denied reading' {
+        # Elevated: without elevation RA-RMM names such a key in its answer instead (1.24.2), and this test
+        # must not depend on how the suites are started.
+        $script:Pl.IsAdmin = $true
         Mock Get-PlInvPolicies { Add-PlRegUnread -Path 'HKLM\SOFTWARE\Policies\Microsoft\Windows Defender' -ErrorRecord $null; New-PlInvItem -Kind 'Policy' -Name 'x = 1' }
         Mock Get-PlInvSoftware { Add-PlRegUnread -Path 'HKLM\SOFTWARE\Denied' -ErrorRecord $null; New-PlInvItem -Kind 'Software' -Name 'Tool' }
         Mock Get-PlInvNetwork { New-PlInvItem -Kind 'Share' -Name 'S' }
@@ -1926,6 +1929,7 @@ Describe 'Reads that fail are said, never taken as safe (1.13.0)' {
         $items.Count | Should -Be 3
         @($script:Pl.InvErrors['PERS-POLICY']) | Should -Be @('The Policies part of the inventory: 1 registry key(s) could not be read, for example HKLM\SOFTWARE\Policies\Microsoft\Windows Defender: error.')
         @($script:Pl.InvErrors['UPD-EOLSOFT']) | Should -Be @('The Software part of the inventory: 1 registry key(s) could not be read, for example HKLM\SOFTWARE\Denied: error.')
+        @($script:Pl.InvErrors['RA-RMM']) | Should -Be @('The Software part of the inventory: 1 registry key(s) could not be read, for example HKLM\SOFTWARE\Denied: error.')
         $script:Pl.InvErrors.ContainsKey('FW-RULES') | Should -BeFalse -Because 'the part that read every key it opened is complete'
         $script:Pl.InvNotes.Count | Should -Be 0
         Should -Invoke Write-PlLog -ParameterFilter { $Message -like 'Inventory Policies: 1 registry key*' }
