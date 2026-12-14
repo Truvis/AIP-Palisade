@@ -51,7 +51,7 @@ Two things were asked for after 1.25.0: performance work, and a window that is c
   - the signatures of the running processes.
 - The DISM lists are started only elevated, as before, and only when the scan has a check that reads one of them.
 - The window keeps its default size, 1340 by 860, and its minimum, 1000 by 640. At the minimum, Security settings shows four rows and scrolls sideways.
-- The review, details, About and Export report windows did not change. Their pictures, from 1.14.0 on Windows 10, were drawn again on Windows 11 after the release, while the Remote Desktop session was connected: without a display Windows draws nothing. No button of a dialog was pressed; each was built as Palisade builds it, shown off screen, drawn and closed.
+- The review, details, About and Export report windows did not change. Their pictures, from 1.14.0 on Windows 10, were drawn again on Windows 11 after the release, while the Remote Desktop session was connected: without a display Windows draws nothing. No button of a dialog was pressed; each was built as Palisade builds it, shown off screen, drawn and closed. The scripts that drew the pictures and measured the window are now in the repository: `tools/screens.ps1` draws all fifteen pictures, and `tools/measure_window.ps1` measures the lists and draws the tabs. Run on the test PC, the first drew all fifteen, with the two policy values of picture 7 gone afterwards, and the second gave the numbers of the table above.
 - 1.26.0 rather than 1.25.1: the window's layout changed, as in 1.14.0.
 
 ### Checked
@@ -82,7 +82,7 @@ On the Windows 11 test PC: Windows 11 Enterprise 26H2, build 26300.10251, a VM i
   The skipped tests are those of 1.24.2. Nothing was left behind.
 - Live, in both shells: the registry walk test of R-278 wrote its six values to a new key of the user and deleted the key.
 - Full scans, elevated and without elevation, in Windows PowerShell 5.1 and PowerShell 7.2.24, 7.4.22, 7.5.13, 7.6.11 and 7.7.1: the same 623 answers in all six each way, and the same answers as 1.25.0. The inventory held 2,233 to 2,368 items, within four of 1.25.0 in each shell, the difference being programs that started or ended between the scans.
-- The window after a real scan, in Windows PowerShell 5.1, measured from its layout (`measure-gui.ps1`, outside the repository: the rows of each list wholly in view, and every column narrower than its width) and drawn off screen in Light and Graphite (`render-gui.ps1`):
+- The window after a real scan, in Windows PowerShell 5.1, measured from its layout (`measure-gui.ps1`, outside the repository then, now `tools/measure_window.ps1`: the rows of each list wholly in view, and every column narrower than its width) and drawn off screen in Light and Graphite (`render-gui.ps1`, now `-DrawTo` of the same tool):
 
   | Rows in view | 1.25.0 at 1340 by 860 | 1.26.0 | 1.25.0 at 1100 by 720 | 1.26.0 | 1.25.0 at 1000 by 640 | 1.26.0 |
   |---|---|---|---|---|---|---|

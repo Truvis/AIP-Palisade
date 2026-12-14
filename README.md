@@ -274,6 +274,8 @@ PowerShell could not be run where Palisade was built, so the build checks what i
 
 These are Palisade 1.26.0 on a Windows 11 Enterprise 26H2 VM, run elevated over Remote Desktop: its real windows after a real scan of that PC, drawn to images in Light and, last, in four of the dark themes. No Apply button was pressed: each dialog was opened, drawn and closed. For the comparison, two policy values were set after the reference was saved and removed after the picture. The VM is a test machine without a TPM, so several findings are real ones. The names of the PC and of the signed-in user were written as PC-01 and user before each picture was taken.
 
+`tools/screens.ps1` draws them all again into `docs/screens`, or the ones `-Picture` names, after a read-only scan of the PC it runs on. It needs the desktop session connected, as Windows draws nothing without a display, and it stops when it cannot draw. Picture 7 is the only one that changes the PC: it sets the two policy values for a moment and removes them, needs elevation, and is skipped when either value is already set.
+
 **Overview.** The posture score of the curated checks, compliance with the Microsoft baseline (15% on a PC that never had it applied), and counts of failing, warning, flagged and not-default items. The profile list shows every built-in profile and profile file with how many of its checks the last scan found not passing; Preview changes, above it, opens the review. Each top finding starts with its Hardened box.
 
 ![Overview tab](docs/screens/Palisade-1-overview.png)
@@ -825,6 +827,8 @@ The twelve Pester suites run the real PowerShell code:
 
 `tests/Measure-Palisade.ps1` times the engine on a real machine and changes nothing; `-Live` prints how long each step takes.
 
+`tools/measure_window.ps1` measures every list of the window after a read-only scan, at the default size, at 1100 by 720 and at the minimum: the rows wholly in view and every column narrower than its width. It changes nothing and needs no display, so it runs over a disconnected session too; run it with the build before a layout change as `-Palisade` and again after, and compare. `-DrawTo` also draws each tab at each size, which needs the session connected.
+
 ### Testing in a VM
 
 `tools/make_vmkit.py` builds a kit to copy into a VM; it needs no network there. Run in the VM, as an administrator, `vm_test.ps1` of the kit; copy back the ZIP it names and read it here.
@@ -988,6 +992,8 @@ tools/vm_test.ps1          runs in the VM: facts, read-only scans in each PowerS
 tools/vm_probe.ps1         one PowerShell's module loading and what Palisade reads through it (run by vm_test.ps1)
 tools/vm_pester.ps1        the Pester suites with the kit's Pester (run by vm_test.ps1 -Pester)
 tools/compare_vm.py        reads the results of a VM and lists what Palisade got wrong there
+tools/screens.ps1          draws the README pictures in docs/screens from the real windows after a real scan
+tools/measure_window.ps1   the rows in view and the cut columns of every list of the window, at several sizes
 tests/                     corpus.json, make_variants.py, test_rules.py, combo_harness.py, cli_harness.py, seq_harness.py,
                            text_harness.py, item_harness.py, asep_harness.py, soft_harness.py, action_harness.py (Python);
                            Palisade.Tests.ps1, Combinations.Tests.ps1, Cli.Tests.ps1, Sequences.Tests.ps1, Text.Tests.ps1,
