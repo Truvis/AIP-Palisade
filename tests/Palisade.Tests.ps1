@@ -3740,3 +3740,44 @@ Describe 'A scan does less work for the same answers (1.26.0)' {
         { Start-PlNative -FilePath 'C:\NoSuchFolder\none.exe' -Arguments @() } | Should -Throw 'Tool not found*'
     }
 }
+
+Describe 'Firewall rules that Windows 10 keeps from standard users: NeedsAdmin, not Error (1.26.2)' -Tag 'Windows' -Skip:($env:OS -ne 'Windows_NT') {
+    BeforeAll {
+        $script:WasAdmin = $script:Pl.IsAdmin
+        # The refusal as Windows 10 gives it to a standard user: a CimException with the CIM status ACCESS_DENIED (2).
+        $err = New-CimInstance -ClassName MSFT_WmiError -Namespace root/cimv2 -ClientOnly -Property @{ CIMStatusCode = [uint32]2; Message = 'Access is denied. ' }
+        $script:CimDenied = New-Object Microsoft.Management.Infrastructure.CimException($err)
+        $other = New-CimInstance -ClassName MSFT_WmiError -Namespace root/cimv2 -ClientOnly -Property @{ CIMStatusCode = [uint32]3; Message = 'Invalid namespace ' }
+        $script:CimOther = New-Object Microsoft.Management.Infrastructure.CimException($other)
+    }
+    AfterAll { $script:Pl.IsAdmin = $script:WasAdmin }
+    It 'knows a CIM refusal for lack of rights, also inside another exception, and nothing else' {
+        Test-PlCimAccessDenied -Exception $script:CimDenied | Should -BeTrue
+        Test-PlCimAccessDenied -Exception (New-Object System.InvalidOperationException('wrapped', $script:CimDenied)) | Should -BeTrue
+        Test-PlCimAccessDenied -Exception $script:CimOther | Should -BeFalse
+        Test-PlCimAccessDenied -Exception (New-Object System.UnauthorizedAccessException('Access is denied.')) | Should -BeFalse
+        Test-PlCimAccessDenied -Exception $null | Should -BeFalse
+    }
+    It 'answers FW-RULES <Want> when the rules are refused <How>' -ForEach @(
+        @{ How = 'to a standard user'; Admin = $false; Denied = $true; Want = 'NeedsAdmin' }
+        @{ How = 'to an administrator'; Admin = $true; Denied = $true; Want = 'Error' }
+        @{ How = 'for another reason, to a standard user'; Admin = $false; Denied = $false; Want = 'Error' }
+    ) {
+        $script:Pl.IsAdmin = $Admin
+        $script:Throw = $(if ($Denied) { $script:CimDenied } else { $script:CimOther })
+        Mock Get-NetFirewallRule { throw $script:Throw }
+        $items = @(Get-PlInventory -Only @('Network'))
+        $script:Pl.Cache.Remove('FindingIndex')
+        $r = Test-PlInventoryFinding -Check (Get-PlCheckById 'FW-RULES') -Inventory $items
+        $r.Status | Should -Be $Want
+        if ($Want -eq 'NeedsAdmin') {
+            $r.Current | Should -BeExactly 'Run Palisade elevated to evaluate this check'
+            $r.Detail | Should -BeExactly 'Windows lets only administrators read the firewall rules on this PC: Access is denied.'
+            $script:Pl.InvErrors.ContainsKey('FW-RULES') | Should -BeFalse
+        }
+        else {
+            $r.Current | Should -BeExactly 'Not evaluated: part of the inventory could not be read'
+            $r.Detail | Should -BeLike 'Firewall rules could not be read: *'
+        }
+    }
+}

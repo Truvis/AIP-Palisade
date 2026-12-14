@@ -4,6 +4,48 @@ Scope: every feature of Palisade 1.0 (then called Bulwark) and every combination
 
 Tags follow the project convention: [VERIFIED: source], [INFERENCE: basis], [ASSUMPTION: basis], [SPECULATION].
 
+## 1.26.2: 1.23.1 to 1.26.1 tested on Windows 10, and the firewall rules a standard user may not read there
+
+1.23.1 to 1.26.1 had been tested on the Windows 11 test PC only. Asked for: test release v1.26.1 on the Windows 10 test PC, redo there the live checks of each release that apply to Windows 10, and fix what that finds. It found one bug, on Windows 10 only.
+
+### What changed
+
+- R-282 (bug, 1.13.0, Windows 10). Without elevation, FW-RULES said Error, "Not evaluated: part of the inventory could not be read", in every scan on the Windows 10 test PC: "Firewall rules could not be read: Access is denied." Windows 10 lets a standard user read the firewall profiles but not the rules. `Get-NetFirewallRule`, the CIM class `MSFT_NetFirewallRule` and the filters all refuse with a `CimException` whose `NativeErrorCode` is AccessDenied [VERIFIED on the test PC, with `runas /trustlevel:0x20000`, in both editions]. Windows 11 lets standard users read them: FW-RULES is not among the Errors of any scan without elevation on the Windows 11 test PC [VERIFIED: the Errors listed under Checked in 1.24.0, 1.24.1 and 1.24.2]. So the catalog cannot mark the check as one that needs elevation (`admin`), which would hide it from standard users on Windows 11 too.
+  - Now, without elevation, a refusal of that kind (`Test-PlCimAccessDenied`: a `CimException` with `NativeErrorCode` AccessDenied or the CIM status 2, ACCESS_DENIED, also inside another exception) is recorded with `Add-PlInvNeedsAdmin`. `Test-PlInventoryFinding` then answers NeedsAdmin, "Run Palisade elevated to evaluate this check", as a check marked `admin` does, and its detail says that Windows lets only administrators read the firewall rules on this PC (Pester).
+  - Elevated, or for any other failure, the check still says Error, as before (Pester).
+
+### Decided
+
+- PERS-EARLYBOOT says Error without elevation on the Windows 10 test PC, where it had findings on the Windows 11 test PC and so answered with a note. The Early boot place reads the Parameters keys of LmHosts and NSI, which standard users may not read on either Windows, and since 1.24.2 that leaves only its own check unanswered (R-269). With no findings it cannot say Pass, so Error is the answer 1.24.2 chose. Left as it is.
+- `runas /trustlevel:0x20000` takes the Administrators group from the token but leaves its integrity level High [VERIFIED on the test PC: `whoami /groups`]. A standard user's session runs at Medium. The runs below without elevation are the same kind as those of the Windows 11 test PC, so the two compare; a read that Windows allows at High but not at Medium would not show in them.
+
+### Checked
+
+On the Windows 10 test PC: Windows 10 Pro 22H2, build 19045.6466, a VM in a workgroup, run over Remote Desktop.
+
+- Tag v1.26.1 (c3f418a) built with `tools/build.py`: exit 0, 623 checks, 637 functions and 0 findings from every check and harness, the two builds with the same syntax tree (631,805 nodes). `dist/Palisade.ps1` and `dist/Palisade.Source.ps1` came out byte for byte the files of the GitHub release (SHA-256 9df1eb54... and ab4a01f5..., as in its `SHA256SUMS`), and the checkout was left unchanged: the build is reproducible on another PC and the other Windows.
+- The twelve Pester suites of v1.26.1, 6,781 tests, none of them failing:
+  - Elevated: Windows PowerShell 5.1.19041.6456 passed 6,778 and skipped 3; PowerShell 7.7.1 passed 6,779 and skipped 2.
+  - Without elevation (`runas /trustlevel:0x20000`): PowerShell 7 passed 6,778 and skipped 3; Windows PowerShell passed 6,777 and skipped 4. The run of Windows PowerShell also took in the four tests written for R-282 below, against the build without the fix: the two that need the fix failed, and the other two passed.
+
+  The counts are those of the Windows 11 test PC for 1.26.0 and 1.26.1, test for test.
+- Full scans of v1.26.1, elevated and without elevation, in Windows PowerShell 5.1 and PowerShell 7.2.24, 7.4.22, 7.5.13, 7.6.11 and 7.7.1:
+  - Elevated: the same 623 answers in all six, 296 Fail, 227 Pass, 78 N/A, 12 Warn, 10 Info and no Error. Every N/A gives its reason. The inventories, 2,396 to 2,401 items, differ only in the processes.
+  - Without elevation: the same 623 answers in all six, 279 Fail, 170 Pass, 76 N/A, 71 that need elevation, 12 Info, 9 Warn and 6 Error. The 6 Errors name what they could not read: PERS-IFEO and PERS-ASEP the key of `DefenderAgentScan.exe` (and, for PERS-ASEP, `Fax\Device Providers`); PERS-POLICY the Policy Manager key of Defender; PERS-REGHIDE the 57 keys its walk could not open; PERS-EARLYBOOT the LmHosts and NSI keys (see Decided); FW-RULES the firewall rules (R-282). The first four are the four Errors of the Windows 11 test PC.
+- Against 1.23.0, the release before on this PC, scanned again the same day in the same six:
+  - Elevated: one difference, NET-WPRANK, new in 1.24.0, N/A with its reason (it needs Windows 11 24H2). The text of four answers changed as 1.24.0 meant it to: AV-AMSIPROV says whether its DLL is on disk, EXEC-VBSCRIPT and PRIV-ADMINPROT say more in their reason, and RA-RDPLOCKDISC names 21H2 as its first release.
+  - Without elevation: 30 Errors became 6. 22 checks of the Persistence and Hiding parts went from Error to Pass, and PERS-TASKS and RA-RMM from Error to Info, "No findings in what a standard user can see" (R-268, R-269, R-272).
+- `-About` of the release build, in both editions, prints `Feedback : Send all bugs, feedback, comments and questions to truvis.thornton@truv.is.`, and the script help has the line (1.26.1).
+- Live, elevated, in both shells, with scripts outside the repository written again here:
+  - PRIV-SVCACL (1.25.0, R-274): a service that starts only on demand, hosted by `svchost.exe` in a group that is not registered, run as LocalSystem, its DLL a text file in a new folder under ProgramData that BUILTIN\Users may change. With the DLL there, Fail, High, "Service DLL file is writable by standard users"; with it gone, Fail, High, naming the folder; with the service disabled, Pass; after removing the service and the folder, Pass, and nothing left. The build of 1.24.2 passed the check with the DLL there and with it gone.
+  - PERS-POLICY (1.24.1, R-265): as the PC is, Pass; with an empty key under `HKCU\Software\Policies` that only SYSTEM may open, Pass, naming the key and saying that no policy the check judges is read there; with a second such key below `HKCU\Software\Policies\Microsoft\Windows\System`, which a rule names, Error, naming that key; with both removed, and the `System` key the test had made, Pass again.
+- The speed of 1.26.0, timed against 1.25.0 in the same session, elevated, two rounds each: a full scan in Windows PowerShell 5.1 went from 71.6 to 56.9 seconds (21% less), and in PowerShell 7.7.1 from 40.0 to 36.0 seconds (10% less). Both builds gave the same status for each of the 623 checks.
+- `tools/measure_window.ps1` after a real scan, in Windows PowerShell 5.1, at the three sizes, with every tab drawn (`-DrawTo`): no column narrower than its width at any size, the Check column 226 pixels at 1340 by 860. Rows wholly in view at 1340 by 860, 1100 by 720 and 1000 by 640: Hardening profiles 3, 3, 3; Top findings 8, 5, 3; Security settings 10, 7, 4; Quick hardening 18, 13, 9; Running & persistence 10, 7, 5. That is the table of 1.26.0, or one row more where Windows 10 draws its text a little smaller.
+- The VM kit of v1.26.1 (`tools/vm_test.ps1 -BitsJob`, started with `-File` in Windows PowerShell 5.1 as 1.23.1 made possible), with PowerShell 7.2.24, 7.4.22, 7.5.13 and 7.6.11: the same 623 answers in each PowerShell, the same as the scans above, and 0 problems from `tools/compare_vm.py`. By itself PowerShell 7 loads ConfigDefender and AppLocker through the compatibility layer on this PC; with Palisade the firewall, mitigation and BITS values are those of Windows PowerShell in every version. The BITS job was removed.
+- A scan in PowerShell 7.7.1 with every Windows module Palisade reads forced through the compatibility layer first (ProcessMitigations cannot be proxied, as on Windows 11) gave the 623 answers of Windows PowerShell; the inventories differ only in the processes.
+- Not redone: the live detections and settings of 1.23.1 and 1.24.0 (`Test-Palisade120Detections.ps1`, `scenarios-120.psd1`, `scenarios-124.psd1`), which are on the Windows 11 test PC and not in the repository, and which test Windows 11 places and settings; and the false positives of 1.23.1, which are on Windows 11 26H2.
+- With R-282, at this commit: `tools/build.py` exit 0, 623 checks, 639 functions and 0 findings from every check and harness, the two builds with the same syntax tree (632,751 nodes); `tests/combo_harness.py` 0 problems. The twelve Pester suites, 6,785 tests (the 6,781 of v1.26.1 and four for R-282), none failing: elevated, Windows PowerShell 5.1 passed 6,782 and skipped 3, PowerShell 7.7.1 passed 6,783 and skipped 2; without elevation, Windows PowerShell passed 6,781 and skipped 4, PowerShell 7 passed 6,782 and skipped 3. Full scans in the six versions: without elevation the same 623 answers in each, and against v1.26.1 one difference, FW-RULES from Error to NeedsAdmin, "Windows lets only administrators read the firewall rules on this PC: Access is denied." (5 Errors left); elevated the same 623 answers in each, and no difference from v1.26.1.
+
 ## 1.26.1: where to send bugs and feedback
 
 Asked for after 1.26.0: the About window should say to send all bugs, feedback, comments and questions to truvis.thornton@truv.is.

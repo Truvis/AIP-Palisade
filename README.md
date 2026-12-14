@@ -851,7 +851,7 @@ Since 1.10.1 most releases have also been tested on Windows before they were mer
 
 | Test PC | Windows | PowerShell | Releases tested there |
 |---|---|---|---|
-| A VM in a workgroup, run elevated over Remote Desktop | Windows 10 Pro 22H2, build 19045 | Windows PowerShell 5.1 and PowerShell 7.7.1 from the Microsoft Store; from 1.23.0 also 7.2.24, 7.4.22, 7.5.13 and 7.6.11 | 1.10.1 to 1.14.0, 1.20.0, 1.22.0, 1.23.0 |
+| A VM in a workgroup, run elevated over Remote Desktop | Windows 10 Pro 22H2, build 19045 | Windows PowerShell 5.1 and PowerShell 7.7.1 from the Microsoft Store; from 1.23.0 also 7.2.24, 7.4.22, 7.5.13 and 7.6.11 | 1.10.1 to 1.14.0, 1.20.0, 1.22.0, 1.23.0, 1.23.1 to 1.26.2 |
 | A VM in a workgroup (QEMU with a BIOS, so no Secure Boot, TPM or VBS) | Windows 11 Enterprise 24H2, build 26100 | Windows PowerShell 5.1 and PowerShell 7.7.1 | 1.16.0 |
 | The same VM, upgraded | Windows 11 Enterprise 26H2, build 26300 | Windows PowerShell 5.1, and PowerShell 7.2.24, 7.4.22, 7.5.13, 7.6.11 and 7.7.1 | 1.23.1 to 1.26.1 |
 
@@ -880,6 +880,7 @@ On any other kind of PC, start on a VM you can throw away: run the Pester suites
 
 | Version | What it brought |
 |---|---|
+| 1.26.2 | 1.23.1 to 1.26.1 tested on Windows 10, and `FW-RULES` says it needs elevation where Windows 10 lets only administrators read the firewall rules |
 | 1.26.1 | The About window, its text, `-About` and the script help say where to send bugs, feedback, comments and questions |
 | 1.26.0 | A scan that takes 31% less time in Windows PowerShell 5.1 and 19% less in PowerShell 7, and a window whose lists stay readable at any size |
 | 1.25.0 | `PRIV-SVCACL` also checks the DLL that the service host runs for a service, not only the service host |
