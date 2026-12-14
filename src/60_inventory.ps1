@@ -3130,7 +3130,14 @@ function Get-PlInvNetwork {
     }
     catch {
         Write-PlLog ('Firewall rule enumeration failed: ' + $_.Exception.Message) 'Warn'
-        Add-PlInvError -CheckIds @('FW-RULES') -Message ('Firewall rules could not be read: ' + $_.Exception.Message)
+        # Windows 10 lets a standard user read the firewall profiles but not the rules: every rule query is
+        # refused with "Access is denied" (a CimException, AccessDenied) [tested on Windows 10 22H2 with
+        # runas /trustlevel:0x20000]. Windows 11 lets them read the rules. Without elevation that refusal is
+        # what NeedsAdmin says, not an Error.
+        if (-not $script:Pl.IsAdmin -and (Test-PlCimAccessDenied -Exception $_.Exception)) {
+            Add-PlInvNeedsAdmin -CheckIds @('FW-RULES') -Message ('Windows lets only administrators read the firewall rules on this PC: ' + $_.Exception.Message.Trim())
+        }
+        else { Add-PlInvError -CheckIds @('FW-RULES') -Message ('Firewall rules could not be read: ' + $_.Exception.Message) }
     }
 }
 
@@ -3669,6 +3676,39 @@ function Add-PlIfeoUnread {
     Add-PlInvError -CheckIds $CheckIds -Message ('The key {0} could not be read: {1}' -f $Path, $why)
 }
 
+function Test-PlCimAccessDenied {
+    <#
+    .SYNOPSIS
+        Says whether an exception is a CIM query that Windows refused for lack of rights (Access is denied).
+    .PARAMETER Exception
+        The exception that a cmdlet over CIM threw.
+    #>
+    param($Exception)
+    for ($e = $Exception; $null -ne $e; $e = $e.InnerException) {
+        # NativeErrorCode AccessDenied, or StatusCode 2: CIM_ERR_ACCESS_DENIED of the CIM status codes (DSP0200).
+        if ($e.GetType().FullName -eq 'Microsoft.Management.Infrastructure.CimException' -and ([string]$e.NativeErrorCode -eq 'AccessDenied' -or [int]$e.StatusCode -eq 2)) { return $true }
+    }
+    return $false
+}
+
+function Add-PlInvNeedsAdmin {
+    <#
+    .SYNOPSIS
+        Records that Windows lets only administrators read a part of the inventory, for the checks that depend
+        on it: without elevation they answer NeedsAdmin, as a check marked admin in the catalog does.
+    .DESCRIPTION
+        For a part whose rights differ by Windows release, so that the catalog cannot mark the check (FW-RULES:
+        the firewall rules, refused to standard users on Windows 10). Test-PlInventoryFinding reads it.
+    .PARAMETER CheckIds
+        Ids of the checks that depend on the part.
+    .PARAMETER Message
+        What Windows refused.
+    #>
+    param([string[]]$CheckIds, [string]$Message)
+    if ($null -eq $script:Pl.InvNeedsAdmin) { $script:Pl.InvNeedsAdmin = (New-PlMap) }
+    foreach ($id in @($CheckIds)) { if ($id) { $script:Pl.InvNeedsAdmin[$id] = $Message } }
+}
+
 function Add-PlInvNote {
     <#
     .SYNOPSIS
@@ -3790,6 +3830,7 @@ function Get-PlInventory {
     }
     $script:Pl.InvErrors = (New-PlMap)
     $script:Pl.InvNotes = (New-PlMap)
+    $script:Pl.InvNeedsAdmin = (New-PlMap)
     $script:Pl.SlowMatchMs = 0
     $script:Pl.Cache.Remove('FindingIndex')
     $items = New-Object System.Collections.Generic.List[object]

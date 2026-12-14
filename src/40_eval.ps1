@@ -2557,6 +2557,10 @@ function Test-PlInventoryFinding {
     $hits = @()
     if ($null -ne $found) { $hits = @($found | Sort-Object -Property SevRank -Descending) }
     if ($hits.Count -eq 0) {
+        # Only administrators may read the part on this PC (Add-PlInvNeedsAdmin): said as for a check marked admin.
+        if (-not $script:Pl.IsAdmin -and $null -ne $script:Pl.InvNeedsAdmin -and $script:Pl.InvNeedsAdmin.ContainsKey($id)) {
+            return (New-PlEval 'NeedsAdmin' 'Run Palisade elevated to evaluate this check' ((@([string]$script:Pl.InvNeedsAdmin[$id]) + @($errs) + @($notes | Where-Object { $_ })) -join "`r`n"))
+        }
         if ($errs.Count -gt 0) { return (New-PlEval 'Error' 'Not evaluated: part of the inventory could not be read' ((@($errs) + @($notes | Where-Object { $_ })) -join "`r`n")) }
         if (-not $script:Pl.IsAdmin -and $script:PlUserViewChecks -contains $id) {
             $seen = 'Without elevation, scheduled tasks and command lines of other accounts are not visible. Run Palisade as administrator for a complete answer.'

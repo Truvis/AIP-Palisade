@@ -270,7 +270,7 @@
     Show the version, the build, the SHA-256 of the file and where the journal and the reports are kept.
 
 .NOTES
-    Version : 1.26.1
+    Version : 1.26.2
     Copyright (c) 2026 TRUValue Information Security
     License : MIT License
     Website : https://truv.is
@@ -360,7 +360,7 @@ if ($PSVersionTable.PSEdition -ne 'Core' -and $env:PSModulePath) {
     $plModulePath = Get-PlDesktopModulePath -Path $env:PSModulePath -ShellHome $PSHOME
     if ($plModulePath -ne $env:PSModulePath) { $script:PlModulePathWas = $env:PSModulePath; $env:PSModulePath = $plModulePath }
 }
-$script:PlVersion = '1.26.1'
+$script:PlVersion = '1.26.2'
 $script:PlToolName = 'Palisade'
 $script:PlCompany = 'TRUValue Information Security'
 $script:PlCopyrightYear = '2026'
@@ -6920,6 +6920,7 @@ function Initialize-PlState {
         SlowMatchMs   = 0
         InvErrors     = (New-PlMap)
         InvNotes      = (New-PlMap)
+        InvNeedsAdmin = (New-PlMap)
         SnapshotUnread = (New-PlMap)
         StartupNotes  = (New-Object System.Collections.Generic.List[string])
         Utf8NoBom     = (New-Object System.Text.UTF8Encoding($false))
@@ -11089,6 +11090,9 @@ function Test-PlInventoryFinding {
     $hits = @()
     if ($null -ne $found) { $hits = @($found | Sort-Object -Property SevRank -Descending) }
     if ($hits.Count -eq 0) {
+        if (-not $script:Pl.IsAdmin -and $null -ne $script:Pl.InvNeedsAdmin -and $script:Pl.InvNeedsAdmin.ContainsKey($id)) {
+            return (New-PlEval 'NeedsAdmin' 'Run Palisade elevated to evaluate this check' ((@([string]$script:Pl.InvNeedsAdmin[$id]) + @($errs) + @($notes | Where-Object { $_ })) -join "`r`n"))
+        }
         if ($errs.Count -gt 0) { return (New-PlEval 'Error' 'Not evaluated: part of the inventory could not be read' ((@($errs) + @($notes | Where-Object { $_ })) -join "`r`n")) }
         if (-not $script:Pl.IsAdmin -and $script:PlUserViewChecks -contains $id) {
             $seen = 'Without elevation, scheduled tasks and command lines of other accounts are not visible. Run Palisade as administrator for a complete answer.'
@@ -14510,7 +14514,10 @@ function Get-PlInvNetwork {
     }
     catch {
         Write-PlLog ('Firewall rule enumeration failed: ' + $_.Exception.Message) 'Warn'
-        Add-PlInvError -CheckIds @('FW-RULES') -Message ('Firewall rules could not be read: ' + $_.Exception.Message)
+        if (-not $script:Pl.IsAdmin -and (Test-PlCimAccessDenied -Exception $_.Exception)) {
+            Add-PlInvNeedsAdmin -CheckIds @('FW-RULES') -Message ('Windows lets only administrators read the firewall rules on this PC: ' + $_.Exception.Message.Trim())
+        }
+        else { Add-PlInvError -CheckIds @('FW-RULES') -Message ('Firewall rules could not be read: ' + $_.Exception.Message) }
     }
 }
 function Get-PlEolFinding {
@@ -14883,6 +14890,18 @@ function Add-PlIfeoUnread {
     Write-PlLog ('Key {0} could not be read: {1}' -f $Path, $why) 'Warn'
     Add-PlInvError -CheckIds $CheckIds -Message ('The key {0} could not be read: {1}' -f $Path, $why)
 }
+function Test-PlCimAccessDenied {
+    param($Exception)
+    for ($e = $Exception; $null -ne $e; $e = $e.InnerException) {
+        if ($e.GetType().FullName -eq 'Microsoft.Management.Infrastructure.CimException' -and ([string]$e.NativeErrorCode -eq 'AccessDenied' -or [int]$e.StatusCode -eq 2)) { return $true }
+    }
+    return $false
+}
+function Add-PlInvNeedsAdmin {
+    param([string[]]$CheckIds, [string]$Message)
+    if ($null -eq $script:Pl.InvNeedsAdmin) { $script:Pl.InvNeedsAdmin = (New-PlMap) }
+    foreach ($id in @($CheckIds)) { if ($id) { $script:Pl.InvNeedsAdmin[$id] = $Message } }
+}
 function Add-PlInvNote {
     param([string[]]$CheckIds, [string]$Message)
     if ($null -eq $script:Pl.InvNotes) { $script:Pl.InvNotes = (New-PlMap) }
@@ -14951,6 +14970,7 @@ function Get-PlInventory {
     }
     $script:Pl.InvErrors = (New-PlMap)
     $script:Pl.InvNotes = (New-PlMap)
+    $script:Pl.InvNeedsAdmin = (New-PlMap)
     $script:Pl.SlowMatchMs = 0
     $script:Pl.Cache.Remove('FindingIndex')
     $items = New-Object System.Collections.Generic.List[object]
