@@ -272,7 +272,7 @@ PowerShell could not be run where Palisade was built, so the build checks what i
 
 ## Screenshots
 
-The pictures of the main window are Palisade 1.26.0 on a Windows 11 Enterprise 26H2 VM, run elevated: its real window after a real scan of that PC, drawn to images in Light and, last, in four of the dark themes. The review, details, About and Export report windows are Palisade 1.14.0 on a Windows 10 Pro 22H2 VM; their layout has not changed since. No Apply button was pressed for any of them, and for the comparison two policy values were set after the reference was saved and removed after the picture. Both VMs are test machines without a TPM, and the Windows 10 one has Defender cloud protection and Tamper Protection off, so several findings are real ones. The names of the PCs and of the signed-in users were written as PC-01 and user before each picture was taken.
+These are Palisade 1.26.0 on a Windows 11 Enterprise 26H2 VM, run elevated over Remote Desktop: its real windows after a real scan of that PC, drawn to images in Light and, last, in four of the dark themes. No Apply button was pressed: each dialog was opened, drawn and closed. For the comparison, two policy values were set after the reference was saved and removed after the picture. The VM is a test machine without a TPM, so several findings are real ones. The names of the PC and of the signed-in user were written as PC-01 and user before each picture was taken.
 
 **Overview.** The posture score of the curated checks, compliance with the Microsoft baseline (15% on a PC that never had it applied), and counts of failing, warning, flagged and not-default items. The profile list shows every built-in profile and profile file with how many of its checks the last scan found not passing; Preview changes, above it, opens the review. Each top finding starts with its Hardened box.
 
@@ -288,13 +288,13 @@ The pictures of the main window are Palisade 1.26.0 on a Windows 11 Enterprise 2
 
 **Running & persistence.** The inventory, filtered to what the scan flagged (Low and above) that is not part of a default Windows. On this VM the test tools score highest: the unsigned Git programs that ran the tests, started with an execution policy bypass. The OneDrive entry in the Run key, selected, runs from a user AppData folder; the detail pane lists its reasons and the one action Palisade offers for it, which the Action list holds too.
 
-![Running and persistence tab, filtered to drivers](docs/screens/Palisade-4-running-persistence.png)
+![Running and persistence tab, filtered to flagged items](docs/screens/Palisade-4-running-persistence.png)
 
 **Changes.** The journal, batch by batch, with its integrity status ("hash chain intact" over 166 entries). The selected batch put back the four WSL policy values a test of `EXEC-WSLKERNEL` had set: for each, the value before, the value written, the value read back and the result. Restore, Replay and Export work on the selected batches or entries; the buttons on the right work on the journal as a whole.
 
 ![Changes tab with the hash-chained journal](docs/screens/Palisade-5-changes-journal.png)
 
-**Review.** Nothing is written before this dialog. Previewing the Essential profile on this PC proposes two changes, both to Defender cloud protection; selecting a row shows what it does and its side effects. A System Restore point can be created first.
+**Review.** Nothing is written before this dialog. Previewing the Essential profile on this PC proposes 80 changes and selects them all: Defender and attack surface reduction rules, firewall logging, legacy name resolution and more. The first, `AV-PUA`, is selected: Defender's blocking of potentially unwanted apps would go from Audit (2) to Enabled (1), and the pane below says what it does and its side effects. A System Restore point can be created first.
 
 ![Review dialog of the Essential profile](docs/screens/Palisade-6-review-dialog.png)
 
@@ -302,13 +302,13 @@ The pictures of the main window are Palisade 1.26.0 on a Windows 11 Enterprise 2
 
 ![Compare with reference tab](docs/screens/Palisade-7-compare-with-reference.png)
 
-**Microsoft Security Baseline review.** Applying the baseline profile proposes 262 changes and selects them all. `MSB-10537`, selected at the bottom, makes Windows ignore local firewall rules on networks of the Public profile; this session runs at the console, so it is ticked. Over Remote Desktop it starts unticked with LOCKOUT RISK, because the rule the session came in on would be ignored. A value someone already configured starts unticked too, because it may be stricter than the baseline, for example from CIS or a STIG.
+**Microsoft Security Baseline review.** Applying the baseline profile proposes 364 changes and selects 363. `MSB-10537`, selected, makes Windows ignore local firewall rules on networks of the Public profile. This session came in over Remote Desktop, so it starts unticked with LOCKOUT RISK: the rule the session came in on would be ignored. At the console it starts ticked. A value someone already configured starts unticked too, because it may be stricter than the baseline, for example from CIS or a STIG.
 
 ![Review of the Microsoft Security Baseline profile](docs/screens/Palisade-8-baseline-review.png)
 
-**Details and actions.** Every row of every list opens this window (a double-click, Enter or Alt+Enter, the right-click menu or Details and actions): the state now, the recommended value and the Windows default, every command that applies to the row with what it would write, and the full description. `AV-MAPS` here: cloud protection is Disabled (0), so both commands would write Advanced (2), which is the recommended value and the Windows default; each opens a review first.
+**Details and actions.** Every row of every list opens this window (a double-click, Enter or Alt+Enter, the right-click menu or Details and actions): the state now, the recommended value and the Windows default, every command that applies to the row with what it would write, and the full description. `NET-LLMNR` here: its policy is not set, so LLMNR is on, as Windows ships it. Set to the recommended value would write `EnableMulticast` = 0 to the DNS client policy and opens a review first; Set to the Windows default is greyed, as the setting is already there.
 
-![Details window of AV-MAPS](docs/screens/Palisade-9-details-window.png)
+![Details window of NET-LLMNR](docs/screens/Palisade-9-details-window.png)
 
 **About.** The copyright and license under the title, as in the About box of the AIP Linux Control Panel; then the version and build, the website, the contact address and GitHub, the file and its SHA-256 to compare with a release, PowerShell, Windows, the session, the theme, what is inside, where the data is kept, the everyday command lines for this copy, and the notices. `-About` prints these facts on the command line.
 

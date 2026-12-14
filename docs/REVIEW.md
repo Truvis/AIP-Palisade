@@ -51,7 +51,7 @@ Two things were asked for after 1.25.0: performance work, and a window that is c
   - the signatures of the running processes.
 - The DISM lists are started only elevated, as before, and only when the scan has a check that reads one of them.
 - The window keeps its default size, 1340 by 860, and its minimum, 1000 by 640. At the minimum, Security settings shows four rows and scrolls sideways.
-- The review, details, About and Export report windows did not change, and neither did their pictures from 1.14.0 on Windows 10.
+- The review, details, About and Export report windows did not change. Their pictures, from 1.14.0 on Windows 10, were drawn again on Windows 11 after the release, while the Remote Desktop session was connected: without a display Windows draws nothing. No button of a dialog was pressed; each was built as Palisade builds it, shown off screen, drawn and closed.
 - 1.26.0 rather than 1.25.1: the window's layout changed, as in 1.14.0.
 
 ### Checked
