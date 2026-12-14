@@ -940,7 +940,7 @@ chk('PRIV-UNQUOTED', 'PRIV', 'No exploitable unquoted service paths', 'High', ['
     basis='INFERENCE: path-interception analysis in the inventory engine')
 chk('PRIV-SVCACL', 'PRIV', 'Service executables not writable by standard users', 'Critical', ['T1574.010'],
     'If a standard user can modify a service binary (or its DLL), they can replace it and run code as the service account at the next start.',
-    'No service binary grants write to Users/Authenticated Users/Everyone', 'Windows binaries are TrustedInstaller-owned', 'None',
+    'No service binary, and no DLL the service host runs for a service, grants write to Users/Authenticated Users/Everyone', 'Windows binaries are TrustedInstaller-owned', 'None',
     'Read-only. Fix the file ACL or reinstall the vendor software.', N, eval_='Test-PlInventoryFinding', stage='Post', admin=True,
     basis='INFERENCE: NTFS ACL inspection in the inventory engine')
 chk('PRIV-PATHACL', 'PRIV', 'System PATH directories not writable by standard users', 'High', ['T1574.007', 'T1574.001'],

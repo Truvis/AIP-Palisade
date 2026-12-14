@@ -1160,14 +1160,16 @@ function Add-PlWritableChecks {
         Id of the catalog check this belongs to.
     .PARAMETER What
         Short description of the item for the finding text.
+    .PARAMETER Noun
+        What the file is, in the finding text: binary, or file for a DLL named in What (1.25.0).
     #>
-    param($Item, [string]$Exe, [string]$CheckId, [string]$What)
+    param($Item, [string]$Exe, [string]$CheckId, [string]$What, [string]$Noun = 'binary')
     if (-not $Exe -or -not $Exe.Contains('\') -or -not (Test-PlPathChars -Path $Exe)) { return }
     $cls = Get-PlPathClass -Path $Exe
     if ($cls -eq 'System') { return }
     if (Test-PlOnDisk -Path $Exe) {
         if (Test-PlUserWritable -Path $Exe -CheckIds @($CheckId)) {
-            Set-PlInvMinSeverity $Item 'High' ($What + ' binary is writable by standard users (privilege escalation)')
+            Set-PlInvMinSeverity $Item 'High' ($What + ' ' + $Noun + ' is writable by standard users (privilege escalation)')
             Add-PlFinding $Item $CheckId
             return
         }
@@ -1179,6 +1181,34 @@ function Add-PlWritableChecks {
         Set-PlInvMinSeverity $Item $sev ($What + ' folder is writable by standard users (binary replacement / DLL planting): ' + $dir)
         Add-PlFinding $Item $CheckId
     }
+}
+
+function Test-PlServiceAclChecked {
+    <#
+    .SYNOPSIS
+        Returns $true when PRIV-SVCACL checks the files of a service: it is not disabled and runs as a
+        privileged account.
+    .PARAMETER Service
+        A row of the service table (Get-PlServiceTable).
+    #>
+    param($Service)
+    return ([string]$Service.StartMode -ne 'Disabled' -and (Test-PlPrivilegedAccount -Account ([string]$Service.StartName)))
+}
+
+function Get-PlServiceDllFor {
+    <#
+    .SYNOPSIS
+        Returns the checks the DLL of a hosted service is read for: those that judge what the service runs.
+    .DESCRIPTION
+        PERS-SERVICES and RA-RMM rate the DLL (1.24.2), and PRIV-SVCACL checks it when it checks the service
+        at all (1.25.0).
+    .PARAMETER Service
+        A row of the service table (Get-PlServiceTable).
+    #>
+    param($Service)
+    $ids = @('PERS-SERVICES', 'RA-RMM')
+    if (Test-PlServiceAclChecked -Service $Service) { $ids += 'PRIV-SVCACL' }
+    return $ids
 }
 
 function Test-PlServiceHostImage {
@@ -1206,13 +1236,11 @@ function Get-PlInvServices {
         Lists services with scoring, signatures and disable actions.
     #>
     $svc = @((Get-PlServiceTable).Values)
-    # The DLL of a hosted service is read for the checks that rate what the service runs (1.24.2): a Parameters
-    # key that denies reading leaves those unanswered, not PRIV-UNQUOTED, which reads the image path, or
-    # PRIV-SVCACL, which checks the image and its folder.
-    $dllFor = @('PERS-SERVICES', 'RA-RMM')
+    # The DLL of a hosted service is read for the checks that judge what the service runs (Get-PlServiceDllFor):
+    # a Parameters key that denies reading leaves those unanswered, not PRIV-UNQUOTED, which reads the image path.
     Invoke-PlSignaturePrefetch -Paths @(foreach ($s in $svc) {
             $e = Resolve-PlBarePath (Get-PlExecutablePath -Command ([string]$s.PathName))
-            if (Test-PlServiceHostImage -Path $e) { Invoke-PlReadFor -CheckIds $dllFor -Body { Get-PlServiceDll -Name ([string]$s.Name) } } else { $e }
+            if (Test-PlServiceHostImage -Path $e) { Invoke-PlReadFor -CheckIds (Get-PlServiceDllFor -Service $s) -Body { Get-PlServiceDll -Name ([string]$s.Name) } } else { $e }
         })
     $i = 0
     foreach ($s in $svc) {
@@ -1228,7 +1256,7 @@ function Get-PlInvServices {
         # program in another folder read as a Windows component.
         $lookalike = $false
         if (Test-PlServiceHostImage -Path $exe) {
-            $dll = Invoke-PlReadFor -CheckIds $dllFor -Body { Get-PlServiceDll -Name $name }
+            $dll = Invoke-PlReadFor -CheckIds (Get-PlServiceDllFor -Service $s) -Body { Get-PlServiceDll -Name $name }
             if ($dll) { $path = $dll; $hosted = ' (svchost-hosted ' + $dll + ')' }
         }
         elseif ([string]::Equals((Get-PlLeafName -Path $exe), 'svchost.exe', [StringComparison]::OrdinalIgnoreCase)) { $lookalike = $true }
@@ -1251,7 +1279,12 @@ function Get-PlInvServices {
             else { Set-PlInvMinSeverity $it 'Low' 'Unquoted service path containing spaces' }
             Add-PlFinding $it 'PRIV-UNQUOTED'
         }
-        if ($active -and (Test-PlPrivilegedAccount -Account $s.StartName)) { Add-PlWritableChecks -Item $it -Exe $exe -CheckId 'PRIV-SVCACL' -What 'Service' }
+        if (Test-PlServiceAclChecked -Service $s) {
+            Add-PlWritableChecks -Item $it -Exe $exe -CheckId 'PRIV-SVCACL' -What 'Service'
+            # The service host runs the DLL of a hosted service as the service account (1.25.0): before, only the
+            # service host was checked, which is part of Windows, so a DLL standard users can change was missed.
+            if ($path -ne $exe) { Add-PlWritableChecks -Item $it -Exe $path -CheckId 'PRIV-SVCACL' -What 'Service DLL' -Noun 'file' }
+        }
         if ($it.Origin -eq 'Missing' -and $active) { $it.ReasonList.Add('Service binary is missing') }
         $it.NonDefault = ($it.Origin -ne 'Windows')
         if ($it.NonDefault -and $it.Score -ge 15) { Add-PlFinding $it 'PERS-SERVICES' }
@@ -1278,7 +1311,7 @@ function Get-PlInvServices {
         $exe = Resolve-PlBarePath (Get-PlExecutablePath -Command $u.Image)
         $path = $exe
         if (Test-PlServiceHostImage -Path $exe) {
-            $dll = Invoke-PlReadFor -CheckIds $dllFor -Body { Get-PlServiceDll -Name $u.Name }
+            $dll = Invoke-PlReadFor -CheckIds @('PERS-SERVICES', 'RA-RMM') -Body { Get-PlServiceDll -Name $u.Name }
             if ($dll) { $path = $dll }
         }
         $it = New-PlInvItem -Kind 'Service' -Name ($u.Name + ' (not listed by the service manager)') -Path $path -Command $u.Image -Location $u.Key

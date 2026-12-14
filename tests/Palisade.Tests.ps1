@@ -2639,7 +2639,7 @@ Describe 'A key a part could not read leaves only the checks it was read for (1.
         $null = @(Get-PlInventory -Only @('Hiding'))
         @($script:Pl.InvErrors.Keys | Sort-Object) | Should -Be @('PERS-EARLYBOOT', 'RA-RMM')
     }
-    It 'leaves PRIV-UNQUOTED and PRIV-SVCACL answered when the DLL of a hosted service could not be read' -Tag 'Windows' -Skip:($env:OS -ne 'Windows_NT') {
+    It 'leaves PRIV-UNQUOTED answered when the DLL of a hosted service could not be read, and PRIV-SVCACL when it does not check the service (1.25.0)' -Tag 'Windows' -Skip:($env:OS -ne 'Windows_NT') {
         $script:SvcHostCmd = ([string]$env:SystemRoot).TrimEnd('\') + '\system32\svchost.exe -k LocalService -p'
         Mock Get-PlServiceTable { $t = New-PlMap; $t['NSI'] = [pscustomobject]@{ Name = 'nsi'; DisplayName = 'Network Store Interface Service'; PathName = $script:SvcHostCmd; StartMode = 'Auto'; State = 'Running'; StartName = 'NT Authority\LocalService'; ProcessId = 0 }; return $t }
         Mock Get-PlUnlistedServices { return }
@@ -2651,9 +2651,14 @@ Describe 'A key a part could not read leaves only the checks it was read for (1.
         $script:Pl.IsAdmin = $true
         $items = @(Get-PlInventory -Only @('Services'))
         $items.Count | Should -Be 1
-        @($script:Pl.InvErrors.Keys | Sort-Object) | Should -Be @('PERS-SERVICES', 'RA-RMM')
+        # nsi runs as LocalService and starts: PRIV-SVCACL checks the DLL it runs (1.25.0).
+        @($script:Pl.InvErrors.Keys | Sort-Object) | Should -Be @('PERS-SERVICES', 'PRIV-SVCACL', 'RA-RMM')
         @($script:Pl.InvErrors['PERS-SERVICES']) | Should -Be @($said) -Because 'read once for the signatures and once for the item: one key'
         $script:Pl.ReadFor | Should -BeNullOrEmpty
+        # Disabled, it is not checked for PRIV-SVCACL, and its DLL is read for the rating alone.
+        Mock Get-PlServiceTable { $t = New-PlMap; $t['NSI'] = [pscustomobject]@{ Name = 'nsi'; DisplayName = 'Network Store Interface Service'; PathName = $script:SvcHostCmd; StartMode = 'Disabled'; State = 'Stopped'; StartName = 'NT Authority\LocalService'; ProcessId = 0 }; return $t }
+        $null = @(Get-PlInventory -Only @('Services'))
+        @($script:Pl.InvErrors.Keys | Sort-Object) | Should -Be @('PERS-SERVICES', 'RA-RMM')
         # A key read for the whole part still marks every check of the part.
         Mock Get-PlUnlistedServices { Add-PlRegUnread -Path 'HKLM\SYSTEM\CurrentControlSet\Services\Other' -ErrorRecord $script:Denied }
         $null = @(Get-PlInventory -Only @('Services'))
@@ -2728,6 +2733,64 @@ Describe 'A key a part could not read leaves only the checks it was read for (1.
             }
         }
         [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey($sub) | Should -BeNullOrEmpty -Because 'the test leaves nothing behind'
+    }
+}
+
+Describe 'PRIV-SVCACL checks the DLL the service host runs for a service (1.25.0)' -Tag 'Windows' -Skip:($env:OS -ne 'Windows_NT') {
+    BeforeAll {
+        $script:SvcHostImage = ([string]$env:SystemRoot).TrimEnd('\') + '\system32\svchost.exe'
+    }
+    BeforeEach {
+        Initialize-PlState
+        Mock Write-PlLog { return }
+        Mock Get-PlUnlistedServices { return }
+        Mock Invoke-PlSignaturePrefetch { return }
+        Mock Get-PlSignatureInfo { [pscustomobject]@{ Origin = 'ThirdParty'; Signer = 'Vendor'; Status = 'Valid'; Company = 'Vendor' } }
+        Mock Get-PlServiceDll { $script:Dll }
+        Mock Test-PlOnDisk { $script:OnDisk -contains $Path }
+        Mock Test-PlUserWritable { $script:Writable -contains $Path }
+    }
+    It '<What>' -TestCases @(
+        @{ What = 'flags a DLL standard users can change, as High'; Dll = 'C:\ProgramData\Vendor\svc.dll'; OnDisk = @('C:\ProgramData\Vendor\svc.dll', 'C:\ProgramData\Vendor'); Writable = @('C:\ProgramData\Vendor\svc.dll'); Sev = 'High'; Why = 'Service DLL file is writable by standard users (privilege escalation)' }
+        @{ What = 'flags a DLL in a folder standard users can write to, as Medium'; Dll = 'C:\ProgramData\Vendor\svc.dll'; OnDisk = @('C:\ProgramData\Vendor\svc.dll', 'C:\ProgramData\Vendor'); Writable = @('C:\ProgramData\Vendor'); Sev = 'Medium'; Why = 'Service DLL folder is writable by standard users (binary replacement / DLL planting): C:\ProgramData\Vendor' }
+        @{ What = 'flags a missing DLL whose folder standard users can write to, as High'; Dll = 'C:\ProgramData\Vendor\svc.dll'; OnDisk = @('C:\ProgramData\Vendor'); Writable = @('C:\ProgramData\Vendor'); Sev = 'High'; Why = 'Service DLL folder is writable by standard users (binary replacement / DLL planting): C:\ProgramData\Vendor' }
+        @{ What = 'passes a DLL standard users cannot change'; Dll = 'C:\Program Files\Vendor\svc.dll'; OnDisk = @('C:\Program Files\Vendor\svc.dll', 'C:\Program Files\Vendor'); Writable = @(); Sev = ''; Why = '' }
+    ) {
+        param($What, $Dll, $OnDisk, $Writable, $Sev, $Why)
+        $script:Dll = $Dll; $script:OnDisk = $OnDisk; $script:Writable = $Writable
+        $script:Row = [pscustomobject]@{ Name = 'VendorSvc'; DisplayName = 'Vendor service'; PathName = ($script:SvcHostImage + ' -k VendorGroup'); StartMode = 'Auto'; State = 'Running'; StartName = 'LocalSystem'; ProcessId = 0 }
+        Mock Get-PlServiceTable { $t = New-PlMap; $t['VENDORSVC'] = $script:Row; return $t }
+        $it = @(Get-PlInvServices)[0]
+        $it.Path | Should -BeExactly $Dll
+        if ($Sev) {
+            [string]$it.FindingText | Should -Match 'PRIV-SVCACL'
+            $it.Severity | Should -Be $Sev
+            @($it.ReasonList) | Should -Contain $Why
+        }
+        else { [string]$it.FindingText | Should -Not -Match 'PRIV-SVCACL' }
+        # The service host itself is part of Windows and is not looked at.
+        Should -Invoke Test-PlUserWritable -Exactly -Times 0 -ParameterFilter { $Path -like '*\svchost.exe' -or $Path -like '*\system32' }
+    }
+    It 'leaves unchecked a service whose DLL is <Dll>, started <Start>, run as <Account>' -TestCases @(
+        @{ Dll = 'C:\Windows\System32\vendorsvc.dll'; Start = 'Auto'; Account = 'LocalSystem' }
+        @{ Dll = 'C:\ProgramData\Vendor\svc.dll'; Start = 'Disabled'; Account = 'LocalSystem' }
+        @{ Dll = 'C:\ProgramData\Vendor\svc.dll'; Start = 'Auto'; Account = '.\svcuser' }
+    ) {
+        param($Dll, $Start, $Account)
+        $script:Dll = $Dll; $script:OnDisk = @($Dll, (Split-Path -Path $Dll -Parent)); $script:Writable = @($Dll, (Split-Path -Path $Dll -Parent))
+        $script:Row = [pscustomobject]@{ Name = 'VendorSvc'; DisplayName = 'Vendor service'; PathName = ($script:SvcHostImage + ' -k VendorGroup'); StartMode = $Start; State = 'Stopped'; StartName = $Account; ProcessId = 0 }
+        Mock Get-PlServiceTable { $t = New-PlMap; $t['VENDORSVC'] = $script:Row; return $t }
+        $it = @(Get-PlInvServices)[0]
+        [string]$it.FindingText | Should -Not -Match 'PRIV-SVCACL'
+        Should -Invoke Test-PlUserWritable -Exactly -Times 0
+    }
+    It 'still checks the program of a service that runs its own, and not as a DLL' {
+        $script:Dll = ''; $script:OnDisk = @('C:\ProgramData\Vendor\svc.exe', 'C:\ProgramData\Vendor'); $script:Writable = @('C:\ProgramData\Vendor\svc.exe')
+        $script:Row = [pscustomobject]@{ Name = 'VendorSvc'; DisplayName = 'Vendor service'; PathName = 'C:\ProgramData\Vendor\svc.exe'; StartMode = 'Auto'; State = 'Running'; StartName = 'LocalSystem'; ProcessId = 0 }
+        Mock Get-PlServiceTable { $t = New-PlMap; $t['VENDORSVC'] = $script:Row; return $t }
+        $it = @(Get-PlInvServices)[0]
+        @($it.ReasonList) | Should -Contain 'Service binary is writable by standard users (privilege escalation)'
+        Should -Invoke Get-PlServiceDll -Exactly -Times 0
     }
 }
 

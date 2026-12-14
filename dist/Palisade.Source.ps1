@@ -270,7 +270,7 @@
     Show the version, the build, the SHA-256 of the file and where the journal and the reports are kept.
 
 .NOTES
-    Version : 1.24.2
+    Version : 1.25.0
     Copyright (c) 2026 TRUValue Information Security
     License : MIT License
     Website : https://truv.is
@@ -399,7 +399,7 @@ if ($PSVersionTable.PSEdition -ne 'Core' -and $env:PSModulePath) {
     if ($plModulePath -ne $env:PSModulePath) { $script:PlModulePathWas = $env:PSModulePath; $env:PSModulePath = $plModulePath }
 }
 
-$script:PlVersion = '1.24.2'
+$script:PlVersion = '1.25.0'
 $script:PlToolName = 'Palisade'
 # Who holds the copyright and where to find the company and the project, written as the About box of the AIP
 # Linux Control Panel writes them: the About window, -About and the script help say the same.
@@ -538,7 +538,7 @@ $script:PlCatalogJson = @'
 {"id":"PRIV-AIE","cat":"PRIV","title":"AlwaysInstallElevated disabled","sev":"Critical","attack":["T1548"],"risk":"With both HKLM and HKCU AlwaysInstallElevated = 1, any user can install an MSI as SYSTEM. It is a one-step privilege escalation.","recText":"AlwaysInstallElevated absent or 0 (HKLM and HKCU)","defText":"Absent","impact":"Low","impactNote":"No expected breakage.","profiles":["Essential","Strict","Baseline"],"reboot":false,"admin":false,"basis":"INFERENCE: Windows Installer policy","refs":["https://learn.microsoft.com/en-us/windows/win32/msi/alwaysinstallelevated","https://www.cisa.gov/news-events/cybersecurity-advisories/aa23-278a","https://attack.mitre.org/techniques/T1548/"],"targets":[{"kind":"Registry","path":"HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows\\Installer","name":"AlwaysInstallElevated","type":"DWord","rec":0,"def":null,"eff":0,"cmp":"eq"},{"kind":"Registry","path":"HKCU\\Software\\Policies\\Microsoft\\Windows\\Installer","name":"AlwaysInstallElevated","type":"DWord","rec":0,"def":null,"eff":0,"cmp":"eq"}],"does":"Turns off AlwaysInstallElevated, which lets any user install MSI packages as SYSTEM.","effects":"Nothing visible, since it is off by default; MSI installs that relied on it need an administrator.","effBasis":"INFERENCE","effRefs":[],"quietNote":true},
 {"id":"PRIV-MSIUSER","cat":"PRIV","title":"Users cannot change Windows Installer options","sev":"Low","attack":["T1548"],"risk":"Stops users from overriding installer security options normally reserved for admins.","recText":"EnableUserControl = 0","defText":"0","impact":"Low","impactNote":"No expected breakage.","profiles":["Essential","Strict","Baseline"],"reboot":false,"admin":false,"basis":"INFERENCE: CIS Windows Installer","refs":["https://attack.mitre.org/techniques/T1548/"],"targets":[{"kind":"Registry","path":"HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows\\Installer","name":"EnableUserControl","type":"DWord","rec":0,"def":null,"eff":0,"cmp":"eq"}],"does":"Stops users from changing Windows Installer options during installs.","effects":"Nothing visible; this is the Windows default.","effBasis":"INFERENCE","effRefs":[],"quietNote":true},
 {"id":"PRIV-UNQUOTED","cat":"PRIV","title":"No exploitable unquoted service paths","sev":"High","attack":["T1574.009"],"risk":"An unquoted service path containing spaces lets anyone who can write to an intermediate folder plant an executable that runs as the service account (often SYSTEM).","recText":"All service image paths with spaces are quoted","defText":"Windows services are quoted; third-party installers sometimes are not","impact":"None","impactNote":"Read-only. Quote the ImagePath in the service registry key.","profiles":[],"reboot":false,"admin":false,"basis":"INFERENCE: path-interception analysis in the inventory engine","refs":["https://attack.mitre.org/techniques/T1574/009/"],"eval":"Test-PlInventoryFinding","stage":"Post","does":"Finds services whose program path contains spaces but no quotes.","effects":"Read-only. Adding quotes is safe for the service, but a mistyped path stops it from starting.","effBasis":"INFERENCE","effRefs":[],"routes":[{"l":"Show the flagged items","t":"tab:inventory","x":"Lists the items behind this finding on the Running & persistence tab. Each item there has its own actions."}]},
-{"id":"PRIV-SVCACL","cat":"PRIV","title":"Service executables not writable by standard users","sev":"Critical","attack":["T1574.010"],"risk":"If a standard user can modify a service binary (or its DLL), they can replace it and run code as the service account at the next start.","recText":"No service binary grants write to Users/Authenticated Users/Everyone","defText":"Windows binaries are TrustedInstaller-owned","impact":"None","impactNote":"Read-only. Fix the file ACL or reinstall the vendor software.","profiles":[],"reboot":false,"admin":true,"basis":"INFERENCE: NTFS ACL inspection in the inventory engine","refs":["https://attack.mitre.org/techniques/T1574/010/"],"eval":"Test-PlInventoryFinding","stage":"Post","does":"Finds service programs that standard users can modify.","effects":"Read-only. Tightening the file permissions can break the vendor's own updater; reinstalling the software is the clean fix.","effBasis":"INFERENCE","effRefs":[],"routes":[{"l":"Show the flagged items","t":"tab:inventory","x":"Lists the items behind this finding on the Running & persistence tab. Each item there has its own actions."}]},
+{"id":"PRIV-SVCACL","cat":"PRIV","title":"Service executables not writable by standard users","sev":"Critical","attack":["T1574.010"],"risk":"If a standard user can modify a service binary (or its DLL), they can replace it and run code as the service account at the next start.","recText":"No service binary, and no DLL the service host runs for a service, grants write to Users/Authenticated Users/Everyone","defText":"Windows binaries are TrustedInstaller-owned","impact":"None","impactNote":"Read-only. Fix the file ACL or reinstall the vendor software.","profiles":[],"reboot":false,"admin":true,"basis":"INFERENCE: NTFS ACL inspection in the inventory engine","refs":["https://attack.mitre.org/techniques/T1574/010/"],"eval":"Test-PlInventoryFinding","stage":"Post","does":"Finds service programs, and the DLLs the service host runs for services, that standard users can modify.","effects":"Read-only. Tightening the file permissions can break the vendor's own updater; reinstalling the software is the clean fix.","effBasis":"INFERENCE","effRefs":[],"routes":[{"l":"Show the flagged items","t":"tab:inventory","x":"Lists the items behind this finding on the Running & persistence tab. Each item there has its own actions."}]},
 {"id":"PRIV-PATHACL","cat":"PRIV","title":"System PATH directories not writable by standard users","sev":"High","attack":["T1574.007","T1574.001"],"risk":"A user-writable directory in the machine PATH lets an attacker plant DLLs or executables that privileged processes load by name.","recText":"No machine PATH entry is writable by Users/Authenticated Users/Everyone","defText":"Default PATH entries are protected","impact":"None","impactNote":"Read-only. Remove the entry or fix the folder ACL.","profiles":[],"reboot":false,"admin":false,"basis":"INFERENCE: NTFS ACL inspection","refs":["https://attack.mitre.org/techniques/T1574/007/","https://attack.mitre.org/techniques/T1574/001/"],"eval":"Test-PlPathAcl","does":"Finds folders on the system PATH that standard users can write to.","effects":"Read-only. Removing the PATH entry breaks tools found through it, and changing folder permissions can break the installer that owns it.","effBasis":"INFERENCE","effRefs":[],"routes":[{"l":"Not changed by Palisade","t":"none","x":"Remove write access for ordinary users from each folder listed under Detail, or take the folder out of the system PATH. Palisade does not rewrite folder permissions."}]},
 {"id":"PRIV-TASKACL","cat":"PRIV","title":"Privileged scheduled tasks do not run user-writable files","sev":"High","attack":["T1053.005","T1574.010"],"risk":"A SYSTEM or highest-privilege task whose executable or script lives in a user-writable path is a privilege escalation waiting to happen.","recText":"Privileged tasks execute files only from protected locations","defText":"Windows tasks run protected binaries","impact":"None","impactNote":"Read-only. Fix the task or the file ACL.","profiles":[],"reboot":false,"admin":true,"basis":"INFERENCE: scheduled task principal and NTFS ACL inspection","refs":["https://attack.mitre.org/techniques/T1053/005/","https://attack.mitre.org/techniques/T1574/010/"],"eval":"Test-PlInventoryFinding","stage":"Post","does":"Finds scheduled tasks that run as SYSTEM or an administrator from files users can modify.","effects":"Read-only. Fixing the permissions can break the vendor's updater; disabling the task stops whatever it maintains.","effBasis":"INFERENCE","effRefs":[],"routes":[{"l":"Show the flagged items","t":"tab:inventory","x":"Lists the items behind this finding on the Running & persistence tab. Each item there has its own actions."}]},
 {"id":"PRIV-DEVMODE","cat":"PRIV","title":"Developer mode / unsigned app sideloading off","sev":"Low","attack":["T1553"],"risk":"Developer mode allows installing unsigned app packages and loosens several platform protections.","recText":"AllowDevelopmentWithoutDevLicense = 0","defText":"Off","impact":"Low","impactNote":"Breaks local app development workflows.","profiles":["Strict"],"reboot":false,"admin":false,"basis":"INFERENCE: AppModelUnlock registry value","refs":["https://attack.mitre.org/techniques/T1553/"],"targets":[{"kind":"Registry","path":"HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\AppModelUnlock","name":"AllowDevelopmentWithoutDevLicense","type":"DWord","rec":0,"def":null,"eff":0,"cmp":"eq"}],"does":"Turns off Developer Mode for installing unsigned app packages.","effects":"Developers lose Developer Mode features such as deploying their own unsigned app packages and creating symbolic links without elevation.","effBasis":"INFERENCE","effRefs":[]},
@@ -17122,14 +17122,16 @@ function Add-PlWritableChecks {
         Id of the catalog check this belongs to.
     .PARAMETER What
         Short description of the item for the finding text.
+    .PARAMETER Noun
+        What the file is, in the finding text: binary, or file for a DLL named in What (1.25.0).
     #>
-    param($Item, [string]$Exe, [string]$CheckId, [string]$What)
+    param($Item, [string]$Exe, [string]$CheckId, [string]$What, [string]$Noun = 'binary')
     if (-not $Exe -or -not $Exe.Contains('\') -or -not (Test-PlPathChars -Path $Exe)) { return }
     $cls = Get-PlPathClass -Path $Exe
     if ($cls -eq 'System') { return }
     if (Test-PlOnDisk -Path $Exe) {
         if (Test-PlUserWritable -Path $Exe -CheckIds @($CheckId)) {
-            Set-PlInvMinSeverity $Item 'High' ($What + ' binary is writable by standard users (privilege escalation)')
+            Set-PlInvMinSeverity $Item 'High' ($What + ' ' + $Noun + ' is writable by standard users (privilege escalation)')
             Add-PlFinding $Item $CheckId
             return
         }
@@ -17141,6 +17143,34 @@ function Add-PlWritableChecks {
         Set-PlInvMinSeverity $Item $sev ($What + ' folder is writable by standard users (binary replacement / DLL planting): ' + $dir)
         Add-PlFinding $Item $CheckId
     }
+}
+
+function Test-PlServiceAclChecked {
+    <#
+    .SYNOPSIS
+        Returns $true when PRIV-SVCACL checks the files of a service: it is not disabled and runs as a
+        privileged account.
+    .PARAMETER Service
+        A row of the service table (Get-PlServiceTable).
+    #>
+    param($Service)
+    return ([string]$Service.StartMode -ne 'Disabled' -and (Test-PlPrivilegedAccount -Account ([string]$Service.StartName)))
+}
+
+function Get-PlServiceDllFor {
+    <#
+    .SYNOPSIS
+        Returns the checks the DLL of a hosted service is read for: those that judge what the service runs.
+    .DESCRIPTION
+        PERS-SERVICES and RA-RMM rate the DLL (1.24.2), and PRIV-SVCACL checks it when it checks the service
+        at all (1.25.0).
+    .PARAMETER Service
+        A row of the service table (Get-PlServiceTable).
+    #>
+    param($Service)
+    $ids = @('PERS-SERVICES', 'RA-RMM')
+    if (Test-PlServiceAclChecked -Service $Service) { $ids += 'PRIV-SVCACL' }
+    return $ids
 }
 
 function Test-PlServiceHostImage {
@@ -17168,13 +17198,11 @@ function Get-PlInvServices {
         Lists services with scoring, signatures and disable actions.
     #>
     $svc = @((Get-PlServiceTable).Values)
-    # The DLL of a hosted service is read for the checks that rate what the service runs (1.24.2): a Parameters
-    # key that denies reading leaves those unanswered, not PRIV-UNQUOTED, which reads the image path, or
-    # PRIV-SVCACL, which checks the image and its folder.
-    $dllFor = @('PERS-SERVICES', 'RA-RMM')
+    # The DLL of a hosted service is read for the checks that judge what the service runs (Get-PlServiceDllFor):
+    # a Parameters key that denies reading leaves those unanswered, not PRIV-UNQUOTED, which reads the image path.
     Invoke-PlSignaturePrefetch -Paths @(foreach ($s in $svc) {
             $e = Resolve-PlBarePath (Get-PlExecutablePath -Command ([string]$s.PathName))
-            if (Test-PlServiceHostImage -Path $e) { Invoke-PlReadFor -CheckIds $dllFor -Body { Get-PlServiceDll -Name ([string]$s.Name) } } else { $e }
+            if (Test-PlServiceHostImage -Path $e) { Invoke-PlReadFor -CheckIds (Get-PlServiceDllFor -Service $s) -Body { Get-PlServiceDll -Name ([string]$s.Name) } } else { $e }
         })
     $i = 0
     foreach ($s in $svc) {
@@ -17190,7 +17218,7 @@ function Get-PlInvServices {
         # program in another folder read as a Windows component.
         $lookalike = $false
         if (Test-PlServiceHostImage -Path $exe) {
-            $dll = Invoke-PlReadFor -CheckIds $dllFor -Body { Get-PlServiceDll -Name $name }
+            $dll = Invoke-PlReadFor -CheckIds (Get-PlServiceDllFor -Service $s) -Body { Get-PlServiceDll -Name $name }
             if ($dll) { $path = $dll; $hosted = ' (svchost-hosted ' + $dll + ')' }
         }
         elseif ([string]::Equals((Get-PlLeafName -Path $exe), 'svchost.exe', [StringComparison]::OrdinalIgnoreCase)) { $lookalike = $true }
@@ -17213,7 +17241,12 @@ function Get-PlInvServices {
             else { Set-PlInvMinSeverity $it 'Low' 'Unquoted service path containing spaces' }
             Add-PlFinding $it 'PRIV-UNQUOTED'
         }
-        if ($active -and (Test-PlPrivilegedAccount -Account $s.StartName)) { Add-PlWritableChecks -Item $it -Exe $exe -CheckId 'PRIV-SVCACL' -What 'Service' }
+        if (Test-PlServiceAclChecked -Service $s) {
+            Add-PlWritableChecks -Item $it -Exe $exe -CheckId 'PRIV-SVCACL' -What 'Service'
+            # The service host runs the DLL of a hosted service as the service account (1.25.0): before, only the
+            # service host was checked, which is part of Windows, so a DLL standard users can change was missed.
+            if ($path -ne $exe) { Add-PlWritableChecks -Item $it -Exe $path -CheckId 'PRIV-SVCACL' -What 'Service DLL' -Noun 'file' }
+        }
         if ($it.Origin -eq 'Missing' -and $active) { $it.ReasonList.Add('Service binary is missing') }
         $it.NonDefault = ($it.Origin -ne 'Windows')
         if ($it.NonDefault -and $it.Score -ge 15) { Add-PlFinding $it 'PERS-SERVICES' }
@@ -17240,7 +17273,7 @@ function Get-PlInvServices {
         $exe = Resolve-PlBarePath (Get-PlExecutablePath -Command $u.Image)
         $path = $exe
         if (Test-PlServiceHostImage -Path $exe) {
-            $dll = Invoke-PlReadFor -CheckIds $dllFor -Body { Get-PlServiceDll -Name $u.Name }
+            $dll = Invoke-PlReadFor -CheckIds @('PERS-SERVICES', 'RA-RMM') -Body { Get-PlServiceDll -Name $u.Name }
             if ($dll) { $path = $dll }
         }
         $it = New-PlInvItem -Kind 'Service' -Name ($u.Name + ' (not listed by the service manager)') -Path $path -Command $u.Image -Location $u.Key

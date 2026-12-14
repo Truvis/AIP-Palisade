@@ -1,8 +1,46 @@
-# Palisade review: bugs, safety and performance (1.1), side effects and builds (1.2), profiles and command line (1.3), combinations and plan safety (1.3.1), sequences, outside text and model fidelity (1.3.2), changing one listed item and how actions are found (1.4.0), startup locations, apps and Windows versions (1.5.0), every listed kind changeable, what counts as part of Windows, and which release has which setting (1.6.0), an About button, checks against the published API, and what a theme would cost (1.7.0), Light and Graphite themes that follow Windows, and motion (1.8.0), switching a setting from its list, and commands that arrive where they point (1.9.0), every place that starts code against a default Windows, the snapshot of those places, and six locks (1.10.0), the first run on Windows (1.10.1), every event log, a logo, and a data folder that stays where it is (1.11.0), the audit policy and its event ids, what starts a process, marks, themes and room (1.12.0), reports of the parts you choose in five formats, with reads that fail said (1.13.0), three playful themes (1.13.1), ticks reviewed together, details on a double-click, and one spacing scale (1.14.0), hiding places, rootkit cross-checks and the LOLDrivers list (1.15.0), the first run on Windows 11 (1.16.0), Windows 11 variants (1.17.0), settings Windows 11 added (1.18.0), Windows 11 security checks, detections and baseline drift (1.19.0), and the variants of Windows 10 and which setting works on which (1.20.0), the Windows 11 detections and hardening kept from 1.19.0 (1.21.0), and what the Windows 10 detections read, in the hiding places, with one check per place (1.22.0), and what each check needs that a Windows 10 PC may not have (1.23.0), and two false positives on Windows 11 26H2 (1.23.1), and what each check needs that a Windows 11 PC may not have, with the Windows 10 and Windows 11 detections read side by side (1.24.0), and a policy key that no rule looks at, a key that stopped the inventory without elevation, and the tests that need it (1.24.1), and each unreadable key charged to the checks it was read for across the Hiding, Services and Tasks parts (1.24.2)
+# Palisade review: bugs, safety and performance (1.1), side effects and builds (1.2), profiles and command line (1.3), combinations and plan safety (1.3.1), sequences, outside text and model fidelity (1.3.2), changing one listed item and how actions are found (1.4.0), startup locations, apps and Windows versions (1.5.0), every listed kind changeable, what counts as part of Windows, and which release has which setting (1.6.0), an About button, checks against the published API, and what a theme would cost (1.7.0), Light and Graphite themes that follow Windows, and motion (1.8.0), switching a setting from its list, and commands that arrive where they point (1.9.0), every place that starts code against a default Windows, the snapshot of those places, and six locks (1.10.0), the first run on Windows (1.10.1), every event log, a logo, and a data folder that stays where it is (1.11.0), the audit policy and its event ids, what starts a process, marks, themes and room (1.12.0), reports of the parts you choose in five formats, with reads that fail said (1.13.0), three playful themes (1.13.1), ticks reviewed together, details on a double-click, and one spacing scale (1.14.0), hiding places, rootkit cross-checks and the LOLDrivers list (1.15.0), the first run on Windows 11 (1.16.0), Windows 11 variants (1.17.0), settings Windows 11 added (1.18.0), Windows 11 security checks, detections and baseline drift (1.19.0), and the variants of Windows 10 and which setting works on which (1.20.0), the Windows 11 detections and hardening kept from 1.19.0 (1.21.0), and what the Windows 10 detections read, in the hiding places, with one check per place (1.22.0), and what each check needs that a Windows 10 PC may not have (1.23.0), and two false positives on Windows 11 26H2 (1.23.1), and what each check needs that a Windows 11 PC may not have, with the Windows 10 and Windows 11 detections read side by side (1.24.0), and a policy key that no rule looks at, a key that stopped the inventory without elevation, and the tests that need it (1.24.1), and each unreadable key charged to the checks it was read for across the Hiding, Services and Tasks parts (1.24.2), and the DLL a hosted service runs, checked for who can change it (1.25.0)
 
 Scope: every feature of Palisade 1.0 (then called Bulwark) and every combination the engine can produce: each catalog check and target, each mode (Recommended, Default, Off), each quick toggle in both directions, restore and replay of each journaled change, and the Windows variants that change behaviour (build, edition, domain join, Defender active or passive, Windows Firewall or a third-party firewall). The 1.1 features (Microsoft baseline pack, reference snapshots) were reviewed the same way, and the baseline pack was cross-checked against the CIS and DISA STIG lists.
 
 Tags follow the project convention: [VERIFIED: source], [INFERENCE: basis], [ASSUMPTION: basis], [SPECULATION].
+
+## 1.25.0: the DLL a hosted service runs, checked for who can change it
+
+1.24.2 saw a gap in PRIV-SVCACL and left it: for a service the service host runs, only the service host was checked, not the DLL it runs.
+
+### What changed
+
+- R-274 (bug, 1.10.0). PRIV-SVCACL looks for services whose program standard users can change, and its catalog entry says "a service binary (or its DLL)". For a service that `svchost.exe` runs, it checked only `svchost.exe`. That file is part of Windows, and the check leaves files in the Windows folders alone, so the DLL named by `Parameters\ServiceDll`, which runs as the service account, was never looked at [VERIFIED: source, and live below].
+  - Now, for a service that is not disabled and runs as a privileged account (LocalSystem, LocalService or NetworkService, as for the program itself), the DLL is checked the same way:
+    - a DLL standard users can change is High;
+    - a folder they can write to is Medium, or High when the DLL is missing.
+    - The finding names the DLL: "Service DLL file is writable by standard users" (Pester).
+  - A DLL in the Windows folders is left alone, as the programs there are.
+  - The services the service manager does not list are rated by PERS-SERVICES and are not checked: the scan has no account for them.
+  - The DLL is now read for PRIV-SVCACL too, for the services it checks (`Get-PlServiceDllFor`). A Parameters key that cannot be read leaves PRIV-SVCACL unanswered only for those, which changes what R-271 said in 1.24.2 (Pester).
+  - The catalog entry and the text of what the check does name the DLL.
+
+### Decided
+
+- The DLL is checked with the rules the program is checked with, folder included. A hosted service whose DLL sits outside the Windows folders is a third-party service, so the same reasoning applies.
+
+### Checked
+
+On the Windows 11 test PC: Windows 11 Enterprise 26H2, build 26300.10251, a VM in a workgroup.
+
+- `tools/build.py` exit 0: 623 checks, 630 functions and 0 findings from every check and harness, the two builds with the same syntax tree (626,483 nodes). `tests/combo_harness.py`: 0 problems.
+- The twelve Pester suites ran 6,769 tests, none failing:
+  - Elevated: Windows PowerShell 5.1.26100.10248 passed 6,766 and skipped 3; PowerShell 7.7.1 passed 6,767 and skipped 2.
+  - Without elevation (`runas /trustlevel:0x20000`): Windows PowerShell passed 6,765 and skipped 4; PowerShell 7 passed 6,766 and skipped 3.
+
+  The skipped tests are those of 1.24.2. Nothing was left behind.
+- Live, elevated, in both shells (`svcdll-live.ps1`, outside the repository). The test made a service that starts only on demand, hosted by `svchost.exe` in a svchost group that is not registered, run as LocalSystem. Its DLL was a text file in a new folder under ProgramData that BUILTIN\Users may change:
+  - with the DLL there: PRIV-SVCACL Fail, the service High, "Service DLL file is writable by standard users";
+  - with the DLL gone: Fail, High, naming the folder;
+  - with the service disabled: Pass;
+  - after removing the service and the folder: Pass as before, and nothing left behind.
+- The same test with the build of 1.24.2 from main passed PRIV-SVCACL with the DLL there and with it gone [VERIFIED on the test PC].
+- Full scans, elevated and without elevation, in Windows PowerShell 5.1 and PowerShell 7.2.24, 7.4.22, 7.5.13, 7.6.11 and 7.7.1: the same 623 answers in all six each way, and the same answers as 1.24.2 but for values that change with time. On this PC, 208 of the 279 services run as a DLL, and every one of those DLLs is under `C:\Windows`, so the new check had nothing to flag.
 
 ## 1.24.2: each unreadable key charged to the checks it was read for, across the Hiding, Services and Tasks parts
 
@@ -32,7 +70,7 @@ Tags follow the project convention: [VERIFIED: source], [INFERENCE: basis], [ASS
 
 - Without elevation, a key that could not be read is named in the answer of PERS-TASKS and RA-RMM, not turned into Error. That answer is already Info and not Pass: it says the list holds only what a standard user can see, and says to run elevated. A part that failed still leaves them unanswered, and so does a key that could not be read elevated.
 - PERS-REGHIDE names, elevated, the keys administrators may not open, instead of saying Error. Its walk already leaves out keys by design (the Microsoft and Classes keys, and anything deeper than three levels below the services), and the 7 keys on the test PC belong to Windows and Defender for Endpoint. An Error there would be in every elevated scan of that PC. Reading them as SYSTEM, or with the backup privilege, was not taken up, as decided in 1.24.1.
-- Seen, not changed: PRIV-SVCACL checks whether standard users can change the program of a privileged service, but for a hosted service that program is the service host. The DLL it loads is not checked.
+- Seen, not changed: PRIV-SVCACL checks whether standard users can change the program of a privileged service, but for a hosted service that program is the service host. The DLL it loads is not checked. Done in 1.25.0 (R-274).
 
 ### Checked
 
