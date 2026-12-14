@@ -4,6 +4,35 @@ Scope: every feature of Palisade 1.0 (then called Bulwark) and every combination
 
 Tags follow the project convention: [VERIFIED: source], [INFERENCE: basis], [ASSUMPTION: basis], [SPECULATION].
 
+## 1.26.4: copies of Windows programs, and a README that shows what Palisade catches
+
+Asked for: a README that shows at once what Palisade finds and fixes, above all for security and compliance, with a picture or two of real backdoor detections or of drift. Drawing the backdoors found a bug, R-284, fixed here.
+
+### What changed
+
+- R-284 (bug, 1.10.0 or earlier: the repository starts at 1.10.0). A program signed as part of Windows counted as default Windows wherever it was. Its signature alone made the origin `Windows`, and `NonDefault` was the origin not being `Windows`.
+  - A copy of ping.exe saved as `C:\ProgramData\SysCache\svchost.exe` and running was flagged High by `PERS-MASQUERADE`, yet "Not default Windows only", which Running & persistence ticks by default, hid it [VERIFIED on the Windows 11 test PC, 1.26.3].
+  - A service that started it scored 50 ("Service program is called svchost.exe but is not the Windows service host [+40]") and was no finding of `PERS-SERVICES`, which needs a service that is not default Windows [VERIFIED, 1.26.3].
+  - A Run value of every user that started it scored 10, Info, and was no finding of `PERS-RUNKEYS` [VERIFIED, 1.26.3].
+  - Running a signed system program under a name and in a folder of one's choice is ATT&CK T1036.003 (Rename System Utilities).
+- The fix, as data in `tools/rules_src.py` (`windowsPlaces`): a program signed as part of Windows is default Windows only in the path classes System, Windows and ProgramFiles, or under `C:\ProgramData\Microsoft\`, where Defender keeps its platform. Anywhere else it is not default Windows and adds 15, "Windows program outside the folders Windows installs it to (a moved or renamed copy)". So the copy above scores 25 and is Low by its folder and this weight alone.
+  - `Test-PlWindowsPlace` and `Test-PlDefaultWindows`, new, decide it for processes, services, drivers, Run keys, the watched startup locations, listeners and tasks (a task is still default when it is in a Microsoft folder of Task Scheduler and its program is a Windows program in a Windows place, or a Microsoft one). `tests/asep_harness.py` models the same rule.
+  - On this PC every program signed as part of Windows is in one of those places: System32, the Windows folder, Program Files (Windows Media Player, Defender for Endpoint, the ink files of Microsoft Shared, `WindowsApps`), and under ProgramData only the Defender platform [VERIFIED: the inventory of 1.26.3, elevated].
+- Pester: five tests in `tests/Detections.Tests.ps1`. The Windows places stay default with no added weight; five copies elsewhere (ProgramData, `Windows\Temp`, `Users\Public`, a user Temp folder, another drive) are not default and carry the reason, and the one in ProgramData scores 25; a Microsoft or third-party program is judged as before; a Run value that starts the copy is a `PERS-RUNKEYS` finding with the reason; the Windows Security tray program in System32 stays default with no finding.
+- `tools/screens.ps1`:
+  - Picture 7 is drift from a hardened build. It switches on ten protections this PC may not have (`NET-LLMNR`, `NET-WPAD`, `NET-MDNS`, `LOG-SBL`, `LOG-CMDLINE`, `EXEC-WSH`, `EXEC-AUTORUN`, `PRIV-UACADMIN`, `RA-ASSIST`, `DATA-CLIPSYNC`), saves the reference snapshot, puts each value back as it was, and compares. Before, it set two policy values after the reference and removed them. The PC is only ever more protected than before during the picture, and a protection already on is left alone.
+  - Pictures 16 and 17, new: Running & persistence and the Overview after a scan with harmless stand-ins for eight backdoors, planted for the pictures and removed in a finally block. The help of the script says what each stand-in is and why none can run code of an attacker.
+- README: a new opening, "What it catches, and how it fixes it", with picture 16 at the top and picture 7 below it: the backdoors and persistence Palisade finds, the settings it checks, what it gives for compliance (the Microsoft baseline, drift, reports) and how it fixes. The caption of the top picture said "Palisade 1.14.0 after a scan of a Windows 10 22H2 VM" of a picture drawn with 1.26.2 on Windows 11; the Overview stays in Screenshots. Screenshots has pictures 16 and 17 and the new picture 7; Inventory heuristics and the scoring chart have the rule of R-284.
+
+### Decided
+
+- The DLLs registered as netsh helpers, print monitors and processors and time providers are still left out when Windows signed them, wherever they are. A genuine Windows DLL registered from another folder loads only code of Windows [INFERENCE], and these registrations name a DLL, not a process that could be renamed.
+- The rule for a service hidden from the service manager (`zthelper`) still needs the score below 15, so a Windows DLL hosted from another folder stays High.
+
+### Checked
+
+CHECKED_1264
+
 ## 1.26.3: the -Restore example of the help, in Windows PowerShell
 
 Asked for: fix the `-Restore` example of the script help, which Windows PowerShell 5.1 cannot run, as a version of its own with the full test cycle. It was found while testing the deployment package (1.26.2, "Decided after the release").

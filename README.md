@@ -2,19 +2,77 @@
 
 # Palisade
 
-Palisade is a security posture scanner, hardening console and change journal for Windows 10 and 11, in one PowerShell file. It reads how a PC is protected and what runs and persists on it, and it changes a setting only after you have seen the change in a review. Every change is read back, written to a hash-chained journal, and can be undone or replayed.
+**Palisade finds what puts a Windows PC at risk, and fixes it while you watch.** It catches backdoors that hide among ordinary autostarts, settings that leave credentials and the network open, and drift from a hardened build. It fixes them only after you have seen each change in a review, reads every write back, and keeps a hash-chained journal from which any change can be undone. It is one PowerShell file for Windows 10 and 11: nothing to install, nothing downloaded, nothing sent anywhere.
 
-- **Checks.** It runs 623 checks: 285 curated checks with risk notes, ATT&CK mapping and Microsoft sources, plus 338 checks generated from the Microsoft Security Baseline for Windows 11 25H2, which bring 437 of that baseline's 443 settings under Palisade (99%). A check that cannot apply to the PC says N/A, and why.
-- **Inventory.** Processes, services, drivers, tasks, 91 startup and load locations, hiding places and rootkit cross-checks, event logs and the audit policy. Every item is scored by its signer, path and command line, and every flag says why it was raised.
-- **Changes you review first.** Tick the settings to change, or pick one of the nine hardening profiles. A review lists every change with its before and after values and its side effects, and nothing is written until you approve it.
-- **A record you can undo.** Every write is read back: a value that did not stick is reported as `NotEffective`, never as success. Every change goes to the journal and can be restored or replayed, also on another PC.
-- **Window or command line.** Everything the window does has a command-line form, and `-NoGui` writes a scan as HTML, CSV, JSON, Markdown or text.
+![Running & persistence after a scan of a Windows 11 PC with eight backdoors planted, each flagged with why: a debugger on sethc.exe, the named pipe of Cobalt Strike, a program stored in the registry, a WMI event subscription, a fake svchost.exe and the service and Run value that start it, and a task that runs hidden encoded PowerShell](docs/screens/Palisade-16-backdoors-found.png)
 
-![The Overview tab: posture score, Microsoft baseline compliance, the hardening profiles, top findings and results by category](docs/screens/Palisade-1-overview.png)
+<sub>Eight backdoors, planted on a Windows 11 test VM as harmless stand-ins, as the inventory lists them after a scan. Each row says why it was flagged. The selected one is the sticky keys backdoor, a debugger on sethc.exe that would open a program at the sign-in screen; the pane below it gives its reasons and the action that removes it. <a href="#screenshots">Screenshots</a> says how the stand-ins were made, and has every tab and dialog.</sub>
 
-<sub>The Overview tab of Palisade 1.14.0 after a scan of a Windows 10 22H2 VM. <a href="#screenshots">Screenshots</a> has the other tabs, the details window, two reviews, the About and Export report windows and the dark themes; <a href="#validation-status">Validation status</a> says where it has run.</sub>
+## What it catches, and how it fixes it
 
-It comes as two builds of the same code: `dist/Palisade.ps1`, the one to run, with comments and blank lines removed, and `dist/Palisade.Source.ps1`, the one to read, where every function has comment-based help. Neither is encoded or minified beyond that, and the build proves the two have the same syntax tree. There is no installer, nothing is downloaded and nothing is sent anywhere.
+**Backdoors and persistence already on the PC**
+
+- **The sign-in screen:** a debugger on sticky keys, Utilman and the other accessibility programs, an accessibility program replaced by a shell, and anything Winlogon loads beyond the default.
+- **Every way code starts:** Run keys, services, drivers, scheduled tasks (with the ones hidden from Task Scheduler), WMI event subscriptions, and the debuggers and exit monitors of Image File Execution Options. Beyond them, 91 startup and load locations by the yardstick of Sysinternals Autoruns, from AppInit DLLs and LSA packages to the places Windows 11 added, each with what a default Windows holds there. BITS jobs, PowerShell profiles, Office add-ins and browser extensions forced in by policy are read too.
+- **Attack tools at work:**
+  - named pipes of Cobalt Strike, Covenant, PoshC2, SUNBURST and 16 more;
+  - processes that pose as Windows programs, and copies of Windows programs run from other folders;
+  - 42 remote-access and tunnel tools;
+  - programs of other makers that listen on every network interface.
+- **What hides:**
+  - programs and scripts stored in the registry;
+  - alternate data streams;
+  - hidden accounts;
+  - port forwarding;
+  - DLLs that Windows services load by name although Windows does not ship them;
+  - drivers from the LOLDrivers list of vulnerable and malicious drivers;
+  - cleared event logs;
+  - security tools blinded: .NET event tracing switched off, AMSI providers that are not signed, and network filters that cut a security product off, the way EDRSilencer does;
+  - rootkit cross-checks, where two views of the processes, connections or drivers disagree.
+
+Every item is scored by its signer, its folder and its command line, and every flag says why it was raised.
+
+**Settings that leave a door open**
+
+623 checks in 17 categories. Each says what it does, the side effects people may notice and how to undo it. Among them:
+
+- Defender, Tamper Protection and the attack surface reduction rules;
+- the firewall;
+- credential theft: LSA protection, Credential Guard, WDigest, NTLM and Kerberos;
+- name resolution that attackers poison: LLMNR, NetBIOS, WPAD and mDNS;
+- SMB signing and guest logons;
+- UAC, and remote UAC for local accounts;
+- Remote Desktop and Remote Assistance;
+- script hosts and Office macros;
+- the audit policy and PowerShell logging;
+- Secure Boot, memory integrity and BitLocker;
+- updates, and software past its end of support.
+
+**Compliance you can show**
+
+- **The Microsoft Security Baseline.** It runs 623 checks: 285 curated checks with risk notes, ATT&CK mapping and Microsoft sources, plus 338 checks generated from the Microsoft Security Baseline for Windows 11 25H2, which bring 437 of that baseline's 443 settings under Palisade (99%). The Overview shows how much of the baseline the PC meets. `docs/COVERAGE.md` sets the checks against the CIS Benchmark and the DISA STIG.
+- **Drift.** Drift from a reference snapshot of a known-good build lists every setting that changed since (pictured below). `PERS-DRIFT` catches drift from what Palisade applied: a hardened setting that has since been weakened.
+- **Reports.** The parts you choose, in HTML, Markdown, text, CSV and JSON: the findings, every check by category, the inventory flagged Medium or higher, and the audit policy with the Security log events each subcategory writes. Every recorded change opens a report of its own.
+- **Unattended scans.** Everything the window does has a command-line form, and `-NoGui` scans without a window, from a scheduled task or a management tool, and writes the report where you say.
+
+**Fixes you review first, and can undo**
+
+- **Ways to harden:** nine hardening profiles, from Essential, low-impact hardening for almost any PC, to the Microsoft Security Baseline and High security; a switch per common protection; or one check at a time.
+- **A review before any write.** It lists every change with its before and after values, its side effects and whether a restart is needed. Nothing is written until you approve it. A change that could cut off the Remote Desktop session you came in on starts unticked.
+- **Every write read back.** A value that did not take, because Group Policy, Intune or Tamper Protection keeps another one, is reported as `NotEffective`, never as success.
+- **Backdoors removed from the same list:**
+  - remove a value;
+  - disable a service or a task;
+  - remove a WMI subscription;
+  - move a Startup file to quarantine;
+  - end a process.
+- **A journal you can undo.** Every change goes to the hash-chained journal, which restores or replays any batch, also on another PC.
+
+![Compare with reference: ten protections that drifted from a hardened reference snapshot, each with the check that writes it](docs/screens/Palisade-7-compare-with-reference.png)
+
+<sub>Drift from a hardened build, on the same test VM. Ten protections were switched on and a reference snapshot saved, then each was put back as it was. The comparison lists all ten with the check that writes each, among them LLMNR, WPAD and mDNS, PowerShell script block logging, command lines in process events, Windows Script Host and the UAC prompt for administrators.</sub>
+
+It comes as two builds of the same code: `dist/Palisade.ps1`, the one to run, with comments and blank lines removed, and `dist/Palisade.Source.ps1`, the one to read, where every function has comment-based help. Neither is encoded or minified beyond that, and the build proves the two have the same syntax tree.
 
 Running Palisade is Windows-only. Building, the rule tests, the combination harness and the catalog export also work on macOS and Linux.
 
@@ -30,6 +88,7 @@ The file is saved first and then started, not piped into `Invoke-Expression`, so
 
 ## Contents
 
+- [What it catches, and how it fixes it](#what-it-catches-and-how-it-fixes-it)
 - [Quick start](#quick-start)
 - [Why Palisade](#why-palisade)
 - [How it works](#how-it-works): [the pieces](#the-pieces), [a check is data](#a-check-is-data), [what a scan does](#what-a-scan-does), [what a change does](#what-a-change-does), [the journal](#the-journal-is-a-hash-chain), [inventory scoring](#how-an-inventory-item-is-scored), [the build](#how-the-build-keeps-it-honest)
@@ -239,7 +298,7 @@ Editing, inserting or deleting a line breaks the chain, and every entry from the
 ```mermaid
 flowchart TB
   I["Item: service, task, autostart, driver, process, listener, WMI subscription, ..."]
-  I --> SIG["Signature origin<br/>Unsigned, Invalid, Missing<br/>weigh more than signed"]
+  I --> SIG["Signature origin<br/>Unsigned, Invalid, Missing<br/>weigh more than signed;<br/>a Windows program outside<br/>Windows folders adds weight"]
   I --> PATH["Path class<br/>Recycle Bin, Temp, Users\Public,<br/>Downloads, AppData, network"]
   I --> CMD["Command-line rules<br/>after normalising dashes,<br/>carets and empty quotes"]
   I --> CTX["Context<br/>persistence, writable binary,<br/>unquoted path, remote-access tool"]
@@ -272,9 +331,9 @@ PowerShell could not be run where Palisade was built, so the build checks what i
 
 ## Screenshots
 
-These are Palisade 1.26.2 on a Windows 11 Enterprise 26H2 VM, run elevated over Remote Desktop: its real windows after a real scan of that PC, drawn to images in Light and, last, in four of the dark themes. The main window and the reviews are drawn at 1920 by 1080, a full HD screen, so the lists show their texts whole; open a picture to see it at full size. No Apply button was pressed: each dialog was opened, drawn and closed. For the comparison, two policy values were set after the reference was saved and removed after the picture. The VM is a test machine without a TPM, so several findings are real ones. The names of the PC and of the signed-in user were written as PC-01 and user before each picture was taken.
+These are Palisade 1.26.2, and for pictures 7, 16 and 17 Palisade 1.26.4, on a Windows 11 Enterprise 26H2 VM, run elevated over Remote Desktop: its real windows after a real scan of that PC, drawn to images in Light and, last, in four of the dark themes. The main window and the reviews are drawn at 1920 by 1080, a full HD screen, so the lists show their texts whole; open a picture to see it at full size. No Apply button was pressed: each dialog was opened, drawn and closed. For the comparison, ten protections were switched on while the reference was saved and put back as they were before the comparison. For pictures 16 and 17, harmless stand-ins for eight backdoors were planted, and removed after the pictures. The VM is a test machine without a TPM, so several findings are real ones. The names of the PC and of the signed-in user were written as PC-01 and user before each picture was taken.
 
-`tools/screens.ps1` draws them all again into `docs/screens`, or the ones `-Picture` names, after a read-only scan of the PC it runs on. It needs the desktop session connected, as Windows draws nothing without a display, and it stops when it cannot draw. Picture 7 is the only one that changes the PC: it sets the two policy values for a moment and removes them, needs elevation, and is skipped when either value is already set. `-Picture` takes numbers and ranges in one list, as `-Picture 6,8-10`, also under `powershell.exe -File`; an unknown number stops it. `-Width` and `-Height` set the size of the main window and of the reviews, 1920 by 1080 when not given.
+`tools/screens.ps1` draws them all again into `docs/screens`, or the ones `-Picture` names, after a read-only scan of the PC it runs on. It needs the desktop session connected, as Windows draws nothing without a display, and it stops when it cannot draw. Pictures 7, 16 and 17 change the PC for a moment, need elevation and are skipped without it: 7 switches the ten protections on while it saves the reference and puts each back as it was, and 16 and 17 plant the stand-ins and remove them; the script's help says what each stand-in is and why none can run code of an attacker. `-Picture` takes numbers and ranges in one list, as `-Picture 6,8-10`, also under `powershell.exe -File`; an unknown number stops it. `-Width` and `-Height` set the size of the main window and of the reviews, 1920 by 1080 when not given.
 
 **Overview.** The posture score of the curated checks, compliance with the Microsoft baseline (15% on a PC that never had it applied), and counts of failing, warning, flagged and not-default items. The profile list shows every built-in profile and profile file with how many of its checks the last scan found not passing; Preview changes, above it, opens the review. Each top finding starts with its Hardened box.
 
@@ -292,6 +351,24 @@ These are Palisade 1.26.2 on a Windows 11 Enterprise 26H2 VM, run elevated over 
 
 ![Running and persistence tab, filtered to flagged items](docs/screens/Palisade-4-running-persistence.png)
 
+**Backdoors found.** The same tab after a scan with harmless stand-ins for eight backdoors, planted for this picture by `tools/screens.ps1` and removed after it. All eight are flagged, each with why:
+
+- the sticky keys backdoor, a debugger on sethc.exe, selected (High; `PERS-ACCESSIBILITY` and `PERS-IFEO`);
+- the default named pipe of Cobalt Strike (High; `PERS-PIPES`);
+- a svchost.exe that runs from ProgramData, a copy of ping.exe signed as part of Windows (High; `PERS-MASQUERADE`), and the service that starts it (High; `PERS-SERVICES`);
+- a program stored in the registry (High; `PERS-REGHIDE`);
+- a WMI event subscription that would start a program four minutes after Windows starts (High; `PERS-WMI`);
+- a task that runs hidden, encoded PowerShell as SYSTEM (Medium; `PERS-TASKS`);
+- a Run value for every user that starts the svchost.exe copy (Low; `PERS-RUNKEYS`).
+
+Between them are real items of this VM: `SetupComplete.cmd`, which Windows runs as SYSTEM after an upgrade, and OneDrive, which runs from AppData. Before 1.26.4 the copy of ping.exe, its service and its Run value counted as default Windows because Windows signed the file, so "Not default Windows only" hid them. The detail pane gives the reasons for the debugger and the one action for it, Remove value.
+
+![Running and persistence tab with eight planted backdoors flagged](docs/screens/Palisade-16-backdoors-found.png)
+
+**Backdoors on the Overview.** The Overview of that scan. The top findings start with the three Critical ones: the accessibility programs (`PERS-ACCESSIBILITY`), Image File Execution Options (`PERS-IFEO`) and the named pipes of attack tools (`PERS-PIPES`). Their Hardened boxes are greyed, as they are findings to look into, not settings Palisade changes; their items are on Running & persistence.
+
+![Overview tab after the scan with the planted backdoors](docs/screens/Palisade-17-backdoors-overview.png)
+
 **Changes.** The journal, batch by batch, with its integrity status ("hash chain intact" over 166 entries). The selected batch put back the four WSL policy values a test of `EXEC-WSLKERNEL` had set: for each, the value before, the value written, the value read back and the result. Restore, Replay and Export work on the selected batches or entries; the buttons on the right work on the journal as a whole.
 
 ![Changes tab with the hash-chained journal](docs/screens/Palisade-5-changes-journal.png)
@@ -300,7 +377,7 @@ These are Palisade 1.26.2 on a Windows 11 Enterprise 26H2 VM, run elevated over 
 
 ![Review dialog of the Essential profile](docs/screens/Palisade-6-review-dialog.png)
 
-**Compare with reference.** This PC against a reference snapshot saved a moment before two policy values were set, one that switches off LLMNR and one that switches off clipboard sync across devices. Both are Changed, each with the check that writes it in the Check column (`NET-LLMNR` and `DATA-CLIPSYNC`), and the note above the list sums up the comparison. Both values were removed again after the picture.
+**Compare with reference.** Drift from a hardened build. A reference snapshot was saved with ten protections switched on, and each was then put back as this PC had it, most of them not set, as Windows ships them. The comparison lists all ten as Changed, the value of the reference against the value now, each with the check that writes it in the Check column: Windows Script Host (`EXEC-WSH`), WPAD (`NET-WPAD`), AutoRun (`EXEC-AUTORUN`), command lines in process creation events (`LOG-CMDLINE`), the UAC prompt for administrators (`PRIV-UACADMIN`), LLMNR (`NET-LLMNR`), PowerShell script block logging (`LOG-SBL`), clipboard sync across devices (`DATA-CLIPSYNC`), Remote Assistance (`RA-ASSIST`) and mDNS (`NET-MDNS`). The note above the list sums up the comparison, and a double-click on a row opens the check that writes it.
 
 ![Compare with reference tab](docs/screens/Palisade-7-compare-with-reference.png)
 
@@ -749,7 +826,7 @@ What Palisade refuses to end is a table too (`PROC_PROTECTED`): the processes Mi
 
 Each executable-backed item is scored from rules in `tools/rules_src.py` (embedded in the script):
 
-- Signature origin: `Windows`, `Microsoft`, `ThirdParty`, `ThirdParty-WHQL`, `Unsigned` (+25), `Invalid` (+50), `Missing` (+10), `Unknown` (+10). Signatures are checked in parallel and cached per file version (path, size, last-write time). A file of an app package (under `WindowsApps`) needs no signature of its own, as the package signature covers it: such a file takes the origin of its package (`System` is Windows, `Store` from Microsoft is Microsoft, other signed packages are third party), so WidgetService.exe on Windows 11 is no longer unsigned.
+- Signature origin: `Windows`, `Microsoft`, `ThirdParty`, `ThirdParty-WHQL`, `Unsigned` (+25), `Invalid` (+50), `Missing` (+10), `Unknown` (+10). A program signed as part of Windows is part of a default Windows only where Windows installs it: System32 and the other system folders, the Windows folder, Program Files, and Microsoft's folders under ProgramData, where Defender keeps its platform. A copy anywhere else, such as ping.exe saved as `C:\ProgramData\SysCache\svchost.exe`, is a moved or renamed system program (ATT&CK T1036.003): it adds +15, shows under "Not default Windows only", and a service, task or Run value that starts it is judged as any other program. Signatures are checked in parallel and cached per file version (path, size, last-write time). A file of an app package (under `WindowsApps`) needs no signature of its own, as the package signature covers it: such a file takes the origin of its package (`System` is Windows, `Store` from Microsoft is Microsoft, other signed packages are third party), so WidgetService.exe on Windows 11 is no longer unsigned.
 - Path class: Recycle Bin (+40), user Temp (+30), user-writable Windows folders (+30), `Users\Public` (+25), Downloads (+25), profile (+20), AppData (+15), network path (+20), drive root (+20), ProgramData (+10).
 - 24 command-line rules after normalising Unicode dashes, carets and empty quotes; LOLBin payload resolution; persistence context; Office-spawned shells; deleted running images; writable service and task programs and folders, and the DLL the service host runs for a service; unquoted service paths with writable parents; 42 remote-access and tunnel tools.
 - Text that could not be judged is never taken for clean: a command line longer than 32,767 characters (+25), one on which a rule ran into its time limit (+35), one read only in part because the scan had used its time budget (+25), a payload that could not be worked out (+35), and names, paths or commands with text-direction controls (+35).
@@ -898,6 +975,7 @@ On any other kind of PC, start on a VM you can throw away: run the Pester suites
 
 | Version | What it brought |
 |---|---|
+| 1.26.4 | A copy of a Windows program outside the folders Windows installs it to is not default Windows: the inventory shows it, and a service, task or Run value that starts it is a finding. The README opens with what Palisade finds and fixes, with pictures of planted backdoors and of drift |
 | 1.26.3 | The `-Restore` example of the script help runs in Windows PowerShell 5.1, which cannot take `-Confirm:$false` after `-File`; the build now catches that form in the help and the documents |
 | 1.26.2 | 1.23.1 to 1.26.1 tested on Windows 10, and `FW-RULES` says it needs elevation where Windows 10 lets only administrators read the firewall rules |
 | 1.26.1 | The About window, its text, `-About` and the script help say where to send bugs, feedback, comments and questions |

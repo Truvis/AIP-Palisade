@@ -322,3 +322,78 @@ Describe 'The 1.20.0 checks in the catalog' {
         Test-PlTargetPass -Target $t -State (New-TestRegState 1) | Should -Be 'Fail'
     }
 }
+
+Describe 'A program signed as part of Windows is part of Windows only where Windows installs it (1.26.4)' {
+    BeforeAll {
+        $script:CopyWhy = 'Windows program outside the folders Windows installs it to (a moved or renamed copy) [+15]'
+        function New-MeasuredItem {
+            <# An item of a Windows-signed program at a path, scored as the inventory scores it. #>
+            param([string]$Path, [string]$Origin = 'Windows')
+            # The body is built as text: a mock does not see the variables of the function that makes it.
+            Mock Get-PlSignatureInfo ([scriptblock]::Create("[pscustomobject]@{ Origin = '$Origin'; Signer = 'Microsoft Windows'; Company = 'Microsoft Corporation' }"))
+            $it = New-PlInvItem -Kind 'Process' -Name (Split-Path -Leaf $Path) -Path $Path
+            Measure-PlInvItem -Item $it
+            return $it
+        }
+    }
+    BeforeEach { Set-TestOs }
+
+    It 'counts a Windows program in the Windows folder, Program Files or the Defender platform as default Windows' {
+        foreach ($p in @('C:\Windows\System32\svchost.exe', 'C:\Windows\explorer.exe', 'C:\Program Files\Windows Media Player\wmpnetwk.exe',
+                         'C:\ProgramData\Microsoft\Windows Defender\Platform\4.18.26110.10-0\MsMpEng.exe')) {
+            $it = New-MeasuredItem -Path $p
+            Test-PlDefaultWindows -Item $it | Should -BeTrue -Because $p
+            @($it.ReasonList) | Should -Not -Contain $script:CopyWhy -Because $p
+        }
+    }
+
+    It 'counts a copy anywhere else as not default, with the weight of a moved or renamed copy' {
+        $it = New-MeasuredItem -Path 'C:\ProgramData\SysCache\svchost.exe'
+        Test-PlDefaultWindows -Item $it | Should -BeFalse
+        @($it.ReasonList) | Should -Contain $script:CopyWhy
+        $it.Score | Should -Be 25 -Because 'ProgramData weighs 10 and the copy 15'
+        foreach ($p in @('C:\Windows\Temp\rundll32.exe', 'C:\Users\Public\certutil.exe', 'C:\Users\amy\AppData\Local\Temp\cmd.exe', 'D:\tools\ping.exe')) {
+            $c = New-MeasuredItem -Path $p
+            Test-PlDefaultWindows -Item $c | Should -BeFalse -Because $p
+            @($c.ReasonList) | Should -Contain $script:CopyWhy -Because $p
+        }
+    }
+
+    It 'leaves programs of other signers and items without a path as they were' {
+        $od = New-MeasuredItem -Path 'C:\Users\amy\AppData\Local\Microsoft\OneDrive\OneDrive.exe' -Origin 'Microsoft'
+        Test-PlDefaultWindows -Item $od | Should -BeFalse
+        @($od.ReasonList) | Should -Not -Contain $script:CopyWhy
+        $tp = New-MeasuredItem -Path 'C:\ProgramData\Contoso\agent.exe' -Origin 'ThirdParty'
+        @($tp.ReasonList) | Should -Not -Contain $script:CopyWhy
+        $bare = New-PlInvItem -Kind 'Persistence' -Name 'x'
+        $bare.Origin = 'Windows'
+        Test-PlDefaultWindows -Item $bare | Should -BeTrue
+    }
+
+    It 'lists a Run value that starts a renamed copy as not default Windows, and as a finding of PERS-RUNKEYS' {
+        $run = 'HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Run'
+        $cmd = '"C:\ProgramData\SysCache\svchost.exe" -k netsvcs'
+        Mock Get-PlRegValues { @([pscustomobject]@{ Name = 'SysCache'; Type = 'String'; Data = $cmd; Expanded = $cmd }) } -ParameterFilter { $Path -eq $run }
+        Mock Get-PlRegValues { @() } -ParameterFilter { $Path -ne $run }
+        Mock Get-PlStartupApproved { New-PlMap }
+        Mock Get-PlSignatureInfo { [pscustomobject]@{ Origin = 'Windows'; Signer = 'Microsoft Windows'; Company = 'Microsoft Corporation' } }
+        $it = @(Get-PlInvAutoruns | Where-Object { $_.Name -eq 'SysCache' })
+        $it.Count | Should -Be 1
+        $it[0].NonDefault | Should -BeTrue
+        @($it[0].Findings) | Should -Contain 'PERS-RUNKEYS'
+        $it[0].Reasons | Should -Match 'moved or renamed copy'
+    }
+
+    It 'keeps a Run value that starts the program of Windows itself default and no finding' {
+        $run = 'HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Run'
+        $cmd = 'C:\Windows\System32\SecurityHealthSystray.exe'
+        Mock Get-PlRegValues { @([pscustomobject]@{ Name = 'SecurityHealth'; Type = 'ExpandString'; Data = $cmd; Expanded = $cmd }) } -ParameterFilter { $Path -eq $run }
+        Mock Get-PlRegValues { @() } -ParameterFilter { $Path -ne $run }
+        Mock Get-PlStartupApproved { New-PlMap }
+        Mock Get-PlSignatureInfo { [pscustomobject]@{ Origin = 'Windows'; Signer = 'Microsoft Windows'; Company = 'Microsoft Corporation' } }
+        $it = @(Get-PlInvAutoruns | Where-Object { $_.Name -eq 'SecurityHealth' })
+        $it.Count | Should -Be 1
+        $it[0].NonDefault | Should -BeFalse
+        @($it[0].Findings).Count | Should -Be 0
+    }
+}

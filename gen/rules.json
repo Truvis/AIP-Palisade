@@ -1952,6 +1952,16 @@
   "Windows": 0,
   "Unknown": 10
  },
+ "windowsPlaces": {
+  "classes": [
+   "System",
+   "Windows",
+   "ProgramFiles"
+  ],
+  "re": "(?i)^[a-z]:\\\\programdata\\\\microsoft\\\\",
+  "w": 15,
+  "why": "Windows program outside the folders Windows installs it to (a moved or renamed copy)"
+ },
  "lolbins": [
   "powershell.exe",
   "pwsh.exe",
