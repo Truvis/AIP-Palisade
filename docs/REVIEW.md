@@ -59,6 +59,77 @@ On the Windows 11 test PC, after the release: Windows 11 Enterprise 26H2, build 
   - Without elevation: the same 623 answers in all twelve, 391 Fail, 117 Pass, 73 that need elevation, 17 N/A, 16 Info, 5 Warn and 4 Error. The 4 Errors are those of 1.24.2 to 1.26.1 on this PC: PERS-IFEO, PERS-ASEP, PERS-POLICY and PERS-REGHIDE, each naming what it could not read.
   - FW-RULES says Pass without elevation as elevated: Windows 11 lets a standard user read the firewall rules, so R-282 changes nothing here, as expected.
 
+### After the release: a deployment package and pictures that show every detail
+
+Asked for: the README up to date after the tests on both test PCs, pictures that show all the details, and a deployment package. Nothing in `src/` or `dist/` changed, so the version stays 1.26.2.
+
+- The deployment package, new:
+  - `deploy/Install-Palisade.ps1` checks every file against the package's `SHA256SUMS` before it copies anything, and installs into `%ProgramFiles%\Palisade`.
+  - It adds a Start menu shortcut for every user, and an entry in Settings > Apps with the version and the uninstaller.
+  - `deploy/Uninstall-Palisade.ps1` removes the folder, the shortcut and the entry, and keeps `%ProgramData%\Palisade` unless it is given `-RemoveData`.
+  - `deploy/DEPLOY.md` is the guide.
+  - `tools/make_package.py` builds `Palisade-<version>.zip` from a commit through git: the two builds, the nine profiles, the logo of `gen/logo.json` as `Palisade.ico`, the two scripts, the guide, the license, the notices and `SHA256SUMS`, with sorted entries and the time of the commit.
+- `tools/screens.ps1` draws the main window and the reviews at 1920 by 1080 and a scale of 1, where it drew 1340 by 880 at 1.3. At that width the columns of the lists cut their texts. `-Width` and `-Height` are new.
+- `-Picture` of `tools/screens.ps1` and `-Sizes` of `tools/measure_window.ps1` were `[int[]]`. Started with `powershell.exe -File`, two bugs followed [VERIFIED on the test PC]:
+  - `-Picture 2,4` arrived as the number 24, so nothing was drawn and nothing was said.
+  - `-Picture 6, 8, 9` bound 8 and 9 to other parameters by position.
+
+  Both now take one text list, with ranges such as `1-5`, and stop on a number they do not know. They also refuse arguments by position.
+- `tools/doccheck.py`:
+  - K2 reads the code blocks of `deploy/DEPLOY.md` too.
+  - K2 no longer takes `Install-Palisade.ps1` for `Palisade.ps1`: with the old pattern, the clean seed with an `-Destination` line is reported.
+  - K6 covers `deploy/`.
+  - Two seeded defects are new, 23 in all.
+- `tools/build.py` checks that the scripts of `tools/` and `deploy/` parse, as it did for the test files only. They are run by hand, in a VM or on the PCs Palisade is deployed to.
+
+### Decided after the release
+
+- Windows PowerShell 5.1 cannot take `-Confirm:$false` after `powershell.exe -File`. It stops before the script runs, with "Cannot convert 'System.String' to the type 'System.Management.Automation.SwitchParameter' required by parameter 'Confirm'" [VERIFIED on the test PC: `dist/Palisade.ps1 -ListProfiles -Confirm:$false`, from `cmd.exe` and from PowerShell]. PowerShell 7 takes it.
+  - The form that works is `powershell.exe -Command "& '<path>\Palisade.ps1' ... -Apply -Confirm:$false; exit $LASTEXITCODE"`. Run from a `.cmd` file with `-Profile essential -Apply -WhatIf`, it printed the WhatIf line, changed nothing and exited 0.
+  - Without `; exit $LASTEXITCODE`, `-Command` ended with 1 where the script had returned 2 [VERIFIED].
+  - `deploy/DEPLOY.md` and the README's "Command line" give that form.
+  - The `-Restore` example of the script help (`src/00_header.ps1`) uses `-File` with `-Confirm:$false`, so it fails in Windows PowerShell. It is left for the next version: the package holds the released 1.26.2, byte for byte.
+
+### Checked after the release
+
+On the Windows 11 test PC:
+
+- `tools/make_package.py` run twice from the same commit gave the same ZIP, byte for byte, with 18 files. Its `Palisade.ps1` is the release file, 9ac41796...
+- Installed elevated from the ZIP, after every extracted file was given the mark of a download [VERIFIED]:
+  - in Windows PowerShell 5.1: exit 0, 18 files, none of them with the mark;
+  - the folder owned by Administrators, with its inheritance off: Administrators and SYSTEM have full control, Users may read and run;
+  - the shortcut runs `powershell.exe -NoProfile -ExecutionPolicy Bypass -File "C:\Program Files\Palisade\Palisade.ps1"` minimized, with the icon;
+  - the entry says 1.26.2;
+  - `-About` from Program Files gives the hash of the release.
+
+  The first version of the installer left the folder with the rights it inherits from Program Files. Those let the installing account change the folder from a session that is not elevated [VERIFIED: `Get-Acl`]. That is fixed.
+- Installed again over itself: exit 0, the same state.
+- A package with one byte added to `profiles/home.json`: exit 1, naming the file, and the installed copy unchanged.
+- `-Destination` a folder that holds another file: exit 1, and the file kept.
+- The uninstall command of the entry, run as Settings runs it: exit 0. The folder, the shortcut and the entry were gone, and `%ProgramData%\Palisade` was kept. Run again: exit 0, nothing to remove.
+
+  The first version of the uninstaller, run from the package folder, fell back to its own folder and removed the package. It no longer falls back to its own folder.
+- From 32-bit Windows PowerShell (SysWOW64), the installer hands over to the 64-bit one: the install lands in `C:\Program Files\Palisade` and in the 64-bit view of the registry, with no folder under Program Files (x86) and no `WOW6432Node` entry. The 32-bit uninstaller, run from the package folder, removed it.
+- In PowerShell 7.7.1 the install is the same.
+- Without elevation (`runas /trustlevel:0x20000`): the installer exits 3, the uninstaller with `-NoElevate` exits 3, and nothing changed.
+- As SYSTEM, from a scheduled task, as a management tool runs it (the task was deleted afterwards):
+  - install: exit 0, with the shortcut and the entry;
+  - `-About`: elevated, data folder `C:\ProgramData\Palisade`;
+  - `-NoGui -ReportFormat Json,Html`: exit 0 in 88 seconds, with both reports;
+  - `-Profile essential`: a preview, exit 0;
+  - uninstall: exit 0, with the data folder kept.
+
+  Nobody was at the console, since the session ran over Remote Desktop. So the console user was empty, and the per-user checks read the settings of SYSTEM [VERIFIED: the `os` part of the JSON report; `Get-PlConsoleUserSid`]. `deploy/DEPLOY.md` says so.
+- Not tested [UNVERIFIED]:
+  - Intune and Configuration Manager themselves;
+  - a PC whose execution policy is AllSigned;
+  - a profile applied as SYSTEM;
+  - the uninstaller's own request for elevation (a UAC prompt), when Settings starts it without;
+  - the package on Windows 10.
+- The 15 pictures were drawn again from 1.26.2 at the new size. None holds the name of the PC or of the user, or an account SID: a byte search found none, and the PNG files carry no text chunks.
+- `tools/doccheck.py`: the self-test caught its 23 seeded defects; 0 findings.
+- The parser of Windows PowerShell 5.1 and of PowerShell 7 read the two scripts of `deploy/` and the two tools with no error, and so did the tree-sitter parser of the build.
+
 ## 1.26.1: where to send bugs and feedback
 
 Asked for after 1.26.0: the About window should say to send all bugs, feedback, comments and questions to truvis.thornton@truv.is.

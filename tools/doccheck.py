@@ -9,16 +9,17 @@ caught it. This tool makes those statements part of the build.
 Rules:
   K1  every parameter of the script has a .PARAMETER section in the script help, and every section names one
   K2  every -Name on a Palisade command line (the help examples, the command lines of the About window, the
-      README's code blocks and its "Command line" section) is a parameter of the script, an alias of one, or a
-      common parameter; what stands before the script file on such a line is for powershell.exe and is left alone
+      README's code blocks and its "Command line" section, the code blocks of deploy/DEPLOY.md) is a parameter
+      of the script, an alias of one, or a common parameter; what stands before the script file on such a line
+      is for powershell.exe and is left alone, and so is a line of another script, such as Install-Palisade.ps1
   K3  every parameter of the script is named in the README's "Command line" section
   K4  the counts the README and the script help state (checks, curated, generated from the baseline, quick
       toggles, built-in profiles, the ATT&CK version) are the counts of the catalog and the profiles, and every
       count of startup and load locations in the README is the number of rows of the rules (it said 81 from
       1.20.0 to 1.25.0, when there were 92 and then 91)
   K5  one version: the script variable, the script help, and a section of README and of docs/REVIEW.md
-  K6  the README's layout names every tool, table, harness, corpus, suite and document that exists, and no file
-      that does not
+  K6  the README's layout names every tool, table, harness, corpus, suite, document and file of the deployment
+      package (deploy/) that exists, and no file that does not
   K7  every data table under tools/ (*.json) is named in docs/THIRD-PARTY-NOTICES.md with where it came from
 
     python3 tools/doccheck.py                 # check the project, exit 1 on any finding
@@ -34,7 +35,8 @@ COMMON = {'Confirm', 'WhatIf', 'Verbose', 'Debug', 'ErrorAction', 'WarningAction
 INTERNAL = {'EngineOnly'}
 WORDS = {'one': 1, 'two': 2, 'three': 3, 'four': 4, 'five': 5, 'six': 6, 'seven': 7, 'eight': 8, 'nine': 9, 'ten': 10,
          'eleven': 11, 'twelve': 12, 'thirteen': 13, 'fourteen': 14, 'fifteen': 15}
-SCRIPT_RE = re.compile(r'Palisade(?:\.Source)?\.ps1["\']?')
+# Palisade.ps1 and Palisade.Source.ps1, not Install-Palisade.ps1 or Uninstall-Palisade.ps1.
+SCRIPT_RE = re.compile(r'(?<![\w-])Palisade(?:\.Source)?\.ps1["\']?')
 FLAG_RE = re.compile(r'(?<![\w$.-])-([A-Za-z][A-Za-z0-9]+)')
 
 FINDINGS = []
@@ -119,8 +121,13 @@ def flags_of(line, known, where, whole=False):
     return True
 
 
-def k2(facts, about, readme):
+def k2(facts, about, readme, guides=None):
     known = set(facts['params']) | set(facts['aliases']) | COMMON
+    for name, text in sorted((guides or {}).items()):
+        for block in re.findall(r'(?ms)^```[a-z]*\n(.*?)^```', text):
+            for line in block.splitlines():
+                if not line.lstrip().startswith('#'):
+                    flags_of(line, known, name + ' code block')
     for ex in facts['examples']:
         if not flags_of(ex, known, 'help example'):
             find('K2', 'help example', 'an example that does not run Palisade: %s' % ex[:90])
@@ -213,7 +220,7 @@ def k6(readme, files):
         short = f.split('/')[-1]
         if f not in layout and short not in layout:
             find('K6', 'README "Layout"', '%s exists and is not named' % f)
-    for m in re.finditer(r'(?<![\w/.-])((?:tools|tests|docs|dist|profiles|src)/[\w./-]*\w)', layout):
+    for m in re.finditer(r'(?<![\w/.-])((?:tools|tests|docs|dist|profiles|src|deploy)/[\w./-]*\w)', layout):
         name = m.group(1)
         if '.' in name.split('/')[-1] and name not in files:
             find('K6', 'README "Layout"', '%s is named and does not exist' % name)
@@ -230,7 +237,7 @@ def k7(notices, tables):
 
 def project_files():
     out = set()
-    for pat in ('tools/*.py', 'tools/*.ps1', 'tools/*.json', 'tests/*.Tests.ps1', 'tests/*_harness.py', 'tests/*corpus.json', 'tests/*.py', 'tests/*.ps1', 'docs/*.md'):
+    for pat in ('tools/*.py', 'tools/*.ps1', 'tools/*.json', 'tests/*.Tests.ps1', 'tests/*_harness.py', 'tests/*corpus.json', 'tests/*.py', 'tests/*.ps1', 'docs/*.md', 'deploy/*'):
         for p in ROOT.glob(pat):
             out.add(str(p.relative_to(ROOT)).replace('\\', '/'))
     out |= {'dist/Palisade.ps1', 'dist/Palisade.Source.ps1'}
@@ -247,6 +254,7 @@ def check_project():
     profiles = json.loads((ROOT / 'gen' / 'profiles.json').read_text(encoding='ascii'))
     rules = json.loads((ROOT / 'gen' / 'rules.json').read_text(encoding='utf-8'))
     about = about_lines((ROOT / 'src' / '70_report.ps1').read_text(encoding='ascii'))
+    guides = {'deploy/DEPLOY.md': (ROOT / 'deploy' / 'DEPLOY.md').read_text(encoding='utf-8')}
     files = project_files()
     k1(facts)
     k2(facts, about, readme)
@@ -291,6 +299,7 @@ It reads 2 startup and load locations.
 | Running | the 2 startup and load locations |
 ```powershell
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\\Palisade.ps1 -NoGui
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\\Install-Palisade.ps1 -Destination D:\\P
 ```
 ## Command line
 | Scan | `-NoGui` (alias `-Scan`) |
@@ -305,16 +314,17 @@ REVIEW = '# Review\n## 9.1.0\n'
 NOTICES = 'tools/t.json comes from somewhere.\n'
 CATALOG = {'attackVersion': '1.0', 'checks': [{'id': 'A-1', 'toggle': 'x'}, {'id': 'A-2'}, {'id': 'MSB-1'}]}
 RULES = {'asep': [{'id': 'R1'}, {'id': 'R2'}]}
+GUIDE = '```powershell\npowershell.exe -NoProfile -File "C:\\P\\Palisade.ps1" -Scan\n```\n'
 ABOUT = "$script:PlAboutCommands = @(\n    [pscustomobject]@{ What = 'Scan'; Args = '-NoGui' }\n)\n"
 FILES = {'tools/a.py', 'tools/t.json'}
 
 
-def run_seed(header=HEADER, readme=README, review=REVIEW, notices=NOTICES, catalog=None, profiles=(1, 2), about=ABOUT, files=None, rules=None):
+def run_seed(header=HEADER, readme=README, review=REVIEW, notices=NOTICES, catalog=None, profiles=(1, 2), about=ABOUT, files=None, rules=None, guide=GUIDE):
     del FINDINGS[:]
     facts = script_facts(header)
     files = FILES if files is None else files
     k1(facts)
-    k2(facts, about_lines(about), readme)
+    k2(facts, about_lines(about), readme, {'deploy/DEPLOY.md': guide})
     k3(facts, readme)
     k4(facts, readme, catalog or CATALOG, list(profiles), rules or RULES)
     k5(facts, readme, review)
@@ -328,6 +338,7 @@ SEEDS = [
     ('K1', 'a help section for a parameter that is gone', dict(header=HEADER.replace('.PARAMETER Apply', '.PARAMETER Aply'))),
     ('K2', 'a help example with a parameter that does not exist', dict(header=HEADER.replace('Palisade.ps1 -NoGui', 'Palisade.ps1 -NoGui -Fast'))),
     ('K2', 'a README command line with a misspelt parameter', dict(readme=README.replace('Palisade.ps1 -NoGui', 'Palisade.ps1 -NoGiu'))),
+    ('K2', 'a deployment guide command line with a misspelt parameter', dict(guide=GUIDE.replace('-Scan', '-Scna'))),
     ('K2', 'a parameter in the command-line table that does not exist', dict(readme=README.replace('`-Apply` with', '`-Aply` `-Apply` with'))),
     ('K2', 'an About command line with a parameter that does not exist', dict(about=ABOUT.replace("'-NoGui'", "'-NoGui -Report'"))),
     ('K3', 'a parameter the README does not name', dict(readme=README.replace('| Apply | `-Apply` with `-Confirm:$false` |\n', ''))),
@@ -343,6 +354,7 @@ SEEDS = [
     ('K5', 'a help version that lags', dict(header=HEADER.replace('Version : 9.1.0', 'Version : 9.0.0'))),
     ('K5', 'a review without a section for the version', dict(review='# Review\n## 9.0.0\n')),
     ('K6', 'a tool the layout does not name', dict(files=FILES | {'tools/b.py'})),
+    ('K6', 'a file of the deployment package the layout does not name', dict(files=FILES | {'deploy/Setup.ps1'})),
     ('K6', 'a file the layout names that is gone', dict(files={'tools/t.json'})),
     ('K7', 'a data table without a notice', dict(notices='nothing\n')),
 ]

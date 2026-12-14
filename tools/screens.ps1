@@ -38,9 +38,15 @@
     The folder to write the pictures to; docs/screens of this repository by default, so git shows what
     changed.
 .PARAMETER Picture
-    The numbers of the pictures to draw; all of them by default. The scan runs only when one needs it.
+    The numbers of the pictures to draw, as one list such as 6,8,9 or 1-5,10; all of them by default. The scan
+    runs only when one needs it. An unknown number stops the script.
 .PARAMETER Scale
-    Pixels per window pixel in the pictures; 1.3, as the README pictures.
+    Pixels per window pixel in the pictures; 1, as the README pictures.
+.PARAMETER Width
+    The width of the main window and of the review dialogs, in window pixels; 1920, a full HD screen, so the
+    lists show their texts whole.
+.PARAMETER Height
+    The height of the main window and of the review dialogs, in window pixels; 1080.
 .PARAMETER CheckId
     The check selected in picture 2.
 .PARAMETER Toggles
@@ -54,13 +60,16 @@
 .EXAMPLE
     powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools\screens.ps1
 .EXAMPLE
-    powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools\screens.ps1 -Picture 6, 8, 9, 10, 12 -Out C:\Temp\screens
+    powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools\screens.ps1 -Picture 6,8,9,10,12 -Out C:\Temp\screens
 #>
+[CmdletBinding(PositionalBinding = $false)]
 param(
-    [string]$Palisade = (Join-Path $PSScriptRoot '..\dist\Palisade.ps1'),
-    [string]$Out = (Join-Path $PSScriptRoot '..\docs\screens'),
-    [int[]]$Picture = @(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15),
-    [double]$Scale = 1.3,
+    [string]$Palisade = '',
+    [string]$Out = '',
+    [string[]]$Picture = @('1-15'),
+    [double]$Scale = 1,
+    [int]$Width = 1920,
+    [int]$Height = 1080,
     [string]$CheckId = 'EXEC-CERTPAD',
     [string[]]$Toggles = @('LLMNR off', 'Clipboard sync across devices off'),
     [string]$InventoryName = 'OneDrive',
@@ -68,8 +77,25 @@ param(
     [string]$BatchSource = 'Restore of entry *'
 )
 $ErrorActionPreference = 'Stop'
+# With [CmdletBinding()], Windows PowerShell leaves $PSScriptRoot empty in the defaults of the parameters.
+if (-not $Palisade) { $Palisade = Join-Path $PSScriptRoot '..\dist\Palisade.ps1' }
+if (-not $Out) { $Out = Join-Path $PSScriptRoot '..\docs\screens' }
 if ([System.Threading.Thread]::CurrentThread.ApartmentState -ne 'STA') { throw 'WPF needs a single-threaded apartment: run this in powershell.exe, or in pwsh -STA.' }
 Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase
+# Started with -File, Windows PowerShell hands 6,8,9 over as one text and would read it as the number 689 for a
+# list of numbers, so the list is read here, and an unknown number stops the script instead of drawing nothing.
+$wanted = New-Object System.Collections.Generic.List[int]
+foreach ($part in (($Picture -join ',') -split '[,\s]+')) {
+    if (-not $part) { continue }
+    if ($part -match '^(\d+)-(\d+)$') {
+        foreach ($n in ([int]$Matches[1])..([int]$Matches[2])) { $wanted.Add($n) }
+    }
+    elseif ($part -match '^\d+$') { $wanted.Add([int]$part) }
+    else { throw ('-Picture: ' + $part + ' is not a picture number.') }
+}
+foreach ($n in $wanted) {
+    if ($n -lt 1 -or $n -gt 15) { throw ('-Picture: there is no picture ' + $n + '; the pictures are 1 to 15.') }
+}
 
 function Get-OpaqueCount([System.Windows.Media.Imaging.BitmapSource]$Bitmap) {
     $w = $Bitmap.PixelWidth; $h = $Bitmap.PixelHeight
@@ -116,7 +142,7 @@ $c = $script:Ui.C
 $win = $script:Ui.Window
 $win.WindowStartupLocation = [System.Windows.WindowStartupLocation]::Manual
 $win.Left = -30000; $win.Top = 0; $win.ShowActivated = $false; $win.ShowInTaskbar = $false
-$win.Width = 1340; $win.Height = 880
+$win.Width = $Width; $win.Height = $Height
 
 $masks = @(
     @{ Re = [regex]::Escape($env:COMPUTERNAME); To = 'PC-01' },
@@ -188,7 +214,7 @@ function New-ProfileReview([string]$Name) {
     Write-Host ('{0}: {1} changes, {2} selected' -f $rec.Name, $items.Count, @($items | Where-Object { $_.Include }).Count)
     return (New-PlReviewWindow -Plan $plan)
 }
-function Test-Wanted([int[]]$Numbers) { return (@($Numbers | Where-Object { $Picture -contains $_ }).Count -gt 0) }
+function Test-Wanted([int[]]$Numbers) { return (@($Numbers | Where-Object { $wanted.Contains([int]$_) }).Count -gt 0) }
 
 $scan = $null
 if (Test-Wanted @(1, 2, 3, 4, 5, 7, 9, 11, 12, 13, 14, 15)) {
@@ -285,13 +311,13 @@ if (Test-Wanted @(7)) {
 }
 if (Test-Wanted @(6)) {
     $r = New-ProfileReview 'Essential'
-    $d = Open-Dialog $r 1340 880
+    $d = Open-Dialog $r $Width $Height
     $r.C.GridPlan.SelectedIndex = 0
     try { $names += Save-Window $d 'Palisade-6-review-dialog.png' } finally { $d.Close() }
 }
 if (Test-Wanted @(8)) {
     $r = New-ProfileReview 'Microsoft Security Baseline'
-    $d = Open-Dialog $r 1340 880
+    $d = Open-Dialog $r $Width $Height
     [void](Select-Row $r.C.GridPlan { param($x) [string]$x.CheckId -eq 'MSB-10537' })
     try { $names += Save-Window $d 'Palisade-8-baseline-review.png' } finally { $d.Close() }
 }
@@ -326,7 +352,7 @@ if (Test-Wanted @(11, 13, 14, 15)) {
     $c.TxtStatus.Text = ('Scan complete: {0} fail, {1} warn, {2} pass. Posture score {3}.' -f $cnt['Fail'], $cnt['Warn'], $cnt['Pass'], $scan.Score)
     $choices = @($c.CmbTheme.ItemsSource)
     foreach ($t in @(@(11, 'Graphite', 0, 'Palisade-11-graphite-overview.png'), @(13, 'Cyberpunk', 0, 'Palisade-13-cyberpunk-overview.png'), @(14, 'Starship', 0, 'Palisade-14-starship-overview.png'), @(15, 'Phosphor', 1, 'Palisade-15-phosphor-security-settings.png'))) {
-        if ($Picture -notcontains $t[0]) { continue }
+        if (-not $wanted.Contains([int]$t[0])) { continue }
         $c.CmbTheme.SelectedIndex = [Array]::IndexOf([string[]]$choices, [string]$t[1])
         $c.Tabs.SelectedIndex = $t[2]
         Wait-Ui 800

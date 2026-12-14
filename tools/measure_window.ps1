@@ -16,7 +16,8 @@
 .PARAMETER Palisade
     The build to measure; dist/Palisade.ps1 of this repository by default.
 .PARAMETER Sizes
-    Window sizes as width,height pairs in one list: the default size, a common laptop size and the minimum.
+    Window sizes as width,height pairs in one list, such as 1100,720,1920,1080: by default the default size, a
+    common laptop size and the minimum.
 .PARAMETER NoScan
     Measure the empty window, without a scan.
 .PARAMETER SkipInventory
@@ -28,16 +29,24 @@
 .EXAMPLE
     powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools\measure_window.ps1 -Sizes 1100,720 -DrawTo C:\Temp\tabs
 #>
+[CmdletBinding(PositionalBinding = $false)]
 param(
-    [string]$Palisade = (Join-Path $PSScriptRoot '..\dist\Palisade.ps1'),
-    [int[]]$Sizes = @(1340, 860, 1100, 720, 1000, 640),
+    [string]$Palisade = '',
+    [string[]]$Sizes = @('1340,860,1100,720,1000,640'),
     [switch]$NoScan,
     [switch]$SkipInventory,
     [string]$DrawTo = ''
 )
 $ErrorActionPreference = 'Stop'
+# With [CmdletBinding()], Windows PowerShell leaves $PSScriptRoot empty in the defaults of the parameters.
+if (-not $Palisade) { $Palisade = Join-Path $PSScriptRoot '..\dist\Palisade.ps1' }
 if ([System.Threading.Thread]::CurrentThread.ApartmentState -ne 'STA') { throw 'WPF needs a single-threaded apartment: run this in powershell.exe, or in pwsh -STA.' }
-if ($Sizes.Count -eq 0 -or $Sizes.Count % 2 -ne 0) { throw '-Sizes takes width,height pairs.' }
+# Started with -File, Windows PowerShell hands 1100,720 over as one text and would read it as the number 1100720
+# for a list of numbers, so the list is read here.
+$parts = @((($Sizes -join ',') -split '[,\s]+') | Where-Object { $_ })
+foreach ($part in $parts) { if ($part -notmatch '^\d+$') { throw ('-Sizes: ' + $part + ' is not a number of pixels.') } }
+$pairs = [int[]]$parts
+if ($pairs.Count -eq 0 -or $pairs.Count % 2 -ne 0) { throw '-Sizes takes width,height pairs.' }
 $Palisade = (Resolve-Path -LiteralPath $Palisade).Path
 if ($DrawTo) { New-Item -ItemType Directory -Force -Path $DrawTo | Out-Null }
 . $Palisade -EngineOnly
@@ -96,12 +105,12 @@ function Save-Tab([string]$Path) {
     try { $enc.Save($fs) } finally { $fs.Close() }
 }
 
-$win.Width = $Sizes[0]; $win.Height = $Sizes[1]
+$win.Width = $pairs[0]; $win.Height = $pairs[1]
 $win.Show()
 Wait-Ui
 try {
-    for ($s = 0; $s -lt $Sizes.Count; $s += 2) {
-        $win.Width = $Sizes[$s]; $win.Height = $Sizes[$s + 1]
+    for ($s = 0; $s -lt $pairs.Count; $s += 2) {
+        $win.Width = $pairs[$s]; $win.Height = $pairs[$s + 1]
         Wait-Ui
         $tabs = $script:Ui.C.Tabs
         for ($i = 0; $i -lt $tabs.Items.Count; $i++) {
@@ -116,9 +125,9 @@ try {
                 }
                 $cut = @($g.Columns | Where-Object { $_.Width.IsAbsolute -and $_.ActualWidth -lt ($_.Width.Value - 0.5) } | ForEach-Object { '{0} {1:N0}<{2:N0}' -f $_.Header, $_.ActualWidth, $_.Width.Value })
                 $star = @($g.Columns | Where-Object { $_.Width.IsStar } | ForEach-Object { '{0} {1:N0}' -f $_.Header, $_.ActualWidth })
-                '{0}x{1} | {2} | {3} | rows {4} | in view {5} | height {6:N0} | cut: {7} | shares: {8}' -f $Sizes[$s], $Sizes[$s + 1], $tabName, $g.Name, $g.Items.Count, $inView, $g.ActualHeight, ($cut -join '; '), ($star -join '; ')
+                '{0}x{1} | {2} | {3} | rows {4} | in view {5} | height {6:N0} | cut: {7} | shares: {8}' -f $pairs[$s], $pairs[$s + 1], $tabName, $g.Name, $g.Items.Count, $inView, $g.ActualHeight, ($cut -join '; '), ($star -join '; ')
             }
-            if ($DrawTo) { Save-Tab (Join-Path $DrawTo ('{0}x{1}-{2}-{3}.png' -f $Sizes[$s], $Sizes[$s + 1], $i, ($tabName -replace '[^A-Za-z]+', '-'))) }
+            if ($DrawTo) { Save-Tab (Join-Path $DrawTo ('{0}x{1}-{2}-{3}.png' -f $pairs[$s], $pairs[$s + 1], $i, ($tabName -replace '[^A-Za-z]+', '-'))) }
         }
     }
 }

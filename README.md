@@ -34,7 +34,7 @@ The file is saved first and then started, not piped into `Invoke-Expression`, so
 - [Why Palisade](#why-palisade)
 - [How it works](#how-it-works): [the pieces](#the-pieces), [a check is data](#a-check-is-data), [what a scan does](#what-a-scan-does), [what a change does](#what-a-change-does), [the journal](#the-journal-is-a-hash-chain), [inventory scoring](#how-an-inventory-item-is-scored), [the build](#how-the-build-keeps-it-honest)
 - [Screenshots](#screenshots)
-- [Requirements and install](#requirements-and-install): [what it needs](#what-it-needs), [get it](#get-it), [start it](#start-it), [when it does not start](#when-it-does-not-start)
+- [Requirements and install](#requirements-and-install): [what it needs](#what-it-needs), [get it](#get-it), [install it for every user](#install-it-for-every-user), [start it](#start-it), [when it does not start](#when-it-does-not-start)
 - Using it: [Run it](#run-it-windows), [The window](#the-window), [What Palisade checks](#what-palisade-checks), [Profiles](#profiles), [Command line](#command-line), [Seeing what is not default](#seeing-what-is-not-default)
 - Reference: [How a change works](#how-a-change-works), [Inventory heuristics](#inventory-heuristics), [Build and test](#build-and-test), [Validation status](#validation-status), [Release history](#release-history), [Limitations and blind spots](#limitations-and-blind-spots), [Layout](#layout)
 
@@ -272,9 +272,9 @@ PowerShell could not be run where Palisade was built, so the build checks what i
 
 ## Screenshots
 
-These are Palisade 1.26.0, and 1.26.1 for the About window, on a Windows 11 Enterprise 26H2 VM, run elevated over Remote Desktop: its real windows after a real scan of that PC, drawn to images in Light and, last, in four of the dark themes. No Apply button was pressed: each dialog was opened, drawn and closed. For the comparison, two policy values were set after the reference was saved and removed after the picture. The VM is a test machine without a TPM, so several findings are real ones. The names of the PC and of the signed-in user were written as PC-01 and user before each picture was taken.
+These are Palisade 1.26.2 on a Windows 11 Enterprise 26H2 VM, run elevated over Remote Desktop: its real windows after a real scan of that PC, drawn to images in Light and, last, in four of the dark themes. The main window and the reviews are drawn at 1920 by 1080, a full HD screen, so the lists show their texts whole; open a picture to see it at full size. No Apply button was pressed: each dialog was opened, drawn and closed. For the comparison, two policy values were set after the reference was saved and removed after the picture. The VM is a test machine without a TPM, so several findings are real ones. The names of the PC and of the signed-in user were written as PC-01 and user before each picture was taken.
 
-`tools/screens.ps1` draws them all again into `docs/screens`, or the ones `-Picture` names, after a read-only scan of the PC it runs on. It needs the desktop session connected, as Windows draws nothing without a display, and it stops when it cannot draw. Picture 7 is the only one that changes the PC: it sets the two policy values for a moment and removes them, needs elevation, and is skipped when either value is already set.
+`tools/screens.ps1` draws them all again into `docs/screens`, or the ones `-Picture` names, after a read-only scan of the PC it runs on. It needs the desktop session connected, as Windows draws nothing without a display, and it stops when it cannot draw. Picture 7 is the only one that changes the PC: it sets the two policy values for a moment and removes them, needs elevation, and is skipped when either value is already set. `-Picture` takes numbers and ranges in one list, as `-Picture 6,8-10`, also under `powershell.exe -File`; an unknown number stops it. `-Width` and `-Height` set the size of the main window and of the reviews, 1920 by 1080 when not given.
 
 **Overview.** The posture score of the curated checks, compliance with the Microsoft baseline (15% on a PC that never had it applied), and counts of failing, warning, flagged and not-default items. The profile list shows every built-in profile and profile file with how many of its checks the last scan found not passing; Preview changes, above it, opens the review. Each top finding starts with its Hardened box.
 
@@ -288,7 +288,7 @@ These are Palisade 1.26.0, and 1.26.1 for the About window, on a Windows 11 Ente
 
 ![Quick hardening tab](docs/screens/Palisade-3-quick-hardening.png)
 
-**Running & persistence.** The inventory, filtered to what the scan flagged (Low and above) that is not part of a default Windows. On this VM the test tools score highest: the unsigned Git programs that ran the tests, started with an execution policy bypass. The OneDrive entry in the Run key, selected, runs from a user AppData folder; the detail pane lists its reasons and the one action Palisade offers for it, which the Action list holds too.
+**Running & persistence.** The inventory, filtered to what the scan flagged (Low and above) that is not part of a default Windows. First comes `SetupComplete.cmd`, a script that Windows runs as SYSTEM when an installation or a feature update completes, which was placed on this VM before its upgrade; then the unsigned Git programs that ran the tests, started with an execution policy bypass. The OneDrive entry in the Run key, selected, runs from a user AppData folder; the detail pane lists its reasons and the one action Palisade offers for it, which the Action list holds too.
 
 ![Running and persistence tab, filtered to flagged items](docs/screens/Palisade-4-running-persistence.png)
 
@@ -369,6 +369,22 @@ All four give the same file. The repository is public, so none needs a GitHub ac
 4. A release: each release on the [Releases](https://github.com/Truvis/AIP-Palisade/releases) page has `Palisade.ps1`, the commented `Palisade.Source.ps1`, and `SHA256SUMS` with the hashes of the two. A release is a version that was tested and published; `main` can be newer. A file the browser downloaded has the mark of a download: after checking its hash, `Unblock-File .\Palisade.ps1`.
 
 To see which copy you have, `-About` prints its version and the SHA-256 of the file; `Get-FileHash .\Palisade.ps1` gives the same hash. A copy from a release has the hash in that release's `SHA256SUMS`.
+
+### Install it for every user
+
+The deployment package installs Palisade into `%ProgramFiles%\Palisade` and adds it to the Start menu and to Settings > Apps > Installed apps. Microsoft Intune, Configuration Manager or another tool that runs a command as SYSTEM can do the same on many PCs. `python tools/make_package.py --out <folder>` builds it from a checkout, as a folder and its ZIP, `Palisade-<version>.zip`. The package holds the two builds, the nine profiles to edit, `Install-Palisade.ps1`, `Uninstall-Palisade.ps1`, the guide `DEPLOY.md`, the license, the notices and `SHA256SUMS`. The same commit always gives the same ZIP, byte for byte. In the extracted package, as administrator:
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Install-Palisade.ps1
+```
+
+The installer checks every file against `SHA256SUMS` and installs nothing when one does not match. Palisade runs elevated, so only administrators and SYSTEM can change the installed folder. Installing changes no setting of Windows. Uninstalling, from Settings or with `Uninstall-Palisade.ps1`, removes the folder, the shortcut and the entry, and keeps `%ProgramData%\Palisade`, the journal included, unless it is given `-RemoveData`.
+
+[deploy/DEPLOY.md](deploy/DEPLOY.md) has:
+
+- the command lines and the detection rule for a management tool;
+- scans and profiles run from one;
+- what to know first. A run as SYSTEM with nobody at the console reads and changes the per-user settings of SYSTEM, not those of the users. And a run from a tool has no Remote Desktop session for Palisade to protect, so a change that would lock out a remote user is not unticked.
 
 ### Start it
 
@@ -643,6 +659,8 @@ Everything the window does has a command-line form, and `tools/pslint.py` fails 
 
 Exit codes: 0 done (including a preview, or nothing to apply), 1 usage or input error, 2 a change failed, did not take effect, was skipped or could not be written to the journal, 3 `-Apply` without administrator rights (also when nothing would change, because some settings cannot even be read without them). `-Apply -WhatIf` only says what would be applied and ends with 0, elevated or not. Every command-line mode ends with one of these, so `$LASTEXITCODE` is reliable after `& .\Palisade.ps1`; the window sets no exit code.
 
+From another program, such as a scheduled task, a management tool or `cmd.exe`, `powershell.exe -File` passes `-Apply` and most parameters as typed. Windows PowerShell 5.1 cannot take `-Confirm:$false` there: it stops with "Cannot convert 'System.String' to the type 'System.Management.Automation.SwitchParameter'". The line it can take is `powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "& 'C:\Program Files\Palisade\Palisade.ps1' -Profile essential -Apply -Confirm:$false; exit $LASTEXITCODE"`. Without `exit $LASTEXITCODE` it ends with 1 whatever Palisade returned. PowerShell 7 takes `pwsh.exe -File ... -Apply -Confirm:$false` as it is. [deploy/DEPLOY.md](deploy/DEPLOY.md) has these lines for the installed copy.
+
 ```powershell
 # Preview turning off clipboard sync, then apply it without a prompt (elevated)
 .\Palisade.ps1 -Toggle 'Clipboard sync across devices off'
@@ -829,7 +847,7 @@ The twelve Pester suites run the real PowerShell code:
 
 `tests/Measure-Palisade.ps1` times the engine on a real machine and changes nothing; `-Live` prints how long each step takes.
 
-`tools/measure_window.ps1` measures every list of the window after a read-only scan, at the default size, at 1100 by 720 and at the minimum: the rows wholly in view and every column narrower than its width. It changes nothing and needs no display, so it runs over a disconnected session too; run it with the build before a layout change as `-Palisade` and again after, and compare. `-DrawTo` also draws each tab at each size, which needs the session connected.
+`tools/measure_window.ps1` measures every list of the window after a read-only scan, at the default size, at 1100 by 720 and at the minimum: the rows wholly in view and every column narrower than its width. It changes nothing and needs no display, so it runs over a disconnected session too; run it with the build before a layout change as `-Palisade` and again after, and compare. `-Sizes` takes other sizes as width,height pairs in one list, as `-Sizes 1920,1080,1100,720`. `-DrawTo` also draws each tab at each size, which needs the session connected.
 
 ### Testing in a VM
 
@@ -845,20 +863,20 @@ The scans only read. `-BitsJob` makes one suspended BITS job for the probes and 
 
 ## Validation status
 
-Every release passes the whole build before it is merged. For 1.26.0 that is: 637 functions with 0 findings from the 21 lint rules and the 25 bug-pattern rules; the two builds with identical syntax trees (631,634 nodes); the XAML of the five windows against the WPF API (10 documents, 3,763 elements, 8,241 attributes, 0 findings); the theme table (54 contrast pairs, 529 measurements, none below its target); every .NET member (3,666 type references, 0 findings); every cmdlet and named parameter (1,125 calls, 703 parameters, 0 findings); the data bindings of 11 lists (112 paths, 0 findings); the documents against the script; and every harness with 0 problems and every wrong variant caught. The combination harness ran 389,048 target and OS combinations and 276,016 round trips with 0 problems.
+Every release passes the whole build before it is merged. For 1.26.2 that is: 639 functions with 0 findings from the 21 lint rules and the 25 bug-pattern rules; the two builds with identical syntax trees (632,751 nodes); the XAML of the five windows against the WPF API (10 documents, 3,765 elements, 8,247 attributes, 0 findings); the theme table (54 contrast pairs, 529 measurements, none below its target); every .NET member (3,671 type references, 0 findings); every cmdlet and named parameter (1,126 calls, 703 parameters, 0 findings); the data bindings of 11 lists (112 paths, 0 findings); the documents against the script; and every harness with 0 problems and every wrong variant caught. The combination harness ran 389,048 target and OS combinations and 276,016 round trips with 0 problems.
 
 Since 1.10.1 most releases have also been tested on Windows before they were merged, on two test PCs:
 
 | Test PC | Windows | PowerShell | Releases tested there |
 |---|---|---|---|
-| A VM in a workgroup, run elevated over Remote Desktop | Windows 10 Pro 22H2, build 19045 | Windows PowerShell 5.1 and PowerShell 7.7.1 from the Microsoft Store; from 1.23.0 also 7.2.24, 7.4.22, 7.5.13 and 7.6.11 | 1.10.1 to 1.14.0, 1.20.0, 1.22.0, 1.23.0, 1.23.1 to 1.26.2 |
+| A VM in a workgroup, run elevated over Remote Desktop | Windows 10 Pro 22H2, build 19045 | Windows PowerShell 5.1 and PowerShell 7.7.1 from the Microsoft Store; from 1.23.0 also 7.2.24, 7.4.22, 7.5.13 and 7.6.11 | 1.10.1 to 1.14.0, 1.20.0, 1.22.0 to 1.26.2 |
 | A VM in a workgroup (QEMU with a BIOS, so no Secure Boot, TPM or VBS) | Windows 11 Enterprise 24H2, build 26100 | Windows PowerShell 5.1 and PowerShell 7.7.1 | 1.16.0 |
 | The same VM, upgraded | Windows 11 Enterprise 26H2, build 26300 | Windows PowerShell 5.1, and PowerShell 7.2.24, 7.4.22, 7.5.13, 7.6.11 and 7.7.1 | 1.23.1 to 1.26.2 |
 
 A run on a test PC covers, as the release needs:
 
-- **The Pester suites in full**, in Windows PowerShell 5.1 and PowerShell 7, elevated and, since 1.24.1, without elevation. For 1.26.0: 6,781 tests in each of the four runs, none failing; 2 to 4 were skipped, as they need the other edition, elevation, or no elevation.
-- **Full read-only scans in six PowerShell versions**, elevated and without elevation, compared check by check with each other and with the release before. For 1.26.0 the six gave the same 623 answers each way, and the same as 1.25.0.
+- **The Pester suites in full**, in Windows PowerShell 5.1 and PowerShell 7, elevated and, since 1.24.1, without elevation. For 1.26.2, on both test PCs: 6,785 tests in each of the four runs, none failing; 2 to 4 were skipped, as they need the other edition, elevation, or no elevation.
+- **Full read-only scans in six PowerShell versions**, elevated and without elevation, compared check by check with each other and with the release before. For 1.26.2 the six gave the same 623 answers each way on both test PCs, and the same as 1.26.1, apart from `FW-RULES` without elevation on Windows 10, which now says it needs elevation instead of Error.
 - **What the release changes, live**: each new detection with its condition set on the PC and removed again, and each new setting applied, read back and restored from the journal, with nothing left behind.
 - **The windows built from a real scan** and drawn to images, in several themes and with the facts of other Windows releases.
 
@@ -998,6 +1016,11 @@ tools/vm_pester.ps1        the Pester suites with the kit's Pester (run by vm_te
 tools/compare_vm.py        reads the results of a VM and lists what Palisade got wrong there
 tools/screens.ps1          draws the README pictures in docs/screens from the real windows after a real scan
 tools/measure_window.ps1   the rows in view and the cut columns of every list of the window, at several sizes
+tools/make_package.py      the deployment package from a commit: the two builds, the profiles, the logo, the installer,
+                           uninstaller and guide below, and SHA256SUMS, as a folder and a reproducible ZIP
+deploy/                    Install-Palisade.ps1 (checks the package and installs it for every user, as an administrator
+                           or as SYSTEM), Uninstall-Palisade.ps1, DEPLOY.md (installing by hand or with Intune or
+                           Configuration Manager, and scanning and hardening from there)
 tests/                     corpus.json, make_variants.py, test_rules.py, combo_harness.py, cli_harness.py, seq_harness.py,
                            text_harness.py, item_harness.py, asep_harness.py, soft_harness.py, action_harness.py (Python);
                            Palisade.Tests.ps1, Combinations.Tests.ps1, Cli.Tests.ps1, Sequences.Tests.ps1, Text.Tests.ps1,
