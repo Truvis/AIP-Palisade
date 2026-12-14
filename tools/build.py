@@ -160,17 +160,21 @@ def main():
             print(r.stderr.strip())
             sys.exit(tool + ' failed')
     # The Pester suites cannot run here; at least every test file must parse, or one typo hides a whole suite.
+    # The scripts of tools/ and deploy/ run by hand, in a VM or on the PCs Palisade is deployed to: they must
+    # parse too.
+    tests = sorted((ROOT / 'tests').glob('*.ps1'))
+    others = sorted((ROOT / 'tools').glob('*.ps1')) + sorted((ROOT / 'deploy').glob('*.ps1'))
     bad = []
-    for tf in sorted((ROOT / 'tests').glob('*.ps1')):
+    for tf in tests + others:
         stack = [compact._parse(tf.read_text(encoding='utf-8')).root_node]
         while stack:
             n = stack.pop()
             if n.type == 'ERROR' or n.is_missing:
-                bad.append('%s:%d' % (tf.name, n.start_point[0] + 1))
+                bad.append('%s:%d' % (tf.relative_to(ROOT).as_posix(), n.start_point[0] + 1))
             stack.extend(n.children)
     if bad:
-        sys.exit('test files do not parse: ' + ', '.join(bad[:10]))
-    print('test files parse: %d' % len(list((ROOT / 'tests').glob('*.ps1'))))
+        sys.exit('PowerShell files do not parse: ' + ', '.join(bad[:10]))
+    print('test files parse: %d; scripts of tools/ and deploy/ parse: %d' % (len(tests), len(others)))
     # A test that names a function the script no longer has (after a rename, say) fails only when it runs.
     # Every Verb-PlNoun name in a test file must be a function of the script or of that test file.
     if stale_names("Mock Get-PlNoSuchThing { return }\nfunction script:Get-PlLocalThing { return }\nGet-PlLocalThing\n# Get-PlInComment\n", defined) != ['Get-PlNoSuchThing']:

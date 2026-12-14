@@ -74,10 +74,12 @@ merged.
 
 1. Tag that merge commit `v<version>`, for example `v1.26.1`, and publish a GitHub release of the tag titled
    `Palisade <version>`.
-2. Attach `dist/Palisade.ps1`, `dist/Palisade.Source.ps1` and `SHA256SUMS`, the two hashes as `sha256sum`
-   writes them. Take the two files from the tagged commit with `git show`, so they are the files of the
-   repository byte for byte.
-3. The notes say what the version brought, give the two SHA-256 hashes, and say on which test machines the
+2. Attach `dist/Palisade.ps1`, `dist/Palisade.Source.ps1`, the deployment package and `SHA256SUMS`, the three
+   hashes as `sha256sum` writes them. Take the two files from the tagged commit with `git show`, so they are
+   the files of the repository byte for byte. Build the package from the tag with
+   `python tools/make_package.py --out <folder> --ref v<version>`, which gives `Palisade-<version>.zip`; the
+   same tag always gives the same ZIP.
+3. The notes say what the version brought, give the SHA-256 hashes, and say on which test machines the
    version was tested, naming a machine that has not tested it yet.
 4. Download the published release and check its files against `SHA256SUMS`.
 
