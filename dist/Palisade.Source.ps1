@@ -270,11 +270,12 @@
     Show the version, the build, the SHA-256 of the file and where the journal and the reports are kept.
 
 .NOTES
-    Version : 1.26.0
+    Version : 1.26.1
     Copyright (c) 2026 TRUValue Information Security
     License : MIT License
     Website : https://truv.is
     Contact : truvis.thornton@truv.is
+    Feedback: send all bugs, feedback, comments and questions to truvis.thornton@truv.is
     GitHub  : https://github.com/Truvis/AIP-Palisade
     Builds  : Palisade.Source.ps1 is the commented build (every function documented). Palisade.ps1 is
               the production build: the same code with comments and blank lines removed, checked
@@ -399,7 +400,7 @@ if ($PSVersionTable.PSEdition -ne 'Core' -and $env:PSModulePath) {
     if ($plModulePath -ne $env:PSModulePath) { $script:PlModulePathWas = $env:PSModulePath; $env:PSModulePath = $plModulePath }
 }
 
-$script:PlVersion = '1.26.0'
+$script:PlVersion = '1.26.1'
 $script:PlToolName = 'Palisade'
 # Who holds the copyright and where to find the company and the project, written as the About box of the AIP
 # Linux Control Panel writes them: the About window, -About and the script help say the same.
@@ -408,6 +409,9 @@ $script:PlCopyrightYear = '2026'
 $script:PlLicense = 'MIT License'
 $script:PlWebsite = 'https://truv.is'
 $script:PlContact = 'truvis.thornton@truv.is'
+# Where bugs, feedback, comments and questions go: the About window says it under the license, and -About and
+# the text of the About window as a fact of its own.
+$script:PlFeedback = ('Send all bugs, feedback, comments and questions to {0}.' -f $script:PlContact)
 $script:PlRepository = 'https://github.com/Truvis/AIP-Palisade'
 
 #region ---------------------------------------------------------------- Embedded data
@@ -23319,8 +23323,8 @@ function Get-PlAboutInfo {
     <#
     .SYNOPSIS
         Returns what this copy of Palisade is and where it runs: version, build, copyright, license, website,
-        contact and GitHub, the script file and its SHA-256, PowerShell, Windows, elevation, what is inside, and where
-        the data is kept.
+        contact, where to send feedback and GitHub, the script file and its SHA-256, PowerShell, Windows,
+        elevation, what is inside, and where the data is kept.
     .DESCRIPTION
         Reads only and creates nothing. Sha256 is the hash of the script file taken when Palisade started
         (StartSha256) or, without one, taken now; FileNote says so when the file on disk no longer has that
@@ -23384,6 +23388,7 @@ function Get-PlAboutInfo {
         License      = $script:PlLicense
         Website      = $script:PlWebsite
         Contact      = $script:PlContact
+        Feedback     = $script:PlFeedback
         GitHub       = $script:PlRepository
         File         = (ConvertTo-PlVisibleText -Text ([string]$ScriptPath))
         Sha256       = [string]$sha
@@ -23429,6 +23434,7 @@ function Get-PlAboutText {
         [pscustomobject]@{ K = 'License'; V = [string]$Info.License }
         [pscustomobject]@{ K = 'Website'; V = [string]$Info.Website }
         [pscustomobject]@{ K = 'Contact'; V = [string]$Info.Contact }
+        [pscustomobject]@{ K = 'Feedback'; V = [string]$Info.Feedback }
         [pscustomobject]@{ K = 'GitHub'; V = [string]$Info.GitHub }
         [pscustomobject]@{ K = 'File'; V = [string]$Info.File }
         [pscustomobject]@{ K = 'SHA-256'; V = [string]$Info.Sha256 }
@@ -26003,6 +26009,7 @@ $script:PlAboutXaml = @'
         <TextBlock x:Name="TxtAboutSub" Foreground="{DynamicResource Pl.Muted}" TextWrapping="Wrap"/>
         <TextBlock x:Name="TxtAboutCopyright" FontWeight="Bold" Margin="0,6,0,0" TextWrapping="Wrap"/>
         <TextBlock x:Name="TxtAboutLicense" Foreground="{DynamicResource Pl.Muted}" TextWrapping="Wrap"/>
+        <TextBlock x:Name="TxtAboutFeedback" Margin="0,6,0,0" TextWrapping="Wrap"/>
       </StackPanel>
     </DockPanel>
     <DockPanel DockPanel.Dock="Bottom" Margin="0,12,0,0">
@@ -28031,9 +28038,11 @@ function New-PlAboutWindow {
     $w = New-PlWindow -Xaml $script:PlAboutXaml -Dialog
     $win = $w.Window; $ac = $w.C
     $ac.TxtAboutSub.Text = ('Version {0}, {1}' -f $info.Version, $info.Build)
-    # As the About box of the AIP Linux Control Panel: the copyright in bold, the license under it.
+    # As the About box of the AIP Linux Control Panel: the copyright in bold, the license under it. Then where to
+    # send bugs, feedback, comments and questions.
     $ac.TxtAboutCopyright.Text = ('Copyright {0} {1} {2}' -f [char]0xA9, $script:PlCopyrightYear, $script:PlCompany)
     $ac.TxtAboutLicense.Text = ('Released under the ' + $script:PlLicense)
+    $ac.TxtAboutFeedback.Text = $script:PlFeedback
     $script:Ui.AboutText = [string](Get-PlAboutText -Info $info)
     $ac.TxtAbout.Text = $script:Ui.AboutText
     $ac.BtnAboutCopy.Add_Click({

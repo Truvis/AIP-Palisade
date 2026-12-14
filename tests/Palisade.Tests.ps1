@@ -1294,6 +1294,8 @@ Describe 'About: what this copy is and where it runs' {
         $lines | Should -Contain 'License      MIT License'
         $lines | Should -Contain 'Website      https://truv.is'
         $lines | Should -Contain 'Contact      truvis.thornton@truv.is'
+        # Where to send bugs, feedback, comments and questions, right under the contact (1.26.1).
+        [array]::IndexOf($lines, 'Feedback     Send all bugs, feedback, comments and questions to truvis.thornton@truv.is.') | Should -Be (1 + [array]::IndexOf($lines, 'Contact      truvis.thornton@truv.is'))
         $lines | Should -Contain 'GitHub       https://github.com/Truvis/AIP-Palisade'
         [array]::IndexOf($lines, 'Copyright    (c) 2026 TRUValue Information Security') | Should -BeLessThan ([array]::IndexOf($lines, ($lines | Where-Object { $_ -clike 'SHA-256 *' } | Select-Object -First 1)))
         ($lines | Where-Object { $_ -clike 'SHA-256 *' }) | Should -BeLike ('*' + $script:AboutHash)
