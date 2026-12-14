@@ -26,7 +26,21 @@ Tags follow the project convention: [VERIFIED: source], [INFERENCE: basis], [ASS
 
 ### Checked
 
-[[CHECKED]]
+On the Windows 11 test PC: Windows 11 Enterprise 26H2, build 26300.10251, a VM in a workgroup.
+
+- `tools/build.py` exit 0: 623 checks, 630 functions and 0 findings from every check and harness, the two builds with the same syntax tree (626,483 nodes). `tests/combo_harness.py`: 0 problems.
+- The twelve Pester suites ran 6,769 tests, none failing:
+  - Elevated: Windows PowerShell 5.1.26100.10248 passed 6,766 and skipped 3; PowerShell 7.7.1 passed 6,767 and skipped 2.
+  - Without elevation (`runas /trustlevel:0x20000`): Windows PowerShell passed 6,765 and skipped 4; PowerShell 7 passed 6,766 and skipped 3.
+
+  The skipped tests are those of 1.24.2. Nothing was left behind.
+- Live, elevated, in both shells (`svcdll-live.ps1`, outside the repository). The test made a service that starts only on demand, hosted by `svchost.exe` in a svchost group that is not registered, run as LocalSystem. Its DLL was a text file in a new folder under ProgramData that BUILTIN\Users may change:
+  - with the DLL there: PRIV-SVCACL Fail, the service High, "Service DLL file is writable by standard users";
+  - with the DLL gone: Fail, High, naming the folder;
+  - with the service disabled: Pass;
+  - after removing the service and the folder: Pass as before, and nothing left behind.
+- The same test with the build of 1.24.2 from main passed PRIV-SVCACL with the DLL there and with it gone [VERIFIED on the test PC].
+- Full scans, elevated and without elevation, in Windows PowerShell 5.1 and PowerShell 7.2.24, 7.4.22, 7.5.13, 7.6.11 and 7.7.1: the same 623 answers in all six each way, and the same answers as 1.24.2 but for values that change with time. On this PC, 208 of the 279 services run as a DLL, and every one of those DLLs is under `C:\Windows`, so the new check had nothing to flag.
 
 ## 1.24.2: each unreadable key charged to the checks it was read for, across the Hiding, Services and Tasks parts
 
