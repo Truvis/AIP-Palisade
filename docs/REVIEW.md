@@ -46,6 +46,19 @@ On the Windows 10 test PC: Windows 10 Pro 22H2, build 19045.6466, a VM in a work
 - Not redone: the live detections and settings of 1.23.1 and 1.24.0 (`Test-Palisade120Detections.ps1`, `scenarios-120.psd1`, `scenarios-124.psd1`), which are on the Windows 11 test PC and not in the repository, and which test Windows 11 places and settings; and the false positives of 1.23.1, which are on Windows 11 26H2.
 - With R-282, at this commit: `tools/build.py` exit 0, 623 checks, 639 functions and 0 findings from every check and harness, the two builds with the same syntax tree (632,751 nodes); `tests/combo_harness.py` 0 problems. The twelve Pester suites, 6,785 tests (the 6,781 of v1.26.1 and four for R-282), none failing: elevated, Windows PowerShell 5.1 passed 6,782 and skipped 3, PowerShell 7.7.1 passed 6,783 and skipped 2; without elevation, Windows PowerShell passed 6,781 and skipped 4, PowerShell 7 passed 6,782 and skipped 3. Full scans in the six versions: without elevation the same 623 answers in each, and against v1.26.1 one difference, FW-RULES from Error to NeedsAdmin, "Windows lets only administrators read the firewall rules on this PC: Access is denied." (5 Errors left); elevated the same 623 answers in each, and no difference from v1.26.1.
 
+On the Windows 11 test PC, after the release: Windows 11 Enterprise 26H2, build 26300.10251, the VM of 1.23.1 to 1.26.1.
+
+- Tag v1.26.2 (9179e09) built with `tools/build.py`: exit 0, 639 functions and 0 findings from every check and harness, the two builds with the same syntax tree (632,751 nodes). `dist/Palisade.ps1` and `dist/Palisade.Source.ps1` came out byte for byte the files of the GitHub release (9ac41796... and 566e2241...), and the checkout was left unchanged. `tests/combo_harness.py`: 0 problems.
+- The twelve Pester suites, 6,785 tests, none failing:
+  - Elevated: Windows PowerShell 5.1.26100.10248 passed 6,782 and skipped 3; PowerShell 7.7.1 passed 6,783 and skipped 2.
+  - Without elevation (`runas /trustlevel:0x20000`): Windows PowerShell passed 6,781 and skipped 4; PowerShell 7 passed 6,782 and skipped 3.
+
+  The counts are those of the Windows 10 test PC, and the skipped tests the same.
+- Full scans of v1.26.1 and v1.26.2, one after the other, in Windows PowerShell 5.1 and PowerShell 7.2.24, 7.4.22, 7.5.13, 7.6.11 and 7.7.1:
+  - Elevated: the same 623 answers in all twelve, 418 Fail, 166 Pass, 19 N/A, 14 Info, 6 Warn and no Error.
+  - Without elevation: the same 623 answers in all twelve, 391 Fail, 117 Pass, 73 that need elevation, 17 N/A, 16 Info, 5 Warn and 4 Error. The 4 Errors are those of 1.24.2 to 1.26.1 on this PC: PERS-IFEO, PERS-ASEP, PERS-POLICY and PERS-REGHIDE, each naming what it could not read.
+  - FW-RULES says Pass without elevation as elevated: Windows 11 lets a standard user read the firewall rules, so R-282 changes nothing here, as expected.
+
 ## 1.26.1: where to send bugs and feedback
 
 Asked for after 1.26.0: the About window should say to send all bugs, feedback, comments and questions to truvis.thornton@truv.is.
