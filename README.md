@@ -366,7 +366,7 @@ All four give the same file. The repository is public, so none needs a GitHub ac
    Invoke-WebRequest https://raw.githubusercontent.com/Truvis/AIP-Palisade/main/dist/Palisade.ps1 -OutFile .\Palisade.ps1
    ```
 
-4. A release: each release on the [Releases](https://github.com/Truvis/AIP-Palisade/releases) page has `Palisade.ps1`, the commented `Palisade.Source.ps1`, and `SHA256SUMS` with the hashes of the two. A release is a version that was tested and published; `main` can be newer. A file the browser downloaded has the mark of a download: after checking its hash, `Unblock-File .\Palisade.ps1`.
+4. A release: each release on the [Releases](https://github.com/Truvis/AIP-Palisade/releases) page has `Palisade.ps1`, the commented `Palisade.Source.ps1`, and `SHA256SUMS` with their hashes. From 1.26.2 on, a release also has the deployment package, `Palisade-<version>.zip` (see [Install it for every user](#install-it-for-every-user)). A release is a version that was tested and published; `main` can be newer. A file the browser downloaded has the mark of a download: after checking its hash, `Unblock-File .\Palisade.ps1`.
 
 To see which copy you have, `-About` prints its version and the SHA-256 of the file; `Get-FileHash .\Palisade.ps1` gives the same hash. A copy from a release has the hash in that release's `SHA256SUMS`.
 
@@ -898,6 +898,7 @@ On any other kind of PC, start on a VM you can throw away: run the Pester suites
 
 | Version | What it brought |
 |---|---|
+| 1.26.3 | The `-Restore` example of the script help runs in Windows PowerShell 5.1, which cannot take `-Confirm:$false` after `-File`; the build now catches that form in the help and the documents |
 | 1.26.2 | 1.23.1 to 1.26.1 tested on Windows 10, and `FW-RULES` says it needs elevation where Windows 10 lets only administrators read the firewall rules |
 | 1.26.1 | The About window, its text, `-About` and the script help say where to send bugs, feedback, comments and questions |
 | 1.26.0 | A scan that takes 31% less time in Windows PowerShell 5.1 and 19% less in PowerShell 7, and a window whose lists stay readable at any size |

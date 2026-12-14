@@ -4,6 +4,28 @@ Scope: every feature of Palisade 1.0 (then called Bulwark) and every combination
 
 Tags follow the project convention: [VERIFIED: source], [INFERENCE: basis], [ASSUMPTION: basis], [SPECULATION].
 
+## 1.26.3: the -Restore example of the help, in Windows PowerShell
+
+Asked for: fix the `-Restore` example of the script help, which Windows PowerShell 5.1 cannot run, as a version of its own with the full test cycle. It was found while testing the deployment package (1.26.2, "Decided after the release").
+
+### What changed
+
+- R-283 (documentation, 1.10.0 or earlier: the repository starts at 1.10.0). The example of the script help for an unattended restore read `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Palisade.ps1 -Restore -Batch last -Apply -Confirm:$false`.
+  - Windows PowerShell 5.1 stops at `-Confirm:$false` after `-File`, before the script runs: "Cannot convert 'System.String' to the type 'System.Management.Automation.SwitchParameter' required by parameter 'Confirm'" [VERIFIED on the Windows 11 test PC, 1.26.2]. PowerShell 7 takes it.
+  - The example is now `powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "& .\Palisade.ps1 -Restore -Batch last -Apply -Confirm:$false; exit $LASTEXITCODE"`.
+  - Its text says why, and gives the form to type in a PowerShell window. Without `exit $LASTEXITCODE`, `-Command` ends with 1 whatever Palisade returned [VERIFIED, 1.26.2].
+  - No other help example, About command, README line or line of `deploy/DEPLOY.md` has the form. The elevated restart of the window passes plain words only (`Start-PlElevated`).
+- `tools/doccheck.py` K8, new: no command line that starts Palisade with `powershell.exe -File` passes a value after a colon. It reads the help examples, the README and `deploy/DEPLOY.md`, and `-Command` and `pwsh.exe -File` lines pass.
+  - Two seeded defects are new, 25 in all. The clean documents hold a `-Command` and a `pwsh.exe -File` line with `-Confirm:$false`.
+  - On the help of 1.26.2, K8 reports the old example, and nothing else.
+- README: the release history. "Get it" says that releases from 1.26.2 on carry the deployment package, and so does `deploy/DEPLOY.md`.
+
+### Checked
+
+On the Windows 11 test PC: Windows 11 Enterprise 26H2, build 26300.10251, the VM of 1.23.1 to 1.26.2.
+
+CHECKED_1263
+
 ## 1.26.2: 1.23.1 to 1.26.1 tested on Windows 10, and the firewall rules a standard user may not read there
 
 1.23.1 to 1.26.1 had been tested on the Windows 11 test PC only. Asked for: test release v1.26.1 on the Windows 10 test PC, redo there the live checks of each release that apply to Windows 10, and fix what that finds. It found one bug, on Windows 10 only.

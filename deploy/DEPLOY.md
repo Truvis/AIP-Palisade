@@ -1,6 +1,6 @@
 # Deploying Palisade
 
-Palisade is one PowerShell file, and it runs from any folder. This package installs that file for every user of a PC, and lets a deployment tool do the same on many PCs. `python tools/make_package.py --out <folder>` builds it from a checkout of the repository, as `Palisade-<version>.zip`; the same commit gives the same ZIP, byte for byte.
+Palisade is one PowerShell file, and it runs from any folder. This package installs that file for every user of a PC, and lets a deployment tool do the same on many PCs. Releases from 1.26.2 on carry it as `Palisade-<version>.zip`, with its SHA-256 in the release notes and in the release's `SHA256SUMS`. `python tools/make_package.py --out <folder>` builds it from a checkout of the repository; the same commit gives the same ZIP, byte for byte.
 
 | File | What it is |
 |---|---|
