@@ -356,7 +356,7 @@ Palisade is one PowerShell file. There is no installer, service or module: it ru
 
 ### Get it
 
-All three give the same file. The repository is public, so none needs a GitHub account.
+All four give the same file. The repository is public, so none needs a GitHub account.
 
 1. With Git: `git clone https://github.com/Truvis/AIP-Palisade.git`, then run `AIP-Palisade\dist\Palisade.ps1`. To get Git: `winget install --id Git.Git -e`, or the installer from git-scm.com.
 2. Without Git: on the repository page, **Code**, then **Download ZIP**. Unblock the ZIP before extracting it (`Unblock-File .\AIP-Palisade-main.zip`), or the extracted files keep the mark of a download.
@@ -366,7 +366,9 @@ All three give the same file. The repository is public, so none needs a GitHub a
    Invoke-WebRequest https://raw.githubusercontent.com/Truvis/AIP-Palisade/main/dist/Palisade.ps1 -OutFile .\Palisade.ps1
    ```
 
-To see which copy you have, `-About` prints its version and the SHA-256 of the file; `Get-FileHash .\Palisade.ps1` gives the same hash.
+4. A release: each release on the [Releases](https://github.com/Truvis/AIP-Palisade/releases) page has `Palisade.ps1`, the commented `Palisade.Source.ps1`, and `SHA256SUMS` with the hashes of the two. A release is a version that was tested and published; `main` can be newer. A file the browser downloaded has the mark of a download: after checking its hash, `Unblock-File .\Palisade.ps1`.
+
+To see which copy you have, `-About` prints its version and the SHA-256 of the file; `Get-FileHash .\Palisade.ps1` gives the same hash. A copy from a release has the hash in that release's `SHA256SUMS`.
 
 ### Start it
 
@@ -450,7 +452,7 @@ Every tab that lists rows is laid out the same way. The first row says what the 
 | Compare with reference | Save this PC as a reference snapshot, or compare it with one: every setting that changed, exists only here, or exists only in the reference. |
 | Log | The session log, also written to the `Logs` folder of the data folder: `%ProgramData%\Palisade\Logs`, or `%LOCALAPPDATA%\Palisade\Logs` when Palisade runs without elevation. |
 
-The About button (top right) says what is running and whose it is: the copyright and license, where to send bugs, feedback, comments and questions, the website, the contact address and GitHub, then the version, which of the two builds, the script file and the SHA-256 it had when Palisade started (with a note when the file on disk has changed since, or is gone), PowerShell and Windows, whether the session is elevated, how many checks, quick toggles and profiles are inside, the data folder, journal, reports and log, the everyday command lines for this file, and the notices for what the script carries from others. Copy puts the text on the clipboard for a bug report; it names no computer and no user apart from what the paths hold. `-About` prints the same facts as one object, creates nothing, and also runs on macOS and Linux. To know a file is the released one, compare its `Sha256` with the hash published with the release.
+The About button (top right) says what is running and whose it is: the copyright and license, where to send bugs, feedback, comments and questions, the website, the contact address and GitHub, then the version, which of the two builds, the script file and the SHA-256 it had when Palisade started (with a note when the file on disk has changed since, or is gone), PowerShell and Windows, whether the session is elevated, how many checks, quick toggles and profiles are inside, the data folder, journal, reports and log, the everyday command lines for this file, and the notices for what the script carries from others. Copy puts the text on the clipboard for a bug report; it names no computer and no user apart from what the paths hold. `-About` prints the same facts as one object, creates nothing, and also runs on macOS and Linux. To know a file is the released one, compare its `Sha256` with the hash in `SHA256SUMS` of its release on the [Releases](https://github.com/Truvis/AIP-Palisade/releases) page.
 
 ### Changing a setting
 
@@ -851,7 +853,7 @@ Since 1.10.1 most releases have also been tested on Windows before they were mer
 |---|---|---|---|
 | A VM in a workgroup, run elevated over Remote Desktop | Windows 10 Pro 22H2, build 19045 | Windows PowerShell 5.1 and PowerShell 7.7.1 from the Microsoft Store; from 1.23.0 also 7.2.24, 7.4.22, 7.5.13 and 7.6.11 | 1.10.1 to 1.14.0, 1.20.0, 1.22.0, 1.23.0 |
 | A VM in a workgroup (QEMU with a BIOS, so no Secure Boot, TPM or VBS) | Windows 11 Enterprise 24H2, build 26100 | Windows PowerShell 5.1 and PowerShell 7.7.1 | 1.16.0 |
-| The same VM, upgraded | Windows 11 Enterprise 26H2, build 26300 | Windows PowerShell 5.1, and PowerShell 7.2.24, 7.4.22, 7.5.13, 7.6.11 and 7.7.1 | 1.23.1 to 1.26.0 |
+| The same VM, upgraded | Windows 11 Enterprise 26H2, build 26300 | Windows PowerShell 5.1, and PowerShell 7.2.24, 7.4.22, 7.5.13, 7.6.11 and 7.7.1 | 1.23.1 to 1.26.1 |
 
 A run on a test PC covers, as the release needs:
 
