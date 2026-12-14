@@ -1329,6 +1329,7 @@ function Get-PlHideRegistry {
     $keys = 0
     $ctl = '[\x00-\x1F]'
     $closed = New-Object System.Collections.Generic.List[string]
+    $payloadKinds = @([Microsoft.Win32.RegistryValueKind]::String, [Microsoft.Win32.RegistryValueKind]::ExpandString, [Microsoft.Win32.RegistryValueKind]::Binary, [Microsoft.Win32.RegistryValueKind]::MultiString)
     foreach ($r in $roots) {
         $h = Open-PlRegKey -Path $r.Path
         try {
@@ -1371,8 +1372,13 @@ function Get-PlHideRegistry {
                         $kind = $k.GetValueKind($vn)
                         $why = $null
                         if ($vn -match $ctl) { $why = @{ Sev = 'High'; Why = 'The name of a registry value holds a control character, which regedit cannot show' } }
-                        elseif (@([Microsoft.Win32.RegistryValueKind]::String, [Microsoft.Win32.RegistryValueKind]::ExpandString, [Microsoft.Win32.RegistryValueKind]::Binary, [Microsoft.Win32.RegistryValueKind]::MultiString) -contains $kind) {
-                            $why = Test-PlStoredPayload -Data ($k.GetValue($vn, $null, [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames))
+                        elseif ($payloadKinds -contains $kind) {
+                            # Test-PlStoredPayload finds nothing in a text under 256 characters or binary data under 512
+                            # bytes, which is most of what the walk reads: those are not handed to it (1.26.0).
+                            $data = $k.GetValue($vn, $null, [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
+                            if (($data -is [string] -and $data.Length -ge 256) -or ($data -is [byte[]] -and $data.Length -ge 512) -or $data -is [string[]]) {
+                                $why = Test-PlStoredPayload -Data $data
+                            }
                         }
                         if ($null -eq $why) { continue }
                         $label = $vn

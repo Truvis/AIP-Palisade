@@ -262,6 +262,30 @@ function Get-PlField {
     return $p.Value
 }
 
+function Get-PlFieldMap {
+    <#
+    .SYNOPSIS
+        Returns every field of an object or hashtable in one map, for code that reads many fields of one object.
+    .DESCRIPTION
+        One call instead of one Get-PlField per field. A function call costs about 0.15 ms in Windows PowerShell
+        5.1, and a check read some 30 fields of its catalog entry each time it was evaluated (1.26.0). Names are
+        compared as Get-PlField compares them, without regard to case. A missing name reads as $null, and
+        ContainsKey tells it from a field that holds $null, where Get-PlField would give its default. $null
+        gives an empty map.
+    .PARAMETER Object
+        The object or hashtable to read; $null is allowed.
+    #>
+    param($Object)
+    $m = [System.Collections.Hashtable]::new([System.StringComparer]::OrdinalIgnoreCase)
+    if ($null -eq $Object) { return $m }
+    if ($Object -is [System.Collections.IDictionary]) {
+        foreach ($k in $Object.Keys) { $m[[string]$k] = $Object[$k] }
+        return $m
+    }
+    foreach ($p in $Object.PSObject.Properties) { $m[$p.Name] = $p.Value }
+    return $m
+}
+
 function Get-PlJsonField {
     <#
     .SYNOPSIS
@@ -814,29 +838,23 @@ function ConvertTo-PlOutputLines {
     for ($i = 0; $i -lt $n; $i++) { $parts[$i] }
 }
 
-function Invoke-PlNative {
+function Start-PlNative {
     <#
     .SYNOPSIS
-        Runs a console tool by absolute path and returns its exit code and output lines; a tool that does not
-        finish in time is stopped and the call throws.
+        Starts a console tool by absolute path, without a window, and starts reading what it writes; Wait-PlNative
+        collects the result.
     .DESCRIPTION
-        The tool runs without a window. What it writes to its output and to its errors is read while it runs
-        (a tool that fills one of the two pipes while the other is waited for would wait for ever), decoded
-        with the console's code page as PowerShell decodes a tool it runs, and returned as lines: the output
-        first, then the errors. Each argument is quoted by ConvertTo-PlNativeArgument, so a path with spaces
-        or a command text reaches the tool as one argument, unchanged.
-        A tool that has not ended after TimeoutSec seconds is stopped and the call throws. A check then shows
-        an error and a change fails, instead of a scan or an apply that never ends: a stuck WMI provider, a
-        component store locked by servicing or a hung service can hold a tool for ever.
+        The first half of Invoke-PlNative, apart for a tool that runs while Palisade does other work (the lists of
+        dism.exe at the start of a scan, Start-PlDismPrefetch). What the tool writes to its output and to its errors
+        is read while it runs: a tool that fills one of the two pipes while the other is waited for would wait for
+        ever. Each argument is quoted by ConvertTo-PlNativeArgument, so a path with spaces or a command text reaches
+        the tool as one argument, unchanged.
     .PARAMETER FilePath
         Absolute path of the console tool.
     .PARAMETER Arguments
         Command-line arguments passed to the tool.
-    .PARAMETER TimeoutSec
-        Seconds to wait for the tool. Reads and quick changes keep the default; a change that can take long
-        (a Windows feature, the security policy) passes more.
     #>
-    param([string]$FilePath, [string[]]$Arguments, [int]$TimeoutSec = 120)
+    param([string]$FilePath, [string[]]$Arguments)
     # A missing tool must stop here with a clear error, not fail to start further down.
     if (-not (Test-Path -LiteralPath $FilePath -PathType Leaf)) { throw "Tool not found: $FilePath" }
     $psi = New-Object System.Diagnostics.ProcessStartInfo
@@ -854,17 +872,62 @@ function Invoke-PlNative {
     try {
         $out = $p.StandardOutput.ReadToEndAsync()
         $err = $p.StandardError.ReadToEndAsync()
+    }
+    catch { $p.Dispose(); throw }
+    return [pscustomobject]@{ Process = $p; Out = $out; Err = $err; FilePath = $FilePath }
+}
+
+function Wait-PlNative {
+    <#
+    .SYNOPSIS
+        Waits for a tool that Start-PlNative started and returns its exit code and output lines; a tool that does
+        not finish in time is stopped and the call throws.
+    .DESCRIPTION
+        What the tool wrote is decoded with the console's code page, as PowerShell decodes a tool it runs, and
+        returned as lines: the output first, then the errors. A tool that has not ended TimeoutSec seconds after
+        this call is stopped, and the call throws: a check then shows an error and a change fails, instead of a
+        scan or an apply that never ends. A stuck WMI provider, a component store locked by servicing or a hung
+        service can hold a tool for ever.
+    .PARAMETER Run
+        What Start-PlNative returned.
+    .PARAMETER TimeoutSec
+        Seconds to wait for the tool.
+    #>
+    param($Run, [int]$TimeoutSec = 120)
+    $p = $Run.Process
+    try {
         if (-not $p.WaitForExit($TimeoutSec * 1000)) {
             try { $p.Kill() } catch { }
             [void]$p.WaitForExit(5000)
-            throw ('{0} did not finish within {1} s and was stopped.' -f [System.IO.Path]::GetFileName($FilePath), $TimeoutSec)
+            throw ('{0} did not finish within {1} s and was stopped.' -f [System.IO.Path]::GetFileName([string]$Run.FilePath), $TimeoutSec)
         }
         # Without a time limit, this also waits until both pipes have been read to the end.
         $p.WaitForExit()
-        $lines = @(ConvertTo-PlOutputLines -Text $out.Result) + @(ConvertTo-PlOutputLines -Text $err.Result)
+        $lines = @(ConvertTo-PlOutputLines -Text $Run.Out.Result) + @(ConvertTo-PlOutputLines -Text $Run.Err.Result)
         return [pscustomobject]@{ ExitCode = $p.ExitCode; Output = [string[]]$lines }
     }
     finally { $p.Dispose() }
+}
+
+function Invoke-PlNative {
+    <#
+    .SYNOPSIS
+        Runs a console tool by absolute path and returns its exit code and output lines; a tool that does not
+        finish in time is stopped and the call throws.
+    .DESCRIPTION
+        Start-PlNative and Wait-PlNative in one: the tool runs without a window, both of its pipes are read while
+        it runs, and its output and errors come back as lines, the output first. A tool that has not ended after
+        TimeoutSec seconds is stopped and the call throws.
+    .PARAMETER FilePath
+        Absolute path of the console tool.
+    .PARAMETER Arguments
+        Command-line arguments passed to the tool.
+    .PARAMETER TimeoutSec
+        Seconds to wait for the tool. Reads and quick changes keep the default; a change that can take long
+        (a Windows feature, the security policy) passes more.
+    #>
+    param([string]$FilePath, [string[]]$Arguments, [int]$TimeoutSec = 120)
+    return (Wait-PlNative -Run (Start-PlNative -FilePath $FilePath -Arguments $Arguments) -TimeoutSec $TimeoutSec)
 }
 
 function Get-PlTrustedOwnerSids {

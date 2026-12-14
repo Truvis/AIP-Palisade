@@ -14,7 +14,8 @@ function Clear-PlCache {
     if (-not $Kind) { $script:Pl.Cache = (New-PlMap); return }
     $map = @{
         MpPref = @('MpPref', 'MpStatus'); MpAsr = @('MpPref', 'MpStatus'); FwProfile = @('FwActive', 'FwLocal')
-        Smb = @('SmbServer', 'SmbClient'); Feature = @('Features', 'Capabilities'); Audit = @('Audit'); SecPol = @('SecPol')
+        Smb = @('SmbServer', 'SmbClient'); Feature = @('Features', 'Capabilities', 'CapabilityOrder', 'DismRun:Features', 'DismRun:Capabilities')
+        Audit = @('Audit'); SecPol = @('SecPol')
         Service = @('Services'); LocalUser = @('LocalUsers')
     }
     if ($Kind -eq 'Appx') {
@@ -669,6 +670,59 @@ function Set-PlDismFailed {
     Write-PlLog ('The DISM cmdlets failed ({0}); optional features are read and changed with dism.exe.' -f $Message) 'Warn'
 }
 
+function Get-PlDismListArguments {
+    <#
+    .SYNOPSIS
+        Returns the arguments of dism.exe that list every optional feature or feature on demand as a table.
+    .PARAMETER Kind
+        Features or Capabilities.
+    #>
+    param([ValidateSet('Features', 'Capabilities')][string]$Kind)
+    return [string[]]@('/English', '/Online', ('/Get-' + $Kind), '/Format:Table')
+}
+
+function Start-PlDismPrefetch {
+    <#
+    .SYNOPSIS
+        Starts dism.exe listing the optional features or the features on demand, so the list is ready when the
+        first check of the scan that reads one comes.
+    .DESCRIPTION
+        Each list takes dism.exe 5 to 7 seconds, which a scan used to wait before its first check (Windows 11
+        26H2 in a VM, 1.26.0). Started here, the list is read while the checks before the first feature check run,
+        and that check waits only for what is left (Initialize-PlFeatureCache, Initialize-PlCapabilityCache).
+        dism.exe, not the DISM cmdlets, which would run in this process and hold the scan; the answers are the
+        same, and PowerShell from the Microsoft Store already read them this way. Both lists can be read at
+        once: two dism.exe started together each ended with exit code 0, in 6.6 s for both. A list that cannot
+        be started, or fails, is read again the usual way when it is needed; a list no check waited for (a scan
+        stopped early) is left to finish on its own. Elevated only: without elevation dism.exe refuses.
+    .PARAMETER Kinds
+        Features, Capabilities or both.
+    #>
+    param([string[]]$Kinds)
+    foreach ($k in @($Kinds)) {
+        if ($k -notin @('Features', 'Capabilities')) { continue }
+        $key = 'DismRun:' + $k
+        if ($script:Pl.Cache.ContainsKey($k) -or $script:Pl.Cache.ContainsKey($key)) { continue }
+        try { $script:Pl.Cache[$key] = Start-PlNative -FilePath (Get-PlSystemTool 'dism.exe') -Arguments (Get-PlDismListArguments -Kind $k) }
+        catch { Write-PlLog ('dism.exe /Get-{0} could not be started with the scan: {1}' -f $k, $_.Exception.Message) 'Warn' }
+    }
+}
+
+function Receive-PlDismPrefetch {
+    <#
+    .SYNOPSIS
+        Hands over the dism.exe that Start-PlDismPrefetch started for a list, once, or returns $null.
+    .PARAMETER Kind
+        Features or Capabilities.
+    #>
+    param([string]$Kind)
+    $key = 'DismRun:' + $Kind
+    if (-not $script:Pl.Cache.ContainsKey($key)) { return $null }
+    $run = $script:Pl.Cache[$key]
+    [void]$script:Pl.Cache.Remove($key)
+    return $run
+}
+
 function Get-PlDismList {
     <#
     .SYNOPSIS
@@ -680,9 +734,12 @@ function Get-PlDismList {
         becomes DisabledWithPayloadRemoved and "Not Present" NotPresent, the names of the cmdlets' states.
     .PARAMETER Kind
         Features or Capabilities.
+    .PARAMETER Run
+        The dism.exe that Start-PlDismPrefetch started for this list, to wait for instead of starting one.
     #>
-    param([ValidateSet('Features', 'Capabilities')][string]$Kind)
-    $r = Invoke-PlNative -FilePath (Get-PlSystemTool 'dism.exe') -Arguments @('/English', '/Online', ('/Get-' + $Kind), '/Format:Table') -TimeoutSec 600
+    param([ValidateSet('Features', 'Capabilities')][string]$Kind, $Run)
+    if ($null -ne $Run) { $r = Wait-PlNative -Run $Run -TimeoutSec 600 }
+    else { $r = Invoke-PlNative -FilePath (Get-PlSystemTool 'dism.exe') -Arguments (Get-PlDismListArguments -Kind $Kind) -TimeoutSec 600 }
     if ($r.ExitCode -ne 0) { throw ('dism.exe /Get-{0} failed with exit code {1}: {2}' -f $Kind, $r.ExitCode, ((@($r.Output) | Where-Object { $_ }) -join ' ')) }
     $n = 0
     foreach ($line in @($r.Output)) {
@@ -716,10 +773,23 @@ function Initialize-PlFeatureCache {
     .SYNOPSIS
         Reads the state of all Windows optional features in one call and caches it.
     .DESCRIPTION
-        With the DISM cmdlets where they work, else with dism.exe (Test-PlDismModuleUsable). Without elevation
-        both refuse, and the error is thrown.
+        From the dism.exe that the scan started (Start-PlDismPrefetch) when there is one; else with the DISM
+        cmdlets where they work, else with dism.exe (Test-PlDismModuleUsable). Without elevation both refuse, and
+        the error is thrown.
     #>
     $t = (New-PlMap)
+    $run = Receive-PlDismPrefetch -Kind Features
+    if ($null -ne $run) {
+        try {
+            foreach ($f in @(Get-PlDismList -Kind Features -Run $run)) { $t[([string]$f.Name).ToUpperInvariant()] = [string]$f.State }
+            $script:Pl.Cache['Features'] = $t
+            return
+        }
+        catch {
+            Write-PlLog ('The optional features dism.exe listed for this scan could not be read, so they are read again: ' + $_.Exception.Message) 'Warn'
+            $t = (New-PlMap)
+        }
+    }
     if (Test-PlDismModuleUsable) {
         try {
             foreach ($f in @(Get-WindowsOptionalFeature -Online -ErrorAction Stop)) { $t[([string]$f.FeatureName).ToUpperInvariant()] = [string]$f.State }
@@ -778,10 +848,21 @@ function Initialize-PlCapabilityCache {
     <#
     .SYNOPSIS
         Reads all features on demand in one call and caches name and state by upper-case identity.
+    .DESCRIPTION
+        From the dism.exe that the scan started (Start-PlDismPrefetch) when there is one; else as optional
+        features are read (Initialize-PlFeatureCache).
     #>
     $t = (New-PlMap)
     $list = $null
-    if (Test-PlDismModuleUsable) {
+    $run = Receive-PlDismPrefetch -Kind Capabilities
+    if ($null -ne $run) {
+        try { $list = @(Get-PlDismList -Kind Capabilities -Run $run) }
+        catch {
+            Write-PlLog ('The features on demand dism.exe listed for this scan could not be read, so they are read again: ' + $_.Exception.Message) 'Warn'
+            $list = $null
+        }
+    }
+    if ($null -eq $list -and (Test-PlDismModuleUsable)) {
         try { $list = @(Get-WindowsCapability -Online -ErrorAction Stop) }
         catch {
             if (-not $script:Pl.IsAdmin) { throw }
@@ -802,15 +883,21 @@ function Find-PlCapability {
     .DESCRIPTION
         The catalog stores the stable prefix (VBSCRIPT~~~~); Windows reports the full identity, which can carry a
         version (VBScript~~~~0.0.1.0). Matching is case-insensitive and picks the first identity in sorted order.
-        Errors (DISM unavailable, not elevated) are thrown, never reported as "not present".
+        Errors (DISM unavailable, not elevated) are thrown, never reported as "not present". The identities are
+        sorted once for the table that is cached, not once per call.
     .PARAMETER Name
         Capability name prefix from the catalog.
     #>
     param([string]$Name)
     if (-not $script:Pl.Cache.ContainsKey('Capabilities')) { Initialize-PlCapabilityCache }
     $table = $script:Pl.Cache['Capabilities']
+    $order = $script:Pl.Cache['CapabilityOrder']
+    if ($null -eq $order -or -not [object]::ReferenceEquals($order.Table, $table)) {
+        $order = [pscustomobject]@{ Table = $table; Keys = [string[]]@($table.Keys | Sort-Object) }
+        $script:Pl.Cache['CapabilityOrder'] = $order
+    }
     $prefix = $Name.ToUpperInvariant()
-    foreach ($k in @($table.Keys | Sort-Object)) {
+    foreach ($k in $order.Keys) {
         if (([string]$k).StartsWith($prefix, [StringComparison]::Ordinal)) { return $table[$k] }
     }
     return $null
@@ -862,6 +949,10 @@ function Get-PlFeatureState {
     #>
     param([string]$Name)
     if (Test-PlCapabilityName $Name) { return (Get-PlCapabilityState -Name $Name) }
+    if (-not $script:Pl.Cache.ContainsKey('Features') -and $script:Pl.Cache.ContainsKey('DismRun:Features')) {
+        # The first feature this scan reads: the list started with the scan (Start-PlDismPrefetch).
+        try { Initialize-PlFeatureCache } catch { Write-PlLog ('Optional feature list unavailable, falling back to per-feature queries: ' + $_.Exception.Message) 'Warn' }
+    }
     if (-not $script:Pl.Cache.ContainsKey('Features') -and -not (Test-PlDismModuleUsable)) { Initialize-PlFeatureCache }
     if ($script:Pl.Cache.ContainsKey('Features')) {
         $t = $script:Pl.Cache['Features']

@@ -272,25 +272,25 @@ PowerShell could not be run where Palisade was built, so the build checks what i
 
 ## Screenshots
 
-These are Palisade 1.14.0 on a Windows 10 Pro 22H2 VM, run elevated at the console: its real windows after a real scan of that PC, drawn to images in Light and, last, in Graphite. Nothing was changed on the PC for them, and no Apply button was pressed. The VM is a test machine with Defender cloud protection and Tamper Protection off and no TPM, so several findings are real ones. The names of the PC and of the signed-in user were written as PC-01 and user before each picture was taken.
+The pictures of the main window are Palisade 1.26.0 on a Windows 11 Enterprise 26H2 VM, run elevated: its real window after a real scan of that PC, drawn to images in Light and, last, in four of the dark themes. The review, details, About and Export report windows are Palisade 1.14.0 on a Windows 10 Pro 22H2 VM; their layout has not changed since. No Apply button was pressed for any of them, and for the comparison two policy values were set after the reference was saved and removed after the picture. Both VMs are test machines without a TPM, and the Windows 10 one has Defender cloud protection and Tamper Protection off, so several findings are real ones. The names of the PCs and of the signed-in users were written as PC-01 and user before each picture was taken.
 
-**Overview.** The posture score of the curated checks, compliance with the Microsoft baseline (31% on a PC that never had it applied), and counts of failing, warning, flagged and not-default items. The profile list shows every built-in profile and profile file with how many of its checks the last scan found not passing; Preview changes opens the review. Each top finding starts with its Hardened box.
+**Overview.** The posture score of the curated checks, compliance with the Microsoft baseline (15% on a PC that never had it applied), and counts of failing, warning, flagged and not-default items. The profile list shows every built-in profile and profile file with how many of its checks the last scan found not passing; Preview changes, above it, opens the review. Each top finding starts with its Hardened box.
 
 ![Overview tab](docs/screens/Palisade-1-overview.png)
 
-**Security settings.** Every check with its current value, the recommended value, the Windows default and whether the current value differs from that default. The detail pane says what the check does, the side effects people may notice and how to undo it. Here it shows `EXEC-CERTPAD` (CVE-2013-3900), whose two settings, native and WOW6432Node, are listed on the right.
+**Security settings.** Every check with its current value, the recommended value, the Windows default and whether the current value differs from that default. The first row filters the list; the second acts on the selected rows, Harden selected first. The detail pane says what the check does, the side effects people may notice and how to undo it. Here it shows `EXEC-CERTPAD` (CVE-2013-3900), whose two settings, native and WOW6432Node, are listed on the right.
 
 ![Security settings tab with the detail pane](docs/screens/Palisade-2-security-settings.png)
 
-**Quick hardening.** One switch per common protection, each with its side effects in a column. A switch is the Hardened box of its check, so this list and Security settings always agree. Two boxes are ticked here, Block all inbound connections on public networks and Device connection log on: each is framed and shows the position it will be set to, and the bar at the bottom counts them. Review and apply would show both in one review; nothing was applied. A box that cannot be clicked is greyed and says why when the pointer is on it: here, among others, NetBIOS name resolution, which needs Windows 11 21H2.
+**Quick hardening.** One switch per common protection, each with its side effects in a column. A switch is the Hardened box of its check, so this list and Security settings always agree. Two boxes are ticked here, Clipboard sync across devices off and LLMNR off: each is framed and shows the position it will be set to, and the bar at the bottom counts them. Review and apply would show both in one review; nothing was applied. A box that cannot be clicked is greyed and says why when the pointer is on it: here, among others, Defender real-time protection, which Windows passes by default, so it has no off position.
 
 ![Quick hardening tab](docs/screens/Palisade-3-quick-hardening.png)
 
-**Running & persistence.** The inventory, filtered to drivers that are not part of a default Windows. Three Bluetooth drivers that updates left behind in `System32\drivers` have no valid signature and score High; the VM's VirtIO drivers carry Microsoft's hardware signature and read as Info. The detail pane lists each reason and the related check.
+**Running & persistence.** The inventory, filtered to what the scan flagged (Low and above) that is not part of a default Windows. On this VM the test tools score highest: the unsigned Git programs that ran the tests, started with an execution policy bypass. The OneDrive entry in the Run key, selected, runs from a user AppData folder; the detail pane lists its reasons and the one action Palisade offers for it, which the Action list holds too.
 
 ![Running and persistence tab, filtered to drivers](docs/screens/Palisade-4-running-persistence.png)
 
-**Changes.** The journal, batch by batch, with its integrity status ("hash chain intact" over 1,259 entries). The selected batch put the audit subcategory Audit Central Policy Staging back to No auditing after a test had set it: the value before, the value written, the value read back and the result. Restore, Replay and Export work on the selected batches or entries.
+**Changes.** The journal, batch by batch, with its integrity status ("hash chain intact" over 166 entries). The selected batch put back the four WSL policy values a test of `EXEC-WSLKERNEL` had set: for each, the value before, the value written, the value read back and the result. Restore, Replay and Export work on the selected batches or entries; the buttons on the right work on the journal as a whole.
 
 ![Changes tab with the hash-chained journal](docs/screens/Palisade-5-changes-journal.png)
 
@@ -298,7 +298,7 @@ These are Palisade 1.14.0 on a Windows 10 Pro 22H2 VM, run elevated at the conso
 
 ![Review dialog of the Essential profile](docs/screens/Palisade-6-review-dialog.png)
 
-**Compare with reference.** This PC against a reference snapshot that Palisade 1.10.0 saved the day before, filtered to the Setting area. Two values are Changed, each with the check that writes it in the Check column: Defender real-time protection, off in the reference, is on, and PowerShell 7 script block logging is set. Three event logs are Only here because the checks that read them came after the reference was saved, and the note above the list names the area the reference did not record.
+**Compare with reference.** This PC against a reference snapshot saved a moment before two policy values were set, one that switches off LLMNR and one that switches off clipboard sync across devices. Both are Changed, each with the check that writes it in the Check column (`NET-LLMNR` and `DATA-CLIPSYNC`), and the note above the list sums up the comparison. Both values were removed again after the picture.
 
 ![Compare with reference tab](docs/screens/Palisade-7-compare-with-reference.png)
 
@@ -436,6 +436,8 @@ Run `dist\Palisade.ps1`; `dist\Palisade.Source.ps1` takes the same parameters an
 
 The window has seven tabs. Every row of every list opens the same way: a double-click, Enter or Alt+Enter, its right-click menu, or the Details and actions button opens the row's [details window](#details-and-actions).
 
+Every tab that lists rows is laid out the same way. The first row says what the list shows: Search, then the drop-downs and boxes that filter it. The second row acts on the selected rows, with the tab's one primary command first, in the brand colour, and a sentence says how a row opens. Below, the list and its detail pane share the height of the tab, so a small window still shows rows of both, and the bar between them moves. A column of a fixed width keeps it: when the window is too narrow for every column, the list scrolls sideways rather than cutting the headings to a few letters. An empty detail pane says what it will show.
+
 | Tab | What it does |
 |---|---|
 | Overview | Posture score (curated checks), Microsoft baseline compliance, counts, top findings, results by category, and the profile list: every built-in profile and every profile file, with its check count and how many of its checks the last scan found not passing. Preview changes opens the review; Load profile file takes a .json from anywhere. |
@@ -495,7 +497,7 @@ A command that takes you somewhere arrives: "Show the flagged items" brings the 
 - **Icons.** Every tab and button carries an icon from Windows' own icon font (Segoe Fluent Icons on Windows 11, Segoe MDL2 Assets on Windows 10), so the tool stays a single file.
 - **Marks and boxes.** A column that only reports something shows a check mark, never a box: Needs restart (Windows must restart before the change takes full effect; Palisade never restarts the computer itself), Can undo (Restore can put the setting back), and Trusted (a journal file passed its integrity check). Pointing at the heading or a cell says what the mark means. The boxes that do something, Hardened and Apply, stay boxes.
 - **Tooltips.** Every button, check box and drop-down says what it does, and every row of the Overview, Security settings and Quick hardening lists shows the side effects of its check.
-- **Spacing.** The five windows share one spacing scale: every margin and padding is 0, 2, 4, 6, 8, 12 or 16 pixels, every button has the same padding and minimum width, the content of every tab and dialog sits 12 pixels in, and the review and Export report windows have one primary button in the brand colour. `tools/xamlcheck.py` holds the windows to that.
+- **Spacing.** The five windows share one spacing scale: every margin and padding is 0, 2, 4, 6, 8, 12 or 16 pixels, every button has the same padding and minimum width, the content of every tab and dialog sits 12 pixels in, and every tab and dialog has at most one primary button in the brand colour. `tools/xamlcheck.py` holds the windows to that.
 - **Motion.** Three things move, each for 0.2 seconds or less: a tab that comes to the front, the progress bar as it fills, and a dialog that opens. Nothing moves where Windows has animations switched off, in a Remote Desktop session, or without graphics hardware.
 
 Message boxes, file dialogs and the elevation prompt are drawn by Windows and keep its look.
@@ -795,7 +797,7 @@ The suites are written for Pester 5. Pester 6 (on the PowerShell Gallery since J
 |---|---|
 | `tools/pslint.py` | 21 rules on both builds, no PowerShell needed. Every button, background job and UI message is wired end to end; every list whose rows open is wired for the double-click, Enter, Alt+Enter and the context menu; every list of settings has the Hardened box with its click handled and its reason shown when it is greyed; every command a row can offer has code behind it and a command-line form or a place in the window-only list; a double-click and the bold entry of the context menu take their command from the same function; a question asked with a warning has No as its default button; every icon glyph exists in both Windows icon fonts; every control has a tooltip and the check and plan grids show side effects; every function in the source build has comment-based help and the production build keeps no other comments; every inventory check is fed by the collector that tags it; CSV is written in one place only; and every WMI call has a time limit. |
 | `tools/psbugs.py` | 25 PowerShell bug patterns in every function's syntax tree: `continue` inside ForEach-Object, `.Count` on a value that may be a single object, `$null` on the right of a comparison, a collection changed while enumerated, output leaking from a function that returns a value, a text search that compares by the rules of a language instead of character by character, a hashtable literal whose keys Windows PowerShell 5.1 compares that way, a variable that overwrites a parameter of the same name in another letter case, and others. Each rule is proven on a seeded defect and its clean twin in `tests/psbugs_seeds.ps1`. |
-| `tools/xamlcheck.py` | The XAML of the five windows against the public API of WPF (`tools/wpf_api.json`, read from Microsoft's reference source with `tools/import_wpf_api.py`): every element, property, attached property, enum value, literal, setter, trigger, markup extension, resource key and name, and what `XamlReader.Load` refuses. Each window is checked twice, with Palisade's own control templates and with the stock styles. In a control template it checks the named parts the control looks for (a scroll bar without its track draws and cannot be dragged), bindings to the control, and that every colour taken by name is in the theme table. It also holds the windows to the spacing scale. |
+| `tools/xamlcheck.py` | The XAML of the five windows against the public API of WPF (`tools/wpf_api.json`, read from Microsoft's reference source with `tools/import_wpf_api.py`): every element, property, attached property, enum value, literal, setter, trigger, markup extension, resource key and name, and what `XamlReader.Load` refuses. Each window is checked twice, with Palisade's own control templates and with the stock styles. In a control template it checks the named parts the control looks for (a scroll bar without its track draws and cannot be dragged), bindings to the control, and that every colour taken by name is in the theme table. It also holds the windows to the spacing scale and to at most one primary button in a tab or a dialog. |
 | `tools/themecheck.py` | The theme table: its shape, that every system colour named for contrast themes exists, the WCAG 2.2 contrast of 54 pairs of names in each of the nine themes (4.5 to 1 for text, 3 to 1 for large text, icons and outlines, no rounding), and that every name used is in the table and every name in the table is used. |
 | `tools/netcheck.py` | Every .NET type, constructor, static member, and member of a value whose type is known, against .NET Standard 2.0 and the Windows-only packages (`tools/net_api.json`, `tools/import_net_api.py`). |
 | `tools/cmdletcheck.py` | Every cmdlet and every parameter passed by name against the Windows PowerShell 5.1 reference (`tools/cmdlets_51.json`, `tools/import_cmdlets.py`) and a list of the cmdlets of Windows modules that Palisade calls. |
@@ -837,7 +839,7 @@ The scans only read. `-BitsJob` makes one suspended BITS job for the probes and 
 
 ## Validation status
 
-Every release passes the whole build before it is merged. For 1.25.0 that is: 630 functions with 0 findings from the 21 lint rules and the 25 bug-pattern rules; the two builds with identical syntax trees (626,483 nodes); the XAML of the five windows against the WPF API (10 documents, 3,709 elements, 8,005 attributes, 0 findings); the theme table (54 contrast pairs, 529 measurements, none below its target); every .NET member (3,632 type references, 0 findings); every cmdlet and named parameter (1,129 calls, 703 parameters, 0 findings); the data bindings of 11 lists (112 paths, 0 findings); the documents against the script; and every harness with 0 problems and every wrong variant caught. The combination harness ran 389,048 target and OS combinations and 276,016 round trips with 0 problems.
+Every release passes the whole build before it is merged. For 1.26.0 that is: 637 functions with 0 findings from the 21 lint rules and the 25 bug-pattern rules; the two builds with identical syntax trees (631,634 nodes); the XAML of the five windows against the WPF API (10 documents, 3,763 elements, 8,241 attributes, 0 findings); the theme table (54 contrast pairs, 529 measurements, none below its target); every .NET member (3,666 type references, 0 findings); every cmdlet and named parameter (1,125 calls, 703 parameters, 0 findings); the data bindings of 11 lists (112 paths, 0 findings); the documents against the script; and every harness with 0 problems and every wrong variant caught. The combination harness ran 389,048 target and OS combinations and 276,016 round trips with 0 problems.
 
 Since 1.10.1 most releases have also been tested on Windows before they were merged, on two test PCs:
 
@@ -845,12 +847,12 @@ Since 1.10.1 most releases have also been tested on Windows before they were mer
 |---|---|---|---|
 | A VM in a workgroup, run elevated over Remote Desktop | Windows 10 Pro 22H2, build 19045 | Windows PowerShell 5.1 and PowerShell 7.7.1 from the Microsoft Store; from 1.23.0 also 7.2.24, 7.4.22, 7.5.13 and 7.6.11 | 1.10.1 to 1.14.0, 1.20.0, 1.22.0, 1.23.0 |
 | A VM in a workgroup (QEMU with a BIOS, so no Secure Boot, TPM or VBS) | Windows 11 Enterprise 24H2, build 26100 | Windows PowerShell 5.1 and PowerShell 7.7.1 | 1.16.0 |
-| The same VM, upgraded | Windows 11 Enterprise 26H2, build 26300 | Windows PowerShell 5.1, and PowerShell 7.2.24, 7.4.22, 7.5.13, 7.6.11 and 7.7.1 | 1.23.1 to 1.25.0 |
+| The same VM, upgraded | Windows 11 Enterprise 26H2, build 26300 | Windows PowerShell 5.1, and PowerShell 7.2.24, 7.4.22, 7.5.13, 7.6.11 and 7.7.1 | 1.23.1 to 1.26.0 |
 
 A run on a test PC covers, as the release needs:
 
-- **The Pester suites in full**, in Windows PowerShell 5.1 and PowerShell 7, elevated and, since 1.24.1, without elevation. For 1.25.0: 6,769 tests in each of the four runs, none failing; 2 to 4 were skipped, as they need the other edition, elevation, or no elevation.
-- **Full read-only scans in six PowerShell versions**, elevated and without elevation, compared check by check with each other and with the release before. For 1.25.0 the six gave the same 623 answers each way.
+- **The Pester suites in full**, in Windows PowerShell 5.1 and PowerShell 7, elevated and, since 1.24.1, without elevation. For 1.26.0: 6,781 tests in each of the four runs, none failing; 2 to 4 were skipped, as they need the other edition, elevation, or no elevation.
+- **Full read-only scans in six PowerShell versions**, elevated and without elevation, compared check by check with each other and with the release before. For 1.26.0 the six gave the same 623 answers each way, and the same as 1.25.0.
 - **What the release changes, live**: each new detection with its condition set on the PC and removed again, and each new setting applied, read back and restored from the journal, with nothing left behind.
 - **The windows built from a real scan** and drawn to images, in several themes and with the facts of other Windows releases.
 
@@ -872,6 +874,7 @@ On any other kind of PC, start on a VM you can throw away: run the Pester suites
 
 | Version | What it brought |
 |---|---|
+| 1.26.0 | A scan that takes 31% less time in Windows PowerShell 5.1 and 19% less in PowerShell 7, and a window whose lists stay readable at any size |
 | 1.25.0 | `PRIV-SVCACL` also checks the DLL that the service host runs for a service, not only the service host |
 | 1.24.2 | A registry key that cannot be read leaves only the checks it was read for unanswered, across the Hiding, Services and Tasks parts |
 | 1.24.1 | A policy key no rule looks at no longer stops `PERS-POLICY`, an IFEO key no longer stops the inventory without elevation, and the tests pass without elevation |

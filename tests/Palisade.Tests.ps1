@@ -3429,6 +3429,8 @@ Describe 'What a check needs that this Windows 11 may not have: N/A with the rea
         (Test-PlApplies -Check (Get-PlCheckById $Id)).Applies | Should -BeTrue
     }
     It 'reads Recall through WMI once and judges the policies when it cannot' {
+        # Without the list of optional features of an elevated scan (1.26.0), which answers without WMI.
+        Clear-PlCache -Kind Feature
         [void]$script:Pl.Cache.Remove('RecallFeature')
         Mock Get-CimInstance { @() } -ParameterFilter { $ClassName -eq 'Win32_OptionalFeature' }
         Test-PlRecallInstalled | Should -BeFalse
@@ -3528,5 +3530,211 @@ Describe 'PowerShell 7 reads the Windows modules itself, not through the compati
         Import-PlNativeModule
         foreach ($n in @('ConfigDefender', 'NetSecurity')) { (Get-Module -Name $n).Path | Should -Match '\\System32\\WindowsPowerShell\\v1\.0\\Modules\\' }
         (Get-Command -Name 'Get-NetFirewallProfile').Module.ModuleType | Should -Not -Be 'Script'
+    }
+}
+
+Describe 'A scan does less work for the same answers (1.26.0)' {
+    BeforeEach { Mock Write-PlLog { return } }
+    It 'reads every field of an object at once as Get-PlField reads each' {
+        $m = Get-PlFieldMap ([pscustomobject]@{ Alpha = 1; beta = $null; Gamma = @('a', 'b') })
+        $m['ALPHA'] | Should -Be 1
+        $m.ContainsKey('Beta') | Should -BeTrue -Because 'a field that holds nothing is there'
+        $null -eq $m['beta'] | Should -BeTrue
+        $m.ContainsKey('Delta') | Should -BeFalse
+        $null -eq $m['Delta'] | Should -BeTrue
+        @($m['gamma']) | Should -Be @('a', 'b')
+        (Get-PlFieldMap @{ alpha = 2 })['Alpha'] | Should -Be 2
+        (Get-PlFieldMap $null).Count | Should -Be 0
+    }
+    It 'builds the result of every check with what the readers of single fields give' {
+        $bad = New-Object System.Collections.Generic.List[string]
+        foreach ($c in @((Get-PlCatalog).checks)) {
+            $want = @([string]$c.id, [string]$c.cat, [string]$c.title, [string]$c.sev, [string](Get-PlSeverityRank ([string]$c.sev)),
+                [string](Get-PlField $c 'recText' ''), [string](Get-PlField $c 'defText' ''), [string](Get-PlField $c 'impact' 'None'),
+                [string](Get-PlField $c 'impactNote' ''), [string](Get-PlField $c 'does' ''), [string](Get-PlField $c 'effects' ''),
+                [string](Get-PlField $c 'effBasis' ''), (@(Get-PlList (Get-PlField $c 'effRefs')) -join '|'), (Get-PlCheckAdvice -Check $c),
+                (Join-PlTip -Does ([string](Get-PlField $c 'does' '')) -SideEffects ([string](Get-PlField $c 'effects' '')) -Advice (Get-PlCheckAdvice -Check $c)), [string][bool](Get-PlField $c 'reboot' $false), (@(Get-PlList (Get-PlField $c 'profiles')) -join ', '),
+                [string](Get-PlField $c 'toggle' ''), (@(Get-PlList (Get-PlField $c 'attack')) -join ', '), [string](Get-PlField $c 'risk' ''),
+                [string](Get-PlField $c 'basis' ''), (@(Get-PlList (Get-PlField $c 'refs')) -join '|'), [string]([string](Get-PlField $c 'stage' '') -eq 'Post')) -join "`n"
+            $r = New-PlResult -Check $c
+            $got = @($r.Id, $r.Category, $r.Title, $r.Severity, [string]$r.SevRank, $r.Recommended, $r.Default, $r.Impact, $r.ImpactNote, $r.Does,
+                $r.SideEffects, $r.EffBasis, (@($r.EffRefs) -join '|'), $r.Advice, $r.Tip, [string]$r.Reboot, $r.Profiles, $r.Toggle, $r.Attack,
+                $r.Risk, $r.Basis, (@($r.Refs) -join '|'), [string]$r.IsPost) -join "`n"
+            if ($got -cne $want) { $bad.Add([string]$c.id) }
+            if (@($r.AttackIds).Count -ne @(Get-PlList (Get-PlField $c 'attack')).Count) { $bad.Add([string]$c.id + ' AttackIds') }
+        }
+        @($bad) | Should -BeNullOrEmpty
+        # A field that is there with nothing in it is not the default, as Get-PlField reads it.
+        (New-PlResult -Check @{ id = 'X'; impact = $null }).Impact | Should -BeExactly ''
+        (New-PlResult -Check @{ id = 'X' }).Impact | Should -BeExactly 'None'
+        (New-PlResult -Check @{ id = 'X'; impactNote = 'Read this.'; quietNote = $true }).Advice | Should -BeExactly ''
+    }
+    It 'gives a check that does not apply the status its conditions name, N/A when they name none' {
+        Mock Test-PlServiceInstalled { $false }
+        Mock Test-PlRecallInstalled { $false }
+        (Test-PlApplies -Check ([pscustomobject]@{ applies = [pscustomobject]@{ service = 'NoSuchSvc' } })).Status | Should -BeExactly 'N/A'
+        (Test-PlApplies -Check ([pscustomobject]@{ applies = [pscustomobject]@{ service = 'NoSuchSvc'; serviceAbsent = 'Pass' } })).Status | Should -BeExactly 'Pass'
+        (Test-PlApplies -Check @{ applies = @{ requiresFn = 'Test-PlRecallInstalled' } }).Status | Should -BeExactly 'N/A'
+        $a = Test-PlApplies -Check @{ applies = @{ requiresFn = 'Test-PlRecallInstalled'; requiresAbsent = 'Pass'; requiresText = 'No Recall here.' } }
+        $a.Status | Should -BeExactly 'Pass'
+        $a.Reason | Should -BeExactly 'No Recall here.'
+        (Test-PlApplies -Check @{ applies = @{ minBuild = 99999; why = 'It came later.' } }).Reason | Should -BeLike '*; this PC runs build *. It came later.'
+    }
+    It 'judges a check from the result of its own evaluator as before, a missing status being an error' {
+        function script:Test-PlPerfEval {
+            param($Check, $Inventory)
+            return @{ Current = 'read'; Detail = 'more' }
+        }
+        try {
+            $r = Invoke-PlCheck -Check ([pscustomobject]@{ id = 'X-EVAL'; cat = 'NET'; title = 't'; sev = 'Low'; eval = 'Test-PlPerfEval' }) -Inventory $null
+            $r.Status | Should -BeExactly 'Error'
+            $r.Current | Should -BeExactly 'read'
+            $r.Detail | Should -BeExactly 'more'
+            $r.DefaultState | Should -BeExactly 'Unknown'
+        }
+        finally { Remove-Item -LiteralPath function:Test-PlPerfEval -ErrorAction SilentlyContinue }
+    }
+    It 'reads the feature lists that dism.exe started with the scan, and reads a list again the usual way when that failed' {
+        $admin = $script:Pl.IsAdmin
+        try {
+            $script:Pl.IsAdmin = $true; [void]$script:Pl.Remove('DismFailed'); Clear-PlCache -Kind Feature
+            Mock Start-PlNative { [pscustomobject]@{ Process = $null; Out = $null; Err = $null; FilePath = $FilePath; Line = ($Arguments -join ' ') } }
+            Mock Wait-PlNative {
+                if ([string]$Run.Line -like '*/Get-Features*') { [pscustomobject]@{ ExitCode = 0; Output = @('Feature Name | State', 'TelnetClient | Enabled', 'Recall | Disabled') } }
+                else { [pscustomobject]@{ ExitCode = 0; Output = @('Capability Identity | State', 'SNMP.Client~~~~0.0.1.0 | Installed') } }
+            }
+            Mock Invoke-PlNative { throw 'not called' }
+            Mock Get-WindowsOptionalFeature { throw 'not called' }
+            Mock Get-WindowsCapability { throw 'not called' }
+            Start-PlDismPrefetch -Kinds @('Features', 'Capabilities')
+            Should -Invoke Start-PlNative -Times 2 -Exactly -ParameterFilter { ($Arguments -join ' ') -match '^/English /Online /Get-(Features|Capabilities) /Format:Table$' }
+            (Get-PlFeatureState -Name 'TelnetClient').State | Should -BeExactly 'Enabled'
+            (Get-PlFeatureState -Name 'SMB1Protocol').Exists | Should -BeFalse
+            (Get-PlFeatureState -Name 'SNMP.Client~~~~').State | Should -BeExactly 'Enabled'
+            Should -Invoke Wait-PlNative -Times 2 -Exactly
+            # Started once: the lists are cached, and a second start starts nothing.
+            Start-PlDismPrefetch -Kinds @('Features', 'Capabilities')
+            Should -Invoke Start-PlNative -Times 2 -Exactly
+            # Recall is answered from the list of an elevated scan, without WMI.
+            [void]$script:Pl.Cache.Remove('RecallFeature')
+            Mock Get-CimInstance { throw 'not called' } -ParameterFilter { $ClassName -eq 'Win32_OptionalFeature' }
+            Test-PlRecallInstalled | Should -BeTrue
+            # A list that failed is read again the usual way, and said in the log.
+            Clear-PlCache -Kind Feature
+            Mock Wait-PlNative { [pscustomobject]@{ ExitCode = 740; Output = @('Error: 740') } }
+            Mock Test-PlDismModuleUsable { $true }
+            Mock Get-WindowsOptionalFeature { @([pscustomobject]@{ FeatureName = 'TelnetClient'; State = 'Disabled' }) }
+            Start-PlDismPrefetch -Kinds @('Features')
+            (Get-PlFeatureState -Name 'TelnetClient').State | Should -BeExactly 'Disabled'
+            Should -Invoke Write-PlLog -ParameterFilter { $Message -like 'The optional features dism.exe listed for this scan could not be read, so they are read again: *exit code 740*' }
+            # A kind it does not know starts nothing.
+            Start-PlDismPrefetch -Kinds @('Packages')
+            Should -Invoke Start-PlNative -Times 3 -Exactly
+        }
+        finally { $script:Pl.IsAdmin = $admin; [void]$script:Pl.Remove('DismFailed'); Clear-PlCache -Kind Feature }
+    }
+    It 'starts dism.exe with an elevated scan for the kinds of feature its checks read, and not without elevation' {
+        Mock Get-PlOsInfo { [pscustomobject]@{ ComputerName = 'TESTPC'; EditionId = 'Professional'; Build = 26100; Ubr = 1; PSEdition = 'Desktop' } }
+        Mock Start-PlDismPrefetch { return }
+        Mock Invoke-PlCheck { New-PlResult -Check $Check }
+        $admin = $script:Pl.IsAdmin
+        try {
+            $script:Pl.IsAdmin = $true
+            $null = Invoke-PlScan -CheckIds @('NET-SMB1FEAT') -Collectors @()
+            Should -Invoke Start-PlDismPrefetch -Times 1 -Exactly -ParameterFilter { (@($Kinds) -join ',') -eq 'Features' }
+            $null = Invoke-PlScan -CheckIds @('NET-SNMPFEAT', 'NET-SMB1FEAT') -Collectors @()
+            Should -Invoke Start-PlDismPrefetch -Times 1 -Exactly -ParameterFilter { ((@($Kinds) | Sort-Object) -join ',') -eq 'Capabilities,Features' }
+            $null = Invoke-PlScan -CheckIds @('CRED-LSAPPL') -Collectors @()
+            $script:Pl.IsAdmin = $false
+            $null = Invoke-PlScan -CheckIds @('NET-SMB1FEAT') -Collectors @()
+            Should -Invoke Start-PlDismPrefetch -Times 2 -Exactly
+        }
+        finally { $script:Pl.IsAdmin = $admin }
+    }
+    It 'sorts the features on demand once for the list it has, and again for a new list' {
+        try {
+            $script:Pl.Cache['Capabilities'] = @{
+                'B~~~~1' = [pscustomobject]@{ Name = 'B~~~~1'; State = 'Installed' }
+                'A~~~~2' = [pscustomobject]@{ Name = 'A~~~~2'; State = 'NotPresent' }
+                'A~~~~1' = [pscustomobject]@{ Name = 'A~~~~1'; State = 'Installed' }
+            }
+            (Find-PlCapability -Name 'a~~~~').Name | Should -BeExactly 'A~~~~1'
+            (Find-PlCapability -Name 'B~~~~').Name | Should -BeExactly 'B~~~~1'
+            $script:Pl.Cache['Capabilities'] = @{ 'A~~~~3' = [pscustomobject]@{ Name = 'A~~~~3'; State = 'Installed' } }
+            (Find-PlCapability -Name 'A~~~~').Name | Should -BeExactly 'A~~~~3'
+            Find-PlCapability -Name 'B~~~~' | Should -BeNullOrEmpty
+        }
+        finally { Clear-PlCache -Kind Feature }
+    }
+    It 'reads what a row of the startup places names once for all its keys' {
+        $s = Get-PlWatchedSpec -Entry ([pscustomobject]@{ mode = 'subkeys'; names = @('StubPath', 'Version'); skipNameRe = '^x'; packed = $true })
+        $s.Mode | Should -BeExactly 'subkeys'
+        $s.Datum | Should -BeExactly 'data'
+        @($s.Names) | Should -Be @('StubPath', 'Version')
+        $s.SkipName | Should -BeExactly '^x'
+        $s.Packed | Should -BeTrue
+        $s.OnlyNamed | Should -BeTrue
+        $s.NameSuffix | Should -BeTrue
+        $v = Get-PlWatchedSpec -Entry ([pscustomobject]@{ mode = 'values'; datum = 'name' })
+        $v.OnlyNamed | Should -BeFalse
+        $v.NameSuffix | Should -BeTrue
+        $v.Datum | Should -BeExactly 'name'
+        $one = Get-PlWatchedSpec -Entry ([pscustomobject]@{ mode = 'value'; names = @('Load') })
+        $one.OnlyNamed | Should -BeTrue
+        $one.NameSuffix | Should -BeFalse
+    }
+    It 'verifies the signatures of the files the startup places name together, then builds the items in the order read' {
+        $script:Row = @((Get-PlRules).asep | Where-Object { [string]$_.id -eq 'runservices' })[0]
+        Mock Get-PlWatchedPlaces { [pscustomobject]@{ Over = $false; Places = @(, @([string]$Key, '')) } }
+        Mock Get-PlWatchedContent {
+            if ([string]$Entry.id -eq 'runservices') {
+                [pscustomobject]@{ Key = $Path; Name = 'Probe'; Type = 'String'; Data = 'C:\Users\Public\probe-a.exe /x'; Suffix = 'Probe' }
+                [pscustomobject]@{ Key = $Path; Name = 'Empty'; Type = 'String'; Data = ''; Suffix = 'Empty' }
+            }
+        }
+        $script:Order = New-Object System.Collections.Generic.List[string]
+        Mock Invoke-PlSignaturePrefetch { $script:Order.Add('verify ' + (@($Paths) -join ',')) }
+        Mock New-PlWatchedItem { $script:Order.Add('item ' + [string]$Resolved.Path + ' for ' + (@($script:Pl.ReadFor) -join ',')) }
+        $script:Pl.ReadFor = @('BEFORE')
+        $null = @(Get-PlWatchedItems)
+        $script:Pl.ReadFor | Should -Be @('BEFORE')
+        $keys = @($script:Row.keys).Count
+        $script:Order.Count | Should -Be (1 + $keys) -Because 'an empty value makes no item'
+        $script:Order[0] | Should -BeExactly ('verify ' + ((1..$keys | ForEach-Object { 'C:\Users\Public\probe-a.exe' }) -join ','))
+        foreach ($i in 1..$keys) { $script:Order[$i] | Should -BeExactly ('item C:\Users\Public\probe-a.exe for ' + [string]$script:Row.check) }
+    }
+    It 'converts every kind of registry value as ConvertTo-PlRegData converts it' -Skip:($env:OS -ne 'Windows_NT') {
+        $sub = 'Software\PalisadeTest-' + [guid]::NewGuid().ToString('N')
+        $k = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey($sub)
+        try {
+            $k.SetValue('S', 'text', [Microsoft.Win32.RegistryValueKind]::String)
+            $k.SetValue('E', '%SystemRoot%\x', [Microsoft.Win32.RegistryValueKind]::ExpandString)
+            $k.SetValue('D', -5, [Microsoft.Win32.RegistryValueKind]::DWord)
+            $k.SetValue('Q', [long]5000000000, [Microsoft.Win32.RegistryValueKind]::QWord)
+            $k.SetValue('M', [string[]]@('a', 'b'), [Microsoft.Win32.RegistryValueKind]::MultiString)
+            $k.SetValue('B', [byte[]]@(1, 2, 3), [Microsoft.Win32.RegistryValueKind]::Binary)
+            $k.SetValue('', 'default', [Microsoft.Win32.RegistryValueKind]::String)
+            $vals = @(Get-PlRegValues -Path ('HKCU\' + $sub))
+            $vals.Count | Should -Be 7
+            foreach ($v in $vals) {
+                $raw = $k.GetValue([string]$v.Name, $null, [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
+                $want = ConvertTo-PlRegData -Type ([string]$v.Type) -Data $raw
+                ($v.Data | ConvertTo-Json -Compress) | Should -BeExactly ($want | ConvertTo-Json -Compress) -Because ([string]$v.Name)
+                if ($null -ne $want) { ($v.Data.GetType().FullName) | Should -BeExactly ($want.GetType().FullName) -Because ([string]$v.Name) }
+            }
+            [string]@($vals | Where-Object { $_.Name -eq 'E' })[0].Data | Should -BeExactly '%SystemRoot%\x'
+        }
+        finally { $k.Close(); [Microsoft.Win32.Registry]::CurrentUser.DeleteSubKeyTree($sub, $false) }
+    }
+    It 'splits running a console tool into a start and a wait, with the same answer' -Skip:($env:OS -ne 'Windows_NT') {
+        $cmd = Join-Path ([Environment]::GetFolderPath('System')) 'cmd.exe'
+        $a = Invoke-PlNative -FilePath $cmd -Arguments @('/c', 'echo one& echo two 1>&2& exit 3')
+        $run = Start-PlNative -FilePath $cmd -Arguments @('/c', 'echo one& echo two 1>&2& exit 3')
+        $b = Wait-PlNative -Run $run
+        $b.ExitCode | Should -Be 3
+        $a.ExitCode | Should -Be 3
+        (@($b.Output) -join '|') | Should -BeExactly (@($a.Output) -join '|')
+        (@($b.Output) -join '|') | Should -BeLike 'one*|two*'
+        { Start-PlNative -FilePath 'C:\NoSuchFolder\none.exe' -Arguments @() } | Should -Throw 'Tool not found*'
     }
 }

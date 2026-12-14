@@ -120,12 +120,13 @@ function Get-PlStartupEntries {
         if ($null -eq $row) { continue }
         $e = $row
         if ([string]$row.mode -eq 'special') { $e = [pscustomobject]@{ id = $row.id; label = $row.label; keys = $row.keys; mode = 'value'; names = $row.names } }
+        $spec = Get-PlWatchedSpec -Entry $e
         foreach ($key in @($e.keys)) {
             $pl = Get-PlWatchedPlaces -Entry $e -Key ([string]$key) -Limit $limit
             if ([bool]$pl.Over) { $over.Add([string]$key) }
             $n = 0
             foreach ($p in $pl.Places) {
-                foreach ($c in @(Get-PlWatchedContent -Entry $e -Path ([string]$p[0]) -Tail ([string]$p[1]))) {
+                foreach ($c in @(Get-PlWatchedContent -Entry $e -Path ([string]$p[0]) -Tail ([string]$p[1]) -Spec $spec)) {
                     $n++
                     if ($n -gt $limit) { break }
                     $text = ConvertTo-PlStartupText -Type ([string]$c.Type) -Data $c.Data

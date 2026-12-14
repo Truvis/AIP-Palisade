@@ -649,6 +649,10 @@ function New-PlInvItem {
     <#
     .SYNOPSIS
         Creates one inventory item with empty scoring fields.
+    .DESCRIPTION
+        A scan builds some 2,400 items. A text is handed to Limit-PlText only when it is longer than its limit, and the
+        lists are made with ::new() rather than New-Object, which in Windows PowerShell 5.1 cost more than the rest of
+        the item (1.26.0).
     .PARAMETER Kind
         Item kind, for example Service or Task.
     .PARAMETER Name
@@ -663,15 +667,19 @@ function New-PlInvItem {
         Detail text of the item.
     #>
     param([string]$Kind, [string]$Name, [string]$Path = '', [string]$Command = '', [string]$Location = '', [string]$Detail = '')
+    if ($Name.Length -gt 2048) { $Name = Limit-PlText -Text $Name -Max 2048 }
+    if ($Command.Length -gt $script:PlMaxCommandText) { $Command = Limit-PlText -Text $Command -Max $script:PlMaxCommandText }
+    if ($Location.Length -gt 2048) { $Location = Limit-PlText -Text $Location -Max 2048 }
+    if ($Detail.Length -gt 8192) { $Detail = Limit-PlText -Text $Detail -Max 8192 }
     return [pscustomobject]@{
         Id         = [guid]::NewGuid().ToString('N')
         Kind       = $Kind
         Collector  = ''
-        Name       = (Limit-PlText -Text $Name -Max 2048)
+        Name       = $Name
         Path       = $Path
-        Command    = (Limit-PlText -Text $Command -Max $script:PlMaxCommandText)
-        Location   = (Limit-PlText -Text $Location -Max 2048)
-        Detail     = (Limit-PlText -Text $Detail -Max 8192)
+        Command    = $Command
+        Location   = $Location
+        Detail     = $Detail
         State      = ''
         User       = ''
         ProcessId  = $null
@@ -685,8 +693,8 @@ function New-PlInvItem {
         Severity   = 'Info'
         SevRank    = 1
         Reasons    = ''
-        ReasonList = (New-Object System.Collections.Generic.List[string])
-        Findings   = (New-Object System.Collections.Generic.List[string])
+        ReasonList = [System.Collections.Generic.List[string]]::new()
+        Findings   = [System.Collections.Generic.List[string]]::new()
         FindingText = ''
         Related    = ''
         NonDefault = $false
@@ -742,6 +750,9 @@ function Add-PlFinding {
     if (-not $Item.Findings.Contains($CheckId)) { $Item.Findings.Add($CheckId) }
 }
 
+# The names of the severity ranks of an item (Complete-PlInvItem), built once.
+$script:PlSevNames = @{ 5 = 'Critical'; 4 = 'High'; 3 = 'Medium'; 2 = 'Low'; 1 = 'Info' }
+
 function Complete-PlInvItem {
     <#
     .SYNOPSIS
@@ -753,12 +764,13 @@ function Complete-PlInvItem {
     $band = Get-PlSeverityRank (Get-PlSeverityFromScore -Score $Item.Score)
     if ($band -lt 1) { $band = 1 }
     $rank = [Math]::Max($band, [int]$Item.MinSevRank)
-    $names = @{ 5 = 'Critical'; 4 = 'High'; 3 = 'Medium'; 2 = 'Low'; 1 = 'Info' }
     $Item.SevRank = $rank
-    $Item.Severity = $names[$rank]
+    $Item.Severity = $script:PlSevNames[$rank]
     $Item.Reasons = ($Item.ReasonList -join '; ')
     $Item.FindingText = ($Item.Findings -join ', ')
-    $Item.ActionText = ((@($Item.Actions) | ForEach-Object { $_.Label }) -join ' | ')
+    # A loop, not ForEach-Object: the same labels, without a pipeline for each of the 2,400 items of a scan (1.26.0).
+    $labels = foreach ($a in @($Item.Actions)) { $a.Label }
+    $Item.ActionText = ($labels -join ' | ')
     return $Item
 }
 
@@ -1886,47 +1898,39 @@ function Get-PlWatchedVerdict {
     return [pscustomobject]@{ Flag = $false; Severity = ''; Why = '' }
 }
 
-function New-PlWatchedItem {
+function Resolve-PlWatchedTarget {
     <#
     .SYNOPSIS
-        Builds, scores and judges the inventory item for one value found in a watched startup location.
+        Works out what one value found in a watched startup location names: its text, the kind of the row and
+        the file it runs; $null when the value is left out.
     .DESCRIPTION
-        Emits nothing when the value is empty or holds the Windows default, or holds in its own subkey what
-        Windows stores there (the "stock" pairs of the row), and for a row marked "hideStock" nothing for
-        content that is a Windows component and not flagged. Any other content is listed, and
-        flagged by the rule of its row (Get-PlWatchedVerdict). A value Palisade may change gets its action:
-        remove the value, or write the default back. Both are journaled and pass the journal allowlist.
+        A value is left out when it is empty or holds the Windows default (normalRe, normalRawRe), or holds in its
+        own subkey what Windows stores there (the "stock" pairs of the row). Apart from New-PlWatchedItem so that
+        Get-PlWatchedItems can name the files of every value first and verify their signatures together
+        (Invoke-PlSignaturePrefetch), not one by one as the items are built.
     .PARAMETER Entry
         The row of the "asep" rules table.
     .PARAMETER Key
         Registry key the value was read from.
-    .PARAMETER Name
-        Name of the value ('' for the default value).
-    .PARAMETER Type
-        Registry type of the value.
     .PARAMETER Data
         Data of the value, not expanded.
-    .PARAMETER Suffix
-        The subkey or value name that tells this item from its siblings; added to the item name.
     .PARAMETER AsDll
-        The data is the DLL named by the "dllValue" of the row rather than the content of the row; a bare name
-        then stands for the file in the system folder. (Not a parameter named Kind: PowerShell names ignore case,
-        so it would be the variable $kind below.)
+        The data is the DLL named by the "dllValue" of the row (see New-PlWatchedItem).
     #>
-    param($Entry, [string]$Key, [string]$Name, [string]$Type, $Data, [string]$Suffix = '', [switch]$AsDll)
+    param($Entry, [string]$Key, $Data, [switch]$AsDll)
     $text = ((@($Data) | ForEach-Object { [string]$_ }) -join ' ').Trim()
-    if (-not $text) { return }
+    if (-not $text) { return $null }
     $expanded = ([string](Expand-PlEnv $text)).Trim()
     foreach ($pair in @(@('normalRe', $expanded), @('normalRawRe', $text))) {
         $re = [string](Get-PlField $Entry $pair[0] '')
-        if ($re -and (Test-PlRegex -Text ([string]$pair[1]) -Pattern $re)) { return }
+        if ($re -and (Test-PlRegex -Text ([string]$pair[1]) -Pattern $re)) { return $null }
     }
     # What Windows itself stores in this subkey without naming a program (MSiSCSI's failure command
     # "customScript.cmd"), so no signature can vouch for it. Only in that subkey: the same text anywhere else
     # is judged like any other.
     foreach ($st in @(Get-PlField $Entry 'stock' @())) {
         if ([string]::Equals([string](Get-PlField $st 'key' ''), $Key, [StringComparison]::OrdinalIgnoreCase) -and
-            [string]::Equals([string](Get-PlField $st 'data' ''), $text, [StringComparison]::OrdinalIgnoreCase)) { return }
+            [string]::Equals([string](Get-PlField $st 'data' ''), $text, [StringComparison]::OrdinalIgnoreCase)) { return $null }
     }
     $kind = [string]$Entry.kind
     $bare = [string](Get-PlField $Entry 'bare' '')
@@ -1958,6 +1962,46 @@ function New-PlWatchedItem {
         if ($path -notmatch '\.[A-Za-z0-9]{2,4}$') { $path += '.dll' }
         $path = Join-Path $sysDir $path
     }
+    return @{ Text = $text; Kind = $kind; Path = $path }
+}
+
+function New-PlWatchedItem {
+    <#
+    .SYNOPSIS
+        Builds, scores and judges the inventory item for one value found in a watched startup location.
+    .DESCRIPTION
+        Emits nothing when the value is empty or holds the Windows default, or holds in its own subkey what
+        Windows stores there (the "stock" pairs of the row), and for a row marked "hideStock" nothing for
+        content that is a Windows component and not flagged. Any other content is listed, and
+        flagged by the rule of its row (Get-PlWatchedVerdict). A value Palisade may change gets its action:
+        remove the value, or write the default back. Both are journaled and pass the journal allowlist.
+    .PARAMETER Entry
+        The row of the "asep" rules table.
+    .PARAMETER Key
+        Registry key the value was read from.
+    .PARAMETER Name
+        Name of the value ('' for the default value).
+    .PARAMETER Type
+        Registry type of the value.
+    .PARAMETER Data
+        Data of the value, not expanded.
+    .PARAMETER Suffix
+        The subkey or value name that tells this item from its siblings; added to the item name.
+    .PARAMETER AsDll
+        The data is the DLL named by the "dllValue" of the row rather than the content of the row; a bare name
+        then stands for the file in the system folder. (Not a parameter named Kind: PowerShell names ignore case,
+        so it would be the variable $kind below.)
+    .PARAMETER Resolved
+        What Resolve-PlWatchedTarget gave for this value, when the caller has it already; $null when it gave
+        nothing, and then no item is built.
+    #>
+    param($Entry, [string]$Key, [string]$Name, [string]$Type, $Data, [string]$Suffix = '', [switch]$AsDll, $Resolved)
+    $rv = $Resolved
+    if (-not $PSBoundParameters.ContainsKey('Resolved')) { $rv = Resolve-PlWatchedTarget -Entry $Entry -Key $Key -Data $Data -AsDll:$AsDll }
+    if ($null -eq $rv) { return }
+    $text = [string]$rv.Text
+    $kind = [string]$rv.Kind
+    $path = [string]$rv.Path
     $label = [string]$Entry.label
     if ($Suffix) { $label += ': ' + $Suffix }
     $shown = $Name
@@ -2139,6 +2183,32 @@ function Split-PlWatchedList {
     return $out.ToArray()
 }
 
+function Get-PlWatchedSpec {
+    <#
+    .SYNOPSIS
+        Reads once what Get-PlWatchedContent needs from a row of the "asep" rules, for all the keys the row reads.
+    .DESCRIPTION
+        A row can read thousands of keys (every subkey of a list of classes). Its mode, its datum, the names it
+        reads and its other fields are the same for each, and reading them for each key cost about a third of
+        the time of the Persistence part in Windows PowerShell 5.1 (1.26.0).
+    .PARAMETER Entry
+        The row of the "asep" or "asepExtra" rules table.
+    #>
+    param($Entry)
+    $mode = [string]$Entry.mode
+    $names = @($Entry.names | ForEach-Object { [string]$_ })
+    return @{
+        Mode     = $mode
+        Datum    = [string](Get-PlField $Entry 'datum' 'data')
+        Names    = $names
+        SkipName = [string](Get-PlField $Entry 'skipNameRe' '')
+        Packed   = [bool](Get-PlField $Entry 'packed' $false)
+        # Only the values the row names are read, and a value's name is added to the item's when the row reads more than one.
+        OnlyNamed = ($mode -in @('value', 'subkeys', 'subsubkeys', 'tree'))
+        NameSuffix = ($mode -in @('values', 'subvalues') -or $names.Length -gt 1)
+    }
+}
+
 function Get-PlWatchedContent {
     <#
     .SYNOPSIS
@@ -2155,10 +2225,12 @@ function Get-PlWatchedContent {
         Registry key to read, from Get-PlWatchedPlaces.
     .PARAMETER Tail
         The part of the path below the key of the row.
+    .PARAMETER Spec
+        What Get-PlWatchedSpec read from the row, when the caller has it already.
     #>
-    param($Entry, [string]$Path, [string]$Tail)
-    $mode = [string]$Entry.mode
-    $datum = [string](Get-PlField $Entry 'datum' 'data')
+    param($Entry, [string]$Path, [string]$Tail, $Spec)
+    if ($null -eq $Spec) { $Spec = Get-PlWatchedSpec -Entry $Entry }
+    $datum = $Spec.Datum
     if ($datum -in @('key', 'keyor')) {
         $leaf = $Tail
         $at = $Tail.LastIndexOf('\', [StringComparison]::Ordinal)
@@ -2171,15 +2243,17 @@ function Get-PlWatchedContent {
         [pscustomobject]@{ Key = $Path; Name = ''; Type = 'String'; Data = $text; Suffix = $Tail }
         return
     }
-    $names = @($Entry.names | ForEach-Object { [string]$_ })
-    $skipName = [string](Get-PlField $Entry 'skipNameRe' '')
-    $packed = [bool](Get-PlField $Entry 'packed' $false)
+    $names = $Spec.Names
+    $skipName = $Spec.SkipName
+    $packed = $Spec.Packed
+    $onlyNamed = $Spec.OnlyNamed
+    $nameSuffix = $Spec.NameSuffix
     foreach ($v in @(Get-PlRegValues -Path $Path)) {
         $vn = [string]$v.Name
-        if ($mode -in @('value', 'subkeys', 'subsubkeys', 'tree') -and -not ($names -contains $vn)) { continue }
+        if ($onlyNamed -and -not ($names -contains $vn)) { continue }
         if ($skipName -and (Test-PlRegex -Text $vn -Pattern $skipName)) { continue }
         $suffix = $Tail
-        if ($mode -in @('values', 'subvalues') -or $names.Length -gt 1) {
+        if ($nameSuffix) {
             if ($suffix) { $suffix += '\' }
             if ($vn) { $suffix += $vn } else { $suffix += '(default)' }
         }
@@ -2199,9 +2273,14 @@ function Get-PlWatchedItems {
         value that holds a list is judged element by element when the row says so. A location with more
         entries than the limit is not read to the end, and the check that depends on it is marked as not fully
         evaluated instead of passing.
+        In two passes: the first reads every location and names the file of each value (Resolve-PlWatchedTarget),
+        the signatures of those files are verified together (Invoke-PlSignaturePrefetch), and the second builds
+        the items in the order the values were read. One by one, the signatures took a quarter of the time of the
+        Persistence part (261 files, 4.3 s, on Windows 11 26H2 in Windows PowerShell 5.1, 1.26.0).
     #>
     $limit = 2000
     $readFor = $script:Pl.ReadFor
+    $work = New-Object System.Collections.Generic.List[object]
     try {
         foreach ($e in @((Get-PlRules).asep)) {
             if ([string]$e.mode -eq 'special') { continue }
@@ -2209,12 +2288,13 @@ function Get-PlWatchedItems {
             # A key of the row that could not be read leaves the check of the row unanswered, not every check of the
             # part (1.24.1): the verifier DLLs of Image File Execution Options are read for PERS-ASEP alone.
             $script:Pl.ReadFor = @([string]$e.check)
+            $spec = Get-PlWatchedSpec -Entry $e
             foreach ($key in @($e.keys)) {
                 $pl = Get-PlWatchedPlaces -Entry $e -Key ([string]$key) -Limit $limit
                 $over = [bool]$pl.Over
                 $seen = 0
                 foreach ($p in $pl.Places) {
-                    foreach ($c in @(Get-PlWatchedContent -Entry $e -Path ([string]$p[0]) -Tail ([string]$p[1]))) {
+                    foreach ($c in @(Get-PlWatchedContent -Entry $e -Path ([string]$p[0]) -Tail ([string]$p[1]) -Spec $spec)) {
                         $seen++
                         if ($seen -gt $limit) { $over = $true; break }
                         if (-not $each) {
@@ -2224,17 +2304,20 @@ function Get-PlWatchedItems {
                                 # compatibility telemetry): the DLL is what runs, so it is judged.
                                 $dll = ([string](Get-PlRegValue -Path ([string]$c.Key) -Name $dllName -Default '')).Trim()
                                 if ($dll) {
-                                    New-PlWatchedItem -Entry $e -Key ([string]$c.Key) -Name $dllName -Type 'String' -Data $dll -Suffix ([string]$c.Suffix) -AsDll
+                                    $work.Add(@{ Entry = $e; Key = [string]$c.Key; Name = $dllName; Type = 'String'; Data = $dll; Suffix = [string]$c.Suffix; AsDll = $true
+                                            Resolved = (Resolve-PlWatchedTarget -Entry $e -Key ([string]$c.Key) -Data $dll -AsDll) })
                                     continue
                                 }
                             }
-                            New-PlWatchedItem -Entry $e -Key ([string]$c.Key) -Name ([string]$c.Name) -Type ([string]$c.Type) -Data $c.Data -Suffix ([string]$c.Suffix)
+                            $work.Add(@{ Entry = $e; Key = [string]$c.Key; Name = [string]$c.Name; Type = [string]$c.Type; Data = $c.Data; Suffix = [string]$c.Suffix; AsDll = $false
+                                    Resolved = (Resolve-PlWatchedTarget -Entry $e -Key ([string]$c.Key) -Data $c.Data) })
                             continue
                         }
                         foreach ($part in @(Split-PlWatchedList -Data $c.Data -Separators $each)) {
                             $sfx = [string]$c.Suffix
                             if ($sfx) { $sfx += ': ' }
-                            New-PlWatchedItem -Entry $e -Key ([string]$c.Key) -Name ([string]$c.Name) -Type ([string]$c.Type) -Data $part -Suffix ($sfx + $part)
+                            $work.Add(@{ Entry = $e; Key = [string]$c.Key; Name = [string]$c.Name; Type = [string]$c.Type; Data = $part; Suffix = ($sfx + $part); AsDll = $false
+                                    Resolved = (Resolve-PlWatchedTarget -Entry $e -Key ([string]$c.Key) -Data $part) })
                         }
                     }
                     if ($over) { break }
@@ -2243,6 +2326,12 @@ function Get-PlWatchedItems {
                     Add-PlInvError -CheckIds @('PERS-ASEP', 'PERS-WINLOGON') -Message ('{0} holds more than {1:N0} entries; the rest was not read.' -f $key, $limit)
                 }
             }
+        }
+        Invoke-PlSignaturePrefetch -Paths @(foreach ($w in $work) { if ($null -ne $w.Resolved -and $w.Resolved.Path) { [string]$w.Resolved.Path } })
+        foreach ($w in $work) {
+            if ($null -eq $w.Resolved) { continue }
+            $script:Pl.ReadFor = @([string]$w.Entry.check)
+            New-PlWatchedItem -Entry $w.Entry -Key $w.Key -Name $w.Name -Type $w.Type -Data $w.Data -Suffix $w.Suffix -AsDll:([bool]$w.AsDll) -Resolved $w.Resolved
         }
     }
     finally { $script:Pl.ReadFor = $readFor }

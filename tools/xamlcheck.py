@@ -37,8 +37,10 @@ Rules:
       minimum width as the others; a Button takes its look from a style and sets none of it itself; the Icon
       style is the same wherever it is defined; every margin and padding of a window is a step of one spacing
       scale (SPACING, a negative step where a panel takes back the margin of the buttons in it); and the
-      content of every window and every tab sits the same distance from the edge. Nothing breaks without it,
-      which is why it is checked: the buttons of five windows drifted to three paddings and two gaps
+      content of every window and every tab sits the same distance from the edge; and a tab, or a window without
+      tabs, has at most one primary button, so the command that matters most there is the one that stands out.
+      Nothing breaks without it, which is why it is checked: the buttons of five windows drifted to three paddings
+      and two gaps, and a tab once had two primary buttons side by side
 
 A window is built from its definition plus the base styles of the theme and, with Palisade's own controls, the
 title bar frame (src/78_theme.ps1). Every window is therefore checked twice, as New-PlWindow assembles it: with
@@ -1056,6 +1058,10 @@ def check_look(windows):
             body = [c for c in holder.children if '.' not in c.local]
             if body and body[0].attr('Margin') != CONTENT_MARGIN:
                 find(where, body[0].line, 'X14', 'the content of %s has the margin %s; every window and tab keeps its content %s from the edge' % (what, body[0].attr('Margin'), CONTENT_MARGIN))
+            primary = [n for n in walk(holder) if n.local == 'Button' and re.match(r'^\{\s*StaticResource\s+Primary\s*\}$', n.attr('Style') or '')]
+            if len(primary) > 1:
+                find(where, primary[1].line, 'X14', '%s has %d primary buttons (%s); one command of a tab or a dialog stands out, the others are ordinary buttons'
+                     % (what, len(primary), ', '.join(n.attr('Name', NS_X) or n.attr('Content') or '?' for n in primary)))
     looks = {}
     for where, line, look in icons:
         looks.setdefault(look, []).append((where, line))
@@ -1172,6 +1178,8 @@ LOOK_SEEDS = [
     ('an Icon style that differs from the other window', {'icon': '<Style x:Key="Icon" TargetType="TextBlock"><Setter Property="FontSize" Value="13"/><Setter Property="Margin" Value="0,0,6,0"/></Style>'}),
     ('a dialog whose content sits 14 from the edge', {'root': '<DockPanel Margin="14">'}),
     ('a tab whose content sits 14 from the edge', {'tab': '<Grid Margin="14">'}),
+    ('a tab with two primary buttons', {'tab': '<Grid Margin="12"><Button Content="a" Style="{StaticResource Primary}"/><Button Content="b" Style="{StaticResource Primary}"/>'}),
+    ('a dialog with two primary buttons', {'gap': '<Button Content="Apply" Style="{StaticResource Primary}"/>'}),
 ]
 
 
