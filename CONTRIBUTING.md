@@ -67,6 +67,20 @@ the help in `src/00_header.ps1`, a section of the README and a heading in `docs/
   next one, and takes a new one during its rebase if not.
 - A pull request that only changes the documents or the tests takes no version.
 
+## A release
+
+A release is made when the repository owner asks for one, from `main` after the pull request of a version is
+merged.
+
+1. Tag that merge commit `v<version>`, for example `v1.26.1`, and publish a GitHub release of the tag titled
+   `Palisade <version>`.
+2. Attach `dist/Palisade.ps1`, `dist/Palisade.Source.ps1` and `SHA256SUMS`, the two hashes as `sha256sum`
+   writes them. Take the two files from the tagged commit with `git show`, so they are the files of the
+   repository byte for byte.
+3. The notes say what the version brought, give the two SHA-256 hashes, and say on which test machines the
+   version was tested, naming a machine that has not tested it yet.
+4. Download the published release and check its files against `SHA256SUMS`.
+
 ## One script for every Windows
 
 Palisade is one script for Windows 10 and Windows 11 in every edition. A difference between releases or
