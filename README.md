@@ -167,7 +167,7 @@ flowchart TB
 ```
 
 - **Every changeable setting is a target of one kind.** There are 18 kinds: registry values, services, Defender preferences, ASR rules, firewall profiles and rules, SMB settings, optional features, audit policy, security policy, event logs, local users, Store apps, scheduled tasks, processes, WMI subscriptions, shares and Startup folder files. Each kind implements the same small interface (read the state, write it, format it, work out its effective value, compare two states), so plan, preview, apply, verify, journal, restore and replay are one code path for all of them.
-- **The registry is read through `Microsoft.Win32` directly**, not the PowerShell registry provider. The 64-bit view is used even from a 32-bit host, `REG_EXPAND_SZ` is read unexpanded so a restore puts back the exact original string, value types round-trip exactly, and `HKCU` is redirected to the console user's hive when Palisade is elevated as another account.
+- **The registry is read through `Microsoft.Win32` directly**, not the PowerShell registry provider. The 64-bit view is used even from a 32-bit host, `REG_EXPAND_SZ` is read unexpanded so a restore puts back the exact original string, value types round-trip exactly, and `HKCU` is redirected to the console user's hive when Palisade is elevated as another account, whose folders it then reads too.
 - **The window never touches the system itself.** Every scan, plan and change runs in a background runspace that loads the engine with `-EngineOnly` and reports back through a message queue. Only data crosses between runspaces, never script blocks. The command line calls the same engine functions directly.
 
 The source is split by responsibility and assembled into one file by `tools/build.py`:
@@ -461,7 +461,7 @@ The installer checks every file against `SHA256SUMS` and installs nothing when o
 
 - the command lines and the detection rule for a management tool;
 - scans and profiles run from one;
-- what to know first. A run as SYSTEM with nobody at the console reads and changes the per-user settings of SYSTEM, not those of the users. And a run from a tool has no Remote Desktop session for Palisade to protect, so a change that would lock out a remote user is not unticked.
+- what to know first. A run as SYSTEM with nobody at the console has no user whose per-user settings it could read or change: the checks of those settings say so instead. And a run from a tool has no Remote Desktop session for Palisade to protect, so a change that would lock out a remote user is not unticked.
 
 ### Start it
 
@@ -705,7 +705,7 @@ Everything the window does has a command-line form, and `tools/pslint.py` fails 
 
 | In the window | On the command line |
 |---|---|
-| Scan, Export report, Re-check selected | `-NoGui` (alias `-Scan`) `[-OutputPath dir] [-SkipInventory] [-Check ids] [-ReportFormat formats] [-ReportSection parts]` |
+| Scan, Export report, Re-check selected | `-NoGui` (alias `-Scan`) `[-OutputPath dir] [-SkipInventory] [-Check ids] [-ReportFormat formats] [-ReportSection parts] [-FailOn severity]` |
 | Stop (next to the progress bar while a scan or re-check runs) | Ctrl+C stops a scan started from the command line, and no report is written (the window only) |
 | Profile list, Reload | `-ListProfiles` |
 | Preview changes, Load profile file | `-Profile <id, name or file.json>` |
@@ -734,7 +734,7 @@ Everything the window does has a command-line form, and `tools/pslint.py` fails 
 
 `-Batch` takes batch or entry ids (8 or more characters of one is enough; a prefix that fits more than one batch or entry is refused), `last` (the default; `-ExportJournal` takes `all`) or `all`. `-InventoryAction` keys are the stable target keys `-ListInventory` prints, such as `Service|FOOSVC=Stop and disable service`; the action can be left out when an item has only one. `-OutputPath` with a change saves the plan as CSV. List modes write objects, so `-ListProfiles | Format-Table` and `-Journal | Export-Csv` work.
 
-Exit codes: 0 done (including a preview, or nothing to apply), 1 usage or input error, 2 a change failed, did not take effect, was skipped or could not be written to the journal, 3 `-Apply` without administrator rights (also when nothing would change, because some settings cannot even be read without them). `-Apply -WhatIf` only says what would be applied and ends with 0, elevated or not. Every command-line mode ends with one of these, so `$LASTEXITCODE` is reliable after `& .\Palisade.ps1`; the window sets no exit code.
+Exit codes: 0 done (including a preview, or nothing to apply), 1 usage or input error, 2 a change failed, did not take effect, was skipped or could not be written to the journal, 3 `-Apply` without administrator rights (also when nothing would change, because some settings cannot even be read without them), 4 a scan with `-FailOn` found a failed check of that severity or above. `-Apply -WhatIf` only says what would be applied and ends with 0, elevated or not. Every command-line mode ends with one of these, so `$LASTEXITCODE` is reliable after `& .\Palisade.ps1`; the window sets no exit code.
 
 From another program, such as a scheduled task, a management tool or `cmd.exe`, `powershell.exe -File` passes `-Apply` and most parameters as typed. Windows PowerShell 5.1 cannot take `-Confirm:$false` there: it stops with "Cannot convert 'System.String' to the type 'System.Management.Automation.SwitchParameter'". The line it can take is `powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "& 'C:\Program Files\Palisade\Palisade.ps1' -Profile essential -Apply -Confirm:$false; exit $LASTEXITCODE"`. Without `exit $LASTEXITCODE` it ends with 1 whatever Palisade returned. PowerShell 7 takes `pwsh.exe -File ... -Apply -Confirm:$false` as it is. [deploy/DEPLOY.md](deploy/DEPLOY.md) has these lines for the installed copy.
 
@@ -772,6 +772,13 @@ A scan writes its report as HTML, CSV and JSON. `-ReportFormat` picks others, on
 .\Palisade.ps1 -NoGui -ReportFormat Text
 ```
 
+A scan ends with exit code 0 whatever it found. `-FailOn` makes it end with 4 when a check of that severity or above fails (`Critical`, `High`, `Medium`, `Low`, or `Any` for every failed check), and adds a last line that counts them and names up to 25. That is for a tool that acts on the exit code, such as an Intune remediation (`deploy/DEPLOY.md` has a detection script):
+
+```powershell
+# Exit code 4 when a check of High or Critical severity fails
+.\Palisade.ps1 -NoGui -FailOn High -ReportFormat Json
+```
+
 ## Seeing what is not default
 
 Microsoft does not publish one list of Windows defaults, so Palisade answers "what is not default here?" in three layers:
@@ -784,7 +791,7 @@ Microsoft does not publish one list of Windows defaults, so Palisade answers "wh
    - StartupItem, the command or file and the signer behind every service, driver, scheduled task, WMI subscription and Startup folder file;
    - EventLog, whether each event log is on.
 
-   Paths into the profile of the signed-in user are written with `%USERPROFILE%`, and the instance suffix of a per-user service is left out, so two PCs compare equal where they are equal. Service running state and other volatile values are left out; per-user values are those of the account running Palisade. An area that could not be read (optional features without elevation, a Defender or firewall query that failed), or that a reference saved by an older version does not have (StartupKey and StartupItem came in 1.10.0, EventLog in 1.11.0), is named under "NOT COMPARED", so a missing area never looks like a difference or like agreement.
+   Paths into the profile of the signed-in user are written with `%USERPROFILE%`, and the instance suffix of a per-user service is left out, so two PCs compare equal where they are equal. Service running state and other volatile values are left out; per-user values are those of the user whose settings Palisade reads (see Limitations). An area that could not be read (optional features without elevation, a Defender or firewall query that failed), or that a reference saved by an older version does not have (StartupKey and StartupItem came in 1.10.0, EventLog in 1.11.0), is named under "NOT COMPARED", so a missing area never looks like a difference or like agreement.
 
 ## How a change works
 
@@ -940,7 +947,7 @@ The scans only read. `-BitsJob` makes one suspended BITS job for the probes and 
 
 ## Validation status
 
-Every release passes the whole build before it is merged. For 1.27.0 that is: 652 functions with 0 findings from the 21 lint rules and the 25 bug-pattern rules; the two builds with identical syntax trees (640,721 nodes); the XAML of the five windows against the WPF API (10 documents, 3,765 elements, 8,247 attributes, 0 findings); the theme table (54 contrast pairs, 529 measurements, none below its target); every .NET member (3,735 type references, 0 findings); every cmdlet and named parameter (1,144 calls, 716 parameters, 0 findings); the data bindings of 11 lists (112 paths, 0 findings); the documents against the script; and every harness with 0 problems and every wrong variant caught. The combination harness ran 406,352 target and OS combinations and 291,672 round trips with 0 problems.
+Every release passes the whole build before it is merged. For 1.28.0 that is: 667 functions with 0 findings from the 21 lint rules and the 25 bug-pattern rules; the two builds with identical syntax trees (650,330 nodes); the XAML of the five windows against the WPF API (10 documents, 3,765 elements, 8,247 attributes, 0 findings); the theme table (54 contrast pairs, 529 measurements, none below its target); every .NET member (3,776 type references, 0 findings); every cmdlet and named parameter (1,164 calls, 719 parameters, 0 findings); the data bindings of 11 lists (112 paths, 0 findings); the documents against the script; and every harness with 0 problems and every wrong variant caught. The combination harness ran 406,352 target and OS combinations and 291,672 round trips with 0 problems.
 
 Since 1.10.1 most releases have also been tested on Windows before they were merged, on two test PCs:
 
@@ -948,7 +955,7 @@ Since 1.10.1 most releases have also been tested on Windows before they were mer
 |---|---|---|---|
 | A VM in a workgroup, run elevated over Remote Desktop | Windows 10 Pro 22H2, build 19045 | Windows PowerShell 5.1 and PowerShell 7.7.1 from the Microsoft Store; from 1.23.0 also 7.2.24, 7.4.22, 7.5.13 and 7.6.11 | 1.10.1 to 1.14.0, 1.20.0, 1.22.0 to 1.26.4 |
 | A VM in a workgroup (QEMU with a BIOS, so no Secure Boot, TPM or VBS) | Windows 11 Enterprise 24H2, build 26100 | Windows PowerShell 5.1 and PowerShell 7.7.1 | 1.16.0 |
-| The same VM, upgraded | Windows 11 Enterprise 26H2, build 26300 | Windows PowerShell 5.1, and PowerShell 7.2.24, 7.4.22, 7.5.13, 7.6.11 and 7.7.1 | 1.23.1 to 1.27.0 |
+| The same VM, upgraded | Windows 11 Enterprise 26H2, build 26300 | Windows PowerShell 5.1, and PowerShell 7.2.24, 7.4.22, 7.5.13, 7.6.11 and 7.7.1 | 1.23.1 to 1.28.0 |
 
 A run on a test PC covers, as the release needs:
 
@@ -975,6 +982,7 @@ On any other kind of PC, start on a VM you can throw away: run the Pester suites
 
 | Version | What it brought |
 |---|---|
+| 1.28.0 | Run as another account than the console user, the console user's folders and root certificates are read with their registry; run as SYSTEM with nobody at the console, per-user settings are left alone; the journal restores a per-user setting into the settings of the user it was changed for; the Startup folders of every profile; `-FailOn` and exit code 4 for management tools; Intune and Configuration Manager in `deploy/DEPLOY.md` |
 | 1.27.0 | Browser extension, WSL, Office, SSDP, Teredo and Secure Boot rollout hardening (nine checks); WMI subscriptions in `root\default` and WSL plugins read; a race in `PERS-ROOTKIT` fixed |
 | 1.26.5 | Fixes found while researching the next releases. A package whose scripts an organization signed for AllSigned installs: the installer and `-About` compare a signed script with the release without its signature block. The command-line modes start again in the 64-bit PowerShell when a management tool starts a 32-bit one, where a scan reported boot and persistence findings that were not there. `PLAT-APPCONTROL` tells App Control policies in audit mode from enforced ones. A policy in audit mode no longer stops Palisade |
 | 1.26.4 | A copy of a Windows program outside the folders Windows installs it to is not default Windows: the inventory shows it, and a service, task or Run value that starts it is a finding. The README opens with what Palisade finds and fixes, with pictures of planted backdoors and of drift |
@@ -1038,7 +1046,7 @@ Palisade was called Bulwark before 1.1. On first run it copies an existing `%Pro
 - Not inventoried: WSL distributions, containers, and firmware or UEFI implants beyond the program the firmware hands Windows (WPBT). Browser extensions installed from a store, and every extension of Firefox, are not listed: `PERS-BROWSEREXT` reads the ones forced in by policy or the registry, or loaded unpacked, in Chrome, Edge, Brave and Chromium. Also not read: per-service environment variables, printer driver files, Outlook rules and forms (they live in the mailbox), and DLLs planted in a program folder without a registry entry (search-order hijacking leaves no startup location to read; `PERS-DLLHIJACK` looks for eight DLLs that Windows services load by name).
 - Of the startup and load locations, a class written in .NET is judged by its assembly only when the registration names one (CodeBase), an Office add-in registered inside the Click-to-Run registry of Office is not seen, and a Winsock catalog entry that does not begin with a DLL path is not listed. What a default Windows holds in the locations added in 1.10.0 is written from memory and cross-checked against public detection rules, not measured: where the default is not documented by Microsoft the rule accepts Windows-signed content, so a clean PC should show nothing, and the snapshot of a clean installation is the test.
 - A hidden scheduled task is found only by a missing security descriptor. Listeners are TCP only. WMI subscriptions are read in `root\subscription`, where Microsoft recommends registering them, and since 1.27.0 in `root\default`, the other namespace where a stock Windows registers the consumers that run commands and scripts; a binding in a namespace someone set up for it is not found. Kernel-mode rootkits can hide anything Palisade reads; `PERS-ROOTKIT` catches only those that leave two views disagreeing.
-- Per-user settings and the user Startup folder cover the console user only. `Cert:\CurrentUser\Root` is read for the account Palisade runs as.
+- Per-user settings, and the per-user places in the registry where programs start, are read and changed for one user: the one signed in at the console when Palisade runs as another account (UAC over-the-shoulder, Administrator protection, SYSTEM), else the account Palisade runs as. Since 1.28.0 the folders read for that user (Startup, Desktop, Start menu, AppData, Office's STARTUP and XLSTART, the browser profiles) and the root certificate store are that user's too; before, they were those of the account Palisade ran as. The Startup folders of every other profile are read when Palisade runs elevated, and `PERS-RUNKEYS`, `PERS-ASEP` and `PERS-COM` name the people whose per-user registry was not read: Windows loads it only while they are signed in. Run as SYSTEM with nobody at the console (a Remote Desktop session does not count), there is no such user: the checks of per-user settings do not apply, and a profile changes only the settings of the PC.
 - A valid signature is not proof of safety (signed vulnerable drivers, abused RMM tools), and in Active Setup a program with any valid signature in Program Files is taken for installed software. Third-party software versions are not checked for CVEs: the end-of-support list names products that get no fixes at all, found by the name they register, and is a snapshot of 2026-12-03.
 - Expect false positives on developer workstations, MSP-managed machines (RMM agents) and hosts with TLS-inspection roots. Weights live in `tools/rules_src.py`.
 - Whether a check applies to a Windows release is known for 91 checks: the ASR rules, the Defender, exploit protection and policy settings whose first Windows 10 release Microsoft documents, the baseline settings added since Windows 11 21H2, and eight settings that came with a monthly update (Windows LAPS, administrator account lockout, queue-specific print files, Internet Explorer launch through COM, IPPS-only printers on Windows 11 24H2, disconnecting a locked Remote Desktop session on Windows 11 22H2), judged by the update revision of the PC. For every other registry setting, a release that does not have it reads as "not set", and hardening writes a value nothing reads. `docs/RESEARCH-1.6.md` and `docs/RESEARCH-1.20.md` list what was looked at. Which edition honours a setting is known where Microsoft documents it (Credential Guard, consumer experiences, Remote Desktop host); a policy that Microsoft Edge enforces only on a managed PC (SmartScreen) applies only there.

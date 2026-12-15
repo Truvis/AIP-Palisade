@@ -4,6 +4,35 @@ Scope: every feature of Palisade 1.0 (then called Bulwark) and every combination
 
 Tags follow the project convention: [VERIFIED: source], [INFERENCE: basis], [ASSUMPTION: basis], [SPECULATION].
 
+## 1.28.0: the folders, root store and journal of the user whose settings Palisade reads, no per-user settings of SYSTEM, and an exit code for findings
+
+Asked for: keep going after 1.27.0: the user model the research of 1.26.5 placed in 1.28.0 (its F3 and F4), the exit code for findings, and the Intune part of the deployment guide.
+
+### What changed
+
+- R-290 (bug, since the console-user redirect, `src/61_hiding.ps1`). Run as another account than the console user (UAC over-the-shoulder, Windows 11 Administrator protection, SYSTEM with someone at the console), Palisade read the console user's registry but the folders of the account it ran as: the shortcuts on the Desktop and in the Start menu, the browser profiles of `PERS-BROWSEREXT`, the hidden streams in AppData and the profile, Word's STARTUP and Excel's XLSTART, Normal.dotm, Outlook's macro project and PowerShell's profile in Documents [VERIFIED: source, `[Environment]::GetFolderPath` in each]. Under Administrator protection, which `PRIV-ADMINPROT` recommends, the elevated account is a separate hidden one with an empty profile [VERIFIED: Microsoft Learn, Administrator protection], so those reads found nothing [INFERENCE: from the code; Administrator protection is off on this PC].
+  - `Get-PlUserFolder` gives the folders of the user whose registry is read. For the account Palisade runs as, Windows' own answer, as before. For a console user, the value of `User Shell Folders` in their hive, read unexpanded, with `%USERPROFILE%` their profile folder from the profile list. A value that names another variable of a user (`%HOMEPATH%`, `%OneDrive%`) comes from `Shell Folders` instead, and a folder set nowhere is where Windows puts it.
+  - `Expand-PlEnv` puts that user's folders in place of `%USERPROFILE%`, `%APPDATA%`, `%LOCALAPPDATA%`, `%TEMP%` and `%TMP%`, so a command in their Run key that starts from `%APPDATA%` is judged by the file in their folder.
+- R-291 (bug, `PERS-ROOTCA`). `Cert:\CurrentUser\Root` is the store of the account Palisade runs as. For a console user, their own Root store is now read from their hive (`HKCU\Software\Microsoft\SystemCertificates\Root\Certificates`): each certificate is in the `Blob` value of a key named by its thumbprint, as property 32 of a list of id, reserved and length fields [VERIFIED: on this PC, the 12 certificates of the machine's Root store in the registry each gave the certificate whose thumbprint names its key].
+- R-292 (bug, F3 of the research). Run as SYSTEM, LOCAL SERVICE or NETWORK SERVICE with nobody signed in at the console (a Remote Desktop session does not count: `Win32_ComputerSystem.UserName` names the console user only), `HKCU` was the hive of that account. Its settings protect nobody, and a profile applied then set them for SYSTEM [VERIFIED: source; DEPLOY.md said so since 1.26.2].
+  - `Test-PlNoUser` says when that is so. A check whose every target is a per-user setting is then N/A, with the reason; a check with settings of the PC too (`LOCK-RUNLIST`, `LOCK-RUNONCE`, `EXEC-MOTW`, `AV-AMSIWSH`, `PRIV-AIE`) is judged and changed on those alone (`Get-PlCheckTargets`). 9 checks are per-user only and 5 are mixed.
+  - The per-user folders are then not read, and no user Root store.
+- R-293 (bug, the journal). An entry for a per-user setting recorded `HKCU\...`, and `HKCU` is whichever hive Palisade reads at the time. A restore made by another console user, or as SYSTEM, wrote the value back into the settings of someone else. Each such entry now records the SID of the hive it changed (`userSid`). A restore keeps the entries of each user apart and puts back only those of the user whose settings Palisade reads now; the others say whose setting it is and when it can be restored. A replay is a deliberate change of the settings read now, as before. An entry written before 1.28.0 names no user and is restored as before.
+- The Startup folder of every profile is read when Palisade runs elevated (`Get-PlStartupFolders`, from the profile list as `Get-PlProfileDirs`), so a file in the Startup folder of someone who is not signed in is found and can be moved to quarantine. Before, only the folder of the user whose settings are read.
+- `PERS-RUNKEYS`, `PERS-ASEP` and `PERS-COM` name the people with a profile on this PC whose per-user registry was not read, signed in in another session or not signed in: Windows loads the registry of a person only while they are signed in [VERIFIED: Microsoft Learn, Registry hives], and Palisade reads one user's. A note, as for keys a part could not read where the check does not look: it does not change the answer.
+- `-FailOn Critical|High|Medium|Low|Any` for `-NoGui`: exit code 4 when a check of that severity or above fails, after a last line that counts them and names up to 25, with the number of checks not evaluated. A scan without it still ends with 0 whatever it found. 4, because Palisade's 1 is a usage error and an Intune remediation runs when its detection script ends with 1 [VERIFIED: Microsoft Learn, Remediations].
+- `deploy/DEPLOY.md` has an Intune and Configuration Manager part: platform scripts under 200 KB and their defaults, the 32-bit host and `%ProgramW6432%`, a detection script for remediations, and Configuration Manager's All Signed client default and return codes [VERIFIED: the Microsoft Learn pages the research of 1.26.5 read in November 2026]. The detection rule on the file alone is called out: it takes any version for the new one.
+
+### Decided
+
+- **No `reg load` of the hive of a user who is not signed in.** It writes the hive and its logs, and while it holds the file that user's next sign-in gets a temporary profile [VERIFIED: Microsoft Learn, RegLoadKey; Mark Russinovich, The Case of the Temporary Registry Profiles]. Palisade names those users instead.
+- **The registry of other users who are signed in is named, not read, in this release.** Reading every loaded hive means per-user readers that take a hive instead of `HKCU`, and actions on `HKU\<SID>` paths, which the restore allowlist refuses today. Planned for 1.29.0, with the sign-in events of Shell-Core (9707), which record the Run commands of each user.
+- **SYSTEM with a user over Remote Desktop only** still counts as nobody at the console. Which of several sessions to read would be a guess.
+
+### Checked
+
+(to fill in)
+
 ## 1.27.0: extensions, WSL, Office and network hardening, and two more places where persistence hides
 
 Asked for: start 1.26.5, then keep going: the hardening and the reads that the research of 1.26.5 placed in 1.27.0.

@@ -215,12 +215,12 @@ function Get-PlRunMode {
         if ($given['Restore'] -or $given['Replay']) { $uses += @('Batch', 'JournalPath', 'AllowUntrusted') }
         if ($sources.Count -gt 1) { $err = ('Give one change at a time: {0} were all given.' -f (@($sources | ForEach-Object { '-' + $_ }) -join ', ')) }
     }
-    elseif ($given['NoGui']) { $mode = 'Headless'; $uses = @('NoGui', 'OutputPath', 'SkipInventory', 'Check', 'ReportFormat', 'ReportSection') }
+    elseif ($given['NoGui']) { $mode = 'Headless'; $uses = @('NoGui', 'OutputPath', 'SkipInventory', 'Check', 'ReportFormat', 'ReportSection', 'FailOn') }
     else { $mode = 'Gui'; $uses = @('NoElevate', 'Theme') }
     $all = @('NoGui', 'OutputPath', 'ListChecks', 'Format', 'SkipInventory', 'NoElevate', 'Snapshot', 'CompareTo', 'Profile', 'Check', 'Mode',
         'Toggle', 'ToggleOff', 'InventoryAction', 'Restore', 'Replay', 'Batch', 'JournalPath', 'AllowUntrusted', 'Include', 'Exclude', 'Apply',
         'RestorePoint', 'ListProfiles', 'ListToggles', 'ListInventory', 'Journal', 'ExportJournal', 'SaveProfile', 'ProfileName', 'ProfileDescription', 'About', 'Theme',
-        'ReportFormat', 'ReportSection')
+        'ReportFormat', 'ReportSection', 'FailOn')
     $ignored = @($all | Where-Object { $given[$_] -and $uses -notcontains $_ })
     return [pscustomobject]@{ Mode = $mode; Ignored = $ignored; Error = $err }
 }
@@ -705,7 +705,8 @@ function Expand-PlEnv {
     #>
     param([string]$Text)
     if ([string]::IsNullOrEmpty($Text)) { return $Text }
-    return [Environment]::ExpandEnvironmentVariables($Text)
+    # 1.28.0: the folders of the user whose settings Palisade reads, not those of the account it runs as.
+    return [Environment]::ExpandEnvironmentVariables((Expand-PlUserEnv -Text $Text))
 }
 
 function Test-PlExactIn {
@@ -1313,5 +1314,167 @@ function Get-PlConsoleUserSid {
     }
     catch { }
     return $null
+}
+
+function Test-PlServiceAccountSid {
+    <#
+    .SYNOPSIS
+        Returns $true for the SIDs of SYSTEM, LOCAL SERVICE and NETWORK SERVICE.
+    .PARAMETER Sid
+        A SID in its text form.
+    #>
+    param([string]$Sid)
+    return ($Sid -match '^S-1-5-(?:18|19|20)$')
+}
+
+function Test-PlNoUser {
+    <#
+    .SYNOPSIS
+        Returns $true when there is no user whose per-user settings Palisade could read (1.28.0).
+    .DESCRIPTION
+        Run as SYSTEM or another service account with nobody signed in at the console (a person signed in over
+        Remote Desktop does not count), HKCU is the hive of that account. Its settings protect no person, and
+        before 1.28.0 a profile applied then set them for SYSTEM alone. The per-user settings of the checks are
+        then neither read nor changed.
+    #>
+    if ($script:Pl.TargetUserSid) { return $false }
+    return (Test-PlServiceAccountSid -Sid ([string](Get-PlOsInfo).CurrentUserSid))
+}
+
+function Get-PlUserHiveSid {
+    <#
+    .SYNOPSIS
+        Returns the SID of the hive Palisade reads and writes as HKCU: the console user's when Palisade runs as
+        another account, else the account's own.
+    #>
+    if ($script:Pl.TargetUserSid) { return [string]$script:Pl.TargetUserSid }
+    return [string](Get-PlOsInfo).CurrentUserSid
+}
+
+function Get-PlSidAccountName {
+    <#
+    .SYNOPSIS
+        Returns DOMAIN\name of a SID, or the SID itself when Windows cannot name it.
+    .PARAMETER Sid
+        A SID in its text form.
+    #>
+    param([string]$Sid)
+    if (-not $Sid) { return '' }
+    try { return [string](New-Object System.Security.Principal.SecurityIdentifier($Sid)).Translate([System.Security.Principal.NTAccount]).Value }
+    catch { return $Sid }
+}
+
+function Get-PlProfilePath {
+    <#
+    .SYNOPSIS
+        Returns the profile folder of an account from the profile list of Windows, or '' when it has none.
+    .PARAMETER Sid
+        The SID of the account.
+    #>
+    param([string]$Sid)
+    if (-not $Sid) { return '' }
+    $p = [string](Get-PlRegValue -Path ('HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\' + $Sid) -Name 'ProfileImagePath' -Default '')
+    if (-not $p) { return '' }
+    return ([Environment]::ExpandEnvironmentVariables($p)).TrimEnd('\')
+}
+
+# Folders of the user whose settings Palisade reads, per SID and folder name (Get-PlUserFolder).
+$script:PlUserFolders = $null
+
+function Get-PlUserFolder {
+    <#
+    .SYNOPSIS
+        Returns a folder of the user whose per-user settings Palisade reads, or '' when there is no such user.
+    .DESCRIPTION
+        [Environment]::GetFolderPath gives the folders of the account Palisade runs as. Started with the account
+        of another person (UAC over-the-shoulder), under Administrator protection (a separate hidden account),
+        or as SYSTEM with someone at the console, that account is not the user whose registry Palisade reads,
+        and before 1.28.0 the files of one account were read with the registry of another. The folders of that
+        user come from the User Shell Folders key of their hive, read unexpanded with %USERPROFILE% their profile folder, then
+        from the Shell Folders key Explorer keeps for them, then from where Windows puts them by default.
+        A folder named with a variable of another account (%HOMEPATH%, %OneDrive%) is taken from Shell Folders.
+        Kept for the session, per user.
+    .PARAMETER Name
+        ApplicationData, LocalApplicationData, Desktop, Programs, MyDocuments, Startup or UserProfile.
+    #>
+    param([ValidateSet('ApplicationData', 'LocalApplicationData', 'Desktop', 'Programs', 'MyDocuments', 'Startup', 'UserProfile')][string]$Name)
+    if (Test-PlNoUser) { return '' }
+    $sid = [string]$script:Pl.TargetUserSid
+    if (-not $sid) { return ([string][Environment]::GetFolderPath($Name)).TrimEnd('\') }
+    if ($null -eq $script:PlUserFolders) { $script:PlUserFolders = (New-PlMap) }
+    $ck = $sid + '|' + $Name
+    if ($script:PlUserFolders.ContainsKey($ck)) { return $script:PlUserFolders[$ck] }
+    $out = ''
+    $prof = Get-PlProfilePath -Sid $sid
+    if ($prof -and $Name -eq 'UserProfile') { $out = $prof }
+    elseif ($prof) {
+        $map = @{
+            ApplicationData = @('AppData', 'AppData\Roaming'); LocalApplicationData = @('Local AppData', 'AppData\Local')
+            Desktop = @('Desktop', 'Desktop'); MyDocuments = @('Personal', 'Documents')
+            Programs = @('Programs', 'AppData\Roaming\Microsoft\Windows\Start Menu\Programs')
+            Startup = @('Startup', 'AppData\Roaming\Microsoft\Windows\Start Menu\Programs\Startup')
+        }
+        $sf = 'HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\'
+        # Raw: Windows would expand %USERPROFILE% with the variables of the account Palisade runs as.
+        $t = [string](Get-PlRegValue -Path ($sf + 'User Shell Folders') -Name $map[$Name][0] -Default '' -Raw)
+        if ($t) {
+            $t = [regex]::Replace($t, '%USERPROFILE%', $prof.Replace('$', '$$'), 'IgnoreCase')
+            foreach ($v in @(@('APPDATA', 'ApplicationData'), @('LOCALAPPDATA', 'LocalApplicationData'))) {
+                if ($Name -eq $v[1] -or $t.IndexOf('%' + $v[0] + '%', [StringComparison]::OrdinalIgnoreCase) -lt 0) { continue }
+                $t = [regex]::Replace($t, '%' + $v[0] + '%', (Get-PlUserFolder -Name $v[1]).Replace('$', '$$'), 'IgnoreCase')
+            }
+            $machine = @('SystemDrive', 'SystemRoot', 'windir', 'ProgramData', 'PUBLIC', 'ALLUSERSPROFILE')
+            $other = @([regex]::Matches($t, '%([^%]+)%') | ForEach-Object { $_.Groups[1].Value } | Where-Object { $machine -notcontains $_ })
+            if ($other.Count -gt 0) { $t = '' } else { $t = [Environment]::ExpandEnvironmentVariables($t) }
+        }
+        if (-not $t) { $t = [string](Get-PlRegValue -Path ($sf + 'Shell Folders') -Name $map[$Name][0] -Default '') }
+        if (-not $t) { $t = Join-Path $prof $map[$Name][1] }
+        $out = $t.TrimEnd('\')
+    }
+    $script:PlUserFolders[$ck] = $out
+    return $out
+}
+
+function Expand-PlUserEnv {
+    <#
+    .SYNOPSIS
+        Puts the folders of the user whose settings Palisade reads in place of %USERPROFILE%, %APPDATA%,
+        %LOCALAPPDATA%, %TEMP% and %TMP%, when that user is not the account Palisade runs as (1.28.0).
+    .DESCRIPTION
+        A command in that user's Run key that names %APPDATA% runs from their folder, not from the folder of the
+        account that scans. Other variables are left as they are.
+    .PARAMETER Text
+        Text with %VARIABLE% references.
+    #>
+    param([string]$Text)
+    if (-not $script:Pl.TargetUserSid -or [string]::IsNullOrEmpty($Text) -or $Text.IndexOf('%', [StringComparison]::Ordinal) -lt 0) { return $Text }
+    foreach ($v in @(@('USERPROFILE', 'UserProfile', ''), @('APPDATA', 'ApplicationData', ''), @('LOCALAPPDATA', 'LocalApplicationData', ''),
+            @('TEMP', 'LocalApplicationData', '\Temp'), @('TMP', 'LocalApplicationData', '\Temp'))) {
+        if ($Text.IndexOf('%' + $v[0] + '%', [StringComparison]::OrdinalIgnoreCase) -lt 0) { continue }
+        $f = Get-PlUserFolder -Name $v[1]
+        if (-not $f) { continue }
+        $Text = [regex]::Replace($Text, '%' + $v[0] + '%', ($f + $v[2]).Replace('$', '$$'), 'IgnoreCase')
+    }
+    return $Text
+}
+
+function Test-PlUserTarget {
+    <#
+    .SYNOPSIS
+        Returns $true for a registry target in HKCU: a per-user setting, which is the setting of one user.
+    .PARAMETER Target
+        The target definition: its kind plus the location fields of that kind.
+    #>
+    param($Target)
+    if ($null -eq $Target -or [string](Get-PlField $Target 'kind') -ne 'Registry') { return $false }
+    return ([string](Get-PlField $Target 'path') -match '^(?i)(?:HKCU|HKEY_CURRENT_USER):?\\')
+}
+
+function Get-PlNoUserText {
+    <#
+    .SYNOPSIS
+        Says why a per-user setting is not read: Palisade runs as a service account with nobody at the console.
+    #>
+    return ('Palisade runs as {0} and nobody is signed in at the console, so there is no user whose per-user settings it could read: those of {0} protect nobody. Run it while the user is signed in at the console, or in the session of that user.' -f (Get-PlSidAccountName -Sid ([string](Get-PlOsInfo).CurrentUserSid)))
 }
 #endregion

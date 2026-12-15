@@ -97,6 +97,46 @@ function Invoke-PlScan {
     return $scan
 }
 
+function Get-PlFailOnSummary {
+    <#
+    .SYNOPSIS
+        Counts the failed checks of a severity or above, for -FailOn, and words the line a management tool shows
+        (1.28.0).
+    .DESCRIPTION
+        Pure. An Intune remediation runs its fix when the detection script ends with exit code 1, and keeps up
+        to 2,048 characters of what the script wrote. Palisade's own 1 means a usage error, so -FailOn ends with
+        4, which the detection script in deploy/DEPLOY.md turns into its 1, after writing this line, the last
+        Palisade writes. A check that was not
+        evaluated (NeedsAdmin, Error) is counted apart: it did not fail, and it did not pass either.
+        Returns @{ Count; Ids; Unknown; Line }.
+    .PARAMETER Results
+        The check results of the scan.
+    .PARAMETER FailOn
+        Critical, High, Medium, Low or Any.
+    #>
+    param([object[]]$Results, [string]$FailOn)
+    $rank = @{ Info = 0; Low = 1; Medium = 2; High = 3; Critical = 4 }
+    $min = 0
+    if ($rank.ContainsKey($FailOn)) { $min = [int]$rank[$FailOn] }
+    $hit = @($Results | Where-Object { $null -ne $_ -and [string]$_.Status -eq 'Fail' -and $rank.ContainsKey([string]$_.Severity) -and [int]$rank[[string]$_.Severity] -ge $min } |
+            Sort-Object -Property @{ Expression = { [int]$rank[[string]$_.Severity] }; Descending = $true }, @{ Expression = { [string]$_.Id } })
+    $unknown = @($Results | Where-Object { $null -ne $_ -and [string]$_.Status -in @('NeedsAdmin', 'Error') }).Count
+    $what = 'of {0} severity or above' -f $FailOn
+    if ($FailOn -eq 'Any') { $what = 'of any severity' }
+    $n = @($Results).Count
+    $scanned = ('{0} {1} scanned' -f $n, $(if ($n -eq 1) { 'check' } else { 'checks' }))
+    if ($hit.Count -eq 0) { $line = ('Palisade {0}: no check {1} fails ({2}' -f $script:PlVersion, $what, $scanned) }
+    else {
+        $ids = @($hit | Select-Object -First 25 | ForEach-Object { '{0} ({1})' -f [string]$_.Id, [string]$_.Severity })
+        $more = ''
+        if ($hit.Count -gt 25) { $more = (', and {0} more' -f ($hit.Count - 25)) }
+        $line = ('Palisade {0}: {1} {2} {3} fail{4}: {5}{6} ({7}' -f $script:PlVersion, $hit.Count, $(if ($hit.Count -eq 1) { 'check' } else { 'checks' }), $what, $(if ($hit.Count -eq 1) { 's' } else { '' }), ($ids -join ', '), $more, $scanned)
+    }
+    if ($unknown -gt 0) { $line += ('; {0} not evaluated' -f $unknown) }
+    $line += ').'
+    return @{ Count = $hit.Count; Ids = @($hit | ForEach-Object { [string]$_.Id }); Unknown = $unknown; Line = $line }
+}
+
 function Invoke-PlHeadless {
     <#
     .SYNOPSIS

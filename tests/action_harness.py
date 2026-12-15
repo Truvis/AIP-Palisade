@@ -230,7 +230,7 @@ def startup_refusal(path, folders, opts=None):
                 return ('', '')
         elif same(f, d):
             return ('', '')
-    return ('outside', 'The file is not directly inside a Startup folder of this PC or of the signed-in user.')
+    return ('outside', 'The file is not directly inside a Startup folder of this PC or of a person with a profile on it.')
 
 
 def state_equal(kind, a, b):

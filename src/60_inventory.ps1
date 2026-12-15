@@ -2975,11 +2975,19 @@ function Get-PlInvPersistence {
         Complete-PlInvItem $it
     }
 
-    # Root certificates used for interception or known to be unsafe
-    foreach ($store in @('Cert:\LocalMachine\Root', 'Cert:\CurrentUser\Root')) {
+    # Root certificates used for interception or known to be unsafe. Cert:\CurrentUser is the store of the account
+    # Palisade runs as: since 1.28.0 the store of the console user, when that is another account, is read from
+    # their hive instead (Get-PlRegCertificates), and with nobody at the console no user store is read.
+    $stores = @('Cert:\LocalMachine\Root')
+    if ($script:Pl.TargetUserSid) { $stores += 'HKCU\Software\Microsoft\SystemCertificates\Root\Certificates' }
+    elseif (-not (Test-PlNoUser)) { $stores += 'Cert:\CurrentUser\Root' }
+    foreach ($store in $stores) {
         # A store that cannot be listed has not been searched: PERS-ROOTCA is then not evaluated.
         $certs = @()
-        try { $certs = @(Get-ChildItem -LiteralPath $store -ErrorAction Stop) }
+        try {
+            if ($store -like 'Cert:*') { $certs = @(Get-ChildItem -LiteralPath $store -ErrorAction Stop) }
+            else { $certs = @(Get-PlRegCertificates -Path $store) }
+        }
         catch { Add-PlInvError -CheckIds @('PERS-ROOTCA') -Message ('The certificate store {0} could not be read: {1}' -f $store, $_.Exception.Message) }
         foreach ($cert in $certs) {
             $text = ('{0} {1} {2}' -f $cert.Subject, $cert.Issuer, $cert.FriendlyName)
@@ -2999,6 +3007,55 @@ function Get-PlInvPersistence {
     # Startup locations a stock Windows leaves empty or with one known content, and network providers
     Get-PlWatchedItems
     Get-PlNetworkProviderItems
+}
+
+function ConvertFrom-PlCertBlob {
+    <#
+    .SYNOPSIS
+        Returns the certificate held in the Blob value of a certificate store kept in the registry, or $null.
+    .DESCRIPTION
+        Pure. The blob is a list of properties, each a 4-byte id, 4 reserved bytes and a 4-byte length (little
+        endian) before its data; property 32 (CERT_CERT_PROP_ID) is the certificate itself. Checked against
+        the root store of the PC in the registry, whose every blob gave the certificate its key is named by.
+    .PARAMETER Blob
+        The bytes of the Blob value.
+    #>
+    param([byte[]]$Blob)
+    if ($null -eq $Blob) { return $null }
+    $i = 0
+    while ($i + 12 -le $Blob.Length) {
+        $id = [BitConverter]::ToUInt32($Blob, $i)
+        $len = [long][BitConverter]::ToUInt32($Blob, $i + 8)
+        if ($i + 12 + $len -gt $Blob.Length) { return $null }
+        if ($id -eq 32) {
+            $der = New-Object byte[] ([int]$len)
+            [Array]::Copy($Blob, $i + 12, $der, 0, [int]$len)
+            try { return (New-Object System.Security.Cryptography.X509Certificates.X509Certificate2 -ArgumentList @(, $der)) }
+            catch { return $null }
+        }
+        $i += 12 + [int]$len
+    }
+    return $null
+}
+
+function Get-PlRegCertificates {
+    <#
+    .SYNOPSIS
+        Reads the certificates of a certificate store kept in the registry, such as the Root store of a user
+        (1.28.0).
+    .DESCRIPTION
+        Windows keeps each certificate of a user's store under the user's hive, in a key named by its thumbprint.
+        Read this way, the store of the console user is read when Palisade runs as another account, for which
+        Cert:\CurrentUser is its own store. A blob that does not hold a certificate is said in the log.
+    .PARAMETER Path
+        The Certificates key of the store.
+    #>
+    param([string]$Path)
+    foreach ($thumb in @(Get-PlRegSubKeyNames -Path $Path)) {
+        $c = ConvertFrom-PlCertBlob -Blob ([byte[]]@(Get-PlRegValue -Path ($Path + '\' + $thumb) -Name 'Blob' -Default @()))
+        if ($null -eq $c) { Write-PlLog ('{0}\{1}: no certificate could be read from its Blob value' -f $Path, $thumb) 'Warn'; continue }
+        $c
+    }
 }
 
 function Get-PlInvPolicies {
@@ -3794,6 +3851,50 @@ function Add-PlInvNote {
     }
 }
 
+function Get-PlOtherProfiles {
+    <#
+    .SYNOPSIS
+        Lists the people with a profile on this PC other than the user whose per-user settings Palisade reads,
+        each with whether Windows has their settings loaded.
+    .DESCRIPTION
+        Local and domain accounts (S-1-5-21-) and Microsoft Entra ID accounts (S-1-12-1-), as Get-PlProfileDirs
+        keeps them. Windows loads the registry of a person under HKEY_USERS while that person is signed in.
+    #>
+    $hive = ''
+    if (-not (Test-PlNoUser)) { $hive = Get-PlUserHiveSid }
+    $loaded = @(Get-PlRegSubKeyNames -Path 'HKU\')
+    $out = New-Object System.Collections.Generic.List[object]
+    foreach ($sid in @(Get-PlRegSubKeyNames -Path 'HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList')) {
+        if ($sid -notmatch '^S-1-(?:5-21|12-1)-[0-9-]+$') { continue }
+        if ([string]::Equals($sid, $hive, [StringComparison]::OrdinalIgnoreCase)) { continue }
+        $out.Add([pscustomobject]@{ Sid = $sid; Name = (Get-PlSidAccountName -Sid $sid); SignedIn = ($loaded -contains $sid) })
+    }
+    return $out.ToArray()
+}
+
+function Add-PlOtherUsersNote {
+    <#
+    .SYNOPSIS
+        Says on the checks of per-user startup places whose registry was read and whose was not (1.28.0).
+    .DESCRIPTION
+        Palisade reads the per-user places in the registry of one user. The other people with a profile on this
+        PC are named, so that a clean answer is not taken to cover them; the Startup folders of all of them are
+        read when Palisade runs elevated (Get-PlStartupFolders).
+    #>
+    $others = @(Get-PlOtherProfiles)
+    $noUser = Test-PlNoUser
+    if ($others.Count -eq 0 -and -not $noUser) { return }
+    if ($noUser) { $msg = ('Nobody is signed in at the console, so the per-user places read in the registry are those of {0}, an account no person signs in with.' -f (Get-PlSidAccountName -Sid ([string](Get-PlOsInfo).CurrentUserSid))) }
+    else { $msg = ('The per-user places in the registry were read for {0}.' -f (Get-PlSidAccountName -Sid (Get-PlUserHiveSid))) }
+    if ($others.Count -gt 0) {
+        $list = @($others | ForEach-Object { '{0} ({1})' -f $_.Name, $(if ($_.SignedIn) { 'signed in in another session' } else { 'not signed in' }) })
+        $msg += (' Not read: those of {0}. Palisade reads the registry of one user, and Windows loads the registry of a person only while they are signed in.' -f ($list -join ', '))
+        if ($script:Pl.IsAdmin) { $msg += ' The Startup folders of every profile were read.' }
+        else { $msg += ' Run Palisade elevated to read the Startup folders of every profile too.' }
+    }
+    Add-PlInvNote -CheckIds @('PERS-RUNKEYS', 'PERS-ASEP', 'PERS-COM') -Message $msg
+}
+
 function Invoke-PlReadFor {
     <#
     .SYNOPSIS
@@ -3949,6 +4050,9 @@ function Get-PlInventory {
             }
         }
         Write-PlLog ('Inventory {0}: done in {1:N1}s' -f $k, $sw.Elapsed.TotalSeconds)
+    }
+    if (-not $Only -or $Only -contains 'Autoruns' -or $Only -contains 'Persistence') {
+        try { Add-PlOtherUsersNote } catch { Write-PlLog ('The other profiles of this PC could not be listed: ' + $_.Exception.Message) 'Warn' }
     }
     return $items.ToArray()
 }

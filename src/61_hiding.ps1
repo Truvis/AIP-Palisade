@@ -115,21 +115,22 @@ function Remove-PlJsonComments {
 function Get-PlProfileDirs {
     <#
     .SYNOPSIS
-        Lists the profile folders of the people who sign in to this PC, the current user's first.
+        Lists the profile folders of the people who sign in to this PC, first that of the user whose settings
+        Palisade reads (1.28.0; before, that of the account Palisade runs as).
     .DESCRIPTION
         The other accounts' folders come from the profile list of Windows and are read only when Palisade runs
         elevated: without that their files cannot be opened. Folders of service accounts are left out. Local and
         domain accounts (S-1-5-21-) and Microsoft Entra ID accounts (S-1-12-1-, on an Entra joined PC) are kept.
     #>
     $out = New-Object System.Collections.Generic.List[string]
-    $own = [Environment]::GetFolderPath('UserProfile')
+    $own = Get-PlUserFolder -Name UserProfile
     if ($own) { $out.Add($own.TrimEnd('\')) }
     if (-not $script:Pl.IsAdmin) { return $out.ToArray() }
     $pl = 'HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList'
     foreach ($sid in @(Get-PlRegSubKeyNames -Path $pl)) {
         # 1.24.0: Entra ID accounts too. Before, a PC joined to Microsoft Entra ID had only the scanning account's files read.
         if ($sid -notmatch '^S-1-(?:5-21|12-1)-') { continue }
-        $p = ([string](Get-PlRegValue -Path ($pl + '\' + $sid) -Name 'ProfileImagePath' -Default '')).TrimEnd('\')
+        $p = Get-PlProfilePath -Sid $sid
         if (-not $p -or -not (Test-PlOnDisk -Path $p -Container)) { continue }
         $dup = $false
         foreach ($o in $out.ToArray()) { if ([string]::Equals($o, $p, [StringComparison]::OrdinalIgnoreCase)) { $dup = $true } }
@@ -273,11 +274,11 @@ function Get-PlHidePsProfiles {
         foreach ($d in @(Get-ChildItem -LiteralPath $pf -Directory -Force -ErrorAction SilentlyContinue)) { $machine.Add($d.FullName) }
     }
     $docs = New-Object System.Collections.Generic.List[string]
-    $myDocs = [Environment]::GetFolderPath('MyDocuments')
+    $myDocs = Get-PlUserFolder -Name MyDocuments
     if ($myDocs) { $docs.Add($myDocs) }
     foreach ($p in @(Get-PlProfileDirs)) {
         # 1.24.0: also Documents in each OneDrive folder of the profile, where OneDrive backup moves it (Windows 11
-        # setup offers it); the folder of the account that scans comes from Windows itself above.
+        # setup offers it); the Documents folder of the user whose settings Palisade reads is the one above.
         $ds = @(Join-Path $p 'Documents')
         foreach ($od in @(Get-ChildItem -LiteralPath $p -Directory -Filter 'OneDrive*' -Force -ErrorAction SilentlyContinue)) { $ds += (Join-Path $od.FullName 'Documents') }
         foreach ($d in $ds) {
@@ -321,12 +322,13 @@ function Get-PlHideShortcuts {
         Only flagged shortcuts are listed: the rest are what programs install. The Startup folders are read by
         the Run keys part.
     #>
-    $appdata = [Environment]::GetFolderPath('ApplicationData')
+    # 1.28.0: the folders of the user whose settings Palisade reads (Get-PlUserFolder).
+    $appdata = Get-PlUserFolder -Name ApplicationData
     $dirs = @(
-        [Environment]::GetFolderPath('Desktop'), [Environment]::GetFolderPath('CommonDesktopDirectory'),
-        [Environment]::GetFolderPath('Programs'), [Environment]::GetFolderPath('CommonPrograms'),
-        (Join-Path $appdata 'Microsoft\Internet Explorer\Quick Launch')
+        (Get-PlUserFolder -Name Desktop), [Environment]::GetFolderPath('CommonDesktopDirectory'),
+        (Get-PlUserFolder -Name Programs), [Environment]::GetFolderPath('CommonPrograms')
     )
+    if ($appdata) { $dirs += (Join-Path $appdata 'Microsoft\Internet Explorer\Quick Launch') }
     $rules = Get-PlRules
     $browserRe = '^(?i)(?:chrome|msedge|brave|vivaldi|opera|chromium)\.exe$'
     $flagRe = '(?i)--(?:load-extension|disable-extensions-except|remote-debugging-port|remote-debugging-pipe|remote-allow-origins)\b'
@@ -459,7 +461,9 @@ function Get-PlHideBrowserExt {
                 $it
             }
         }
-        $base = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) $b.Data
+        $lad = Get-PlUserFolder -Name LocalApplicationData
+        if (-not $lad) { continue }
+        $base = Join-Path $lad $b.Data
         if (-not (Test-PlOnDisk -Path $base -Container)) { continue }
         foreach ($prof in @(Get-ChildItem -LiteralPath $base -Directory -Force -ErrorAction SilentlyContinue | Where-Object { $_.Name -eq 'Default' -or $_.Name -like 'Profile *' })) {
             $seenIds = (New-PlMap)
@@ -757,9 +761,12 @@ function Get-PlHideStreams {
     #>
     $startup = @(Get-PlStartupFolders)
     $dirs = New-Object System.Collections.Generic.List[string]
-    foreach ($d in @($startup + @($env:PUBLIC, [Environment]::GetFolderPath('CommonApplicationData'), [System.IO.Path]::GetTempPath(),
-                (Join-Path ([Environment]::GetFolderPath('Windows')) 'Temp'), [Environment]::GetFolderPath('ApplicationData'),
-                [Environment]::GetFolderPath('LocalApplicationData'), [Environment]::GetFolderPath('UserProfile'), [Environment]::GetFolderPath('Desktop')))) {
+    $lad = Get-PlUserFolder -Name LocalApplicationData
+    $userTemp = ''
+    if ($lad) { $userTemp = Join-Path $lad 'Temp' }
+    foreach ($d in @($startup + @($env:PUBLIC, [Environment]::GetFolderPath('CommonApplicationData'), [System.IO.Path]::GetTempPath(), $userTemp,
+                (Join-Path ([Environment]::GetFolderPath('Windows')) 'Temp'), (Get-PlUserFolder -Name ApplicationData),
+                $lad, (Get-PlUserFolder -Name UserProfile), (Get-PlUserFolder -Name Desktop)))) {
         if (-not $d) { continue }
         $p = ([string]$d).TrimEnd('\')
         if (-not (Test-PlOnDisk -Path $p -Container)) { continue }
@@ -850,10 +857,12 @@ function Get-PlHideOffice {
         let programs write macros (AccessVBOM). The Office test key and the add-ins are read by the startup
         locations part (PERS-ASEP).
     #>
-    $appdata = [Environment]::GetFolderPath('ApplicationData')
+    $appdata = Get-PlUserFolder -Name ApplicationData
     $folders = New-Object System.Collections.Generic.List[object]
-    $folders.Add(@{ Dir = (Join-Path $appdata 'Microsoft\Word\STARTUP'); What = 'Word loads every template and add-in in this folder when it starts' })
-    $folders.Add(@{ Dir = (Join-Path $appdata 'Microsoft\Excel\XLSTART'); What = 'Excel opens every workbook and add-in in this folder when it starts' })
+    if ($appdata) {
+        $folders.Add(@{ Dir = (Join-Path $appdata 'Microsoft\Word\STARTUP'); What = 'Word loads every template and add-in in this folder when it starts' })
+        $folders.Add(@{ Dir = (Join-Path $appdata 'Microsoft\Excel\XLSTART'); What = 'Excel opens every workbook and add-in in this folder when it starts' })
+    }
     foreach ($pfd in @([Environment]::GetFolderPath('ProgramFiles'), [Environment]::GetFolderPath('ProgramFilesX86'))) {
         if (-not $pfd) { continue }
         foreach ($v in @('root\Office16', 'Office16', 'root\Office15', 'Office15')) {
@@ -877,8 +886,9 @@ function Get-PlHideOffice {
             $it
         }
     }
-    $normal = Join-Path $appdata 'Microsoft\Templates\Normal.dotm'
-    if (Test-PlOnDisk -Path $normal) {
+    $normal = ''
+    if ($appdata) { $normal = Join-Path $appdata 'Microsoft\Templates\Normal.dotm' }
+    if ($normal -and (Test-PlOnDisk -Path $normal)) {
         $mac = $false
         try { $mac = Test-PlZipHasEntry -Path $normal -Pattern '(?i)(?:^|/)vbaProject\.bin$' } catch { Write-PlLog ('Normal.dotm could not be read: ' + $_.Exception.Message) 'Warn' }
         if ($mac) {
@@ -892,8 +902,9 @@ function Get-PlHideOffice {
         }
     }
     $vers = @('16.0', '15.0', '14.0')
-    $otm = Join-Path $appdata 'Microsoft\Outlook\VbaProject.OTM'
-    if (Test-PlOnDisk -Path $otm) {
+    $otm = ''
+    if ($appdata) { $otm = Join-Path $appdata 'Microsoft\Outlook\VbaProject.OTM' }
+    if ($otm -and (Test-PlOnDisk -Path $otm)) {
         $boot = $false
         foreach ($ver in $vers) { if ([string](Get-PlRegValue -Path ('HKCU\Software\Microsoft\Office\' + $ver + '\Outlook') -Name 'LoadMacroProviderOnBoot' -Default '') -eq '1') { $boot = $true } }
         $it = New-PlInvItem -Kind 'Office' -Name 'Outlook macro project' -Path $otm -Location (Split-Path -Parent $otm)

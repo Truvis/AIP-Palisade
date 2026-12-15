@@ -1093,7 +1093,7 @@
     "C:\\Users\\u\\AppData\\Roaming\\Microsoft\\Windows\\Start Menu\\Programs\\Startup"
    ],
    "expect": "outside",
-   "why": "The file is not directly inside a Startup folder of this PC or of the signed-in user."
+   "why": "The file is not directly inside a Startup folder of this PC or of a person with a profile on it."
   },
   {
    "cls": "negative",
@@ -1104,7 +1104,7 @@
     "C:\\Users\\u\\AppData\\Roaming\\Microsoft\\Windows\\Start Menu\\Programs\\Startup"
    ],
    "expect": "outside",
-   "why": "The file is not directly inside a Startup folder of this PC or of the signed-in user."
+   "why": "The file is not directly inside a Startup folder of this PC or of a person with a profile on it."
   },
   {
    "cls": "negative",
@@ -1115,7 +1115,7 @@
     "C:\\Users\\u\\AppData\\Roaming\\Microsoft\\Windows\\Start Menu\\Programs\\Startup"
    ],
    "expect": "outside",
-   "why": "The file is not directly inside a Startup folder of this PC or of the signed-in user."
+   "why": "The file is not directly inside a Startup folder of this PC or of a person with a profile on it."
   },
   {
    "cls": "negative",
@@ -1203,7 +1203,7 @@
     "C:\\Users\\u\\AppData\\Roaming\\Microsoft\\Windows\\Start Menu\\Programs\\Startup"
    ],
    "expect": "outside",
-   "why": "The file is not directly inside a Startup folder of this PC or of the signed-in user."
+   "why": "The file is not directly inside a Startup folder of this PC or of a person with a profile on it."
   },
   {
    "cls": "negative",
@@ -1278,7 +1278,7 @@
     "C:\\"
    ],
    "expect": "outside",
-   "why": "The file is not directly inside a Startup folder of this PC or of the signed-in user."
+   "why": "The file is not directly inside a Startup folder of this PC or of a person with a profile on it."
   },
   {
    "cls": "gap",
@@ -1311,7 +1311,7 @@
     "C:\\Users\\u\\AppData\\Roaming\\Microsoft\\Windows\\Start Menu\\Programs\\Startup"
    ],
    "expect": "outside",
-   "why": "The file is not directly inside a Startup folder of this PC or of the signed-in user."
+   "why": "The file is not directly inside a Startup folder of this PC or of a person with a profile on it."
   },
   {
    "cls": "variation",
@@ -1322,7 +1322,7 @@
     "C:\\Users\\u\\AppData\\Roaming\\Microsoft\\Windows\\Start Menu\\Programs\\Startup"
    ],
    "expect": "outside",
-   "why": "The file is not directly inside a Startup folder of this PC or of the signed-in user."
+   "why": "The file is not directly inside a Startup folder of this PC or of a person with a profile on it."
   }
  ],
  "subscriptions": [
