@@ -280,7 +280,7 @@
     Show the version, the build, the SHA-256 of the file and where the journal and the reports are kept.
 
 .NOTES
-    Version : 1.28.0
+    Version : 1.28.1
     Copyright (c) 2026 TRUValue Information Security
     License : MIT License
     Website : https://truv.is
@@ -425,7 +425,7 @@ if ($PSVersionTable.PSEdition -ne 'Core' -and $env:PSModulePath) {
     if ($plModulePath -ne $env:PSModulePath) { $script:PlModulePathWas = $env:PSModulePath; $env:PSModulePath = $plModulePath }
 }
 
-$script:PlVersion = '1.28.0'
+$script:PlVersion = '1.28.1'
 $script:PlToolName = 'Palisade'
 # Who holds the copyright and where to find the company and the project, written as the About box of the AIP
 # Linux Control Panel writes them: the About window, -About and the script help say the same.
@@ -17914,7 +17914,16 @@ function Get-PlInvServices {
         [void](Complete-PlInvItem $it)
         $it
     }
+    # A service installed after the service table was read is in the registry and not in the table, and the
+    # service manager shows it: before 1.28.1 it was taken for a service its permissions hide, High. Listed by
+    # Win32_Service now, it was installed during the scan, and the next scan judges it as any other.
+    $late = New-Object System.Collections.Generic.List[string]
     foreach ($u in @(Get-PlUnlistedServices -Known (Get-PlServiceTable))) {
+        $scm = Get-PlServiceManagerState -Name $u.Name
+        if ($scm -eq 'Shown' -and (Test-PlServiceListedNow -Name $u.Name)) {
+            $late.Add($u.Name)
+            continue
+        }
         $exe = Resolve-PlBarePath (Get-PlExecutablePath -Command $u.Image)
         $path = $exe
         if (Test-PlServiceHostImage -Path $exe) {
@@ -17923,9 +17932,8 @@ function Get-PlInvServices {
         }
         $it = New-PlInvItem -Kind 'Service' -Name ($u.Name + ' (not listed by the service manager)') -Path $path -Command $u.Image -Location $u.Key
         $it.State = ('{0} / not listed' -f $u.Start)
-        $scm = Get-PlServiceManagerState -Name $u.Name
         Measure-PlInvItem -Item $it -Persistence
-        if ($scm -eq 'Known' -and $path -ne $exe -and $it.Origin -eq 'Windows' -and [int]$it.Score -lt 15) {
+        if ($scm -in @('Known', 'Shown') -and $path -ne $exe -and $it.Origin -eq 'Windows' -and [int]$it.Score -lt 15) {
             # Windows 11 24H2 ships services, such as ZTHELPER, whose security descriptor keeps them from accounts
             # that are not administrators: the service manager knows them, and the service host runs a DLL that
             # is part of Windows. Only that: a hidden service whose program is a Windows program (cmd.exe /c with
@@ -17937,7 +17945,7 @@ function Get-PlInvServices {
         else {
             $why = 'Service the service manager does not list: hidden by its permissions, or written into the registry directly'
             $more = 'its security descriptor may deny reading it (sc.exe sdshow {1} shows it to an administrator), or it was written into the registry directly and starts at the next restart'
-            if ($scm -eq 'Known') {
+            if ($scm -in @('Known', 'Shown')) {
                 $why = 'Service the service manager hides from this account by its permissions'
                 $more = 'the service manager knows it, and its security descriptor keeps it from this account (sc.exe sdshow {1} shows it to an administrator)'
             }
@@ -17953,25 +17961,53 @@ function Get-PlInvServices {
         [void](Complete-PlInvItem $it)
         $it
     }
+    if ($late.Count) {
+        Add-PlInvNote -CheckIds @('PERS-SERVICES') -Message ('Installed while Palisade read the services, after it had read the list of the service manager, so judged at the next scan: ' + ($late -join ', ') + '.')
+    }
+}
+
+function Test-PlServiceListedNow {
+    <#
+    .SYNOPSIS
+        Asks Win32_Service again for one service, after the service table of the scan was read (1.28.1).
+    .DESCRIPTION
+        The service table is read once per scan (Get-PlServiceTable). A service installed after that and before
+        the registry is read is in the registry and not in the table, and sc.exe query shows it. Listed now, it
+        was installed during the scan. A service that sc.exe shows and Win32_Service still does not list stays
+        a finding, as before. A query that fails answers no, which leaves the finding as it was.
+    .PARAMETER Name
+        Name of the service key.
+    #>
+    param([string]$Name)
+    try {
+        $filter = "Name='" + ($Name -replace '\\', '\\' -replace "'", "\'") + "'"
+        return (@(Get-CimInstance -ClassName Win32_Service -Filter $filter -OperationTimeoutSec $script:PlCimTimeoutSec -ErrorAction Stop).Count -gt 0)
+    }
+    catch {
+        Write-PlLog ('Service list query for {0} failed: {1}' -f $Name, $_.Exception.Message) 'Warn'
+        return $false
+    }
 }
 
 function Get-PlServiceManagerState {
     <#
     .SYNOPSIS
-        Asks the service manager whether it knows a service: Known, NotInstalled or Unknown.
+        Asks the service manager whether it knows a service: Shown, Known, NotInstalled or Unknown.
     .DESCRIPTION
         sc.exe query answers with the Windows error code as its exit code, in every language: 0 when the
-        service manager shows the service, 5 (access denied) when it knows the service and its security
-        descriptor keeps it from this account, and 1060 when no such service is installed, which is what a
-        service written into the registry directly gets until the next restart. Anything else, or a query
-        that fails, is Unknown.
+        service manager shows the service (Shown), 5 (access denied) when it knows the service and its security
+        descriptor keeps it from this account (Known), and 1060 when no such service is installed, which is what
+        a service written into the registry directly gets until the next restart. Anything else, or a query
+        that fails, is Unknown. Shown and Known were one answer until 1.28.1: a service shown now may have been
+        installed during the scan (Test-PlServiceListedNow).
     .PARAMETER Name
         Name of the service key.
     #>
     param([string]$Name)
     try {
         $r = Invoke-PlNative -FilePath (Get-PlSystemTool 'sc.exe') -Arguments @('query', $Name) -TimeoutSec 15
-        if ($r.ExitCode -in @(0, 5)) { return 'Known' }
+        if ($r.ExitCode -eq 0) { return 'Shown' }
+        if ($r.ExitCode -eq 5) { return 'Known' }
         if ($r.ExitCode -eq 1060) { return 'NotInstalled' }
     }
     catch { Write-PlLog ('Service manager query for {0} failed: {1}' -f $Name, $_.Exception.Message) 'Warn' }

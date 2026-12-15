@@ -863,7 +863,7 @@ Windows (PowerShell 7):
 ```powershell
 py -3 -m venv .venv; .\.venv\Scripts\Activate.ps1
 pip install tree-sitter==0.27.0 tree-sitter-language-pack==1.29.0
-python tools\build.py; if ($LASTEXITCODE -eq 0) { python tests\combo_harness.py; python tools\export_catalog.py }
+python tools\build.py; if ($LASTEXITCODE -eq 0) { python tests\combo_harness.py }
 Install-Module Pester -MinimumVersion 5.5.0 -MaximumVersion 5.999.999 -Scope CurrentUser -Force -SkipPublisherCheck
 Import-Module Pester -MinimumVersion 5.5.0 -MaximumVersion 5.999.999
 Invoke-Pester -Path .\tests -Output Detailed
@@ -873,7 +873,7 @@ macOS and Linux (bash or zsh):
 ```bash
 python3 -m venv .venv && source .venv/bin/activate
 pip install tree-sitter==0.27.0 tree-sitter-language-pack==1.29.0
-python3 tools/build.py && python3 tests/combo_harness.py && python3 tools/export_catalog.py
+python3 tools/build.py && python3 tests/combo_harness.py
 pwsh -NoProfile -Command 'Install-Module Pester -MinimumVersion 5.5.0 -MaximumVersion 5.999.999 -Scope CurrentUser -Force; Import-Module Pester -MinimumVersion 5.5.0 -MaximumVersion 5.999.999; Invoke-Pester -Path ./tests -Output Detailed'
 ```
 
@@ -881,7 +881,7 @@ Linux (fish):
 ```fish
 python3 -m venv .venv; and source .venv/bin/activate.fish
 pip install tree-sitter==0.27.0 tree-sitter-language-pack==1.29.0
-python3 tools/build.py; and python3 tests/combo_harness.py; and python3 tools/export_catalog.py
+python3 tools/build.py; and python3 tests/combo_harness.py
 pwsh -NoProfile -Command 'Install-Module Pester -MinimumVersion 5.5.0 -MaximumVersion 5.999.999 -Scope CurrentUser -Force; Import-Module Pester -MinimumVersion 5.5.0 -MaximumVersion 5.999.999; Invoke-Pester -Path ./tests -Output Detailed'
 ```
 
@@ -947,7 +947,7 @@ The scans only read. `-BitsJob` makes one suspended BITS job for the probes and 
 
 ## Validation status
 
-Every release passes the whole build before it is merged. For 1.28.0 that is: 667 functions with 0 findings from the 21 lint rules and the 25 bug-pattern rules; the two builds with identical syntax trees (650,330 nodes); the XAML of the five windows against the WPF API (10 documents, 3,765 elements, 8,247 attributes, 0 findings); the theme table (54 contrast pairs, 529 measurements, none below its target); every .NET member (3,776 type references, 0 findings); every cmdlet and named parameter (1,164 calls, 719 parameters, 0 findings); the data bindings of 11 lists (112 paths, 0 findings); the documents against the script; and every harness with 0 problems and every wrong variant caught. The combination harness ran 406,352 target and OS combinations and 291,672 round trips with 0 problems.
+Every release passes the whole build before it is merged. For 1.28.1 that is: 668 functions with 0 findings from the 21 lint rules and the 25 bug-pattern rules; the two builds with identical syntax trees (650,905 nodes); the XAML of the five windows against the WPF API (10 documents, 3,765 elements, 8,247 attributes, 0 findings); the theme table (54 contrast pairs, 529 measurements, none below its target); every .NET member (3,776 type references, 0 findings); every cmdlet and named parameter (1,166 calls, 723 parameters, 0 findings); the data bindings of 11 lists (112 paths, 0 findings); the documents against the script; and every harness with 0 problems and every wrong variant caught. The combination harness ran 406,352 target and OS combinations and 291,672 round trips with 0 problems.
 
 Since 1.10.1 most releases have also been tested on Windows before they were merged, on two test PCs:
 
@@ -955,12 +955,12 @@ Since 1.10.1 most releases have also been tested on Windows before they were mer
 |---|---|---|---|
 | A VM in a workgroup, run elevated over Remote Desktop | Windows 10 Pro 22H2, build 19045 | Windows PowerShell 5.1 and PowerShell 7.7.1 from the Microsoft Store; from 1.23.0 also 7.2.24, 7.4.22, 7.5.13 and 7.6.11 | 1.10.1 to 1.14.0, 1.20.0, 1.22.0 to 1.26.4 |
 | A VM in a workgroup (QEMU with a BIOS, so no Secure Boot, TPM or VBS) | Windows 11 Enterprise 24H2, build 26100 | Windows PowerShell 5.1 and PowerShell 7.7.1 | 1.16.0 |
-| The same VM, upgraded | Windows 11 Enterprise 26H2, build 26300 | Windows PowerShell 5.1, and PowerShell 7.2.24, 7.4.22, 7.5.13, 7.6.11 and 7.7.1 | 1.23.1 to 1.28.0 |
+| The same VM, upgraded | Windows 11 Enterprise 26H2, build 26300 | Windows PowerShell 5.1, and PowerShell 7.2.24, 7.4.22, 7.5.13, 7.6.11 and 7.7.1 | 1.23.1 to 1.28.1 |
 
 A run on a test PC covers, as the release needs:
 
-- **The Pester suites in full**, in Windows PowerShell 5.1 and PowerShell 7, elevated and, since 1.24.1, without elevation. For 1.26.2, on both test PCs, and 1.26.3, on the Windows 11 test PC: 6,785 tests in each of the four runs; for 1.26.4, on both test PCs, 6,790; for 1.26.5, on the Windows 11 test PC, 6,811; for 1.27.0, on the Windows 11 test PC, 6,864, and then the four tests added after that run, with the blocks they belong to; for 1.28.0, on the Windows 11 test PC, 6,881. None failed; 2 to 4 were skipped, as they need the other edition, elevation, or no elevation.
-- **Full read-only scans in six PowerShell versions**, elevated and without elevation, compared check by check with each other and with the release before. For 1.26.2 the six gave the same 623 answers each way on both test PCs, and the same as 1.26.1, apart from `FW-RULES` without elevation on Windows 10, which now says it needs elevation instead of Error. For 1.26.3 and 1.26.4, on both test PCs, the same answers as the release before each way, and for 1.26.5, 1.27.0 and 1.28.0 on the Windows 11 test PC (for 1.27.0, for the 623 checks both releases have, apart from one drift the test itself caused, `docs/REVIEW.md`).
+- **The Pester suites in full**, in Windows PowerShell 5.1 and PowerShell 7, elevated and, since 1.24.1, without elevation. For 1.26.2, on both test PCs, and 1.26.3, on the Windows 11 test PC: 6,785 tests in each of the four runs; for 1.26.4, on both test PCs, 6,790; for 1.26.5, on the Windows 11 test PC, 6,811; for 1.27.0, on the Windows 11 test PC, 6,864, and then the four tests added after that run, with the blocks they belong to; for 1.28.0, on the Windows 11 test PC, 6,881; for 1.28.1, 6,886. None failed; 2 to 4 were skipped, as they need the other edition, elevation, or no elevation.
+- **Full read-only scans in six PowerShell versions**, elevated and without elevation, compared check by check with each other and with the release before. For 1.26.2 the six gave the same 623 answers each way on both test PCs, and the same as 1.26.1, apart from `FW-RULES` without elevation on Windows 10, which now says it needs elevation instead of Error. For 1.26.3 and 1.26.4, on both test PCs, the same answers as the release before each way, and for 1.26.5, 1.27.0, 1.28.0 and 1.28.1 on the Windows 11 test PC (for 1.27.0, for the 623 checks both releases have, apart from one drift the test itself caused, `docs/REVIEW.md`).
 - **What the release changes, live**: each new detection with its condition set on the PC and removed again, and each new setting applied, read back and restored from the journal, with nothing left behind.
 - **The windows built from a real scan** and drawn to images, in several themes and with the facts of other Windows releases.
 
@@ -982,6 +982,7 @@ On any other kind of PC, start on a VM you can throw away: run the Pester suites
 
 | Version | What it brought |
 |---|---|
+| 1.28.1 | A service installed while Palisade reads the services is no longer reported as hidden by its permissions; the build writes the risk catalog and the applicability tables |
 | 1.28.0 | Run as another account than the console user, the console user's folders and root certificates are read with their registry; run as SYSTEM with nobody at the console, per-user settings are left alone; the journal restores a per-user setting into the settings of the user it was changed for; the Startup folders of every profile; `-FailOn` and exit code 4 for management tools; Intune and Configuration Manager in `deploy/DEPLOY.md` |
 | 1.27.0 | Browser extension, WSL, Office, SSDP, Teredo and Secure Boot rollout hardening (nine checks); WMI subscriptions in `root\default` and WSL plugins read; a race in `PERS-ROOTKIT` fixed |
 | 1.26.5 | Fixes found while researching the next releases. A package whose scripts an organization signed for AllSigned installs: the installer and `-About` compare a signed script with the release without its signature block. The command-line modes start again in the 64-bit PowerShell when a management tool starts a 32-bit one, where a scan reported boot and persistence findings that were not there. `PLAT-APPCONTROL` tells App Control policies in audit mode from enforced ones. A policy in audit mode no longer stops Palisade |
@@ -1089,7 +1090,7 @@ tools/routes_src.py        where each check Palisade only reads is changed (Sett
 tools/profiles_src.py      validates and resolves the shipped profiles against the catalog
 tools/logo_src.py          the logo: its outline and window icon -> gen/logo.json, and the picture screens/logo.svg in docs
 tools/build.py             assemble both builds + verify;  tools/compact.py  production build and equivalence proof
-tools/pslint.py            static checks;  tools/psbugs.py  bug-pattern rules;  tools/export_catalog.py  risk catalog
+tools/pslint.py            static checks;  tools/psbugs.py  bug-pattern rules;  tools/export_catalog.py  risk catalog (run by build.py)
 tools/export_applicability.py  which checks apply on which Windows 10 and Windows 11 release and edition (run by export_catalog.py)
 tools/xamlcheck.py         the XAML of the windows against the WPF API (tools/wpf_api.json, made by tools/import_wpf_api.py)
 tools/themecheck.py        the theme table: shape, system colours, WCAG contrast of the nine themes, every name used

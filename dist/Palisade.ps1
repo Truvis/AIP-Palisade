@@ -280,7 +280,7 @@
     Show the version, the build, the SHA-256 of the file and where the journal and the reports are kept.
 
 .NOTES
-    Version : 1.28.0
+    Version : 1.28.1
     Copyright (c) 2026 TRUValue Information Security
     License : MIT License
     Website : https://truv.is
@@ -379,7 +379,7 @@ if ($PSVersionTable.PSEdition -ne 'Core' -and $env:PSModulePath) {
     $plModulePath = Get-PlDesktopModulePath -Path $env:PSModulePath -ShellHome $PSHOME
     if ($plModulePath -ne $env:PSModulePath) { $script:PlModulePathWas = $env:PSModulePath; $env:PSModulePath = $plModulePath }
 }
-$script:PlVersion = '1.28.0'
+$script:PlVersion = '1.28.1'
 $script:PlToolName = 'Palisade'
 $script:PlCompany = 'TRUValue Information Security'
 $script:PlCopyrightYear = '2026'
@@ -13400,7 +13400,13 @@ function Get-PlInvServices {
         [void](Complete-PlInvItem $it)
         $it
     }
+    $late = New-Object System.Collections.Generic.List[string]
     foreach ($u in @(Get-PlUnlistedServices -Known (Get-PlServiceTable))) {
+        $scm = Get-PlServiceManagerState -Name $u.Name
+        if ($scm -eq 'Shown' -and (Test-PlServiceListedNow -Name $u.Name)) {
+            $late.Add($u.Name)
+            continue
+        }
         $exe = Resolve-PlBarePath (Get-PlExecutablePath -Command $u.Image)
         $path = $exe
         if (Test-PlServiceHostImage -Path $exe) {
@@ -13409,9 +13415,8 @@ function Get-PlInvServices {
         }
         $it = New-PlInvItem -Kind 'Service' -Name ($u.Name + ' (not listed by the service manager)') -Path $path -Command $u.Image -Location $u.Key
         $it.State = ('{0} / not listed' -f $u.Start)
-        $scm = Get-PlServiceManagerState -Name $u.Name
         Measure-PlInvItem -Item $it -Persistence
-        if ($scm -eq 'Known' -and $path -ne $exe -and $it.Origin -eq 'Windows' -and [int]$it.Score -lt 15) {
+        if ($scm -in @('Known', 'Shown') -and $path -ne $exe -and $it.Origin -eq 'Windows' -and [int]$it.Score -lt 15) {
             $it.Detail = ('Image: {0}. The service manager knows this service but does not show it to this account: its security descriptor keeps it from accounts that are not administrators (sc.exe sdshow {1} shows it to an administrator). Its program is part of Windows.' -f $u.Image, $u.Name)
             $it.ReasonList.Add('A Windows service that its own permissions keep from this account')
             $it.NonDefault = $false
@@ -13419,7 +13424,7 @@ function Get-PlInvServices {
         else {
             $why = 'Service the service manager does not list: hidden by its permissions, or written into the registry directly'
             $more = 'its security descriptor may deny reading it (sc.exe sdshow {1} shows it to an administrator), or it was written into the registry directly and starts at the next restart'
-            if ($scm -eq 'Known') {
+            if ($scm -in @('Known', 'Shown')) {
                 $why = 'Service the service manager hides from this account by its permissions'
                 $more = 'the service manager knows it, and its security descriptor keeps it from this account (sc.exe sdshow {1} shows it to an administrator)'
             }
@@ -13435,12 +13440,27 @@ function Get-PlInvServices {
         [void](Complete-PlInvItem $it)
         $it
     }
+    if ($late.Count) {
+        Add-PlInvNote -CheckIds @('PERS-SERVICES') -Message ('Installed while Palisade read the services, after it had read the list of the service manager, so judged at the next scan: ' + ($late -join ', ') + '.')
+    }
+}
+function Test-PlServiceListedNow {
+    param([string]$Name)
+    try {
+        $filter = "Name='" + ($Name -replace '\\', '\\' -replace "'", "\'") + "'"
+        return (@(Get-CimInstance -ClassName Win32_Service -Filter $filter -OperationTimeoutSec $script:PlCimTimeoutSec -ErrorAction Stop).Count -gt 0)
+    }
+    catch {
+        Write-PlLog ('Service list query for {0} failed: {1}' -f $Name, $_.Exception.Message) 'Warn'
+        return $false
+    }
 }
 function Get-PlServiceManagerState {
     param([string]$Name)
     try {
         $r = Invoke-PlNative -FilePath (Get-PlSystemTool 'sc.exe') -Arguments @('query', $Name) -TimeoutSec 15
-        if ($r.ExitCode -in @(0, 5)) { return 'Known' }
+        if ($r.ExitCode -eq 0) { return 'Shown' }
+        if ($r.ExitCode -eq 5) { return 'Known' }
         if ($r.ExitCode -eq 1060) { return 'NotInstalled' }
     }
     catch { Write-PlLog ('Service manager query for {0} failed: {1}' -f $Name, $_.Exception.Message) 'Warn' }
