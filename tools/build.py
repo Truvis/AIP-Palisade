@@ -248,6 +248,14 @@ def main():
         if r.returncode != 0:
             print(r.stderr.strip())
             sys.exit(script_name + ' failed')
+    # The risk catalog (docs/Palisade-RiskCatalog.md and .csv) and the applicability tables of Windows 10 and 11,
+    # written from the catalog just built (tools/export_catalog.py, which runs tools/export_applicability.py).
+    # Until 1.28.1 that was a step after the build, and 1.28.0 was merged with the three documents naming 1.27.0.
+    r = subprocess.run([sys.executable, str(ROOT / 'tools' / 'export_catalog.py')], capture_output=True, text=True)
+    print(r.stdout.strip())
+    if r.returncode != 0:
+        print(r.stderr.strip())
+        sys.exit('export_catalog.py failed')
     # What the documents state (parameters, counts, the version, the files of the layout) against the script and
     # the catalog just built (tools/doccheck.py).
     r = subprocess.run([sys.executable, str(ROOT / 'tools' / 'doccheck.py')], capture_output=True, text=True)

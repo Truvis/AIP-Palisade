@@ -4,6 +4,36 @@ Scope: every feature of Palisade 1.0 (then called Bulwark) and every combination
 
 Tags follow the project convention: [VERIFIED: source], [INFERENCE: basis], [ASSUMPTION: basis], [SPECULATION].
 
+## 1.28.1: a service installed during a scan is not a hidden service, and the build writes the generated documents
+
+Asked for: push, merge and keep going after 1.28.0, whose test found the first.
+
+### What changed
+
+- R-294 (bug, since the check of services the service manager does not list, `PERS-SERVICES`). The service table is read once per scan, from `Win32_Service`, and the registry of services later. A service installed in between is in the registry and not in the table, and `sc.exe query` then shows it, which was taken for a service the service manager knows and hides from this account by its permissions: High [VERIFIED: in the test of 1.28.0, one elevated scan in PowerShell 7.2.24 had Everything as such a service while it was being installed; the scans before and after did not].
+  - `Get-PlServiceManagerState` tells exit code 0 of `sc.exe query` (Shown) from 5, access denied (Known); they were one answer.
+  - For a service that is shown, `Test-PlServiceListedNow` asks `Win32_Service` again for that one service. Listed now, it was installed during the scan: it is left out, and `PERS-SERVICES` notes it, as judged at the next scan. Not listed, it stays High, as before. A service the service manager knows and hides (5) or does not know (1060) is not asked about again.
+- The build writes the risk catalog and the applicability tables of Windows 10 and 11 (`tools/export_catalog.py`, which runs `tools/export_applicability.py`) before its document check. They were a step after the build, which the test of 1.28.0 skipped: 1.28.0 was merged with the three documents naming 1.27.0, until another session wrote them again before the merge.
+
+### Decided
+
+- **Left out, not added to the inventory as a listed service.** The service table is the one every check of the scan read; a service added to it halfway would be judged by some checks and not others. The next scan judges it with all of them.
+
+### Checked
+
+On the Windows 11 test PC: Windows 11 Enterprise 26H2, build 26300.10251, the VM of 1.23.1 to 1.28.0.
+
+- `tools/build.py` on the code of this version: exit 0, 632 checks, 668 functions and 0 findings from every check and harness, the two builds with the same syntax tree (650,905 nodes). It wrote the three generated documents, naming 1.28.1, before doccheck: 0 findings. `tests/combo_harness.py`: 406,352 target and OS combinations, 291,672 round trips, 0 problems.
+- The tests of the service inventory, 43 with the three added, in Windows PowerShell 5.1 and PowerShell 7.7.1: none failed.
+- Live, elevated, from Windows PowerShell 5.1 and PowerShell 7.7.1: the service table read, then a service created with `sc.exe create` (demand start, `cmd.exe /c exit 0`, never started), then the services walked, then the service deleted.
+  - 1.28.0: the service as High, "Service the service manager hides from this account by its permissions": the bug.
+  - 1.28.1: no item for it, and the note on `PERS-SERVICES` naming it.
+  - A service made hidden for the test, with a security descriptor that denies Administrators reading it (`sc.exe query` answered 5) and lets them delete it: High with that reason in 1.28.1, no note, `Win32_Service` not asked again. Deleted after; its key is gone.
+- Pester, the twelve suites, 6,886 tests: none failed in Windows PowerShell 5.1 and PowerShell 7.7.1, elevated and not. Skipped were the same 2 to 4 as for 1.28.0.
+- Full scans of 1.28.0 and 1.28.1 in Windows PowerShell 5.1 and PowerShell 7.2.24, 7.4.22, 7.5.13, 7.6.11 and 7.7.1, elevated and not: each build the same status for each check in all six shells, and 1.28.1 the same as 1.28.0 for each of the 632 checks. The state of the Windows Update service changed between some of the scans (`SVC-WU`, Pass in all).
+  - Elevated: 426 Fail, 162 Pass, 20 N/A, 15 Info, 9 Warn and no Error. Without elevation: 397 Fail, 116 Pass, 74 that need elevation, 18 N/A, 17 Info, 7 Warn and 3 Error.
+  - HandBrake was installed on the PC after the scans of 1.28.0's test. `PERS-COM` Fails in both builds, High, on its per-user registration of a COM class that the machine registers too: both name the same program with the same argument, so it overrides nothing. A false positive as old as the check, which 1.28.2 fixes.
+
 ## 1.28.0: the folders, root store and journal of the user whose settings Palisade reads, no per-user settings of SYSTEM, and an exit code for findings
 
 Asked for: keep going after 1.27.0: the user model the research of 1.26.5 placed in 1.28.0 (its F3 and F4), the exit code for findings, and the Intune part of the deployment guide.

@@ -3003,8 +3003,8 @@ Describe 'Reads that hang have a limit, a read that failed is read once, and a s
         [string]$h.FindingText | Should -Match 'PERS-SERVICES'
         (@($h.ReasonList) -join ' | ') | Should -Match 'hides from this account by its permissions'
     }
-    It 'asks sc.exe and reads its exit code: 0 and 5 are a service the service manager knows, 1060 one it does not, anything else unknown' -TestCases @(
-        @{ Code = 0; Want = 'Known' }, @{ Code = 5; Want = 'Known' }, @{ Code = 1060; Want = 'NotInstalled' }, @{ Code = 1722; Want = 'Unknown' }
+    It 'asks sc.exe and reads its exit code: 0 a service the service manager shows, 5 one it knows and hides, 1060 one it does not know, anything else unknown' -TestCases @(
+        @{ Code = 0; Want = 'Shown' }, @{ Code = 5; Want = 'Known' }, @{ Code = 1060; Want = 'NotInstalled' }, @{ Code = 1722; Want = 'Unknown' }
     ) {
         param($Code, $Want)
         Mock Invoke-PlNative { [pscustomobject]@{ ExitCode = $Code; Output = [string[]]@() } }
@@ -3035,6 +3035,55 @@ Describe 'Reads that hang have a limit, a read that failed is read once, and a s
         $open = $items | Where-Object Name -eq 'Open rule'
         (@($open.ReasonList) -join ' | ') | Should -Match 'Allows any program on any port from any address'
         $open.Findings | Should -Contain 'FW-RULES'
+    }
+    It 'leaves out a service installed after the service table was read, and says so on PERS-SERVICES (1.28.1)' {
+        Mock Get-PlServiceTable { $t = New-PlMap; return $t }
+        Mock Get-PlUnlistedServices {
+            [pscustomobject]@{ Name = 'Late'; Key = 'HKLM\SYSTEM\CurrentControlSet\Services\Late'; Image = '"C:\Program Files\Late\late.exe" -svc'; Type = 16; Start = 'Auto' }
+            [pscustomobject]@{ Name = 'Hidden'; Key = 'HKLM\SYSTEM\CurrentControlSet\Services\Hidden'; Image = 'C:\ProgramData\h.exe'; Type = 16; Start = 'Auto' }
+        }
+        Mock Invoke-PlSignaturePrefetch { return }
+        Mock Add-PlWritableChecks { return }
+        Mock Get-PlSignatureInfo { [pscustomobject]@{ Origin = 'Unsigned'; Signer = ''; Status = 'NotSigned'; Company = '' } }
+        Mock Get-PlServiceManagerState { 'Shown' }
+        Mock Test-PlServiceListedNow { $Name -eq 'Late' }
+        $script:Pl.InvNotes = (New-PlMap)
+        $items = @(Get-PlInvServices)
+        @($items | Where-Object Name -like 'Late*').Count | Should -Be 0
+        $h = $items | Where-Object Name -eq 'Hidden (not listed by the service manager)'
+        $h.Severity | Should -Be 'High' -Because 'sc.exe shows it and Win32_Service still does not list it'
+        (@($h.ReasonList) -join ' | ') | Should -Match 'hides from this account by its permissions'
+        [string]$h.FindingText | Should -Match 'PERS-SERVICES'
+        @($script:Pl.InvNotes['PERS-SERVICES']) | Should -Be @('Installed while Palisade read the services, after it had read the list of the service manager, so judged at the next scan: Late.')
+        Should -Invoke Test-PlServiceListedNow -Times 2 -Exactly
+    }
+    It 'asks Win32_Service again only for a service the service manager shows, not for one it hides or does not know' -TestCases @(
+        @{ Scm = 'Known' }, @{ Scm = 'NotInstalled' }, @{ Scm = 'Unknown' }
+    ) {
+        param($Scm)
+        Mock Get-PlServiceTable { $t = New-PlMap; return $t }
+        Mock Get-PlUnlistedServices { [pscustomobject]@{ Name = 'Hidden'; Key = 'HKLM\SYSTEM\CurrentControlSet\Services\Hidden'; Image = 'C:\ProgramData\h.exe'; Type = 16; Start = 'Auto' } }
+        Mock Invoke-PlSignaturePrefetch { return }
+        Mock Add-PlWritableChecks { return }
+        Mock Get-PlSignatureInfo { [pscustomobject]@{ Origin = 'Unsigned'; Signer = ''; Status = 'NotSigned'; Company = '' } }
+        Mock Get-PlServiceManagerState { $Scm }
+        Mock Test-PlServiceListedNow { $true }
+        $script:Pl.InvNotes = (New-PlMap)
+        $h = @(Get-PlInvServices) | Where-Object Name -eq 'Hidden (not listed by the service manager)'
+        $h.Severity | Should -Be 'High'
+        Should -Invoke Test-PlServiceListedNow -Times 0 -Exactly
+        $script:Pl.InvNotes.ContainsKey('PERS-SERVICES') | Should -BeFalse
+    }
+    It 'asks Win32_Service for the one service by its name, quoted for WQL, and answers no when the query fails' {
+        $script:Seen = @()
+        Mock Get-CimInstance { $script:Seen += $Filter; if ($Filter -eq "Name='Late'") { [pscustomobject]@{ Name = 'Late' } } } -ParameterFilter { $ClassName -eq 'Win32_Service' }
+        Test-PlServiceListedNow -Name 'Late' | Should -BeTrue
+        Test-PlServiceListedNow -Name "O'Brien" | Should -BeFalse
+        $script:Seen[1] | Should -BeExactly "Name='O\'Brien'"
+        Mock Get-CimInstance { throw 'RPC server unavailable' } -ParameterFilter { $ClassName -eq 'Win32_Service' }
+        Mock Write-PlLog { return }
+        Test-PlServiceListedNow -Name 'Late' | Should -BeFalse
+        Should -Invoke Write-PlLog -Times 1 -Exactly
     }
     It 'says Unknown and logs when sc.exe cannot be run' {
         Mock Invoke-PlNative { throw 'Tool not found' }
