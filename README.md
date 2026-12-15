@@ -946,14 +946,14 @@ Since 1.10.1 most releases have also been tested on Windows before they were mer
 
 | Test PC | Windows | PowerShell | Releases tested there |
 |---|---|---|---|
-| A VM in a workgroup, run elevated over Remote Desktop | Windows 10 Pro 22H2, build 19045 | Windows PowerShell 5.1 and PowerShell 7.7.1 from the Microsoft Store; from 1.23.0 also 7.2.24, 7.4.22, 7.5.13 and 7.6.11 | 1.10.1 to 1.14.0, 1.20.0, 1.22.0 to 1.26.2 |
+| A VM in a workgroup, run elevated over Remote Desktop | Windows 10 Pro 22H2, build 19045 | Windows PowerShell 5.1 and PowerShell 7.7.1 from the Microsoft Store; from 1.23.0 also 7.2.24, 7.4.22, 7.5.13 and 7.6.11 | 1.10.1 to 1.14.0, 1.20.0, 1.22.0 to 1.26.4 |
 | A VM in a workgroup (QEMU with a BIOS, so no Secure Boot, TPM or VBS) | Windows 11 Enterprise 24H2, build 26100 | Windows PowerShell 5.1 and PowerShell 7.7.1 | 1.16.0 |
 | The same VM, upgraded | Windows 11 Enterprise 26H2, build 26300 | Windows PowerShell 5.1, and PowerShell 7.2.24, 7.4.22, 7.5.13, 7.6.11 and 7.7.1 | 1.23.1 to 1.26.4 |
 
 A run on a test PC covers, as the release needs:
 
-- **The Pester suites in full**, in Windows PowerShell 5.1 and PowerShell 7, elevated and, since 1.24.1, without elevation. For 1.26.2, on both test PCs, and 1.26.3, on the Windows 11 test PC: 6,785 tests in each of the four runs; for 1.26.4, on the Windows 11 test PC, 6,790. None failed; 2 to 4 were skipped, as they need the other edition, elevation, or no elevation.
-- **Full read-only scans in six PowerShell versions**, elevated and without elevation, compared check by check with each other and with the release before. For 1.26.2 the six gave the same 623 answers each way on both test PCs, and the same as 1.26.1, apart from `FW-RULES` without elevation on Windows 10, which now says it needs elevation instead of Error. For 1.26.3 and 1.26.4, on the Windows 11 test PC, the same answers as the release before each way.
+- **The Pester suites in full**, in Windows PowerShell 5.1 and PowerShell 7, elevated and, since 1.24.1, without elevation. For 1.26.2, on both test PCs, and 1.26.3, on the Windows 11 test PC: 6,785 tests in each of the four runs; for 1.26.4, on both test PCs, 6,790. None failed; 2 to 4 were skipped, as they need the other edition, elevation, or no elevation.
+- **Full read-only scans in six PowerShell versions**, elevated and without elevation, compared check by check with each other and with the release before. For 1.26.2 the six gave the same 623 answers each way on both test PCs, and the same as 1.26.1, apart from `FW-RULES` without elevation on Windows 10, which now says it needs elevation instead of Error. For 1.26.3 and 1.26.4, on both test PCs, the same answers as the release before each way.
 - **What the release changes, live**: each new detection with its condition set on the PC and removed again, and each new setting applied, read back and restored from the journal, with nothing left behind.
 - **The windows built from a real scan** and drawn to images, in several themes and with the facts of other Windows releases.
 

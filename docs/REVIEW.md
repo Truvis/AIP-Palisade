@@ -45,7 +45,20 @@ On the Windows 11 test PC: Windows 11 Enterprise 26H2, build 26300.10251, the VM
   - The inventory: no item that both builds listed changed whether it counts as default Windows, and no item of the twelve scans of 1.26.4 carries the new reason, as expected on this PC (above). The items only one build listed, and every score that changed, were processes that ran during one scan only: the shells of the test, and of another session on this PC.
 - Live, elevated, in Windows PowerShell 5.1, with the stand-ins of pictures 16 and 17 planted: `PERS-ACCESSIBILITY`, `PERS-IFEO`, `PERS-PIPES`, `PERS-WMI`, `PERS-MASQUERADE`, `PERS-SERVICES` and `PERS-REGHIDE` said Fail and `PERS-RUNKEYS` and `PERS-TASKS` Warn, each with one item flagged, the stand-in: all nine say Pass in the scans above, without them. With "Not default Windows only" ticked, Running & persistence lists the copy of ping.exe, its service and its Run value, which 1.26.3 hid (What changed). Picture 7: the ten protections set, the reference saved, each value put back, and the compare found 10 differences.
 - After each drawing, and again after the test cycle, a script compared the state with the one before the pictures: the ten values as they were, each with its key and the number of the key's values and subkeys; no stand-in left (the folder, the IFEO key, the Run value, the registry blob, the task, the service, the WMI filter, consumer and binding, and their processes). Defender recorded no detection in the eight hours that cover the drawing and the test cycle.
-- Not run on the Windows 10 test PC [UNVERIFIED]. The rule reads the path class and the signature the same way there [INFERENCE: the same code], but whether Windows 10 keeps a program signed as part of Windows in another place, which 1.26.4 would now list as not default, is not tested.
+
+On the Windows 10 test PC, after the release: Windows 10 Pro 22H2, build 19045.6466, the VM of 1.26.2, run over Remote Desktop.
+
+- Tag v1.26.4 (fc288e9) built with `tools/build.py`: exit 0, 641 functions and 0 findings from every check and harness, the two builds with the same syntax tree (633,284 nodes). `dist/Palisade.ps1` and `dist/Palisade.Source.ps1` came out byte for byte the files of the GitHub release (77782439... and ad68c831...), and the checkout was left unchanged. `tests/combo_harness.py`: 0 problems.
+- The twelve Pester suites, 6,790 tests, none failing:
+  - Elevated: Windows PowerShell 5.1.19041.6456 passed 6,787 and skipped 3; PowerShell 7.7.1 passed 6,788 and skipped 2.
+  - Without elevation (`runas /trustlevel:0x20000`): Windows PowerShell passed 6,786 and skipped 4; PowerShell 7 passed 6,787 and skipped 3.
+
+  The skipped tests are those of 1.26.2 on this PC.
+- Full scans of the release files of v1.26.3 and 1.26.4, one after the other, in Windows PowerShell 5.1 and PowerShell 7.2.24, 7.4.22, 7.5.13, 7.6.11 and 7.7.1:
+  - Elevated: the same status for each of the 623 checks in all twelve, 296 Fail, 227 Pass, 78 N/A, 12 Warn, 10 Info and no Error, as 1.26.1 and 1.26.2 on this PC.
+  - Without elevation: the same status for each check in all twelve, 279 Fail, 170 Pass, 76 N/A, 72 that need elevation, 12 Info, 9 Warn and 5 Error (PERS-IFEO, PERS-ASEP, PERS-POLICY, PERS-REGHIDE and PERS-EARLYBOOT), as 1.26.2 on this PC.
+  - The inventory: no item that both builds listed changed whether it counts as default Windows, and no item of the twelve scans of 1.26.4 carries the new reason. Every program signed as part of Windows that has a path class is in System32 (with `drivers`, `DriverStore`, `wbem`, `spool` and the other folders under it), `SysWOW64`, `SystemApps`, `servicing`, `WinSxS`, the .NET Framework folder, `ImmersiveControlPanel` or the Windows folder, in Program Files (Windows Media Player, the ink files of Microsoft Shared, Microsoft Update Health Tools, `RUXIM`), or, under ProgramData, the Defender platform. So Windows 10 keeps no program of its own in a place the rule does not know, on this PC. The items only one build listed were processes that ran during one scan only.
+- Live, elevated, in Windows PowerShell 5.1: `C:\Windows\System32\PING.EXE` copied to `C:\ProgramData\PlTest1264\svchost.exe` and run with `-n 300`, a full scan of each build. 1.26.3 lists the process as default Windows, score 10; 1.26.4 as not default, score 25, with "Windows program outside the folders Windows installs it to (a moved or renamed copy) [+15]". `PERS-MASQUERADE` says Fail, High, with one item flagged, in both, and is the only check whose status differs from the scans above. The process was ended and the folder removed after the scans, and both checked gone.
 
 ## 1.26.3: the -Restore example of the help, in Windows PowerShell
 
@@ -83,7 +96,10 @@ On the Windows 11 test PC: Windows 11 Enterprise 26H2, build 26300.10251, the VM
   - Without elevation: the same 623 answers in all twelve, 391 Fail, 117 Pass, 73 that need elevation, 17 N/A, 16 Info, 5 Warn and 4 Error, the 4 Errors of 1.26.2 on this PC.
 
   A help example changes nothing a scan reads, as expected.
-- Not run on the Windows 10 test PC. Windows PowerShell 5.1 there binds the arguments of `-File` the same way [INFERENCE: the same 5.1 engine, 5.1.19041 against 5.1.26100], but that is not tested.
+- On the Windows 10 test PC (Windows 10 Pro 22H2, build 19045.6466), after the release of 1.26.4: Windows PowerShell 5.1.19041.6456 binds the arguments of `-File` the same way [VERIFIED]. Live, elevated, from `cmd.exe` in the folder of the release file of v1.26.3. `AllowCrossDeviceClipboard` was already 0 there (the Strict profile set it on 3 December), so the test went the other way round:
+  - `-File .\Palisade.ps1 -ToggleOff 'Clipboard sync across devices off' -Confirm:$false`, without `-Apply`: "Cannot convert 'System.String' to the type 'System.Management.Automation.SwitchParameter' required by parameter 'Confirm'", exit 1, nothing changed.
+  - `-ToggleOff 'Clipboard sync across devices off' -Apply -Confirm:$false` in the `-Command` form: exit 0, DATA-CLIPSYNC applied, the value not set.
+  - The example of the help, exactly as it is written: exit 0, one change restored, the value 0 again, as before the test.
 
 ## 1.26.2: 1.23.1 to 1.26.1 tested on Windows 10, and the firewall rules a standard user may not read there
 
