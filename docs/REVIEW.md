@@ -4,6 +4,79 @@ Scope: every feature of Palisade 1.0 (then called Bulwark) and every combination
 
 Tags follow the project convention: [VERIFIED: source], [INFERENCE: basis], [ASSUMPTION: basis], [SPECULATION].
 
+## 1.26.5: a signed package, the 64-bit command line, and application control in audit mode
+
+Asked for: research what 1.26.4 left open (persistence the scan does not see, browser extensions, WSL and Office add-ins, deployment with Intune and Configuration Manager, application control, the Secure Boot certificates of 2023) and how each fits a hardening tool, then start with the fixes. The research found four faults in what Palisade already does; this release fixes them. The hardening and the reads it proposes are for the next releases (Decided).
+
+### What changed
+
+- R-285 (bug, 1.26.2, the deployment package). `deploy/DEPLOY.md` told an organization under AllSigned to sign `Palisade.ps1` and the two scripts, but `Install-Palisade.ps1` checks every file against `SHA256SUMS`, which `tools/make_package.py` makes from the files as released.
+  - A signed package was refused: the installer of 1.26.4, on its own package with the three scripts signed as DEPLOY.md said, stopped with "Install-Palisade.ps1 does not match SHA256SUMS: the package was changed or damaged. Nothing was installed." [VERIFIED on the Windows 11 test PC].
+  - `Set-AuthenticodeSignature` leaves the file as it was and appends CR LF and the signature block, comment lines only [VERIFIED on the Windows 11 test PC, Windows PowerShell 5.1: files that end with CR LF, with LF and with no line end; signing the same file twice, without a timestamp, gave the same bytes].
+  - Now the installer takes a script whose bytes before the block have the hash in `SHA256SUMS`, when nothing but the lines of a signature block follows (begin line, lines of `# ` and Base64, end line, CR LF). It names the signer, and warns when Windows does not trust the signature on that PC. `SHA256SUMS` stays as released.
+  - `-About` and the About window give, for a signed copy, the signature and the SHA-256 without the block, the hash of the release. `Get-PlSignatureBlockStart` and `Get-PlUnsignedScriptSha256` (Pester: blocks after CR LF, LF and no line end; six tails that are not a signature block, among them a command after the block, inside it, and in a line of it).
+- R-286 (bug, 1.10.0 or earlier: the repository starts at 1.10.0). The command-line modes ran in the PowerShell that started them. Intune runs platform scripts and remediations in the 32-bit PowerShell unless told otherwise, and a 32-bit process on 64-bit Windows sees SysWOW64 where System32 is.
+  - A full scan of 1.26.4 from the 32-bit Windows PowerShell, next to one from the 64-bit one on the same PC at the same time, gave 11 other answers [VERIFIED on the Windows 11 test PC]: `PERS-ROOTKIT` Warn with 140 items flagged, `PERS-EARLYBOOT` Fail with 89, `PERS-DRIVERS`, `PERS-PRINT` and `PERS-TIMEPROV` Fail, `PERS-WINLOGON`, `PERS-ASEP` and `PERS-NETSH` Warn, `CRED-HIVEACL` and `PLAT-BCD` Error ("Cannot find path 'C:\Windows\system32\config\SAM'", "Tool not found: C:\Windows\system32\bcdedit.exe"), and `PLAT-MITIGATIONS` Info (`Get-ProcessMitigation` missing). The 64-bit scan said Pass for all eleven. The registry was read right, through the 64-bit view (1.0).
+  - Only the window started again in the 64-bit PowerShell. Now every mode but `-About`, `-ListChecks`, `-ListProfiles` and `-ListToggles` does too, in the 64-bit Windows PowerShell, with a warning, and ends with its exit code. The parameters go as PowerShell source in one quoted `-Command`, so each value arrives as it was bound, `-Confirm:$false` and `-WhatIf` included. `-EncodedCommand` was tried first: Windows PowerShell 5.1 then writes the error and progress streams as CLIXML where they are redirected, as a management tool does [VERIFIED on the Windows 11 test PC], so a deployment log would have held XML in place of Palisade's error lines (`Get-PlRelaunchCommand`, `ConvertTo-PlPsLiteral`, `ConvertTo-PlCommandLineArgument`, `Invoke-PlPowerShellCommand`; Pester: quotes, the typographic quotes PowerShell takes for quotes, `$`, backtick, backslashes before a quote and at the end, lists with an empty value, a switch given as `$false`, and a real restart that gives back the value and the exit code).
+- R-287 (bug, 1.10.0 or earlier). `PLAT-APPCONTROL` counted every active App Control policy that is not one of Windows' own as enforced. CiTool's `IsEnforced` says that a policy is active: Microsoft's Smart App Control evaluation policy on this PC has `IsEnforced` true and the option `Enabled:Audit Mode` [VERIFIED: `CiTool --list-policies --json`; https://learn.microsoft.com/en-us/windows/security/application-security/application-control/app-control-for-business/operations/citool-commands]. Now each such policy is told by its options: enforced or audit mode, drivers only or programs too (`Enabled:UMCI`), and scripts or not (`Disabled:Script Enforcement`). AppLocker rules are said not to apply while the Application Identity service is stopped [VERIFIED: https://learn.microsoft.com/en-us/windows/security/application-security/application-control/app-control-for-business/applocker/configure-the-application-identity-service]. (Pester.)
+- R-288 (bug, 1.7.0 with PowerShell 7.4 and later). Under an App Control policy in audit mode, PowerShell 7.4 and later report ConstrainedLanguage for a script the policy would not allow but restrict nothing, and log instead. Palisade's language check (R-94) stopped there. Now, in a language mode other than the full one, it asks PowerShell for the policy of the system (`SystemPolicy.GetSystemLockdownPolicy`). Audit: it runs and warns that the policy, once enforced, would stop it. Under an enforced policy that question is itself refused, and Palisade stops as before. With PowerShell's test hook for a policy in audit mode, PowerShell 7.7.1 refused 1.26.4 and runs 1.26.5 with the warning; Windows PowerShell 5.1 runs both, in FullLanguage there [VERIFIED on the Windows 11 test PC, with the hook, not a real policy].
+- README, `deploy/DEPLOY.md`: signing (the hash algorithm, the timestamp, Trusted Publishers, Windows PowerShell 5.1 under AllSigned), the 32-bit PowerShell of management tools, and application control in audit mode.
+
+### Decided
+
+- What the research proposed, and where it goes. Each was sorted as hardening Palisade can check and set, a read-only detection beside the PERS checks, or a limitation to write down.
+  - 1.27.0, hardening and reads that extend what is there:
+    - the extension policies of Edge and Chrome (`BlockExternalExtensions`, `ExtensionDeveloperModeSettings`). Brave waits until its policy key is documented where it can be read. An allowlist as an opt-in lock waits too: the browsers read a list policy as the values 1, 2, 3 and so on up to the first gap, so an entry that Palisade adds and later takes back can cut the owner's own list short;
+    - the WSL policies Microsoft lists (`AllowWSL1`, `AllowInboxWSL` and four `.wslconfig` locks);
+    - Office: no prompt for unsigned add-ins, and internet macros blocked in all seven apps;
+    - SSDP, UPnP and Teredo off, and the size of the WMI-Activity log;
+    - the Secure Boot opt-out of the certificate rollout;
+    - reads: WMI subscriptions in `root\default` as well, WSL plugins, add-ins registered in Click-to-Run's own registry, store extensions as Info, and `PLAT-SBCERT` reading db, KEK and dbx itself.
+  - 1.28.0, every user and enterprise deployment:
+    - one user for a scan: today the registry is read for the console user and some files for the account Palisade runs as, two users under Administrator protection;
+    - per-user checks as SYSTEM;
+    - the hive in the journal;
+    - an exit code for findings;
+    - App Control tested with a real policy.
+  - Not done, and why:
+    - Palisade writes no App Control, AppLocker or Smart App Control policy, and no UEFI variable or the trigger of the Secure Boot update: firmware changes cannot be undone from Windows, and a policy needs design for the PC.
+    - It does not `reg load` the hive of a user who is signed out: the hive stays held, and that user then signs in to a temporary profile.
+    - It does not run `wsl.exe`.
+- What PowerShell's test hook for an enforced policy showed is left for 1.28.0, to be tested with a real policy first (the hook is not one). The hook trusts a script whose path contains System32 [VERIFIED on the Windows 11 test PC: a copy in a folder of that name ran in PowerShell 7.7.1, the same file elsewhere did not]:
+  - Windows PowerShell 5.1 stopped the copy it trusts at once when started with `-File`: "Cannot dot-source this command because it was defined in a different language mode". As `-Command "& 'path\Palisade.ps1' -About"` it ran [VERIFIED on the Windows 11 test PC].
+  - PowerShell 7.7.1 ran a full scan of that copy with 5 other answers than without the hook [VERIFIED on the Windows 11 test PC]. `PERS-BITS` and `RA-RMM` said Error: the BITS jobs are listed by a Windows PowerShell started with a command, which the hook constrains, and `[pscustomobject]` is refused there. `PERS-ASEP` said Fail and `PERS-TASKS` and `PERS-WINLOGON` Warn, with "File not found on disk" for files that are there, such as `rundll32.exe`. The parallel signature check runs its worker from text in a runspace pool, where the same conversion is refused [INFERENCE: the BITS error and the worker's code; not traced].
+- PowerShell 7 under AllSigned is not recommended in DEPLOY.md: the compatibility layer writes helper modules that are not signed, which AllSigned refuses [INFERENCE: Microsoft Learn, about_Windows_PowerShell_Compatibility and Import-PSSession; not tested].
+
+### Checked
+
+On the Windows 11 test PC: Windows 11 Enterprise 26H2, build 26300.10251, the VM of 1.23.1 to 1.26.4.
+
+- `tools/build.py` on the code of this version: exit 0, 623 checks, 647 functions and 0 findings from every check and harness, the two builds with the same syntax tree (638,129 nodes). doccheck: 0 findings once this section was written. `dist/Palisade.ps1` SHA-256 8198b72d..., `dist/Palisade.Source.ps1` c5e77626.... `tests/combo_harness.py`: 389,048 target and OS combinations, 276,016 round trips, 0 problems.
+- The first build stopped on the new tests: the grammar the build parses test files with could not read three lines with backtick escapes in strings, two of them beside the text of a signature block, which both PowerShell editions parse. The tests now build those texts from character codes.
+- The twelve Pester suites, 6,811 tests, none failing:
+  - Elevated: Windows PowerShell 5.1.26100.10248 passed 6,808 and skipped 3; PowerShell 7.7.1 passed 6,809 and skipped 2.
+  - Without elevation (`runas /trustlevel:0x20000`): Windows PowerShell passed 6,807 and skipped 4; PowerShell 7 passed 6,808 and skipped 3.
+
+  The 21 more than 1.26.4 are the new tests, and the skipped tests are those of 1.26.4.
+- Full scans of the release file of v1.26.4 and of 1.26.5, one after the other, in Windows PowerShell 5.1 and PowerShell 7.2.24, 7.4.22, 7.5.13, 7.6.11 and 7.7.1:
+  - Elevated: the same status for each of the 623 checks in all twelve, 418 Fail, 166 Pass, 19 N/A, 14 Info, 6 Warn and no Error. Of the current values only that of `PLAT-APPCONTROL` differs between the builds, in its new words: "0 enforced and 0 audit-mode policy(ies) beyond those of Windows, of 11 that CiTool lists".
+  - Without elevation: the same status for each check in all twelve, 391 Fail, 117 Pass, 73 that need elevation, 17 N/A, 16 Info, 5 Warn and 4 Error, as 1.26.4, but for one scan: 1.26.4 in PowerShell 7.4.22 said Fail for `PERS-ROOTKIT`, with `conhost.exe` and `taskkill.exe` "hidden". The check reads the process list four times, PowerShell, WMI, WMI, PowerShell, and a process that starts after the first read and ends before the last is seen by WMI only. A short program such as `taskkill.exe` fits in that window. The race is as old as the check (1.15.0) and is fixed in 1.27.0; seen once in the 24 scans of this cycle.
+  - The value of `PLAT-APPCONTROL` differs between the builds as elevated.
+- The 64-bit restart, live, from the 32-bit Windows PowerShell (`SysWOW64`):
+  - `-NoGui -ReportFormat Json`: the warning, then the same status for each of the 623 checks as a scan in the 64-bit Windows PowerShell; 1.26.4 from the 32-bit one differed in the 11 checks above.
+  - `-NoGui -Check NO-SUCH-CHECK`: "Palisade: Unknown check id(s): NO-SUCH-CHECK" as text, exit 1. With `-EncodedCommand`, the first form, that line came as CLIXML.
+  - `-Toggle 'Clipboard sync across devices off' -Apply -Confirm:$false -WhatIf`, as `-Command`: "What if: ... Apply 1 change(s)", exit 0, and the policy value stayed absent.
+  - `-Profile essential -Exclude ...`: the preview, exit 0. `-About` stays in the 32-bit host and says so.
+- A signed package, live, elevated, in Windows PowerShell 5.1: the package of this commit (`tools/make_package.py`), its three scripts signed with a self-signed code signing certificate made for the test, SHA-256 and no timestamp.
+  - The installer of 1.26.4 on its own package signed the same way: refused (above).
+  - One byte of code changed in the signed `Palisade.ps1`, and a command appended after its signature block: both refused, "Palisade.ps1 does not match SHA256SUMS", exit 1.
+  - The signer not trusted: installed, exit 0, with the hash without the block (8198b72d..., the release hash), each signer, and a warning per file that Windows does not trust the signature here. `-About` of the installed copy: "UnknownError, CN=Palisade Test Signing".
+  - The certificate in Trusted Root Certification Authorities and Trusted Publishers of the computer, and `EnableScripts = 1`, `ExecutionPolicy = AllSigned` under `HKLM\SOFTWARE\Policies\Microsoft\Windows\PowerShell`, as Group Policy writes them (`Get-ExecutionPolicy -Scope MachinePolicy` said AllSigned): the unsigned release file was refused ("cannot be loaded"); the signed installer installed, each signature Valid; the installed copy ran `-About` and a full scan (75 s, exit 0), and from the 32-bit host restarted in the 64-bit one and scanned (exit 0); the signed uninstaller removed it.
+  - `Import-Certificate` was refused (access denied) for the Trusted Publishers store of the computer, whose key did not exist yet; `X509Store` created it. The test removed the policy values (the key was there before, empty, and stays), the certificate from every store it was in, the store key it created, and the install, and `Get-ExecutionPolicy -List` read as before.
+- Application control, live, with PowerShell's test hook (`__PSLockdownPolicy` in the machine environment; no policy, no restart; removed afterwards, and both PowerShells said FullLanguage again):
+  - 4 (enforce): 1.26.4 and 1.26.5 refused with Palisade's message, in both PowerShells. The copy the hook trusts: see Decided.
+  - 8 (audit): PowerShell 7.7.1 refused 1.26.4 and ran 1.26.5 with the warning, `-About` and a scan without inventory, exit 0; Windows PowerShell 5.1 ran both.
+
 ## 1.26.4: copies of Windows programs, and a README that shows what Palisade catches
 
 Asked for: a README that shows at once what Palisade finds and fixes, above all for security and compliance, with a picture or two of real backdoor detections or of drift. Drawing the backdoors found a bug, R-284, fixed here.

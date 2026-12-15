@@ -2180,6 +2180,51 @@ function Get-PlFileSha256 {
     finally { $fs.Dispose() }
 }
 
+function Get-PlSignatureBlockStart {
+    <#
+    .SYNOPSIS
+        Returns where the Authenticode signature block of a PowerShell script begins, or -1 when it has none.
+    .DESCRIPTION
+        Pure. Set-AuthenticodeSignature leaves the file as it was and appends CR LF and the block:
+        "# SIG # Begin signature block", lines of "# " and Base64, and "# SIG # End signature block" with CR LF.
+        The bytes before that CR LF are the file that was signed, whether it ended with CR LF, LF or no line
+        end. A tail that holds anything else, a command for one, is not a signature block, and the answer is
+        -1: only comment lines may follow the bytes that are compared with a release.
+    .PARAMETER Bytes
+        The content of the file.
+    #>
+    param([byte[]]$Bytes)
+    # One character per byte, so a position in the text is the same position in the file. The marker is put
+    # together here so that no line of Palisade itself reads like the start of a signature block.
+    $t = [System.Text.Encoding]::ASCII.GetString($Bytes)
+    $sig = '# SIG' + ' # '
+    $k = $t.LastIndexOf("`r`n" + $sig + "Begin signature block`r`n", [StringComparison]::Ordinal)
+    if ($k -lt 0) { return -1 }
+    if ($t.Substring($k + 2) -cnotmatch ('\A' + $sig + 'Begin signature block\r\n(?:# [A-Za-z0-9+/=]+\r\n)+' + $sig + 'End signature block(?:\r\n)?\z')) { return -1 }
+    return $k
+}
+
+function Get-PlUnsignedScriptSha256 {
+    <#
+    .SYNOPSIS
+        Returns the SHA-256 of a signed PowerShell script without its signature block, or an empty text when
+        the file carries none.
+    .DESCRIPTION
+        An organization that signs Palisade for the AllSigned execution policy changes the file and its hash.
+        The bytes before the signature block are the file it signed, so their hash can still be compared with
+        SHA256SUMS and the release notes.
+    .PARAMETER Path
+        The script file.
+    #>
+    param([string]$Path)
+    $b = [System.IO.File]::ReadAllBytes($Path)
+    $k = Get-PlSignatureBlockStart -Bytes $b
+    if ($k -lt 0) { return '' }
+    $sha = [System.Security.Cryptography.SHA256]::Create()
+    try { return ([System.BitConverter]::ToString($sha.ComputeHash($b, 0, $k))).Replace('-', '').ToLowerInvariant() }
+    finally { $sha.Dispose() }
+}
+
 function Get-PlStartupFileRefusal {
     <#
     .SYNOPSIS

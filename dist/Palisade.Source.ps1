@@ -273,7 +273,7 @@
     Show the version, the build, the SHA-256 of the file and where the journal and the reports are kept.
 
 .NOTES
-    Version : 1.26.4
+    Version : 1.26.5
     Copyright (c) 2026 TRUValue Information Security
     License : MIT License
     Website : https://truv.is
@@ -342,20 +342,33 @@ function Get-PlLanguageModeRefusal {
         the cause once, before anything else runs. The window loads the engine a second time for its
         background tasks, from text; a policy that allows the file still does not trust that text, and the
         reason then says so and points to the command line.
+        A policy in audit mode only logs: PowerShell 7.4 and later still report ConstrainedLanguage for a
+        script it would not allow, and restrict nothing. That is no reason to stop (Lockdown 'Audit').
     .PARAMETER Mode
         The language mode of the session ($ExecutionContext.SessionState.LanguageMode).
+    .PARAMETER Lockdown
+        What PowerShell says of the policy of the system (SystemPolicy.GetSystemLockdownPolicy): None, Audit or
+        Enforce, or empty when it could not be asked, as under an enforced policy.
     .PARAMETER Engine
         The engine is being loaded on its own (-EngineOnly), as the window does for its background tasks.
     #>
-    param([string]$Mode, [switch]$Engine)
+    param([string]$Mode, [string]$Lockdown = '', [switch]$Engine)
     if ($Mode -eq 'FullLanguage') { return '' }
+    if ($Lockdown -eq 'Audit') { return '' }
     $why = 'An application control policy (App Control for Business or AppLocker script rules) does that to a script it does not trust. Have the script allowed by the policy (a rule for the file or its signature), then start it again.'
     if ($Engine) { $why = 'The window loads its engine a second time for background tasks, from text and not from the file, and an application control policy (App Control for Business or AppLocker script rules) does not trust that text even when it allows the file. Try the command line on this PC (-NoGui, -Profile and the other parameters): it runs in the session of the script itself.' }
     return ('Palisade cannot run here: PowerShell runs this script in {0} mode, where the .NET calls Palisade is made of are not allowed. {1} Nothing was read or changed.' -f $Mode, $why)
 }
-# Checked first, with nothing but language elements a constrained session allows.
-$plRefusal = Get-PlLanguageModeRefusal -Mode ([string]$ExecutionContext.SessionState.LanguageMode) -Engine:$EngineOnly
+# Checked first, with nothing but language elements a constrained session allows. Under an enforced policy the
+# question to PowerShell is itself refused, and the answer stays empty.
+$plMode = [string]$ExecutionContext.SessionState.LanguageMode
+$plLockdown = ''
+if ($plMode -ne 'FullLanguage') {
+    try { $plLockdown = [string][System.Management.Automation.Security.SystemPolicy]::GetSystemLockdownPolicy() } catch { $plLockdown = '' }
+}
+$plRefusal = Get-PlLanguageModeRefusal -Mode $plMode -Lockdown $plLockdown -Engine:$EngineOnly
 if ($plRefusal) { throw $plRefusal }
+if ($plMode -ne 'FullLanguage' -and -not $EngineOnly) { Write-Warning ('An application control policy in audit mode would not allow this file: PowerShell says {0}, but restricts nothing yet. Once the policy is enforced, Palisade will not run here until the policy allows the file.' -f $plMode) }
 
 function Get-PlDesktopModulePath {
     <#
@@ -403,7 +416,7 @@ if ($PSVersionTable.PSEdition -ne 'Core' -and $env:PSModulePath) {
     if ($plModulePath -ne $env:PSModulePath) { $script:PlModulePathWas = $env:PSModulePath; $env:PSModulePath = $plModulePath }
 }
 
-$script:PlVersion = '1.26.4'
+$script:PlVersion = '1.26.5'
 $script:PlToolName = 'Palisade'
 # Who holds the copyright and where to find the company and the project, written as the About box of the AIP
 # Linux Control Panel writes them: the About window, -About and the script help say the same.
@@ -10862,6 +10875,51 @@ function Get-PlFileSha256 {
     finally { $fs.Dispose() }
 }
 
+function Get-PlSignatureBlockStart {
+    <#
+    .SYNOPSIS
+        Returns where the Authenticode signature block of a PowerShell script begins, or -1 when it has none.
+    .DESCRIPTION
+        Pure. Set-AuthenticodeSignature leaves the file as it was and appends CR LF and the block:
+        "# SIG # Begin signature block", lines of "# " and Base64, and "# SIG # End signature block" with CR LF.
+        The bytes before that CR LF are the file that was signed, whether it ended with CR LF, LF or no line
+        end. A tail that holds anything else, a command for one, is not a signature block, and the answer is
+        -1: only comment lines may follow the bytes that are compared with a release.
+    .PARAMETER Bytes
+        The content of the file.
+    #>
+    param([byte[]]$Bytes)
+    # One character per byte, so a position in the text is the same position in the file. The marker is put
+    # together here so that no line of Palisade itself reads like the start of a signature block.
+    $t = [System.Text.Encoding]::ASCII.GetString($Bytes)
+    $sig = '# SIG' + ' # '
+    $k = $t.LastIndexOf("`r`n" + $sig + "Begin signature block`r`n", [StringComparison]::Ordinal)
+    if ($k -lt 0) { return -1 }
+    if ($t.Substring($k + 2) -cnotmatch ('\A' + $sig + 'Begin signature block\r\n(?:# [A-Za-z0-9+/=]+\r\n)+' + $sig + 'End signature block(?:\r\n)?\z')) { return -1 }
+    return $k
+}
+
+function Get-PlUnsignedScriptSha256 {
+    <#
+    .SYNOPSIS
+        Returns the SHA-256 of a signed PowerShell script without its signature block, or an empty text when
+        the file carries none.
+    .DESCRIPTION
+        An organization that signs Palisade for the AllSigned execution policy changes the file and its hash.
+        The bytes before the signature block are the file it signed, so their hash can still be compared with
+        SHA256SUMS and the release notes.
+    .PARAMETER Path
+        The script file.
+    #>
+    param([string]$Path)
+    $b = [System.IO.File]::ReadAllBytes($Path)
+    $k = Get-PlSignatureBlockStart -Bytes $b
+    if ($k -lt 0) { return '' }
+    $sha = [System.Security.Cryptography.SHA256]::Create()
+    try { return ([System.BitConverter]::ToString($sha.ComputeHash($b, 0, $k))).Replace('-', '').ToLowerInvariant() }
+    finally { $sha.Dispose() }
+}
+
 function Get-PlStartupFileRefusal {
     <#
     .SYNOPSIS
@@ -13590,6 +13648,11 @@ function Test-PlAppControl {
     <#
     .SYNOPSIS
         Reports App Control for Business and AppLocker policies.
+    .DESCRIPTION
+        CiTool's IsEnforced says that a policy is active, not that it blocks: a policy in audit mode is active
+        too, and only logs. Each active policy that is not one of Windows' own is therefore told apart by its
+        options: audit mode, whether it covers user-mode code (UMCI) or drivers only, and whether it leaves
+        scripts alone. AppLocker rules are enforced only while the Application Identity service runs.
     .PARAMETER Check
         The catalog check, as parsed from the embedded catalog JSON.
     .PARAMETER Inventory
@@ -13597,14 +13660,29 @@ function Test-PlAppControl {
     #>
     param($Check, $Inventory)
     $lines = New-Object System.Collections.Generic.List[string]
+    $more = New-Object System.Collections.Generic.List[string]
     $ci = Get-PlSystemTool 'CiTool.exe'
     if (Test-Path -LiteralPath $ci) {
         $r = Invoke-PlNative -FilePath $ci -Arguments @('--list-policies', '--json')
         try {
             $j = ConvertFrom-PlJson -Json (($r.Output | Where-Object { $_ }) -join "`n")
             $pol = @(Get-PlList (Get-PlField $j 'Policies'))
-            $custom = @($pol | Where-Object { [bool](Get-PlField $_ 'IsEnforced' $false) -and -not [bool](Get-PlField $_ 'IsSystemPolicy' $false) })
-            $lines.Add(('App Control: {0} enforced non-system policy(ies) of {1}' -f $custom.Count, $pol.Count))
+            $active = @($pol | Where-Object { [bool](Get-PlField $_ 'IsEnforced' $false) -and -not [bool](Get-PlField $_ 'IsSystemPolicy' $false) })
+            $audit = 0
+            foreach ($p in $active) {
+                $opts = @(Get-PlList (Get-PlField $p 'PolicyOptions') | ForEach-Object { [string]$_ })
+                $mode = 'enforced'
+                if ($opts -contains 'Enabled:Audit Mode') { $mode = 'audit mode, logs only'; $audit++ }
+                $scope = 'drivers only'
+                if ($opts -contains 'Enabled:UMCI') {
+                    $scope = 'drivers and programs, scripts too'
+                    if ($opts -contains 'Disabled:Script Enforcement') { $scope = 'drivers and programs, not scripts' }
+                }
+                $name = [string](Get-PlField $p 'FriendlyName' '')
+                if (-not $name) { $name = [string](Get-PlField $p 'PolicyID' '') }
+                $more.Add(('App Control policy {0}: {1}; {2}' -f (ConvertTo-PlVisibleText -Text $name), $mode, $scope))
+            }
+            $lines.Add(('App Control: {0} enforced and {1} audit-mode policy(ies) beyond those of Windows, of {2} that CiTool lists' -f ($active.Count - $audit), $audit, $pol.Count))
         }
         catch { $lines.Add('App Control: CiTool present; policy list could not be parsed') }
     }
@@ -13631,10 +13709,16 @@ function Test-PlAppControl {
     try {
         $x = [xml](Get-AppLockerPolicy -Effective -Xml -ErrorAction Stop)
         $enf = @($x.AppLockerPolicy.RuleCollection | Where-Object { $_.EnforcementMode -eq 'Enabled' -or $_.EnforcementMode -eq 'AuditOnly' } | ForEach-Object { $_.Type + '=' + $_.EnforcementMode })
-        if ($enf.Count -gt 0) { $lines.Add('AppLocker: ' + ($enf -join ', ')) } else { $lines.Add('AppLocker: no enforced rule collections') }
+        if ($enf.Count -gt 0) {
+            $svc = Get-PlServiceState -Name 'AppIDSvc'
+            $run = ''
+            if ([string]$svc.Status -ne 'Running') { $run = ' (the Application Identity service is not running, so Windows does not apply these rules)' }
+            $lines.Add('AppLocker: ' + ($enf -join ', ') + $run)
+        }
+        else { $lines.Add('AppLocker: no enforced rule collections') }
     }
     catch { $lines.Add('AppLocker: not queried') }
-    return (New-PlEval 'Info' ($lines -join '; ') ($lines -join "`r`n"))
+    return (New-PlEval 'Info' ($lines -join '; ') ((@($lines) + @($more)) -join "`r`n"))
 }
 
 function Test-PlBitLocker {
@@ -23427,7 +23511,9 @@ function Get-PlAboutInfo {
     .DESCRIPTION
         Reads only and creates nothing. Sha256 is the hash of the script file taken when Palisade started
         (StartSha256) or, without one, taken now; FileNote says so when the file on disk no longer has that
-        hash, because the facts then describe the copy that is running and not the file. The data folder is
+        hash, because the facts then describe the copy that is running and not the file. A file signed for the
+        AllSigned execution policy has another hash than the release: UnsignedSha256 is the hash without the
+        signature block, the one in SHA256SUMS, and Signature says who signed it and whether Windows trusts it. The data folder is
         the one in use, or the one that would be used when none was prepared yet. Nothing here names the
         computer or the user, apart from what the paths hold, so the result can go into a bug report. On
         another operating system than Windows the Windows line says so and the data lines stay empty.
@@ -23442,13 +23528,27 @@ function Get-PlAboutInfo {
     if (([string]$MyInvocation.MyCommand.ScriptBlock).IndexOf('<' + '#', [StringComparison]::Ordinal) -ge 0) { $build = 'commented source build' }
     $sha = $StartSha256
     $note = ''
+    $unsigned = ''
+    $signature = ''
     if (-not $ScriptPath) { $note = 'Not started from a file, so there is no file to name or hash.' }
     else {
         $now = ''
         try {
-            if (Test-Path -LiteralPath $ScriptPath -PathType Leaf) { $now = Get-PlFileSha256 -Path $ScriptPath }
+            if (Test-Path -LiteralPath $ScriptPath -PathType Leaf) {
+                $now = Get-PlFileSha256 -Path $ScriptPath
+                $unsigned = Get-PlUnsignedScriptSha256 -Path $ScriptPath
+            }
         }
         catch { $note = 'The file could not be read: ' + $_.Exception.Message }
+        if ($unsigned -and $script:Pl.IsWindows) {
+            try {
+                $s = Get-AuthenticodeSignature -LiteralPath $ScriptPath -ErrorAction Stop
+                $who = 'no signer'
+                if ($s.SignerCertificate) { $who = [string]$s.SignerCertificate.Subject }
+                $signature = ('{0}, {1}' -f $s.Status, (ConvertTo-PlVisibleText -Text $who))
+            }
+            catch { $signature = 'could not be read: ' + $_.Exception.Message }
+        }
         if (-not $sha) { $sha = $now }
         if (-not $note) {
             if (-not $now) { $note = 'The file is no longer at this path.' }
@@ -23492,6 +23592,8 @@ function Get-PlAboutInfo {
         File         = (ConvertTo-PlVisibleText -Text ([string]$ScriptPath))
         Sha256       = [string]$sha
         FileNote     = $note
+        UnsignedSha256 = $unsigned
+        Signature    = $signature
         PowerShell   = ('{0} ({1}), {2}' -f $PSVersionTable.PSVersion, $PSVersionTable.PSEdition, $bits)
         Edition      = [string]$PSVersionTable.PSEdition
         Windows      = (ConvertTo-PlVisibleText -Text $windows)
@@ -23526,6 +23628,8 @@ function Get-PlAboutText {
     param($Info)
     $session = 'Not elevated: a partial, read-only scan; nothing can be applied'
     if ($Info.Elevated) { $session = 'Elevated (administrator)' }
+    $release = ''
+    if ([string]$Info.UnsignedSha256) { $release = ('Without the signature block the file has SHA-256 {0}, to compare with the release' -f $Info.UnsignedSha256) }
     # Copyright, license, and where to find the company, write to it and find the project come first, in the order and words of the
     # About of the AIP Linux Control Panel.
     $facts = @(
@@ -23538,6 +23642,8 @@ function Get-PlAboutText {
         [pscustomobject]@{ K = 'File'; V = [string]$Info.File }
         [pscustomobject]@{ K = 'SHA-256'; V = [string]$Info.Sha256 }
         [pscustomobject]@{ K = 'Note'; V = [string]$Info.FileNote }
+        [pscustomobject]@{ K = 'Signature'; V = [string]$Info.Signature }
+        [pscustomobject]@{ K = ''; V = $release }
         [pscustomobject]@{ K = 'PowerShell'; V = [string]$Info.PowerShell }
         [pscustomobject]@{ K = 'Windows'; V = [string]$Info.Windows }
         [pscustomobject]@{ K = 'Session'; V = $session }
@@ -29027,6 +29133,104 @@ function Write-PlCliError {
     $Host.UI.WriteErrorLine('Palisade: ' + $Message)
 }
 
+function ConvertTo-PlPsLiteral {
+    <#
+    .SYNOPSIS
+        Writes a parameter value as PowerShell source that gives the same value back.
+    .DESCRIPTION
+        Pure. A switch or a boolean becomes $true or $false, a whole number stays a number, a list becomes
+        @(...), and anything else a single-quoted string. PowerShell takes the typographic single quotes
+        (U+2018 to U+201B) for quotes as well, so each is doubled like the ASCII one.
+    .PARAMETER Value
+        The value, as $PSBoundParameters holds it.
+    #>
+    param($Value)
+    if ($null -eq $Value) { return '$null' }
+    if ($Value -is [System.Management.Automation.SwitchParameter]) { $Value = $Value.IsPresent }
+    if ($Value -is [bool]) {
+        if ($Value) { return '$true' }
+        return '$false'
+    }
+    if ($Value -is [int] -or $Value -is [long]) { return ([string]$Value) }
+    if ($Value -is [array]) { return ('@(' + ((@($Value) | ForEach-Object { ConvertTo-PlPsLiteral -Value $_ }) -join ', ') + ')') }
+    $quotes = '[''' + [char]0x2018 + [char]0x2019 + [char]0x201A + [char]0x201B + ']'
+    return ("'" + [regex]::Replace([string]$Value, $quotes, '$0$0') + "'")
+}
+
+function Get-PlRelaunchCommand {
+    <#
+    .SYNOPSIS
+        Returns the PowerShell command that runs a script file again with the same parameters and ends with
+        its exit code.
+    .DESCRIPTION
+        Pure. For the restart of the command-line modes in the 64-bit PowerShell: given as -Command, each value
+        reaches the script as it was bound, which a -File command line does not promise (quotes, and
+        -Confirm:$false, which Windows PowerShell 5.1 cannot take after -File). Common parameters such as
+        -WhatIf and -Confirm are passed on too.
+    .PARAMETER Path
+        The script file.
+    .PARAMETER Bound
+        The parameters it was given ($PSBoundParameters).
+    #>
+    param([string]$Path, [hashtable]$Bound)
+    $pairs = @(@($Bound.Keys) | Sort-Object | ForEach-Object { '{0} = {1}' -f (ConvertTo-PlPsLiteral -Value ([string]$_)), (ConvertTo-PlPsLiteral -Value $Bound[$_]) })
+    return ('$p = @{ ' + ($pairs -join '; ') + ' }; & ' + (ConvertTo-PlPsLiteral -Value $Path) + ' @p; exit $LASTEXITCODE')
+}
+
+function ConvertTo-PlCommandLineArgument {
+    <#
+    .SYNOPSIS
+        Quotes one argument for a Windows command line, so that the program reads it back exactly.
+    .DESCRIPTION
+        Pure. The rules of CommandLineToArgvW, which .NET and PowerShell follow: inside double quotes a quote
+        is written \", and backslashes are doubled only where a quote follows them, the closing one included.
+        An argument with no space, tab or quote is left as it is.
+    .PARAMETER Text
+        The argument.
+    #>
+    param([string]$Text)
+    if ($Text -ne '' -and $Text -notmatch '[\s"]') { return $Text }
+    $sb = New-Object System.Text.StringBuilder
+    [void]$sb.Append('"')
+    $bs = 0
+    foreach ($c in $Text.ToCharArray()) {
+        if ($c -eq [char]92) { $bs++; continue }
+        if ($c -eq [char]34) { [void]$sb.Append(('\' * (2 * $bs + 1)) + '"'); $bs = 0; continue }
+        if ($bs -gt 0) { [void]$sb.Append('\' * $bs); $bs = 0 }
+        [void]$sb.Append($c)
+    }
+    [void]$sb.Append(('\' * (2 * $bs)) + '"')
+    return $sb.ToString()
+}
+
+function Invoke-PlPowerShellCommand {
+    <#
+    .SYNOPSIS
+        Runs a command in another PowerShell, with this process's console and streams, and returns its exit
+        code.
+    .DESCRIPTION
+        The command goes as -Command, quoted as one argument. -EncodedCommand would keep it out of the command
+        line too, but Windows PowerShell then writes its error and progress streams as CLIXML wherever they are
+        redirected, as a management tool does. The process is started directly: Windows PowerShell 5.1 does not
+        quote a double quote inside an argument it passes to a program.
+    .PARAMETER Exe
+        The PowerShell to start.
+    .PARAMETER Command
+        The command.
+    #>
+    param([string]$Exe, [string]$Command)
+    $psi = New-Object System.Diagnostics.ProcessStartInfo
+    $psi.FileName = $Exe
+    $psi.Arguments = '-NoProfile -ExecutionPolicy Bypass -Command ' + (ConvertTo-PlCommandLineArgument -Text $Command)
+    $psi.UseShellExecute = $false
+    $p = [System.Diagnostics.Process]::Start($psi)
+    try {
+        $p.WaitForExit()
+        return $p.ExitCode
+    }
+    finally { $p.Dispose() }
+}
+
 function Find-PlByKey {
     <#
     .SYNOPSIS
@@ -29504,6 +29708,19 @@ foreach ($pn in @('OutputPath', 'Snapshot', 'CompareTo', 'JournalPath', 'ExportJ
 
 $script:PlScriptPath = $PSCommandPath
 if (-not $script:PlScriptPath) { $script:PlScriptPath = $MyInvocation.MyCommand.Path }
+
+# A 32-bit PowerShell on 64-bit Windows, which Intune and other management tools start by default, sees
+# SysWOW64 where System32 is and lacks 64-bit cmdlets and tools: a scan there finds backdoors that are not
+# there and cannot read others. The modes that read or change Windows start again in the 64-bit Windows
+# PowerShell, as the window does, and end with its exit code.
+if (@('About', 'ListChecks', 'List', 'Gui') -notcontains $run.Mode -and [Environment]::Is64BitOperatingSystem -and -not [Environment]::Is64BitProcess) {
+    $ps64 = Join-Path $env:SystemRoot 'sysnative\WindowsPowerShell\v1.0\powershell.exe'
+    if ($script:PlScriptPath -and (Test-Path -LiteralPath $ps64)) {
+        Write-Warning 'This PowerShell is 32-bit, and reads only part of a 64-bit Windows: Palisade runs again in the 64-bit Windows PowerShell.'
+        exit (Invoke-PlPowerShellCommand -Exe $ps64 -Command (Get-PlRelaunchCommand -Path $script:PlScriptPath -Bound $PSBoundParameters))
+    }
+    Write-Warning 'This PowerShell is 32-bit, and reads only part of a 64-bit Windows: some answers will be wrong. Run Palisade in the 64-bit PowerShell.'
+}
 
 # Every command-line mode reports errors the same way (Write-PlCliError, exit 1) and ends with an explicit
 # exit code, so a caller never sees a raw exception or a stale $LASTEXITCODE.

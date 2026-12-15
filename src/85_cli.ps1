@@ -33,6 +33,104 @@ function Write-PlCliError {
     $Host.UI.WriteErrorLine('Palisade: ' + $Message)
 }
 
+function ConvertTo-PlPsLiteral {
+    <#
+    .SYNOPSIS
+        Writes a parameter value as PowerShell source that gives the same value back.
+    .DESCRIPTION
+        Pure. A switch or a boolean becomes $true or $false, a whole number stays a number, a list becomes
+        @(...), and anything else a single-quoted string. PowerShell takes the typographic single quotes
+        (U+2018 to U+201B) for quotes as well, so each is doubled like the ASCII one.
+    .PARAMETER Value
+        The value, as $PSBoundParameters holds it.
+    #>
+    param($Value)
+    if ($null -eq $Value) { return '$null' }
+    if ($Value -is [System.Management.Automation.SwitchParameter]) { $Value = $Value.IsPresent }
+    if ($Value -is [bool]) {
+        if ($Value) { return '$true' }
+        return '$false'
+    }
+    if ($Value -is [int] -or $Value -is [long]) { return ([string]$Value) }
+    if ($Value -is [array]) { return ('@(' + ((@($Value) | ForEach-Object { ConvertTo-PlPsLiteral -Value $_ }) -join ', ') + ')') }
+    $quotes = '[''' + [char]0x2018 + [char]0x2019 + [char]0x201A + [char]0x201B + ']'
+    return ("'" + [regex]::Replace([string]$Value, $quotes, '$0$0') + "'")
+}
+
+function Get-PlRelaunchCommand {
+    <#
+    .SYNOPSIS
+        Returns the PowerShell command that runs a script file again with the same parameters and ends with
+        its exit code.
+    .DESCRIPTION
+        Pure. For the restart of the command-line modes in the 64-bit PowerShell: given as -Command, each value
+        reaches the script as it was bound, which a -File command line does not promise (quotes, and
+        -Confirm:$false, which Windows PowerShell 5.1 cannot take after -File). Common parameters such as
+        -WhatIf and -Confirm are passed on too.
+    .PARAMETER Path
+        The script file.
+    .PARAMETER Bound
+        The parameters it was given ($PSBoundParameters).
+    #>
+    param([string]$Path, [hashtable]$Bound)
+    $pairs = @(@($Bound.Keys) | Sort-Object | ForEach-Object { '{0} = {1}' -f (ConvertTo-PlPsLiteral -Value ([string]$_)), (ConvertTo-PlPsLiteral -Value $Bound[$_]) })
+    return ('$p = @{ ' + ($pairs -join '; ') + ' }; & ' + (ConvertTo-PlPsLiteral -Value $Path) + ' @p; exit $LASTEXITCODE')
+}
+
+function ConvertTo-PlCommandLineArgument {
+    <#
+    .SYNOPSIS
+        Quotes one argument for a Windows command line, so that the program reads it back exactly.
+    .DESCRIPTION
+        Pure. The rules of CommandLineToArgvW, which .NET and PowerShell follow: inside double quotes a quote
+        is written \", and backslashes are doubled only where a quote follows them, the closing one included.
+        An argument with no space, tab or quote is left as it is.
+    .PARAMETER Text
+        The argument.
+    #>
+    param([string]$Text)
+    if ($Text -ne '' -and $Text -notmatch '[\s"]') { return $Text }
+    $sb = New-Object System.Text.StringBuilder
+    [void]$sb.Append('"')
+    $bs = 0
+    foreach ($c in $Text.ToCharArray()) {
+        if ($c -eq [char]92) { $bs++; continue }
+        if ($c -eq [char]34) { [void]$sb.Append(('\' * (2 * $bs + 1)) + '"'); $bs = 0; continue }
+        if ($bs -gt 0) { [void]$sb.Append('\' * $bs); $bs = 0 }
+        [void]$sb.Append($c)
+    }
+    [void]$sb.Append(('\' * (2 * $bs)) + '"')
+    return $sb.ToString()
+}
+
+function Invoke-PlPowerShellCommand {
+    <#
+    .SYNOPSIS
+        Runs a command in another PowerShell, with this process's console and streams, and returns its exit
+        code.
+    .DESCRIPTION
+        The command goes as -Command, quoted as one argument. -EncodedCommand would keep it out of the command
+        line too, but Windows PowerShell then writes its error and progress streams as CLIXML wherever they are
+        redirected, as a management tool does. The process is started directly: Windows PowerShell 5.1 does not
+        quote a double quote inside an argument it passes to a program.
+    .PARAMETER Exe
+        The PowerShell to start.
+    .PARAMETER Command
+        The command.
+    #>
+    param([string]$Exe, [string]$Command)
+    $psi = New-Object System.Diagnostics.ProcessStartInfo
+    $psi.FileName = $Exe
+    $psi.Arguments = '-NoProfile -ExecutionPolicy Bypass -Command ' + (ConvertTo-PlCommandLineArgument -Text $Command)
+    $psi.UseShellExecute = $false
+    $p = [System.Diagnostics.Process]::Start($psi)
+    try {
+        $p.WaitForExit()
+        return $p.ExitCode
+    }
+    finally { $p.Dispose() }
+}
+
 function Find-PlByKey {
     <#
     .SYNOPSIS

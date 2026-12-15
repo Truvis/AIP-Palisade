@@ -273,7 +273,7 @@
     Show the version, the build, the SHA-256 of the file and where the journal and the reports are kept.
 
 .NOTES
-    Version : 1.26.4
+    Version : 1.26.5
     Copyright (c) 2026 TRUValue Information Security
     License : MIT License
     Website : https://truv.is
@@ -331,14 +331,21 @@ param(
     [string[]]$ReportSection
 )
 function Get-PlLanguageModeRefusal {
-    param([string]$Mode, [switch]$Engine)
+    param([string]$Mode, [string]$Lockdown = '', [switch]$Engine)
     if ($Mode -eq 'FullLanguage') { return '' }
+    if ($Lockdown -eq 'Audit') { return '' }
     $why = 'An application control policy (App Control for Business or AppLocker script rules) does that to a script it does not trust. Have the script allowed by the policy (a rule for the file or its signature), then start it again.'
     if ($Engine) { $why = 'The window loads its engine a second time for background tasks, from text and not from the file, and an application control policy (App Control for Business or AppLocker script rules) does not trust that text even when it allows the file. Try the command line on this PC (-NoGui, -Profile and the other parameters): it runs in the session of the script itself.' }
     return ('Palisade cannot run here: PowerShell runs this script in {0} mode, where the .NET calls Palisade is made of are not allowed. {1} Nothing was read or changed.' -f $Mode, $why)
 }
-$plRefusal = Get-PlLanguageModeRefusal -Mode ([string]$ExecutionContext.SessionState.LanguageMode) -Engine:$EngineOnly
+$plMode = [string]$ExecutionContext.SessionState.LanguageMode
+$plLockdown = ''
+if ($plMode -ne 'FullLanguage') {
+    try { $plLockdown = [string][System.Management.Automation.Security.SystemPolicy]::GetSystemLockdownPolicy() } catch { $plLockdown = '' }
+}
+$plRefusal = Get-PlLanguageModeRefusal -Mode $plMode -Lockdown $plLockdown -Engine:$EngineOnly
 if ($plRefusal) { throw $plRefusal }
+if ($plMode -ne 'FullLanguage' -and -not $EngineOnly) { Write-Warning ('An application control policy in audit mode would not allow this file: PowerShell says {0}, but restricts nothing yet. Once the policy is enforced, Palisade will not run here until the policy allows the file.' -f $plMode) }
 function Get-PlDesktopModulePath {
     param([string]$Path, [string]$ShellHome)
     $keep = New-Object System.Collections.Generic.List[string]
@@ -363,7 +370,7 @@ if ($PSVersionTable.PSEdition -ne 'Core' -and $env:PSModulePath) {
     $plModulePath = Get-PlDesktopModulePath -Path $env:PSModulePath -ShellHome $PSHOME
     if ($plModulePath -ne $env:PSModulePath) { $script:PlModulePathWas = $env:PSModulePath; $env:PSModulePath = $plModulePath }
 }
-$script:PlVersion = '1.26.4'
+$script:PlVersion = '1.26.5'
 $script:PlToolName = 'Palisade'
 $script:PlCompany = 'TRUValue Information Security'
 $script:PlCopyrightYear = '2026'
@@ -8963,6 +8970,24 @@ function Get-PlFileSha256 {
     try { return (Get-PlStreamSha256 -Stream $fs) }
     finally { $fs.Dispose() }
 }
+function Get-PlSignatureBlockStart {
+    param([byte[]]$Bytes)
+    $t = [System.Text.Encoding]::ASCII.GetString($Bytes)
+    $sig = '# SIG' + ' # '
+    $k = $t.LastIndexOf("`r`n" + $sig + "Begin signature block`r`n", [StringComparison]::Ordinal)
+    if ($k -lt 0) { return -1 }
+    if ($t.Substring($k + 2) -cnotmatch ('\A' + $sig + 'Begin signature block\r\n(?:# [A-Za-z0-9+/=]+\r\n)+' + $sig + 'End signature block(?:\r\n)?\z')) { return -1 }
+    return $k
+}
+function Get-PlUnsignedScriptSha256 {
+    param([string]$Path)
+    $b = [System.IO.File]::ReadAllBytes($Path)
+    $k = Get-PlSignatureBlockStart -Bytes $b
+    if ($k -lt 0) { return '' }
+    $sha = [System.Security.Cryptography.SHA256]::Create()
+    try { return ([System.BitConverter]::ToString($sha.ComputeHash($b, 0, $k))).Replace('-', '').ToLowerInvariant() }
+    finally { $sha.Dispose() }
+}
 function Get-PlStartupFileRefusal {
     param([string]$Path)
     if (-not (Test-PlPathChars -Path $Path) -or $Path.Contains('/')) { return 'This is not a usable file path.' }
@@ -10710,14 +10735,29 @@ function Test-PlSystemMitigations {
 function Test-PlAppControl {
     param($Check, $Inventory)
     $lines = New-Object System.Collections.Generic.List[string]
+    $more = New-Object System.Collections.Generic.List[string]
     $ci = Get-PlSystemTool 'CiTool.exe'
     if (Test-Path -LiteralPath $ci) {
         $r = Invoke-PlNative -FilePath $ci -Arguments @('--list-policies', '--json')
         try {
             $j = ConvertFrom-PlJson -Json (($r.Output | Where-Object { $_ }) -join "`n")
             $pol = @(Get-PlList (Get-PlField $j 'Policies'))
-            $custom = @($pol | Where-Object { [bool](Get-PlField $_ 'IsEnforced' $false) -and -not [bool](Get-PlField $_ 'IsSystemPolicy' $false) })
-            $lines.Add(('App Control: {0} enforced non-system policy(ies) of {1}' -f $custom.Count, $pol.Count))
+            $active = @($pol | Where-Object { [bool](Get-PlField $_ 'IsEnforced' $false) -and -not [bool](Get-PlField $_ 'IsSystemPolicy' $false) })
+            $audit = 0
+            foreach ($p in $active) {
+                $opts = @(Get-PlList (Get-PlField $p 'PolicyOptions') | ForEach-Object { [string]$_ })
+                $mode = 'enforced'
+                if ($opts -contains 'Enabled:Audit Mode') { $mode = 'audit mode, logs only'; $audit++ }
+                $scope = 'drivers only'
+                if ($opts -contains 'Enabled:UMCI') {
+                    $scope = 'drivers and programs, scripts too'
+                    if ($opts -contains 'Disabled:Script Enforcement') { $scope = 'drivers and programs, not scripts' }
+                }
+                $name = [string](Get-PlField $p 'FriendlyName' '')
+                if (-not $name) { $name = [string](Get-PlField $p 'PolicyID' '') }
+                $more.Add(('App Control policy {0}: {1}; {2}' -f (ConvertTo-PlVisibleText -Text $name), $mode, $scope))
+            }
+            $lines.Add(('App Control: {0} enforced and {1} audit-mode policy(ies) beyond those of Windows, of {2} that CiTool lists' -f ($active.Count - $audit), $audit, $pol.Count))
         }
         catch { $lines.Add('App Control: CiTool present; policy list could not be parsed') }
     }
@@ -10742,10 +10782,16 @@ function Test-PlAppControl {
     try {
         $x = [xml](Get-AppLockerPolicy -Effective -Xml -ErrorAction Stop)
         $enf = @($x.AppLockerPolicy.RuleCollection | Where-Object { $_.EnforcementMode -eq 'Enabled' -or $_.EnforcementMode -eq 'AuditOnly' } | ForEach-Object { $_.Type + '=' + $_.EnforcementMode })
-        if ($enf.Count -gt 0) { $lines.Add('AppLocker: ' + ($enf -join ', ')) } else { $lines.Add('AppLocker: no enforced rule collections') }
+        if ($enf.Count -gt 0) {
+            $svc = Get-PlServiceState -Name 'AppIDSvc'
+            $run = ''
+            if ([string]$svc.Status -ne 'Running') { $run = ' (the Application Identity service is not running, so Windows does not apply these rules)' }
+            $lines.Add('AppLocker: ' + ($enf -join ', ') + $run)
+        }
+        else { $lines.Add('AppLocker: no enforced rule collections') }
     }
     catch { $lines.Add('AppLocker: not queried') }
-    return (New-PlEval 'Info' ($lines -join '; ') ($lines -join "`r`n"))
+    return (New-PlEval 'Info' ($lines -join '; ') ((@($lines) + @($more)) -join "`r`n"))
 }
 function Test-PlBitLocker {
     param($Check, $Inventory)
@@ -17527,13 +17573,27 @@ function Get-PlAboutInfo {
     if (([string]$MyInvocation.MyCommand.ScriptBlock).IndexOf('<' + '#', [StringComparison]::Ordinal) -ge 0) { $build = 'commented source build' }
     $sha = $StartSha256
     $note = ''
+    $unsigned = ''
+    $signature = ''
     if (-not $ScriptPath) { $note = 'Not started from a file, so there is no file to name or hash.' }
     else {
         $now = ''
         try {
-            if (Test-Path -LiteralPath $ScriptPath -PathType Leaf) { $now = Get-PlFileSha256 -Path $ScriptPath }
+            if (Test-Path -LiteralPath $ScriptPath -PathType Leaf) {
+                $now = Get-PlFileSha256 -Path $ScriptPath
+                $unsigned = Get-PlUnsignedScriptSha256 -Path $ScriptPath
+            }
         }
         catch { $note = 'The file could not be read: ' + $_.Exception.Message }
+        if ($unsigned -and $script:Pl.IsWindows) {
+            try {
+                $s = Get-AuthenticodeSignature -LiteralPath $ScriptPath -ErrorAction Stop
+                $who = 'no signer'
+                if ($s.SignerCertificate) { $who = [string]$s.SignerCertificate.Subject }
+                $signature = ('{0}, {1}' -f $s.Status, (ConvertTo-PlVisibleText -Text $who))
+            }
+            catch { $signature = 'could not be read: ' + $_.Exception.Message }
+        }
         if (-not $sha) { $sha = $now }
         if (-not $note) {
             if (-not $now) { $note = 'The file is no longer at this path.' }
@@ -17575,6 +17635,8 @@ function Get-PlAboutInfo {
         File         = (ConvertTo-PlVisibleText -Text ([string]$ScriptPath))
         Sha256       = [string]$sha
         FileNote     = $note
+        UnsignedSha256 = $unsigned
+        Signature    = $signature
         PowerShell   = ('{0} ({1}), {2}' -f $PSVersionTable.PSVersion, $PSVersionTable.PSEdition, $bits)
         Edition      = [string]$PSVersionTable.PSEdition
         Windows      = (ConvertTo-PlVisibleText -Text $windows)
@@ -17598,6 +17660,8 @@ function Get-PlAboutText {
     param($Info)
     $session = 'Not elevated: a partial, read-only scan; nothing can be applied'
     if ($Info.Elevated) { $session = 'Elevated (administrator)' }
+    $release = ''
+    if ([string]$Info.UnsignedSha256) { $release = ('Without the signature block the file has SHA-256 {0}, to compare with the release' -f $Info.UnsignedSha256) }
     $facts = @(
         [pscustomobject]@{ K = 'Copyright'; V = [string]$Info.Copyright }
         [pscustomobject]@{ K = 'License'; V = [string]$Info.License }
@@ -17608,6 +17672,8 @@ function Get-PlAboutText {
         [pscustomobject]@{ K = 'File'; V = [string]$Info.File }
         [pscustomobject]@{ K = 'SHA-256'; V = [string]$Info.Sha256 }
         [pscustomobject]@{ K = 'Note'; V = [string]$Info.FileNote }
+        [pscustomobject]@{ K = 'Signature'; V = [string]$Info.Signature }
+        [pscustomobject]@{ K = ''; V = $release }
         [pscustomobject]@{ K = 'PowerShell'; V = [string]$Info.PowerShell }
         [pscustomobject]@{ K = 'Windows'; V = [string]$Info.Windows }
         [pscustomobject]@{ K = 'Session'; V = $session }
@@ -21717,6 +21783,52 @@ function Write-PlCliError {
     param([string]$Message)
     $Host.UI.WriteErrorLine('Palisade: ' + $Message)
 }
+function ConvertTo-PlPsLiteral {
+    param($Value)
+    if ($null -eq $Value) { return '$null' }
+    if ($Value -is [System.Management.Automation.SwitchParameter]) { $Value = $Value.IsPresent }
+    if ($Value -is [bool]) {
+        if ($Value) { return '$true' }
+        return '$false'
+    }
+    if ($Value -is [int] -or $Value -is [long]) { return ([string]$Value) }
+    if ($Value -is [array]) { return ('@(' + ((@($Value) | ForEach-Object { ConvertTo-PlPsLiteral -Value $_ }) -join ', ') + ')') }
+    $quotes = '[''' + [char]0x2018 + [char]0x2019 + [char]0x201A + [char]0x201B + ']'
+    return ("'" + [regex]::Replace([string]$Value, $quotes, '$0$0') + "'")
+}
+function Get-PlRelaunchCommand {
+    param([string]$Path, [hashtable]$Bound)
+    $pairs = @(@($Bound.Keys) | Sort-Object | ForEach-Object { '{0} = {1}' -f (ConvertTo-PlPsLiteral -Value ([string]$_)), (ConvertTo-PlPsLiteral -Value $Bound[$_]) })
+    return ('$p = @{ ' + ($pairs -join '; ') + ' }; & ' + (ConvertTo-PlPsLiteral -Value $Path) + ' @p; exit $LASTEXITCODE')
+}
+function ConvertTo-PlCommandLineArgument {
+    param([string]$Text)
+    if ($Text -ne '' -and $Text -notmatch '[\s"]') { return $Text }
+    $sb = New-Object System.Text.StringBuilder
+    [void]$sb.Append('"')
+    $bs = 0
+    foreach ($c in $Text.ToCharArray()) {
+        if ($c -eq [char]92) { $bs++; continue }
+        if ($c -eq [char]34) { [void]$sb.Append(('\' * (2 * $bs + 1)) + '"'); $bs = 0; continue }
+        if ($bs -gt 0) { [void]$sb.Append('\' * $bs); $bs = 0 }
+        [void]$sb.Append($c)
+    }
+    [void]$sb.Append(('\' * (2 * $bs)) + '"')
+    return $sb.ToString()
+}
+function Invoke-PlPowerShellCommand {
+    param([string]$Exe, [string]$Command)
+    $psi = New-Object System.Diagnostics.ProcessStartInfo
+    $psi.FileName = $Exe
+    $psi.Arguments = '-NoProfile -ExecutionPolicy Bypass -Command ' + (ConvertTo-PlCommandLineArgument -Text $Command)
+    $psi.UseShellExecute = $false
+    $p = [System.Diagnostics.Process]::Start($psi)
+    try {
+        $p.WaitForExit()
+        return $p.ExitCode
+    }
+    finally { $p.Dispose() }
+}
 function Find-PlByKey {
     param([object[]]$Rows, [string]$Text)
     $exact = New-Object System.Collections.Generic.List[object]
@@ -22031,6 +22143,14 @@ foreach ($pn in @('OutputPath', 'Snapshot', 'CompareTo', 'JournalPath', 'ExportJ
 }
 $script:PlScriptPath = $PSCommandPath
 if (-not $script:PlScriptPath) { $script:PlScriptPath = $MyInvocation.MyCommand.Path }
+if (@('About', 'ListChecks', 'List', 'Gui') -notcontains $run.Mode -and [Environment]::Is64BitOperatingSystem -and -not [Environment]::Is64BitProcess) {
+    $ps64 = Join-Path $env:SystemRoot 'sysnative\WindowsPowerShell\v1.0\powershell.exe'
+    if ($script:PlScriptPath -and (Test-Path -LiteralPath $ps64)) {
+        Write-Warning 'This PowerShell is 32-bit, and reads only part of a 64-bit Windows: Palisade runs again in the 64-bit Windows PowerShell.'
+        exit (Invoke-PlPowerShellCommand -Exe $ps64 -Command (Get-PlRelaunchCommand -Path $script:PlScriptPath -Bound $PSBoundParameters))
+    }
+    Write-Warning 'This PowerShell is 32-bit, and reads only part of a 64-bit Windows: some answers will be wrong. Run Palisade in the 64-bit PowerShell.'
+}
 if ($run.Mode -eq 'About') {
     try { Get-PlAboutInfo }
     catch { Write-PlCliError $_.Exception.Message; exit 1 }

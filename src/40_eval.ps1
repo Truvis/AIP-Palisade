@@ -1978,6 +1978,11 @@ function Test-PlAppControl {
     <#
     .SYNOPSIS
         Reports App Control for Business and AppLocker policies.
+    .DESCRIPTION
+        CiTool's IsEnforced says that a policy is active, not that it blocks: a policy in audit mode is active
+        too, and only logs. Each active policy that is not one of Windows' own is therefore told apart by its
+        options: audit mode, whether it covers user-mode code (UMCI) or drivers only, and whether it leaves
+        scripts alone. AppLocker rules are enforced only while the Application Identity service runs.
     .PARAMETER Check
         The catalog check, as parsed from the embedded catalog JSON.
     .PARAMETER Inventory
@@ -1985,14 +1990,29 @@ function Test-PlAppControl {
     #>
     param($Check, $Inventory)
     $lines = New-Object System.Collections.Generic.List[string]
+    $more = New-Object System.Collections.Generic.List[string]
     $ci = Get-PlSystemTool 'CiTool.exe'
     if (Test-Path -LiteralPath $ci) {
         $r = Invoke-PlNative -FilePath $ci -Arguments @('--list-policies', '--json')
         try {
             $j = ConvertFrom-PlJson -Json (($r.Output | Where-Object { $_ }) -join "`n")
             $pol = @(Get-PlList (Get-PlField $j 'Policies'))
-            $custom = @($pol | Where-Object { [bool](Get-PlField $_ 'IsEnforced' $false) -and -not [bool](Get-PlField $_ 'IsSystemPolicy' $false) })
-            $lines.Add(('App Control: {0} enforced non-system policy(ies) of {1}' -f $custom.Count, $pol.Count))
+            $active = @($pol | Where-Object { [bool](Get-PlField $_ 'IsEnforced' $false) -and -not [bool](Get-PlField $_ 'IsSystemPolicy' $false) })
+            $audit = 0
+            foreach ($p in $active) {
+                $opts = @(Get-PlList (Get-PlField $p 'PolicyOptions') | ForEach-Object { [string]$_ })
+                $mode = 'enforced'
+                if ($opts -contains 'Enabled:Audit Mode') { $mode = 'audit mode, logs only'; $audit++ }
+                $scope = 'drivers only'
+                if ($opts -contains 'Enabled:UMCI') {
+                    $scope = 'drivers and programs, scripts too'
+                    if ($opts -contains 'Disabled:Script Enforcement') { $scope = 'drivers and programs, not scripts' }
+                }
+                $name = [string](Get-PlField $p 'FriendlyName' '')
+                if (-not $name) { $name = [string](Get-PlField $p 'PolicyID' '') }
+                $more.Add(('App Control policy {0}: {1}; {2}' -f (ConvertTo-PlVisibleText -Text $name), $mode, $scope))
+            }
+            $lines.Add(('App Control: {0} enforced and {1} audit-mode policy(ies) beyond those of Windows, of {2} that CiTool lists' -f ($active.Count - $audit), $audit, $pol.Count))
         }
         catch { $lines.Add('App Control: CiTool present; policy list could not be parsed') }
     }
@@ -2019,10 +2039,16 @@ function Test-PlAppControl {
     try {
         $x = [xml](Get-AppLockerPolicy -Effective -Xml -ErrorAction Stop)
         $enf = @($x.AppLockerPolicy.RuleCollection | Where-Object { $_.EnforcementMode -eq 'Enabled' -or $_.EnforcementMode -eq 'AuditOnly' } | ForEach-Object { $_.Type + '=' + $_.EnforcementMode })
-        if ($enf.Count -gt 0) { $lines.Add('AppLocker: ' + ($enf -join ', ')) } else { $lines.Add('AppLocker: no enforced rule collections') }
+        if ($enf.Count -gt 0) {
+            $svc = Get-PlServiceState -Name 'AppIDSvc'
+            $run = ''
+            if ([string]$svc.Status -ne 'Running') { $run = ' (the Application Identity service is not running, so Windows does not apply these rules)' }
+            $lines.Add('AppLocker: ' + ($enf -join ', ') + $run)
+        }
+        else { $lines.Add('AppLocker: no enforced rule collections') }
     }
     catch { $lines.Add('AppLocker: not queried') }
-    return (New-PlEval 'Info' ($lines -join '; ') ($lines -join "`r`n"))
+    return (New-PlEval 'Info' ($lines -join '; ') ((@($lines) + @($more)) -join "`r`n"))
 }
 
 function Test-PlBitLocker {
