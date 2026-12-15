@@ -3182,7 +3182,7 @@ Describe 'What a check needs that this Windows 10 may not have: N/A with the rea
         Mock Get-PlMpStatus { [pscustomobject]@{ AMRunningMode = 'Normal' } }
         Mock Get-PlMissingMpPrefs { @() }
         Mock Test-PlServiceInstalled { $true }
-        foreach ($fn in @('Test-PlOfficeInstalled', 'Test-PlPwsh7Installed', 'Test-PlEdgeInstalled', 'Test-PlMdeOnboarded', 'Test-PlWslStoreInstalled')) { Mock $fn { $true } }
+        foreach ($fn in @('Test-PlOfficeInstalled', 'Test-PlPwsh7Installed', 'Test-PlEdgeInstalled', 'Test-PlMdeOnboarded', 'Test-PlWslStoreInstalled', 'Test-PlChromeInstalled')) { Mock $fn { $true } }
         $checks = @((Get-PlCatalog).checks)
         $na = 0
         foreach ($b in $script:W10) {
@@ -3209,6 +3209,9 @@ Describe 'What a check needs that this Windows 10 may not have: N/A with the rea
         @{ Id = 'EXEC-EDGEPUA'; Fn = 'Test-PlEdgeInstalled'; Text = 'Microsoft Edge is not installed on this PC*' }
         @{ Id = 'SVC-SENSE'; Fn = 'Test-PlMdeOnboarded'; Text = 'This PC is not onboarded to Microsoft Defender for Endpoint*' }
         @{ Id = 'EXEC-WSLKERNEL'; Fn = 'Test-PlWslStoreInstalled'; Text = 'WSL from the Microsoft Store is not installed on this PC*' }
+        @{ Id = 'EXEC-WSLLEGACY'; Fn = 'Test-PlWslStoreInstalled'; Text = 'WSL from the Microsoft Store is not installed on this PC*' }
+        @{ Id = 'EXEC-EDGEEXT'; Fn = 'Test-PlEdgeInstalled'; Text = 'Microsoft Edge is not installed on this PC*' }
+        @{ Id = 'EXEC-CHROMEEXT'; Fn = 'Test-PlChromeInstalled'; Text = 'Google Chrome is not installed on this PC.' }
     ) {
         param($Id, $Fn, $Text)
         $script:NewOs = [pscustomobject]@{ Build = 19045; Ubr = 6466; Family = 'Enterprise'; EditionId = 'Enterprise'; DomainJoined = $true; EntraJoined = $false; MdmEnrolled = $false; FactErrors = ''; IsAdmin = $true; ProductType = 1 }
@@ -3219,6 +3222,29 @@ Describe 'What a check needs that this Windows 10 may not have: N/A with the rea
         $r.Current | Should -BeLike $Text
         Mock $Fn { $true }
         (Test-PlApplies -Check (Get-PlCheckById $Id)).Applies | Should -BeTrue
+    }
+    It 'finds Google Chrome by its App Paths entry, also one for the user alone, or in a Program Files folder' {
+        $exe = Join-Path $TestDrive 'chrome.exe'
+        Set-Content -LiteralPath $exe -Value 'x'
+        $script:ChromeExe = $exe
+        Mock Get-PlRegValue { if ($Path -like 'HKCU\*') { return ('"' + $script:ChromeExe + '"') }; return '' } -ParameterFilter { $Path -like '*\App Paths\chrome.exe' }
+        Test-PlChromeInstalled | Should -BeTrue
+        Mock Get-PlRegValue { '' } -ParameterFilter { $Path -like '*\App Paths\chrome.exe' }
+        $pf = $env:ProgramFiles
+        $pf86 = ${env:ProgramFiles(x86)}
+        try {
+            $env:ProgramFiles = Join-Path $TestDrive 'pf'
+            ${env:ProgramFiles(x86)} = Join-Path $TestDrive 'pf86'
+            Test-PlChromeInstalled | Should -BeFalse
+            $dir = Join-Path $TestDrive 'pf86\Google\Chrome\Application'
+            New-Item -ItemType Directory -Force -Path $dir | Out-Null
+            Set-Content -LiteralPath (Join-Path $dir 'chrome.exe') -Value 'x'
+            Test-PlChromeInstalled | Should -BeTrue
+        }
+        finally {
+            $env:ProgramFiles = $pf
+            ${env:ProgramFiles(x86)} = $pf86
+        }
     }
     It 'keeps the Edge checks N/A on a PC that is not managed, whether or not Edge is there' {
         $script:NewOs = [pscustomobject]@{ Build = 19045; Ubr = 6466; Family = 'Pro'; EditionId = 'Professional'; DomainJoined = $false; EntraJoined = $false; MdmEnrolled = $false; FactErrors = ''; IsAdmin = $true; ProductType = 1 }
@@ -3362,7 +3388,7 @@ Describe 'What a check needs that this Windows 11 may not have: N/A with the rea
         Mock Get-PlMpStatus { [pscustomobject]@{ AMRunningMode = 'Normal' } }
         Mock Get-PlMissingMpPrefs { @() }
         Mock Test-PlServiceInstalled { $true }
-        foreach ($fn in @('Test-PlOfficeInstalled', 'Test-PlPwsh7Installed', 'Test-PlEdgeInstalled', 'Test-PlMdeOnboarded', 'Test-PlWslStoreInstalled', 'Test-PlRecallInstalled')) { Mock $fn { $true } }
+        foreach ($fn in @('Test-PlOfficeInstalled', 'Test-PlPwsh7Installed', 'Test-PlEdgeInstalled', 'Test-PlMdeOnboarded', 'Test-PlWslStoreInstalled', 'Test-PlRecallInstalled', 'Test-PlChromeInstalled')) { Mock $fn { $true } }
         $checks = @((Get-PlCatalog).checks)
         $na = 0
         $seen = @{}

@@ -42,7 +42,23 @@ Asked for: start 1.26.5, then keep going: the hardening and the reads that the r
 
 On the Windows 11 test PC: Windows 11 Enterprise 26H2, build 26300.10251, the VM of 1.23.1 to 1.26.5.
 
-(results to fill in)
+- `tools/build.py` on the code of this version: exit 0, 632 checks, 652 functions and 0 findings from every check and harness, the two builds with the same syntax tree (640,721 nodes). doccheck: 0 findings. `tests/combo_harness.py`: 406,352 target and OS combinations, 291,672 round trips, 0 problems.
+  - The first build stopped at the action harness: the first version passed the namespace of a subscription down to `Remove-PlCimObject`, which rule A8 forbids. Fixed as described above.
+- Live, elevated, with `dist/Palisade.ps1` from Windows PowerShell 5.1 (`-Check`, `-Apply`, `-Restore -Batch last`, then scans):
+  - Before: `EXEC-EDGEEXT`, `EXEC-WSLLEGACY`, `EXEC-WSLCONFIG`, `NET-SSDP`, `NET-TEREDO`, `LOG-SIZEWMI` and `PLAT-SBOPTOUT` Fail, `LOCK-WSL` Info. `PLAT-SBOPTOUT` was made to fail by setting `HighConfidenceOptOut` to 1 for the test. `EXEC-CHROMEEXT`, `EXEC-OFFICEMACRO` and `LOCK-OFFICEADDINS` were N/A with their reasons, as Chrome and Office are not installed.
+  - Applied, the eight passed. The values read back as written. SSDP Discovery and UPnP Device Host were Disabled and stopped, and nothing listened on UDP port 1900 (4 endpoints before). `Get-NetTeredoConfiguration` said Disabled, and the WMI-Activity log was 16 MB.
+  - Restored from the journal: every value, both services (SSDP Discovery Manual and running again), Teredo, the log size and the opt-out were as before, and each check gave its status of before. The Teredo policy key, which the change created, stayed, empty, as the review of 1.14 records for every key a change creates; the test removed it.
+  - `PERS-WMI` with a subscription planted in `root\default` (a filter for 03:07:00 each day, a consumer that runs `cmd.exe /c exit 0`, which does nothing if it fires, and their binding; it was there from 07:11 to 07:14): Fail, the consumer High. `-ListInventory` gave the action key `WmiSub|COMMANDLINEEVENTCONSUMER|PALISADETEST-CONSUMER|ROOT\DEFAULT=Remove WMI subscription`. The review named the subscription "in root\default". `-InventoryAction` with that key removed the filter, the consumer and the binding, and left the SCM Event Log Consumer of `root\subscription`. `PERS-WMI` passed again.
+  - The first run of the test planted the binding with the objects themselves, as the research had written it. `New-CimInstance` refused that ("Type mismatch for property Consumer"): it needs `[ref]`. The filter and consumer it had made were removed by hand before the second run.
+
+- Pester, the twelve suites, 6,864 tests (6,811 in 1.26.5): none failed in Windows PowerShell 5.1 and PowerShell 7.7.1, elevated and not. Skipped were those of 1.26.5 and four more, the round trips of `EXEC-CHROMEEXT`: the combination tests treat a check as applying when its install condition is mocked as met, and their list of those conditions did not have `Test-PlChromeInstalled`. Added to it and to the two lists of the applicability tests, with a case of the "names what is missing" table for `EXEC-CHROMEEXT`, `EXEC-EDGEEXT` and `EXEC-WSLLEGACY` each, and a test of `Test-PlChromeInstalled` (an App Paths entry of the user, none, a Program Files folder).
+  - Then, elevated, in both PowerShells: the block that takes every check through plan, apply, verify, journal, restore and replay, the two applicability loops over every release and edition, and the cases added, 2,618 tests, none failed or skipped. The four of `EXEC-CHROMEEXT` passed. The suites now hold 6,868 tests.
+- Full scans of 1.26.5 and 1.27.0 in Windows PowerShell 5.1 and PowerShell 7.2.24, 7.4.22, 7.5.13, 7.6.11 and 7.7.1, after the live test:
+  - Each build gave the same status for each check in all six shells, elevated and not.
+  - Elevated, 1.27.0: 424 Fail, 166 Pass, 20 N/A, 15 Info, 7 Warn and no Error. For the 623 checks both builds have, the same status as 1.26.5 except `PERS-DRIFT`: Warn, as the clean-up of the live test deleted `HighConfidenceOptOut` after Palisade had restored it to 1. 1.26.5 does not know that setting and leaves it out of the comparison.
+  - Without elevation, 1.27.0: 396 Fail, 118 Pass, 74 that need elevation, 18 N/A, 17 Info, 5 Warn and 4 Error, the 4 Errors of 1.24.2 to 1.26.5 on this PC. The same status as 1.26.5 for each of the 623 checks both have.
+  - The new checks, elevated: `EXEC-EDGEEXT`, `EXEC-WSLLEGACY`, `EXEC-WSLCONFIG`, `NET-SSDP`, `NET-TEREDO` and `LOG-SIZEWMI` Fail, `LOCK-WSL` Info, `PLAT-SBOPTOUT` Pass, `EXEC-CHROMEEXT` N/A. Without elevation `LOG-SIZEWMI` needs elevation.
+  - `PERS-ROOTKIT` passed in all 24 scans. That shows no regression, not the fix: the race of R-289 was seen once in 24 scans of 1.26.5's round.
 
 ## 1.26.5: a signed package, the 64-bit command line, and application control in audit mode
 
