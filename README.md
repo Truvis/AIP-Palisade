@@ -13,7 +13,7 @@
 **Backdoors and persistence already on the PC**
 
 - **The sign-in screen:** a debugger on sticky keys, Utilman and the other accessibility programs, an accessibility program replaced by a shell, and anything Winlogon loads beyond the default.
-- **Every way code starts:** Run keys, services, drivers, scheduled tasks (with the ones hidden from Task Scheduler), WMI event subscriptions, and the debuggers and exit monitors of Image File Execution Options. Beyond them, 91 startup and load locations by the yardstick of Sysinternals Autoruns, from AppInit DLLs and LSA packages to the places Windows 11 added, each with what a default Windows holds there. BITS jobs, PowerShell profiles, Office add-ins and browser extensions forced in by policy are read too.
+- **Every way code starts:** Run keys, services, drivers, scheduled tasks (with the ones hidden from Task Scheduler), WMI event subscriptions (in root\subscription and root\default), and the debuggers and exit monitors of Image File Execution Options. Beyond them, 92 startup and load locations by the yardstick of Sysinternals Autoruns, from AppInit DLLs and LSA packages to the places Windows 11 added, each with what a default Windows holds there. BITS jobs, PowerShell profiles, Office add-ins and browser extensions forced in by policy are read too.
 - **Attack tools at work:**
   - named pipes of Cobalt Strike, Covenant, PoshC2, SUNBURST and 16 more;
   - processes that pose as Windows programs, and copies of Windows programs run from other folders;
@@ -34,7 +34,7 @@ Every item is scored by its signer, its folder and its command line, and every f
 
 **Settings that leave a door open**
 
-623 checks in 17 categories. Each says what it does, the side effects people may notice and how to undo it. Among them:
+632 checks in 17 categories. Each says what it does, the side effects people may notice and how to undo it. Among them:
 
 - Defender, Tamper Protection and the attack surface reduction rules;
 - the firewall;
@@ -43,14 +43,14 @@ Every item is scored by its signer, its folder and its command line, and every f
 - SMB signing and guest logons;
 - UAC, and remote UAC for local accounts;
 - Remote Desktop and Remote Assistance;
-- script hosts and Office macros;
+- script hosts, Office macros and add-ins, browser extensions and WSL;
 - the audit policy and PowerShell logging;
 - Secure Boot, memory integrity and BitLocker;
 - updates, and software past its end of support.
 
 **Compliance you can show**
 
-- **The Microsoft Security Baseline.** It runs 623 checks: 285 curated checks with risk notes, ATT&CK mapping and Microsoft sources, plus 338 checks generated from the Microsoft Security Baseline for Windows 11 25H2, which bring 437 of that baseline's 443 settings under Palisade (99%). The Overview shows how much of the baseline the PC meets. `docs/COVERAGE.md` sets the checks against the CIS Benchmark and the DISA STIG.
+- **The Microsoft Security Baseline.** It runs 632 checks: 294 curated checks with risk notes, ATT&CK mapping and Microsoft sources, plus 338 checks generated from the Microsoft Security Baseline for Windows 11 25H2, which bring 437 of that baseline's 443 settings under Palisade (99%). The Overview shows how much of the baseline the PC meets. `docs/COVERAGE.md` sets the checks against the CIS Benchmark and the DISA STIG.
 - **Drift.** Drift from a reference snapshot of a known-good build lists every setting that changed since (pictured below). `PERS-DRIFT` catches drift from what Palisade applied: a hardened setting that has since been weakened.
 - **Reports.** The parts you choose, in HTML, Markdown, text, CSV and JSON: the findings, every check by category, the inventory flagged Medium or higher, and the audit policy with the Security log events each subcategory writes. Every recorded change opens a report of its own.
 - **Unattended scans.** Everything the window does has a command-line form, and `-NoGui` scans without a window, from a scheduled task or a management tool, and writes the report where you say.
@@ -112,7 +112,7 @@ Palisade puts the scan, the change and the record of the change into one tool, a
 | No way back | Every attempted change is appended to a journal with its before, after and read-back values. A batch can be restored (undo) or replayed (re-apply, also on another PC). |
 | Changes nobody looked at | Nothing is written until a review lists each change with its before and after values, impact, restart, whether it can be undone, and the side effects people may notice. A change that could cut off the person running it (turning off Remote Desktop over a Remote Desktop session) starts unticked and is confirmed twice. |
 | "Is this setting the Windows default?" has no published answer | Microsoft publishes no single list of Windows defaults. Palisade combines documented defaults, the Policies keys, and an exact reference snapshot of a clean installation of the same build and edition. |
-| Persistence hides among ordinary autostarts | 91 startup and load locations, following the categories of Sysinternals Autoruns and the places Windows 11 added, each with what a default Windows holds there. Anything else is scored by signer, path and command line, and every flag says why. |
+| Persistence hides among ordinary autostarts | 92 startup and load locations, following the categories of Sysinternals Autoruns and the places Windows 11 added, each with what a default Windows holds there. Anything else is scored by signer, path and command line, and every flag says why. |
 | A tool you cannot audit | One plain PowerShell file: no installer, nothing downloaded, no web requests. The commented build is the one to read, and the build proves the production build has the same syntax tree apart from comments. |
 | Advice without sources | Every check says what it does, the side effects people may notice, its ATT&CK techniques and its Microsoft sources, and whether that text was verified against the pages it cites or inferred from how the setting works. |
 
@@ -140,7 +140,7 @@ flowchart TB
   end
   subgraph DATA["Data embedded at build time"]
     direction LR
-    CAT["Check catalog<br/>623 checks"]
+    CAT["Check catalog<br/>632 checks"]
     RUL["Inventory rules<br/>weights, startup-location defaults"]
     PRF["Profiles<br/>nine built in"]
   end
@@ -228,7 +228,7 @@ A check is a JSON record in the catalog, not code. This is the LLMNR check as th
 
 - `rec` is the recommended value, `def` the Windows default (`null`: not set), and `eff` what Windows behaves as when the value is not set. A missing `EnableMulticast` therefore reads as 1, LLMNR on, and fails.
 - `cmp` says how the current value is compared with the recommendation: equal, one of a list, at least, at most, within a range, all bits set, equal ignoring white space, empty, absent, or a named test function.
-- `does`, `effects` and `effBasis` are the text shown in the detail pane, the row tooltip and the review. `effBasis` records whether that text was verified against the cited Microsoft pages or inferred; 292 of the 623 notes are verified.
+- `does`, `effects` and `effBasis` are the text shown in the detail pane, the row tooltip and the review. `effBasis` records whether that text was verified against the cited Microsoft pages or inferred; 299 of the 632 notes are verified.
 - `toggle` puts the check on the Quick hardening tab, and `profiles` names the catalog tags (`Essential`, `Strict`, `Baseline`) that profiles are built on.
 - `applies` limits a check to some Windows: a first or last build (with `minUbr`, the cumulative update of the first build that brought the setting), editions, a PC joined to a domain (`domainJoined`) or to a domain or Microsoft Entra ID (`joined`), Defender or Windows Firewall in use. `runtimeFn` names a test of whether the protection really runs; with `runtimeDefault` a check whose values are not set passes when the protection runs, as Credential Guard does by default from Windows 11 22H2 on. `vmNote` is added to the detail of a check that fails on a virtual machine, where the fix is a setting of the machine on its host.
 
@@ -241,7 +241,7 @@ The catalog is generated by `tools/catalog_src.py`, and the build fails when a c
 ```mermaid
 flowchart TD
   S["Scan button, or -NoGui"] --> A["1. Settings checks<br/>read every target, compare with the catalog"]
-  A --> B["2. Inventory<br/>processes, services, drivers, tasks, 91 startup and load locations,<br/>WMI subscriptions, listeners, shares, firewall rules, software, root CAs, policy values"]
+  A --> B["2. Inventory<br/>processes, services, drivers, tasks, 92 startup and load locations,<br/>WMI subscriptions, listeners, shares, firewall rules, software, root CAs, policy values"]
   B --> C["3. Checks fed by the inventory<br/>PERS-ASEP, PERS-TASKS, EXEC-STOREAPPS and others"]
   C --> R["Posture score, Microsoft baseline compliance,<br/>findings by category"]
   R --> O["The window's tabs, or HTML, CSV and JSON reports"]
@@ -309,7 +309,7 @@ flowchart TB
   SC --> SEV["60 and up: High<br/>35 and up: Medium<br/>15 and up: Low"]
 ```
 
-Each reason adds weight and is listed with the item, so a flag always says why it was raised. The weights are data in `tools/rules_src.py`. The 91 startup and load locations are judged differently: each knows what a default Windows holds there (nothing, one fixed value, or a set of entries that ship with Windows) and lists what is beyond that. [Inventory heuristics](#inventory-heuristics) has every weight and rule.
+Each reason adds weight and is listed with the item, so a flag always says why it was raised. The weights are data in `tools/rules_src.py`. The 92 startup and load locations are judged differently: each knows what a default Windows holds there (nothing, one fixed value, or a set of entries that ship with Windows) and lists what is beyond that. [Inventory heuristics](#inventory-heuristics) has every weight and rule.
 
 ### How the build keeps it honest
 
@@ -567,7 +567,7 @@ What a row offers depends on what it is:
 
 | Row | Commands |
 |---|---|
-| A check Palisade writes (508 of 623) | Set to the recommended value, Set to the Windows default, Switch this protection off (the four checks that have an off value), Check again. A write is offered exactly when it would change something. |
+| A check Palisade writes (517 of 632) | Set to the recommended value, Set to the Windows default, Switch this protection off (the four checks that have an off value), Check again. A write is offered exactly when it would change something. |
 | A check Palisade only reads (90) | Where it is changed: a Windows Settings page, BitLocker in Control Panel, a management console (Services, Local Security Policy, TPM), the list of the items behind an inventory finding, or, for nine checks, a sentence saying who changes it (firmware, Group Policy or MDM, software Palisade does not install, permissions it does not rewrite). |
 | A service, task, autostart entry, firewall rule, persistence point | Its actions (disable, remove, reset; a disabled service or task can be enabled again), the check that reports it, its file location, and the Windows console for everything else. |
 | A process, or a listener with the process behind it | End process, unless it is one Palisade does not end; then the row says why (Windows cannot run without it, it hosts services, it belongs to Microsoft Defender, Palisade runs under it). Also what starts it: the commands of the service that runs in it, or of the scheduled task or startup entry that runs its program. Task Manager for everything else. |
@@ -605,7 +605,7 @@ Message boxes, file dialogs and the elevation prompt are drawn by Windows and ke
 
 The checks fall into 17 categories: Updates & Lifecycle, Microsoft Defender Antivirus, Attack Surface Reduction Rules, Windows Firewall, Network Protocols & Exposure, Remote Access, Credential Protection, Local Accounts & Password Policy, Privilege & UAC, Execution & Content Trust, Logging & Visibility, Platform & Boot Integrity, Data Protection, Security Service Integrity, Persistence & Tampering Indicators, Lockdown (opt-in), and Microsoft Security Baseline, which holds the generated checks.
 
-Every check says what it does and what people may notice once it is applied, written for this tool from Microsoft documentation and tagged as verified (checked against the Microsoft pages it cites) or inferred (follows from how the setting works); 292 of the 623 notes are verified. The text appears in the Security settings detail pane (What it does, Side effects you may notice, Before you apply with the undo path, Why it matters, sources), as a tooltip on every row, and in the review before anything changes. Running & persistence actions say what stops working, and restore or replay items what comes back.
+Every check says what it does and what people may notice once it is applied, written for this tool from Microsoft documentation and tagged as verified (checked against the Microsoft pages it cites) or inferred (follows from how the setting works); 299 of the 632 notes are verified. The text appears in the Security settings detail pane (What it does, Side effects you may notice, Before you apply with the undo path, Why it matters, sources), as a tooltip on every row, and in the review before anything changes. Running & persistence actions say what stops working, and restore or replay items what comes back.
 
 - **A check that cannot apply** to this PC shows N/A, greyed, with a reason that names what is missing: a newer release of Windows 10 or 11 or a later monthly update (the one that brought the setting, and the build this PC runs), another edition, or something not installed or not in use (Microsoft Office, PowerShell 7, Microsoft Edge, WSL from the Microsoft Store, onboarding to Microsoft Defender for Endpoint, the Xbox services, or a setting the Defender platform of the PC does not have yet). Such a check cannot be hardened, a profile leaves it out, and the score does not count it. `docs/WINDOWS10-APPLICABILITY.md` and `docs/WINDOWS11-APPLICABILITY.md` list, for every release and edition, which checks apply and why the others do not.
 - **A risk that is not installed passes.** A check that switches off something that is a risk in itself (SMB 1.0, Telnet, IIS, the OpenSSH server, PowerShell 2.0, Recall and others) passes when it is not installed, and says "(not installed)".
@@ -617,7 +617,7 @@ Every check says what it does and what people may notice once it is applied, wri
 The Running & persistence tab is the inventory. Every part only reads.
 
 - **What runs:** processes, services, drivers, scheduled tasks (with the ones hidden from Task Scheduler), TCP listeners, file shares, Store apps with how each was signed, installed software, and interception root CAs. A running process also offers what starts it: the commands of the service that runs in it, or of the scheduled task or startup entry that runs its program. A shared program such as svchost.exe, rundll32.exe or powershell.exe is linked to a task or entry only when the whole command line matches, and disabling what starts a process does not end the copy that runs now.
-- **What starts code:** 91 startup and load locations, by the yardstick of Sysinternals Autoruns: every autostart category that tool lists has rows here, and so do the places Windows 11 added (the debuggers and open commands of packaged apps, assistive technologies, provisioning commands, the WSL install location, WebView2 overrides, the Sysmon driver altitude, drivers that memory integrity is told to block by name, Windows Terminal started at sign-in, and a Linux kernel of the user's own in `.wslconfig`). Each row knows what a default Windows holds in its location, and only what is beyond that is listed, under `PERS-ASEP` or `PERS-WINLOGON`. `docs/RESEARCH-1.10.md` lists every row with its default and where that default comes from.
+- **What starts code:** 92 startup and load locations, by the yardstick of Sysinternals Autoruns: every autostart category that tool lists has rows here, and so do the places Windows 11 added (the debuggers and open commands of packaged apps, assistive technologies, provisioning commands, the WSL install location, WebView2 overrides, the Sysmon driver altitude, drivers that memory integrity is told to block by name, Windows Terminal started at sign-in, and a Linux kernel of the user's own in `.wslconfig`). Each row knows what a default Windows holds in its location, and only what is beyond that is listed, under `PERS-ASEP` or `PERS-WINLOGON`. `docs/RESEARCH-1.10.md` lists every row with its default and where that default comes from.
 - **What is configured:** every value under the Policies keys, unattend files, and firewall rules that are not built in.
 - **Event logs:** every event log Windows has (1,171 on the Windows 10 test PC, read in under 4 s), whether it is on, its type, records, size, what happens when it is full and its provider. A log that records attack activity and is on by default (PowerShell, WMI-Activity, the firewall, Remote Desktop, BITS, WinRM, AppLocker and others) but has been switched off is a finding of `LOG-CHANNELS`. Four logs Windows leaves off have checks and Quick hardening switches of their own: the Task Scheduler history (`LOG-TASKSCHED`, in Essential), and in the Strict profile the DNS client (`LOG-DNSCLIENT`), device connections (`LOG-USBDEVICES`) and the print service (`LOG-PRINTSVC`).
 - **The audit policy:** its 60 subcategories, each with what it records now (success, failure, both or nothing, read with auditpol by GUID, so the language of Windows does not matter) and the Security log events it writes, taken from Microsoft's page for each subcategory (405 events). Typing an event id in the search box finds the subcategory that writes it: 4624 gives Logon, 4688 Process Creation, 4698 Other Object Access Events, 5156 Filtering Platform Connection. A setting that stops events being written is marked LOWERS PROTECTION. A subcategory that auditpol does not report reads "Not reported", and the check that judges it says Error. Rows are not findings: the LOG-AUD checks on Security settings judge the subcategories that matter most. A domain Group Policy that sets the audit policy sets it again at its next refresh.
@@ -940,7 +940,7 @@ The scans only read. `-BitsJob` makes one suspended BITS job for the probes and 
 
 ## Validation status
 
-Every release passes the whole build before it is merged. For 1.26.5 that is: 647 functions with 0 findings from the 21 lint rules and the 25 bug-pattern rules; the two builds with identical syntax trees (638,129 nodes); the XAML of the five windows against the WPF API (10 documents, 3,765 elements, 8,247 attributes, 0 findings); the theme table (54 contrast pairs, 529 measurements, none below its target); every .NET member (3,717 type references, 0 findings); every cmdlet and named parameter (1,139 calls, 706 parameters, 0 findings); the data bindings of 11 lists (112 paths, 0 findings); the documents against the script; and every harness with 0 problems and every wrong variant caught. The combination harness ran 389,048 target and OS combinations and 276,016 round trips with 0 problems.
+Every release passes the whole build before it is merged. For 1.27.0 that is: 652 functions with 0 findings from the 21 lint rules and the 25 bug-pattern rules; the two builds with identical syntax trees (640,721 nodes); the XAML of the five windows against the WPF API (10 documents, 3,765 elements, 8,247 attributes, 0 findings); the theme table (54 contrast pairs, 529 measurements, none below its target); every .NET member (3,735 type references, 0 findings); every cmdlet and named parameter (1,144 calls, 716 parameters, 0 findings); the data bindings of 11 lists (112 paths, 0 findings); the documents against the script; and every harness with 0 problems and every wrong variant caught. The combination harness ran 406,352 target and OS combinations and 291,672 round trips with 0 problems.
 
 Since 1.10.1 most releases have also been tested on Windows before they were merged, on two test PCs:
 
@@ -948,12 +948,12 @@ Since 1.10.1 most releases have also been tested on Windows before they were mer
 |---|---|---|---|
 | A VM in a workgroup, run elevated over Remote Desktop | Windows 10 Pro 22H2, build 19045 | Windows PowerShell 5.1 and PowerShell 7.7.1 from the Microsoft Store; from 1.23.0 also 7.2.24, 7.4.22, 7.5.13 and 7.6.11 | 1.10.1 to 1.14.0, 1.20.0, 1.22.0 to 1.26.4 |
 | A VM in a workgroup (QEMU with a BIOS, so no Secure Boot, TPM or VBS) | Windows 11 Enterprise 24H2, build 26100 | Windows PowerShell 5.1 and PowerShell 7.7.1 | 1.16.0 |
-| The same VM, upgraded | Windows 11 Enterprise 26H2, build 26300 | Windows PowerShell 5.1, and PowerShell 7.2.24, 7.4.22, 7.5.13, 7.6.11 and 7.7.1 | 1.23.1 to 1.26.5 |
+| The same VM, upgraded | Windows 11 Enterprise 26H2, build 26300 | Windows PowerShell 5.1, and PowerShell 7.2.24, 7.4.22, 7.5.13, 7.6.11 and 7.7.1 | 1.23.1 to 1.27.0 |
 
 A run on a test PC covers, as the release needs:
 
-- **The Pester suites in full**, in Windows PowerShell 5.1 and PowerShell 7, elevated and, since 1.24.1, without elevation. For 1.26.2, on both test PCs, and 1.26.3, on the Windows 11 test PC: 6,785 tests in each of the four runs; for 1.26.4, on both test PCs, 6,790; for 1.26.5, on the Windows 11 test PC, 6,811. None failed; 2 to 4 were skipped, as they need the other edition, elevation, or no elevation.
-- **Full read-only scans in six PowerShell versions**, elevated and without elevation, compared check by check with each other and with the release before. For 1.26.2 the six gave the same 623 answers each way on both test PCs, and the same as 1.26.1, apart from `FW-RULES` without elevation on Windows 10, which now says it needs elevation instead of Error. For 1.26.3 and 1.26.4, on both test PCs, the same answers as the release before each way, and for 1.26.5 on the Windows 11 test PC.
+- **The Pester suites in full**, in Windows PowerShell 5.1 and PowerShell 7, elevated and, since 1.24.1, without elevation. For 1.26.2, on both test PCs, and 1.26.3, on the Windows 11 test PC: 6,785 tests in each of the four runs; for 1.26.4, on both test PCs, 6,790; for 1.26.5, on the Windows 11 test PC, 6,811; for 1.27.0, on the Windows 11 test PC, 6,864, and then the four tests added after that run, with the blocks they belong to. None failed; 2 to 4 were skipped, as they need the other edition, elevation, or no elevation.
+- **Full read-only scans in six PowerShell versions**, elevated and without elevation, compared check by check with each other and with the release before. For 1.26.2 the six gave the same 623 answers each way on both test PCs, and the same as 1.26.1, apart from `FW-RULES` without elevation on Windows 10, which now says it needs elevation instead of Error. For 1.26.3 and 1.26.4, on both test PCs, the same answers as the release before each way, and for 1.26.5 and 1.27.0 on the Windows 11 test PC (for 1.27.0, for the 623 checks both releases have, apart from one drift the test itself caused, `docs/REVIEW.md`).
 - **What the release changes, live**: each new detection with its condition set on the PC and removed again, and each new setting applied, read back and restored from the journal, with nothing left behind.
 - **The windows built from a real scan** and drawn to images, in several themes and with the facts of other Windows releases.
 
@@ -975,6 +975,7 @@ On any other kind of PC, start on a VM you can throw away: run the Pester suites
 
 | Version | What it brought |
 |---|---|
+| 1.27.0 | Browser extension, WSL, Office, SSDP, Teredo and Secure Boot rollout hardening (nine checks); WMI subscriptions in `root\default` and WSL plugins read; a race in `PERS-ROOTKIT` fixed |
 | 1.26.5 | Fixes found while researching the next releases. A package whose scripts an organization signed for AllSigned installs: the installer and `-About` compare a signed script with the release without its signature block. The command-line modes start again in the 64-bit PowerShell when a management tool starts a 32-bit one, where a scan reported boot and persistence findings that were not there. `PLAT-APPCONTROL` tells App Control policies in audit mode from enforced ones. A policy in audit mode no longer stops Palisade |
 | 1.26.4 | A copy of a Windows program outside the folders Windows installs it to is not default Windows: the inventory shows it, and a service, task or Run value that starts it is a finding. The README opens with what Palisade finds and fixes, with pictures of planted backdoors and of drift |
 | 1.26.3 | The `-Restore` example of the script help runs in Windows PowerShell 5.1, which cannot take `-Confirm:$false` after `-File`; the build now catches that form in the help and the documents |
@@ -1036,7 +1037,7 @@ Palisade was called Bulwark before 1.1. On first run it copies an existing `%Pro
 
 - Not inventoried: WSL distributions, containers, and firmware or UEFI implants beyond the program the firmware hands Windows (WPBT). Browser extensions installed from a store, and every extension of Firefox, are not listed: `PERS-BROWSEREXT` reads the ones forced in by policy or the registry, or loaded unpacked, in Chrome, Edge, Brave and Chromium. Also not read: per-service environment variables, printer driver files, Outlook rules and forms (they live in the mailbox), and DLLs planted in a program folder without a registry entry (search-order hijacking leaves no startup location to read; `PERS-DLLHIJACK` looks for eight DLLs that Windows services load by name).
 - Of the startup and load locations, a class written in .NET is judged by its assembly only when the registration names one (CodeBase), an Office add-in registered inside the Click-to-Run registry of Office is not seen, and a Winsock catalog entry that does not begin with a DLL path is not listed. What a default Windows holds in the locations added in 1.10.0 is written from memory and cross-checked against public detection rules, not measured: where the default is not documented by Microsoft the rule accepts Windows-signed content, so a clean PC should show nothing, and the snapshot of a clean installation is the test.
-- A hidden scheduled task is found only by a missing security descriptor. Listeners are TCP only. WMI subscriptions are read in `root\subscription`, where Microsoft recommends registering them, and nowhere else; a binding can exist in any namespace. Kernel-mode rootkits can hide anything Palisade reads; `PERS-ROOTKIT` catches only those that leave two views disagreeing.
+- A hidden scheduled task is found only by a missing security descriptor. Listeners are TCP only. WMI subscriptions are read in `root\subscription`, where Microsoft recommends registering them, and since 1.27.0 in `root\default`, the other namespace where a stock Windows registers the consumers that run commands and scripts; a binding in a namespace someone set up for it is not found. Kernel-mode rootkits can hide anything Palisade reads; `PERS-ROOTKIT` catches only those that leave two views disagreeing.
 - Per-user settings and the user Startup folder cover the console user only. `Cert:\CurrentUser\Root` is read for the account Palisade runs as.
 - A valid signature is not proof of safety (signed vulnerable drivers, abused RMM tools), and in Active Setup a program with any valid signature in Program Files is taken for installed software. Third-party software versions are not checked for CVEs: the end-of-support list names products that get no fixes at all, found by the name they register, and is a snapshot of 2026-12-03.
 - Expect false positives on developer workstations, MSP-managed machines (RMM agents) and hosts with TLS-inspection roots. Weights live in `tools/rules_src.py`.

@@ -118,7 +118,7 @@ Describe 'Every catalog check through plan, apply, verify, journal, restore and 
         }
         # The programs and services a check needs are taken as installed, and the Defender of the test PC as having
         # every setting: this suite is about writing and restoring, and Palisade.Tests.ps1 covers the conditions.
-        foreach ($fn in @('Test-PlOfficeInstalled', 'Test-PlPwsh7Installed', 'Test-PlEdgeInstalled', 'Test-PlWslStoreInstalled', 'Test-PlMdeOnboarded', 'Test-PlServiceInstalled', 'Test-PlRecallInstalled')) { Mock $fn { $true } }
+        foreach ($fn in @('Test-PlOfficeInstalled', 'Test-PlPwsh7Installed', 'Test-PlEdgeInstalled', 'Test-PlWslStoreInstalled', 'Test-PlMdeOnboarded', 'Test-PlServiceInstalled', 'Test-PlRecallInstalled', 'Test-PlChromeInstalled')) { Mock $fn { $true } }
         Mock Get-PlMissingMpPrefs { @() }
         Mock Get-PlRunningDependents { @() }
         Mock Get-PlDeviceGuard { [pscustomobject]@{ SecurityServicesRunning = @(1, 2); VirtualizationBasedSecurityStatus = 2 } }

@@ -1,7 +1,7 @@
 {
   "format": "palisade.profile/1",
   "name": "Small office",
-  "description": "Strict without the settings that most often break a small office: Remote Desktop and remote management, administrative shares, Office macros, older NAS boxes and printers (SMB client signing, NetBIOS, mDNS, TLS 1.0), Quick Assist and controlled folder access.",
+  "description": "Strict without the settings that most often break a small office: Remote Desktop and remote management, administrative shares, Office macros, older NAS boxes and printers (SMB client signing, NetBIOS, mDNS, SSDP, TLS 1.0), Quick Assist and controlled folder access.",
   "basedOn": [
     "Strict"
   ],
@@ -15,6 +15,7 @@
     "NET-SMBSIGNCLI",
     "NET-NETBT",
     "NET-MDNS",
+    "NET-SSDP",
     "NET-TLSLEGACY",
     "AV-CFA",
     "RA-QUICKASSIST"

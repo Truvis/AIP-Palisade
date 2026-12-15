@@ -745,6 +745,14 @@ ASEP += [
      'why': 'WSL is registered as installed somewhere other than its own folder; the wsl.exe in System32 runs the wsl.exe it finds there',
      'note': 'Repair or reinstall WSL (wsl --update, or the Windows Subsystem for Linux app), which writes its own folder back.',
      'ref': 'https://detection.fyi/sigmahq/sigma/windows/registry/registry_set/registry_set_wsl_installlocation_registry_key_modification/'},
+    # WSL plugins (1.27.0): the WSL service, which runs as LocalSystem, loads each DLL named here when WSL starts.
+    # WSL refuses a plugin that is not signed; Microsoft Defender for Endpoint registers a signed one.
+    {'id': 'wslplugin', 'label': 'WSL plugin', 'keys': [r'HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Lxss\Plugins'],
+     'mode': 'values', 'names': [],
+     'kind': 'dll', 'trust': 'signed', 'sev': 'High', 'act': 'none', 'attack': 'T1547', 'check': 'PERS-ASEP',
+     'why': 'A DLL is registered as a WSL plugin; the WSL service loads it as LocalSystem whenever WSL starts',
+     'note': 'If the plugin is not one you installed, delete its value under HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Lxss\\Plugins and the DLL.',
+     'ref': 'https://learn.microsoft.com/en-us/windows/wsl/wsl-plugins'},
     # On Windows 11 24H2 most registrations are settings whose StartExe is a number, not a program.
     {'id': 'assistivetech', 'label': 'Assistive technology', 'keys': ['HKLM\\' + NTCV + r'\Accessibility\ATs'],
      'mode': 'subkeys', 'names': ['StartExe'], 'normalRe': r'^\d+$',

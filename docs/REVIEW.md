@@ -4,6 +4,62 @@ Scope: every feature of Palisade 1.0 (then called Bulwark) and every combination
 
 Tags follow the project convention: [VERIFIED: source], [INFERENCE: basis], [ASSUMPTION: basis], [SPECULATION].
 
+## 1.27.0: extensions, WSL, Office and network hardening, and two more places where persistence hides
+
+Asked for: start 1.26.5, then keep going: the hardening and the reads that the research of 1.26.5 placed in 1.27.0.
+
+### What changed
+
+- R-289 (bug, 1.15.0, `PERS-ROOTKIT`). `Get-PlHideRootkit` reads the processes from PowerShell and from WMI in the order PowerShell, WMI, WMI, PowerShell, and named a process hidden when both WMI reads listed it and neither PowerShell read did. A process that starts after the first read and ends before the last is that too.
+  - 1.26.4 in PowerShell 7.4.22, without elevation, said Fail for conhost.exe and taskkill.exe, two short-lived processes [VERIFIED on the Windows 11 test PC, in the scans for 1.26.5; the other eleven scans without elevation agreed with each other].
+  - Now each such process is read again by its id, both ways, before it is named. It is flagged only when PowerShell still does not list it and WMI still lists it under the same name, or when WMI cannot be read. `Test-PlProcessHidden` (Pester: listed by PowerShell now, ended, the id reused by another program, still hidden, WMI failing, an id that is not a number).
+- Nine new checks, each with its effect note:
+  - `EXEC-EDGEEXT` and `EXEC-CHROMEEXT` (Strict): `BlockExternalExtensions` and `ExtensionDeveloperModeSettings`, no extension that other software installs and no unpacked one [VERIFIED: the Edge policy pages and the Chromium policy definitions; INFERENCE: Chrome's key, by the layout of the Chrome policies Palisade already reads]. N/A where the browser is not installed (`Test-PlChromeInstalled`).
+  - `EXEC-WSLLEGACY` and `EXEC-WSLCONFIG` (Strict), and `LOCK-WSL` (opt-in): the WSL policies Microsoft lists (`AllowWSL1`, `AllowInboxWSL`, the four `.wslconfig` settings, `AllowWSL`) [VERIFIED: Microsoft Learn, Intune settings for WSL, and the WSL ADMX]. N/A where WSL from the Store is not installed: the WSL that is part of Windows reads no policy.
+  - `NET-SSDP` (SSDP Discovery and UPnP Device Host disabled) [VERIFIED: Microsoft's guidance on disabling system services], `NET-TEREDO` (`Teredo_State` Disabled) [VERIFIED: TCPIP.admx on this PC], `LOG-SIZEWMI` (the WMI-Activity log at 16 MB, where event 5861 records new subscriptions; at 1 MB it held about a day on this PC) and `PLAT-SBOPTOUT` (no opt-out of the Secure Boot certificate rollout) [VERIFIED: KB5068202 and SecureBoot.admx on this PC], all Strict.
+  - The developer profile leaves out the two extension checks and the two WSL checks: they stop unpacked extensions, WSL 1 and nested virtualization.
+- Two checks read more:
+  - `EXEC-OFFICEMACRO` reads Access and Visio too, five of the seven apps that have the policy [VERIFIED: the DISA STIG for Microsoft 365 Apps, V-223280 and V-223399]. No source gives the key of Project and Publisher (the STIG lists of Microsoft 365 Apps, Project 2016 and Publisher 2016 have no such rule), so they are left out rather than guessed.
+  - `LOCK-OFFICEADDINS` sets `NoTBPromptUnsignedAddin` as well, so an unsigned add-in is blocked without a prompt to enable it [VERIFIED: the DISA STIGs, Word 2016 V-71063 and Microsoft 365 Apps V-223337 and V-223384].
+- `PERS-WMI` reads `root\default` as well as `root\subscription`. A stock Windows registers the command and script consumers in both, and Autoruns reads both [VERIFIED: the research for 1.26.5, which read the consumer registrations on this PC, and the Velociraptor notes on Autoruns 14.07].
+  - The removal target names the namespace only for `root\default`, so the journal key of a subscription in `root\subscription` is the one of earlier releases, and their journals still restore. A journal entry that names any other namespace is refused.
+  - A binding is deleted in the namespace the binding object itself names (`Get-PlCimObjectNamespace`), not one passed along: the action harness requires every removal to act on the object it was handed (A8), and caught the first version, which passed the namespace down.
+  - Windows' own consumers are recognised in `root\subscription` only: one of the same name in `root\default` is listed.
+  - A namespace with no consumers has its bindings and filters left unread.
+- `PERS-ASEP` reads the WSL plugins (`HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Lxss\Plugins`): the WSL service loads each DLL there as LocalSystem when WSL starts. A plugin is flagged High unless it is signed. Harness: an unsigned DLL in a public folder, the empty key as WSL makes it, and a signed plugin in Program Files.
+- The risk catalog and the applicability lists of Windows 10 and Windows 11 were generated again (they were last generated for 1.24.0); README and `docs/COVERAGE.md` give the new checks and counts.
+
+### Decided
+
+- Three reads that 1.26.5 placed in 1.27.0 move to 1.28.0:
+  - `PLAT-SBCERT` reading db, KEK and dbx itself: this test PC starts with SeaBIOS and has no Secure Boot variables ("Cmdlet not supported on this platform"), so the reader could only be tried on bytes written for the test.
+  - Office add-ins registered in Click-to-Run's own part of the registry: Office is not installed on this test PC, so where it writes them cannot be read here.
+  - Browser extensions from the store as Info items: that is an item for each extension of each profile on most PCs, and belongs with the one-user scan of 1.28.0.
+- An allowlist of extensions stays out (1.26.5): the browsers read a list policy up to its first gap.
+- Brave stays out until its policy key can be read in its documentation.
+
+### Checked
+
+On the Windows 11 test PC: Windows 11 Enterprise 26H2, build 26300.10251, the VM of 1.23.1 to 1.26.5.
+
+- `tools/build.py` on the code of this version: exit 0, 632 checks, 652 functions and 0 findings from every check and harness, the two builds with the same syntax tree (640,721 nodes). doccheck: 0 findings. `tests/combo_harness.py`: 406,352 target and OS combinations, 291,672 round trips, 0 problems.
+  - The first build stopped at the action harness: the first version passed the namespace of a subscription down to `Remove-PlCimObject`, which rule A8 forbids. Fixed as described above.
+- Live, elevated, with `dist/Palisade.ps1` from Windows PowerShell 5.1 (`-Check`, `-Apply`, `-Restore -Batch last`, then scans):
+  - Before: `EXEC-EDGEEXT`, `EXEC-WSLLEGACY`, `EXEC-WSLCONFIG`, `NET-SSDP`, `NET-TEREDO`, `LOG-SIZEWMI` and `PLAT-SBOPTOUT` Fail, `LOCK-WSL` Info. `PLAT-SBOPTOUT` was made to fail by setting `HighConfidenceOptOut` to 1 for the test. `EXEC-CHROMEEXT`, `EXEC-OFFICEMACRO` and `LOCK-OFFICEADDINS` were N/A with their reasons, as Chrome and Office are not installed.
+  - Applied, the eight passed. The values read back as written. SSDP Discovery and UPnP Device Host were Disabled and stopped, and nothing listened on UDP port 1900 (4 endpoints before). `Get-NetTeredoConfiguration` said Disabled, and the WMI-Activity log was 16 MB.
+  - Restored from the journal: every value, both services (SSDP Discovery Manual and running again), Teredo, the log size and the opt-out were as before, and each check gave its status of before. The Teredo policy key, which the change created, stayed, empty, as the review of 1.14 records for every key a change creates; the test removed it.
+  - `PERS-WMI` with a subscription planted in `root\default` (a filter for 03:07:00 each day, a consumer that runs `cmd.exe /c exit 0`, which does nothing if it fires, and their binding; it was there from 07:11 to 07:14): Fail, the consumer High. `-ListInventory` gave the action key `WmiSub|COMMANDLINEEVENTCONSUMER|PALISADETEST-CONSUMER|ROOT\DEFAULT=Remove WMI subscription`. The review named the subscription "in root\default". `-InventoryAction` with that key removed the filter, the consumer and the binding, and left the SCM Event Log Consumer of `root\subscription`. `PERS-WMI` passed again.
+  - The first run of the test planted the binding with the objects themselves, as the research had written it. `New-CimInstance` refused that ("Type mismatch for property Consumer"): it needs `[ref]`. The filter and consumer it had made were removed by hand before the second run.
+
+- Pester, the twelve suites, 6,864 tests (6,811 in 1.26.5): none failed in Windows PowerShell 5.1 and PowerShell 7.7.1, elevated and not. Skipped were those of 1.26.5 and four more, the round trips of `EXEC-CHROMEEXT`: the combination tests treat a check as applying when its install condition is mocked as met, and their list of those conditions did not have `Test-PlChromeInstalled`. Added to it and to the two lists of the applicability tests, with a case of the "names what is missing" table for `EXEC-CHROMEEXT`, `EXEC-EDGEEXT` and `EXEC-WSLLEGACY` each, and a test of `Test-PlChromeInstalled` (an App Paths entry of the user, none, a Program Files folder).
+  - Then, elevated, in both PowerShells: the block that takes every check through plan, apply, verify, journal, restore and replay, the two applicability loops over every release and edition, and the cases added, 2,618 tests, none failed or skipped. The four of `EXEC-CHROMEEXT` passed. The suites now hold 6,868 tests.
+- Full scans of 1.26.5 and 1.27.0 in Windows PowerShell 5.1 and PowerShell 7.2.24, 7.4.22, 7.5.13, 7.6.11 and 7.7.1, after the live test:
+  - Each build gave the same status for each check in all six shells, elevated and not.
+  - Elevated, 1.27.0: 424 Fail, 166 Pass, 20 N/A, 15 Info, 7 Warn and no Error. For the 623 checks both builds have, the same status as 1.26.5 except `PERS-DRIFT`: Warn, as the clean-up of the live test deleted `HighConfidenceOptOut` after Palisade had restored it to 1. 1.26.5 does not know that setting and leaves it out of the comparison.
+  - Without elevation, 1.27.0: 396 Fail, 118 Pass, 74 that need elevation, 18 N/A, 17 Info, 5 Warn and 4 Error, the 4 Errors of 1.24.2 to 1.26.5 on this PC. The same status as 1.26.5 for each of the 623 checks both have.
+  - The new checks, elevated: `EXEC-EDGEEXT`, `EXEC-WSLLEGACY`, `EXEC-WSLCONFIG`, `NET-SSDP`, `NET-TEREDO` and `LOG-SIZEWMI` Fail, `LOCK-WSL` Info, `PLAT-SBOPTOUT` Pass, `EXEC-CHROMEEXT` N/A. Without elevation `LOG-SIZEWMI` needs elevation.
+  - `PERS-ROOTKIT` passed in all 24 scans. That shows no regression, not the fix: the race of R-289 was seen once in 24 scans of 1.26.5's round.
+
 ## 1.26.5: a signed package, the 64-bit command line, and application control in audit mode
 
 Asked for: research what 1.26.4 left open (persistence the scan does not see, browser extensions, WSL and Office add-ins, deployment with Intune and Configuration Manager, application control, the Secure Boot certificates of 2023) and how each fits a hardening tool, then start with the fixes. The research found four faults in what Palisade already does; this release fixes them. The hardening and the reads it proposes are for the next releases (Decided).

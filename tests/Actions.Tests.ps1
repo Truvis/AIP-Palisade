@@ -555,6 +555,49 @@ Describe 'A WMI subscription is removed with what belongs to it, and nothing els
         { Set-PlWmiSubState -Class 'CommandLineEventConsumer' -Name 'Updater' -Desired $script:Gone } | Should -Not -Throw
         ($script:Removed -join ',') | Should -BeExactly 'binding,consumer'
     }
+
+    It 'removes a subscription of root\default from what it read in root\default, each part of it' {
+        Reset-TestEnv
+        Set-FakeWmi -World $script:Corpus.subscriptions[0].world
+        Set-PlWmiSubState -Class 'CommandLineEventConsumer' -Name 'Updater' -Desired $script:Gone -Namespace 'root\default'
+        Should -Invoke Get-PlWmiSubParts -Times 1 -Exactly -ParameterFilter { $Namespace -eq 'root\default' }
+        ($script:Removed -join ' ; ') | Should -BeExactly ((ConvertTo-RemovedText -Expect $script:Corpus.subscriptions[0].expect) -join ' ; ')
+    }
+
+    It 'deletes a binding in the namespace the binding itself names: <Says>' -ForEach @(
+        @{ Says = 'root/default'; Want = 'root\default' }
+        @{ Says = 'ROOT/subscription'; Want = 'root\subscription' }
+        @{ Says = ''; Want = 'root\subscription' }
+    ) {
+        $o = [pscustomobject]@{ CimSystemProperties = [pscustomobject]@{ Namespace = $Says; ClassName = '__FilterToConsumerBinding' } }
+        Get-PlCimObjectNamespace -Instance $o | Should -BeExactly $Want
+    }
+
+    It 'deletes no binding that names another namespace' {
+        $o = [pscustomobject]@{ CimSystemProperties = [pscustomobject]@{ Namespace = 'root/cimv2'; ClassName = '__FilterToConsumerBinding' } }
+        { Get-PlCimObjectNamespace -Instance $o } | Should -Throw '*root\subscription and root\default only*'
+    }
+
+    It 'takes root\subscription, also for a target that names no namespace, and root\default, and no other namespace' {
+        Get-PlWmiSubNamespace -Namespace '' | Should -BeExactly 'root\subscription'
+        Get-PlWmiSubNamespace -Namespace 'ROOT/Subscription' | Should -BeExactly 'root\subscription'
+        Get-PlWmiSubNamespace -Namespace 'Root\Default' | Should -BeExactly 'root\default'
+        { Get-PlWmiSubNamespace -Namespace 'root\cimv2' } | Should -Throw '*root\subscription and root\default only*'
+        Reset-TestEnv
+        { Set-PlWmiSubState -Class 'CommandLineEventConsumer' -Name 'Updater' -Desired $script:Gone -Namespace 'root\cimv2' } | Should -Throw
+        $script:Removed.Count | Should -Be 0
+    }
+
+    It 'keeps the key of a subscription in root\subscription as it was before 1.27.0, and names root\default in its key and label' {
+        $old = [pscustomobject]@{ kind = 'WmiSub'; class = 'CommandLineEventConsumer'; name = 'Updater' }
+        $sub = [pscustomobject]@{ kind = 'WmiSub'; class = 'CommandLineEventConsumer'; name = 'Updater'; namespace = 'root\subscription' }
+        $def = [pscustomobject]@{ kind = 'WmiSub'; class = 'CommandLineEventConsumer'; name = 'Updater'; namespace = 'root\default' }
+        Get-PlTargetKey -Target $old | Should -BeExactly 'WmiSub|COMMANDLINEEVENTCONSUMER|UPDATER'
+        Get-PlTargetKey -Target $sub | Should -BeExactly 'WmiSub|COMMANDLINEEVENTCONSUMER|UPDATER'
+        Get-PlTargetKey -Target $def | Should -BeExactly 'WmiSub|COMMANDLINEEVENTCONSUMER|UPDATER|ROOT\DEFAULT'
+        Get-PlTargetLabel -Target $old | Should -BeExactly 'WMI subscription CommandLineEventConsumer Updater'
+        Get-PlTargetLabel -Target $def | Should -BeExactly 'WMI subscription CommandLineEventConsumer Updater in root\default'
+    }
 }
 
 Describe 'Which files in a Startup folder Palisade moves agrees with the model' {
@@ -893,6 +936,7 @@ Describe 'A name is on a list only character for character' {
         Test-PlWmiBenign -Class 'ntEventLogEventConsumer' -Name 'scm event log consumer' | Should -BeTrue
         Test-PlWmiBenign -Class 'NTEventLogEventConsumer' -Name ('SCM Event' + [string][char]0xAD + ' Log Consumer') | Should -BeFalse
         Test-PlWmiBenign -Class 'CommandLineEventConsumer' -Name 'SCM Event Log Consumer' | Should -BeFalse
+        Test-PlWmiBenign -Class 'NTEventLogEventConsumer' -Name 'SCM Event Log Consumer' -Namespace 'root\default' | Should -BeFalse -Because 'Windows registers it in root\subscription only'
     }
 }
 

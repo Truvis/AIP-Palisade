@@ -1433,6 +1433,31 @@ function Get-PlProcessIdSet {
     return $m
 }
 
+function Test-PlProcessHidden {
+    <#
+    .SYNOPSIS
+        Reads one process again, both ways: $true when this PowerShell does not list it and WMI still does, by
+        the same name.
+    .DESCRIPTION
+        The four reads of Get-PlHideRootkit miss a process that started after the first of them and ended
+        before the last: both WMI reads list it and neither of this PowerShell's does. Read again by its id,
+        such a process is gone from WMI too. This PowerShell is asked first: a process it does not find then,
+        and WMI lists after, was there all along. A WMI read that fails leaves the two reads as they were.
+    .PARAMETER ProcessId
+        The process id, as a string.
+    .PARAMETER Name
+        Its name as WMI gave it in the two reads.
+    #>
+    param([string]$ProcessId, [string]$Name)
+    $n = 0
+    if (-not [int]::TryParse($ProcessId, [ref]$n)) { return $false }
+    if (@(Get-Process -Id $n -ErrorAction SilentlyContinue).Count -gt 0) { return $false }
+    try { $w = @(Get-CimInstance -ClassName Win32_Process -Filter ('ProcessId = {0}' -f $n) -OperationTimeoutSec $script:PlCimTimeoutSec -ErrorAction Stop) }
+    catch { return $true }
+    if ($w.Count -eq 0) { return $false }
+    return [string]::Equals([string]$w[0].Name, $Name, [StringComparison]::OrdinalIgnoreCase)
+}
+
 function Get-PlPidOrder {
     <#
     .SYNOPSIS
@@ -1458,7 +1483,8 @@ function Get-PlHideRootkit {
         A user-mode rootkit hides its processes by changing what the programs it has entered see; the WMI
         service and this PowerShell read the list each in its own process, so a process that one sees twice and
         the other misses twice was hidden from one of them. Reading each list twice keeps a process that starts
-        or ends in between from counting.
+        or ends in between from counting; one that starts after the first read and ends before the last is read
+        again by its id (Test-PlProcessHidden).
     #>
     $cfg = 'HKLM\SOFTWARE\$77config'
     if (Test-PlRegKey -Path $cfg) {
@@ -1479,6 +1505,7 @@ function Get-PlHideRootkit {
     foreach ($procId in @(Get-PlPidOrder $w1.Keys)) {
         if (@('0', '4') -contains $procId) { continue }
         if (-not $w2.ContainsKey($procId) -or $w1[$procId] -ne $w2[$procId] -or $g1.ContainsKey($procId) -or $g2.ContainsKey($procId)) { continue }
+        if (-not (Test-PlProcessHidden -ProcessId $procId -Name $w1[$procId])) { continue }
         $it = New-PlInvItem -Kind 'Rootkit' -Name ('{0} (PID {1})' -f $w1[$procId], $procId) -Location ('PID ' + $procId)
         Set-PlInvMinSeverity $it 'High' 'WMI lists this process and this PowerShell does not: it is hidden from programs a rootkit has entered'
         Add-PlFinding $it 'PERS-ROOTKIT'

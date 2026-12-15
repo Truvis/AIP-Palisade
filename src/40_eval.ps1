@@ -1219,6 +1219,25 @@ function Test-PlEdgeInstalled {
     return $false
 }
 
+function Test-PlChromeInstalled {
+    <#
+    .SYNOPSIS
+        Returns $true when Google Chrome is installed, for every user or for one.
+    .DESCRIPTION
+        Looks for chrome.exe where its installer registers it (App Paths of the computer and of the user) and in
+        the two Program Files folders. Chrome installed for one user lives in that user's AppData and registers
+        itself under HKCU; the policies under HKLM\SOFTWARE\Policies\Google\Chrome apply to both.
+    #>
+    foreach ($root in @('HKLM', 'HKCU')) {
+        $p = [string](Get-PlRegValue -Path ($root + '\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\chrome.exe') -Name '' -Default '')
+        if ($p -and (Test-Path -LiteralPath $p.Trim('"') -PathType Leaf)) { return $true }
+    }
+    foreach ($root in @(${env:ProgramFiles(x86)}, $env:ProgramFiles)) {
+        if ($root -and (Test-Path -LiteralPath (Join-Path $root 'Google\Chrome\Application\chrome.exe') -PathType Leaf)) { return $true }
+    }
+    return $false
+}
+
 function Test-PlRecallInstalled {
     <#
     .SYNOPSIS

@@ -7375,7 +7375,7 @@
     "T1204.002"
    ],
    "risk": "VBA macros in downloaded documents are a long-running initial-access vector. Current Microsoft 365 Apps block them by default, and the explicit policy makes that independent of channel and version.",
-   "recText": "blockcontentexecutionfrominternet = 1 for Word, Excel and PowerPoint",
+   "recText": "blockcontentexecutionfrominternet = 1 for Word, Excel, PowerPoint, Access and Visio",
    "defText": "Blocked by default in current Microsoft 365 Apps; policy not set",
    "impact": "Low",
    "impactNote": "Users cannot enable macros in internet-sourced files. Trusted locations or unblocking the file still work.",
@@ -7385,9 +7385,11 @@
    ],
    "reboot": false,
    "admin": false,
-   "basis": "VERIFIED: Office internet macro blocking; DISA STIG value",
+   "basis": "VERIFIED: Office internet macro blocking (a policy for each of seven apps); the key and value of Word, Excel, PowerPoint, Access and Visio per the DISA STIGs for Word 2016 and Microsoft 365 Apps (V-71107, V-223336, V-223383, V-223280, V-223399). Project and Publisher are left out: no source gives their key",
    "refs": [
     "https://learn.microsoft.com/en-us/deployoffice/security/internet-macros-blocked",
+    "https://www.stigviewer.com/stig/microsoft_office_365_proplus/2026-02-12/finding/V-223280",
+    "https://www.stigviewer.com/stig/microsoft_office_365_proplus/2026-02-12/finding/V-223399",
     "https://attack.mitre.org/techniques/T1566/001/",
     "https://attack.mitre.org/techniques/T1204/002/"
    ],
@@ -7417,6 +7419,28 @@
     {
      "kind": "Registry",
      "path": "HKCU\\Software\\Policies\\Microsoft\\Office\\16.0\\powerpoint\\Security",
+     "name": "blockcontentexecutionfrominternet",
+     "type": "DWord",
+     "rec": 1,
+     "def": null,
+     "eff": null,
+     "cmp": "eq",
+     "absentStatus": "Warn"
+    },
+    {
+     "kind": "Registry",
+     "path": "HKCU\\Software\\Policies\\Microsoft\\Office\\16.0\\access\\Security",
+     "name": "blockcontentexecutionfrominternet",
+     "type": "DWord",
+     "rec": 1,
+     "def": null,
+     "eff": null,
+     "cmp": "eq",
+     "absentStatus": "Warn"
+    },
+    {
+     "kind": "Registry",
+     "path": "HKCU\\Software\\Policies\\Microsoft\\Office\\16.0\\visio\\Security",
      "name": "blockcontentexecutionfrominternet",
      "type": "DWord",
      "rec": 1,
@@ -8308,6 +8332,46 @@
    ],
    "does": "Sets the PowerShell Operational log to at least 64 MB.",
    "effects": "Uses a little more disk, and script block events stay longer.",
+   "effBasis": "INFERENCE",
+   "effRefs": [],
+   "quietNote": true
+  },
+  {
+   "id": "LOG-SIZEWMI",
+   "cat": "LOG",
+   "title": "WMI-Activity Operational log at least 16 MB",
+   "sev": "Low",
+   "attack": [
+    "T1546.003",
+    "T1685.005"
+   ],
+   "risk": "Event 5861 of this log records each new permanent WMI event subscription, in any namespace: the trace a WMI backdoor leaves. At its default 1 MB the log held about one day on the Windows 11 test PC, so the event is gone before anyone looks.",
+   "recText": "Maximum size >= 16,384 KB",
+   "defText": "1,024 KB",
+   "impact": "Low",
+   "impactNote": "Uses more disk.",
+   "profiles": [
+    "Strict"
+   ],
+   "reboot": false,
+   "admin": true,
+   "basis": "INFERENCE: measured on the Windows 11 test PC (1 MB, 1,310 records, about one day); event 5861 per Microsoft WMI tracing; LOG-CHANNELS keeps the log on",
+   "refs": [
+    "https://learn.microsoft.com/en-us/windows/win32/wmisdk/tracing-wmi-activity",
+    "https://attack.mitre.org/techniques/T1546/003/",
+    "https://attack.mitre.org/techniques/T1685/005/"
+   ],
+   "targets": [
+    {
+     "kind": "EventLog",
+     "log": "Microsoft-Windows-WMI-Activity/Operational",
+     "rec": 16777216,
+     "def": null,
+     "cmp": "ge"
+    }
+   ],
+   "does": "Sets the WMI-Activity Operational log to at least 16 MB.",
+   "effects": "The log keeps WMI subscription events (5861) for weeks rather than about a day, and uses up to 16 MB of disk.",
    "effBasis": "INFERENCE",
    "effRefs": [],
    "quietNote": true
@@ -9486,6 +9550,51 @@
      "t": "ms-settings:windowsupdate",
      "x": "The newer Secure Boot certificates arrive with Windows updates and with firmware updates from the PC maker. Palisade does not write firmware variables."
     }
+   ]
+  },
+  {
+   "id": "PLAT-SBOPTOUT",
+   "cat": "PLAT",
+   "title": "Windows is not kept from updating the Secure Boot certificates",
+   "sev": "Medium",
+   "attack": [
+    "T1542.003"
+   ],
+   "risk": "Windows Update replaces the Secure Boot certificates of 2011, which expire from June 2026, with those of 2023. HighConfidenceOptOut = 1 keeps this PC out of that automatic rollout, so it stays on certificates that can no longer sign boot manager fixes and revocations.",
+   "recText": "HighConfidenceOptOut absent or 0",
+   "defText": "Not set: in the automatic rollout",
+   "impact": "Medium",
+   "impactNote": "Windows may then update the Secure Boot variables of the firmware as its rollout reaches this PC. That firmware change cannot be undone from Windows, and Palisade does not make it: it only removes the opt-out.",
+   "profiles": [
+    "Strict"
+   ],
+   "reboot": false,
+   "admin": false,
+   "basis": "VERIFIED: KB5068202 (HighConfidenceOptOut = 1 opts out of the automatic deployment through updates) and SecureBoot.admx of Windows (key SYSTEM\\CurrentControlSet\\Control\\SecureBoot, enabled 1, disabled 0; the policy is named for the deployment, its value opts out)",
+   "refs": [
+    "https://support.microsoft.com/help/5068202",
+    "https://attack.mitre.org/techniques/T1542/003/"
+   ],
+   "targets": [
+    {
+     "kind": "Registry",
+     "path": "HKLM\\SYSTEM\\CurrentControlSet\\Control\\SecureBoot",
+     "name": "HighConfidenceOptOut",
+     "type": "DWord",
+     "rec": 0,
+     "def": null,
+     "eff": 0,
+     "cmp": "in",
+     "ok": [
+      0
+     ]
+    }
+   ],
+   "does": "Removes the opt-out from the automatic update of the Secure Boot certificates (HighConfidenceOptOut).",
+   "effects": "Windows Update may then write the 2023 certificates to the Secure Boot variables of the firmware as its rollout reaches this PC; that firmware change cannot be undone from Windows. Restoring from the journal only puts the opt-out back.",
+   "effBasis": "VERIFIED",
+   "effRefs": [
+    "https://support.microsoft.com/help/5068202"
    ]
   },
   {
@@ -10962,6 +11071,122 @@
    ]
   },
   {
+   "id": "EXEC-EDGEEXT",
+   "cat": "EXEC",
+   "title": "Microsoft Edge loads no extension that other software installs, and no unpacked one",
+   "sev": "Medium",
+   "attack": [
+    "T1176.001"
+   ],
+   "risk": "Software can add an extension to Edge by writing to the registry or a preference file, without the user installing it, and developer mode lets anyone load an unpacked extension from a folder. An extension can read every page the user opens, with passwords and session cookies.",
+   "recText": "BlockExternalExtensions = 1, ExtensionDeveloperModeSettings = 1 (Disallow)",
+   "defText": "Not set: both allowed",
+   "impact": "Low",
+   "impactNote": "Extensions that other software installs through the registry or a preference file are not installed, and nobody can load an unpacked extension. Extensions from the store, and those an administrator sets by policy, keep working.",
+   "profiles": [
+    "Strict"
+   ],
+   "reboot": false,
+   "admin": false,
+   "basis": "VERIFIED: Microsoft Edge policies BlockExternalExtensions (REG_DWORD, 1 blocks external extensions; Edge 88 and later; read at browser start) and ExtensionDeveloperModeSettings (0 allow, 1 disallow; Edge 128 and later); neither page limits the policy to managed devices",
+   "refs": [
+    "https://learn.microsoft.com/en-us/deployedge/microsoft-edge-browser-policies/blockexternalextensions",
+    "https://learn.microsoft.com/en-us/deployedge/microsoft-edge-browser-policies/extensiondevelopermodesettings",
+    "https://attack.mitre.org/techniques/T1176/001/"
+   ],
+   "targets": [
+    {
+     "kind": "Registry",
+     "path": "HKLM\\SOFTWARE\\Policies\\Microsoft\\Edge",
+     "name": "BlockExternalExtensions",
+     "type": "DWord",
+     "rec": 1,
+     "def": null,
+     "eff": 0,
+     "cmp": "eq"
+    },
+    {
+     "kind": "Registry",
+     "path": "HKLM\\SOFTWARE\\Policies\\Microsoft\\Edge",
+     "name": "ExtensionDeveloperModeSettings",
+     "type": "DWord",
+     "rec": 1,
+     "def": null,
+     "eff": 0,
+     "cmp": "eq"
+    }
+   ],
+   "applies": {
+    "requiresFn": "Test-PlEdgeInstalled",
+    "requiresText": "Microsoft Edge is not installed on this PC (Windows 10 LTSC 2019 and the earlier LTSB releases come without it)."
+   },
+   "does": "Stops Microsoft Edge from installing extensions that other software adds through the registry or a preference file, and turns off developer mode for extensions.",
+   "effects": "An extension that a program adds to Edge on its own is not installed; some security and password-manager suites add theirs that way and need it from the Edge store or by policy instead. Nobody can load an unpacked extension from a folder. Edge reads the first policy when it starts.",
+   "effBasis": "VERIFIED",
+   "effRefs": [
+    "https://learn.microsoft.com/en-us/deployedge/microsoft-edge-browser-policies/blockexternalextensions",
+    "https://learn.microsoft.com/en-us/deployedge/microsoft-edge-browser-policies/extensiondevelopermodesettings"
+   ]
+  },
+  {
+   "id": "EXEC-CHROMEEXT",
+   "cat": "EXEC",
+   "title": "Google Chrome loads no extension that other software installs, and no unpacked one",
+   "sev": "Medium",
+   "attack": [
+    "T1176.001"
+   ],
+   "risk": "As in Edge: software can add an extension to Chrome through the registry or a preference file, and developer mode loads unpacked extensions from a folder. An extension can read every page the user opens, with passwords and session cookies.",
+   "recText": "BlockExternalExtensions = 1, ExtensionDeveloperModeSettings = 1 (Disallow)",
+   "defText": "Not set: both allowed",
+   "impact": "Low",
+   "impactNote": "Extensions that other software installs through the registry or a preference file are not installed, and nobody can load an unpacked extension. Extensions from the Chrome Web Store, and those an administrator sets by policy, keep working.",
+   "profiles": [
+    "Strict"
+   ],
+   "reboot": false,
+   "admin": false,
+   "basis": "VERIFIED: Chromium policy definitions BlockExternalExtensions (Chrome 80 and later; true blocks external extensions) and ExtensionDeveloperModeSettings (Chrome 128 and later; 0 allow, 1 disallow); neither is limited to managed devices. INFERENCE: the registry key, by the layout of the Chrome policies Palisade already reads (ExtensionInstallForcelist)",
+   "refs": [
+    "https://chromium.googlesource.com/chromium/src/+/main/components/policy/resources/templates/policy_definitions/Extensions/BlockExternalExtensions.yaml",
+    "https://chromium.googlesource.com/chromium/src/+/main/components/policy/resources/templates/policy_definitions/Extensions/ExtensionDeveloperModeSettings.yaml",
+    "https://attack.mitre.org/techniques/T1176/001/"
+   ],
+   "targets": [
+    {
+     "kind": "Registry",
+     "path": "HKLM\\SOFTWARE\\Policies\\Google\\Chrome",
+     "name": "BlockExternalExtensions",
+     "type": "DWord",
+     "rec": 1,
+     "def": null,
+     "eff": 0,
+     "cmp": "eq"
+    },
+    {
+     "kind": "Registry",
+     "path": "HKLM\\SOFTWARE\\Policies\\Google\\Chrome",
+     "name": "ExtensionDeveloperModeSettings",
+     "type": "DWord",
+     "rec": 1,
+     "def": null,
+     "eff": 0,
+     "cmp": "eq"
+    }
+   ],
+   "applies": {
+    "requiresFn": "Test-PlChromeInstalled",
+    "requiresText": "Google Chrome is not installed on this PC."
+   },
+   "does": "Stops Google Chrome from installing extensions that other software adds through the registry or a preference file, and turns off developer mode for extensions.",
+   "effects": "An extension that a program adds to Chrome on its own is not installed; it has to come from the Chrome Web Store or a policy instead. Nobody can load an unpacked extension from a folder. Chrome reads the first policy when it starts.",
+   "effBasis": "VERIFIED",
+   "effRefs": [
+    "https://chromium.googlesource.com/chromium/src/+/main/components/policy/resources/templates/policy_definitions/Extensions/BlockExternalExtensions.yaml",
+    "https://chromium.googlesource.com/chromium/src/+/main/components/policy/resources/templates/policy_definitions/Extensions/ExtensionDeveloperModeSettings.yaml"
+   ]
+  },
+  {
    "id": "LOG-AUD-WFP",
    "cat": "LOG",
    "title": "Audit: blocked network connections (Filtering Platform Connection)",
@@ -11603,6 +11828,144 @@
    ]
   },
   {
+   "id": "EXEC-WSLLEGACY",
+   "cat": "EXEC",
+   "title": "Only WSL from the Microsoft Store runs, and only WSL 2",
+   "sev": "Low",
+   "attack": [
+    "T1202",
+    "T1564.006"
+   ],
+   "risk": "WSL 1 runs Linux programs as Windows processes through a translation layer, which security tools see less well than the virtual machine of WSL 2. The WSL that is part of Windows reads none of the WSL policies, so it ignores the other locks.",
+   "recText": "AllowWSL1 = 0, AllowInboxWSL = 0",
+   "defText": "Not configured: both allowed",
+   "impact": "Low",
+   "impactNote": "Distributions set to WSL 1 do not start until they are converted with wsl --set-version <name> 2. The WSL that is part of Windows does not start; WSL from the Microsoft Store does.",
+   "profiles": [
+    "Strict"
+   ],
+   "reboot": false,
+   "admin": false,
+   "basis": "VERIFIED: Microsoft WSL ADMX and Intune settings for WSL (AllowWSL1 and AllowInboxWSL, DWORD 1 allowed, 0 disabled; Microsoft recommends Disabled; read by WSL from the Store only). INFERENCE: not configured is allowed, as WSL behaves without the policy",
+   "refs": [
+    "https://learn.microsoft.com/en-us/windows/wsl/intune",
+    "https://github.com/microsoft/WSL/blob/master/intune/WSL.admx",
+    "https://attack.mitre.org/techniques/T1202/",
+    "https://attack.mitre.org/techniques/T1564/006/"
+   ],
+   "targets": [
+    {
+     "kind": "Registry",
+     "path": "HKLM\\SOFTWARE\\Policies\\WSL",
+     "name": "AllowWSL1",
+     "type": "DWord",
+     "rec": 0,
+     "def": null,
+     "eff": 1,
+     "cmp": "eq"
+    },
+    {
+     "kind": "Registry",
+     "path": "HKLM\\SOFTWARE\\Policies\\WSL",
+     "name": "AllowInboxWSL",
+     "type": "DWord",
+     "rec": 0,
+     "def": null,
+     "eff": 1,
+     "cmp": "eq"
+    }
+   ],
+   "applies": {
+    "requiresFn": "Test-PlWslStoreInstalled",
+    "requiresText": "WSL from the Microsoft Store is not installed on this PC; the WSL that is part of Windows does not read these policies."
+   },
+   "does": "Allows only WSL from the Microsoft Store to run, and only WSL 2 distributions.",
+   "effects": "A distribution set to WSL 1 does not start until it is converted to WSL 2. The WSL that is part of Windows does not start. Applies to WSL from the Microsoft Store.",
+   "effBasis": "VERIFIED",
+   "effRefs": [
+    "https://learn.microsoft.com/en-us/windows/wsl/intune"
+   ]
+  },
+  {
+   "id": "EXEC-WSLCONFIG",
+   "cat": "EXEC",
+   "title": "WSL users cannot change the networking, firewall, nesting or system distribution of WSL",
+   "sev": "Low",
+   "attack": [
+    "T1202",
+    "T1564.006"
+   ],
+   "risk": "In .wslconfig a user can change how WSL reaches the network, turn the Hyper-V firewall for WSL off, run virtual machines inside WSL, or replace the system distribution that WSL runs beside each Linux distribution.",
+   "recText": "AllowNetworkingModeUserSetting, AllowFirewallUserSetting, AllowNestedVirtualization and AllowSystemDistroUserSetting = 0",
+   "defText": "Not configured: allowed",
+   "impact": "Low",
+   "impactNote": "WSL ignores these .wslconfig settings: it keeps its default networking, firewall and system distribution, and nothing can run virtual machines inside WSL (Docker or Android emulators that need it).",
+   "profiles": [
+    "Strict"
+   ],
+   "reboot": false,
+   "admin": false,
+   "basis": "VERIFIED: Microsoft WSL ADMX and Intune settings for WSL (the four user-setting policies, DWORD 1 allowed, 0 disabled; Microsoft recommends Disabled). INFERENCE: not configured is allowed",
+   "refs": [
+    "https://learn.microsoft.com/en-us/windows/wsl/intune",
+    "https://github.com/microsoft/WSL/blob/master/intune/WSL.admx",
+    "https://attack.mitre.org/techniques/T1202/",
+    "https://attack.mitre.org/techniques/T1564/006/"
+   ],
+   "targets": [
+    {
+     "kind": "Registry",
+     "path": "HKLM\\SOFTWARE\\Policies\\WSL",
+     "name": "AllowNetworkingModeUserSetting",
+     "type": "DWord",
+     "rec": 0,
+     "def": null,
+     "eff": 1,
+     "cmp": "eq"
+    },
+    {
+     "kind": "Registry",
+     "path": "HKLM\\SOFTWARE\\Policies\\WSL",
+     "name": "AllowFirewallUserSetting",
+     "type": "DWord",
+     "rec": 0,
+     "def": null,
+     "eff": 1,
+     "cmp": "eq"
+    },
+    {
+     "kind": "Registry",
+     "path": "HKLM\\SOFTWARE\\Policies\\WSL",
+     "name": "AllowNestedVirtualization",
+     "type": "DWord",
+     "rec": 0,
+     "def": null,
+     "eff": 1,
+     "cmp": "eq"
+    },
+    {
+     "kind": "Registry",
+     "path": "HKLM\\SOFTWARE\\Policies\\WSL",
+     "name": "AllowSystemDistroUserSetting",
+     "type": "DWord",
+     "rec": 0,
+     "def": null,
+     "eff": 1,
+     "cmp": "eq"
+    }
+   ],
+   "applies": {
+    "requiresFn": "Test-PlWslStoreInstalled",
+    "requiresText": "WSL from the Microsoft Store is not installed on this PC; the WSL that is part of Windows does not read these policies."
+   },
+   "does": "Stops WSL users from changing the networking mode, the Hyper-V firewall, nested virtualization or the system distribution in .wslconfig.",
+   "effects": "WSL keeps its default networking and firewall whatever .wslconfig says, and nothing runs virtual machines inside WSL, which some Docker setups and Android emulators need. Applies to WSL from the Microsoft Store.",
+   "effBasis": "VERIFIED",
+   "effRefs": [
+    "https://learn.microsoft.com/en-us/windows/wsl/intune"
+   ]
+  },
+  {
    "id": "EXEC-SANDBOXVGPU",
    "cat": "EXEC",
    "title": "Windows Sandbox does not share the graphics card",
@@ -11692,6 +12055,115 @@
    "effRefs": [
     "https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-remoteprocedurecall"
    ]
+  },
+  {
+   "id": "NET-SSDP",
+   "cat": "NET",
+   "title": "SSDP Discovery and UPnP Device Host off",
+   "sev": "Low",
+   "attack": [
+    "T1046",
+    "T1210"
+   ],
+   "risk": "SSDP Discovery listens on UDP port 1900 for devices that announce themselves on the local network, and UPnP Device Host lets the PC host such devices. Most PCs need neither, and Microsoft rates both safe to disable.",
+   "recText": "SSDPSRV and upnphost Disabled",
+   "defText": "Manual: started when a program asks",
+   "impact": "Low",
+   "impactNote": "The PC no longer finds UPnP and DLNA devices on the network itself, such as media renderers and some network printers and cameras, and cannot host UPnP devices.",
+   "profiles": [
+    "Strict"
+   ],
+   "reboot": false,
+   "admin": false,
+   "basis": "VERIFIED: Microsoft guidance on disabling system services (SSDPSRV and upnphost: Manual, OK to disable; Windows Server 2016 with Desktop Experience, and the default from Windows Server 2019)",
+   "refs": [
+    "https://learn.microsoft.com/en-us/windows-server/security/windows-services/security-guidelines-for-disabling-system-services-in-windows-server",
+    "https://attack.mitre.org/techniques/T1046/",
+    "https://attack.mitre.org/techniques/T1210/"
+   ],
+   "targets": [
+    {
+     "kind": "Service",
+     "name": "SSDPSRV",
+     "rec": {
+      "start": "Disabled",
+      "status": "Stopped"
+     },
+     "def": {
+      "start": "Manual",
+      "status": null
+     },
+     "ok": [
+      "Disabled"
+     ],
+     "absentOk": true
+    },
+    {
+     "kind": "Service",
+     "name": "upnphost",
+     "rec": {
+      "start": "Disabled",
+      "status": "Stopped"
+     },
+     "def": {
+      "start": "Manual",
+      "status": null
+     },
+     "ok": [
+      "Disabled"
+     ],
+     "absentOk": true
+    }
+   ],
+   "does": "Stops and disables the SSDP Discovery and UPnP Device Host services.",
+   "effects": "The PC no longer discovers UPnP and DLNA devices on the network itself (some media renderers, printers and cameras) and cannot host UPnP devices; programs that depend on either service cannot start them.",
+   "effBasis": "VERIFIED",
+   "effRefs": [
+    "https://learn.microsoft.com/en-us/windows-server/security/windows-services/security-guidelines-for-disabling-system-services-in-windows-server"
+   ]
+  },
+  {
+   "id": "NET-TEREDO",
+   "cat": "NET",
+   "title": "Teredo tunnelling off",
+   "sev": "Low",
+   "attack": [
+    "T1572"
+   ],
+   "risk": "Teredo carries IPv6 inside UDP over IPv4, through NAT, so a PC behind a router can be reached over IPv6 from the internet past a network firewall that does not look inside the tunnel.",
+   "recText": "Teredo_State = Disabled",
+   "defText": "Not set: Teredo in its default state (client, where no domain controller is reachable)",
+   "impact": "Low",
+   "impactNote": "IPv6 over Teredo stops; a PC with native IPv6, or none, is not affected. Peer-to-peer programs and games that relied on Teredo may connect less well.",
+   "profiles": [
+    "Strict"
+   ],
+   "reboot": false,
+   "admin": false,
+   "basis": "VERIFIED: TCPIP.admx of Windows (policy Teredo_State, key Software\\Policies\\Microsoft\\Windows\\TCPIP\\v6Transition, string Default, Disabled, Client or Enterprise Client) and Policy CSP ADMX_TCPIP",
+   "refs": [
+    "https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-admx-tcpip",
+    "https://attack.mitre.org/techniques/T1572/"
+   ],
+   "targets": [
+    {
+     "kind": "Registry",
+     "path": "HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows\\TCPIP\\v6Transition",
+     "name": "Teredo_State",
+     "type": "String",
+     "rec": "Disabled",
+     "def": null,
+     "eff": "Default",
+     "cmp": "eq"
+    }
+   ],
+   "does": "Turns the Teredo IPv6 tunnel off.",
+   "effects": "IPv6 over Teredo stops. A PC with native IPv6, or none, is not affected; peer-to-peer programs and games that relied on Teredo may connect less well.",
+   "effBasis": "INFERENCE",
+   "effRefs": [
+    "https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-admx-tcpip"
+   ],
+   "quietNote": true
   },
   {
    "id": "CRED-NETCREDS",
@@ -14312,16 +14784,18 @@
     "T1137.006"
    ],
    "risk": "An Office add-in is code that Word, Excel or PowerPoint load at every start. By default Office does not check who signed it. With this policy an add-in must be signed by a publisher on the trusted list or it is not loaded.",
-   "recText": "RequireAddinSig = 1 for Word, Excel and PowerPoint (\"Require that application add-ins are signed by Trusted Publisher\")",
+   "recText": "RequireAddinSig = 1 and NoTBPromptUnsignedAddin = 1 for Word, Excel and PowerPoint (\"Require that application add-ins are signed by Trusted Publisher\", and block the others without asking)",
    "defText": "Not set: add-ins are loaded without a signature check",
    "impact": "High",
-   "impactNote": "Add-ins without a signature, or signed by a publisher that is not trusted on this PC, stop loading. Users are asked about each one until its publisher is trusted.",
+   "impactNote": "Add-ins without a signature, or signed by a publisher that is not trusted on this PC, stop loading, without a prompt to enable them; the publisher has to be trusted first.",
    "profiles": [],
    "reboot": false,
    "admin": false,
-   "basis": "VERIFIED: the policy and its value name are part of the Microsoft 365 Apps security baseline (read from an audit file of that baseline); INFERENCE: the key path, by the pattern of the other Trust Center policies of this catalog",
+   "basis": "VERIFIED: both policies are part of the Microsoft 365 Apps security baseline (read from an audit file of that baseline), and the DISA STIGs give their key under 16.0\\<app>\\Security (Word 2016 V-71059 and V-71063; Microsoft 365 Apps V-223337 and V-223384 for Excel and PowerPoint). INFERENCE: the key of RequireAddinSig for Excel and PowerPoint, by the pattern of Word",
    "refs": [
     "https://techcommunity.microsoft.com/t5/microsoft-security-baselines/security-baseline-for-m365-apps-for-enterprise-v2306/ba-p/3858702",
+    "https://www.stigviewer.com/stig/microsoft_office_365_proplus/2026-02-12/finding/V-223337",
+    "https://www.stigviewer.com/stig/microsoft_office_365_proplus/2026-02-12/finding/V-223384",
     "https://attack.mitre.org/techniques/T1137/006/"
    ],
    "targets": [
@@ -14329,6 +14803,17 @@
      "kind": "Registry",
      "path": "HKCU\\Software\\Policies\\Microsoft\\Office\\16.0\\word\\Security",
      "name": "RequireAddinSig",
+     "type": "DWord",
+     "rec": 1,
+     "def": null,
+     "eff": null,
+     "cmp": "eq",
+     "absentStatus": "Info"
+    },
+    {
+     "kind": "Registry",
+     "path": "HKCU\\Software\\Policies\\Microsoft\\Office\\16.0\\word\\Security",
+     "name": "NoTBPromptUnsignedAddin",
      "type": "DWord",
      "rec": 1,
      "def": null,
@@ -14349,8 +14834,30 @@
     },
     {
      "kind": "Registry",
+     "path": "HKCU\\Software\\Policies\\Microsoft\\Office\\16.0\\excel\\Security",
+     "name": "NoTBPromptUnsignedAddin",
+     "type": "DWord",
+     "rec": 1,
+     "def": null,
+     "eff": null,
+     "cmp": "eq",
+     "absentStatus": "Info"
+    },
+    {
+     "kind": "Registry",
      "path": "HKCU\\Software\\Policies\\Microsoft\\Office\\16.0\\powerpoint\\Security",
      "name": "RequireAddinSig",
+     "type": "DWord",
+     "rec": 1,
+     "def": null,
+     "eff": null,
+     "cmp": "eq",
+     "absentStatus": "Info"
+    },
+    {
+     "kind": "Registry",
+     "path": "HKCU\\Software\\Policies\\Microsoft\\Office\\16.0\\powerpoint\\Security",
+     "name": "NoTBPromptUnsignedAddin",
      "type": "DWord",
      "rec": 1,
      "def": null,
@@ -14363,10 +14870,58 @@
     "requiresFn": "Test-PlOfficeInstalled",
     "requiresText": "Microsoft Office (Microsoft 365 Apps, or Office 2016 or later) is not installed on this PC."
    },
-   "does": "Makes Word, Excel and PowerPoint load an add-in only when it is signed by a publisher on the trusted list.",
-   "effects": "Unsigned add-ins, and add-ins whose publisher is not trusted on this PC, are disabled with a notice. In-house add-ins need to be signed and their certificate trusted first.",
+   "does": "Makes Word, Excel and PowerPoint load an add-in only when it is signed by a publisher on the trusted list, and block the others without asking.",
+   "effects": "Unsigned add-ins, and add-ins whose publisher is not trusted on this PC, are disabled, and users are not offered to enable them. In-house add-ins need to be signed and their certificate trusted first.",
    "effBasis": "INFERENCE",
    "effRefs": []
+  },
+  {
+   "id": "LOCK-WSL",
+   "cat": "LOCK",
+   "title": "WSL is off",
+   "sev": "Low",
+   "attack": [
+    "T1202",
+    "T1564.006"
+   ],
+   "risk": "WSL runs a Linux system beside Windows, where Windows security tools see little of what it does. On a PC that does not need it, the lock keeps it from running at all.",
+   "recText": "AllowWSL = 0",
+   "defText": "Not configured: WSL allowed",
+   "impact": "High",
+   "impactNote": "No WSL distribution starts: Docker Desktop with the WSL engine, remote development in WSL and every Linux tool in WSL stop until the lock is turned off.",
+   "profiles": [],
+   "reboot": false,
+   "admin": false,
+   "basis": "VERIFIED: Microsoft WSL ADMX and Intune settings for WSL (AllowWSL, DWORD 1 allowed, 0 disabled; read by WSL from the Store only)",
+   "refs": [
+    "https://learn.microsoft.com/en-us/windows/wsl/intune",
+    "https://github.com/microsoft/WSL/blob/master/intune/WSL.admx",
+    "https://attack.mitre.org/techniques/T1202/",
+    "https://attack.mitre.org/techniques/T1564/006/"
+   ],
+   "targets": [
+    {
+     "kind": "Registry",
+     "path": "HKLM\\SOFTWARE\\Policies\\WSL",
+     "name": "AllowWSL",
+     "type": "DWord",
+     "rec": 0,
+     "def": null,
+     "eff": null,
+     "cmp": "eq",
+     "absentStatus": "Info"
+    }
+   ],
+   "applies": {
+    "requiresFn": "Test-PlWslStoreInstalled",
+    "requiresText": "WSL from the Microsoft Store is not installed on this PC; the WSL that is part of Windows does not read these policies."
+   },
+   "does": "Turns WSL off with its policy, so no Linux distribution starts.",
+   "effects": "Every WSL distribution stops starting, and with it Docker Desktop on the WSL engine and remote development in WSL, until the lock is turned off. Applies to WSL from the Microsoft Store.",
+   "effBasis": "VERIFIED",
+   "effRefs": [
+    "https://learn.microsoft.com/en-us/windows/wsl/intune"
+   ]
   },
   {
    "id": "LOCK-USBEXEC",

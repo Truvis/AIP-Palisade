@@ -4574,6 +4574,24 @@
    "ref": "https://detection.fyi/sigmahq/sigma/windows/registry/registry_set/registry_set_wsl_installlocation_registry_key_modification/"
   },
   {
+   "id": "wslplugin",
+   "label": "WSL plugin",
+   "keys": [
+    "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Lxss\\Plugins"
+   ],
+   "mode": "values",
+   "names": [],
+   "kind": "dll",
+   "trust": "signed",
+   "sev": "High",
+   "act": "none",
+   "attack": "T1547",
+   "check": "PERS-ASEP",
+   "why": "A DLL is registered as a WSL plugin; the WSL service loads it as LocalSystem whenever WSL starts",
+   "note": "If the plugin is not one you installed, delete its value under HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Lxss\\Plugins and the DLL.",
+   "ref": "https://learn.microsoft.com/en-us/windows/wsl/wsl-plugins"
+  },
+  {
    "id": "assistivetech",
    "label": "Assistive technology",
    "keys": [

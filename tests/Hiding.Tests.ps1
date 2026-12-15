@@ -157,12 +157,35 @@ Describe 'Hiding places: what each part judges (1.15.0)' {
         Mock Get-NetUDPEndpoint { return }
         Mock Get-PlProcessIdSet { $m = New-PlMap; $m['4'] = 'System'; $m['100'] = 'explorer.exe'; $m['666'] = 'hidden.exe'; $m['700'] = 'short.exe'; $m } -ParameterFilter { $Source -eq 'Wmi' }
         Mock Get-PlProcessIdSet { $m = New-PlMap; $m['4'] = 'System'; $m['100'] = 'explorer'; $m } -ParameterFilter { $Source -eq 'Process' }
+        Mock Test-PlProcessHidden { $true }
         $items = @(Get-PlHideRootkit)
         # 700 is in both WMI reads too, so it counts; a process seen in one read only does not (see below).
         @($items | ForEach-Object { $_.Name }) | Should -Be @('hidden.exe (PID 666)', 'short.exe (PID 700)')
+        # Read again by its id, 700 has ended (1.27.0): it started after the first read and ended before the last.
+        Mock Test-PlProcessHidden { $ProcessId -ne '700' }
+        @(@(Get-PlHideRootkit) | ForEach-Object { $_.Name }) | Should -Be @('hidden.exe (PID 666)')
+        Should -Invoke Test-PlProcessHidden -ParameterFilter { $ProcessId -eq '700' -and $Name -eq 'short.exe' }
         $script:WmiRead = 0
         Mock Get-PlProcessIdSet { $script:WmiRead++; $m = New-PlMap; $m['100'] = 'explorer.exe'; if ($script:WmiRead -eq 1) { $m['700'] = 'short.exe' }; $m } -ParameterFilter { $Source -eq 'Wmi' }
         @(Get-PlHideRootkit).Count | Should -Be 0
+    }
+    It 'reads a process again by its id before calling it hidden: <How>' -ForEach @(
+        @{ How = 'this PowerShell lists it now'; Ps = $true; Wmi = 'x.exe'; Fail = $false; Want = $false }
+        @{ How = 'it has ended'; Ps = $false; Wmi = ''; Fail = $false; Want = $false }
+        @{ How = 'its id now has another process'; Ps = $false; Wmi = 'other.exe'; Fail = $false; Want = $false }
+        @{ How = 'WMI still lists it and this PowerShell does not'; Ps = $false; Wmi = 'X.EXE'; Fail = $false; Want = $true }
+        @{ How = 'the WMI read fails'; Ps = $false; Wmi = ''; Fail = $true; Want = $true }
+    ) {
+        $script:PsHas = $Ps; $script:WmiName = $Wmi; $script:WmiFail = $Fail
+        Mock Get-Process { if ($script:PsHas) { [pscustomobject]@{ Id = 700; ProcessName = 'x' } } }
+        Mock Get-CimInstance { if ($script:WmiFail) { throw 'RPC server unavailable' }; if ($script:WmiName) { [pscustomobject]@{ ProcessId = 700; Name = $script:WmiName } } } -ParameterFilter { $ClassName -eq 'Win32_Process' }
+        Test-PlProcessHidden -ProcessId '700' -Name 'x.exe' | Should -Be $Want
+        if (-not $Ps) { Should -Invoke Get-CimInstance -Times 1 -Exactly -ParameterFilter { $Filter -eq 'ProcessId = 700' } }
+        else { Should -Invoke Get-CimInstance -Times 0 -Exactly -ParameterFilter { $ClassName -eq 'Win32_Process' } }
+    }
+    It 'takes no process id that is not a number' {
+        Mock Get-Process { throw 'not reached' }
+        Test-PlProcessHidden -ProcessId 'x' -Name 'a.exe' | Should -BeFalse
     }
     It 'flags a connection of a process that no list shows, read twice' {
         Mock Test-PlRegKey { $false }
