@@ -3972,3 +3972,299 @@ Describe 'Signed copies, the 64-bit restart and application control (1.26.5)' {
         (Test-PlAppControl -Check $null -Inventory $null).Current | Should -BeLike '*AppLocker: Exe=Enabled, Script=AuditOnly'
     }
 }
+Describe 'The user whose settings Palisade reads and changes, and -FailOn (1.28.0)' -Tag 'Windows' -Skip:($env:OS -ne 'Windows_NT') {
+    BeforeAll {
+        $script:SavedTarget = $script:Pl.TargetUserSid
+        $script:SavedAdmin = $script:Pl.IsAdmin
+        $script:SavedJournal = $script:Pl.JournalPath
+        function Set-TestUser {
+            <# The account Palisade runs as, and the console user when that is another account. #>
+            param([string]$Running = 'S-1-5-21-11-22-33-1001', [string]$Target = $null)
+            $script:Pl.TargetUserSid = $Target
+            $script:PlUserFolders = $null
+            $script:TestOs = [pscustomobject]@{
+                ComputerName = 'TESTPC'; Build = 26100; Ubr = 1000; DisplayVersion = '24H2'; EditionId = 'Enterprise'; Family = 'Enterprise'
+                Caption = 'Test'; ProductType = 1; Arch = 'AMD64'; DomainJoined = $false; Domain = ''; EntraJoined = $false; MdmEnrolled = $false
+                ConsoleUser = ''; CurrentUser = 'TESTPC\admin'; CurrentUserSid = $Running; RemoteDesktop = $false; RemotePS = $false
+                IsAdmin = $true; PSVersion = '5.1'; PSEdition = 'Desktop'; LastBoot = $null; Release = $null; FactErrors = ''; IsVirtualMachine = $false
+            }
+        }
+        function Get-UserRow {
+            param([object[]]$Items, [switch]$Machine)
+            if ($Machine) { return @($Items | Where-Object { [string](Get-PlField $_.Target 'path') -like 'HKLM\*' }) }
+            return @($Items | Where-Object { [string](Get-PlField $_.Target 'path') -like 'HKCU\*' })
+        }
+    }
+    BeforeEach {
+        Set-TestUser
+        Mock Get-PlOsInfo { $script:TestOs }
+    }
+    AfterAll {
+        $script:Pl.TargetUserSid = $script:SavedTarget
+        $script:Pl.IsAdmin = $script:SavedAdmin
+        $script:Pl.JournalPath = $script:SavedJournal
+        $script:PlUserFolders = $null
+    }
+
+    It 'has no user to read as SYSTEM, LOCAL SERVICE or NETWORK SERVICE with nobody at the console, and one in every other case' {
+        foreach ($sid in @('S-1-5-18', 'S-1-5-19', 'S-1-5-20')) {
+            Set-TestUser -Running $sid
+            Test-PlNoUser | Should -BeTrue -Because $sid
+            Get-PlUserFolder -Name ApplicationData | Should -BeExactly '' -Because $sid
+            Set-TestUser -Running $sid -Target 'S-1-5-21-11-22-33-1002'
+            Test-PlNoUser | Should -BeFalse -Because ($sid + ' with someone at the console')
+            Get-PlUserHiveSid | Should -BeExactly 'S-1-5-21-11-22-33-1002'
+        }
+        Set-TestUser
+        Test-PlNoUser | Should -BeFalse
+        Get-PlUserHiveSid | Should -BeExactly 'S-1-5-21-11-22-33-1001'
+        Test-PlServiceAccountSid -Sid 'S-1-5-21-18' | Should -BeFalse
+        Test-PlServiceAccountSid -Sid 'S-1-5-180' | Should -BeFalse
+    }
+
+    It 'takes the folders of the account Palisade runs as from Windows when that account is the user' {
+        Get-PlUserFolder -Name ApplicationData | Should -BeExactly ([Environment]::GetFolderPath('ApplicationData').TrimEnd('\'))
+        Get-PlUserFolder -Name Startup | Should -BeExactly ([Environment]::GetFolderPath('Startup').TrimEnd('\'))
+        Expand-PlUserEnv -Text '%APPDATA%\x.exe' | Should -BeExactly '%APPDATA%\x.exe'
+        Expand-PlEnv '%APPDATA%\x.exe' | Should -BeExactly ([Environment]::ExpandEnvironmentVariables('%APPDATA%\x.exe'))
+    }
+
+    It 'reads the folders of the console user from their own hive, not those of the account Palisade runs as' {
+        Set-TestUser -Target 'S-1-5-21-11-22-33-1002'
+        $usf = 'HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders'
+        $sf = 'HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Shell Folders'
+        $script:Reg = @{
+            'HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\S-1-5-21-11-22-33-1002|ProfileImagePath' = '%SystemDrive%\Users\alice'
+            ($usf + '|AppData') = '%USERPROFILE%\AppData\Roaming'
+            ($usf + '|Local AppData') = '%userprofile%\AppData\Local'
+            ($usf + '|Startup') = '%APPDATA%\Microsoft\Windows\Start Menu\Programs\Startup'
+            ($usf + '|Personal') = '%HOMEDRIVE%%HOMEPATH%\Documents'
+            ($sf + '|Personal') = 'D:\Docs\alice'
+            ($usf + '|Desktop') = 'E:\Desktops\alice\'
+        }
+        Mock Get-PlRegValue { if ($script:Reg.ContainsKey($Path + '|' + $Name)) { $script:Reg[$Path + '|' + $Name] } else { $Default } }
+        $prof = [Environment]::ExpandEnvironmentVariables('%SystemDrive%') + '\Users\alice'
+        Get-PlUserFolder -Name UserProfile | Should -BeExactly $prof
+        Get-PlUserFolder -Name ApplicationData | Should -BeExactly ($prof + '\AppData\Roaming')
+        Get-PlUserFolder -Name LocalApplicationData | Should -BeExactly ($prof + '\AppData\Local')
+        Get-PlUserFolder -Name Startup | Should -BeExactly ($prof + '\AppData\Roaming\Microsoft\Windows\Start Menu\Programs\Startup')
+        # A variable of whoever runs Palisade (%HOMEPATH%) is not that user's: the path Explorer keeps for them instead
+        Get-PlUserFolder -Name MyDocuments | Should -BeExactly 'D:\Docs\alice'
+        Get-PlUserFolder -Name Desktop | Should -BeExactly 'E:\Desktops\alice'
+        # Set nowhere: where Windows puts it
+        Get-PlUserFolder -Name Programs | Should -BeExactly ($prof + '\AppData\Roaming\Microsoft\Windows\Start Menu\Programs')
+        # A command in that user's Run key runs from their folders
+        Expand-PlEnv '"%LOCALAPPDATA%\Temp\x.exe" /s %SystemRoot%' | Should -BeExactly ('"' + $prof + '\AppData\Local\Temp\x.exe" /s ' + $env:SystemRoot)
+        Expand-PlEnv '%TEMP%\y.cmd' | Should -BeExactly ($prof + '\AppData\Local\Temp\y.cmd')
+        Expand-PlEnv '%UserProfile%\z.exe' | Should -BeExactly ($prof + '\z.exe')
+        # A SID without a profile: no folder, rather than one of somebody else
+        Set-TestUser -Target 'S-1-5-21-11-22-33-1003'
+        Get-PlUserFolder -Name ApplicationData | Should -BeExactly ''
+        Expand-PlEnv '%APPDATA%\w.exe' | Should -BeExactly ([Environment]::ExpandEnvironmentVariables('%APPDATA%\w.exe'))
+    }
+
+    It 'neither judges nor changes a per-user setting with nobody at the console, and says why' {
+        Set-TestUser -Running 'S-1-5-18'
+        Mock Get-PlRegState { [pscustomobject]@{ Exists = $false; KeyExists = $false; Type = $null; Data = $null } }
+        Mock Get-PlSidAccountName { 'NT AUTHORITY\SYSTEM' } -ParameterFilter { $Sid -eq 'S-1-5-18' }
+        foreach ($id in @('LOCK-SHELLEXT', 'MSB-U10000')) {
+            $a = Test-PlApplies -Check (Get-PlCheckById $id)
+            $a.Applies | Should -BeFalse -Because $id
+            $a.Reason | Should -BeLike 'Palisade runs as NT AUTHORITY\SYSTEM and nobody is signed in at the console, so there is no user whose per-user settings it could read*' -Because $id
+        }
+        # A check with settings of the PC too is judged and changed on those
+        $m = Get-PlCheckById 'LOCK-RUNLIST'
+        (Test-PlApplies -Check $m).Applies | Should -BeTrue
+        $ts = @(Get-PlCheckTargets -Check $m)
+        $ts.Count | Should -Be 1
+        [string]$ts[0].path | Should -BeLike 'HKLM\*'
+        $plan = @(New-PlPlan -CheckIds @('LOCK-RUNLIST', 'LOCK-SHELLEXT') -Mode Recommended)
+        @(Get-UserRow -Items $plan).Count | Should -Be 0
+        @(Get-UserRow -Items $plan -Machine).Count | Should -Be 1
+        # Someone at the console: their settings
+        Set-TestUser -Running 'S-1-5-18' -Target 'S-1-5-21-11-22-33-1002'
+        (Test-PlApplies -Check (Get-PlCheckById 'LOCK-SHELLEXT')).Applies | Should -BeTrue
+        @(Get-PlCheckTargets -Check $m).Count | Should -Be 2
+    }
+
+    It 'records whose per-user setting a change was, and restores it only into the settings of that user' {
+        Set-TestUser -Target 'S-1-5-21-11-22-33-1002'
+        $script:Pl.IsAdmin = $true
+        $script:Pl.JournalPath = Join-Path $TestDrive ('user-' + [guid]::NewGuid().ToString('N') + '.jsonl')
+        Mock Test-PlTrustedOwner { $true }
+        Mock Get-PlSidAccountName { 'TESTPC\u' + $Sid.Split('-')[-1] }
+        $script:Store = @{}
+        Mock Get-PlRegState { $k = $Path + '|' + $Name; if ($script:Store.ContainsKey($k)) { $script:Store[$k] } else { [pscustomobject]@{ Exists = $false; KeyExists = $true; Type = $null; Data = $null } } }
+        Mock Set-PlRegState {
+            $k = $Path + '|' + $Name
+            if (-not [bool](Get-PlField $Desired 'Exists' $true)) { $script:Store[$k] = [pscustomobject]@{ Exists = $false; KeyExists = $true; Type = $null; Data = $null }; return }
+            $script:Store[$k] = [pscustomobject]@{ Exists = $true; KeyExists = $true; Type = [string](Get-PlField $Desired 'Type'); Data = (Get-PlField $Desired 'Data') }
+        }
+        $plan = @(New-PlPlan -CheckIds @('LOCK-RUNLIST') -Mode Recommended)
+        $plan.Count | Should -Be 2
+        (Get-UserRow -Items $plan)[0].Note | Should -BeLike '*Per-user setting, applied to the settings of TESTPC\u1002.*'
+        (Invoke-PlPlan -Items $plan -Label 'u1002').Applied | Should -Be 2
+        # The same per-user setting for the next user at the console (the stand-in registry has one HKCU)
+        Set-TestUser -Target 'S-1-5-21-11-22-33-1004'
+        $script:Store.Remove('HKCU\Software\Microsoft\Windows\CurrentVersion\Policies\Explorer|DisableCurrentUserRun')
+        $p2 = @(New-PlPlan -CheckIds @('LOCK-RUNLIST') -Mode Recommended | Where-Object { $_.CanApply -and $_.Include })
+        (Invoke-PlPlan -Items $p2 -Label 'u1004').Applied | Should -Be 1
+        $recs = @((Read-PlJournal -Path $script:Pl.JournalPath).Records)
+        $recs.Count | Should -Be 3
+        @($recs | Where-Object { [string]$_.Entry.target.path -like 'HKCU\*' } | ForEach-Object { [string]$_.Entry.userSid }) | Should -Be @('S-1-5-21-11-22-33-1002', 'S-1-5-21-11-22-33-1004')
+        @($recs | Where-Object { [string]$_.Entry.target.path -like 'HKLM\*' -and $null -ne $_.Entry.PSObject.Properties['userSid'] }).Count | Should -Be 0
+        # Each user's change is restored into that user's settings, and only while that user is the one Palisade reads
+        $r = @(New-PlPlanFromJournal -Records $recs -Mode Restore)
+        $r.Count | Should -Be 3
+        $u = @(Get-UserRow -Items $r)
+        $u.Count | Should -Be 2
+        $other = @($u | Where-Object { -not $_.CanApply })
+        $other.Count | Should -Be 1
+        $other[0].Note | Should -BeExactly 'A per-user setting of TESTPC\u1002. Palisade now reads and writes those of TESTPC\u1004. Restore it while TESTPC\u1002 is signed in at the console, or in the session of TESTPC\u1002'
+        @($u | Where-Object { $_.CanApply }).Count | Should -Be 1
+        (Get-UserRow -Items $r -Machine)[0].CanApply | Should -BeTrue
+        Set-TestUser -Target 'S-1-5-21-11-22-33-1002'
+        @(Get-UserRow -Items @(New-PlPlanFromJournal -Records $recs -Mode Restore) | Where-Object { -not $_.CanApply }).Count | Should -Be 1
+        Set-TestUser -Running 'S-1-5-18'
+        $s = @(Get-UserRow -Items @(New-PlPlanFromJournal -Records $recs -Mode Restore))
+        @($s | Where-Object { -not $_.CanApply }).Count | Should -Be 2
+        $s[0].Note | Should -BeLike '*Palisade now reads and writes those of nobody, as nobody is signed in at the console.*'
+        # A replay is a deliberate change of the settings Palisade reads now, as it was before 1.28.0
+        Set-TestUser -Target 'S-1-5-21-11-22-33-1004'
+        @(Get-UserRow -Items @(New-PlPlanFromJournal -Records $recs -Mode Replay) | Where-Object { $_.Note -like 'A per-user setting of*' }).Count | Should -Be 0
+    }
+
+    It 'restores an entry written before 1.28.0, which names no user, as it did' {
+        Set-TestUser -Target 'S-1-5-21-11-22-33-1004'
+        Mock Test-PlTrustedOwner { $true }
+        Mock Get-PlTargetState { [pscustomobject]@{ Exists = $true; KeyExists = $true; Type = 'DWord'; Data = 1 } }
+        $t = [pscustomobject]@{ kind = 'Registry'; path = 'HKCU\Software\Microsoft\Windows\CurrentVersion\Policies\Explorer'; name = 'DisableCurrentUserRun'; type = 'DWord' }
+        $e = [ordered]@{ v = 1; id = [guid]::NewGuid().ToString(); batch = 'b'; time = '2026-01-01T00:00:00Z'; computer = 'TESTPC'; action = 'Harden'; kind = 'Registry'; key = (Get-PlTargetKey $t); location = 'x'; target = $t; before = @{ Exists = $false }; after = @{ Exists = $true; Type = 'DWord'; Data = 1 }; result = 'Applied'; changed = $true; reversible = $true; checkId = 'LOCK-RUNLIST' }
+        $rec = [pscustomobject]@{ Line = 1; Trusted = $true; Entry = (ConvertFrom-Json -InputObject (ConvertTo-Json -InputObject $e -Depth 8 -Compress)); Hash = '' }
+        $p = @(New-PlPlanFromJournal -Records @($rec) -Mode Restore)
+        $p.Count | Should -Be 1
+        $p[0].CanApply | Should -BeTrue
+    }
+
+    It 'names on the checks of per-user startup places the people whose registry was not read' {
+        Set-TestUser -Target 'S-1-5-21-11-22-33-1002'
+        $script:Pl.IsAdmin = $true
+        Mock Get-PlRegSubKeyNames { @('S-1-5-18', 'S-1-5-21-11-22-33-1002', 'S-1-5-21-11-22-33-1003', 'S-1-5-21-11-22-33-1004', 'S-1-5-21-11-22-33-1005.bak', 'S-1-12-1-5-6-7-8') } -ParameterFilter { $Path -like '*\ProfileList' }
+        Mock Get-PlRegSubKeyNames { @('.DEFAULT', 'S-1-5-18', 'S-1-5-21-11-22-33-1002', 'S-1-5-21-11-22-33-1004', 'S-1-5-21-11-22-33-1004_Classes') } -ParameterFilter { $Path -eq 'HKU\' }
+        Mock Get-PlSidAccountName { 'TESTPC\u' + $Sid.Split('-')[-1] }
+        $script:Pl.InvNotes = (New-PlMap)
+        Add-PlOtherUsersNote
+        foreach ($id in @('PERS-RUNKEYS', 'PERS-ASEP', 'PERS-COM')) {
+            $n = @($script:Pl.InvNotes[$id])
+            $n.Count | Should -Be 1 -Because $id
+            $n[0] | Should -BeExactly 'The per-user places in the registry were read for TESTPC\u1002. Not read: those of TESTPC\u1003 (not signed in), TESTPC\u1004 (signed in in another session), TESTPC\u8 (not signed in). Palisade reads the registry of one user, and Windows loads the registry of a person only while they are signed in. The Startup folders of every profile were read.' -Because $id
+        }
+        $script:Pl.IsAdmin = $false
+        $script:Pl.InvNotes = (New-PlMap)
+        Add-PlOtherUsersNote
+        @($script:Pl.InvNotes['PERS-RUNKEYS'])[0] | Should -BeLike '*Run Palisade elevated to read the Startup folders of every profile too.'
+        # The only person with a profile: nothing to say
+        Mock Get-PlRegSubKeyNames { @('S-1-5-18', 'S-1-5-21-11-22-33-1002') } -ParameterFilter { $Path -like '*\ProfileList' }
+        $script:Pl.InvNotes = (New-PlMap)
+        Add-PlOtherUsersNote
+        $script:Pl.InvNotes.ContainsKey('PERS-RUNKEYS') | Should -BeFalse
+        # Nobody at the console: whose registry was read is said even then
+        Set-TestUser -Running 'S-1-5-18'
+        Mock Get-PlSidAccountName { 'NT AUTHORITY\SYSTEM' } -ParameterFilter { $Sid -eq 'S-1-5-18' }
+        $script:Pl.InvNotes = (New-PlMap)
+        Add-PlOtherUsersNote
+        @($script:Pl.InvNotes['PERS-RUNKEYS'])[0] | Should -BeLike 'Nobody is signed in at the console, so the per-user places read in the registry are those of NT AUTHORITY\SYSTEM, an account no person signs in with. Not read: those of TESTPC\u1002 (signed in in another session).*'
+    }
+
+    It 'reads the Startup folder of every profile, and moves a file only out of one of those' {
+        $a = Join-Path $TestDrive 'Users\a'
+        $b = Join-Path $TestDrive 'Users\b'
+        $sa = Join-Path $a 'AppData\Roaming\Microsoft\Windows\Start Menu\Programs\Startup'
+        New-Item -ItemType Directory -Path $sa -Force | Out-Null
+        New-Item -ItemType Directory -Path $b -Force | Out-Null
+        Mock Get-PlProfileDirs { @($a, $b) }
+        $f = @(Get-PlStartupFolders)
+        $f | Should -Contain $sa
+        $f | Should -Contain ([Environment]::GetFolderPath('CommonStartup').TrimEnd('\'))
+        @($f | Where-Object { $_ -like ($b + '\*') }).Count | Should -Be 0
+        Get-PlStartupFileRefusal -Path (Join-Path $sa 'x.cmd') | Should -BeExactly ''
+        Get-PlStartupFileRefusal -Path (Join-Path $b 'x.cmd') | Should -BeExactly 'The file is not directly inside a Startup folder of this PC or of a person with a profile on it.'
+    }
+
+    It 'takes -FailOn with -NoGui only' {
+        $r = Get-PlRunMode -Bound @{ NoGui = [switch]$true; FailOn = 'High' }
+        $r.Mode | Should -Be 'Headless'
+        @($r.Ignored).Count | Should -Be 0
+        @((Get-PlRunMode -Bound @{ FailOn = 'High' }).Ignored) | Should -Be @('FailOn')
+        @((Get-PlRunMode -Bound @{ Profile = 'essential'; FailOn = 'High' }).Ignored) | Should -Be @('FailOn')
+    }
+
+    It 'ends a scan with -FailOn on a last line that names the failed checks of that severity or above' {
+        $res = @(
+            [pscustomobject]@{ Id = 'B-1'; Status = 'Fail'; Severity = 'Medium' }
+            [pscustomobject]@{ Id = 'A-1'; Status = 'Fail'; Severity = 'Critical' }
+            [pscustomobject]@{ Id = 'C-1'; Status = 'Pass'; Severity = 'Critical' }
+            [pscustomobject]@{ Id = 'D-1'; Status = 'NeedsAdmin'; Severity = 'High' }
+            [pscustomobject]@{ Id = 'E-1'; Status = 'Fail'; Severity = 'Info' }
+        )
+        $h = Get-PlFailOnSummary -Results $res -FailOn High
+        $h.Count | Should -Be 1
+        $h.Line | Should -BeExactly ('Palisade {0}: 1 check of High severity or above fails: A-1 (Critical) (5 checks scanned; 1 not evaluated).' -f $script:PlVersion)
+        (@((Get-PlFailOnSummary -Results $res -FailOn Medium).Ids) -join ',') | Should -BeExactly 'A-1,B-1'
+        (Get-PlFailOnSummary -Results $res -FailOn Low).Count | Should -Be 2
+        $any = Get-PlFailOnSummary -Results $res -FailOn Any
+        $any.Count | Should -Be 3
+        $any.Line | Should -BeExactly ('Palisade {0}: 3 checks of any severity fail: A-1 (Critical), B-1 (Medium), E-1 (Info) (5 checks scanned; 1 not evaluated).' -f $script:PlVersion)
+        $none = Get-PlFailOnSummary -Results @($res[2]) -FailOn Critical
+        $none.Count | Should -Be 0
+        $none.Line | Should -BeExactly ('Palisade {0}: no check of Critical severity or above fails (1 check scanned).' -f $script:PlVersion)
+        $many = Get-PlFailOnSummary -Results @(1..30 | ForEach-Object { [pscustomobject]@{ Id = ('X-{0:D2}' -f $_); Status = 'Fail'; Severity = 'High' } }) -FailOn High
+        $many.Count | Should -Be 30
+        $many.Line | Should -BeLike '*X-25 (High), and 5 more (30 checks scanned).'
+        $many.Line.Length | Should -BeLessThan 2048
+    }
+}
+Describe 'The root store of the console user, read from their hive (1.28.0)' -Tag 'Windows' -Skip:($env:OS -ne 'Windows_NT') {
+    BeforeAll {
+        # A certificate made in memory, never put in a store.
+        $rsa = [System.Security.Cryptography.RSA]::Create(2048)
+        $req = New-Object System.Security.Cryptography.X509Certificates.CertificateRequest -ArgumentList @('CN=Palisade test root', $rsa, [System.Security.Cryptography.HashAlgorithmName]::SHA256, [System.Security.Cryptography.RSASignaturePadding]::Pkcs1)
+        $script:TestCert = $req.CreateSelfSigned([DateTimeOffset]::UtcNow.AddDays(-1), [DateTimeOffset]::UtcNow.AddDays(1))
+        function New-TestBlob {
+            <# Properties as Windows writes them: id, reserved 1, length, data. #>
+            param([object[]]$Props)
+            $ms = New-Object System.IO.MemoryStream
+            foreach ($p in $Props) {
+                $d = [byte[]]$p[1]
+                foreach ($n in @([uint32]$p[0], [uint32]1, [uint32]$d.Length)) { $b = [BitConverter]::GetBytes($n); $ms.Write($b, 0, 4) }
+                $ms.Write($d, 0, $d.Length)
+            }
+            return , $ms.ToArray()
+        }
+    }
+    It 'takes the certificate from property 32 of the blob, after the properties before it' {
+        $der = $script:TestCert.RawData
+        $blob = New-TestBlob -Props @(@(3, [byte[]](1..20)), @(15, [byte[]](1..16)), @(32, $der))
+        $c = ConvertFrom-PlCertBlob -Blob $blob
+        $c.Thumbprint | Should -BeExactly $script:TestCert.Thumbprint
+        $c.Subject | Should -BeExactly 'CN=Palisade test root'
+    }
+    It 'returns nothing for a blob without a certificate, a cut one, or none' {
+        ConvertFrom-PlCertBlob -Blob (New-TestBlob -Props (, @(3, [byte[]](1..20)))) | Should -BeNullOrEmpty
+        $cut = New-TestBlob -Props (, @(32, $script:TestCert.RawData))
+        ConvertFrom-PlCertBlob -Blob ([byte[]]$cut[0..($cut.Length - 10)]) | Should -BeNullOrEmpty
+        ConvertFrom-PlCertBlob -Blob ([byte[]](New-TestBlob -Props (, @(32, [byte[]](1..40))))) | Should -BeNullOrEmpty
+        ConvertFrom-PlCertBlob -Blob $null | Should -BeNullOrEmpty
+    }
+    It 'reads every certificate of the store under its key, and says which blob held none' {
+        $script:Blobs = @{ 'AAAA' = (New-TestBlob -Props (, @(32, $script:TestCert.RawData))); 'BBBB' = (New-TestBlob -Props (, @(3, [byte[]](1..20)))) }
+        $k = 'HKCU\Software\Microsoft\SystemCertificates\Root\Certificates'
+        Mock Get-PlRegSubKeyNames { @('AAAA', 'BBBB') } -ParameterFilter { $Path -eq 'HKCU\Software\Microsoft\SystemCertificates\Root\Certificates' }
+        Mock Get-PlRegValue { $script:Blobs[$Path.Split('\')[-1]] } -ParameterFilter { $Name -eq 'Blob' }
+        Mock Write-PlLog { return }
+        $c = @(Get-PlRegCertificates -Path $k)
+        $c.Count | Should -Be 1
+        $c[0].Thumbprint | Should -BeExactly $script:TestCert.Thumbprint
+        Should -Invoke Write-PlLog -Times 1 -Exactly -ParameterFilter { $Message -like '*\BBBB: no certificate could be read from its Blob value' }
+    }
+}

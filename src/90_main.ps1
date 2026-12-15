@@ -167,7 +167,13 @@ if ($run.Mode -ne 'Gui') {
                 Write-PlCliError ('Unknown report section(s): {0}. Give All, Checks, Inventory, a check category ({1}) or a part of the inventory ({2}).' -f (@($scope.Unknown) -join ', '), (@($parts | Where-Object { $_.Group -eq 'Checks' } | ForEach-Object { $_.Id }) -join ', '), (@($parts | Where-Object { $_.Group -eq 'Inventory' } | ForEach-Object { $_.Id }) -join ', '))
                 exit 1
             }
-            $null = Invoke-PlHeadless -OutputPath $OutputPath -SkipInventory:$SkipInventory -CheckIds $ids -Formats $fmt.Formats -Scope $scope
+            $scan = Invoke-PlHeadless -OutputPath $OutputPath -SkipInventory:$SkipInventory -CheckIds $ids -Formats $fmt.Formats -Scope $scope
+            # 1.28.0: -FailOn ends with 4 when a check of that severity or above failed, after a last line that says which.
+            if ($FailOn) {
+                $fo = Get-PlFailOnSummary -Results @($scan.Results) -FailOn $FailOn
+                Write-Host $fo.Line
+                if ($fo.Count -gt 0) { exit 4 }
+            }
             exit 0
         }
         if ($run.Mode -eq 'Journal') {

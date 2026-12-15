@@ -170,9 +170,10 @@ function Get-PlPlanNote {
         $p = [string](Get-PlField $Target 'path')
         if ($p -match '(?i)\\Policies\\' -and ($os.DomainJoined -or $os.MdmEnrolled)) { $notes.Add('Policy key on a managed device: Group Policy or MDM may overwrite this at the next refresh.') }
         if ($p -match '^(?i)HKCU\\') {
-            $who = $script:Pl.TargetUserSid
+            # 1.28.0: named, not the SID of the console user or "the current user".
+            $who = Get-PlSidAccountName -Sid (Get-PlUserHiveSid)
             if (-not $who) { $who = 'the current user' }
-            $notes.Add('Per-user setting, applied to ' + $who + '.')
+            $notes.Add('Per-user setting, applied to the settings of ' + $who + '.')
         }
     }
     if ($kind -eq 'MpPref' -or $kind -eq 'MpAsr') { $notes.Add('Tamper Protection or Intune/GPO can silently reject local Defender changes; the result is verified after applying.') }
@@ -1081,12 +1082,17 @@ function New-PlPlanFromJournal {
     foreach ($r in $ordered) {
         $k = [string]$r.Entry.key
         if (-not $k) { continue }
+        # 1.28.0: a per-user setting is a setting of each user it was changed for, so each keeps its own entry.
+        $us = [string](Get-PlField $r.Entry 'userSid' '')
+        if ($us) { $k += '|' + $us.ToUpperInvariant() }
         if ($Mode -eq 'Restore') { if (-not $byKey.Contains($k)) { $byKey[$k] = $r } }
         else { $byKey[$k] = $r }
     }
     $fileName = ''
     if ($SourceFile) { $fileName = [System.IO.Path]::GetFileName($SourceFile) }
     $own = Test-PlOwnJournal -Path $SourceFile
+    $hiveSid = ''
+    if (-not (Test-PlNoUser)) { $hiveSid = Get-PlUserHiveSid }
     $left = 0
     $items = New-Object System.Collections.Generic.List[object]
     foreach ($k in $byKey.Keys) {
@@ -1138,7 +1144,14 @@ function New-PlPlanFromJournal {
         # An intact entry of this computer's own journal: what Palisade itself recorded here.
         $ownEntry = ($own -and [bool]$r.Trusted -and [string]::Equals([string](Get-PlField $e 'computer' ''), [string](Get-PlOsInfo).ComputerName, [StringComparison]::OrdinalIgnoreCase))
         $skip = ''
-        if ($Mode -eq 'Restore' -and -not [bool](Get-PlField $e 'reversible' $true)) { $skip = 'Original change is not reversible' }
+        $us = [string](Get-PlField $e 'userSid' '')
+        if ($Mode -eq 'Restore' -and $us -and (Test-PlUserTarget -Target $t) -and -not [string]::Equals($us, $hiveSid, [StringComparison]::OrdinalIgnoreCase)) {
+            # 1.28.0: written back only into the hive it was taken from, never into the settings of whoever is signed in now.
+            $nowName = 'nobody, as nobody is signed in at the console'
+            if ($hiveSid) { $nowName = Get-PlSidAccountName -Sid $hiveSid }
+            $skip = ('A per-user setting of {0}. Palisade now reads and writes those of {1}. Restore it while {0} is signed in at the console, or in the session of {0}' -f (Get-PlSidAccountName -Sid $us), $nowName)
+        }
+        elseif ($Mode -eq 'Restore' -and -not [bool](Get-PlField $e 'reversible' $true)) { $skip = 'Original change is not reversible' }
         elseif ($Mode -eq 'Restore' -and $res -eq 'Failed' -and -not [bool](Get-PlField $e 'changed' $false)) { $skip = 'Original change failed; nothing to restore' }
         elseif ([string](Get-PlField $desired 'Data') -eq '<redacted>') { $skip = 'Value was redacted in the journal' }
         elseif (($kind -in @('Service', 'Task', 'FwRule', 'LocalUser', 'Feature')) -and -not [bool](Get-PlField $desired 'Exists' $true)) { $skip = "Palisade cannot create or delete a $kind" }
@@ -1436,6 +1449,9 @@ function Invoke-PlPlan {
             trusted      = [bool]$it.Trusted
             restoredFrom = $it.EntryId
         }
+        # 1.28.0: whose per-user setting this is. HKCU in the target is the hive of the console user, or of the
+        # account Palisade ran as, so the journal alone did not say whose setting a restore would write back.
+        if (Test-PlUserTarget -Target $t) { $entry['userSid'] = Get-PlUserHiveSid }
         try {
             $h = Add-PlJournalEntry -Entry $entry
             $records.Add([pscustomobject]@{ Line = 0; Trusted = $true; Entry = (ConvertFrom-PlJson -Json (ConvertTo-PlJson -InputObject $entry -Compress)); Hash = $h })

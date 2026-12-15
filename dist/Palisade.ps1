@@ -69,7 +69,8 @@
 
     Exit codes: 0 done (or preview only, or nothing to apply, or -Apply -WhatIf), 1 usage or input
     error, 2 a change failed, did not take effect, was skipped or could not be written to the journal,
-    3 -Apply without administrator rights (also when nothing would change). The window sets none.
+    3 -Apply without administrator rights (also when nothing would change), 4 a scan with -FailOn found a
+    failed check of that severity or above. The window sets none.
 
 .PARAMETER NoGui
     Run a headless scan and write reports to -OutputPath (HTML, CSV and JSON unless -ReportFormat names
@@ -93,6 +94,12 @@
     Headless mode: the formats of the report, one or more of Html, Markdown, Text, Csv and Json, separated by
     commas (Html, Csv and Json when not given). Csv also writes the inventory and the audit policy to files
     of their own.
+
+.PARAMETER FailOn
+    Headless mode: end with exit code 4 when a check of this severity or above fails, and write a last line
+    that says how many did and which: Critical, High, Medium, Low or Any (every failed check). For a tool that
+    acts on the exit code, such as an Intune remediation, whose detection script would end with 4 when
+    Palisade does. Without it a scan ends with 0, whatever it found.
 
 .PARAMETER ReportSection
     Headless mode: write a report of these parts only, and scan only what they need. A part is a check
@@ -273,7 +280,7 @@
     Show the version, the build, the SHA-256 of the file and where the journal and the reports are kept.
 
 .NOTES
-    Version : 1.27.0
+    Version : 1.28.0
     Copyright (c) 2026 TRUValue Information Security
     License : MIT License
     Website : https://truv.is
@@ -328,7 +335,9 @@ param(
     [switch]$About,
     [switch]$EngineOnly,
     [string[]]$ReportFormat,
-    [string[]]$ReportSection
+    [string[]]$ReportSection,
+    [ValidateSet('Critical', 'High', 'Medium', 'Low', 'Any')]
+    [string]$FailOn
 )
 function Get-PlLanguageModeRefusal {
     param([string]$Mode, [string]$Lockdown = '', [switch]$Engine)
@@ -370,7 +379,7 @@ if ($PSVersionTable.PSEdition -ne 'Core' -and $env:PSModulePath) {
     $plModulePath = Get-PlDesktopModulePath -Path $env:PSModulePath -ShellHome $PSHOME
     if ($plModulePath -ne $env:PSModulePath) { $script:PlModulePathWas = $env:PSModulePath; $env:PSModulePath = $plModulePath }
 }
-$script:PlVersion = '1.27.0'
+$script:PlVersion = '1.28.0'
 $script:PlToolName = 'Palisade'
 $script:PlCompany = 'TRUValue Information Security'
 $script:PlCopyrightYear = '2026'
@@ -7036,12 +7045,12 @@ function Get-PlRunMode {
         if ($given['Restore'] -or $given['Replay']) { $uses += @('Batch', 'JournalPath', 'AllowUntrusted') }
         if ($sources.Count -gt 1) { $err = ('Give one change at a time: {0} were all given.' -f (@($sources | ForEach-Object { '-' + $_ }) -join ', ')) }
     }
-    elseif ($given['NoGui']) { $mode = 'Headless'; $uses = @('NoGui', 'OutputPath', 'SkipInventory', 'Check', 'ReportFormat', 'ReportSection') }
+    elseif ($given['NoGui']) { $mode = 'Headless'; $uses = @('NoGui', 'OutputPath', 'SkipInventory', 'Check', 'ReportFormat', 'ReportSection', 'FailOn') }
     else { $mode = 'Gui'; $uses = @('NoElevate', 'Theme') }
     $all = @('NoGui', 'OutputPath', 'ListChecks', 'Format', 'SkipInventory', 'NoElevate', 'Snapshot', 'CompareTo', 'Profile', 'Check', 'Mode',
         'Toggle', 'ToggleOff', 'InventoryAction', 'Restore', 'Replay', 'Batch', 'JournalPath', 'AllowUntrusted', 'Include', 'Exclude', 'Apply',
         'RestorePoint', 'ListProfiles', 'ListToggles', 'ListInventory', 'Journal', 'ExportJournal', 'SaveProfile', 'ProfileName', 'ProfileDescription', 'About', 'Theme',
-        'ReportFormat', 'ReportSection')
+        'ReportFormat', 'ReportSection', 'FailOn')
     $ignored = @($all | Where-Object { $given[$_] -and $uses -notcontains $_ })
     return [pscustomobject]@{ Mode = $mode; Ignored = $ignored; Error = $err }
 }
@@ -7277,7 +7286,7 @@ function Test-PlRemoteDesktopSession {
 function Expand-PlEnv {
     param([string]$Text)
     if ([string]::IsNullOrEmpty($Text)) { return $Text }
-    return [Environment]::ExpandEnvironmentVariables($Text)
+    return [Environment]::ExpandEnvironmentVariables((Expand-PlUserEnv -Text $Text))
 }
 function Test-PlExactIn {
     param([string]$Text, [string[]]$List, [switch]$IgnoreCase)
@@ -7607,6 +7616,89 @@ function Get-PlConsoleUserSid {
     }
     catch { }
     return $null
+}
+function Test-PlServiceAccountSid {
+    param([string]$Sid)
+    return ($Sid -match '^S-1-5-(?:18|19|20)$')
+}
+function Test-PlNoUser {
+    if ($script:Pl.TargetUserSid) { return $false }
+    return (Test-PlServiceAccountSid -Sid ([string](Get-PlOsInfo).CurrentUserSid))
+}
+function Get-PlUserHiveSid {
+    if ($script:Pl.TargetUserSid) { return [string]$script:Pl.TargetUserSid }
+    return [string](Get-PlOsInfo).CurrentUserSid
+}
+function Get-PlSidAccountName {
+    param([string]$Sid)
+    if (-not $Sid) { return '' }
+    try { return [string](New-Object System.Security.Principal.SecurityIdentifier($Sid)).Translate([System.Security.Principal.NTAccount]).Value }
+    catch { return $Sid }
+}
+function Get-PlProfilePath {
+    param([string]$Sid)
+    if (-not $Sid) { return '' }
+    $p = [string](Get-PlRegValue -Path ('HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\' + $Sid) -Name 'ProfileImagePath' -Default '')
+    if (-not $p) { return '' }
+    return ([Environment]::ExpandEnvironmentVariables($p)).TrimEnd('\')
+}
+$script:PlUserFolders = $null
+function Get-PlUserFolder {
+    param([ValidateSet('ApplicationData', 'LocalApplicationData', 'Desktop', 'Programs', 'MyDocuments', 'Startup', 'UserProfile')][string]$Name)
+    if (Test-PlNoUser) { return '' }
+    $sid = [string]$script:Pl.TargetUserSid
+    if (-not $sid) { return ([string][Environment]::GetFolderPath($Name)).TrimEnd('\') }
+    if ($null -eq $script:PlUserFolders) { $script:PlUserFolders = (New-PlMap) }
+    $ck = $sid + '|' + $Name
+    if ($script:PlUserFolders.ContainsKey($ck)) { return $script:PlUserFolders[$ck] }
+    $out = ''
+    $prof = Get-PlProfilePath -Sid $sid
+    if ($prof -and $Name -eq 'UserProfile') { $out = $prof }
+    elseif ($prof) {
+        $map = @{
+            ApplicationData = @('AppData', 'AppData\Roaming'); LocalApplicationData = @('Local AppData', 'AppData\Local')
+            Desktop = @('Desktop', 'Desktop'); MyDocuments = @('Personal', 'Documents')
+            Programs = @('Programs', 'AppData\Roaming\Microsoft\Windows\Start Menu\Programs')
+            Startup = @('Startup', 'AppData\Roaming\Microsoft\Windows\Start Menu\Programs\Startup')
+        }
+        $sf = 'HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\'
+        $t = [string](Get-PlRegValue -Path ($sf + 'User Shell Folders') -Name $map[$Name][0] -Default '' -Raw)
+        if ($t) {
+            $t = [regex]::Replace($t, '%USERPROFILE%', $prof.Replace('$', '$$'), 'IgnoreCase')
+            foreach ($v in @(@('APPDATA', 'ApplicationData'), @('LOCALAPPDATA', 'LocalApplicationData'))) {
+                if ($Name -eq $v[1] -or $t.IndexOf('%' + $v[0] + '%', [StringComparison]::OrdinalIgnoreCase) -lt 0) { continue }
+                $t = [regex]::Replace($t, '%' + $v[0] + '%', (Get-PlUserFolder -Name $v[1]).Replace('$', '$$'), 'IgnoreCase')
+            }
+            $machine = @('SystemDrive', 'SystemRoot', 'windir', 'ProgramData', 'PUBLIC', 'ALLUSERSPROFILE')
+            $other = @([regex]::Matches($t, '%([^%]+)%') | ForEach-Object { $_.Groups[1].Value } | Where-Object { $machine -notcontains $_ })
+            if ($other.Count -gt 0) { $t = '' } else { $t = [Environment]::ExpandEnvironmentVariables($t) }
+        }
+        if (-not $t) { $t = [string](Get-PlRegValue -Path ($sf + 'Shell Folders') -Name $map[$Name][0] -Default '') }
+        if (-not $t) { $t = Join-Path $prof $map[$Name][1] }
+        $out = $t.TrimEnd('\')
+    }
+    $script:PlUserFolders[$ck] = $out
+    return $out
+}
+function Expand-PlUserEnv {
+    param([string]$Text)
+    if (-not $script:Pl.TargetUserSid -or [string]::IsNullOrEmpty($Text) -or $Text.IndexOf('%', [StringComparison]::Ordinal) -lt 0) { return $Text }
+    foreach ($v in @(@('USERPROFILE', 'UserProfile', ''), @('APPDATA', 'ApplicationData', ''), @('LOCALAPPDATA', 'LocalApplicationData', ''),
+            @('TEMP', 'LocalApplicationData', '\Temp'), @('TMP', 'LocalApplicationData', '\Temp'))) {
+        if ($Text.IndexOf('%' + $v[0] + '%', [StringComparison]::OrdinalIgnoreCase) -lt 0) { continue }
+        $f = Get-PlUserFolder -Name $v[1]
+        if (-not $f) { continue }
+        $Text = [regex]::Replace($Text, '%' + $v[0] + '%', ($f + $v[2]).Replace('$', '$$'), 'IgnoreCase')
+    }
+    return $Text
+}
+function Test-PlUserTarget {
+    param($Target)
+    if ($null -eq $Target -or [string](Get-PlField $Target 'kind') -ne 'Registry') { return $false }
+    return ([string](Get-PlField $Target 'path') -match '^(?i)(?:HKCU|HKEY_CURRENT_USER):?\\')
+}
+function Get-PlNoUserText {
+    return ('Palisade runs as {0} and nobody is signed in at the console, so there is no user whose per-user settings it could read: those of {0} protect nobody. Run it while the user is signed in at the console, or in the session of that user.' -f (Get-PlSidAccountName -Sid ([string](Get-PlOsInfo).CurrentUserSid)))
 }
 function Resolve-PlRegPath {
     param([string]$Path)
@@ -8984,7 +9076,10 @@ function Set-PlWmiSubState {
 }
 function Get-PlStartupFolders {
     $out = New-Object System.Collections.Generic.List[string]
-    $cands = @([Environment]::GetFolderPath('CommonStartup'), [string](Get-PlRegValue -Path 'HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Shell Folders' -Name 'Startup' -Default ''))
+    $cands = New-Object System.Collections.Generic.List[string]
+    $cands.Add([string][Environment]::GetFolderPath('CommonStartup'))
+    $cands.Add([string](Get-PlUserFolder -Name Startup))
+    foreach ($pd in @(Get-PlProfileDirs)) { $cands.Add((Join-Path $pd 'AppData\Roaming\Microsoft\Windows\Start Menu\Programs\Startup')) }
     foreach ($f in $cands) {
         $p = ([string]$f).TrimEnd('\')
         if ($p -match '^[A-Za-z]:$') { $p += '\' }
@@ -9039,7 +9134,7 @@ function Get-PlStartupFileRefusal {
     if (-not $leaf -or $leaf -match '[:*?]' -or $leaf -match '[. ]$') { return 'Windows cannot address a file of this name in the normal way, so Palisade leaves it alone. Remove it by hand.' }
     if ([string]::Equals($leaf, 'desktop.ini', [StringComparison]::OrdinalIgnoreCase)) { return 'desktop.ini only describes the folder; Windows does not start it.' }
     foreach ($f in @(Get-PlStartupFolders)) { if ([string]::Equals([string]$f, $dir, [StringComparison]::OrdinalIgnoreCase)) { return '' } }
-    return 'The file is not directly inside a Startup folder of this PC or of the signed-in user.'
+    return 'The file is not directly inside a Startup folder of this PC or of a person with a profile on it.'
 }
 function Get-PlStartupFileState {
     param([string]$Path)
@@ -9653,7 +9748,7 @@ function Get-PlMissingMpPrefs {
 function Test-PlApplies {
     param($Check)
     $applies = Get-PlField $Check 'applies'
-    if ($null -eq $applies) { return @{ Applies = $true; Reason = '' } }
+    if ($null -eq $applies) { return (Test-PlUserApplies -Check $Check) }
     $a = Get-PlFieldMap $applies
     $os = Get-PlOsInfo
     $why = [string]$a['why']
@@ -9732,13 +9827,25 @@ function Test-PlApplies {
             return @{ Applies = $false; Reason = $need; Status = $(if ($a.ContainsKey('requiresAbsent')) { [string]$a['requiresAbsent'] } else { 'N/A' }) }
         }
     }
+    return (Test-PlUserApplies -Check $Check)
+}
+function Test-PlUserApplies {
+    param($Check)
+    if (Test-PlNoUser) {
+        $ts = @(Get-PlList (Get-PlField $Check 'targets'))
+        if ($ts.Count -gt 0 -and @($ts | Where-Object { -not (Test-PlUserTarget -Target $_) }).Count -eq 0) {
+            return @{ Applies = $false; Reason = (Get-PlNoUserText) }
+        }
+    }
     return @{ Applies = $true; Reason = '' }
 }
 function Get-PlCheckTargets {
     param($Check)
     $fn = [string](Get-PlField $Check 'targetsFn')
     if ($fn) { return @(& $fn) }
-    return @(Get-PlList (Get-PlField $Check 'targets'))
+    $ts = @(Get-PlList (Get-PlField $Check 'targets'))
+    if ($ts.Count -gt 0 -and (Test-PlNoUser)) { $ts = @($ts | Where-Object { -not (Test-PlUserTarget -Target $_) }) }
+    return $ts
 }
 function Join-PlTip {
     param([string]$Does, [string]$SideEffects, [string]$Advice = '')
@@ -11337,9 +11444,9 @@ function Get-PlPlanNote {
         $p = [string](Get-PlField $Target 'path')
         if ($p -match '(?i)\\Policies\\' -and ($os.DomainJoined -or $os.MdmEnrolled)) { $notes.Add('Policy key on a managed device: Group Policy or MDM may overwrite this at the next refresh.') }
         if ($p -match '^(?i)HKCU\\') {
-            $who = $script:Pl.TargetUserSid
+            $who = Get-PlSidAccountName -Sid (Get-PlUserHiveSid)
             if (-not $who) { $who = 'the current user' }
-            $notes.Add('Per-user setting, applied to ' + $who + '.')
+            $notes.Add('Per-user setting, applied to the settings of ' + $who + '.')
         }
     }
     if ($kind -eq 'MpPref' -or $kind -eq 'MpAsr') { $notes.Add('Tamper Protection or Intune/GPO can silently reject local Defender changes; the result is verified after applying.') }
@@ -11891,12 +11998,16 @@ function New-PlPlanFromJournal {
     foreach ($r in $ordered) {
         $k = [string]$r.Entry.key
         if (-not $k) { continue }
+        $us = [string](Get-PlField $r.Entry 'userSid' '')
+        if ($us) { $k += '|' + $us.ToUpperInvariant() }
         if ($Mode -eq 'Restore') { if (-not $byKey.Contains($k)) { $byKey[$k] = $r } }
         else { $byKey[$k] = $r }
     }
     $fileName = ''
     if ($SourceFile) { $fileName = [System.IO.Path]::GetFileName($SourceFile) }
     $own = Test-PlOwnJournal -Path $SourceFile
+    $hiveSid = ''
+    if (-not (Test-PlNoUser)) { $hiveSid = Get-PlUserHiveSid }
     $left = 0
     $items = New-Object System.Collections.Generic.List[object]
     foreach ($k in $byKey.Keys) {
@@ -11944,7 +12055,13 @@ function New-PlPlanFromJournal {
         $res = [string](Get-PlField $e 'result' '')
         $ownEntry = ($own -and [bool]$r.Trusted -and [string]::Equals([string](Get-PlField $e 'computer' ''), [string](Get-PlOsInfo).ComputerName, [StringComparison]::OrdinalIgnoreCase))
         $skip = ''
-        if ($Mode -eq 'Restore' -and -not [bool](Get-PlField $e 'reversible' $true)) { $skip = 'Original change is not reversible' }
+        $us = [string](Get-PlField $e 'userSid' '')
+        if ($Mode -eq 'Restore' -and $us -and (Test-PlUserTarget -Target $t) -and -not [string]::Equals($us, $hiveSid, [StringComparison]::OrdinalIgnoreCase)) {
+            $nowName = 'nobody, as nobody is signed in at the console'
+            if ($hiveSid) { $nowName = Get-PlSidAccountName -Sid $hiveSid }
+            $skip = ('A per-user setting of {0}. Palisade now reads and writes those of {1}. Restore it while {0} is signed in at the console, or in the session of {0}' -f (Get-PlSidAccountName -Sid $us), $nowName)
+        }
+        elseif ($Mode -eq 'Restore' -and -not [bool](Get-PlField $e 'reversible' $true)) { $skip = 'Original change is not reversible' }
         elseif ($Mode -eq 'Restore' -and $res -eq 'Failed' -and -not [bool](Get-PlField $e 'changed' $false)) { $skip = 'Original change failed; nothing to restore' }
         elseif ([string](Get-PlField $desired 'Data') -eq '<redacted>') { $skip = 'Value was redacted in the journal' }
         elseif (($kind -in @('Service', 'Task', 'FwRule', 'LocalUser', 'Feature')) -and -not [bool](Get-PlField $desired 'Exists' $true)) { $skip = "Palisade cannot create or delete a $kind" }
@@ -12168,6 +12285,7 @@ function Invoke-PlPlan {
             trusted      = [bool]$it.Trusted
             restoredFrom = $it.EntryId
         }
+        if (Test-PlUserTarget -Target $t) { $entry['userSid'] = Get-PlUserHiveSid }
         try {
             $h = Add-PlJournalEntry -Entry $entry
             $records.Add([pscustomobject]@{ Line = 0; Trusted = $true; Entry = (ConvertFrom-PlJson -Json (ConvertTo-PlJson -InputObject $entry -Compress)); Hash = $h })
@@ -14480,9 +14598,15 @@ function Get-PlInvPersistence {
         $it.NonDefault = $true
         Complete-PlInvItem $it
     }
-    foreach ($store in @('Cert:\LocalMachine\Root', 'Cert:\CurrentUser\Root')) {
+    $stores = @('Cert:\LocalMachine\Root')
+    if ($script:Pl.TargetUserSid) { $stores += 'HKCU\Software\Microsoft\SystemCertificates\Root\Certificates' }
+    elseif (-not (Test-PlNoUser)) { $stores += 'Cert:\CurrentUser\Root' }
+    foreach ($store in $stores) {
         $certs = @()
-        try { $certs = @(Get-ChildItem -LiteralPath $store -ErrorAction Stop) }
+        try {
+            if ($store -like 'Cert:*') { $certs = @(Get-ChildItem -LiteralPath $store -ErrorAction Stop) }
+            else { $certs = @(Get-PlRegCertificates -Path $store) }
+        }
         catch { Add-PlInvError -CheckIds @('PERS-ROOTCA') -Message ('The certificate store {0} could not be read: {1}' -f $store, $_.Exception.Message) }
         foreach ($cert in $certs) {
             $text = ('{0} {1} {2}' -f $cert.Subject, $cert.Issuer, $cert.FriendlyName)
@@ -14500,6 +14624,32 @@ function Get-PlInvPersistence {
     }
     Get-PlWatchedItems
     Get-PlNetworkProviderItems
+}
+function ConvertFrom-PlCertBlob {
+    param([byte[]]$Blob)
+    if ($null -eq $Blob) { return $null }
+    $i = 0
+    while ($i + 12 -le $Blob.Length) {
+        $id = [BitConverter]::ToUInt32($Blob, $i)
+        $len = [long][BitConverter]::ToUInt32($Blob, $i + 8)
+        if ($i + 12 + $len -gt $Blob.Length) { return $null }
+        if ($id -eq 32) {
+            $der = New-Object byte[] ([int]$len)
+            [Array]::Copy($Blob, $i + 12, $der, 0, [int]$len)
+            try { return (New-Object System.Security.Cryptography.X509Certificates.X509Certificate2 -ArgumentList @(, $der)) }
+            catch { return $null }
+        }
+        $i += 12 + [int]$len
+    }
+    return $null
+}
+function Get-PlRegCertificates {
+    param([string]$Path)
+    foreach ($thumb in @(Get-PlRegSubKeyNames -Path $Path)) {
+        $c = ConvertFrom-PlCertBlob -Blob ([byte[]]@(Get-PlRegValue -Path ($Path + '\' + $thumb) -Name 'Blob' -Default @()))
+        if ($null -eq $c) { Write-PlLog ('{0}\{1}: no certificate could be read from its Blob value' -f $Path, $thumb) 'Warn'; continue }
+        $c
+    }
 }
 function Get-PlInvPolicies {
     $roots = @('HKLM\SOFTWARE\Policies', 'HKCU\SOFTWARE\Policies')
@@ -15057,6 +15207,32 @@ function Add-PlInvNote {
         if (-not $script:Pl.InvNotes[$id].Contains($Message)) { $script:Pl.InvNotes[$id].Add($Message) }
     }
 }
+function Get-PlOtherProfiles {
+    $hive = ''
+    if (-not (Test-PlNoUser)) { $hive = Get-PlUserHiveSid }
+    $loaded = @(Get-PlRegSubKeyNames -Path 'HKU\')
+    $out = New-Object System.Collections.Generic.List[object]
+    foreach ($sid in @(Get-PlRegSubKeyNames -Path 'HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList')) {
+        if ($sid -notmatch '^S-1-(?:5-21|12-1)-[0-9-]+$') { continue }
+        if ([string]::Equals($sid, $hive, [StringComparison]::OrdinalIgnoreCase)) { continue }
+        $out.Add([pscustomobject]@{ Sid = $sid; Name = (Get-PlSidAccountName -Sid $sid); SignedIn = ($loaded -contains $sid) })
+    }
+    return $out.ToArray()
+}
+function Add-PlOtherUsersNote {
+    $others = @(Get-PlOtherProfiles)
+    $noUser = Test-PlNoUser
+    if ($others.Count -eq 0 -and -not $noUser) { return }
+    if ($noUser) { $msg = ('Nobody is signed in at the console, so the per-user places read in the registry are those of {0}, an account no person signs in with.' -f (Get-PlSidAccountName -Sid ([string](Get-PlOsInfo).CurrentUserSid))) }
+    else { $msg = ('The per-user places in the registry were read for {0}.' -f (Get-PlSidAccountName -Sid (Get-PlUserHiveSid))) }
+    if ($others.Count -gt 0) {
+        $list = @($others | ForEach-Object { '{0} ({1})' -f $_.Name, $(if ($_.SignedIn) { 'signed in in another session' } else { 'not signed in' }) })
+        $msg += (' Not read: those of {0}. Palisade reads the registry of one user, and Windows loads the registry of a person only while they are signed in.' -f ($list -join ', '))
+        if ($script:Pl.IsAdmin) { $msg += ' The Startup folders of every profile were read.' }
+        else { $msg += ' Run Palisade elevated to read the Startup folders of every profile too.' }
+    }
+    Add-PlInvNote -CheckIds @('PERS-RUNKEYS', 'PERS-ASEP', 'PERS-COM') -Message $msg
+}
 function Invoke-PlReadFor {
     param([string[]]$CheckIds, [scriptblock]$Body)
     $was = $script:Pl.ReadFor
@@ -15165,6 +15341,9 @@ function Get-PlInventory {
         }
         Write-PlLog ('Inventory {0}: done in {1:N1}s' -f $k, $sw.Elapsed.TotalSeconds)
     }
+    if (-not $Only -or $Only -contains 'Autoruns' -or $Only -contains 'Persistence') {
+        try { Add-PlOtherUsersNote } catch { Write-PlLog ('The other profiles of this PC could not be listed: ' + $_.Exception.Message) 'Warn' }
+    }
     return $items.ToArray()
 }
 $script:PlPhantomDlls = @(
@@ -15237,13 +15416,13 @@ function Remove-PlJsonComments {
 }
 function Get-PlProfileDirs {
     $out = New-Object System.Collections.Generic.List[string]
-    $own = [Environment]::GetFolderPath('UserProfile')
+    $own = Get-PlUserFolder -Name UserProfile
     if ($own) { $out.Add($own.TrimEnd('\')) }
     if (-not $script:Pl.IsAdmin) { return $out.ToArray() }
     $pl = 'HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList'
     foreach ($sid in @(Get-PlRegSubKeyNames -Path $pl)) {
         if ($sid -notmatch '^S-1-(?:5-21|12-1)-') { continue }
-        $p = ([string](Get-PlRegValue -Path ($pl + '\' + $sid) -Name 'ProfileImagePath' -Default '')).TrimEnd('\')
+        $p = Get-PlProfilePath -Sid $sid
         if (-not $p -or -not (Test-PlOnDisk -Path $p -Container)) { continue }
         $dup = $false
         foreach ($o in $out.ToArray()) { if ([string]::Equals($o, $p, [StringComparison]::OrdinalIgnoreCase)) { $dup = $true } }
@@ -15335,7 +15514,7 @@ function Get-PlHidePsProfiles {
         foreach ($d in @(Get-ChildItem -LiteralPath $pf -Directory -Force -ErrorAction SilentlyContinue)) { $machine.Add($d.FullName) }
     }
     $docs = New-Object System.Collections.Generic.List[string]
-    $myDocs = [Environment]::GetFolderPath('MyDocuments')
+    $myDocs = Get-PlUserFolder -Name MyDocuments
     if ($myDocs) { $docs.Add($myDocs) }
     foreach ($p in @(Get-PlProfileDirs)) {
         $ds = @(Join-Path $p 'Documents')
@@ -15371,12 +15550,12 @@ function Get-PlHidePsProfiles {
     }
 }
 function Get-PlHideShortcuts {
-    $appdata = [Environment]::GetFolderPath('ApplicationData')
+    $appdata = Get-PlUserFolder -Name ApplicationData
     $dirs = @(
-        [Environment]::GetFolderPath('Desktop'), [Environment]::GetFolderPath('CommonDesktopDirectory'),
-        [Environment]::GetFolderPath('Programs'), [Environment]::GetFolderPath('CommonPrograms'),
-        (Join-Path $appdata 'Microsoft\Internet Explorer\Quick Launch')
+        (Get-PlUserFolder -Name Desktop), [Environment]::GetFolderPath('CommonDesktopDirectory'),
+        (Get-PlUserFolder -Name Programs), [Environment]::GetFolderPath('CommonPrograms')
     )
+    if ($appdata) { $dirs += (Join-Path $appdata 'Microsoft\Internet Explorer\Quick Launch') }
     $rules = Get-PlRules
     $browserRe = '^(?i)(?:chrome|msedge|brave|vivaldi|opera|chromium)\.exe$'
     $flagRe = '(?i)--(?:load-extension|disable-extensions-except|remote-debugging-port|remote-debugging-pipe|remote-allow-origins)\b'
@@ -15477,7 +15656,9 @@ function Get-PlHideBrowserExt {
                 $it
             }
         }
-        $base = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) $b.Data
+        $lad = Get-PlUserFolder -Name LocalApplicationData
+        if (-not $lad) { continue }
+        $base = Join-Path $lad $b.Data
         if (-not (Test-PlOnDisk -Path $base -Container)) { continue }
         foreach ($prof in @(Get-ChildItem -LiteralPath $base -Directory -Force -ErrorAction SilentlyContinue | Where-Object { $_.Name -eq 'Default' -or $_.Name -like 'Profile *' })) {
             $seenIds = (New-PlMap)
@@ -15706,9 +15887,12 @@ $script:PlBenignStreams = @('Zone.Identifier', 'SmartScreen', 'encryptable', 'Wi
 function Get-PlHideStreams {
     $startup = @(Get-PlStartupFolders)
     $dirs = New-Object System.Collections.Generic.List[string]
-    foreach ($d in @($startup + @($env:PUBLIC, [Environment]::GetFolderPath('CommonApplicationData'), [System.IO.Path]::GetTempPath(),
-                (Join-Path ([Environment]::GetFolderPath('Windows')) 'Temp'), [Environment]::GetFolderPath('ApplicationData'),
-                [Environment]::GetFolderPath('LocalApplicationData'), [Environment]::GetFolderPath('UserProfile'), [Environment]::GetFolderPath('Desktop')))) {
+    $lad = Get-PlUserFolder -Name LocalApplicationData
+    $userTemp = ''
+    if ($lad) { $userTemp = Join-Path $lad 'Temp' }
+    foreach ($d in @($startup + @($env:PUBLIC, [Environment]::GetFolderPath('CommonApplicationData'), [System.IO.Path]::GetTempPath(), $userTemp,
+                (Join-Path ([Environment]::GetFolderPath('Windows')) 'Temp'), (Get-PlUserFolder -Name ApplicationData),
+                $lad, (Get-PlUserFolder -Name UserProfile), (Get-PlUserFolder -Name Desktop)))) {
         if (-not $d) { continue }
         $p = ([string]$d).TrimEnd('\')
         if (-not (Test-PlOnDisk -Path $p -Container)) { continue }
@@ -15774,10 +15958,12 @@ function Test-PlZipHasEntry {
     finally { $fs.Dispose() }
 }
 function Get-PlHideOffice {
-    $appdata = [Environment]::GetFolderPath('ApplicationData')
+    $appdata = Get-PlUserFolder -Name ApplicationData
     $folders = New-Object System.Collections.Generic.List[object]
-    $folders.Add(@{ Dir = (Join-Path $appdata 'Microsoft\Word\STARTUP'); What = 'Word loads every template and add-in in this folder when it starts' })
-    $folders.Add(@{ Dir = (Join-Path $appdata 'Microsoft\Excel\XLSTART'); What = 'Excel opens every workbook and add-in in this folder when it starts' })
+    if ($appdata) {
+        $folders.Add(@{ Dir = (Join-Path $appdata 'Microsoft\Word\STARTUP'); What = 'Word loads every template and add-in in this folder when it starts' })
+        $folders.Add(@{ Dir = (Join-Path $appdata 'Microsoft\Excel\XLSTART'); What = 'Excel opens every workbook and add-in in this folder when it starts' })
+    }
     foreach ($pfd in @([Environment]::GetFolderPath('ProgramFiles'), [Environment]::GetFolderPath('ProgramFilesX86'))) {
         if (-not $pfd) { continue }
         foreach ($v in @('root\Office16', 'Office16', 'root\Office15', 'Office15')) {
@@ -15801,8 +15987,9 @@ function Get-PlHideOffice {
             $it
         }
     }
-    $normal = Join-Path $appdata 'Microsoft\Templates\Normal.dotm'
-    if (Test-PlOnDisk -Path $normal) {
+    $normal = ''
+    if ($appdata) { $normal = Join-Path $appdata 'Microsoft\Templates\Normal.dotm' }
+    if ($normal -and (Test-PlOnDisk -Path $normal)) {
         $mac = $false
         try { $mac = Test-PlZipHasEntry -Path $normal -Pattern '(?i)(?:^|/)vbaProject\.bin$' } catch { Write-PlLog ('Normal.dotm could not be read: ' + $_.Exception.Message) 'Warn' }
         if ($mac) {
@@ -15816,8 +16003,9 @@ function Get-PlHideOffice {
         }
     }
     $vers = @('16.0', '15.0', '14.0')
-    $otm = Join-Path $appdata 'Microsoft\Outlook\VbaProject.OTM'
-    if (Test-PlOnDisk -Path $otm) {
+    $otm = ''
+    if ($appdata) { $otm = Join-Path $appdata 'Microsoft\Outlook\VbaProject.OTM' }
+    if ($otm -and (Test-PlOnDisk -Path $otm)) {
         $boot = $false
         foreach ($ver in $vers) { if ([string](Get-PlRegValue -Path ('HKCU\Software\Microsoft\Office\' + $ver + '\Outlook') -Name 'LoadMacroProviderOnBoot' -Default '') -eq '1') { $boot = $true } }
         $it = New-PlInvItem -Kind 'Office' -Name 'Outlook macro project' -Path $otm -Location (Split-Path -Parent $otm)
@@ -17865,6 +18053,29 @@ function Invoke-PlScan {
     if (@($scan.Results).Count -eq 0) { Write-PlLog ('Scan finished in {0:N0}s: no checks, {1} inventory items' -f $secs, @($scan.Inventory).Count) }
     else { Write-PlLog ('Scan finished in {0:N0}s: {1} fail, {2} warn, {3} pass, score {4}' -f $secs, $counts['Fail'], $counts['Warn'], $counts['Pass'], $scan.Score) }
     return $scan
+}
+function Get-PlFailOnSummary {
+    param([object[]]$Results, [string]$FailOn)
+    $rank = @{ Info = 0; Low = 1; Medium = 2; High = 3; Critical = 4 }
+    $min = 0
+    if ($rank.ContainsKey($FailOn)) { $min = [int]$rank[$FailOn] }
+    $hit = @($Results | Where-Object { $null -ne $_ -and [string]$_.Status -eq 'Fail' -and $rank.ContainsKey([string]$_.Severity) -and [int]$rank[[string]$_.Severity] -ge $min } |
+            Sort-Object -Property @{ Expression = { [int]$rank[[string]$_.Severity] }; Descending = $true }, @{ Expression = { [string]$_.Id } })
+    $unknown = @($Results | Where-Object { $null -ne $_ -and [string]$_.Status -in @('NeedsAdmin', 'Error') }).Count
+    $what = 'of {0} severity or above' -f $FailOn
+    if ($FailOn -eq 'Any') { $what = 'of any severity' }
+    $n = @($Results).Count
+    $scanned = ('{0} {1} scanned' -f $n, $(if ($n -eq 1) { 'check' } else { 'checks' }))
+    if ($hit.Count -eq 0) { $line = ('Palisade {0}: no check {1} fails ({2}' -f $script:PlVersion, $what, $scanned) }
+    else {
+        $ids = @($hit | Select-Object -First 25 | ForEach-Object { '{0} ({1})' -f [string]$_.Id, [string]$_.Severity })
+        $more = ''
+        if ($hit.Count -gt 25) { $more = (', and {0} more' -f ($hit.Count - 25)) }
+        $line = ('Palisade {0}: {1} {2} {3} fail{4}: {5}{6} ({7}' -f $script:PlVersion, $hit.Count, $(if ($hit.Count -eq 1) { 'check' } else { 'checks' }), $what, $(if ($hit.Count -eq 1) { 's' } else { '' }), ($ids -join ', '), $more, $scanned)
+    }
+    if ($unknown -gt 0) { $line += ('; {0} not evaluated' -f $unknown) }
+    $line += ').'
+    return @{ Count = $hit.Count; Ids = @($hit | ForEach-Object { [string]$_.Id }); Unknown = $unknown; Line = $line }
 }
 function Invoke-PlHeadless {
     param([string]$OutputPath, [switch]$SkipInventory, [string[]]$CheckIds, [string[]]$Formats, $Scope)
@@ -22310,7 +22521,12 @@ if ($run.Mode -ne 'Gui') {
                 Write-PlCliError ('Unknown report section(s): {0}. Give All, Checks, Inventory, a check category ({1}) or a part of the inventory ({2}).' -f (@($scope.Unknown) -join ', '), (@($parts | Where-Object { $_.Group -eq 'Checks' } | ForEach-Object { $_.Id }) -join ', '), (@($parts | Where-Object { $_.Group -eq 'Inventory' } | ForEach-Object { $_.Id }) -join ', '))
                 exit 1
             }
-            $null = Invoke-PlHeadless -OutputPath $OutputPath -SkipInventory:$SkipInventory -CheckIds $ids -Formats $fmt.Formats -Scope $scope
+            $scan = Invoke-PlHeadless -OutputPath $OutputPath -SkipInventory:$SkipInventory -CheckIds $ids -Formats $fmt.Formats -Scope $scope
+            if ($FailOn) {
+                $fo = Get-PlFailOnSummary -Results @($scan.Results) -FailOn $FailOn
+                Write-Host $fo.Line
+                if ($fo.Count -gt 0) { exit 4 }
+            }
             exit 0
         }
         if ($run.Mode -eq 'Journal') {

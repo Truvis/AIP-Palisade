@@ -2174,10 +2174,18 @@ function Set-PlWmiSubState {
 function Get-PlStartupFolders {
     <#
     .SYNOPSIS
-        Lists the Startup folders Palisade reads: the one for all users and the signed-in user's.
+        Lists the Startup folders Palisade reads: the one for all users, that of the user whose settings Palisade
+        reads, and, elevated, the default one of every other person with a profile on this PC.
+    .DESCRIPTION
+        Windows runs what is in a person's Startup folder when that person signs in. Before 1.28.0 only the
+        folder of one user was read; a file in the folder of someone else was missed until that person was the
+        one at the console.
     #>
     $out = New-Object System.Collections.Generic.List[string]
-    $cands = @([Environment]::GetFolderPath('CommonStartup'), [string](Get-PlRegValue -Path 'HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Shell Folders' -Name 'Startup' -Default ''))
+    $cands = New-Object System.Collections.Generic.List[string]
+    $cands.Add([string][Environment]::GetFolderPath('CommonStartup'))
+    $cands.Add([string](Get-PlUserFolder -Name Startup))
+    foreach ($pd in @(Get-PlProfileDirs)) { $cands.Add((Join-Path $pd 'AppData\Roaming\Microsoft\Windows\Start Menu\Programs\Startup')) }
     foreach ($f in $cands) {
         $p = ([string]$f).TrimEnd('\')
         # The root of a drive keeps its backslash: without it the text would mean the current folder of that drive.
@@ -2293,7 +2301,7 @@ function Get-PlStartupFileRefusal {
     if (-not $leaf -or $leaf -match '[:*?]' -or $leaf -match '[. ]$') { return 'Windows cannot address a file of this name in the normal way, so Palisade leaves it alone. Remove it by hand.' }
     if ([string]::Equals($leaf, 'desktop.ini', [StringComparison]::OrdinalIgnoreCase)) { return 'desktop.ini only describes the folder; Windows does not start it.' }
     foreach ($f in @(Get-PlStartupFolders)) { if ([string]::Equals([string]$f, $dir, [StringComparison]::OrdinalIgnoreCase)) { return '' } }
-    return 'The file is not directly inside a Startup folder of this PC or of the signed-in user.'
+    return 'The file is not directly inside a Startup folder of this PC or of a person with a profile on it.'
 }
 
 function Get-PlStartupFileState {

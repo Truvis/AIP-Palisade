@@ -69,7 +69,8 @@
 
     Exit codes: 0 done (or preview only, or nothing to apply, or -Apply -WhatIf), 1 usage or input
     error, 2 a change failed, did not take effect, was skipped or could not be written to the journal,
-    3 -Apply without administrator rights (also when nothing would change). The window sets none.
+    3 -Apply without administrator rights (also when nothing would change), 4 a scan with -FailOn found a
+    failed check of that severity or above. The window sets none.
 
 .PARAMETER NoGui
     Run a headless scan and write reports to -OutputPath (HTML, CSV and JSON unless -ReportFormat names
@@ -93,6 +94,12 @@
     Headless mode: the formats of the report, one or more of Html, Markdown, Text, Csv and Json, separated by
     commas (Html, Csv and Json when not given). Csv also writes the inventory and the audit policy to files
     of their own.
+
+.PARAMETER FailOn
+    Headless mode: end with exit code 4 when a check of this severity or above fails, and write a last line
+    that says how many did and which: Critical, High, Medium, Low or Any (every failed check). For a tool that
+    acts on the exit code, such as an Intune remediation, whose detection script would end with 4 when
+    Palisade does. Without it a scan ends with 0, whatever it found.
 
 .PARAMETER ReportSection
     Headless mode: write a report of these parts only, and scan only what they need. A part is a check
@@ -273,7 +280,7 @@
     Show the version, the build, the SHA-256 of the file and where the journal and the reports are kept.
 
 .NOTES
-    Version : 1.27.0
+    Version : 1.28.0
     Copyright (c) 2026 TRUValue Information Security
     License : MIT License
     Website : https://truv.is
@@ -327,7 +334,9 @@ param(
     [switch]$About,
     [switch]$EngineOnly,
     [string[]]$ReportFormat,
-    [string[]]$ReportSection
+    [string[]]$ReportSection,
+    [ValidateSet('Critical', 'High', 'Medium', 'Low', 'Any')]
+    [string]$FailOn
 )
 
 function Get-PlLanguageModeRefusal {
@@ -416,7 +425,7 @@ if ($PSVersionTable.PSEdition -ne 'Core' -and $env:PSModulePath) {
     if ($plModulePath -ne $env:PSModulePath) { $script:PlModulePathWas = $env:PSModulePath; $env:PSModulePath = $plModulePath }
 }
 
-$script:PlVersion = '1.27.0'
+$script:PlVersion = '1.28.0'
 $script:PlToolName = 'Palisade'
 # Who holds the copyright and where to find the company and the project, written as the About box of the AIP
 # Linux Control Panel writes them: the About window, -About and the script help say the same.
@@ -7224,12 +7233,12 @@ function Get-PlRunMode {
         if ($given['Restore'] -or $given['Replay']) { $uses += @('Batch', 'JournalPath', 'AllowUntrusted') }
         if ($sources.Count -gt 1) { $err = ('Give one change at a time: {0} were all given.' -f (@($sources | ForEach-Object { '-' + $_ }) -join ', ')) }
     }
-    elseif ($given['NoGui']) { $mode = 'Headless'; $uses = @('NoGui', 'OutputPath', 'SkipInventory', 'Check', 'ReportFormat', 'ReportSection') }
+    elseif ($given['NoGui']) { $mode = 'Headless'; $uses = @('NoGui', 'OutputPath', 'SkipInventory', 'Check', 'ReportFormat', 'ReportSection', 'FailOn') }
     else { $mode = 'Gui'; $uses = @('NoElevate', 'Theme') }
     $all = @('NoGui', 'OutputPath', 'ListChecks', 'Format', 'SkipInventory', 'NoElevate', 'Snapshot', 'CompareTo', 'Profile', 'Check', 'Mode',
         'Toggle', 'ToggleOff', 'InventoryAction', 'Restore', 'Replay', 'Batch', 'JournalPath', 'AllowUntrusted', 'Include', 'Exclude', 'Apply',
         'RestorePoint', 'ListProfiles', 'ListToggles', 'ListInventory', 'Journal', 'ExportJournal', 'SaveProfile', 'ProfileName', 'ProfileDescription', 'About', 'Theme',
-        'ReportFormat', 'ReportSection')
+        'ReportFormat', 'ReportSection', 'FailOn')
     $ignored = @($all | Where-Object { $given[$_] -and $uses -notcontains $_ })
     return [pscustomobject]@{ Mode = $mode; Ignored = $ignored; Error = $err }
 }
@@ -7714,7 +7723,8 @@ function Expand-PlEnv {
     #>
     param([string]$Text)
     if ([string]::IsNullOrEmpty($Text)) { return $Text }
-    return [Environment]::ExpandEnvironmentVariables($Text)
+    # 1.28.0: the folders of the user whose settings Palisade reads, not those of the account it runs as.
+    return [Environment]::ExpandEnvironmentVariables((Expand-PlUserEnv -Text $Text))
 }
 
 function Test-PlExactIn {
@@ -8322,6 +8332,168 @@ function Get-PlConsoleUserSid {
     }
     catch { }
     return $null
+}
+
+function Test-PlServiceAccountSid {
+    <#
+    .SYNOPSIS
+        Returns $true for the SIDs of SYSTEM, LOCAL SERVICE and NETWORK SERVICE.
+    .PARAMETER Sid
+        A SID in its text form.
+    #>
+    param([string]$Sid)
+    return ($Sid -match '^S-1-5-(?:18|19|20)$')
+}
+
+function Test-PlNoUser {
+    <#
+    .SYNOPSIS
+        Returns $true when there is no user whose per-user settings Palisade could read (1.28.0).
+    .DESCRIPTION
+        Run as SYSTEM or another service account with nobody signed in at the console (a person signed in over
+        Remote Desktop does not count), HKCU is the hive of that account. Its settings protect no person, and
+        before 1.28.0 a profile applied then set them for SYSTEM alone. The per-user settings of the checks are
+        then neither read nor changed.
+    #>
+    if ($script:Pl.TargetUserSid) { return $false }
+    return (Test-PlServiceAccountSid -Sid ([string](Get-PlOsInfo).CurrentUserSid))
+}
+
+function Get-PlUserHiveSid {
+    <#
+    .SYNOPSIS
+        Returns the SID of the hive Palisade reads and writes as HKCU: the console user's when Palisade runs as
+        another account, else the account's own.
+    #>
+    if ($script:Pl.TargetUserSid) { return [string]$script:Pl.TargetUserSid }
+    return [string](Get-PlOsInfo).CurrentUserSid
+}
+
+function Get-PlSidAccountName {
+    <#
+    .SYNOPSIS
+        Returns DOMAIN\name of a SID, or the SID itself when Windows cannot name it.
+    .PARAMETER Sid
+        A SID in its text form.
+    #>
+    param([string]$Sid)
+    if (-not $Sid) { return '' }
+    try { return [string](New-Object System.Security.Principal.SecurityIdentifier($Sid)).Translate([System.Security.Principal.NTAccount]).Value }
+    catch { return $Sid }
+}
+
+function Get-PlProfilePath {
+    <#
+    .SYNOPSIS
+        Returns the profile folder of an account from the profile list of Windows, or '' when it has none.
+    .PARAMETER Sid
+        The SID of the account.
+    #>
+    param([string]$Sid)
+    if (-not $Sid) { return '' }
+    $p = [string](Get-PlRegValue -Path ('HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\' + $Sid) -Name 'ProfileImagePath' -Default '')
+    if (-not $p) { return '' }
+    return ([Environment]::ExpandEnvironmentVariables($p)).TrimEnd('\')
+}
+
+# Folders of the user whose settings Palisade reads, per SID and folder name (Get-PlUserFolder).
+$script:PlUserFolders = $null
+
+function Get-PlUserFolder {
+    <#
+    .SYNOPSIS
+        Returns a folder of the user whose per-user settings Palisade reads, or '' when there is no such user.
+    .DESCRIPTION
+        [Environment]::GetFolderPath gives the folders of the account Palisade runs as. Started with the account
+        of another person (UAC over-the-shoulder), under Administrator protection (a separate hidden account),
+        or as SYSTEM with someone at the console, that account is not the user whose registry Palisade reads,
+        and before 1.28.0 the files of one account were read with the registry of another. The folders of that
+        user come from the User Shell Folders key of their hive, read unexpanded with %USERPROFILE% their profile folder, then
+        from the Shell Folders key Explorer keeps for them, then from where Windows puts them by default.
+        A folder named with a variable of another account (%HOMEPATH%, %OneDrive%) is taken from Shell Folders.
+        Kept for the session, per user.
+    .PARAMETER Name
+        ApplicationData, LocalApplicationData, Desktop, Programs, MyDocuments, Startup or UserProfile.
+    #>
+    param([ValidateSet('ApplicationData', 'LocalApplicationData', 'Desktop', 'Programs', 'MyDocuments', 'Startup', 'UserProfile')][string]$Name)
+    if (Test-PlNoUser) { return '' }
+    $sid = [string]$script:Pl.TargetUserSid
+    if (-not $sid) { return ([string][Environment]::GetFolderPath($Name)).TrimEnd('\') }
+    if ($null -eq $script:PlUserFolders) { $script:PlUserFolders = (New-PlMap) }
+    $ck = $sid + '|' + $Name
+    if ($script:PlUserFolders.ContainsKey($ck)) { return $script:PlUserFolders[$ck] }
+    $out = ''
+    $prof = Get-PlProfilePath -Sid $sid
+    if ($prof -and $Name -eq 'UserProfile') { $out = $prof }
+    elseif ($prof) {
+        $map = @{
+            ApplicationData = @('AppData', 'AppData\Roaming'); LocalApplicationData = @('Local AppData', 'AppData\Local')
+            Desktop = @('Desktop', 'Desktop'); MyDocuments = @('Personal', 'Documents')
+            Programs = @('Programs', 'AppData\Roaming\Microsoft\Windows\Start Menu\Programs')
+            Startup = @('Startup', 'AppData\Roaming\Microsoft\Windows\Start Menu\Programs\Startup')
+        }
+        $sf = 'HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\'
+        # Raw: Windows would expand %USERPROFILE% with the variables of the account Palisade runs as.
+        $t = [string](Get-PlRegValue -Path ($sf + 'User Shell Folders') -Name $map[$Name][0] -Default '' -Raw)
+        if ($t) {
+            $t = [regex]::Replace($t, '%USERPROFILE%', $prof.Replace('$', '$$'), 'IgnoreCase')
+            foreach ($v in @(@('APPDATA', 'ApplicationData'), @('LOCALAPPDATA', 'LocalApplicationData'))) {
+                if ($Name -eq $v[1] -or $t.IndexOf('%' + $v[0] + '%', [StringComparison]::OrdinalIgnoreCase) -lt 0) { continue }
+                $t = [regex]::Replace($t, '%' + $v[0] + '%', (Get-PlUserFolder -Name $v[1]).Replace('$', '$$'), 'IgnoreCase')
+            }
+            $machine = @('SystemDrive', 'SystemRoot', 'windir', 'ProgramData', 'PUBLIC', 'ALLUSERSPROFILE')
+            $other = @([regex]::Matches($t, '%([^%]+)%') | ForEach-Object { $_.Groups[1].Value } | Where-Object { $machine -notcontains $_ })
+            if ($other.Count -gt 0) { $t = '' } else { $t = [Environment]::ExpandEnvironmentVariables($t) }
+        }
+        if (-not $t) { $t = [string](Get-PlRegValue -Path ($sf + 'Shell Folders') -Name $map[$Name][0] -Default '') }
+        if (-not $t) { $t = Join-Path $prof $map[$Name][1] }
+        $out = $t.TrimEnd('\')
+    }
+    $script:PlUserFolders[$ck] = $out
+    return $out
+}
+
+function Expand-PlUserEnv {
+    <#
+    .SYNOPSIS
+        Puts the folders of the user whose settings Palisade reads in place of %USERPROFILE%, %APPDATA%,
+        %LOCALAPPDATA%, %TEMP% and %TMP%, when that user is not the account Palisade runs as (1.28.0).
+    .DESCRIPTION
+        A command in that user's Run key that names %APPDATA% runs from their folder, not from the folder of the
+        account that scans. Other variables are left as they are.
+    .PARAMETER Text
+        Text with %VARIABLE% references.
+    #>
+    param([string]$Text)
+    if (-not $script:Pl.TargetUserSid -or [string]::IsNullOrEmpty($Text) -or $Text.IndexOf('%', [StringComparison]::Ordinal) -lt 0) { return $Text }
+    foreach ($v in @(@('USERPROFILE', 'UserProfile', ''), @('APPDATA', 'ApplicationData', ''), @('LOCALAPPDATA', 'LocalApplicationData', ''),
+            @('TEMP', 'LocalApplicationData', '\Temp'), @('TMP', 'LocalApplicationData', '\Temp'))) {
+        if ($Text.IndexOf('%' + $v[0] + '%', [StringComparison]::OrdinalIgnoreCase) -lt 0) { continue }
+        $f = Get-PlUserFolder -Name $v[1]
+        if (-not $f) { continue }
+        $Text = [regex]::Replace($Text, '%' + $v[0] + '%', ($f + $v[2]).Replace('$', '$$'), 'IgnoreCase')
+    }
+    return $Text
+}
+
+function Test-PlUserTarget {
+    <#
+    .SYNOPSIS
+        Returns $true for a registry target in HKCU: a per-user setting, which is the setting of one user.
+    .PARAMETER Target
+        The target definition: its kind plus the location fields of that kind.
+    #>
+    param($Target)
+    if ($null -eq $Target -or [string](Get-PlField $Target 'kind') -ne 'Registry') { return $false }
+    return ([string](Get-PlField $Target 'path') -match '^(?i)(?:HKCU|HKEY_CURRENT_USER):?\\')
+}
+
+function Get-PlNoUserText {
+    <#
+    .SYNOPSIS
+        Says why a per-user setting is not read: Palisade runs as a service account with nobody at the console.
+    #>
+    return ('Palisade runs as {0} and nobody is signed in at the console, so there is no user whose per-user settings it could read: those of {0} protect nobody. Run it while the user is signed in at the console, or in the session of that user.' -f (Get-PlSidAccountName -Sid ([string](Get-PlOsInfo).CurrentUserSid)))
 }
 #endregion
 
@@ -10896,10 +11068,18 @@ function Set-PlWmiSubState {
 function Get-PlStartupFolders {
     <#
     .SYNOPSIS
-        Lists the Startup folders Palisade reads: the one for all users and the signed-in user's.
+        Lists the Startup folders Palisade reads: the one for all users, that of the user whose settings Palisade
+        reads, and, elevated, the default one of every other person with a profile on this PC.
+    .DESCRIPTION
+        Windows runs what is in a person's Startup folder when that person signs in. Before 1.28.0 only the
+        folder of one user was read; a file in the folder of someone else was missed until that person was the
+        one at the console.
     #>
     $out = New-Object System.Collections.Generic.List[string]
-    $cands = @([Environment]::GetFolderPath('CommonStartup'), [string](Get-PlRegValue -Path 'HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Shell Folders' -Name 'Startup' -Default ''))
+    $cands = New-Object System.Collections.Generic.List[string]
+    $cands.Add([string][Environment]::GetFolderPath('CommonStartup'))
+    $cands.Add([string](Get-PlUserFolder -Name Startup))
+    foreach ($pd in @(Get-PlProfileDirs)) { $cands.Add((Join-Path $pd 'AppData\Roaming\Microsoft\Windows\Start Menu\Programs\Startup')) }
     foreach ($f in $cands) {
         $p = ([string]$f).TrimEnd('\')
         # The root of a drive keeps its backslash: without it the text would mean the current folder of that drive.
@@ -11015,7 +11195,7 @@ function Get-PlStartupFileRefusal {
     if (-not $leaf -or $leaf -match '[:*?]' -or $leaf -match '[. ]$') { return 'Windows cannot address a file of this name in the normal way, so Palisade leaves it alone. Remove it by hand.' }
     if ([string]::Equals($leaf, 'desktop.ini', [StringComparison]::OrdinalIgnoreCase)) { return 'desktop.ini only describes the folder; Windows does not start it.' }
     foreach ($f in @(Get-PlStartupFolders)) { if ([string]::Equals([string]$f, $dir, [StringComparison]::OrdinalIgnoreCase)) { return '' } }
-    return 'The file is not directly inside a Startup folder of this PC or of the signed-in user.'
+    return 'The file is not directly inside a Startup folder of this PC or of a person with a profile on it.'
 }
 
 function Get-PlStartupFileState {
@@ -11946,7 +12126,7 @@ function Test-PlApplies {
     #>
     param($Check)
     $applies = Get-PlField $Check 'applies'
-    if ($null -eq $applies) { return @{ Applies = $true; Reason = '' } }
+    if ($null -eq $applies) { return (Test-PlUserApplies -Check $Check) }
     # Every condition read at once (Get-PlFieldMap): a missing one reads as $null.
     $a = Get-PlFieldMap $applies
     $os = Get-PlOsInfo
@@ -12039,6 +12219,27 @@ function Test-PlApplies {
             return @{ Applies = $false; Reason = $need; Status = $(if ($a.ContainsKey('requiresAbsent')) { [string]$a['requiresAbsent'] } else { 'N/A' }) }
         }
     }
+    return (Test-PlUserApplies -Check $Check)
+}
+
+function Test-PlUserApplies {
+    <#
+    .SYNOPSIS
+        Decides whether a check of per-user settings applies: not when Palisade runs as a service account with
+        nobody at the console (1.28.0).
+    .DESCRIPTION
+        A check whose every target is a per-user setting does not apply then, and says why. A check that also
+        has settings of the PC is judged on those (Get-PlCheckTargets leaves the per-user ones out).
+    .PARAMETER Check
+        The catalog check, as parsed from the embedded catalog JSON.
+    #>
+    param($Check)
+    if (Test-PlNoUser) {
+        $ts = @(Get-PlList (Get-PlField $Check 'targets'))
+        if ($ts.Count -gt 0 -and @($ts | Where-Object { -not (Test-PlUserTarget -Target $_) }).Count -eq 0) {
+            return @{ Applies = $false; Reason = (Get-PlNoUserText) }
+        }
+    }
     return @{ Applies = $true; Reason = '' }
 }
 
@@ -12052,7 +12253,11 @@ function Get-PlCheckTargets {
     param($Check)
     $fn = [string](Get-PlField $Check 'targetsFn')
     if ($fn) { return @(& $fn) }
-    return @(Get-PlList (Get-PlField $Check 'targets'))
+    $ts = @(Get-PlList (Get-PlField $Check 'targets'))
+    # 1.28.0: run as a service account with nobody at the console, HKCU is that account's hive; its per-user
+    # settings are neither judged nor changed (Test-PlNoUser).
+    if ($ts.Count -gt 0 -and (Test-PlNoUser)) { $ts = @($ts | Where-Object { -not (Test-PlUserTarget -Target $_) }) }
+    return $ts
 }
 
 function Join-PlTip {
@@ -14551,9 +14756,10 @@ function Get-PlPlanNote {
         $p = [string](Get-PlField $Target 'path')
         if ($p -match '(?i)\\Policies\\' -and ($os.DomainJoined -or $os.MdmEnrolled)) { $notes.Add('Policy key on a managed device: Group Policy or MDM may overwrite this at the next refresh.') }
         if ($p -match '^(?i)HKCU\\') {
-            $who = $script:Pl.TargetUserSid
+            # 1.28.0: named, not the SID of the console user or "the current user".
+            $who = Get-PlSidAccountName -Sid (Get-PlUserHiveSid)
             if (-not $who) { $who = 'the current user' }
-            $notes.Add('Per-user setting, applied to ' + $who + '.')
+            $notes.Add('Per-user setting, applied to the settings of ' + $who + '.')
         }
     }
     if ($kind -eq 'MpPref' -or $kind -eq 'MpAsr') { $notes.Add('Tamper Protection or Intune/GPO can silently reject local Defender changes; the result is verified after applying.') }
@@ -15462,12 +15668,17 @@ function New-PlPlanFromJournal {
     foreach ($r in $ordered) {
         $k = [string]$r.Entry.key
         if (-not $k) { continue }
+        # 1.28.0: a per-user setting is a setting of each user it was changed for, so each keeps its own entry.
+        $us = [string](Get-PlField $r.Entry 'userSid' '')
+        if ($us) { $k += '|' + $us.ToUpperInvariant() }
         if ($Mode -eq 'Restore') { if (-not $byKey.Contains($k)) { $byKey[$k] = $r } }
         else { $byKey[$k] = $r }
     }
     $fileName = ''
     if ($SourceFile) { $fileName = [System.IO.Path]::GetFileName($SourceFile) }
     $own = Test-PlOwnJournal -Path $SourceFile
+    $hiveSid = ''
+    if (-not (Test-PlNoUser)) { $hiveSid = Get-PlUserHiveSid }
     $left = 0
     $items = New-Object System.Collections.Generic.List[object]
     foreach ($k in $byKey.Keys) {
@@ -15519,7 +15730,14 @@ function New-PlPlanFromJournal {
         # An intact entry of this computer's own journal: what Palisade itself recorded here.
         $ownEntry = ($own -and [bool]$r.Trusted -and [string]::Equals([string](Get-PlField $e 'computer' ''), [string](Get-PlOsInfo).ComputerName, [StringComparison]::OrdinalIgnoreCase))
         $skip = ''
-        if ($Mode -eq 'Restore' -and -not [bool](Get-PlField $e 'reversible' $true)) { $skip = 'Original change is not reversible' }
+        $us = [string](Get-PlField $e 'userSid' '')
+        if ($Mode -eq 'Restore' -and $us -and (Test-PlUserTarget -Target $t) -and -not [string]::Equals($us, $hiveSid, [StringComparison]::OrdinalIgnoreCase)) {
+            # 1.28.0: written back only into the hive it was taken from, never into the settings of whoever is signed in now.
+            $nowName = 'nobody, as nobody is signed in at the console'
+            if ($hiveSid) { $nowName = Get-PlSidAccountName -Sid $hiveSid }
+            $skip = ('A per-user setting of {0}. Palisade now reads and writes those of {1}. Restore it while {0} is signed in at the console, or in the session of {0}' -f (Get-PlSidAccountName -Sid $us), $nowName)
+        }
+        elseif ($Mode -eq 'Restore' -and -not [bool](Get-PlField $e 'reversible' $true)) { $skip = 'Original change is not reversible' }
         elseif ($Mode -eq 'Restore' -and $res -eq 'Failed' -and -not [bool](Get-PlField $e 'changed' $false)) { $skip = 'Original change failed; nothing to restore' }
         elseif ([string](Get-PlField $desired 'Data') -eq '<redacted>') { $skip = 'Value was redacted in the journal' }
         elseif (($kind -in @('Service', 'Task', 'FwRule', 'LocalUser', 'Feature')) -and -not [bool](Get-PlField $desired 'Exists' $true)) { $skip = "Palisade cannot create or delete a $kind" }
@@ -15817,6 +16035,9 @@ function Invoke-PlPlan {
             trusted      = [bool]$it.Trusted
             restoredFrom = $it.EntryId
         }
+        # 1.28.0: whose per-user setting this is. HKCU in the target is the hive of the console user, or of the
+        # account Palisade ran as, so the journal alone did not say whose setting a restore would write back.
+        if (Test-PlUserTarget -Target $t) { $entry['userSid'] = Get-PlUserHiveSid }
         try {
             $h = Add-PlJournalEntry -Entry $entry
             $records.Add([pscustomobject]@{ Line = 0; Trusted = $true; Entry = (ConvertFrom-PlJson -Json (ConvertTo-PlJson -InputObject $entry -Compress)); Hash = $h })
@@ -19309,11 +19530,19 @@ function Get-PlInvPersistence {
         Complete-PlInvItem $it
     }
 
-    # Root certificates used for interception or known to be unsafe
-    foreach ($store in @('Cert:\LocalMachine\Root', 'Cert:\CurrentUser\Root')) {
+    # Root certificates used for interception or known to be unsafe. Cert:\CurrentUser is the store of the account
+    # Palisade runs as: since 1.28.0 the store of the console user, when that is another account, is read from
+    # their hive instead (Get-PlRegCertificates), and with nobody at the console no user store is read.
+    $stores = @('Cert:\LocalMachine\Root')
+    if ($script:Pl.TargetUserSid) { $stores += 'HKCU\Software\Microsoft\SystemCertificates\Root\Certificates' }
+    elseif (-not (Test-PlNoUser)) { $stores += 'Cert:\CurrentUser\Root' }
+    foreach ($store in $stores) {
         # A store that cannot be listed has not been searched: PERS-ROOTCA is then not evaluated.
         $certs = @()
-        try { $certs = @(Get-ChildItem -LiteralPath $store -ErrorAction Stop) }
+        try {
+            if ($store -like 'Cert:*') { $certs = @(Get-ChildItem -LiteralPath $store -ErrorAction Stop) }
+            else { $certs = @(Get-PlRegCertificates -Path $store) }
+        }
         catch { Add-PlInvError -CheckIds @('PERS-ROOTCA') -Message ('The certificate store {0} could not be read: {1}' -f $store, $_.Exception.Message) }
         foreach ($cert in $certs) {
             $text = ('{0} {1} {2}' -f $cert.Subject, $cert.Issuer, $cert.FriendlyName)
@@ -19333,6 +19562,55 @@ function Get-PlInvPersistence {
     # Startup locations a stock Windows leaves empty or with one known content, and network providers
     Get-PlWatchedItems
     Get-PlNetworkProviderItems
+}
+
+function ConvertFrom-PlCertBlob {
+    <#
+    .SYNOPSIS
+        Returns the certificate held in the Blob value of a certificate store kept in the registry, or $null.
+    .DESCRIPTION
+        Pure. The blob is a list of properties, each a 4-byte id, 4 reserved bytes and a 4-byte length (little
+        endian) before its data; property 32 (CERT_CERT_PROP_ID) is the certificate itself. Checked against
+        the root store of the PC in the registry, whose every blob gave the certificate its key is named by.
+    .PARAMETER Blob
+        The bytes of the Blob value.
+    #>
+    param([byte[]]$Blob)
+    if ($null -eq $Blob) { return $null }
+    $i = 0
+    while ($i + 12 -le $Blob.Length) {
+        $id = [BitConverter]::ToUInt32($Blob, $i)
+        $len = [long][BitConverter]::ToUInt32($Blob, $i + 8)
+        if ($i + 12 + $len -gt $Blob.Length) { return $null }
+        if ($id -eq 32) {
+            $der = New-Object byte[] ([int]$len)
+            [Array]::Copy($Blob, $i + 12, $der, 0, [int]$len)
+            try { return (New-Object System.Security.Cryptography.X509Certificates.X509Certificate2 -ArgumentList @(, $der)) }
+            catch { return $null }
+        }
+        $i += 12 + [int]$len
+    }
+    return $null
+}
+
+function Get-PlRegCertificates {
+    <#
+    .SYNOPSIS
+        Reads the certificates of a certificate store kept in the registry, such as the Root store of a user
+        (1.28.0).
+    .DESCRIPTION
+        Windows keeps each certificate of a user's store under the user's hive, in a key named by its thumbprint.
+        Read this way, the store of the console user is read when Palisade runs as another account, for which
+        Cert:\CurrentUser is its own store. A blob that does not hold a certificate is said in the log.
+    .PARAMETER Path
+        The Certificates key of the store.
+    #>
+    param([string]$Path)
+    foreach ($thumb in @(Get-PlRegSubKeyNames -Path $Path)) {
+        $c = ConvertFrom-PlCertBlob -Blob ([byte[]]@(Get-PlRegValue -Path ($Path + '\' + $thumb) -Name 'Blob' -Default @()))
+        if ($null -eq $c) { Write-PlLog ('{0}\{1}: no certificate could be read from its Blob value' -f $Path, $thumb) 'Warn'; continue }
+        $c
+    }
 }
 
 function Get-PlInvPolicies {
@@ -20128,6 +20406,50 @@ function Add-PlInvNote {
     }
 }
 
+function Get-PlOtherProfiles {
+    <#
+    .SYNOPSIS
+        Lists the people with a profile on this PC other than the user whose per-user settings Palisade reads,
+        each with whether Windows has their settings loaded.
+    .DESCRIPTION
+        Local and domain accounts (S-1-5-21-) and Microsoft Entra ID accounts (S-1-12-1-), as Get-PlProfileDirs
+        keeps them. Windows loads the registry of a person under HKEY_USERS while that person is signed in.
+    #>
+    $hive = ''
+    if (-not (Test-PlNoUser)) { $hive = Get-PlUserHiveSid }
+    $loaded = @(Get-PlRegSubKeyNames -Path 'HKU\')
+    $out = New-Object System.Collections.Generic.List[object]
+    foreach ($sid in @(Get-PlRegSubKeyNames -Path 'HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList')) {
+        if ($sid -notmatch '^S-1-(?:5-21|12-1)-[0-9-]+$') { continue }
+        if ([string]::Equals($sid, $hive, [StringComparison]::OrdinalIgnoreCase)) { continue }
+        $out.Add([pscustomobject]@{ Sid = $sid; Name = (Get-PlSidAccountName -Sid $sid); SignedIn = ($loaded -contains $sid) })
+    }
+    return $out.ToArray()
+}
+
+function Add-PlOtherUsersNote {
+    <#
+    .SYNOPSIS
+        Says on the checks of per-user startup places whose registry was read and whose was not (1.28.0).
+    .DESCRIPTION
+        Palisade reads the per-user places in the registry of one user. The other people with a profile on this
+        PC are named, so that a clean answer is not taken to cover them; the Startup folders of all of them are
+        read when Palisade runs elevated (Get-PlStartupFolders).
+    #>
+    $others = @(Get-PlOtherProfiles)
+    $noUser = Test-PlNoUser
+    if ($others.Count -eq 0 -and -not $noUser) { return }
+    if ($noUser) { $msg = ('Nobody is signed in at the console, so the per-user places read in the registry are those of {0}, an account no person signs in with.' -f (Get-PlSidAccountName -Sid ([string](Get-PlOsInfo).CurrentUserSid))) }
+    else { $msg = ('The per-user places in the registry were read for {0}.' -f (Get-PlSidAccountName -Sid (Get-PlUserHiveSid))) }
+    if ($others.Count -gt 0) {
+        $list = @($others | ForEach-Object { '{0} ({1})' -f $_.Name, $(if ($_.SignedIn) { 'signed in in another session' } else { 'not signed in' }) })
+        $msg += (' Not read: those of {0}. Palisade reads the registry of one user, and Windows loads the registry of a person only while they are signed in.' -f ($list -join ', '))
+        if ($script:Pl.IsAdmin) { $msg += ' The Startup folders of every profile were read.' }
+        else { $msg += ' Run Palisade elevated to read the Startup folders of every profile too.' }
+    }
+    Add-PlInvNote -CheckIds @('PERS-RUNKEYS', 'PERS-ASEP', 'PERS-COM') -Message $msg
+}
+
 function Invoke-PlReadFor {
     <#
     .SYNOPSIS
@@ -20284,6 +20606,9 @@ function Get-PlInventory {
         }
         Write-PlLog ('Inventory {0}: done in {1:N1}s' -f $k, $sw.Elapsed.TotalSeconds)
     }
+    if (-not $Only -or $Only -contains 'Autoruns' -or $Only -contains 'Persistence') {
+        try { Add-PlOtherUsersNote } catch { Write-PlLog ('The other profiles of this PC could not be listed: ' + $_.Exception.Message) 'Warn' }
+    }
     return $items.ToArray()
 }
 #endregion
@@ -20406,21 +20731,22 @@ function Remove-PlJsonComments {
 function Get-PlProfileDirs {
     <#
     .SYNOPSIS
-        Lists the profile folders of the people who sign in to this PC, the current user's first.
+        Lists the profile folders of the people who sign in to this PC, first that of the user whose settings
+        Palisade reads (1.28.0; before, that of the account Palisade runs as).
     .DESCRIPTION
         The other accounts' folders come from the profile list of Windows and are read only when Palisade runs
         elevated: without that their files cannot be opened. Folders of service accounts are left out. Local and
         domain accounts (S-1-5-21-) and Microsoft Entra ID accounts (S-1-12-1-, on an Entra joined PC) are kept.
     #>
     $out = New-Object System.Collections.Generic.List[string]
-    $own = [Environment]::GetFolderPath('UserProfile')
+    $own = Get-PlUserFolder -Name UserProfile
     if ($own) { $out.Add($own.TrimEnd('\')) }
     if (-not $script:Pl.IsAdmin) { return $out.ToArray() }
     $pl = 'HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList'
     foreach ($sid in @(Get-PlRegSubKeyNames -Path $pl)) {
         # 1.24.0: Entra ID accounts too. Before, a PC joined to Microsoft Entra ID had only the scanning account's files read.
         if ($sid -notmatch '^S-1-(?:5-21|12-1)-') { continue }
-        $p = ([string](Get-PlRegValue -Path ($pl + '\' + $sid) -Name 'ProfileImagePath' -Default '')).TrimEnd('\')
+        $p = Get-PlProfilePath -Sid $sid
         if (-not $p -or -not (Test-PlOnDisk -Path $p -Container)) { continue }
         $dup = $false
         foreach ($o in $out.ToArray()) { if ([string]::Equals($o, $p, [StringComparison]::OrdinalIgnoreCase)) { $dup = $true } }
@@ -20564,11 +20890,11 @@ function Get-PlHidePsProfiles {
         foreach ($d in @(Get-ChildItem -LiteralPath $pf -Directory -Force -ErrorAction SilentlyContinue)) { $machine.Add($d.FullName) }
     }
     $docs = New-Object System.Collections.Generic.List[string]
-    $myDocs = [Environment]::GetFolderPath('MyDocuments')
+    $myDocs = Get-PlUserFolder -Name MyDocuments
     if ($myDocs) { $docs.Add($myDocs) }
     foreach ($p in @(Get-PlProfileDirs)) {
         # 1.24.0: also Documents in each OneDrive folder of the profile, where OneDrive backup moves it (Windows 11
-        # setup offers it); the folder of the account that scans comes from Windows itself above.
+        # setup offers it); the Documents folder of the user whose settings Palisade reads is the one above.
         $ds = @(Join-Path $p 'Documents')
         foreach ($od in @(Get-ChildItem -LiteralPath $p -Directory -Filter 'OneDrive*' -Force -ErrorAction SilentlyContinue)) { $ds += (Join-Path $od.FullName 'Documents') }
         foreach ($d in $ds) {
@@ -20612,12 +20938,13 @@ function Get-PlHideShortcuts {
         Only flagged shortcuts are listed: the rest are what programs install. The Startup folders are read by
         the Run keys part.
     #>
-    $appdata = [Environment]::GetFolderPath('ApplicationData')
+    # 1.28.0: the folders of the user whose settings Palisade reads (Get-PlUserFolder).
+    $appdata = Get-PlUserFolder -Name ApplicationData
     $dirs = @(
-        [Environment]::GetFolderPath('Desktop'), [Environment]::GetFolderPath('CommonDesktopDirectory'),
-        [Environment]::GetFolderPath('Programs'), [Environment]::GetFolderPath('CommonPrograms'),
-        (Join-Path $appdata 'Microsoft\Internet Explorer\Quick Launch')
+        (Get-PlUserFolder -Name Desktop), [Environment]::GetFolderPath('CommonDesktopDirectory'),
+        (Get-PlUserFolder -Name Programs), [Environment]::GetFolderPath('CommonPrograms')
     )
+    if ($appdata) { $dirs += (Join-Path $appdata 'Microsoft\Internet Explorer\Quick Launch') }
     $rules = Get-PlRules
     $browserRe = '^(?i)(?:chrome|msedge|brave|vivaldi|opera|chromium)\.exe$'
     $flagRe = '(?i)--(?:load-extension|disable-extensions-except|remote-debugging-port|remote-debugging-pipe|remote-allow-origins)\b'
@@ -20750,7 +21077,9 @@ function Get-PlHideBrowserExt {
                 $it
             }
         }
-        $base = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) $b.Data
+        $lad = Get-PlUserFolder -Name LocalApplicationData
+        if (-not $lad) { continue }
+        $base = Join-Path $lad $b.Data
         if (-not (Test-PlOnDisk -Path $base -Container)) { continue }
         foreach ($prof in @(Get-ChildItem -LiteralPath $base -Directory -Force -ErrorAction SilentlyContinue | Where-Object { $_.Name -eq 'Default' -or $_.Name -like 'Profile *' })) {
             $seenIds = (New-PlMap)
@@ -21048,9 +21377,12 @@ function Get-PlHideStreams {
     #>
     $startup = @(Get-PlStartupFolders)
     $dirs = New-Object System.Collections.Generic.List[string]
-    foreach ($d in @($startup + @($env:PUBLIC, [Environment]::GetFolderPath('CommonApplicationData'), [System.IO.Path]::GetTempPath(),
-                (Join-Path ([Environment]::GetFolderPath('Windows')) 'Temp'), [Environment]::GetFolderPath('ApplicationData'),
-                [Environment]::GetFolderPath('LocalApplicationData'), [Environment]::GetFolderPath('UserProfile'), [Environment]::GetFolderPath('Desktop')))) {
+    $lad = Get-PlUserFolder -Name LocalApplicationData
+    $userTemp = ''
+    if ($lad) { $userTemp = Join-Path $lad 'Temp' }
+    foreach ($d in @($startup + @($env:PUBLIC, [Environment]::GetFolderPath('CommonApplicationData'), [System.IO.Path]::GetTempPath(), $userTemp,
+                (Join-Path ([Environment]::GetFolderPath('Windows')) 'Temp'), (Get-PlUserFolder -Name ApplicationData),
+                $lad, (Get-PlUserFolder -Name UserProfile), (Get-PlUserFolder -Name Desktop)))) {
         if (-not $d) { continue }
         $p = ([string]$d).TrimEnd('\')
         if (-not (Test-PlOnDisk -Path $p -Container)) { continue }
@@ -21141,10 +21473,12 @@ function Get-PlHideOffice {
         let programs write macros (AccessVBOM). The Office test key and the add-ins are read by the startup
         locations part (PERS-ASEP).
     #>
-    $appdata = [Environment]::GetFolderPath('ApplicationData')
+    $appdata = Get-PlUserFolder -Name ApplicationData
     $folders = New-Object System.Collections.Generic.List[object]
-    $folders.Add(@{ Dir = (Join-Path $appdata 'Microsoft\Word\STARTUP'); What = 'Word loads every template and add-in in this folder when it starts' })
-    $folders.Add(@{ Dir = (Join-Path $appdata 'Microsoft\Excel\XLSTART'); What = 'Excel opens every workbook and add-in in this folder when it starts' })
+    if ($appdata) {
+        $folders.Add(@{ Dir = (Join-Path $appdata 'Microsoft\Word\STARTUP'); What = 'Word loads every template and add-in in this folder when it starts' })
+        $folders.Add(@{ Dir = (Join-Path $appdata 'Microsoft\Excel\XLSTART'); What = 'Excel opens every workbook and add-in in this folder when it starts' })
+    }
     foreach ($pfd in @([Environment]::GetFolderPath('ProgramFiles'), [Environment]::GetFolderPath('ProgramFilesX86'))) {
         if (-not $pfd) { continue }
         foreach ($v in @('root\Office16', 'Office16', 'root\Office15', 'Office15')) {
@@ -21168,8 +21502,9 @@ function Get-PlHideOffice {
             $it
         }
     }
-    $normal = Join-Path $appdata 'Microsoft\Templates\Normal.dotm'
-    if (Test-PlOnDisk -Path $normal) {
+    $normal = ''
+    if ($appdata) { $normal = Join-Path $appdata 'Microsoft\Templates\Normal.dotm' }
+    if ($normal -and (Test-PlOnDisk -Path $normal)) {
         $mac = $false
         try { $mac = Test-PlZipHasEntry -Path $normal -Pattern '(?i)(?:^|/)vbaProject\.bin$' } catch { Write-PlLog ('Normal.dotm could not be read: ' + $_.Exception.Message) 'Warn' }
         if ($mac) {
@@ -21183,8 +21518,9 @@ function Get-PlHideOffice {
         }
     }
     $vers = @('16.0', '15.0', '14.0')
-    $otm = Join-Path $appdata 'Microsoft\Outlook\VbaProject.OTM'
-    if (Test-PlOnDisk -Path $otm) {
+    $otm = ''
+    if ($appdata) { $otm = Join-Path $appdata 'Microsoft\Outlook\VbaProject.OTM' }
+    if ($otm -and (Test-PlOnDisk -Path $otm)) {
         $boot = $false
         foreach ($ver in $vers) { if ([string](Get-PlRegValue -Path ('HKCU\Software\Microsoft\Office\' + $ver + '\Outlook') -Name 'LoadMacroProviderOnBoot' -Default '') -eq '1') { $boot = $true } }
         $it = New-PlInvItem -Kind 'Office' -Name 'Outlook macro project' -Path $otm -Location (Split-Path -Parent $otm)
@@ -23932,6 +24268,46 @@ function Invoke-PlScan {
     if (@($scan.Results).Count -eq 0) { Write-PlLog ('Scan finished in {0:N0}s: no checks, {1} inventory items' -f $secs, @($scan.Inventory).Count) }
     else { Write-PlLog ('Scan finished in {0:N0}s: {1} fail, {2} warn, {3} pass, score {4}' -f $secs, $counts['Fail'], $counts['Warn'], $counts['Pass'], $scan.Score) }
     return $scan
+}
+
+function Get-PlFailOnSummary {
+    <#
+    .SYNOPSIS
+        Counts the failed checks of a severity or above, for -FailOn, and words the line a management tool shows
+        (1.28.0).
+    .DESCRIPTION
+        Pure. An Intune remediation runs its fix when the detection script ends with exit code 1, and keeps up
+        to 2,048 characters of what the script wrote. Palisade's own 1 means a usage error, so -FailOn ends with
+        4, which the detection script in deploy/DEPLOY.md turns into its 1, after writing this line, the last
+        Palisade writes. A check that was not
+        evaluated (NeedsAdmin, Error) is counted apart: it did not fail, and it did not pass either.
+        Returns @{ Count; Ids; Unknown; Line }.
+    .PARAMETER Results
+        The check results of the scan.
+    .PARAMETER FailOn
+        Critical, High, Medium, Low or Any.
+    #>
+    param([object[]]$Results, [string]$FailOn)
+    $rank = @{ Info = 0; Low = 1; Medium = 2; High = 3; Critical = 4 }
+    $min = 0
+    if ($rank.ContainsKey($FailOn)) { $min = [int]$rank[$FailOn] }
+    $hit = @($Results | Where-Object { $null -ne $_ -and [string]$_.Status -eq 'Fail' -and $rank.ContainsKey([string]$_.Severity) -and [int]$rank[[string]$_.Severity] -ge $min } |
+            Sort-Object -Property @{ Expression = { [int]$rank[[string]$_.Severity] }; Descending = $true }, @{ Expression = { [string]$_.Id } })
+    $unknown = @($Results | Where-Object { $null -ne $_ -and [string]$_.Status -in @('NeedsAdmin', 'Error') }).Count
+    $what = 'of {0} severity or above' -f $FailOn
+    if ($FailOn -eq 'Any') { $what = 'of any severity' }
+    $n = @($Results).Count
+    $scanned = ('{0} {1} scanned' -f $n, $(if ($n -eq 1) { 'check' } else { 'checks' }))
+    if ($hit.Count -eq 0) { $line = ('Palisade {0}: no check {1} fails ({2}' -f $script:PlVersion, $what, $scanned) }
+    else {
+        $ids = @($hit | Select-Object -First 25 | ForEach-Object { '{0} ({1})' -f [string]$_.Id, [string]$_.Severity })
+        $more = ''
+        if ($hit.Count -gt 25) { $more = (', and {0} more' -f ($hit.Count - 25)) }
+        $line = ('Palisade {0}: {1} {2} {3} fail{4}: {5}{6} ({7}' -f $script:PlVersion, $hit.Count, $(if ($hit.Count -eq 1) { 'check' } else { 'checks' }), $what, $(if ($hit.Count -eq 1) { 's' } else { '' }), ($ids -join ', '), $more, $scanned)
+    }
+    if ($unknown -gt 0) { $line += ('; {0} not evaluated' -f $unknown) }
+    $line += ').'
+    return @{ Count = $hit.Count; Ids = @($hit | ForEach-Object { [string]$_.Id }); Unknown = $unknown; Line = $line }
 }
 
 function Invoke-PlHeadless {
@@ -29962,7 +30338,13 @@ if ($run.Mode -ne 'Gui') {
                 Write-PlCliError ('Unknown report section(s): {0}. Give All, Checks, Inventory, a check category ({1}) or a part of the inventory ({2}).' -f (@($scope.Unknown) -join ', '), (@($parts | Where-Object { $_.Group -eq 'Checks' } | ForEach-Object { $_.Id }) -join ', '), (@($parts | Where-Object { $_.Group -eq 'Inventory' } | ForEach-Object { $_.Id }) -join ', '))
                 exit 1
             }
-            $null = Invoke-PlHeadless -OutputPath $OutputPath -SkipInventory:$SkipInventory -CheckIds $ids -Formats $fmt.Formats -Scope $scope
+            $scan = Invoke-PlHeadless -OutputPath $OutputPath -SkipInventory:$SkipInventory -CheckIds $ids -Formats $fmt.Formats -Scope $scope
+            # 1.28.0: -FailOn ends with 4 when a check of that severity or above failed, after a last line that says which.
+            if ($FailOn) {
+                $fo = Get-PlFailOnSummary -Results @($scan.Results) -FailOn $FailOn
+                Write-Host $fo.Line
+                if ($fo.Count -gt 0) { exit 4 }
+            }
             exit 0
         }
         if ($run.Mode -eq 'Journal') {

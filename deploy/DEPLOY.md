@@ -61,17 +61,17 @@ A tool that runs a command as SYSTEM or as an administrator, such as Microsoft I
 | Install command | `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Install-Palisade.ps1` |
 | Uninstall command | `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Uninstall-Palisade.ps1` |
 | Install for | The system (the device), not the user |
-| Detection | Registry `HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Palisade`, value `DisplayVersion` equal to the version, such as `1.26.2`; or the file `%ProgramFiles%\Palisade\Palisade.ps1` |
+| Detection | Registry `HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Palisade`, value `DisplayVersion` equal to the version, such as `1.28.0`. The file `%ProgramFiles%\Palisade\Palisade.ps1` is there for every version, so a rule on the file alone takes an older version for the new one and never installs an update |
 | Return codes | 0 success; 1 and 3 failure |
 
 The uninstall command works from the package folder too, because the uninstaller finds the install through its entry in Settings > Apps.
 
 - **Intune:** make a Win32 app. Wrap the extracted folder with Microsoft's Win32 Content Prep Tool, `IntuneWinAppUtil.exe -c <folder> -s Install-Palisade.ps1 -o <output folder>`, and use the settings above.
-- **Configuration Manager:** make an application with a Script Installer deployment type and the settings above.
+- **Configuration Manager:** make an application with a Script Installer deployment type and the settings above. Set its logon requirement to "Whether or not a user is logged on": the default, "Only when a user is logged on", waits for someone to sign in.
 
 ## Scan or harden from the tool afterwards
 
-Run as SYSTEM, Palisade is elevated and keeps its journal, reports and logs in `%ProgramData%\Palisade`, as in the window; `-OutputPath` sends the reports to another folder. For per-user settings and the user Startup folder it reads and changes those of the user signed in at the console. With nobody at the console, which includes a user signed in over Remote Desktop, those are the settings of SYSTEM itself: they say nothing about the users, and a profile applied then sets them for SYSTEM only. Scan or apply per-user settings from the user's own session instead.
+Run as SYSTEM, Palisade is elevated and keeps its journal, reports and logs in `%ProgramData%\Palisade`, as in the window; `-OutputPath` sends the reports to another folder. For per-user settings, the per-user places where programs start, the user's folders and the user's root certificates, it reads and changes those of the user signed in at the console. With nobody at the console, which includes a user signed in over Remote Desktop, there is no such user: from 1.28.0 the checks of per-user settings say that they do not apply, a profile changes only the settings of the PC, and a per-user setting in the journal is restored only while the user it was changed for is the one at the console. Before 1.28.0 such a run read and changed the settings of SYSTEM itself. Per-user hardening belongs in the user part of Group Policy or in user-scoped Intune settings, which reach every user who signs in.
 
 Some tools start a 32-bit PowerShell: an Intune platform script or remediation does, unless "Run script in 64-bit PowerShell host" is Yes. A 32-bit PowerShell sees SysWOW64 where System32 is, and a scan there reported boot, driver and persistence findings that were not there. From 1.26.5 the command-line modes start again in the 64-bit Windows PowerShell, as the window does, say so with a warning, and end with its exit code.
 
@@ -98,12 +98,37 @@ In a PowerShell window, run the script itself instead, as `& 'C:\Program Files\P
 | 1 | A usage or input error. |
 | 2 | A change failed, did not take effect, was skipped or could not be written to the journal. |
 | 3 | `-Apply` without administrator rights. |
+| 4 | A scan with `-FailOn` found a failed check of that severity or above. |
 
 Before you apply a profile from a tool:
 
 - **Remote access.** In the window, a change that would end the Remote Desktop session Palisade runs in starts unticked. A run from a tool has no such session to protect. The Microsoft Security Baseline profile, for example, makes Windows ignore local firewall rules on networks of the Public profile (`MSB-10537`, `MSB-10538`). Where PCs are reached over Remote Desktop, leave those out with `-Exclude MSB-10537,MSB-10538`, and look through the preview for others.
 - **Policy wins.** A value that Group Policy or Intune sets is written back by them. Palisade reports such a change as `NotEffective`, not as done.
 - **Undo.** Every change goes to the journal in `%ProgramData%\Palisade`. `-Restore -Batch last -Apply -Confirm:$false`, in the `-Command` form above, puts back the last batch.
+
+## Intune and Configuration Manager
+
+These are Microsoft's defaults that matter for Palisade, as Microsoft's pages for Intune and Configuration Manager gave them in November 2026.
+
+- **A platform script** (Devices > Scripts) must be less than 200 KB. `Palisade.ps1` is about 2.4 MB, so it cannot be one: install the package as a Win32 app, and make the script a short one that runs the installed copy, as the detection script below does. "Run this script using the logged on credentials" is Yes by default: set it to No to run as SYSTEM. "Enforce script signature check" is Yes by default: set it to No for a script you did not sign.
+- **The 64-bit host.** Platform scripts and remediations run in the 32-bit PowerShell unless "Run script in 64-bit PowerShell" is Yes. From 1.26.5 Palisade starts again in the 64-bit Windows PowerShell by itself. In a 32-bit PowerShell, `%ProgramFiles%` is `C:\Program Files (x86)`: name the installed copy with `%ProgramW6432%`, which is the 64-bit Program Files in both.
+- **Remediations** run the remediation script only when the detection script ends with exit code 1, and keep at most 2,048 characters of output. A scan with `-FailOn` ends with 4 when it finds what it should, and its last line names the failed checks. This detection script turns the 4 into the 1, writes that line, and ends with 2 when Palisade itself could not run, which does not start the remediation:
+
+```powershell
+# Detection script: exit 1, which runs the remediation, when a check of High or Critical severity fails
+$ps = Join-Path $env:SystemRoot 'Sysnative\WindowsPowerShell\v1.0\powershell.exe'
+if (-not (Test-Path -LiteralPath $ps)) { $ps = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe' }
+$palisade = Join-Path $env:ProgramW6432 'Palisade\Palisade.ps1'
+$out = @(& $ps -NoProfile -ExecutionPolicy Bypass -File $palisade -NoGui -FailOn High -ReportFormat Json 2>&1)
+$code = $LASTEXITCODE
+Write-Output ([string]($out | Select-Object -Last 1))
+if ($code -eq 4) { exit 1 }
+if ($code -ne 0) { exit 2 }
+exit 0
+```
+
+  The remediation script applies a profile with the `-Command` line above. Remediations need Windows Enterprise E3 or E5, Education A3 or A5, or Virtual Desktop Access licences.
+- **Configuration Manager** runs its own detection scripts and configuration items under the client setting "PowerShell execution policy", which is All Signed by default: an unsigned script there fails with 0x87D00327, "Script is not signed". The registry detection rule above is not a script. Its Script Installer counts every exit code other than 0, 1641, 3010 and 1618 as a failure.
 
 ## Remove
 

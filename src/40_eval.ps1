@@ -193,7 +193,7 @@ function Test-PlApplies {
     #>
     param($Check)
     $applies = Get-PlField $Check 'applies'
-    if ($null -eq $applies) { return @{ Applies = $true; Reason = '' } }
+    if ($null -eq $applies) { return (Test-PlUserApplies -Check $Check) }
     # Every condition read at once (Get-PlFieldMap): a missing one reads as $null.
     $a = Get-PlFieldMap $applies
     $os = Get-PlOsInfo
@@ -286,6 +286,27 @@ function Test-PlApplies {
             return @{ Applies = $false; Reason = $need; Status = $(if ($a.ContainsKey('requiresAbsent')) { [string]$a['requiresAbsent'] } else { 'N/A' }) }
         }
     }
+    return (Test-PlUserApplies -Check $Check)
+}
+
+function Test-PlUserApplies {
+    <#
+    .SYNOPSIS
+        Decides whether a check of per-user settings applies: not when Palisade runs as a service account with
+        nobody at the console (1.28.0).
+    .DESCRIPTION
+        A check whose every target is a per-user setting does not apply then, and says why. A check that also
+        has settings of the PC is judged on those (Get-PlCheckTargets leaves the per-user ones out).
+    .PARAMETER Check
+        The catalog check, as parsed from the embedded catalog JSON.
+    #>
+    param($Check)
+    if (Test-PlNoUser) {
+        $ts = @(Get-PlList (Get-PlField $Check 'targets'))
+        if ($ts.Count -gt 0 -and @($ts | Where-Object { -not (Test-PlUserTarget -Target $_) }).Count -eq 0) {
+            return @{ Applies = $false; Reason = (Get-PlNoUserText) }
+        }
+    }
     return @{ Applies = $true; Reason = '' }
 }
 
@@ -299,7 +320,11 @@ function Get-PlCheckTargets {
     param($Check)
     $fn = [string](Get-PlField $Check 'targetsFn')
     if ($fn) { return @(& $fn) }
-    return @(Get-PlList (Get-PlField $Check 'targets'))
+    $ts = @(Get-PlList (Get-PlField $Check 'targets'))
+    # 1.28.0: run as a service account with nobody at the console, HKCU is that account's hive; its per-user
+    # settings are neither judged nor changed (Test-PlNoUser).
+    if ($ts.Count -gt 0 -and (Test-PlNoUser)) { $ts = @($ts | Where-Object { -not (Test-PlUserTarget -Target $_) }) }
+    return $ts
 }
 
 function Join-PlTip {

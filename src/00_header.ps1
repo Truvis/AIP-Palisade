@@ -69,7 +69,8 @@
 
     Exit codes: 0 done (or preview only, or nothing to apply, or -Apply -WhatIf), 1 usage or input
     error, 2 a change failed, did not take effect, was skipped or could not be written to the journal,
-    3 -Apply without administrator rights (also when nothing would change). The window sets none.
+    3 -Apply without administrator rights (also when nothing would change), 4 a scan with -FailOn found a
+    failed check of that severity or above. The window sets none.
 
 .PARAMETER NoGui
     Run a headless scan and write reports to -OutputPath (HTML, CSV and JSON unless -ReportFormat names
@@ -93,6 +94,12 @@
     Headless mode: the formats of the report, one or more of Html, Markdown, Text, Csv and Json, separated by
     commas (Html, Csv and Json when not given). Csv also writes the inventory and the audit policy to files
     of their own.
+
+.PARAMETER FailOn
+    Headless mode: end with exit code 4 when a check of this severity or above fails, and write a last line
+    that says how many did and which: Critical, High, Medium, Low or Any (every failed check). For a tool that
+    acts on the exit code, such as an Intune remediation, whose detection script would end with 4 when
+    Palisade does. Without it a scan ends with 0, whatever it found.
 
 .PARAMETER ReportSection
     Headless mode: write a report of these parts only, and scan only what they need. A part is a check
@@ -273,7 +280,7 @@
     Show the version, the build, the SHA-256 of the file and where the journal and the reports are kept.
 
 .NOTES
-    Version : 1.27.0
+    Version : 1.28.0
     Copyright (c) 2026 TRUValue Information Security
     License : MIT License
     Website : https://truv.is
@@ -327,7 +334,9 @@ param(
     [switch]$About,
     [switch]$EngineOnly,
     [string[]]$ReportFormat,
-    [string[]]$ReportSection
+    [string[]]$ReportSection,
+    [ValidateSet('Critical', 'High', 'Medium', 'Low', 'Any')]
+    [string]$FailOn
 )
 
 function Get-PlLanguageModeRefusal {
@@ -416,7 +425,7 @@ if ($PSVersionTable.PSEdition -ne 'Core' -and $env:PSModulePath) {
     if ($plModulePath -ne $env:PSModulePath) { $script:PlModulePathWas = $env:PSModulePath; $env:PSModulePath = $plModulePath }
 }
 
-$script:PlVersion = '1.27.0'
+$script:PlVersion = '1.28.0'
 $script:PlToolName = 'Palisade'
 # Who holds the copyright and where to find the company and the project, written as the About box of the AIP
 # Linux Control Panel writes them: the About window, -About and the script help say the same.
