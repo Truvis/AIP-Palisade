@@ -31,7 +31,21 @@ Asked for: a README that shows at once what Palisade finds and fixes, above all 
 
 ### Checked
 
-CHECKED_1264
+On the Windows 11 test PC: Windows 11 Enterprise 26H2, build 26300.10251, the VM of 1.23.1 to 1.26.3.
+
+- `tools/build.py` on the code of this version: exit 0, 623 checks, 641 functions and 0 findings from every check and harness, the two builds with the same syntax tree (633,284 nodes). doccheck: 25 seeded defects over 8 rules, each caught; 114 command lines with 165 parameters named, 15 stated counts, 0 findings. `dist/Palisade.ps1` SHA-256 77782439..., the build that drew the pictures; `dist/Palisade.Source.ps1` ad68c831.... `tests/combo_harness.py`: 389,048 target and OS combinations, 276,016 round trips, 0 problems.
+- The twelve Pester suites, 6,790 tests, none failing:
+  - Elevated: Windows PowerShell 5.1.26100.10248 passed 6,787 and skipped 3; PowerShell 7.7.1 passed 6,788 and skipped 2.
+  - Without elevation (`runas /trustlevel:0x20000`): Windows PowerShell passed 6,786 and skipped 4; PowerShell 7 passed 6,787 and skipped 3.
+
+  The five more than 1.26.3 are the new tests, and the skipped tests are those of 1.26.3.
+- Full scans of v1.26.3 and 1.26.4, one after the other, in Windows PowerShell 5.1 and PowerShell 7.2.24, 7.4.22, 7.5.13, 7.6.11 and 7.7.1:
+  - Elevated: the same status for each of the 623 checks in all twelve, 418 Fail, 166 Pass, 19 N/A, 14 Info, 6 Warn and no Error. Of the current values only that of `SVC-WU` differed, "Manual / Stopped" or "Manual / Running", as Windows Update started and stopped between the scans.
+  - Without elevation: the same status for each check in all twelve, 391 Fail, 117 Pass, 73 that need elevation, 17 N/A, 16 Info, 5 Warn and 4 Error, the 4 Errors of 1.26.3 on this PC.
+  - The inventory: no item that both builds listed changed whether it counts as default Windows, and no item of the twelve scans of 1.26.4 carries the new reason, as expected on this PC (above). The items only one build listed, and every score that changed, were processes that ran during one scan only: the shells of the test, and of another session on this PC.
+- Live, elevated, in Windows PowerShell 5.1, with the stand-ins of pictures 16 and 17 planted: `PERS-ACCESSIBILITY`, `PERS-IFEO`, `PERS-PIPES`, `PERS-WMI`, `PERS-MASQUERADE`, `PERS-SERVICES` and `PERS-REGHIDE` said Fail and `PERS-RUNKEYS` and `PERS-TASKS` Warn, each with one item flagged, the stand-in: all nine say Pass in the scans above, without them. With "Not default Windows only" ticked, Running & persistence lists the copy of ping.exe, its service and its Run value, which 1.26.3 hid (What changed). Picture 7: the ten protections set, the reference saved, each value put back, and the compare found 10 differences.
+- After each drawing, and again after the test cycle, a script compared the state with the one before the pictures: the ten values as they were, each with its key and the number of the key's values and subkeys; no stand-in left (the folder, the IFEO key, the Run value, the registry blob, the task, the service, the WMI filter, consumer and binding, and their processes). Defender recorded no detection in the eight hours that cover the drawing and the test cycle.
+- Not run on the Windows 10 test PC [UNVERIFIED]. The rule reads the path class and the signature the same way there [INFERENCE: the same code], but whether Windows 10 keeps a program signed as part of Windows in another place, which 1.26.4 would now list as not default, is not tested.
 
 ## 1.26.3: the -Restore example of the help, in Windows PowerShell
 
