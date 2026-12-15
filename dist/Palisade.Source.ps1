@@ -273,7 +273,7 @@
     Show the version, the build, the SHA-256 of the file and where the journal and the reports are kept.
 
 .NOTES
-    Version : 1.26.3
+    Version : 1.26.4
     Copyright (c) 2026 TRUValue Information Security
     License : MIT License
     Website : https://truv.is
@@ -403,7 +403,7 @@ if ($PSVersionTable.PSEdition -ne 'Core' -and $env:PSModulePath) {
     if ($plModulePath -ne $env:PSModulePath) { $script:PlModulePathWas = $env:PSModulePath; $env:PSModulePath = $plModulePath }
 }
 
-$script:PlVersion = '1.26.3'
+$script:PlVersion = '1.26.4'
 $script:PlToolName = 'Palisade'
 # Who holds the copyright and where to find the company and the project, written as the About box of the AIP
 # Linux Control Panel writes them: the About window, -About and the script help say the same.
@@ -3002,6 +3002,16 @@ $script:PlRulesJson = @'
   "Microsoft": 0,
   "Windows": 0,
   "Unknown": 10
+ },
+ "windowsPlaces": {
+  "classes": [
+   "System",
+   "Windows",
+   "ProgramFiles"
+  ],
+  "re": "(?i)^[a-z]:\\\\programdata\\\\microsoft\\\\",
+  "w": 15,
+  "why": "Windows program outside the folders Windows installs it to (a moved or renamed copy)"
  },
  "lolbins": [
   "powershell.exe",
@@ -16912,6 +16922,42 @@ function Complete-PlInvItem {
     return $Item
 }
 
+function Test-PlWindowsPlace {
+    <#
+    .SYNOPSIS
+        Whether a file lies where Windows installs its programs (1.26.4).
+    .DESCRIPTION
+        The Windows folder without the folders users may write to, Program Files, and Microsoft's folders under
+        ProgramData, where Defender keeps its platform. The places are data (windowsPlaces in tools/rules_src.py).
+    .PARAMETER Path
+        The file path.
+    .PARAMETER Class
+        Its path class (Get-PlPathClass).
+    #>
+    param([string]$Path, [string]$Class)
+    $wp = (Get-PlRules).windowsPlaces
+    if (@($wp.classes) -contains $Class) { return $true }
+    return (Test-PlRegex -Text $Path -Pattern ([string]$wp.re))
+}
+
+function Test-PlDefaultWindows {
+    <#
+    .SYNOPSIS
+        Whether a scored inventory item is a program of Windows in its place, and so default Windows (1.26.4).
+    .DESCRIPTION
+        A program signed as part of Windows anywhere else is a moved or renamed copy (ATT&CK T1036.003). Before
+        1.26.4 the signature alone decided: a copy of ping.exe named svchost.exe in ProgramData was default
+        Windows, so "Not default Windows only" hid it, and a service or Run value that started it was no finding.
+        An item without a path class keeps the answer of its origin.
+    .PARAMETER Item
+        The inventory item, after Measure-PlInvItem.
+    #>
+    param($Item)
+    if ([string]$Item.Origin -ne 'Windows') { return $false }
+    if (-not [string]$Item.PathClass) { return $true }
+    return (Test-PlWindowsPlace -Path ([string]$Item.Path) -Class ([string]$Item.PathClass))
+}
+
 function Measure-PlInvItem {
     <#
     .SYNOPSIS
@@ -16943,6 +16989,10 @@ function Measure-PlInvItem {
         $Item.PathClass = $cls
         $pw = Get-PlPathWeight -Class $cls
         if ($pw -gt 0) { Add-PlReason $Item $pw ('Runs from ' + (Get-PlPathClassLabel $cls)) }
+        if ($sig.Origin -eq 'Windows' -and -not (Test-PlWindowsPlace -Path $path -Class $cls)) {
+            $wp = $rules.windowsPlaces
+            Add-PlReason $Item ([int]$wp.w) ([string]$wp.why)
+        }
     }
     elseif ($path) { $Item.Origin = 'Unknown'; $Item.PathClass = 'Unknown' }
     $cmd = [string]$Item.Command
@@ -17149,7 +17199,7 @@ function Get-PlInvProcesses {
         if ($path -and $it.Origin -eq 'Missing') { Add-PlReason $it 20 'Running image was deleted from disk' }
         if ($pname -match $officeRe -and $it.Name -match $shellRe) { Add-PlReason $it 40 ('Office application ' + $pname + ' started ' + $it.Name) }
         Test-PlMasquerade -Item $it -Row $p -Parent $parent
-        $it.NonDefault = ($it.Origin -ne 'Windows')
+        $it.NonDefault = -not (Test-PlDefaultWindows -Item $it)
         $end = New-PlEndProcessAction -Row $p -SelfIds $selfIds
         if ($null -ne $end.Action) { $it.Actions = @($end.Action) }
         else { $it.Detail += '. Palisade does not end it: ' + $end.Why }
@@ -17436,7 +17486,7 @@ function Get-PlInvServices {
             if ($path -ne $exe) { Add-PlWritableChecks -Item $it -Exe $path -CheckId 'PRIV-SVCACL' -What 'Service DLL' -Noun 'file' }
         }
         if ($it.Origin -eq 'Missing' -and $active) { $it.ReasonList.Add('Service binary is missing') }
-        $it.NonDefault = ($it.Origin -ne 'Windows')
+        $it.NonDefault = -not (Test-PlDefaultWindows -Item $it)
         if ($it.NonDefault -and $it.Score -ge 15) { Add-PlFinding $it 'PERS-SERVICES' }
         $note = ''
         if (-not $it.NonDefault) { $note = 'This is a Windows component; disabling it can break features.' }
@@ -17634,7 +17684,7 @@ function Get-PlInvDrivers {
             Set-PlInvMinSeverity $it 'Medium' 'The driver runs and its file is not on disk: it was deleted after loading (some tools such as Process Explorer do this, and so do rootkits)'
             Add-PlFinding $it 'PERS-ROOTKIT'
         }
-        $it.NonDefault = ($it.Origin -ne 'Windows')
+        $it.NonDefault = -not (Test-PlDefaultWindows -Item $it)
         [void](Complete-PlInvItem $it)
         $it
     }
@@ -17844,7 +17894,7 @@ function Get-PlInvTasks {
             if ($msFolder -and $it.Origin -in @('ThirdParty', 'Unsigned', 'Invalid')) { Add-PlReason $it 30 'Task in a Microsoft folder runs a non-Microsoft binary' }
             if ($hidden -and -not $msFolder) { Add-PlReason $it 5 'Hidden task' }
             if ($enabled -and $privileged) { Add-PlWritableChecks -Item $it -Exe $exe -CheckId 'PRIV-TASKACL' -What 'Privileged task' }
-            $it.NonDefault = (-not $msFolder) -or ($it.Origin -notin @('Windows', 'Microsoft'))
+            $it.NonDefault = (-not $msFolder) -or -not ((Test-PlDefaultWindows -Item $it) -or $it.Origin -eq 'Microsoft')
             if ($enabled -and $it.NonDefault -and $it.Score -ge 15 -and -not (Test-PlStockUserProgram -Item $it)) { Add-PlFinding $it 'PERS-TASKS' }
             if (-not $enabled) { $it.ReasonList.Add('Task is disabled') }
             if ($enabled) {
@@ -17914,7 +17964,7 @@ function Get-PlInvAutoruns {
             $it.State = 'Enabled'
             if ($disabled) { $it.State = 'Disabled (Startup apps)' }
             Measure-PlInvItem -Item $it -Persistence
-            $it.NonDefault = ($it.Origin -ne 'Windows')
+            $it.NonDefault = -not (Test-PlDefaultWindows -Item $it)
             if (-not $disabled -and $it.Score -ge 15 -and -not (Test-PlStockUserProgram -Item $it)) { Add-PlFinding $it 'PERS-RUNKEYS' }
             if (Test-PlInvAllowed -Path $k.P -Name ([string]$v.Name)) {
                 $it.Actions = @(New-PlRemoveValueAction -Path $k.P -Name ([string]$v.Name) -Type ([string]$v.Type) -CheckId 'PERS-RUNKEYS' -Title ('Remove autorun ' + $v.Name))
@@ -18193,7 +18243,7 @@ function New-PlWatchedItem {
     }
     $note = [string](Get-PlField $Entry 'note' '')
     if ($note) { $it.Detail = $note }
-    $it.NonDefault = ($it.Origin -ne 'Windows')
+    $it.NonDefault = -not (Test-PlDefaultWindows -Item $it)
     Complete-PlInvItem $it
 }
 
@@ -19160,7 +19210,7 @@ function Get-PlInvNetwork {
             if ($risk) { Set-PlInvMinSeverity $it 'Medium' ([string]$risk + ' listening on a network interface') }
             if ($it.Origin -in @('Unsigned', 'Invalid')) { Set-PlInvMinSeverity $it 'High' 'Unsigned program accepting network connections' }
             if ((@($rules.userWritableClasses) -contains $it.PathClass)) { Set-PlInvMinSeverity $it 'High' 'Program in a user-writable folder accepting network connections' }
-            $it.NonDefault = ($it.Origin -ne 'Windows')
+            $it.NonDefault = -not (Test-PlDefaultWindows -Item $it)
             if ($null -ne $proc) {
                 $end = New-PlEndProcessAction -Row $proc -SelfIds $selfIds -CheckId 'PERS-LISTENERS'
                 if ($null -ne $end.Action) { $it.Actions = @($end.Action) }

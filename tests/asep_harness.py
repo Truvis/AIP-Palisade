@@ -229,6 +229,21 @@ def add_finding(it, check):
         it['Findings'].append(check)
 
 
+def windows_place(path, cls):
+    """Test-PlWindowsPlace: the folders Windows installs its programs to (1.26.4)."""
+    wp = RULES['windowsPlaces']
+    return cls in wp['classes'] or re.search(wp['re'], path) is not None
+
+
+def default_windows(it):
+    """Test-PlDefaultWindows: a program of Windows in its place (1.26.4)."""
+    if it['Origin'] != 'Windows':
+        return False
+    if not it['PathClass']:
+        return True
+    return windows_place(it['Path'], it['PathClass'])
+
+
 def measure(it, persistence, sigs, env=None):
     path = it['Path']
     if re.search(RULES['bidi']['re'], it['Name'] + '\n' + path + '\n' + it['Command']):
@@ -243,6 +258,8 @@ def measure(it, persistence, sigs, env=None):
         it['PathClass'] = cls
         if path_weight(cls) > 0:
             add_reason(it, path_weight(cls), 'Runs from ' + cls)
+        if origin == 'Windows' and not windows_place(path, cls):
+            add_reason(it, RULES['windowsPlaces']['w'], RULES['windowsPlaces']['why'])
     elif path:
         it['Origin'], it['PathClass'] = 'Unknown', 'Unknown'
     cmd = it['Command']
@@ -423,7 +440,7 @@ def watched_item(entry, key, name, typ, data, suffix, reg, sigs, env=None, verdi
                           'Data': entry['reset']['data'], 'CheckId': check, 'Title': 'Reset ' + label}]
     if entry.get('note'):
         it['Detail'] = entry['note']
-    it['NonDefault'] = (it['Origin'] != 'Windows')
+    it['NonDefault'] = not default_windows(it)
     return complete(it)
 
 

@@ -90,6 +90,15 @@ USER_WRITABLE_CLASSES = ['RecycleBin', 'UserTemp', 'WindowsWritable', 'UserPubli
 
 SIG_WEIGHTS = {'Unsigned': 25, 'Invalid': 50, 'Missing': 10, 'ThirdParty': 0, 'ThirdParty-WHQL': 0, 'Microsoft': 0, 'Windows': 0, 'Unknown': 10}
 
+# A program signed as part of Windows is part of Windows only where Windows installs it (1.26.4): the path classes
+# below, and Microsoft's folders under ProgramData, where Defender keeps its platform. A copy anywhere else is a
+# moved or renamed system program (ATT&CK T1036.003), which attackers use to run a signed tool under a name of
+# their choice: it is not default Windows, and it adds this weight to the weight of its folder. Before 1.26.4 a
+# copy of ping.exe named svchost.exe in ProgramData counted as default Windows, so "Not default Windows only"
+# hid it, and a service or Run value that started it was no finding.
+WINDOWS_PLACES = {'classes': ['System', 'Windows', 'ProgramFiles'], 're': r'(?i)^[a-z]:\\programdata\\microsoft\\', 'w': 15,
+                  'why': 'Windows program outside the folders Windows installs it to (a moved or renamed copy)'}
+
 LOLBINS = ['powershell.exe', 'pwsh.exe', 'powershell_ise.exe', 'cmd.exe', 'wscript.exe', 'cscript.exe', 'mshta.exe',
            'rundll32.exe', 'regsvr32.exe', 'certutil.exe', 'bitsadmin.exe', 'msiexec.exe', 'installutil.exe',
            'regasm.exe', 'regsvcs.exe', 'msbuild.exe', 'cmstp.exe', 'wmic.exe', 'forfiles.exe', 'conhost.exe',
@@ -1013,7 +1022,7 @@ RULES = {
     'schema': 1,
     'vulnDrivers': VULN_DRIVERS, 'pipes': PIPES,
     'argRules': ARG_RULES, 'countRules': COUNT_RULES, 'pathRules': PATH_RULES, 'bidi': BIDI,
-    'userWritableClasses': USER_WRITABLE_CLASSES, 'sigWeights': SIG_WEIGHTS, 'lolbins': LOLBINS,
+    'userWritableClasses': USER_WRITABLE_CLASSES, 'sigWeights': SIG_WEIGHTS, 'windowsPlaces': WINDOWS_PLACES, 'lolbins': LOLBINS,
     'rmm': [{'name': n, 'cat': c, 're': r} for n, c, r in RMM],
     'policyWeak': POLICY_WEAK, 'wmiBenign': WMI_BENIGN, 'lsaDefaults': LSA_DEFAULTS, 'invAllow': INV_ALLOW,
     'asep': ASEP, 'asepExtra': ASEP_EXTRA,
