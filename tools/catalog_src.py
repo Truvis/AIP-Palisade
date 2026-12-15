@@ -1009,16 +1009,21 @@ chk('EXEC-AUTORUN', 'EXEC', 'AutoRun and AutoPlay disabled', 'Medium', ['T1091']
              reg(r'HKLM\SOFTWARE\Policies\Microsoft\Windows\Explorer', 'NoAutoplayfornonVolume', 1, eff=0)],
     toggle='AutoRun / AutoPlay off', basis='INFERENCE: CIS AutoPlay policies')
 OFFICE_APPS = ('word', 'excel', 'powerpoint')
+# The apps whose key of the internet macro policy a source gives (1.27.0); Project and Publisher have the policy too.
+OFFICE_MACRO_APPS = OFFICE_APPS + ('access', 'visio')
+R_STIG365 = 'https://www.stigviewer.com/stig/microsoft_office_365_proplus/2026-02-12/finding/'
 # Test-PlOfficeInstalled finds Microsoft 365 Apps (Click-to-Run) and the MSI Office of version 16.0.
 NO_OFFICE = 'Microsoft Office (Microsoft 365 Apps, or Office 2016 or later) is not installed on this PC.'
 NO_RECALL = 'Recall is not on this PC (Windows offers it on Copilot+ PCs only), so there is nothing to switch off.'
 chk('EXEC-OFFICEMACRO', 'EXEC', 'Office blocks macros in files from the internet', 'High', ['T1566.001', 'T1204.002'],
     'VBA macros in downloaded documents are a long-running initial-access vector. Current Microsoft 365 Apps block them by default, and the explicit policy makes that independent of channel and version.',
-    'blockcontentexecutionfrominternet = 1 for Word, Excel and PowerPoint', 'Blocked by default in current Microsoft 365 Apps; policy not set', 'Low',
+    'blockcontentexecutionfrominternet = 1 for Word, Excel, PowerPoint, Access and Visio', 'Blocked by default in current Microsoft 365 Apps; policy not set', 'Low',
     'Users cannot enable macros in internet-sourced files. Trusted locations or unblocking the file still work.', E,
     targets=[reg(r'HKCU\Software\Policies\Microsoft\Office\16.0\%s\Security' % app, 'blockcontentexecutionfrominternet', 1, eff=None, absentStatus='Warn')
-             for app in OFFICE_APPS],
-    applies={'requiresFn': 'Test-PlOfficeInstalled', 'requiresText': NO_OFFICE}, basis='VERIFIED: Office internet macro blocking; DISA STIG value', refs=[R_MACRO])
+             for app in OFFICE_MACRO_APPS],
+    applies={'requiresFn': 'Test-PlOfficeInstalled', 'requiresText': NO_OFFICE},
+    basis='VERIFIED: Office internet macro blocking (a policy for each of seven apps); the key and value of Word, Excel, PowerPoint, Access and Visio per the DISA STIGs for Word 2016 and Microsoft 365 Apps (V-71107, V-223336, V-223383, V-223280, V-223399). Project and Publisher are left out: no source gives their key',
+    refs=[R_MACRO, R_STIG365 + 'V-223280', R_STIG365 + 'V-223399'])
 chk('EXEC-OFFICEVBA', 'EXEC', 'Office VBA macros disabled except digitally signed', 'Medium', ['T1566.001', 'T1204.002'],
     'Restricting VBA to signed macros removes the user\'s ability to enable arbitrary macro code.',
     'VBAWarnings = 3 (signed only) or 4 (all disabled)', '2 (disable with notification)', 'High', 'Breaks unsigned business macros.', S,
@@ -1103,6 +1108,12 @@ chk('LOG-SIZEPS', 'LOG', 'PowerShell Operational log at least 64 MB', 'Low', ['T
     'Script block logging fills the default 15 MB PowerShell log quickly.',
     'Maximum size >= 65,536 KB', '15,360 KB', 'Low', 'Uses more disk.', S,
     targets=[evl('Microsoft-Windows-PowerShell/Operational', 67108864)], admin=True, basis='INFERENCE: operational sizing guidance')
+chk('LOG-SIZEWMI', 'LOG', 'WMI-Activity Operational log at least 16 MB', 'Low', ['T1546.003', 'T1685.005'],
+    'Event 5861 of this log records each new permanent WMI event subscription, in any namespace: the trace a WMI backdoor leaves. At its default 1 MB the log held about one day on the Windows 11 test PC, so the event is gone before anyone looks.',
+    'Maximum size >= 16,384 KB', '1,024 KB', 'Low', 'Uses more disk.', S,
+    targets=[evl('Microsoft-Windows-WMI-Activity/Operational', 16777216)], admin=True,
+    basis='INFERENCE: measured on the Windows 11 test PC (1 MB, 1,310 records, about one day); event 5861 per Microsoft WMI tracing; LOG-CHANNELS keeps the log on',
+    refs=['https://learn.microsoft.com/en-us/windows/win32/wmisdk/tracing-wmi-activity'])
 chk('LOG-SYSMON', 'LOG', 'Sysmon telemetry present', 'Info', ['T1059', 'T1055'],
     'Sysmon adds process, network, image-load and registry telemetry that native auditing lacks. Palisade reports only whether it is present.',
     'Sysmon installed with a maintained config', 'Not installed', 'None', 'Informational.', N, eval_='Test-PlSysmon', info=True,
@@ -1258,6 +1269,13 @@ chk('PLAT-SBCERT', 'PLAT', 'Secure Boot trusts the 2023 Microsoft certificates',
     'Read-only. Install the latest cumulative update and OEM firmware. IT-managed devices can start the update with the AvailableUpdates value described in KB5068202.', N,
     eval_='Test-PlSecureBootCerts', admin=True,
     basis='VERIFIED: KB5062710 and KB5079373 (expiry dates and impact); KB5068202 (Servicing registry values)', refs=[R_SBCERT, R_SBEXPIRE, R_SBKEYS])
+chk('PLAT-SBOPTOUT', 'PLAT', 'Windows is not kept from updating the Secure Boot certificates', 'Medium', ['T1542.003'],
+    'Windows Update replaces the Secure Boot certificates of 2011, which expire from June 2026, with those of 2023. HighConfidenceOptOut = 1 keeps this PC out of that automatic rollout, so it stays on certificates that can no longer sign boot manager fixes and revocations.',
+    'HighConfidenceOptOut absent or 0', 'Not set: in the automatic rollout', 'Medium',
+    'Windows may then update the Secure Boot variables of the firmware as its rollout reaches this PC. That firmware change cannot be undone from Windows, and Palisade does not make it: it only removes the opt-out.', S,
+    targets=[reg(r'HKLM\SYSTEM\CurrentControlSet\Control\SecureBoot', 'HighConfidenceOptOut', 0, eff=0, cmp='in', ok=[0])],
+    basis='VERIFIED: KB5068202 (HighConfidenceOptOut = 1 opts out of the automatic deployment through updates) and SecureBoot.admx of Windows (key SYSTEM\\CurrentControlSet\\Control\\SecureBoot, enabled 1, disabled 0; the policy is named for the deployment, its value opts out)',
+    refs=[R_SBKEYS])
 chk('PLAT-DMA', 'PLAT', 'Kernel DMA Protection blocks incompatible external devices', 'Medium', ['T1200'],
     'Thunderbolt/USB4 and other external PCIe devices can read and write memory directly (DMA). Kernel DMA Protection isolates devices whose drivers support DMA remapping; the enumeration policy decides what happens to devices whose drivers do not.',
     'DeviceEnumerationPolicy = 0 (block all incompatible devices)', '1: incompatible devices start only after sign-in or unlock', 'Medium',
@@ -1467,6 +1485,28 @@ chk('EXEC-EDGEPUA', 'EXEC', 'Microsoft Edge SmartScreen blocks potentially unwan
     targets=[reg(r'HKLM\SOFTWARE\Policies\Microsoft\Edge', 'SmartScreenPuaEnabled', 1, eff=0)],
     applies={'managed': True, 'requiresFn': 'Test-PlEdgeInstalled', 'requiresText': NO_EDGE_TEXT, 'why': 'Microsoft Edge ignores this policy elsewhere; AV-PUA blocks potentially unwanted apps in Microsoft Defender itself.'},
     basis='VERIFIED: Microsoft Edge policy SmartScreenPuaEnabled (REG_DWORD; enabled, PUA blocking on; not configured, users choose; available only on managed Windows devices)', refs=[R_EDGEPOL + 'smartscreenpuaenabled'])
+EDGE_POL = r'HKLM\SOFTWARE\Policies\Microsoft\Edge'
+CHROME_POL = r'HKLM\SOFTWARE\Policies\Google\Chrome'
+# Test-PlChromeInstalled: chrome.exe in App Paths (of the computer or the user) or in the Program Files folders.
+NO_CHROME_TEXT = 'Google Chrome is not installed on this PC.'
+R_CHROMEPOL = 'https://chromium.googlesource.com/chromium/src/+/main/components/policy/resources/templates/policy_definitions/Extensions/'
+R_T1176 = 'https://attack.mitre.org/techniques/T1176/001/'
+chk('EXEC-EDGEEXT', 'EXEC', 'Microsoft Edge loads no extension that other software installs, and no unpacked one', 'Medium', ['T1176.001'],
+    'Software can add an extension to Edge by writing to the registry or a preference file, without the user installing it, and developer mode lets anyone load an unpacked extension from a folder. An extension can read every page the user opens, with passwords and session cookies.',
+    'BlockExternalExtensions = 1, ExtensionDeveloperModeSettings = 1 (Disallow)', 'Not set: both allowed', 'Low',
+    'Extensions that other software installs through the registry or a preference file are not installed, and nobody can load an unpacked extension. Extensions from the store, and those an administrator sets by policy, keep working.', S,
+    targets=[reg(EDGE_POL, 'BlockExternalExtensions', 1, eff=0), reg(EDGE_POL, 'ExtensionDeveloperModeSettings', 1, eff=0)],
+    applies={'requiresFn': 'Test-PlEdgeInstalled', 'requiresText': NO_EDGE_TEXT},
+    basis='VERIFIED: Microsoft Edge policies BlockExternalExtensions (REG_DWORD, 1 blocks external extensions; Edge 88 and later; read at browser start) and ExtensionDeveloperModeSettings (0 allow, 1 disallow; Edge 128 and later); neither page limits the policy to managed devices',
+    refs=[R_EDGEPOL + 'blockexternalextensions', R_EDGEPOL + 'extensiondevelopermodesettings', R_T1176])
+chk('EXEC-CHROMEEXT', 'EXEC', 'Google Chrome loads no extension that other software installs, and no unpacked one', 'Medium', ['T1176.001'],
+    'As in Edge: software can add an extension to Chrome through the registry or a preference file, and developer mode loads unpacked extensions from a folder. An extension can read every page the user opens, with passwords and session cookies.',
+    'BlockExternalExtensions = 1, ExtensionDeveloperModeSettings = 1 (Disallow)', 'Not set: both allowed', 'Low',
+    'Extensions that other software installs through the registry or a preference file are not installed, and nobody can load an unpacked extension. Extensions from the Chrome Web Store, and those an administrator sets by policy, keep working.', S,
+    targets=[reg(CHROME_POL, 'BlockExternalExtensions', 1, eff=0), reg(CHROME_POL, 'ExtensionDeveloperModeSettings', 1, eff=0)],
+    applies={'requiresFn': 'Test-PlChromeInstalled', 'requiresText': NO_CHROME_TEXT},
+    basis='VERIFIED: Chromium policy definitions BlockExternalExtensions (Chrome 80 and later; true blocks external extensions) and ExtensionDeveloperModeSettings (Chrome 128 and later; 0 allow, 1 disallow); neither is limited to managed devices. INFERENCE: the registry key, by the layout of the Chrome policies Palisade already reads (ExtensionInstallForcelist)',
+    refs=[R_CHROMEPOL + 'BlockExternalExtensions.yaml', R_CHROMEPOL + 'ExtensionDeveloperModeSettings.yaml', R_T1176])
 chk('LOG-AUD-WFP', 'LOG', 'Audit: blocked network connections (Filtering Platform Connection)', 'Medium', ['T1686.003', 'T1046'],
     'Failure events of Filtering Platform Connection (5157, 5031) record every connection the firewall blocked, with the program and both addresses, which shows scans and blocked command-and-control traffic.',
     'Filtering Platform Connection: Failure', 'No Auditing', 'Low',
@@ -1533,13 +1573,30 @@ chk('PLAT-SECSVC', 'PLAT', 'Configured VBS security services are running', 'Medi
     basis='VERIFIED: Enable memory integrity (Win32_DeviceGuard SecurityServicesConfigured and SecurityServicesRunning: 1 Credential Guard, 2 memory integrity, 3 System Guard Secure Launch, 4 SMM firmware measurement, 5 kernel-mode hardware-enforced stack protection, 6 the same in audit mode, 7 hypervisor-enforced paging translation)',
     refs=[R_HVCI, R_SYSGUARD])
 WSL_POL = r'HKLM\SOFTWARE\Policies\WSL'
+NO_WSLSTORE = 'WSL from the Microsoft Store is not installed on this PC; the WSL that is part of Windows does not read these policies.'
 chk('EXEC-WSLKERNEL', 'EXEC', 'WSL users cannot load their own kernel or debug the WSL virtual machine', 'Low', ['T1202', 'T1564.006'],
     'WSL 2 runs a Linux kernel in a virtual machine. A user who can name their own kernel or kernel command line in .wslconfig, or open the debug shell, can run code beside every Linux distribution with nothing on the Windows side seeing it.',
     'AllowKernelUserSetting, AllowKernelCommandLineUserSetting, AllowKernelDebugUserSetting and AllowDebugShell = 0', 'Not configured: allowed', 'Low',
     'Users cannot use a custom kernel or kernel options from .wslconfig or the WSL debug shell. The settings apply to WSL from the Microsoft Store only.', S,
     targets=[reg(WSL_POL, n, 0, eff=1) for n in ('AllowKernelUserSetting', 'AllowKernelCommandLineUserSetting', 'AllowKernelDebugUserSetting', 'AllowDebugShell')],
-    applies={'requiresFn': 'Test-PlWslStoreInstalled', 'requiresText': 'WSL from the Microsoft Store is not installed on this PC; the WSL that is part of Windows does not read these policies.'},
+    applies={'requiresFn': 'Test-PlWslStoreInstalled', 'requiresText': NO_WSLSTORE},
     basis='VERIFIED: Microsoft WSL ADMX (HKLM\\SOFTWARE\\Policies\\WSL, DWORD 1 allowed, 0 disabled) and Intune settings for WSL (Microsoft recommends Disabled; applies only to Store WSL). INFERENCE: not configured is allowed, as WSL behaves without the policy; Store WSL is found by Program Files\\WSL\\wsl.exe or its package',
+    refs=[R_WSLPOL, R_WSLADMX])
+chk('EXEC-WSLLEGACY', 'EXEC', 'Only WSL from the Microsoft Store runs, and only WSL 2', 'Low', ['T1202', 'T1564.006'],
+    'WSL 1 runs Linux programs as Windows processes through a translation layer, which security tools see less well than the virtual machine of WSL 2. The WSL that is part of Windows reads none of the WSL policies, so it ignores the other locks.',
+    'AllowWSL1 = 0, AllowInboxWSL = 0', 'Not configured: both allowed', 'Low',
+    'Distributions set to WSL 1 do not start until they are converted with wsl --set-version <name> 2. The WSL that is part of Windows does not start; WSL from the Microsoft Store does.', S,
+    targets=[reg(WSL_POL, n, 0, eff=1) for n in ('AllowWSL1', 'AllowInboxWSL')],
+    applies={'requiresFn': 'Test-PlWslStoreInstalled', 'requiresText': NO_WSLSTORE},
+    basis='VERIFIED: Microsoft WSL ADMX and Intune settings for WSL (AllowWSL1 and AllowInboxWSL, DWORD 1 allowed, 0 disabled; Microsoft recommends Disabled; read by WSL from the Store only). INFERENCE: not configured is allowed, as WSL behaves without the policy',
+    refs=[R_WSLPOL, R_WSLADMX])
+chk('EXEC-WSLCONFIG', 'EXEC', 'WSL users cannot change the networking, firewall, nesting or system distribution of WSL', 'Low', ['T1202', 'T1564.006'],
+    'In .wslconfig a user can change how WSL reaches the network, turn the Hyper-V firewall for WSL off, run virtual machines inside WSL, or replace the system distribution that WSL runs beside each Linux distribution.',
+    'AllowNetworkingModeUserSetting, AllowFirewallUserSetting, AllowNestedVirtualization and AllowSystemDistroUserSetting = 0', 'Not configured: allowed', 'Low',
+    'WSL ignores these .wslconfig settings: it keeps its default networking, firewall and system distribution, and nothing can run virtual machines inside WSL (Docker or Android emulators that need it).', S,
+    targets=[reg(WSL_POL, n, 0, eff=1) for n in ('AllowNetworkingModeUserSetting', 'AllowFirewallUserSetting', 'AllowNestedVirtualization', 'AllowSystemDistroUserSetting')],
+    applies={'requiresFn': 'Test-PlWslStoreInstalled', 'requiresText': NO_WSLSTORE},
+    basis='VERIFIED: Microsoft WSL ADMX and Intune settings for WSL (the four user-setting policies, DWORD 1 allowed, 0 disabled; Microsoft recommends Disabled). INFERENCE: not configured is allowed',
     refs=[R_WSLPOL, R_WSLADMX])
 chk('EXEC-SANDBOXVGPU', 'EXEC', 'Windows Sandbox does not share the graphics card', 'Low', ['T1611'],
     'With virtualized GPU the sandbox renders through the GPU driver of the host, which is code running on the host that the sandbox can reach. Without it the sandbox renders in software and cannot touch the host GPU.',
@@ -1551,6 +1608,19 @@ chk('NET-RPCEPAUTH', 'NET', 'RPC clients authenticate to the endpoint mapper', '
     'EnableAuthEpResolution = 1', 'Disabled', 'Low', 'Windows NT4 endpoint mappers cannot handle it. Restart required.', S,
     targets=[reg(r'HKLM\SOFTWARE\Policies\Microsoft\Windows NT\Rpc', 'EnableAuthEpResolution', 1, eff=0)], reboot=True,
     basis='VERIFIED: Policy CSP RemoteProcedureCall RPCEndpointMapperClientAuthentication (key, value, default disabled, restart)', refs=[R_RPCCSP])
+R_SVCGUIDE = 'https://learn.microsoft.com/en-us/windows-server/security/windows-services/security-guidelines-for-disabling-system-services-in-windows-server'
+chk('NET-SSDP', 'NET', 'SSDP Discovery and UPnP Device Host off', 'Low', ['T1046', 'T1210'],
+    'SSDP Discovery listens on UDP port 1900 for devices that announce themselves on the local network, and UPnP Device Host lets the PC host such devices. Most PCs need neither, and Microsoft rates both safe to disable.',
+    'SSDPSRV and upnphost Disabled', 'Manual: started when a program asks', 'Low',
+    'The PC no longer finds UPnP and DLNA devices on the network itself, such as media renderers and some network printers and cameras, and cannot host UPnP devices.', S,
+    targets=[svc('SSDPSRV', 'Disabled', 'Stopped', okStart=['Disabled'], defStart='Manual'), svc('upnphost', 'Disabled', 'Stopped', okStart=['Disabled'], defStart='Manual')],
+    basis='VERIFIED: Microsoft guidance on disabling system services (SSDPSRV and upnphost: Manual, OK to disable; Windows Server 2016 with Desktop Experience, and the default from Windows Server 2019)', refs=[R_SVCGUIDE])
+chk('NET-TEREDO', 'NET', 'Teredo tunnelling off', 'Low', ['T1572'],
+    'Teredo carries IPv6 inside UDP over IPv4, through NAT, so a PC behind a router can be reached over IPv6 from the internet past a network firewall that does not look inside the tunnel.',
+    'Teredo_State = Disabled', 'Not set: Teredo in its default state (client, where no domain controller is reachable)', 'Low',
+    'IPv6 over Teredo stops; a PC with native IPv6, or none, is not affected. Peer-to-peer programs and games that relied on Teredo may connect less well.', S,
+    targets=[reg(r'HKLM\SOFTWARE\Policies\Microsoft\Windows\TCPIP\v6Transition', 'Teredo_State', 'Disabled', type='String', eff='Default')],
+    basis='VERIFIED: TCPIP.admx of Windows (policy Teredo_State, key Software\\Policies\\Microsoft\\Windows\\TCPIP\\v6Transition, string Default, Disabled, Client or Enterprise Client) and Policy CSP ADMX_TCPIP', refs=['https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-admx-tcpip'])
 chk('CRED-NETCREDS', 'CRED', 'Credential Manager does not store network passwords', 'Medium', ['T1555.004'],
     'Passwords saved in Credential Manager for shares, websites and Microsoft accounts can be read back by malware running as the user.',
     'DisableDomainCreds = 1', 'Disabled', 'Medium',
@@ -1955,12 +2025,20 @@ chk('LOCK-SHELLEXT', 'LOCK', 'Explorer loads approved shell extensions only', 'L
     basis='VERIFIED: the policy, its value name, its key and the two approved lists, per the Policy CSP page', refs=[R_ADMXEXPLORER])
 chk('LOCK-OFFICEADDINS', 'LOCK', 'Office loads signed add-ins from trusted publishers only', 'Medium', ['T1137.006'],
     'An Office add-in is code that Word, Excel or PowerPoint load at every start. By default Office does not check who signed it. With this policy an add-in must be signed by a publisher on the trusted list or it is not loaded.',
-    'RequireAddinSig = 1 for Word, Excel and PowerPoint ("Require that application add-ins are signed by Trusted Publisher")', 'Not set: add-ins are loaded without a signature check', 'High',
-    'Add-ins without a signature, or signed by a publisher that is not trusted on this PC, stop loading. Users are asked about each one until its publisher is trusted.', N,
-    targets=[reg(r'HKCU\Software\Policies\Microsoft\Office\16.0\%s\Security' % app, 'RequireAddinSig', 1, eff=None, absentStatus='Info') for app in OFFICE_APPS],
+    'RequireAddinSig = 1 and NoTBPromptUnsignedAddin = 1 for Word, Excel and PowerPoint ("Require that application add-ins are signed by Trusted Publisher", and block the others without asking)', 'Not set: add-ins are loaded without a signature check', 'High',
+    'Add-ins without a signature, or signed by a publisher that is not trusted on this PC, stop loading, without a prompt to enable them; the publisher has to be trusted first.', N,
+    targets=[reg(r'HKCU\Software\Policies\Microsoft\Office\16.0\%s\Security' % app, name, 1, eff=None, absentStatus='Info')
+             for app in OFFICE_APPS for name in ('RequireAddinSig', 'NoTBPromptUnsignedAddin')],
     applies={'requiresFn': 'Test-PlOfficeInstalled', 'requiresText': NO_OFFICE},
-    basis='VERIFIED: the policy and its value name are part of the Microsoft 365 Apps security baseline (read from an audit file of that baseline); INFERENCE: the key path, by the pattern of the other Trust Center policies of this catalog',
-    refs=[R_M365BASELINE])
+    basis='VERIFIED: both policies are part of the Microsoft 365 Apps security baseline (read from an audit file of that baseline), and the DISA STIGs give their key under 16.0\\<app>\\Security (Word 2016 V-71059 and V-71063; Microsoft 365 Apps V-223337 and V-223384 for Excel and PowerPoint). INFERENCE: the key of RequireAddinSig for Excel and PowerPoint, by the pattern of Word',
+    refs=[R_M365BASELINE, R_STIG365 + 'V-223337', R_STIG365 + 'V-223384'])
+chk('LOCK-WSL', 'LOCK', 'WSL is off', 'Low', ['T1202', 'T1564.006'],
+    'WSL runs a Linux system beside Windows, where Windows security tools see little of what it does. On a PC that does not need it, the lock keeps it from running at all.',
+    'AllowWSL = 0', 'Not configured: WSL allowed', 'High',
+    'No WSL distribution starts: Docker Desktop with the WSL engine, remote development in WSL and every Linux tool in WSL stop until the lock is turned off.', N,
+    targets=[reg(WSL_POL, 'AllowWSL', 0, eff=None, absentStatus='Info')],
+    applies={'requiresFn': 'Test-PlWslStoreInstalled', 'requiresText': NO_WSLSTORE},
+    basis='VERIFIED: Microsoft WSL ADMX and Intune settings for WSL (AllowWSL, DWORD 1 allowed, 0 disabled; read by WSL from the Store only)', refs=[R_WSLPOL, R_WSLADMX])
 chk('LOCK-USBEXEC', 'LOCK', 'Programs cannot be started from removable disks', 'Medium', ['T1091'],
     'A USB drive or memory card is a way to bring a program onto a PC past every download check. With this policy Windows denies execute access on removable disks, so files there can be read and copied and not run.',
     'Removable Disks: Deny execute access (Deny_Execute = 1)', 'Not set: programs run from removable disks', 'Medium',

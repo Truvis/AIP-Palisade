@@ -61,6 +61,9 @@ U_KB5066470 = 'https://support.microsoft.com/help/5066470'
 U_CREDSSPCSP = 'https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-admx-credssp'
 U_KERBCSP = 'https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-kerberos'
 U_WSLPOL = 'https://learn.microsoft.com/en-us/windows/wsl/intune'
+U_CHROMEPOL = 'https://chromium.googlesource.com/chromium/src/+/main/components/policy/resources/templates/policy_definitions/Extensions/'
+U_SVCGUIDE = 'https://learn.microsoft.com/en-us/windows-server/security/windows-services/security-guidelines-for-disabling-system-services-in-windows-server'
+U_SBKEYS = 'https://support.microsoft.com/help/5068202'
 U_SANDBOXCSP = 'https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-windowssandbox'
 U_HVCI120 = 'https://learn.microsoft.com/en-us/windows/security/hardware-security/enable-virtualization-based-protection-of-code-integrity'
 U_IEMODE = 'https://learn.microsoft.com/en-us/deployedge/edge-ie-mode'
@@ -327,6 +330,15 @@ V('RA-WINRMAUTH', 'Stops WinRM from using or accepting Basic authentication and 
   U_WINRM)
 I('RA-SSHD', 'Stops and disables the OpenSSH server.',
   'SSH, SCP and SFTP into this PC stop working, including VS Code remote sessions and automation such as Ansible.')
+V('NET-SSDP', 'Stops and disables the SSDP Discovery and UPnP Device Host services.',
+  'The PC no longer discovers UPnP and DLNA devices on the network itself (some media renderers, printers and cameras) and cannot host UPnP devices; programs that depend on either service cannot start them.',
+  U_SVCGUIDE)
+I('NET-TEREDO', 'Turns the Teredo IPv6 tunnel off.',
+  'IPv6 over Teredo stops. A PC with native IPv6, or none, is not affected; peer-to-peer programs and games that relied on Teredo may connect less well.',
+  'https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-admx-tcpip')
+V('PLAT-SBOPTOUT', 'Removes the opt-out from the automatic update of the Secure Boot certificates (HighConfidenceOptOut).',
+  'Windows Update may then write the 2023 certificates to the Secure Boot variables of the firmware as its rollout reaches this PC; that firmware change cannot be undone from Windows. Restoring from the journal only puts the opt-out back.',
+  U_SBKEYS)
 I('RA-REMREG', 'Stops and disables the Remote Registry service.',
   'Inventory tools, vulnerability scanners and admin consoles that read the registry remotely report errors or less data.')
 I('RA-QUICKASSIST', 'Removes the Quick Assist app.',
@@ -478,6 +490,8 @@ I('LOG-SIZESYS', 'Sets the System and Application logs to at least 32 MB.',
   'Uses a little more disk, and older events stay longer.')
 I('LOG-SIZEPS', 'Sets the PowerShell Operational log to at least 64 MB.',
   'Uses a little more disk, and script block events stay longer.')
+I('LOG-SIZEWMI', 'Sets the WMI-Activity Operational log to at least 16 MB.',
+  'The log keeps WMI subscription events (5861) for weeks rather than about a day, and uses up to 16 MB of disk.')
 I('LOG-SYSMON', 'Checks whether Sysmon is installed and running.',
   'Informational. Installing Sysmon adds a driver and an event volume that depends on its configuration.')
 I('LOG-MININT', 'Checks for the MiniNt key, which makes Windows behave like WinPE and stops event logging.',
@@ -651,6 +665,18 @@ V('PLAT-SECSVC', 'Compares the VBS security services that are configured with th
 V('EXEC-WSLKERNEL', 'Stops WSL users from setting their own Linux kernel, kernel command line or kernel debugging, and from opening the WSL debug shell.',
   'Developers who build or test their own kernel cannot use it in WSL; distributions run on the kernel Microsoft ships. Applies to WSL from the Microsoft Store.',
   U_WSLPOL)
+V('EXEC-EDGEEXT', 'Stops Microsoft Edge from installing extensions that other software adds through the registry or a preference file, and turns off developer mode for extensions.',
+  'An extension that a program adds to Edge on its own is not installed; some security and password-manager suites add theirs that way and need it from the Edge store or by policy instead. Nobody can load an unpacked extension from a folder. Edge reads the first policy when it starts.',
+  U_EDGEPOL + 'blockexternalextensions', U_EDGEPOL + 'extensiondevelopermodesettings')
+V('EXEC-CHROMEEXT', 'Stops Google Chrome from installing extensions that other software adds through the registry or a preference file, and turns off developer mode for extensions.',
+  'An extension that a program adds to Chrome on its own is not installed; it has to come from the Chrome Web Store or a policy instead. Nobody can load an unpacked extension from a folder. Chrome reads the first policy when it starts.',
+  U_CHROMEPOL + 'BlockExternalExtensions.yaml', U_CHROMEPOL + 'ExtensionDeveloperModeSettings.yaml')
+V('EXEC-WSLLEGACY', 'Allows only WSL from the Microsoft Store to run, and only WSL 2 distributions.',
+  'A distribution set to WSL 1 does not start until it is converted to WSL 2. The WSL that is part of Windows does not start. Applies to WSL from the Microsoft Store.',
+  U_WSLPOL)
+V('EXEC-WSLCONFIG', 'Stops WSL users from changing the networking mode, the Hyper-V firewall, nested virtualization or the system distribution in .wslconfig.',
+  'WSL keeps its default networking and firewall whatever .wslconfig says, and nothing runs virtual machines inside WSL, which some Docker setups and Android emulators need. Applies to WSL from the Microsoft Store.',
+  U_WSLPOL)
 V('EXEC-SANDBOXVGPU', 'Stops Windows Sandbox from sharing the graphics card of the PC (AllowVGPU = 0).',
   'Graphics in the sandbox are drawn in software: slower, and some 3D programs do not run. Takes effect the next time Windows Sandbox starts.',
   U_SANDBOXCSP)
@@ -739,8 +765,11 @@ I('LOCK-RUNONCE', 'Makes Windows ignore the RunOnce keys of the computer and of 
 V('LOCK-SHELLEXT', 'Makes Explorer run only the shell extensions that are on the approved list of the computer or of the user.',
   'Context menu entries, icon overlays and property pages of software that is not on an approved list are no longer shown. A program can still add an extension to the approved list of its own user.',
   U_ADMXEXPLORER)
-I('LOCK-OFFICEADDINS', 'Makes Word, Excel and PowerPoint load an add-in only when it is signed by a publisher on the trusted list.',
-  'Unsigned add-ins, and add-ins whose publisher is not trusted on this PC, are disabled with a notice. In-house add-ins need to be signed and their certificate trusted first.')
+I('LOCK-OFFICEADDINS', 'Makes Word, Excel and PowerPoint load an add-in only when it is signed by a publisher on the trusted list, and block the others without asking.',
+  'Unsigned add-ins, and add-ins whose publisher is not trusted on this PC, are disabled, and users are not offered to enable them. In-house add-ins need to be signed and their certificate trusted first.')
+V('LOCK-WSL', 'Turns WSL off with its policy, so no Linux distribution starts.',
+  'Every WSL distribution stops starting, and with it Docker Desktop on the WSL engine and remote development in WSL, until the lock is turned off. Applies to WSL from the Microsoft Store.',
+  U_WSLPOL)
 V('LOCK-USBEXEC', 'Denies execute access on removable disks, so programs there can be copied and not started.',
   'Portable programs, installers and scripts on USB drives and memory cards do not start until they are copied to the PC. The change applies after a restart.',
   U_ADMXREMOVABLE)

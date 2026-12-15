@@ -2543,6 +2543,84 @@ function Get-PlUserFileStarts {
     }
 }
 
+function Get-PlInvWmiSubscriptions {
+    <#
+    .SYNOPSIS
+        Lists the permanent WMI event consumers of one namespace that Windows does not install itself, under
+        PERS-WMI, each with the filters bound to it and an action that removes it.
+    .PARAMETER Namespace
+        root\subscription or root\default.
+    #>
+    param([string]$Namespace)
+    $ns = $Namespace.Replace('\', '/')
+    # A read error names the namespace, except root\subscription, whose text is as it was before 1.27.0.
+    $where = ''
+    if ($Namespace -ne 'root\subscription') { $where = ' in ' + $Namespace }
+    try {
+        $consumers = @(Get-CimInstance -Namespace $ns -ClassName '__EventConsumer' -OperationTimeoutSec $script:PlCimTimeoutSec -ErrorAction Stop)
+        # Which filter starts a consumer is detail: a consumer is a finding with or without it. Before 1.13.0 a
+        # list of bindings or filters that could not be read left an empty "Bound filters: ; query:".
+        $bindings = @()
+        $filters = (New-PlMap)
+        $wmiUnread = ''
+        # A namespace without consumers has no subscription; its bindings and filters are not read.
+        if ($consumers.Count -eq 0) { return }
+        try {
+            $bindings = @(Get-CimInstance -Namespace $ns -ClassName '__FilterToConsumerBinding' -OperationTimeoutSec $script:PlCimTimeoutSec -ErrorAction Stop)
+            foreach ($f in @(Get-CimInstance -Namespace $ns -ClassName '__EventFilter' -OperationTimeoutSec $script:PlCimTimeoutSec -ErrorAction Stop)) { $filters[[string]$f.Name] = [string]$f.Query }
+        }
+        catch {
+            $wmiUnread = $_.Exception.Message
+            Write-PlLog ('WMI subscription bindings or filters' + $where + ' could not be read: ' + $wmiUnread) 'Warn'
+        }
+        foreach ($c in $consumers) {
+            $cls = [string]$c.CimClass.CimClassName
+            $name = [string]$c.Name
+            if (Test-PlWmiBenign -Class $cls -Name $name -Command ([string](Get-PlField $c 'CommandLineTemplate' '')) -Namespace $Namespace) { continue }
+            $cmd = ''
+            $path = ''
+            if ($cls -eq 'CommandLineEventConsumer') {
+                $cmd = [string]$c.CommandLineTemplate
+                $path = [string]$c.ExecutablePath
+                if (-not $path) { $path = Resolve-PlBarePath (Get-PlExecutablePath -Command $cmd) }
+            }
+            elseif ($cls -eq 'ActiveScriptEventConsumer') {
+                $txt = [string]$c.ScriptText
+                if ($txt.Length -gt 300) { $txt = $txt.Substring(0, 300) + '...' }
+                $cmd = ('{0} {1} {2}' -f $c.ScriptingEngine, $c.ScriptFileName, $txt).Trim()
+            }
+            # A binding belongs to this consumer by name and by class: two classes can each have a consumer of one name.
+            $bound = New-Object System.Collections.Generic.List[string]
+            foreach ($b in $bindings) {
+                $ref = Get-PlWmiRef -Ref (Get-PlField $b 'Consumer')
+                if (-not [string]::Equals([string]$ref.Name, $name, [StringComparison]::OrdinalIgnoreCase)) { continue }
+                if ($ref.Class -and -not [string]::Equals([string]$ref.Class, $cls, [StringComparison]::OrdinalIgnoreCase)) { continue }
+                $bound.Add([string](Get-PlWmiRef -Ref (Get-PlField $b 'Filter')).Name)
+            }
+            $q = @($bound | ForEach-Object { $filters[$_] }) -join ' | '
+            $detail = 'Bound filters: ' + ($bound -join ', ') + '; query: ' + $q
+            if ($wmiUnread) { $detail = 'Bound filters: not read (' + $wmiUnread + ')' }
+            $it = New-PlInvItem -Kind 'WMI' -Name ($cls + ' ' + $name) -Path $path -Command $cmd -Location $Namespace -Detail $detail
+            Measure-PlInvItem -Item $it -Persistence
+            if ($cls -in @('CommandLineEventConsumer', 'ActiveScriptEventConsumer')) { Set-PlInvMinSeverity $it 'High' 'WMI subscription runs code (fileless persistence)' }
+            else { Set-PlInvMinSeverity $it 'Low' 'Non-default WMI event consumer' }
+            Add-PlFinding $it 'PERS-WMI'
+            $it.NonDefault = $true
+            if ($cls -match '^[A-Za-z_][A-Za-z0-9_]{0,127}$' -and $name) {
+                # A target in root\subscription names no namespace, as before 1.27.0, so its journal key stays the same.
+                $wt = [pscustomobject]@{ kind = 'WmiSub'; class = $cls; name = $name }
+                if ($Namespace -ne 'root\subscription') { $wt = [pscustomobject]@{ kind = 'WmiSub'; class = $cls; name = $name; namespace = $Namespace } }
+                $it.Actions = @(New-PlRemovalAction -Label 'Remove WMI subscription' -Target $wt -CheckId 'PERS-WMI' -Title ('Remove the WMI subscription ' + $name) -Note 'The consumer, its bindings and the filters nothing else uses are removed; the journal entry keeps the full definition')
+            }
+            Complete-PlInvItem $it
+        }
+    }
+    catch {
+        Write-PlLog ('WMI subscription check failed' + $where + ': ' + $_.Exception.Message) 'Warn'
+        Add-PlInvError -CheckIds @('PERS-WMI') -Message ('WMI event subscriptions' + $where + ' could not be read: ' + $_.Exception.Message)
+    }
+}
+
 function Get-PlInvPersistence {
     <#
     .SYNOPSIS
@@ -2856,65 +2934,11 @@ function Get-PlInvPersistence {
         }
     }
 
-    # WMI permanent event subscriptions
-    try {
-        $consumers = @(Get-CimInstance -Namespace 'root/subscription' -ClassName '__EventConsumer' -OperationTimeoutSec $script:PlCimTimeoutSec -ErrorAction Stop)
-        # Which filter starts a consumer is detail: a consumer is a finding with or without it. Before 1.13.0 a
-        # list of bindings or filters that could not be read left an empty "Bound filters: ; query:".
-        $bindings = @()
-        $filters = (New-PlMap)
-        $wmiUnread = ''
-        try {
-            $bindings = @(Get-CimInstance -Namespace 'root/subscription' -ClassName '__FilterToConsumerBinding' -OperationTimeoutSec $script:PlCimTimeoutSec -ErrorAction Stop)
-            foreach ($f in @(Get-CimInstance -Namespace 'root/subscription' -ClassName '__EventFilter' -OperationTimeoutSec $script:PlCimTimeoutSec -ErrorAction Stop)) { $filters[[string]$f.Name] = [string]$f.Query }
-        }
-        catch {
-            $wmiUnread = $_.Exception.Message
-            Write-PlLog ('WMI subscription bindings or filters could not be read: ' + $wmiUnread) 'Warn'
-        }
-        foreach ($c in $consumers) {
-            $cls = [string]$c.CimClass.CimClassName
-            $name = [string]$c.Name
-            if (Test-PlWmiBenign -Class $cls -Name $name -Command ([string](Get-PlField $c 'CommandLineTemplate' ''))) { continue }
-            $cmd = ''
-            $path = ''
-            if ($cls -eq 'CommandLineEventConsumer') {
-                $cmd = [string]$c.CommandLineTemplate
-                $path = [string]$c.ExecutablePath
-                if (-not $path) { $path = Resolve-PlBarePath (Get-PlExecutablePath -Command $cmd) }
-            }
-            elseif ($cls -eq 'ActiveScriptEventConsumer') {
-                $txt = [string]$c.ScriptText
-                if ($txt.Length -gt 300) { $txt = $txt.Substring(0, 300) + '...' }
-                $cmd = ('{0} {1} {2}' -f $c.ScriptingEngine, $c.ScriptFileName, $txt).Trim()
-            }
-            # A binding belongs to this consumer by name and by class: two classes can each have a consumer of one name.
-            $bound = New-Object System.Collections.Generic.List[string]
-            foreach ($b in $bindings) {
-                $ref = Get-PlWmiRef -Ref (Get-PlField $b 'Consumer')
-                if (-not [string]::Equals([string]$ref.Name, $name, [StringComparison]::OrdinalIgnoreCase)) { continue }
-                if ($ref.Class -and -not [string]::Equals([string]$ref.Class, $cls, [StringComparison]::OrdinalIgnoreCase)) { continue }
-                $bound.Add([string](Get-PlWmiRef -Ref (Get-PlField $b 'Filter')).Name)
-            }
-            $q = @($bound | ForEach-Object { $filters[$_] }) -join ' | '
-            $detail = 'Bound filters: ' + ($bound -join ', ') + '; query: ' + $q
-            if ($wmiUnread) { $detail = 'Bound filters: not read (' + $wmiUnread + ')' }
-            $it = New-PlInvItem -Kind 'WMI' -Name ($cls + ' ' + $name) -Path $path -Command $cmd -Location 'root\subscription' -Detail $detail
-            Measure-PlInvItem -Item $it -Persistence
-            if ($cls -in @('CommandLineEventConsumer', 'ActiveScriptEventConsumer')) { Set-PlInvMinSeverity $it 'High' 'WMI subscription runs code (fileless persistence)' }
-            else { Set-PlInvMinSeverity $it 'Low' 'Non-default WMI event consumer' }
-            Add-PlFinding $it 'PERS-WMI'
-            $it.NonDefault = $true
-            if ($cls -match '^[A-Za-z_][A-Za-z0-9_]{0,127}$' -and $name) {
-                $wt = [pscustomobject]@{ kind = 'WmiSub'; class = $cls; name = $name }
-                $it.Actions = @(New-PlRemovalAction -Label 'Remove WMI subscription' -Target $wt -CheckId 'PERS-WMI' -Title ('Remove the WMI subscription ' + $name) -Note 'The consumer, its bindings and the filters nothing else uses are removed; the journal entry keeps the full definition')
-            }
-            Complete-PlInvItem $it
-        }
-    }
-    catch {
-        Write-PlLog ('WMI subscription check failed: ' + $_.Exception.Message) 'Warn'
-        Add-PlInvError -CheckIds @('PERS-WMI') -Message ('WMI event subscriptions could not be read: ' + $_.Exception.Message)
+    # WMI permanent event subscriptions, in the two namespaces where a stock Windows registers the standard
+    # command and script consumers. root\default was added in 1.27.0: a subscription there runs as one in
+    # root\subscription does, and Autoruns reads both.
+    foreach ($wns in @('root\subscription', 'root\default')) {
+        Get-PlInvWmiSubscriptions -Namespace $wns
     }
 
     # Windows Terminal and WSL 2 start from files of each user

@@ -1859,13 +1859,49 @@ function Get-PlShareOpenFileCount {
     catch { return 0 }
 }
 
+function Get-PlWmiSubNamespace {
+    <#
+    .SYNOPSIS
+        Returns the namespace of a WMI subscription as Palisade writes it: root\subscription, also for a target
+        that names none (every target before 1.27.0), or root\default.
+    .DESCRIPTION
+        A stock Windows registers the standard command and script consumers in these two namespaces, so a
+        subscription there needs nothing else to run code. A target that names another namespace is refused.
+    .PARAMETER Namespace
+        The namespace as the target holds it, with \ or / between its parts.
+    #>
+    param([string]$Namespace)
+    if (-not $Namespace) { return 'root\subscription' }
+    foreach ($n in @('root\subscription', 'root\default')) {
+        if ([string]::Equals($n, $Namespace.Replace('/', '\'), [StringComparison]::OrdinalIgnoreCase)) { return $n }
+    }
+    throw "Palisade reads WMI subscriptions in root\subscription and root\default only, not in '$Namespace'."
+}
+
+function Get-PlCimObjectNamespace {
+    <#
+    .SYNOPSIS
+        Returns the namespace a WMI object of a subscription was read from, as Get-PlWmiSubNamespace writes it.
+    .DESCRIPTION
+        The object says it itself (CimSystemProperties.Namespace), so what deletes it is handed the object and
+        never a namespace to look in. An object that names none is taken as one of root\subscription.
+    .PARAMETER Instance
+        The WMI object.
+    #>
+    param($Instance)
+    return (Get-PlWmiSubNamespace -Namespace ([string](Get-PlField (Get-PlField $Instance 'CimSystemProperties') 'Namespace' '')))
+}
+
 function Get-PlWmiSubParts {
     <#
     .SYNOPSIS
-        Reads the three parts of the permanent WMI event subscriptions in root\subscription: consumers, the
+        Reads the three parts of the permanent WMI event subscriptions in one namespace: consumers, the
         filters that trigger them, and the bindings that tie one to the other.
+    .PARAMETER Namespace
+        root\subscription (when none is given) or root\default.
     #>
-    $ns = 'root/subscription'
+    param([string]$Namespace = 'root\subscription')
+    $ns = (Get-PlWmiSubNamespace -Namespace $Namespace).Replace('\', '/')
     return [pscustomobject]@{
         Consumers = @(Get-CimInstance -Namespace $ns -ClassName '__EventConsumer' -OperationTimeoutSec $script:PlCimTimeoutSec -ErrorAction Stop)
         Bindings  = @(Get-CimInstance -Namespace $ns -ClassName '__FilterToConsumerBinding' -OperationTimeoutSec $script:PlCimTimeoutSec -ErrorAction Stop)
@@ -1911,15 +1947,21 @@ function Get-PlWmiRef {
 function Test-PlWmiBenign {
     <#
     .SYNOPSIS
-        True for the event consumers Windows itself installs (the wmiBenign rule table).
+        True for the event consumers Windows itself installs (the wmiBenign rule table), in root\subscription.
+    .DESCRIPTION
+        Windows registers them in root\subscription only. A consumer of the same class and name in another
+        namespace is not one of them.
     .PARAMETER Class
         Class of the consumer.
     .PARAMETER Name
         Name of the consumer.
     .PARAMETER Command
         Command line template of the consumer, for rows that also fix what it runs.
+    .PARAMETER Namespace
+        The namespace of the consumer; root\subscription when none is given.
     #>
-    param([string]$Class, [string]$Name, [string]$Command = '')
+    param([string]$Class, [string]$Name, [string]$Command = '', [string]$Namespace = 'root\subscription')
+    if ((Get-PlWmiSubNamespace -Namespace $Namespace) -ne 'root\subscription') { return $false }
     foreach ($b in @((Get-PlRules).wmiBenign)) {
         if (-not [string]::Equals([string]$b.name, $Name, [StringComparison]::OrdinalIgnoreCase) -or -not [string]::Equals([string]$b.class, $Class, [StringComparison]::OrdinalIgnoreCase)) { continue }
         $cre = [string](Get-PlField $b 'cmdRe' '')
@@ -1993,10 +2035,12 @@ function Get-PlWmiSubState {
         Class of the consumer, for example CommandLineEventConsumer.
     .PARAMETER Name
         Name of the consumer.
+    .PARAMETER Namespace
+        The namespace of the consumer; root\subscription when none is given.
     #>
-    param([string]$Class, [string]$Name)
+    param([string]$Class, [string]$Name, [string]$Namespace = 'root\subscription')
     if ($Class -notmatch '^[A-Za-z_][A-Za-z0-9_]{0,127}$' -or -not $Name) { throw 'This entry does not name a WMI event consumer by class and name.' }
-    $parts = Get-PlWmiSubParts
+    $parts = Get-PlWmiSubParts -Namespace $Namespace
     $mine = @(@($parts.Consumers) | Where-Object {
             [string]::Equals((Get-PlCimClassName -Instance $_), $Class, [StringComparison]::OrdinalIgnoreCase) -and [string]::Equals([string](Get-PlField $_ 'Name' ''), $Name, [StringComparison]::OrdinalIgnoreCase)
         })
@@ -2050,14 +2094,14 @@ function Remove-PlWmiBindingObject {
         stored. Its bindings are listed, the one whose filter and consumer (the two keys of a binding) are
         those of this binding is found by exact comparison, and that object is deleted.
     .PARAMETER Binding
-        The binding as Get-PlWmiSubParts read it.
+        The binding as Get-PlWmiSubParts read it. The namespace it was read from is its own.
     #>
     param($Binding)
     $f = Get-PlWmiRef -Ref (Get-PlField $Binding 'Filter')
     $c = Get-PlWmiRef -Ref (Get-PlField $Binding 'Consumer')
     if (-not $f.Name -or -not $c.Name) { throw 'This binding does not name its event filter and consumer.' }
     Add-Type -AssemblyName System.Management
-    $cls = New-Object System.Management.ManagementClass('\\.\root\subscription:__FilterToConsumerBinding')
+    $cls = New-Object System.Management.ManagementClass('\\.\' + (Get-PlCimObjectNamespace -Instance $Binding) + ':__FilterToConsumerBinding')
     $hits = New-Object System.Collections.Generic.List[object]
     foreach ($o in $cls.GetInstances()) {
         $of = Get-PlWmiRef -Ref ([string]$o['Filter'])
@@ -2087,19 +2131,21 @@ function Set-PlWmiSubState {
         Name of the consumer.
     .PARAMETER Desired
         The state to apply: Exists plus the fields of the target kind (Data, Start, Enabled and so on).
+    .PARAMETER Namespace
+        The namespace of the consumer; root\subscription when none is given.
     #>
-    param([string]$Class, [string]$Name, $Desired)
+    param([string]$Class, [string]$Name, $Desired, [string]$Namespace = 'root\subscription')
     if ([string](Get-PlField $Desired 'State') -ne 'Absent') {
         throw 'Palisade does not create WMI subscriptions. The journal entry holds the full definition, so an administrator can create it again by hand.'
     }
     if ($Class -notmatch '^[A-Za-z_][A-Za-z0-9_]{0,127}$' -or -not $Name) { throw 'This entry does not name a WMI event consumer by class and name.' }
-    $parts = Get-PlWmiSubParts
+    $parts = Get-PlWmiSubParts -Namespace $Namespace
     $mine = @(@($parts.Consumers) | Where-Object {
             [string]::Equals((Get-PlCimClassName -Instance $_), $Class, [StringComparison]::OrdinalIgnoreCase) -and [string]::Equals([string](Get-PlField $_ 'Name' ''), $Name, [StringComparison]::OrdinalIgnoreCase)
         })
     if ($mine.Count -eq 0) { return }
     if ($mine.Count -gt 1) { throw "Windows lists more than one $Class called '$Name'." }
-    if (Test-PlWmiBenign -Class $Class -Name $Name -Command ([string](Get-PlField $mine[0] 'CommandLineTemplate' ''))) {
+    if (Test-PlWmiBenign -Class $Class -Name $Name -Command ([string](Get-PlField $mine[0] 'CommandLineTemplate' '')) -Namespace $Namespace) {
         throw 'Palisade does not remove this subscription. Windows installs it itself.'
     }
     $drop = @(Select-PlWmiBindings -Parts $parts -Class $Class -Name $Name)
@@ -2353,7 +2399,13 @@ function Get-PlTargetKey {
     if ($kind -eq 'Appx') { return ('Appx|' + (& $f 'name')) }
     if ($kind -eq 'Task') { return ('Task|' + (& $f 'path') + (& $f 'name')) }
     if ($kind -eq 'Process') { return ('Process|' + (& $f 'pid') + '|' + (& $f 'started')) }
-    if ($kind -eq 'WmiSub') { return ('WmiSub|' + (& $f 'class') + '|' + (& $f 'name')) }
+    if ($kind -eq 'WmiSub') {
+        # A subscription in root\subscription keeps the key of the releases before 1.27.0, which named no namespace.
+        $k = 'WmiSub|' + (& $f 'class') + '|' + (& $f 'name')
+        $ns = [string](& $f 'namespace')
+        if ($ns -and -not [string]::Equals($ns.Replace('/', '\'), 'root\subscription', [StringComparison]::OrdinalIgnoreCase)) { $k += '|' + $ns.Replace('/', '\') }
+        return $k
+    }
     if ($kind -eq 'Share') { return ('Share|' + (& $f 'name')) }
     if ($kind -eq 'StartupFile') { return ('StartupFile|' + (& $f 'path')) }
     throw "Unknown target kind '$kind'."
@@ -2410,7 +2462,11 @@ function Get-PlTargetLabelText {
     if ($kind -eq 'Appx') { return ('App package ' + (& $g 'name')) }
     if ($kind -eq 'Task') { return ('Scheduled task ' + (& $g 'path') + (& $g 'name')) }
     if ($kind -eq 'Process') { return (('Process ' + (& $g 'name')).Trim() + ' (PID ' + (& $g 'pid') + ')') }
-    if ($kind -eq 'WmiSub') { return ('WMI subscription ' + (& $g 'class') + ' ' + (& $g 'name')) }
+    if ($kind -eq 'WmiSub') {
+        $ns = [string](& $g 'namespace')
+        if ($ns -and -not [string]::Equals($ns.Replace('/', '\'), 'root\subscription', [StringComparison]::OrdinalIgnoreCase)) { return ('WMI subscription ' + (& $g 'class') + ' ' + (& $g 'name') + ' in ' + $ns) }
+        return ('WMI subscription ' + (& $g 'class') + ' ' + (& $g 'name'))
+    }
     if ($kind -eq 'Share') { return ('File share ' + (& $g 'name')) }
     if ($kind -eq 'StartupFile') { return ('Startup file ' + (& $g 'path')) }
     return $kind
@@ -2445,7 +2501,7 @@ function Get-PlTargetState {
     if ($kind -eq 'Appx') { return (Get-PlAppxState -Name (& $g 'name')) }
     if ($kind -eq 'Task') { return (Get-PlTaskState -TaskPath (& $g 'path') -TaskName (& $g 'name')) }
     if ($kind -eq 'Process') { return (Get-PlProcessState -ProcessId (ConvertTo-PlProcessId (& $g 'pid')) -Started ([string](& $g 'started'))) }
-    if ($kind -eq 'WmiSub') { return (Get-PlWmiSubState -Class ([string](& $g 'class')) -Name ([string](& $g 'name'))) }
+    if ($kind -eq 'WmiSub') { return (Get-PlWmiSubState -Class ([string](& $g 'class')) -Name ([string](& $g 'name')) -Namespace ([string](& $g 'namespace'))) }
     if ($kind -eq 'Share') { return (Get-PlShareState -Name ([string](& $g 'name'))) }
     if ($kind -eq 'StartupFile') { return (Get-PlStartupFileState -Path ([string](& $g 'path'))) }
     throw "Unknown target kind '$kind'."
@@ -2487,7 +2543,7 @@ function Set-PlTargetState {
     if ($kind -eq 'Appx') { Set-PlAppxState -Name (& $g 'name') -Desired $Desired; return }
     if ($kind -eq 'Task') { Set-PlTaskState -TaskPath (& $g 'path') -TaskName (& $g 'name') -Desired $Desired; return }
     if ($kind -eq 'Process') { Set-PlProcessState -ProcessId (ConvertTo-PlProcessId (& $g 'pid')) -Started ([string](& $g 'started')) -Desired $Desired; return }
-    if ($kind -eq 'WmiSub') { Set-PlWmiSubState -Class ([string](& $g 'class')) -Name ([string](& $g 'name')) -Desired $Desired; return }
+    if ($kind -eq 'WmiSub') { Set-PlWmiSubState -Class ([string](& $g 'class')) -Name ([string](& $g 'name')) -Desired $Desired -Namespace ([string](& $g 'namespace')); return }
     if ($kind -eq 'Share') { Set-PlShareState -Name ([string](& $g 'name')) -Desired $Desired; return }
     if ($kind -eq 'StartupFile') { Set-PlStartupFileState -Path ([string](& $g 'path')) -Desired $Desired; return }
     throw "Unknown target kind '$kind'."

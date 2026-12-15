@@ -1429,6 +1429,12 @@ world('WSL install location in its Store package or through a variable', 'negati
       [K(LXSS, S('InstallLocation', '%ProgramFiles%\\WSL', 'ExpandString'))])
 world('WSL install location: the Store package folder', 'negative',
       [K(LXSS, S('InstallLocation', 'C:\\Program Files\\WindowsApps\\MicrosoftCorporationII.WindowsSubsystemForLinux_2.6.1.0_x64__8wekyb3d8bbwe'))])
+WSLPLUG = 'HKLM\\' + CV + '\\Lxss\\Plugins'
+world('WSL plugin: an unsigned DLL in a public folder', 'positive', [K(WSLPLUG, S('Contoso', 'C:\\Users\\Public\\wslplug.dll'))],
+      sigs={'wslplug.dll': UNSIGNED}, flag={'WSL plugin: Contoso': 'High'}, src='Microsoft Learn, WSL plugins (the service loads them as LocalSystem)')
+world('WSL plugin: the key as WSL creates it, empty', 'negative', [K(WSLPLUG)], src='Windows 11 26H2 (26300.10251) with WSL from the Store')
+world('WSL plugin: a signed plugin in Program Files', 'negative', [K(WSLPLUG, S('DefenderPlugin', 'C:\\Program Files\\Windows Defender Advanced Threat Protection\\wslplugin.dll'))],
+      sigs={'wslplugin.dll': MS}, quiet=['WSL plugin: DefenderPlugin'])
 ATS = 'HKLM\\' + NTCV + '\\Accessibility\\ATs'
 world('assistive technology: an unsigned program', 'positive', [K(ATS + '\\Contoso_Reader_v1', S('StartExe', 'C:\\ProgramData\\reader\\reader.exe'), S('ATExe', 'reader.exe'))],
       sigs={'reader.exe': UNSIGNED}, flag={'Assistive technology: Contoso_Reader_v1': 'High'}, src='Microsoft Learn, Assistive Technology registration; ATT&CK T1546.008')

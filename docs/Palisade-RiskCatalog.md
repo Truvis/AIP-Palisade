@@ -1,6 +1,6 @@
 # Palisade risk catalog
 
-Palisade 1.24.0. 623 checks across 17 categories. Severity reflects the risk of the insecure state; Impact reflects the likelihood that the recommended setting breaks something. Technique IDs are validated against MITRE Enterprise ATT&CK v20.1.
+Palisade 1.27.0. 632 checks across 17 categories. Severity reflects the risk of the insecure state; Impact reflects the likelihood that the recommended setting breaks something. Technique IDs are validated against MITRE Enterprise ATT&CK v20.1.
 
 | Category | Checks |
 |---|---|
@@ -8,18 +8,18 @@ Palisade 1.24.0. 623 checks across 17 categories. Severity reflects the risk of 
 | Microsoft Defender Antivirus | 25 |
 | Attack Surface Reduction Rules | 18 |
 | Windows Firewall | 5 |
-| Network Protocols & Exposure | 51 |
+| Network Protocols & Exposure | 53 |
 | Remote Access | 12 |
 | Credential Protection | 17 |
 | Local Accounts & Password Policy | 12 |
 | Privilege & UAC | 17 |
-| Execution & Content Trust | 22 |
-| Logging & Visibility | 27 |
-| Platform & Boot Integrity | 16 |
+| Execution & Content Trust | 26 |
+| Logging & Visibility | 28 |
+| Platform & Boot Integrity | 17 |
 | Data Protection | 6 |
 | Security Service Integrity | 7 |
 | Persistence & Tampering Indicators | 38 |
-| Lockdown (opt-in) | 6 |
+| Lockdown (opt-in) | 7 |
 | Microsoft Security Baseline | 338 |
 
 ## Updates & Lifecycle
@@ -1157,6 +1157,8 @@ Palisade 1.24.0. 623 checks across 17 categories. Severity reflects the risk of 
 | NET-NTLMV1SSO | Medium | NTLMv1 derived credentials blocked for single sign-on | T1557.001, T1003 | BlockNtlmv1SSO absent or 1 | Not set: enforced (1) from the October 13, 2026 update where Credential Guard is off | Low | Essential, Strict |
 | NET-KERBARMOR | Low | Kerberos client asks for claims, compound authentication and armoring | T1558, T1557 | EnableCbacAndArmor = 1 | Not configured: the client asks for neither | Low | Strict |
 | NET-RPCEPAUTH | Low | RPC clients authenticate to the endpoint mapper | T1046 | EnableAuthEpResolution = 1 | Disabled | Low | Strict |
+| NET-SSDP | Low | SSDP Discovery and UPnP Device Host off | T1046, T1210 | SSDPSRV and upnphost Disabled | Manual: started when a program asks | Low | Strict |
+| NET-TEREDO | Low | Teredo tunnelling off | T1572 | Teredo_State = Disabled | Not set: Teredo in its default state (client, where no domain controller is reachable) | Low | Strict |
 | NET-SMBSPN | Low | SMB server checks the name clients authenticate to (SPN validation) | T1557.001 | SMBServerNameHardeningLevel = 1 (when the client provides one) or 2 (required) | Off (0) | Low | Strict |
 | NET-NULLPIPES | Medium | No named pipes open to anonymous users | T1135, T1087.001, T1210 | NullSessionPipes empty | Empty | Low | Essential, Strict |
 | NET-FORCEGUEST | Medium | Network logons with local accounts keep their identity (Classic model) | T1078.001, T1021.002 | ForceGuest = 0 (Classic: local users authenticate as themselves) | Classic (0) | Low | Essential, Strict |
@@ -1973,6 +1975,43 @@ Palisade 1.24.0. 623 checks across 17 categories. Severity reflects the risk of 
 **Basis:** VERIFIED: Policy CSP RemoteProcedureCall RPCEndpointMapperClientAuthentication (key, value, default disabled, restart)
 - https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-remoteprocedurecall
 - https://attack.mitre.org/techniques/T1046/
+
+### NET-SSDP - SSDP Discovery and UPnP Device Host off
+
+**Risk.** SSDP Discovery listens on UDP port 1900 for devices that announce themselves on the local network, and UPnP Device Host lets the PC host such devices. Most PCs need neither, and Microsoft rates both safe to disable.
+
+**What it does.** Stops and disables the SSDP Discovery and UPnP Device Host services.
+
+**Side effects (verified).** The PC no longer discovers UPnP and DLNA devices on the network itself (some media renderers, printers and cameras) and cannot host UPnP devices; programs that depend on either service cannot start them.
+
+- https://learn.microsoft.com/en-us/windows-server/security/windows-services/security-guidelines-for-disabling-system-services-in-windows-server
+
+**Impact (Low).** The PC no longer finds UPnP and DLNA devices on the network itself, such as media renderers and some network printers and cameras, and cannot host UPnP devices.
+
+**ATT&CK:** T1046 Network Service Discovery; T1210 Exploitation of Remote Services
+
+**Basis:** VERIFIED: Microsoft guidance on disabling system services (SSDPSRV and upnphost: Manual, OK to disable; Windows Server 2016 with Desktop Experience, and the default from Windows Server 2019)
+- https://learn.microsoft.com/en-us/windows-server/security/windows-services/security-guidelines-for-disabling-system-services-in-windows-server
+- https://attack.mitre.org/techniques/T1046/
+- https://attack.mitre.org/techniques/T1210/
+
+### NET-TEREDO - Teredo tunnelling off
+
+**Risk.** Teredo carries IPv6 inside UDP over IPv4, through NAT, so a PC behind a router can be reached over IPv6 from the internet past a network firewall that does not look inside the tunnel.
+
+**What it does.** Turns the Teredo IPv6 tunnel off.
+
+**Side effects (inferred).** IPv6 over Teredo stops. A PC with native IPv6, or none, is not affected; peer-to-peer programs and games that relied on Teredo may connect less well.
+
+- https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-admx-tcpip
+
+**Impact (Low).** IPv6 over Teredo stops; a PC with native IPv6, or none, is not affected. Peer-to-peer programs and games that relied on Teredo may connect less well.
+
+**ATT&CK:** T1572 Protocol Tunneling
+
+**Basis:** VERIFIED: TCPIP.admx of Windows (policy Teredo_State, key Software\Policies\Microsoft\Windows\TCPIP\v6Transition, string Default, Disabled, Client or Enterprise Client) and Policy CSP ADMX_TCPIP
+- https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-admx-tcpip
+- https://attack.mitre.org/techniques/T1572/
 
 ### NET-SMBSPN - SMB server checks the name clients authenticate to (SPN validation)
 
@@ -2837,7 +2876,7 @@ Palisade 1.24.0. 623 checks across 17 categories. Severity reflects the risk of 
 | PRIV-AIE | Critical | AlwaysInstallElevated disabled | T1548 | AlwaysInstallElevated absent or 0 (HKLM and HKCU) | Absent | Low | Essential, Strict, Baseline |
 | PRIV-MSIUSER | Low | Users cannot change Windows Installer options | T1548 | EnableUserControl = 0 | 0 | Low | Essential, Strict, Baseline |
 | PRIV-UNQUOTED | High | No exploitable unquoted service paths | T1574.009 | All service image paths with spaces are quoted | Windows services are quoted; third-party installers sometimes are not | None |  |
-| PRIV-SVCACL | Critical | Service executables not writable by standard users | T1574.010 | No service binary grants write to Users/Authenticated Users/Everyone | Windows binaries are TrustedInstaller-owned | None |  |
+| PRIV-SVCACL | Critical | Service executables not writable by standard users | T1574.010 | No service binary, and no DLL the service host runs for a service, grants write to Users/Authenticated Users/Everyone | Windows binaries are TrustedInstaller-owned | None |  |
 | PRIV-PATHACL | High | System PATH directories not writable by standard users | T1574.007, T1574.001 | No machine PATH entry is writable by Users/Authenticated Users/Everyone | Default PATH entries are protected | None |  |
 | PRIV-TASKACL | High | Privileged scheduled tasks do not run user-writable files | T1053.005, T1574.010 | Privileged tasks execute files only from protected locations | Windows tasks run protected binaries | None |  |
 | PRIV-DEVMODE | Low | Developer mode / unsigned app sideloading off | T1553 | AllowDevelopmentWithoutDevLicense = 0 | Off | Low | Strict |
@@ -3018,7 +3057,7 @@ Palisade 1.24.0. 623 checks across 17 categories. Severity reflects the risk of 
 
 **Risk.** If a standard user can modify a service binary (or its DLL), they can replace it and run code as the service account at the next start.
 
-**What it does.** Finds service programs that standard users can modify.
+**What it does.** Finds service programs, and the DLLs the service host runs for services, that standard users can modify.
 
 **Side effects (inferred).** Read-only. Tightening the file permissions can break the vendor's own updater; reinstalling the software is the clean fix.
 
@@ -3142,14 +3181,18 @@ Palisade 1.24.0. 623 checks across 17 categories. Severity reflects the risk of 
 | EXEC-EDGESS | Medium | Microsoft Edge SmartScreen enforced | T1189, T1566.002 | Edge SmartScreenEnabled = 1, PreventSmartScreenPromptOverride = 1 | On, override allowed | Low | Essential, Strict |
 | EXEC-MOTW | High | Downloaded files keep Mark-of-the-Web zone information | T1553.005 | SaveZoneInformation absent or 2 (HKCU and HKLM) | Preserve (absent) | Low | Essential, Strict |
 | EXEC-AUTORUN | Medium | AutoRun and AutoPlay disabled | T1091 | NoDriveTypeAutoRun = 255, NoAutorun = 1, NoAutoplayfornonVolume = 1 | NoDriveTypeAutoRun 0x91 | Low | Essential, Strict, Baseline |
-| EXEC-OFFICEMACRO | High | Office blocks macros in files from the internet | T1566.001, T1204.002 | blockcontentexecutionfrominternet = 1 for Word, Excel and PowerPoint | Blocked by default in current Microsoft 365 Apps; policy not set | Low | Essential, Strict |
+| EXEC-OFFICEMACRO | High | Office blocks macros in files from the internet | T1566.001, T1204.002 | blockcontentexecutionfrominternet = 1 for Word, Excel, PowerPoint, Access and Visio | Blocked by default in current Microsoft 365 Apps; policy not set | Low | Essential, Strict |
 | EXEC-OFFICEVBA | Medium | Office VBA macros disabled except digitally signed | T1566.001, T1204.002 | VBAWarnings = 3 (signed only) or 4 (all disabled) | 2 (disable with notification) | High | Strict |
 | EXEC-CERTPAD | Medium | Strict Authenticode padding check on (CVE-2013-3900) | T1553.002, T1027 | EnableCertPaddingCheck = 1 (DWORD) under Wintrust\Config, native and WOW6432Node | Not set: the stricter check is dormant | Low | Essential, Strict |
 | EXEC-SAFEDLL | Medium | Safe DLL search mode not disabled | T1574.001 | SafeDllSearchMode absent or 1 | Absent (enabled) | None | Essential, Strict |
 | EXEC-WINGET | Medium | App Installer link installs and winget safety overrides blocked | T1204.002, T1566.002, T1105 | EnableMSAppInstallerProtocol = 0, EnableHashOverride = 0, EnableLocalArchiveMalwareScanOverride = 0, EnableLocalManifestFiles = 0 | Link installs blocked by App Installer 1.21.3421.0 and later; users may turn on the hash override and install from local manifests; archive scan override follows winget admin settings | Low | Essential, Strict |
 | EXEC-EDGESSFILES | Medium | Microsoft Edge SmartScreen download warnings cannot be bypassed | T1204.002, T1566.002 | PreventSmartScreenPromptOverrideForFiles = 1 | Not set: users can keep unverified downloads | Low | Essential, Strict |
 | EXEC-EDGEPUA | Low | Microsoft Edge SmartScreen blocks potentially unwanted apps | T1204.002 | SmartScreenPuaEnabled = 1 | Not set: users choose, off unless they turn it on | Low | Essential, Strict |
+| EXEC-EDGEEXT | Medium | Microsoft Edge loads no extension that other software installs, and no unpacked one | T1176.001 | BlockExternalExtensions = 1, ExtensionDeveloperModeSettings = 1 (Disallow) | Not set: both allowed | Low | Strict |
+| EXEC-CHROMEEXT | Medium | Google Chrome loads no extension that other software installs, and no unpacked one | T1176.001 | BlockExternalExtensions = 1, ExtensionDeveloperModeSettings = 1 (Disallow) | Not set: both allowed | Low | Strict |
 | EXEC-WSLKERNEL | Low | WSL users cannot load their own kernel or debug the WSL virtual machine | T1202, T1564.006 | AllowKernelUserSetting, AllowKernelCommandLineUserSetting, AllowKernelDebugUserSetting and AllowDebugShell = 0 | Not configured: allowed | Low | Strict |
+| EXEC-WSLLEGACY | Low | Only WSL from the Microsoft Store runs, and only WSL 2 | T1202, T1564.006 | AllowWSL1 = 0, AllowInboxWSL = 0 | Not configured: both allowed | Low | Strict |
+| EXEC-WSLCONFIG | Low | WSL users cannot change the networking, firewall, nesting or system distribution of WSL | T1202, T1564.006 | AllowNetworkingModeUserSetting, AllowFirewallUserSetting, AllowNestedVirtualization and AllowSystemDistroUserSetting = 0 | Not configured: allowed | Low | Strict |
 | EXEC-SANDBOXVGPU | Low | Windows Sandbox does not share the graphics card | T1611 | AllowVGPU = 0 | Not configured: allowed (1) | Low | Strict |
 | EXEC-WMIC | Low | WMIC command-line tool removed | T1047 | WMIC capability not installed | Part of Windows 10 and of Windows 11 21H2; a feature on demand on 22H2 (installed) and 23H2 and 24H2 (not installed by default); removed on the upgrade to 25H2, and from 24H2 and 25H2 with the update of August 2026 | Low |  |
 | EXEC-VBSCRIPT | Medium | VBScript feature on demand removed | T1059.005, T1204.002 | VBSCRIPT capability not installed | Installed (Phase 1, until around 2027) | Medium |  |
@@ -3309,8 +3352,10 @@ Palisade 1.24.0. 623 checks across 17 categories. Severity reflects the risk of 
 
 **ATT&CK:** T1566.001 Spearphishing Attachment; T1204.002 Malicious File
 
-**Basis:** VERIFIED: Office internet macro blocking; DISA STIG value
+**Basis:** VERIFIED: Office internet macro blocking (a policy for each of seven apps); the key and value of Word, Excel, PowerPoint, Access and Visio per the DISA STIGs for Word 2016 and Microsoft 365 Apps (V-71107, V-223336, V-223383, V-223280, V-223399). Project and Publisher are left out: no source gives their key
 - https://learn.microsoft.com/en-us/deployoffice/security/internet-macros-blocked
+- https://www.stigviewer.com/stig/microsoft_office_365_proplus/2026-02-12/finding/V-223280
+- https://www.stigviewer.com/stig/microsoft_office_365_proplus/2026-02-12/finding/V-223399
 - https://attack.mitre.org/techniques/T1566/001/
 - https://attack.mitre.org/techniques/T1204/002/
 
@@ -3425,6 +3470,46 @@ Palisade 1.24.0. 623 checks across 17 categories. Severity reflects the risk of 
 - https://learn.microsoft.com/en-us/deployedge/microsoft-edge-browser-policies/smartscreenpuaenabled
 - https://attack.mitre.org/techniques/T1204/002/
 
+### EXEC-EDGEEXT - Microsoft Edge loads no extension that other software installs, and no unpacked one
+
+**Risk.** Software can add an extension to Edge by writing to the registry or a preference file, without the user installing it, and developer mode lets anyone load an unpacked extension from a folder. An extension can read every page the user opens, with passwords and session cookies.
+
+**What it does.** Stops Microsoft Edge from installing extensions that other software adds through the registry or a preference file, and turns off developer mode for extensions.
+
+**Side effects (verified).** An extension that a program adds to Edge on its own is not installed; some security and password-manager suites add theirs that way and need it from the Edge store or by policy instead. Nobody can load an unpacked extension from a folder. Edge reads the first policy when it starts.
+
+- https://learn.microsoft.com/en-us/deployedge/microsoft-edge-browser-policies/blockexternalextensions
+- https://learn.microsoft.com/en-us/deployedge/microsoft-edge-browser-policies/extensiondevelopermodesettings
+
+**Impact (Low).** Extensions that other software installs through the registry or a preference file are not installed, and nobody can load an unpacked extension. Extensions from the store, and those an administrator sets by policy, keep working.
+
+**ATT&CK:** T1176.001 Browser Extensions
+
+**Basis:** VERIFIED: Microsoft Edge policies BlockExternalExtensions (REG_DWORD, 1 blocks external extensions; Edge 88 and later; read at browser start) and ExtensionDeveloperModeSettings (0 allow, 1 disallow; Edge 128 and later); neither page limits the policy to managed devices
+- https://learn.microsoft.com/en-us/deployedge/microsoft-edge-browser-policies/blockexternalextensions
+- https://learn.microsoft.com/en-us/deployedge/microsoft-edge-browser-policies/extensiondevelopermodesettings
+- https://attack.mitre.org/techniques/T1176/001/
+
+### EXEC-CHROMEEXT - Google Chrome loads no extension that other software installs, and no unpacked one
+
+**Risk.** As in Edge: software can add an extension to Chrome through the registry or a preference file, and developer mode loads unpacked extensions from a folder. An extension can read every page the user opens, with passwords and session cookies.
+
+**What it does.** Stops Google Chrome from installing extensions that other software adds through the registry or a preference file, and turns off developer mode for extensions.
+
+**Side effects (verified).** An extension that a program adds to Chrome on its own is not installed; it has to come from the Chrome Web Store or a policy instead. Nobody can load an unpacked extension from a folder. Chrome reads the first policy when it starts.
+
+- https://chromium.googlesource.com/chromium/src/+/main/components/policy/resources/templates/policy_definitions/Extensions/BlockExternalExtensions.yaml
+- https://chromium.googlesource.com/chromium/src/+/main/components/policy/resources/templates/policy_definitions/Extensions/ExtensionDeveloperModeSettings.yaml
+
+**Impact (Low).** Extensions that other software installs through the registry or a preference file are not installed, and nobody can load an unpacked extension. Extensions from the Chrome Web Store, and those an administrator sets by policy, keep working.
+
+**ATT&CK:** T1176.001 Browser Extensions
+
+**Basis:** VERIFIED: Chromium policy definitions BlockExternalExtensions (Chrome 80 and later; true blocks external extensions) and ExtensionDeveloperModeSettings (Chrome 128 and later; 0 allow, 1 disallow); neither is limited to managed devices. INFERENCE: the registry key, by the layout of the Chrome policies Palisade already reads (ExtensionInstallForcelist)
+- https://chromium.googlesource.com/chromium/src/+/main/components/policy/resources/templates/policy_definitions/Extensions/BlockExternalExtensions.yaml
+- https://chromium.googlesource.com/chromium/src/+/main/components/policy/resources/templates/policy_definitions/Extensions/ExtensionDeveloperModeSettings.yaml
+- https://attack.mitre.org/techniques/T1176/001/
+
 ### EXEC-WSLKERNEL - WSL users cannot load their own kernel or debug the WSL virtual machine
 
 **Risk.** WSL 2 runs a Linux kernel in a virtual machine. A user who can name their own kernel or kernel command line in .wslconfig, or open the debug shell, can run code beside every Linux distribution with nothing on the Windows side seeing it.
@@ -3440,6 +3525,46 @@ Palisade 1.24.0. 623 checks across 17 categories. Severity reflects the risk of 
 **ATT&CK:** T1202 Indirect Command Execution; T1564.006 Run Virtual Instance
 
 **Basis:** VERIFIED: Microsoft WSL ADMX (HKLM\SOFTWARE\Policies\WSL, DWORD 1 allowed, 0 disabled) and Intune settings for WSL (Microsoft recommends Disabled; applies only to Store WSL). INFERENCE: not configured is allowed, as WSL behaves without the policy; Store WSL is found by Program Files\WSL\wsl.exe or its package
+- https://learn.microsoft.com/en-us/windows/wsl/intune
+- https://github.com/microsoft/WSL/blob/master/intune/WSL.admx
+- https://attack.mitre.org/techniques/T1202/
+- https://attack.mitre.org/techniques/T1564/006/
+
+### EXEC-WSLLEGACY - Only WSL from the Microsoft Store runs, and only WSL 2
+
+**Risk.** WSL 1 runs Linux programs as Windows processes through a translation layer, which security tools see less well than the virtual machine of WSL 2. The WSL that is part of Windows reads none of the WSL policies, so it ignores the other locks.
+
+**What it does.** Allows only WSL from the Microsoft Store to run, and only WSL 2 distributions.
+
+**Side effects (verified).** A distribution set to WSL 1 does not start until it is converted to WSL 2. The WSL that is part of Windows does not start. Applies to WSL from the Microsoft Store.
+
+- https://learn.microsoft.com/en-us/windows/wsl/intune
+
+**Impact (Low).** Distributions set to WSL 1 do not start until they are converted with wsl --set-version <name> 2. The WSL that is part of Windows does not start; WSL from the Microsoft Store does.
+
+**ATT&CK:** T1202 Indirect Command Execution; T1564.006 Run Virtual Instance
+
+**Basis:** VERIFIED: Microsoft WSL ADMX and Intune settings for WSL (AllowWSL1 and AllowInboxWSL, DWORD 1 allowed, 0 disabled; Microsoft recommends Disabled; read by WSL from the Store only). INFERENCE: not configured is allowed, as WSL behaves without the policy
+- https://learn.microsoft.com/en-us/windows/wsl/intune
+- https://github.com/microsoft/WSL/blob/master/intune/WSL.admx
+- https://attack.mitre.org/techniques/T1202/
+- https://attack.mitre.org/techniques/T1564/006/
+
+### EXEC-WSLCONFIG - WSL users cannot change the networking, firewall, nesting or system distribution of WSL
+
+**Risk.** In .wslconfig a user can change how WSL reaches the network, turn the Hyper-V firewall for WSL off, run virtual machines inside WSL, or replace the system distribution that WSL runs beside each Linux distribution.
+
+**What it does.** Stops WSL users from changing the networking mode, the Hyper-V firewall, nested virtualization or the system distribution in .wslconfig.
+
+**Side effects (verified).** WSL keeps its default networking and firewall whatever .wslconfig says, and nothing runs virtual machines inside WSL, which some Docker setups and Android emulators need. Applies to WSL from the Microsoft Store.
+
+- https://learn.microsoft.com/en-us/windows/wsl/intune
+
+**Impact (Low).** WSL ignores these .wslconfig settings: it keeps its default networking, firewall and system distribution, and nothing can run virtual machines inside WSL (Docker or Android emulators that need it).
+
+**ATT&CK:** T1202 Indirect Command Execution; T1564.006 Run Virtual Instance
+
+**Basis:** VERIFIED: Microsoft WSL ADMX and Intune settings for WSL (the four user-setting policies, DWORD 1 allowed, 0 disabled; Microsoft recommends Disabled). INFERENCE: not configured is allowed
 - https://learn.microsoft.com/en-us/windows/wsl/intune
 - https://github.com/microsoft/WSL/blob/master/intune/WSL.admx
 - https://attack.mitre.org/techniques/T1202/
@@ -3576,6 +3701,7 @@ Palisade 1.24.0. 623 checks across 17 categories. Severity reflects the risk of 
 | LOG-SIZESEC | Medium | Security event log at least 192 MB | T1685.005 | Maximum size >= 196,608 KB | 20,480 KB | Low | Essential, Strict |
 | LOG-SIZESYS | Low | System and Application logs at least 32 MB | T1685.005 | Maximum size >= 32,768 KB | 20,480 KB | Low | Essential, Strict |
 | LOG-SIZEPS | Low | PowerShell Operational log at least 64 MB | T1059.001, T1685.005 | Maximum size >= 65,536 KB | 15,360 KB | Low | Strict |
+| LOG-SIZEWMI | Low | WMI-Activity Operational log at least 16 MB | T1546.003, T1685.005 | Maximum size >= 16,384 KB | 1,024 KB | Low | Strict |
 | LOG-SYSMON | Info | Sysmon telemetry present | T1059, T1055 | Sysmon installed with a maintained config | Not installed | None |  |
 | LOG-MININT | Critical | MiniNt key absent (event logging not suppressed) | T1685.001 | Key absent | Absent | None |  |
 | LOG-AUTOLOGGER | High | Event Log and Defender autologger sessions enabled | T1685.001 | Start = 1 for EventLog-Application, EventLog-System, EventLog-Security, DefenderApiLogger and DefenderAuditLogger | 1 | None | Essential, Strict |
@@ -3861,6 +3987,23 @@ Palisade 1.24.0. 623 checks across 17 categories. Severity reflects the risk of 
 - https://attack.mitre.org/techniques/T1059/001/
 - https://attack.mitre.org/techniques/T1685/005/
 
+### LOG-SIZEWMI - WMI-Activity Operational log at least 16 MB
+
+**Risk.** Event 5861 of this log records each new permanent WMI event subscription, in any namespace: the trace a WMI backdoor leaves. At its default 1 MB the log held about one day on the Windows 11 test PC, so the event is gone before anyone looks.
+
+**What it does.** Sets the WMI-Activity Operational log to at least 16 MB.
+
+**Side effects (inferred).** The log keeps WMI subscription events (5861) for weeks rather than about a day, and uses up to 16 MB of disk.
+
+**Impact (Low).** Uses more disk.
+
+**ATT&CK:** T1546.003 Windows Management Instrumentation Event Subscription; T1685.005 Clear Windows Event Logs
+
+**Basis:** INFERENCE: measured on the Windows 11 test PC (1 MB, 1,310 records, about one day); event 5861 per Microsoft WMI tracing; LOG-CHANNELS keeps the log on
+- https://learn.microsoft.com/en-us/windows/win32/wmisdk/tracing-wmi-activity
+- https://attack.mitre.org/techniques/T1546/003/
+- https://attack.mitre.org/techniques/T1685/005/
+
 ### LOG-SYSMON - Sysmon telemetry present
 
 **Risk.** Sysmon adds process, network, image-load and registry telemetry that native auditing lacks. Palisade reports only whether it is present.
@@ -4104,6 +4247,7 @@ Palisade 1.24.0. 623 checks across 17 categories. Severity reflects the risk of 
 | PLAT-SEHOP | Low | SEHOP enabled | T1211 | DisableExceptionChainValidation = 0 | On | Low | Essential, Strict, Baseline |
 | PLAT-APPCONTROL | Info | Application control (App Control for Business / AppLocker) | T1204.002, T1218 | An enforced App Control or AppLocker policy | None | None |  |
 | PLAT-SBCERT | High | Secure Boot trusts the 2023 Microsoft certificates | T1542.003 | UEFICA2023Status = Updated and WindowsUEFICA2023Capable = 2 (2023 certificates in DB and booting the 2023-signed boot manager) | Rolled out by Windows Update in phases; some devices need an OEM firmware update first | None |  |
+| PLAT-SBOPTOUT | Medium | Windows is not kept from updating the Secure Boot certificates | T1542.003 | HighConfidenceOptOut absent or 0 | Not set: in the automatic rollout | Medium | Strict |
 | PLAT-DMA | Medium | Kernel DMA Protection blocks incompatible external devices | T1200 | DeviceEnumerationPolicy = 0 (block all incompatible devices) | 1: incompatible devices start only after sign-in or unlock | Medium | Strict, Baseline |
 | PLAT-SPECEXEC | High | Spectre/Meltdown kernel mitigations not disabled | T1212, T1068 | FeatureSettingsOverride bits 0 and 1 clear (or the values absent) | Absent: mitigations on for client Windows | None |  |
 | PLAT-SECSVC | Medium | Configured VBS security services are running | T1068, T1014, T1542 | Every service from 3 to 7 in SecurityServicesConfigured is also in SecurityServicesRunning (Credential Guard and memory integrity have checks of their own) | None configured on most PCs | None |  |
@@ -4322,6 +4466,24 @@ Palisade 1.24.0. 623 checks across 17 categories. Severity reflects the risk of 
 **Basis:** VERIFIED: KB5062710 and KB5079373 (expiry dates and impact); KB5068202 (Servicing registry values)
 - https://support.microsoft.com/help/5062710
 - https://support.microsoft.com/help/5079373
+- https://support.microsoft.com/help/5068202
+- https://attack.mitre.org/techniques/T1542/003/
+
+### PLAT-SBOPTOUT - Windows is not kept from updating the Secure Boot certificates
+
+**Risk.** Windows Update replaces the Secure Boot certificates of 2011, which expire from June 2026, with those of 2023. HighConfidenceOptOut = 1 keeps this PC out of that automatic rollout, so it stays on certificates that can no longer sign boot manager fixes and revocations.
+
+**What it does.** Removes the opt-out from the automatic update of the Secure Boot certificates (HighConfidenceOptOut).
+
+**Side effects (verified).** Windows Update may then write the 2023 certificates to the Secure Boot variables of the firmware as its rollout reaches this PC; that firmware change cannot be undone from Windows. Restoring from the journal only puts the opt-out back.
+
+- https://support.microsoft.com/help/5068202
+
+**Impact (Medium).** Windows may then update the Secure Boot variables of the firmware as its rollout reaches this PC. That firmware change cannot be undone from Windows, and Palisade does not make it: it only removes the opt-out.
+
+**ATT&CK:** T1542.003 Bootkit
+
+**Basis:** VERIFIED: KB5068202 (HighConfidenceOptOut = 1 opts out of the automatic deployment through updates) and SecureBoot.admx of Windows (key SYSTEM\CurrentControlSet\Control\SecureBoot, enabled 1, disabled 0; the policy is named for the deployment, its value opts out)
 - https://support.microsoft.com/help/5068202
 - https://attack.mitre.org/techniques/T1542/003/
 
@@ -5346,7 +5508,8 @@ Palisade 1.24.0. 623 checks across 17 categories. Severity reflects the risk of 
 | LOCK-RUNLIST | Medium | Run keys are not processed at sign-in | T1547.001 | DisableLocalMachineRun = 1 and DisableCurrentUserRun = 1 ("Do not process the legacy run list") | Not set: the Run keys are processed | High |  |
 | LOCK-RUNONCE | Low | RunOnce keys are not processed | T1547.001 | DisableLocalMachineRunOnce = 1 and DisableCurrentUserRunOnce = 1 ("Do not process the run once list") | Not set: the RunOnce keys are processed | High |  |
 | LOCK-SHELLEXT | Low | Explorer loads approved shell extensions only | T1546.015 | EnforceShellExtensionSecurity = 1 ("Allow only per user or approved shell extensions") | Not set: any registered shell extension is loaded | Medium |  |
-| LOCK-OFFICEADDINS | Medium | Office loads signed add-ins from trusted publishers only | T1137.006 | RequireAddinSig = 1 for Word, Excel and PowerPoint ("Require that application add-ins are signed by Trusted Publisher") | Not set: add-ins are loaded without a signature check | High |  |
+| LOCK-OFFICEADDINS | Medium | Office loads signed add-ins from trusted publishers only | T1137.006 | RequireAddinSig = 1 and NoTBPromptUnsignedAddin = 1 for Word, Excel and PowerPoint ("Require that application add-ins are signed by Trusted Publisher", and block the others without asking) | Not set: add-ins are loaded without a signature check | High |  |
+| LOCK-WSL | Low | WSL is off | T1202, T1564.006 | AllowWSL = 0 | Not configured: WSL allowed | High |  |
 | LOCK-USBEXEC | Medium | Programs cannot be started from removable disks | T1091 | Removable Disks: Deny execute access (Deny_Execute = 1) | Not set: programs run from removable disks | Medium |  |
 | LOCK-USBALL | Medium | All removable storage is blocked | T1091, T1052.001 | All Removable Storage classes: Deny all access (Deny_All = 1) | Not set: removable storage is usable | High |  |
 
@@ -5408,17 +5571,39 @@ Palisade 1.24.0. 623 checks across 17 categories. Severity reflects the risk of 
 
 **Risk.** An Office add-in is code that Word, Excel or PowerPoint load at every start. By default Office does not check who signed it. With this policy an add-in must be signed by a publisher on the trusted list or it is not loaded.
 
-**What it does.** Makes Word, Excel and PowerPoint load an add-in only when it is signed by a publisher on the trusted list.
+**What it does.** Makes Word, Excel and PowerPoint load an add-in only when it is signed by a publisher on the trusted list, and block the others without asking.
 
-**Side effects (inferred).** Unsigned add-ins, and add-ins whose publisher is not trusted on this PC, are disabled with a notice. In-house add-ins need to be signed and their certificate trusted first.
+**Side effects (inferred).** Unsigned add-ins, and add-ins whose publisher is not trusted on this PC, are disabled, and users are not offered to enable them. In-house add-ins need to be signed and their certificate trusted first.
 
-**Impact (High).** Add-ins without a signature, or signed by a publisher that is not trusted on this PC, stop loading. Users are asked about each one until its publisher is trusted.
+**Impact (High).** Add-ins without a signature, or signed by a publisher that is not trusted on this PC, stop loading, without a prompt to enable them; the publisher has to be trusted first.
 
 **ATT&CK:** T1137.006 Add-ins
 
-**Basis:** VERIFIED: the policy and its value name are part of the Microsoft 365 Apps security baseline (read from an audit file of that baseline); INFERENCE: the key path, by the pattern of the other Trust Center policies of this catalog
+**Basis:** VERIFIED: both policies are part of the Microsoft 365 Apps security baseline (read from an audit file of that baseline), and the DISA STIGs give their key under 16.0\<app>\Security (Word 2016 V-71059 and V-71063; Microsoft 365 Apps V-223337 and V-223384 for Excel and PowerPoint). INFERENCE: the key of RequireAddinSig for Excel and PowerPoint, by the pattern of Word
 - https://techcommunity.microsoft.com/t5/microsoft-security-baselines/security-baseline-for-m365-apps-for-enterprise-v2306/ba-p/3858702
+- https://www.stigviewer.com/stig/microsoft_office_365_proplus/2026-02-12/finding/V-223337
+- https://www.stigviewer.com/stig/microsoft_office_365_proplus/2026-02-12/finding/V-223384
 - https://attack.mitre.org/techniques/T1137/006/
+
+### LOCK-WSL - WSL is off
+
+**Risk.** WSL runs a Linux system beside Windows, where Windows security tools see little of what it does. On a PC that does not need it, the lock keeps it from running at all.
+
+**What it does.** Turns WSL off with its policy, so no Linux distribution starts.
+
+**Side effects (verified).** Every WSL distribution stops starting, and with it Docker Desktop on the WSL engine and remote development in WSL, until the lock is turned off. Applies to WSL from the Microsoft Store.
+
+- https://learn.microsoft.com/en-us/windows/wsl/intune
+
+**Impact (High).** No WSL distribution starts: Docker Desktop with the WSL engine, remote development in WSL and every Linux tool in WSL stop until the lock is turned off.
+
+**ATT&CK:** T1202 Indirect Command Execution; T1564.006 Run Virtual Instance
+
+**Basis:** VERIFIED: Microsoft WSL ADMX and Intune settings for WSL (AllowWSL, DWORD 1 allowed, 0 disabled; read by WSL from the Store only)
+- https://learn.microsoft.com/en-us/windows/wsl/intune
+- https://github.com/microsoft/WSL/blob/master/intune/WSL.admx
+- https://attack.mitre.org/techniques/T1202/
+- https://attack.mitre.org/techniques/T1564/006/
 
 ### LOCK-USBEXEC - Programs cannot be started from removable disks
 

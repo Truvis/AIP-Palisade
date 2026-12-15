@@ -2891,7 +2891,8 @@ Describe 'Reads that hang have a limit, a read that failed is read once, and a s
         $r.Status | Should -Be 'Error' -Because 'a value nobody read is not "no auditing"'
     }
     It 'says in the detail of a WMI subscription that its bindings could not be read, and still finds it' -Skip:($env:OS -ne 'Windows_NT') {
-        Mock Get-CimInstance { [pscustomobject]@{ Name = 'Updater'; CommandLineTemplate = 'C:\Users\Public\u.exe -q'; ExecutablePath = ''; CimClass = [pscustomobject]@{ CimClassName = 'CommandLineEventConsumer' } } } -ParameterFilter { $ClassName -eq '__EventConsumer' }
+        Mock Get-CimInstance { [pscustomobject]@{ Name = 'Updater'; CommandLineTemplate = 'C:\Users\Public\u.exe -q'; ExecutablePath = ''; CimClass = [pscustomobject]@{ CimClassName = 'CommandLineEventConsumer' } } } -ParameterFilter { $ClassName -eq '__EventConsumer' -and $Namespace -eq 'root/subscription' }
+        Mock Get-CimInstance { @() } -ParameterFilter { $ClassName -eq '__EventConsumer' -and $Namespace -eq 'root/default' }
         Mock Get-CimInstance { throw 'Access denied' } -ParameterFilter { $ClassName -in @('__FilterToConsumerBinding', '__EventFilter') }
         $w = @(@(Get-PlInvPersistence) | Where-Object Kind -eq 'WMI')
         $w.Count | Should -Be 1
@@ -2899,6 +2900,23 @@ Describe 'Reads that hang have a limit, a read that failed is read once, and a s
         $w[0].FindingText | Should -Match 'PERS-WMI'
         $script:Pl.InvErrors.ContainsKey('PERS-WMI') | Should -BeFalse -Because 'the consumer was read: which filter starts it is detail'
         Should -Invoke Write-PlLog -ParameterFilter { $Message -eq 'WMI subscription bindings or filters could not be read: Access denied' }
+    }
+    It 'lists a WMI subscription in root\default with its namespace, and takes no name of Windows there for Windows own' -Skip:($env:OS -ne 'Windows_NT') {
+        Mock Get-CimInstance {
+            [pscustomobject]@{ Name = 'Updater'; CommandLineTemplate = 'C:\Users\Public\u.exe -q'; ExecutablePath = ''; CimClass = [pscustomobject]@{ CimClassName = 'CommandLineEventConsumer' } }
+            [pscustomobject]@{ Name = 'SCM Event Log Consumer'; CimClass = [pscustomobject]@{ CimClassName = 'NTEventLogEventConsumer' } }
+        } -ParameterFilter { $ClassName -eq '__EventConsumer' -and $Namespace -eq 'root/default' }
+        Mock Get-CimInstance { @() } -ParameterFilter { $ClassName -eq '__EventConsumer' -and $Namespace -eq 'root/subscription' }
+        Mock Get-CimInstance { @() } -ParameterFilter { $ClassName -in @('__FilterToConsumerBinding', '__EventFilter') }
+        $w = @(@(Get-PlInvPersistence) | Where-Object Kind -eq 'WMI')
+        $w.Count | Should -Be 2
+        (@($w.Location | Select-Object -Unique) -join ',') | Should -BeExactly 'root\default'
+        $u = @($w | Where-Object Name -eq 'CommandLineEventConsumer Updater')
+        $u[0].Severity | Should -BeExactly 'High'
+        $u[0].FindingText | Should -Match 'PERS-WMI'
+        $u[0].Actions[0].Target.namespace | Should -BeExactly 'root\default'
+        Get-PlTargetKey -Target $u[0].Actions[0].Target | Should -BeExactly 'WmiSub|COMMANDLINEEVENTCONSUMER|UPDATER|ROOT\DEFAULT'
+        Should -Invoke Get-CimInstance -Times 0 -Exactly -ParameterFilter { $Namespace -eq 'root/subscription' -and $ClassName -ne '__EventConsumer' } -Because 'a namespace without consumers has nothing bound to read'
     }
     It 'lists the services of programs the registry holds and the service manager does not list' {
         Mock Get-PlRegSubKeyNames { @('Known', 'Hidden', 'Driver', 'UserTemplate', 'UserCopy_1a2b', 'NoImage', 'NoType', 'Shared') } -ParameterFilter { $Path -eq 'HKLM\SYSTEM\CurrentControlSet\Services' }

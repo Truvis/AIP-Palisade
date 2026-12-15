@@ -4,6 +4,46 @@ Scope: every feature of Palisade 1.0 (then called Bulwark) and every combination
 
 Tags follow the project convention: [VERIFIED: source], [INFERENCE: basis], [ASSUMPTION: basis], [SPECULATION].
 
+## 1.27.0: extensions, WSL, Office and network hardening, and two more places where persistence hides
+
+Asked for: start 1.26.5, then keep going: the hardening and the reads that the research of 1.26.5 placed in 1.27.0.
+
+### What changed
+
+- R-289 (bug, 1.15.0, `PERS-ROOTKIT`). `Get-PlHideRootkit` reads the processes from PowerShell and from WMI in the order PowerShell, WMI, WMI, PowerShell, and named a process hidden when both WMI reads listed it and neither PowerShell read did. A process that starts after the first read and ends before the last is that too.
+  - 1.26.4 in PowerShell 7.4.22, without elevation, said Fail for conhost.exe and taskkill.exe, two short-lived processes [VERIFIED on the Windows 11 test PC, in the scans for 1.26.5; the other eleven scans without elevation agreed with each other].
+  - Now each such process is read again by its id, both ways, before it is named. It is flagged only when PowerShell still does not list it and WMI still lists it under the same name, or when WMI cannot be read. `Test-PlProcessHidden` (Pester: listed by PowerShell now, ended, the id reused by another program, still hidden, WMI failing, an id that is not a number).
+- Nine new checks, each with its effect note:
+  - `EXEC-EDGEEXT` and `EXEC-CHROMEEXT` (Strict): `BlockExternalExtensions` and `ExtensionDeveloperModeSettings`, no extension that other software installs and no unpacked one [VERIFIED: the Edge policy pages and the Chromium policy definitions; INFERENCE: Chrome's key, by the layout of the Chrome policies Palisade already reads]. N/A where the browser is not installed (`Test-PlChromeInstalled`).
+  - `EXEC-WSLLEGACY` and `EXEC-WSLCONFIG` (Strict), and `LOCK-WSL` (opt-in): the WSL policies Microsoft lists (`AllowWSL1`, `AllowInboxWSL`, the four `.wslconfig` settings, `AllowWSL`) [VERIFIED: Microsoft Learn, Intune settings for WSL, and the WSL ADMX]. N/A where WSL from the Store is not installed: the WSL that is part of Windows reads no policy.
+  - `NET-SSDP` (SSDP Discovery and UPnP Device Host disabled) [VERIFIED: Microsoft's guidance on disabling system services], `NET-TEREDO` (`Teredo_State` Disabled) [VERIFIED: TCPIP.admx on this PC], `LOG-SIZEWMI` (the WMI-Activity log at 16 MB, where event 5861 records new subscriptions; at 1 MB it held about a day on this PC) and `PLAT-SBOPTOUT` (no opt-out of the Secure Boot certificate rollout) [VERIFIED: KB5068202 and SecureBoot.admx on this PC], all Strict.
+  - The developer profile leaves out the two extension checks and the two WSL checks: they stop unpacked extensions, WSL 1 and nested virtualization.
+- Two checks read more:
+  - `EXEC-OFFICEMACRO` reads Access and Visio too, five of the seven apps that have the policy [VERIFIED: the DISA STIG for Microsoft 365 Apps, V-223280 and V-223399]. No source gives the key of Project and Publisher (the STIG lists of Microsoft 365 Apps, Project 2016 and Publisher 2016 have no such rule), so they are left out rather than guessed.
+  - `LOCK-OFFICEADDINS` sets `NoTBPromptUnsignedAddin` as well, so an unsigned add-in is blocked without a prompt to enable it [VERIFIED: the DISA STIGs, Word 2016 V-71063 and Microsoft 365 Apps V-223337 and V-223384].
+- `PERS-WMI` reads `root\default` as well as `root\subscription`. A stock Windows registers the command and script consumers in both, and Autoruns reads both [VERIFIED: the research for 1.26.5, which read the consumer registrations on this PC, and the Velociraptor notes on Autoruns 14.07].
+  - The removal target names the namespace only for `root\default`, so the journal key of a subscription in `root\subscription` is the one of earlier releases, and their journals still restore. A journal entry that names any other namespace is refused.
+  - A binding is deleted in the namespace the binding object itself names (`Get-PlCimObjectNamespace`), not one passed along: the action harness requires every removal to act on the object it was handed (A8), and caught the first version, which passed the namespace down.
+  - Windows' own consumers are recognised in `root\subscription` only: one of the same name in `root\default` is listed.
+  - A namespace with no consumers has its bindings and filters left unread.
+- `PERS-ASEP` reads the WSL plugins (`HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Lxss\Plugins`): the WSL service loads each DLL there as LocalSystem when WSL starts. A plugin is flagged High unless it is signed. Harness: an unsigned DLL in a public folder, the empty key as WSL makes it, and a signed plugin in Program Files.
+- The risk catalog and the applicability lists of Windows 10 and Windows 11 were generated again (they were last generated for 1.24.0); README and `docs/COVERAGE.md` give the new checks and counts.
+
+### Decided
+
+- Three reads that 1.26.5 placed in 1.27.0 move to 1.28.0:
+  - `PLAT-SBCERT` reading db, KEK and dbx itself: this test PC starts with SeaBIOS and has no Secure Boot variables ("Cmdlet not supported on this platform"), so the reader could only be tried on bytes written for the test.
+  - Office add-ins registered in Click-to-Run's own part of the registry: Office is not installed on this test PC, so where it writes them cannot be read here.
+  - Browser extensions from the store as Info items: that is an item for each extension of each profile on most PCs, and belongs with the one-user scan of 1.28.0.
+- An allowlist of extensions stays out (1.26.5): the browsers read a list policy up to its first gap.
+- Brave stays out until its policy key can be read in its documentation.
+
+### Checked
+
+On the Windows 11 test PC: Windows 11 Enterprise 26H2, build 26300.10251, the VM of 1.23.1 to 1.26.5.
+
+(results to fill in)
+
 ## 1.26.5: a signed package, the 64-bit command line, and application control in audit mode
 
 Asked for: research what 1.26.4 left open (persistence the scan does not see, browser extensions, WSL and Office add-ins, deployment with Intune and Configuration Manager, application control, the Secure Boot certificates of 2023) and how each fits a hardening tool, then start with the fixes. The research found four faults in what Palisade already does; this release fixes them. The hardening and the reads it proposes are for the next releases (Decided).

@@ -1,7 +1,7 @@
 {
   "format": "palisade.profile/1",
   "name": "Developer workstation",
-  "description": "Strict without the settings that get in the way of building and running your own code: prevalence-based and PSExec/WMI blocking, obfuscated script blocking, the high cloud block level, controlled folder access, Windows Script Host, developer mode, sudo, remote shells (SSH, WinRM, RDP), IIS and module logging.",
+  "description": "Strict without the settings that get in the way of building and running your own code: prevalence-based and PSExec/WMI blocking, obfuscated script blocking, the high cloud block level, controlled folder access, Windows Script Host, developer mode, sudo, remote shells (SSH, WinRM, RDP), IIS, module logging, developer mode for browser extensions, and the WSL settings that limit WSL 1 and .wslconfig.",
   "basedOn": [
     "Strict"
   ],
@@ -18,6 +18,10 @@
     "RA-WINRM",
     "RA-RDP",
     "NET-IIS",
-    "LOG-PSMODULE"
+    "LOG-PSMODULE",
+    "EXEC-EDGEEXT",
+    "EXEC-CHROMEEXT",
+    "EXEC-WSLLEGACY",
+    "EXEC-WSLCONFIG"
   ]
 }
