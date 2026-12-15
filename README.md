@@ -975,6 +975,7 @@ On any other kind of PC, start on a VM you can throw away: run the Pester suites
 
 | Version | What it brought |
 |---|---|
+| 1.26.5 | Fixes found while researching the next releases. A package whose scripts an organization signed for AllSigned installs: the installer and `-About` compare a signed script with the release without its signature block. The command-line modes start again in the 64-bit PowerShell when a management tool starts a 32-bit one, where a scan reported boot and persistence findings that were not there. `PLAT-APPCONTROL` tells App Control policies in audit mode from enforced ones. A policy in audit mode no longer stops Palisade |
 | 1.26.4 | A copy of a Windows program outside the folders Windows installs it to is not default Windows: the inventory shows it, and a service, task or Run value that starts it is a finding. The README opens with what Palisade finds and fixes, with pictures of planted backdoors and of drift |
 | 1.26.3 | The `-Restore` example of the script help runs in Windows PowerShell 5.1, which cannot take `-Confirm:$false` after `-File`; the build now catches that form in the help and the documents |
 | 1.26.2 | 1.23.1 to 1.26.1 tested on Windows 10, and `FW-RULES` says it needs elevation where Windows 10 lets only administrators read the firewall rules |
@@ -1045,7 +1046,7 @@ Palisade was called Bulwark before 1.1. On first run it copies an existing `%Pro
 ### Windows, language and policy
 
 - On a PC whose language is Turkish or Azerbaijani, Palisade compares and formats by the invariant culture, because matching without regard to case fails there for i and I. Numbers and dates in the window then look as they do in English. No other language has been tested.
-- Under an application control policy (App Control for Business, AppLocker script rules) Palisade is untested. A script the policy does not allow is run by Windows PowerShell 5.1 in ConstrainedLanguage mode, where Palisade cannot work; it says so and stops before reading anything (PowerShell 7.3 and later refuse to run such a file themselves). When the policy allows the script, the command line should work, but the window loads its engine a second time for background tasks, from text, which the policy does not trust: those tasks then stop with that reason in the Log tab. The second half is read from Microsoft's description of the policy, not tried.
+- Under an application control policy (App Control for Business, AppLocker script rules) Palisade is untested. A script the policy does not allow is run by Windows PowerShell 5.1 in ConstrainedLanguage mode, where Palisade cannot work; it says so and stops before reading anything (PowerShell 7.3 and later refuse to run such a file themselves). When the policy allows the script, the command line should work, but the window loads its engine a second time for background tasks, from text, which the policy does not trust: those tasks then stop with that reason in the Log tab. The second half is read from Microsoft's description of the policy, not tried. A policy in audit mode only logs: PowerShell 7.4 and later still say ConstrainedLanguage for a file it would not allow, and Palisade then runs and warns that the policy, once enforced, would stop it.
 
 ### The window
 

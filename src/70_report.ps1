@@ -1042,7 +1042,9 @@ function Get-PlAboutInfo {
     .DESCRIPTION
         Reads only and creates nothing. Sha256 is the hash of the script file taken when Palisade started
         (StartSha256) or, without one, taken now; FileNote says so when the file on disk no longer has that
-        hash, because the facts then describe the copy that is running and not the file. The data folder is
+        hash, because the facts then describe the copy that is running and not the file. A file signed for the
+        AllSigned execution policy has another hash than the release: UnsignedSha256 is the hash without the
+        signature block, the one in SHA256SUMS, and Signature says who signed it and whether Windows trusts it. The data folder is
         the one in use, or the one that would be used when none was prepared yet. Nothing here names the
         computer or the user, apart from what the paths hold, so the result can go into a bug report. On
         another operating system than Windows the Windows line says so and the data lines stay empty.
@@ -1057,13 +1059,27 @@ function Get-PlAboutInfo {
     if (([string]$MyInvocation.MyCommand.ScriptBlock).IndexOf('<' + '#', [StringComparison]::Ordinal) -ge 0) { $build = 'commented source build' }
     $sha = $StartSha256
     $note = ''
+    $unsigned = ''
+    $signature = ''
     if (-not $ScriptPath) { $note = 'Not started from a file, so there is no file to name or hash.' }
     else {
         $now = ''
         try {
-            if (Test-Path -LiteralPath $ScriptPath -PathType Leaf) { $now = Get-PlFileSha256 -Path $ScriptPath }
+            if (Test-Path -LiteralPath $ScriptPath -PathType Leaf) {
+                $now = Get-PlFileSha256 -Path $ScriptPath
+                $unsigned = Get-PlUnsignedScriptSha256 -Path $ScriptPath
+            }
         }
         catch { $note = 'The file could not be read: ' + $_.Exception.Message }
+        if ($unsigned -and $script:Pl.IsWindows) {
+            try {
+                $s = Get-AuthenticodeSignature -LiteralPath $ScriptPath -ErrorAction Stop
+                $who = 'no signer'
+                if ($s.SignerCertificate) { $who = [string]$s.SignerCertificate.Subject }
+                $signature = ('{0}, {1}' -f $s.Status, (ConvertTo-PlVisibleText -Text $who))
+            }
+            catch { $signature = 'could not be read: ' + $_.Exception.Message }
+        }
         if (-not $sha) { $sha = $now }
         if (-not $note) {
             if (-not $now) { $note = 'The file is no longer at this path.' }
@@ -1107,6 +1123,8 @@ function Get-PlAboutInfo {
         File         = (ConvertTo-PlVisibleText -Text ([string]$ScriptPath))
         Sha256       = [string]$sha
         FileNote     = $note
+        UnsignedSha256 = $unsigned
+        Signature    = $signature
         PowerShell   = ('{0} ({1}), {2}' -f $PSVersionTable.PSVersion, $PSVersionTable.PSEdition, $bits)
         Edition      = [string]$PSVersionTable.PSEdition
         Windows      = (ConvertTo-PlVisibleText -Text $windows)
@@ -1141,6 +1159,8 @@ function Get-PlAboutText {
     param($Info)
     $session = 'Not elevated: a partial, read-only scan; nothing can be applied'
     if ($Info.Elevated) { $session = 'Elevated (administrator)' }
+    $release = ''
+    if ([string]$Info.UnsignedSha256) { $release = ('Without the signature block the file has SHA-256 {0}, to compare with the release' -f $Info.UnsignedSha256) }
     # Copyright, license, and where to find the company, write to it and find the project come first, in the order and words of the
     # About of the AIP Linux Control Panel.
     $facts = @(
@@ -1153,6 +1173,8 @@ function Get-PlAboutText {
         [pscustomobject]@{ K = 'File'; V = [string]$Info.File }
         [pscustomobject]@{ K = 'SHA-256'; V = [string]$Info.Sha256 }
         [pscustomobject]@{ K = 'Note'; V = [string]$Info.FileNote }
+        [pscustomobject]@{ K = 'Signature'; V = [string]$Info.Signature }
+        [pscustomobject]@{ K = ''; V = $release }
         [pscustomobject]@{ K = 'PowerShell'; V = [string]$Info.PowerShell }
         [pscustomobject]@{ K = 'Windows'; V = [string]$Info.Windows }
         [pscustomobject]@{ K = 'Session'; V = $session }

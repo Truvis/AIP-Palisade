@@ -67,6 +67,19 @@ foreach ($pn in @('OutputPath', 'Snapshot', 'CompareTo', 'JournalPath', 'ExportJ
 $script:PlScriptPath = $PSCommandPath
 if (-not $script:PlScriptPath) { $script:PlScriptPath = $MyInvocation.MyCommand.Path }
 
+# A 32-bit PowerShell on 64-bit Windows, which Intune and other management tools start by default, sees
+# SysWOW64 where System32 is and lacks 64-bit cmdlets and tools: a scan there finds backdoors that are not
+# there and cannot read others. The modes that read or change Windows start again in the 64-bit Windows
+# PowerShell, as the window does, and end with its exit code.
+if (@('About', 'ListChecks', 'List', 'Gui') -notcontains $run.Mode -and [Environment]::Is64BitOperatingSystem -and -not [Environment]::Is64BitProcess) {
+    $ps64 = Join-Path $env:SystemRoot 'sysnative\WindowsPowerShell\v1.0\powershell.exe'
+    if ($script:PlScriptPath -and (Test-Path -LiteralPath $ps64)) {
+        Write-Warning 'This PowerShell is 32-bit, and reads only part of a 64-bit Windows: Palisade runs again in the 64-bit Windows PowerShell.'
+        exit (Invoke-PlPowerShellCommand -Exe $ps64 -Command (Get-PlRelaunchCommand -Path $script:PlScriptPath -Bound $PSBoundParameters))
+    }
+    Write-Warning 'This PowerShell is 32-bit, and reads only part of a 64-bit Windows: some answers will be wrong. Run Palisade in the 64-bit PowerShell.'
+}
+
 # Every command-line mode reports errors the same way (Write-PlCliError, exit 1) and ends with an explicit
 # exit code, so a caller never sees a raw exception or a stale $LASTEXITCODE.
 if ($run.Mode -eq 'About') {

@@ -273,7 +273,7 @@
     Show the version, the build, the SHA-256 of the file and where the journal and the reports are kept.
 
 .NOTES
-    Version : 1.26.4
+    Version : 1.26.5
     Copyright (c) 2026 TRUValue Information Security
     License : MIT License
     Website : https://truv.is
@@ -342,20 +342,33 @@ function Get-PlLanguageModeRefusal {
         the cause once, before anything else runs. The window loads the engine a second time for its
         background tasks, from text; a policy that allows the file still does not trust that text, and the
         reason then says so and points to the command line.
+        A policy in audit mode only logs: PowerShell 7.4 and later still report ConstrainedLanguage for a
+        script it would not allow, and restrict nothing. That is no reason to stop (Lockdown 'Audit').
     .PARAMETER Mode
         The language mode of the session ($ExecutionContext.SessionState.LanguageMode).
+    .PARAMETER Lockdown
+        What PowerShell says of the policy of the system (SystemPolicy.GetSystemLockdownPolicy): None, Audit or
+        Enforce, or empty when it could not be asked, as under an enforced policy.
     .PARAMETER Engine
         The engine is being loaded on its own (-EngineOnly), as the window does for its background tasks.
     #>
-    param([string]$Mode, [switch]$Engine)
+    param([string]$Mode, [string]$Lockdown = '', [switch]$Engine)
     if ($Mode -eq 'FullLanguage') { return '' }
+    if ($Lockdown -eq 'Audit') { return '' }
     $why = 'An application control policy (App Control for Business or AppLocker script rules) does that to a script it does not trust. Have the script allowed by the policy (a rule for the file or its signature), then start it again.'
     if ($Engine) { $why = 'The window loads its engine a second time for background tasks, from text and not from the file, and an application control policy (App Control for Business or AppLocker script rules) does not trust that text even when it allows the file. Try the command line on this PC (-NoGui, -Profile and the other parameters): it runs in the session of the script itself.' }
     return ('Palisade cannot run here: PowerShell runs this script in {0} mode, where the .NET calls Palisade is made of are not allowed. {1} Nothing was read or changed.' -f $Mode, $why)
 }
-# Checked first, with nothing but language elements a constrained session allows.
-$plRefusal = Get-PlLanguageModeRefusal -Mode ([string]$ExecutionContext.SessionState.LanguageMode) -Engine:$EngineOnly
+# Checked first, with nothing but language elements a constrained session allows. Under an enforced policy the
+# question to PowerShell is itself refused, and the answer stays empty.
+$plMode = [string]$ExecutionContext.SessionState.LanguageMode
+$plLockdown = ''
+if ($plMode -ne 'FullLanguage') {
+    try { $plLockdown = [string][System.Management.Automation.Security.SystemPolicy]::GetSystemLockdownPolicy() } catch { $plLockdown = '' }
+}
+$plRefusal = Get-PlLanguageModeRefusal -Mode $plMode -Lockdown $plLockdown -Engine:$EngineOnly
 if ($plRefusal) { throw $plRefusal }
+if ($plMode -ne 'FullLanguage' -and -not $EngineOnly) { Write-Warning ('An application control policy in audit mode would not allow this file: PowerShell says {0}, but restricts nothing yet. Once the policy is enforced, Palisade will not run here until the policy allows the file.' -f $plMode) }
 
 function Get-PlDesktopModulePath {
     <#
@@ -403,7 +416,7 @@ if ($PSVersionTable.PSEdition -ne 'Core' -and $env:PSModulePath) {
     if ($plModulePath -ne $env:PSModulePath) { $script:PlModulePathWas = $env:PSModulePath; $env:PSModulePath = $plModulePath }
 }
 
-$script:PlVersion = '1.26.4'
+$script:PlVersion = '1.26.5'
 $script:PlToolName = 'Palisade'
 # Who holds the copyright and where to find the company and the project, written as the About box of the AIP
 # Linux Control Panel writes them: the About window, -About and the script help say the same.

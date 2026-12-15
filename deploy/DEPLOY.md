@@ -73,6 +73,8 @@ The uninstall command works from the package folder too, because the uninstaller
 
 Run as SYSTEM, Palisade is elevated and keeps its journal, reports and logs in `%ProgramData%\Palisade`, as in the window; `-OutputPath` sends the reports to another folder. For per-user settings and the user Startup folder it reads and changes those of the user signed in at the console. With nobody at the console, which includes a user signed in over Remote Desktop, those are the settings of SYSTEM itself: they say nothing about the users, and a profile applied then sets them for SYSTEM only. Scan or apply per-user settings from the user's own session instead.
 
+Some tools start a 32-bit PowerShell: an Intune platform script or remediation does, unless "Run script in 64-bit PowerShell host" is Yes. A 32-bit PowerShell sees SysWOW64 where System32 is, and a scan there reported boot, driver and persistence findings that were not there. From 1.26.5 the command-line modes start again in the 64-bit Windows PowerShell, as the window does, say so with a warning, and end with its exit code.
+
 These are command lines for the tool to run, written for the default install folder. A read-only scan that writes an HTML and a JSON report:
 
 ```bat
@@ -111,6 +113,16 @@ What Palisade changed on the PC stays as it is. To put a change back, use Restor
 
 ## Signed scripts
 
-Palisade and the two scripts of the package are not signed. `-ExecutionPolicy Bypass` allows them for that one PowerShell process. Where Group Policy sets the execution policy to AllSigned, that policy wins over the parameter: sign `Palisade.ps1` and the two scripts with your organization's code-signing certificate (`Set-AuthenticodeSignature`) before you deploy them. Compare the hash with the release notes before you sign, because a signature changes the file and its hash.
+Palisade and the two scripts of the package are not signed. `-ExecutionPolicy Bypass` allows them for that one PowerShell process. Where Group Policy or Intune sets the execution policy to AllSigned, that policy wins over the parameter: sign `Palisade.ps1` and the two scripts with your organization's code-signing certificate before you deploy them.
+
+```powershell
+$cert = Get-ChildItem Cert:\CurrentUser\My -CodeSigningCert | Where-Object Subject -eq 'CN=Your Code Signing'
+Set-AuthenticodeSignature -FilePath .\Palisade.ps1, .\Install-Palisade.ps1, .\Uninstall-Palisade.ps1 -Certificate $cert -HashAlgorithm SHA256 -TimestampServer <your timestamp server>
+```
+
+- Leave `SHA256SUMS` as it is. A signature adds a block of comment lines to the end of the file, so the hash of the whole file changes. From 1.26.5 the installer checks a signed script without that block against `SHA256SUMS`, says who signed it, and warns when Windows does not trust the signature on that PC. `-About` and the About window give both hashes: the file's, and the one without the signature block, which is the hash in `SHA256SUMS` and the release notes.
+- `-HashAlgorithm SHA256`: Windows PowerShell 5.1 signs with SHA-1 otherwise. A timestamp keeps the signature valid after the certificate expires.
+- The signing certificate must be in Trusted Publishers on every PC, and its root in Trusted Root Certification Authorities. Otherwise PowerShell asks whether to run the file, and nobody can answer that in a deployment.
+- Under AllSigned, run Palisade in Windows PowerShell 5.1. PowerShell 7 reads a few Windows modules through its compatibility layer, which writes helper files that are not signed; that this stops those reads under AllSigned is expected from Microsoft's documentation, not tested.
 
 Send all bugs, feedback, comments and questions to truvis.thornton@truv.is.

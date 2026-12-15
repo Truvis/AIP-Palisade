@@ -6,6 +6,10 @@
     where only administrators can change it, adds a Start menu shortcut for every user, and adds Palisade to
     Settings > Apps > Installed apps with its version and its uninstaller.
 
+    A script an organization signed for the AllSigned execution policy (Set-AuthenticodeSignature) matches
+    SHA256SUMS without its signature block, and only comment lines may follow the bytes that are compared:
+    the installer accepts it and says who signed it.
+
     An installed copy is replaced. Palisade's data folder, %ProgramData%\Palisade (its journal, reports and
     logs), is not touched. Installing changes no setting of Windows, and Palisade itself changes nothing until
     a change is approved in it.
@@ -34,6 +38,32 @@ function Stop-Install {
     param([int]$Code, [string]$Message)
     [Console]::Error.WriteLine($Message)
     exit $Code
+}
+
+function Get-UnsignedHash {
+    # The SHA-256 of a PowerShell script without the signature block that Set-AuthenticodeSignature appends to
+    # the file as it was: CR LF, the begin line, lines of "# " and Base64, and the end line. Empty when the file
+    # has no such block, or when anything but those comment lines follows the bytes that are hashed.
+    param([string]$Path)
+    $b = [IO.File]::ReadAllBytes($Path)
+    $t = [Text.Encoding]::ASCII.GetString($b)
+    $sig = '# SIG' + ' # '
+    $k = $t.LastIndexOf("`r`n" + $sig + "Begin signature block`r`n", [StringComparison]::Ordinal)
+    if ($k -lt 0) { return '' }
+    if ($t.Substring($k + 2) -cnotmatch ('\A' + $sig + 'Begin signature block\r\n(?:# [A-Za-z0-9+/=]+\r\n)+' + $sig + 'End signature block(?:\r\n)?\z')) { return '' }
+    $sha = [Security.Cryptography.SHA256]::Create()
+    try { return ([BitConverter]::ToString($sha.ComputeHash($b, 0, $k))).Replace('-', '').ToLowerInvariant() }
+    finally { $sha.Dispose() }
+}
+
+function Test-PackageFile {
+    # 'file' when the file has the hash SHA256SUMS gives, 'signed' when a script has it without its signature
+    # block, and an empty text otherwise.
+    param([string]$Path, $Entry)
+    $got = (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash.ToLowerInvariant()
+    if ($got -eq $Entry.Hash) { return 'file' }
+    if ($Entry.Name -like '*.ps1' -and (Get-UnsignedHash -Path $Path) -eq $Entry.Hash) { return 'signed' }
+    return ''
 }
 
 # A 32-bit PowerShell on 64-bit Windows would install under Program Files (x86) and register in the 32-bit
@@ -71,11 +101,13 @@ foreach ($line in [IO.File]::ReadAllLines($sumsPath)) {
 foreach ($need in @('Palisade.ps1', 'Uninstall-Palisade.ps1', 'Palisade.ico')) {
     if (@($files | Where-Object { $_.Name -eq $need }).Count -eq 0) { Stop-Install 1 ('SHA256SUMS does not list ' + $need + '.') }
 }
+$signed = New-Object System.Collections.Generic.List[object]
 foreach ($f in $files) {
     $path = Join-Path $source $f.Path
     if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { Stop-Install 1 ('The package lacks ' + $f.Name + '. Nothing was installed.') }
-    $got = (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLowerInvariant()
-    if ($got -ne $f.Hash) { Stop-Install 1 ($f.Name + ' does not match SHA256SUMS: the package was changed or damaged. Nothing was installed.') }
+    $how = Test-PackageFile -Path $path -Entry $f
+    if (-not $how) { Stop-Install 1 ($f.Name + ' does not match SHA256SUMS: the package was changed or damaged. Nothing was installed.') }
+    if ($how -eq 'signed') { $signed.Add($f) }
 }
 $scriptHash = ($files | Where-Object { $_.Name -eq 'Palisade.ps1' }).Hash
 $text = [IO.File]::ReadAllText((Join-Path $source 'Palisade.ps1'))
@@ -121,8 +153,7 @@ foreach ($name in @($files | ForEach-Object { $_.Path }) + 'SHA256SUMS') {
     Unblock-File -LiteralPath $to
 }
 foreach ($f in $files) {
-    $got = (Get-FileHash -LiteralPath (Join-Path $Destination $f.Path) -Algorithm SHA256).Hash.ToLowerInvariant()
-    if ($got -ne $f.Hash) { Stop-Install 1 ('The copy of ' + $f.Name + ' in ' + $Destination + ' does not match SHA256SUMS.') }
+    if (-not (Test-PackageFile -Path (Join-Path $Destination $f.Path) -Entry $f)) { Stop-Install 1 ('The copy of ' + $f.Name + ' in ' + $Destination + ' does not match SHA256SUMS.') }
 }
 
 # The Start menu shortcut, for every user. Palisade asks to restart elevated when it is started without.
@@ -169,7 +200,16 @@ foreach ($k in @('NoModify', 'NoRepair')) { New-ItemProperty -Path $key -Name $k
 New-ItemProperty -Path $key -Name 'EstimatedSize' -Value $size -PropertyType DWord -Force | Out-Null
 
 Write-Output ('Palisade ' + $version + ' installed in ' + $Destination)
-Write-Output ('  Palisade.ps1 SHA-256 ' + $scriptHash + ': compare it with the release notes.')
+$without = ''
+if (@($signed | Where-Object { $_.Name -eq 'Palisade.ps1' }).Count) { $without = ' without its signature block' }
+Write-Output ('  Palisade.ps1 SHA-256' + $without + ' ' + $scriptHash + ': compare it with the release notes.')
+foreach ($f in $signed) {
+    $s = Get-AuthenticodeSignature -LiteralPath (Join-Path $Destination $f.Path)
+    $who = 'no signer'
+    if ($s.SignerCertificate) { $who = $s.SignerCertificate.Subject }
+    Write-Output ('  ' + $f.Name + ' is signed by ' + $who + ': ' + $s.Status + '. Without the signature it matches SHA256SUMS.')
+    if ([string]$s.Status -ne 'Valid') { Write-Warning ($f.Name + ': Windows does not trust this signature here (' + $s.Status + '). Where the execution policy is AllSigned, PowerShell will not run the file until the signer is trusted.') }
+}
 if (-not $NoShortcut) { Write-Output '  Start menu: Palisade' }
 Write-Output ('  Settings > Apps > Installed apps: Palisade ' + $version)
 Write-Output ('  Start it: powershell.exe -NoProfile -ExecutionPolicy Bypass -File "' + $installed + '"')

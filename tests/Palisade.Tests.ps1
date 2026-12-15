@@ -3781,3 +3781,150 @@ Describe 'Firewall rules that Windows 10 keeps from standard users: NeedsAdmin, 
         }
     }
 }
+
+Describe 'Signed copies, the 64-bit restart and application control (1.26.5)' {
+    BeforeAll {
+        $script:Crlf = "`r`n"
+        $script:SigOpen = '# SIG' + ' # Begin signature block'
+        $script:SigClose = '# SIG' + ' # End signature block'
+        $script:Block = $script:Crlf + $script:SigOpen + $script:Crlf + '# MIIFpAYJKoZIhvcNAQcCoIIFlTCCBZEC' + $script:Crlf + '# AQExDzANBglghkgBZQMEAgEFADB5Bgor+/=' + $script:Crlf + $script:SigClose + $script:Crlf
+        $script:Ascii = [System.Text.Encoding]::ASCII
+        function script:Get-TestSha256 {
+            param([byte[]]$Bytes)
+            $sha = [System.Security.Cryptography.SHA256]::Create()
+            try { return ([System.BitConverter]::ToString($sha.ComputeHash($Bytes))).Replace('-', '').ToLowerInvariant() }
+            finally { $sha.Dispose() }
+        }
+    }
+    It 'finds the signature block Set-AuthenticodeSignature appends, after a file that ends with <How>' -ForEach @(
+        @{ How = 'CR LF'; Body = "Write-Output 1`r`n" }
+        @{ How = 'LF'; Body = "Write-Output 1`n" }
+        @{ How = 'no line end'; Body = 'Write-Output 1' }
+    ) {
+        $b = $script:Ascii.GetBytes($Body + $script:Block)
+        Get-PlSignatureBlockStart -Bytes $b | Should -Be $Body.Length
+        $f = Join-Path ([System.IO.Path]::GetTempPath()) ('pl-sig-' + [guid]::NewGuid().ToString('N') + '.ps1')
+        try {
+            [System.IO.File]::WriteAllBytes($f, $b)
+            Get-PlUnsignedScriptSha256 -Path $f | Should -BeExactly (Get-TestSha256 -Bytes $script:Ascii.GetBytes($Body))
+        }
+        finally { Remove-Item -LiteralPath $f -Force -ErrorAction SilentlyContinue }
+    }
+    It 'takes nothing for a signature block that is not one: <How>' -ForEach @(
+        @{ How = 'no block'; Lines = @('Write-Output 1'); Nl = 'CRLF' }
+        @{ How = 'a command after the block'; Lines = @('Write-Output 1', 'BEGIN', 'B64', 'END', 'Start-Process calc'); Nl = 'CRLF' }
+        @{ How = 'a command inside the block'; Lines = @('Write-Output 1', 'BEGIN', 'B64', 'Start-Process calc', 'END'); Nl = 'CRLF' }
+        @{ How = 'a line of the block that is not Base64'; Lines = @('Write-Output 1', 'BEGIN', 'B64; calc', 'END'); Nl = 'CRLF' }
+        @{ How = 'LF line ends'; Lines = @('Write-Output 1', 'BEGIN', 'B64', 'END'); Nl = 'LF' }
+        @{ How = 'no end line'; Lines = @('Write-Output 1', 'BEGIN', 'B64'); Nl = 'CRLF' }
+    ) {
+        $nl = [string][char]10
+        if ($Nl -eq 'CRLF') { $nl = [string][char]13 + [char]10 }
+        $map = @{ BEGIN = $script:SigOpen; END = $script:SigClose; B64 = ([string][char]35 + ' MIIF') }
+        $text = (@($Lines | ForEach-Object { if ($map.ContainsKey($_)) { $map[$_] } elseif ($_ -like 'B64*') { [string][char]35 + ' MIIF' + $_.Substring(3) } else { $_ } }) -join $nl) + $nl
+        Get-PlSignatureBlockStart -Bytes ([System.Text.Encoding]::ASCII.GetBytes($text)) | Should -Be -1
+        $f = Join-Path ([System.IO.Path]::GetTempPath()) ('pl-sig-' + [guid]::NewGuid().ToString('N') + '.ps1')
+        try {
+            [System.IO.File]::WriteAllText($f, $text)
+            Get-PlUnsignedScriptSha256 -Path $f | Should -BeExactly ''
+        }
+        finally { Remove-Item -LiteralPath $f -Force -ErrorAction SilentlyContinue }
+    }
+    It 'gives the hash of the release for a signed copy in About, and who signed it' {
+        $src = Join-Path $script:RepoRoot 'dist/Palisade.ps1'
+        $release = (Get-FileHash -LiteralPath $src -Algorithm SHA256).Hash.ToLowerInvariant()
+        $plain = Get-PlAboutInfo -ScriptPath $src -StartSha256 ''
+        $plain.UnsignedSha256 | Should -BeExactly ''
+        $plain.Signature | Should -BeExactly ''
+        $f = Join-Path ([System.IO.Path]::GetTempPath()) ('pl-signed-' + [guid]::NewGuid().ToString('N') + '.ps1')
+        try {
+            [System.IO.File]::Copy($src, $f)
+            $tail = $script:Ascii.GetBytes($script:Block)
+            $fs = [System.IO.File]::Open($f, [System.IO.FileMode]::Append)
+            try { $fs.Write($tail, 0, $tail.Length) } finally { $fs.Dispose() }
+            $i = Get-PlAboutInfo -ScriptPath $f -StartSha256 ''
+            $i.Sha256 | Should -Not -Be $release
+            $i.UnsignedSha256 | Should -BeExactly $release
+            if ($script:OnWindows) { $i.Signature | Should -Not -BeNullOrEmpty }
+            $lines = @([string](Get-PlAboutText -Info $i) -split "`r?`n")
+            $lines | Should -Contain ('             Without the signature block the file has SHA-256 {0}, to compare with the release' -f $release)
+        }
+        finally { Remove-Item -LiteralPath $f -Force -ErrorAction SilentlyContinue }
+    }
+    It 'writes each parameter as source that gives the same value back, for the 64-bit restart' {
+        $f = Join-Path ([System.IO.Path]::GetTempPath()) ('pl-relaunch-' + [guid]::NewGuid().ToString('N') + '.ps1')
+        [System.IO.File]::WriteAllText($f, 'param([string]$S, [string[]]$L, [switch]$On, [switch]$Off, [string]$E) [pscustomobject]@{ S = $S; L = ($L -join ''|''); N = @($L).Count; On = $On.IsPresent; OffGiven = $PSBoundParameters.ContainsKey(''Off''); Off = $Off.IsPresent; E = $E }')
+        try {
+            $q = [string][char]0x2018 + [char]0x2019 + [char]0x201A + [char]0x201B
+            $s = "it's " + $q + ' $HOME "q" ' + [char]96 + 't $(exit 5); exit 6'
+            $bound = @{ S = $s; L = @('a b', "c'd", ''); On = [switch]$true; Off = [switch]$false; E = '' }
+            $cmd = Get-PlRelaunchCommand -Path $f -Bound $bound
+            $cmd | Should -BeLike '*; exit $LASTEXITCODE'
+            $r = & ([scriptblock]::Create($cmd.Replace('; exit $LASTEXITCODE', '')))
+            $r.S | Should -BeExactly $s
+            $r.L | Should -BeExactly ("a b|c'd|")
+            $r.N | Should -Be 3
+            $r.On | Should -BeTrue
+            $r.OffGiven | Should -BeTrue
+            $r.Off | Should -BeFalse
+            $r.E | Should -BeExactly ''
+        }
+        finally { Remove-Item -LiteralPath $f -Force -ErrorAction SilentlyContinue }
+    }
+    It 'quotes one argument for a Windows command line: <Text>' -ForEach @(
+        @{ Text = 'plain'; Want = 'plain' }
+        @{ Text = ''; Want = '""' }
+        @{ Text = 'a b'; Want = '"a b"' }
+        @{ Text = 'a"b'; Want = '"a\"b"' }
+        @{ Text = 'C:\x\y'; Want = 'C:\x\y' }
+        @{ Text = 'C:\x y\'; Want = '"C:\x y\\"' }
+        @{ Text = 'x\"y'; Want = '"x\\\"y"' }
+    ) {
+        ConvertTo-PlCommandLineArgument -Text $Text | Should -BeExactly $Want
+    }
+    It 'runs the restart as one quoted -Command, with every value as it was bound, and ends with its exit code' -Skip:($env:OS -ne 'Windows_NT') {
+        $f = Join-Path ([System.IO.Path]::GetTempPath()) ('pl-relaunch-' + [guid]::NewGuid().ToString('N') + '.ps1')
+        $out = $f + '.txt'
+        [System.IO.File]::WriteAllText($f, 'param([string]$S, [string]$Code, [switch]$Confirm, [string]$Out) [System.IO.File]::WriteAllText($Out, $S); if (-not $PSBoundParameters.ContainsKey(''Confirm'') -or $Confirm) { exit 9 }; exit ([int]$Code)')
+        try {
+            $s = 'a "quoted" word, \" and a trailing \ ' + [char]0x2019 + " it's " + [char]96 + '$HOME $(exit 5) \'
+            $cmd = Get-PlRelaunchCommand -Path $f -Bound @{ S = $s; Code = '7'; Confirm = [switch]$false; Out = $out }
+            $ps = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+            Invoke-PlPowerShellCommand -Exe $ps -Command $cmd | Should -Be 7
+            [System.IO.File]::ReadAllText($out) | Should -BeExactly $s
+        }
+        finally { Remove-Item -LiteralPath $f, $out -Force -ErrorAction SilentlyContinue }
+    }
+    It 'goes on where an application control policy only audits, and stops where it enforces' {
+        Get-PlLanguageModeRefusal -Mode 'ConstrainedLanguage' -Lockdown 'Audit' | Should -Be ''
+        Get-PlLanguageModeRefusal -Mode 'ConstrainedLanguage' -Lockdown 'Audit' -Engine | Should -Be ''
+        foreach ($l in @('Enforce', 'None', '')) {
+            [string](Get-PlLanguageModeRefusal -Mode 'ConstrainedLanguage' -Lockdown $l) | Should -BeLike 'Palisade cannot run here*'
+        }
+        Get-PlLanguageModeRefusal -Mode 'FullLanguage' -Lockdown 'Enforce' | Should -Be ''
+    }
+    It 'tells App Control policies in audit mode from enforced ones, and AppLocker rules that are not applied' -Skip:($env:OS -ne 'Windows_NT') {
+        Mock Get-PlSystemTool { 'C:\Windows\System32\CiTool.exe' } -ParameterFilter { $Name -eq 'CiTool.exe' }
+        Mock Test-Path { $true } -ParameterFilter { $LiteralPath -like '*CiTool.exe' }
+        Mock Invoke-PlNative { [pscustomobject]@{ ExitCode = 0; Output = @(
+                    '{"Policies":[{"FriendlyName":"VerifiedAndReputableDesktopEvaluation","IsEnforced":true,"IsSystemPolicy":true,"PolicyOptions":["Enabled:UMCI","Enabled:Audit Mode"]},',
+                    '{"FriendlyName":"Contoso drivers","IsEnforced":true,"IsSystemPolicy":false,"PolicyOptions":["Enabled:Advanced Boot Options Menu"]},',
+                    '{"FriendlyName":"Contoso apps","IsEnforced":true,"IsSystemPolicy":false,"PolicyOptions":["Enabled:UMCI","Disabled:Script Enforcement"]},',
+                    '{"FriendlyName":"Contoso pilot","IsEnforced":true,"IsSystemPolicy":false,"PolicyOptions":["Enabled:UMCI","Enabled:Audit Mode"]},',
+                    '{"FriendlyName":"","PolicyID":"{AB}","IsEnforced":true,"IsSystemPolicy":false,"PolicyOptions":null},',
+                    '{"FriendlyName":"Contoso old","IsEnforced":false,"IsSystemPolicy":false,"PolicyOptions":["Enabled:UMCI"]}]}') } }
+        Mock Get-AppLockerPolicy { '<AppLockerPolicy Version="1"><RuleCollection Type="Exe" EnforcementMode="Enabled" /><RuleCollection Type="Script" EnforcementMode="AuditOnly" /><RuleCollection Type="Msi" EnforcementMode="NotConfigured" /></AppLockerPolicy>' }
+        Mock Get-PlServiceState { [pscustomobject]@{ Exists = $true; Start = 'Manual'; Status = 'Stopped' } }
+        $r = Test-PlAppControl -Check $null -Inventory $null
+        $r.Status | Should -Be 'Info'
+        $r.Current | Should -BeExactly 'App Control: 3 enforced and 1 audit-mode policy(ies) beyond those of Windows, of 6 that CiTool lists; AppLocker: Exe=Enabled, Script=AuditOnly (the Application Identity service is not running, so Windows does not apply these rules)'
+        $d = @([string]$r.Detail -split "`r`n")
+        $d | Should -Contain 'App Control policy Contoso drivers: enforced; drivers only'
+        $d | Should -Contain 'App Control policy Contoso apps: enforced; drivers and programs, not scripts'
+        $d | Should -Contain 'App Control policy Contoso pilot: audit mode, logs only; drivers and programs, scripts too'
+        $d | Should -Contain 'App Control policy {AB}: enforced; drivers only'
+        @($d | Where-Object { $_ -like '*VerifiedAndReputable*' -or $_ -like '*Contoso old*' }).Count | Should -Be 0
+        Mock Get-PlServiceState { [pscustomobject]@{ Exists = $true; Start = 'Manual'; Status = 'Running' } }
+        (Test-PlAppControl -Check $null -Inventory $null).Current | Should -BeLike '*AppLocker: Exe=Enabled, Script=AuditOnly'
+    }
+}
