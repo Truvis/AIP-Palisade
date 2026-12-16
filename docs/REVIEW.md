@@ -28,6 +28,22 @@ Asked for: start 1.29.0 with the first item of the plan re-ranked for hardening 
 - **SYSTEM with people only over Remote Desktop**: 1.28.0 left their per-user settings alone, as picking one session would be a guess. Every one of them is judged now, so there is nothing to pick. The per-user places where programs start (`PERS-RUNKEYS`, `PERS-ASEP`, `PERS-COM`) are still read for one user; reading them for every signed-in person is detection work for a later release, and those checks keep naming who was not read.
 - **A plan reads who is signed in when it is made**, as every task of the window starts with empty caches. A review can then list a change for someone who signed in after the scan, named in its location, and leaves out someone who signed out; the window's rows show them after the next scan or Check again.
 
+### Checked
+
+On the Windows 11 test PC: Windows 11 Enterprise 26H2, build 26300.10251, the VM of 1.23.1 to 1.28.2. One person has a profile on it and is signed in, over Remote Desktop, so nobody is at its console.
+
+- `tools/build.py` on the code of this version: exit 0, 632 checks, 677 functions and 0 findings from every check and harness, the two builds with the same syntax tree (656,526 nodes); doccheck: 0 findings. `tests/combo_harness.py`: 406,352 target and OS combinations, 291,672 round trips, 0 problems.
+  - The first quick build stopped on the bug-pattern rule B22: the copy of a target was filled into an `[ordered]@{}`, whose keys Windows PowerShell 5.1 compares by the rules of a language; it is `New-PlOrderedMap` now.
+- The new Pester tests, 9, and the 10 of 1.28.0 for the user whose settings are read, in Windows PowerShell 5.1 and PowerShell 7.7.1. The first run failed 2 in each, both mistakes of the tests: a mocked `Invoke-CimMethod` cannot take a made-up process for its `-InputObject`, so the read of the processes became `Get-PlShellOwnerSids`, mocked whole and tested live on its own; and the drift test named a made-up account as the one running Palisade while the journal records the real one, so the drift check left the console user's entry out as another user's, rightly. Then all 19 passed in both.
+- Live, as SYSTEM, from scheduled tasks made for the test and deleted after each, with this account signed in over Remote Desktop and nobody at the console:
+  - A scan with `-FailOn Critical`, 1.28.2 and then 1.29.0: exit 0 both. 1.29.0 the same as 1.28.2 for 626 checks; the 6 checks whose every setting is per-user, N/A in 1.28.2 as nobody is at the console, judged in 1.29.0 on the settings of this account (`LOCK-SHELLEXT` Info, `MSB-U10000` to `MSB-U10004` Fail, all not set). The 5 checks with settings of the PC too each had a second row, for this account, naming it.
+  - `-Check LOCK-RUNLIST,LOCK-SHELLEXT`, preview then `-Apply`: three changes, `DisableLocalMachineRun` in HKLM and `DisableCurrentUserRun` and `EnforceShellExtensionSecurity` under `HKU\<SID>` of this account, each noting it is a setting of this account, signed in in another session. Read from this account's own session after: all three 1; the hive of SYSTEM without either value.
+  - `-Restore -Batch last -Apply`: all three back to not set, read from this account's session; nothing left.
+- Pester, the twelve suites, 6,902 tests: none failed in Windows PowerShell 5.1 and PowerShell 7.7.1, elevated and not. Skipped were the same 2 to 4 as for 1.28.2.
+- Full scans of 1.28.2 and 1.29.0 in Windows PowerShell 5.1 and PowerShell 7.2.24, 7.4.22, 7.5.13, 7.6.11 and 7.7.1, elevated and not: each build the same status for each check in all six shells, and 1.29.0 the same as 1.28.2 for each of the 632 checks. Run as this account, the one person signed in, there is nobody else to judge. The text of `PERS-DRIFT` differs elevated: the two entries the test above wrote for this account under `HKU\<SID>` are settings 1.28.2 does not know, and 1.29.0 compares them and finds them held (37 settings against 35).
+  - Elevated: 425 Fail, 163 Pass, 20 N/A, 15 Info, 9 Warn and no Error. Without elevation: 396 Fail, 117 Pass, 74 that need elevation, 18 N/A, 17 Info, 7 Warn and 3 Error.
+- Not tested live: two people signed in at once. That needs a second account on the test PC; the tests cover it with made-up SIDs, and the case of SYSTEM with this account is the same path, a copy for a person who is not the user read as `HKCU`.
+
 ## 1.28.2: a per-user COM class that names the machine's own server is not a hijack
 
 Asked for: push, merge and keep going after 1.28.1, whose test found it.
