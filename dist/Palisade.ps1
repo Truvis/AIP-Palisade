@@ -280,7 +280,7 @@
     Show the version, the build, the SHA-256 of the file and where the journal and the reports are kept.
 
 .NOTES
-    Version : 1.28.1
+    Version : 1.28.2
     Copyright (c) 2026 TRUValue Information Security
     License : MIT License
     Website : https://truv.is
@@ -379,7 +379,7 @@ if ($PSVersionTable.PSEdition -ne 'Core' -and $env:PSModulePath) {
     $plModulePath = Get-PlDesktopModulePath -Path $env:PSModulePath -ShellHome $PSHOME
     if ($plModulePath -ne $env:PSModulePath) { $script:PlModulePathWas = $env:PSModulePath; $env:PSModulePath = $plModulePath }
 }
-$script:PlVersion = '1.28.1'
+$script:PlVersion = '1.28.2'
 $script:PlToolName = 'Palisade'
 $script:PlCompany = 'TRUValue Information Security'
 $script:PlCopyrightYear = '2026'
@@ -14305,6 +14305,11 @@ function Get-PlInvWmiSubscriptions {
         Add-PlInvError -CheckIds @('PERS-WMI') -Message ('WMI event subscriptions' + $where + ' could not be read: ' + $_.Exception.Message)
     }
 }
+function Test-PlSameComServer {
+    param([string]$User, [string]$Machine)
+    if (-not $User -or -not $Machine) { return $false }
+    return [string]::Equals((Expand-PlEnv $User).Trim(), (Expand-PlEnv $Machine).Trim(), [StringComparison]::OrdinalIgnoreCase)
+}
 function Get-PlInvPersistence {
     $rules = Get-PlRules
     $sys = [Environment]::GetFolderPath('System')
@@ -14540,6 +14545,7 @@ function Get-PlInvPersistence {
             $v = Get-PlRegValue -Path ($hk + '\' + $clsid + '\' + $srv) -Name ''
             if (-not $v) { continue }
             if (-not (Test-PlRegKey ('HKLM\SOFTWARE\Classes\CLSID\' + $clsid))) { continue }
+            if (Test-PlSameComServer -User ([string](Get-PlRegValue -Path ($hk + '\' + $clsid + '\' + $srv) -Name '' -Raw)) -Machine ([string](Get-PlRegValue -Path ('HKLM\SOFTWARE\Classes\CLSID\' + $clsid + '\' + $srv) -Name '' -Raw))) { continue }
             $p = Get-PlExecutablePath -Command ([string]$v)
             $it = New-PlInvItem -Kind 'Persistence' -Name ('Per-user COM override ' + $clsid) -Path $p -Command ([string]$v) -Location ($hk + '\' + $clsid + '\' + $srv)
             Measure-PlInvItem -Item $it

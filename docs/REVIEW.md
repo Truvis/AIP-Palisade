@@ -4,6 +4,32 @@ Scope: every feature of Palisade 1.0 (then called Bulwark) and every combination
 
 Tags follow the project convention: [VERIFIED: source], [INFERENCE: basis], [ASSUMPTION: basis], [SPECULATION].
 
+## 1.28.2: a per-user COM class that names the machine's own server is not a hijack
+
+Asked for: push, merge and keep going after 1.28.1, whose test found it.
+
+### What changed
+
+- R-295 (false positive, since the check of per-user COM classes, `PERS-COM`). A class registered under `HKCU\Software\Classes\CLSID` that the machine registers too was reported as "Per-user registration hijacks a machine COM class", High, whatever server it named. HandBrake 1.11.2 registers the class of its notification activator for the machine and again for the user, with the same `LocalServer32`, `"C:\Program Files\HandBrake\HandBrake.exe" -ToastActivated` [VERIFIED: on this PC, the two values read with `Get-ItemProperty` after HandBrake was installed]. The per-user registration then overrides nothing: Windows starts the same program with the same argument either way.
+  - `Test-PlSameComServer` compares the per-user server (`InprocServer32` or `LocalServer32`) with the machine's server of the same kind for the class, both as stored and then expanded, without regard to case or surrounding blanks. Equal, the class is not listed. The program and its arguments must both match: `rundll32.exe` with another DLL is another server.
+  - A class the machine registers with another server, or without a server of that kind, is reported as before. `TreatAs` and `ScriptletURL` are judged as before.
+
+### Decided
+
+- **Not listed at all, rather than listed as Info.** The server is the machine's own registration of the class, which `PERS-COM` does not list for any class; the per-user copy changes nothing to judge. A later change to the per-user value makes it differ, and the next scan reports it.
+
+### Checked
+
+On the Windows 11 test PC: Windows 11 Enterprise 26H2, build 26300.10251, the VM of 1.23.1 to 1.28.1, with HandBrake 1.11.2 installed.
+
+- `tools/build.py` on the code of this version: exit 0, 632 checks, 669 functions and 0 findings from every check and harness, the two builds with the same syntax tree (651,315 nodes); it wrote the three generated documents, naming 1.28.2; doccheck: 0 findings. `tests/combo_harness.py`: 406,352 target and OS combinations, 291,672 round trips, 0 problems.
+- Live, elevated, from Windows PowerShell 5.1 and PowerShell 7.7.1: two COM classes made up for the test, which nothing creates, each registered under `HKLM\SOFTWARE\Classes\CLSID` and `HKCU\Software\Classes\CLSID`, one with the same `LocalServer32` in both, one with another `InprocServer32` for the user (a file in `C:\Users\Public` that does not exist); the four keys deleted after.
+  - 1.28.1: three per-user COM items, the class with the same server (Low, as its program is `cmd.exe`), the other (High) and HandBrake's (High, "hijacks a machine COM class").
+  - 1.28.2: one, the class with another server, High as before.
+- Pester, the twelve suites, 6,893 tests: none failed in Windows PowerShell 5.1 and PowerShell 7.7.1, elevated and not. Skipped were the same 2 to 4 as for 1.28.1.
+- Full scans of 1.28.1 and 1.28.2 in Windows PowerShell 5.1 and PowerShell 7.2.24, 7.4.22, 7.5.13, 7.6.11 and 7.7.1, elevated and not: each build the same status for each check in all six shells. 1.28.2 the same as 1.28.1 for 631 of the 632 checks, and `PERS-COM` Pass where 1.28.1 Fails on HandBrake's class, elevated and not.
+  - Elevated: 425 Fail, 163 Pass, 20 N/A, 15 Info, 9 Warn and no Error. Without elevation: 396 Fail, 117 Pass, 74 that need elevation, 18 N/A, 17 Info, 7 Warn and 3 Error.
+
 ## 1.28.1: a service installed during a scan is not a hidden service, and the build writes the generated documents
 
 Asked for: push, merge and keep going after 1.28.0, whose test found the first.
