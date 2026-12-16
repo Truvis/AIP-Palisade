@@ -4306,6 +4306,41 @@ Describe 'The user whose settings Palisade reads and changes, and -FailOn (1.28.
         $many.Line.Length | Should -BeLessThan 2048
     }
 }
+Describe 'Searching for several checks at once (1.29.1)' {
+    It 'splits a list of ids on commas, semicolons, tabs, line breaks, and on spaces when every word is an id' {
+        @(Get-PlSearchTerms -Query 'LOG-SBL, NET-LLMNR;LOG-CMDLINE') | Should -Be @('LOG-SBL', 'NET-LLMNR', 'LOG-CMDLINE')
+        @(Get-PlSearchTerms -Query "LOG-SBL`tNET-LLMNR`r`nACCT-INACTIVITY`n") | Should -Be @('LOG-SBL', 'NET-LLMNR', 'ACCT-INACTIVITY')
+        @(Get-PlSearchTerms -Query '  LOG-SBL   NET-LLMNR msb-u10000 ') | Should -Be @('LOG-SBL', 'NET-LLMNR', 'msb-u10000')
+        @(Get-PlSearchTerms -Query 'LOG-AUD-TRACKING NET-') | Should -Be @('LOG-AUD-TRACKING NET-')
+    }
+    It 'keeps words that are not all ids as one phrase, and a term given twice once' {
+        @(Get-PlSearchTerms -Query 'screen lock') | Should -Be @('screen lock')
+        @(Get-PlSearchTerms -Query 'LOG-SBL script block') | Should -Be @('LOG-SBL script block')
+        @(Get-PlSearchTerms -Query 'screen lock, LOG-SBL') | Should -Be @('screen lock', 'LOG-SBL')
+        @(Get-PlSearchTerms -Query 'LOG-SBL, log-sbl,LOG-SBL') | Should -Be @('LOG-SBL')
+        @(Get-PlSearchTerms -Query 'e-mail') | Should -Be @('e-mail')
+    }
+    It 'gives no terms for an empty search, or one of separators only' {
+        foreach ($q in @($null, '', '   ', ', ;', "`r`n`t")) { @(Get-PlSearchTerms -Query $q).Count | Should -Be 0 }
+    }
+    It 'matches a row that holds any term, as a part of its text, ignoring case, and every row with no terms' {
+        $t = 'NET-LLMNR LLMNR (multicast name resolution) disabled EnableMulticast = 1 T1557.001 Network'
+        Test-PlSearchMatch -Text $t -Terms @() | Should -BeTrue
+        Test-PlSearchMatch -Text $t -Terms @('LOG-SBL', 'net-llmnr') | Should -BeTrue
+        Test-PlSearchMatch -Text $t -Terms @('NET-') | Should -BeTrue
+        Test-PlSearchMatch -Text $t -Terms @('multicast name') | Should -BeTrue
+        Test-PlSearchMatch -Text $t -Terms @('LOG-SBL', 'ACCT-INACTIVITY') | Should -BeFalse
+        Test-PlSearchMatch -Text $null -Terms @('LOG-SBL') | Should -BeFalse
+    }
+    It 'finds every Windows item of a risk register, pasted as one list, in the catalog' {
+        $ids = 'LOG-SIZESEC, LOG-AUD-TRACKING, LOG-CMDLINE, LOG-SBL, LOG-PS7SBL, EXEC-OFFICEMACRO, EXEC-OFFICEVBA, NET-LLMNR, NET-NBTNS, NET-NETBT, ACCT-INACTIVITY'
+        $terms = @(Get-PlSearchTerms -Query $ids)
+        $terms.Count | Should -Be 11
+        $found = @(@((Get-PlCatalog).checks) | Where-Object { Test-PlSearchMatch -Text ([string]$_.id) -Terms $terms } | ForEach-Object { [string]$_.id } | Sort-Object)
+        $found | Should -Be @($terms | Sort-Object)
+    }
+}
+
 Describe 'The per-user settings of every person signed in (1.29.0)' -Tag 'Windows' -Skip:($env:OS -ne 'Windows_NT') {
     BeforeAll {
         $script:SavedTarget = $script:Pl.TargetUserSid

@@ -280,7 +280,7 @@
     Show the version, the build, the SHA-256 of the file and where the journal and the reports are kept.
 
 .NOTES
-    Version : 1.29.0
+    Version : 1.29.1
     Copyright (c) 2026 TRUValue Information Security
     License : MIT License
     Website : https://truv.is
@@ -425,7 +425,7 @@ if ($PSVersionTable.PSEdition -ne 'Core' -and $env:PSModulePath) {
     if ($plModulePath -ne $env:PSModulePath) { $script:PlModulePathWas = $env:PSModulePath; $env:PSModulePath = $plModulePath }
 }
 
-$script:PlVersion = '1.29.0'
+$script:PlVersion = '1.29.1'
 $script:PlToolName = 'Palisade'
 # Who holds the copyright and where to find the company and the project, written as the About box of the AIP
 # Linux Control Panel writes them: the About window, -About and the script help say the same.
@@ -8486,6 +8486,52 @@ function Test-PlUserTarget {
     param($Target)
     if ($null -eq $Target -or [string](Get-PlField $Target 'kind') -ne 'Registry') { return $false }
     return ([string](Get-PlField $Target 'path') -match '^(?i)(?:HKCU|HKEY_CURRENT_USER):?\\')
+}
+
+function Get-PlSearchTerms {
+    <#
+    .SYNOPSIS
+        Splits what was typed in a search box into the terms to look for: one phrase, or several check ids.
+    .DESCRIPTION
+        Commas, semicolons, tabs and line breaks always separate terms, so a list of check ids pasted from a
+        spreadsheet, a report or a risk register finds each of them. Spaces separate terms only when every
+        word looks like a check id (letters and digits joined by hyphens, as in "LOG-SBL NET-LLMNR"); otherwise
+        the words stay one phrase, so "screen lock" still looks for that phrase. Terms are trimmed, and a term
+        given twice, in any case, is kept once.
+    .PARAMETER Query
+        What was typed.
+    #>
+    param([string]$Query)
+    $terms = New-Object System.Collections.Generic.List[string]
+    if ([string]::IsNullOrWhiteSpace($Query)) { return [string[]]@() }
+    foreach ($part in ($Query -split '[,;\t\r\n]+')) {
+        $p = $part.Trim()
+        if (-not $p) { continue }
+        $words = @($p -split '\s+')
+        $ids = @($words | Where-Object { $_ -match '^(?i)[a-z0-9]+(?:-[a-z0-9]+)+$' })
+        $add = @($p)
+        if ($words.Count -gt 1 -and $ids.Count -eq $words.Count) { $add = $words }
+        foreach ($t in $add) { if ($terms -notcontains $t) { $terms.Add($t) } }
+    }
+    return [string[]]$terms.ToArray()
+}
+
+function Test-PlSearchMatch {
+    <#
+    .SYNOPSIS
+        Says whether a row's search text holds any of the terms of a search, ignoring case.
+    .DESCRIPTION
+        No terms match every row. Each term is looked for as it is, anywhere in the text, so a part of an id
+        ("NET-") finds every check whose id starts with it.
+    .PARAMETER Text
+        The search text of the row.
+    .PARAMETER Terms
+        The terms, from Get-PlSearchTerms.
+    #>
+    param([string]$Text, [string[]]$Terms)
+    if (@($Terms).Count -eq 0) { return $true }
+    foreach ($t in @($Terms)) { if ($Text.IndexOf([string]$t, [StringComparison]::OrdinalIgnoreCase) -ge 0) { return $true } }
+    return $false
 }
 
 function Get-PlUserTargetSid {
@@ -26633,7 +26679,7 @@ $script:PlMainXaml = @'
           <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="2*" MinHeight="120"/><RowDefinition Height="5"/><RowDefinition Height="*" MinHeight="96"/></Grid.RowDefinitions>
           <WrapPanel Grid.Row="0" Margin="0,-4,0,0">
             <TextBlock Text="Search" VerticalAlignment="Center" Margin="0,4,6,4"/>
-            <TextBox x:Name="TxtCheckSearch" Width="180" Margin="0,4,12,4" VerticalContentAlignment="Center"/>
+            <TextBox x:Name="TxtCheckSearch" AutomationProperties.Name="Search the checks" ToolTip="Finds checks by id, title, current value, ATT&amp;CK technique or category. Several check ids, separated by commas or spaces, find each of them; Ctrl+A in the list then selects them all, for Harden selected or Revert selected." Width="180" Margin="0,4,12,4" VerticalContentAlignment="Center"/>
             <TextBlock Text="Category" VerticalAlignment="Center" Margin="0,4,6,4"/>
             <ComboBox x:Name="CmbCat" ToolTip="Show only the checks in one category." Width="200" Margin="0,4,12,4"/>
             <TextBlock Text="Status" VerticalAlignment="Center" Margin="0,4,6,4"/>
@@ -26683,10 +26729,14 @@ $script:PlMainXaml = @'
       </TabItem>
       <TabItem AutomationProperties.Name="Quick hardening"><TabItem.Header><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource TabIcon}" Text="&#xE945;"/><TextBlock Text="Quick hardening" VerticalAlignment="Center"/></StackPanel></TabItem.Header>
         <Grid Margin="12">
-          <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
-          <TextBlock Grid.Row="0" Style="{StaticResource Hint}" Margin="0,0,0,12"
+          <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+          <WrapPanel Grid.Row="0" Margin="0,-4,0,0">
+            <TextBlock Text="Search" VerticalAlignment="Center" Margin="0,4,6,4"/>
+            <TextBox x:Name="TxtToggleSearch" AutomationProperties.Name="Search the switches" ToolTip="Finds switches by name, check id, status, severity or current value. Several check ids, separated by commas or spaces, find each of them." Width="180" Margin="0,4,12,4" VerticalContentAlignment="Center"/>
+          </WrapPanel>
+          <TextBlock Grid.Row="1" Style="{StaticResource Hint}" Margin="0,0,0,12"
             Text="Each box shows the last scan. Tick it for the hardened value; untick it for the Windows default, or to switch the feature back on (Remote Desktop, for example). Review and apply, in the bar at the bottom, shows every ticked change in one before/after review, and the Changes tab can undo each one. A greyed box says why when you point at it; a double-click or Enter opens a row."/>
-          <DataGrid x:Name="GridToggles" Grid.Row="1" RowStyle="{StaticResource CheckRow}" SelectionMode="Single">
+          <DataGrid x:Name="GridToggles" Grid.Row="2" RowStyle="{StaticResource CheckRow}" SelectionMode="Single">
             <DataGrid.Columns>
               <DataGridTemplateColumn Header="Hardened" Width="70" MinWidth="70" SortMemberPath="SwitchOn" CellTemplate="{StaticResource SwitchCell}" ToolTipService.ToolTip="Ticked: every setting of the check has a value that passes. A click ticks or unticks the box and writes nothing: a frame marks the change, and Review and apply, in the bar at the bottom of the window, shows every ticked change in one review. Nothing is written until you click Apply there. A greyed box cannot be switched here; point at it to see why."/>
               <DataGridTextColumn Header="Setting" Binding="{Binding Label}" Width="250" MinWidth="250"/>
@@ -27524,6 +27574,98 @@ function Get-PlSearchText {
     return $t
 }
 
+$script:PlCheckSearchFields = @('Id', 'Title', 'Current', 'Attack', 'CategoryName')
+$script:PlToggleSearchFields = @('Label', 'CheckId', 'Status', 'Severity', 'Current')
+$script:PlSearchTermCache = New-Object System.Collections.Hashtable ([StringComparer]::Ordinal)
+
+function Get-PlUiSearchTerms {
+    <#
+    .SYNOPSIS
+        Returns the terms of what a search box holds, worked out once per text.
+    .DESCRIPTION
+        A filter asks for the terms once per row; Get-PlSearchTerms runs once for each text typed instead.
+    .PARAMETER Text
+        What the search box holds.
+    #>
+    param([string]$Text)
+    if (-not $Text) { return [string[]]@() }
+    if (-not $script:PlSearchTermCache.ContainsKey($Text)) {
+        if ($script:PlSearchTermCache.Count -gt 64) { $script:PlSearchTermCache.Clear() }
+        $script:PlSearchTermCache[$Text] = @(Get-PlSearchTerms -Query $Text)
+    }
+    return [string[]]$script:PlSearchTermCache[$Text]
+}
+
+function Get-PlSearchStatusText {
+    <#
+    .SYNOPSIS
+        Says what a search of several terms found: how many rows are shown, and which terms matched no row.
+    .DESCRIPTION
+        Empty for a search of one term, which needs no sentence. A term that matched no row is named, so a check
+        id mistyped or missing from a pasted list does not go unseen.
+    .PARAMETER Text
+        What the search box holds.
+    .PARAMETER Rows
+        Every row of the list, whatever the filters show.
+    .PARAMETER Fields
+        The fields the search looks in.
+    .PARAMETER Shown
+        How many rows the list shows.
+    .PARAMETER What
+        What a row is, in the plural: checks, switches.
+    .PARAMETER Hint
+        A sentence to add when rows are shown.
+    #>
+    param([string]$Text, [object[]]$Rows, [string[]]$Fields, [int]$Shown, [string]$What, [string]$Hint = '')
+    $terms = @(Get-PlUiSearchTerms -Text $Text)
+    if ($terms.Count -lt 2) { return '' }
+    $none = New-Object System.Collections.Generic.List[string]
+    foreach ($t in $terms) {
+        $hit = $false
+        foreach ($r in @($Rows)) {
+            if ($null -eq $r) { continue }
+            if (Test-PlSearchMatch -Text (Get-PlSearchText -Item $r -Fields $Fields) -Terms @($t)) { $hit = $true; break }
+        }
+        if (-not $hit) { $none.Add($t) }
+    }
+    $s = 'Showing {0} {1} for {2} search terms.' -f $Shown, $What, $terms.Count
+    if ($Shown -gt 0 -and $Hint) { $s += ' ' + $Hint }
+    if ($none.Count -gt 0) { $s += ' Nothing matches: {0}.' -f ($none -join ', ') }
+    return $s
+}
+
+function Update-PlSearchStatus {
+    <#
+    .SYNOPSIS
+        Puts what a search of several terms found in the status bar, for the Security settings or the Quick
+        hardening tab.
+    .PARAMETER Grid
+        GridChecks or GridToggles.
+    #>
+    param([string]$Grid)
+    $c = $script:Ui.C
+    if ($Grid -eq 'GridToggles') {
+        $t = Get-PlSearchStatusText -Text ([string]$c.TxtToggleSearch.Text) -Rows @($script:Ui.ToggleRows) -Fields $script:PlToggleSearchFields -Shown ([int]$c.GridToggles.Items.Count) -What 'switches'
+    }
+    else {
+        $t = Get-PlSearchStatusText -Text ([string]$c.TxtCheckSearch.Text) -Rows @($script:Ui.Results) -Fields $script:PlCheckSearchFields -Shown ([int]$c.GridChecks.Items.Count) -What 'checks' -Hint 'Ctrl+A in the list selects them all, for Harden selected or Revert selected.'
+    }
+    if ($t) { $c.TxtStatus.Text = $t }
+}
+
+function Test-PlToggleFilter {
+    <#
+    .SYNOPSIS
+        Decides whether a row of the Quick hardening tab is visible under its search box.
+    .PARAMETER Item
+        The switch row.
+    #>
+    param($Item)
+    $terms = @(Get-PlUiSearchTerms -Text ([string]$script:Ui.C.TxtToggleSearch.Text))
+    if ($terms.Count -eq 0) { return $true }
+    return (Test-PlSearchMatch -Text (Get-PlSearchText -Item $Item -Fields $script:PlToggleSearchFields) -Terms $terms)
+}
+
 function Test-PlCheckFilter {
     <#
     .SYNOPSIS
@@ -27534,10 +27676,10 @@ function Test-PlCheckFilter {
     #>
     param($Item)
     $c = $script:Ui.C
-    $q = [string]$c.TxtCheckSearch.Text
-    if ($q) {
-        $hay = Get-PlSearchText -Item $Item -Fields @('Id', 'Title', 'Current', 'Attack', 'CategoryName')
-        if ($hay.IndexOf($q, [StringComparison]::OrdinalIgnoreCase) -lt 0) { return $false }
+    $terms = @(Get-PlUiSearchTerms -Text ([string]$c.TxtCheckSearch.Text))
+    if ($terms.Count -gt 0) {
+        $hay = Get-PlSearchText -Item $Item -Fields $script:PlCheckSearchFields
+        if (-not (Test-PlSearchMatch -Text $hay -Terms $terms)) { return $false }
     }
     $cat = [string]$c.CmbCat.SelectedItem
     if ($cat -and $cat -ne 'All categories' -and $Item.CategoryName -ne $cat) { return $false }
@@ -27782,7 +27924,7 @@ function Update-PlTickRows {
     $c = $script:Ui.C
     $rows = New-Object System.Collections.Generic.List[object]
     foreach ($r in @($script:Ui.Results)) { if ($null -ne $r -and [string]$r.Id -eq $Id) { Set-PlRowTick -Row $r -Id $Id; $rows.Add($r) } }
-    foreach ($r in @($c.GridToggles.ItemsSource)) { if ($null -ne $r -and [string]$r.CheckId -eq $Id) { Set-PlRowTick -Row $r -Id $Id; $rows.Add($r) } }
+    foreach ($r in @($script:Ui.ToggleRows)) { if ($null -ne $r -and [string]$r.CheckId -eq $Id) { Set-PlRowTick -Row $r -Id $Id; $rows.Add($r) } }
     foreach ($gn in @('GridChecks', 'GridTop', 'GridToggles')) {
         $col = @($c[$gn].Columns | Where-Object { [string]$_.Header -eq 'Hardened' }) | Select-Object -First 1
         if ($null -eq $col) { continue }
@@ -27975,7 +28117,11 @@ function Update-PlToggles {
         $row
     }
     $sorted = @($rows | Sort-Object -Property Label)
-    $grid.ItemsSource = $sorted
+    # Every row is kept apart from the view: a tick finds its row here even while the search hides it.
+    $script:Ui.ToggleRows = $sorted
+    $script:Ui.ToggleView = [System.Windows.Data.CollectionViewSource]::GetDefaultView($sorted)
+    $script:Ui.ToggleView.Filter = [Predicate[object]]{ param($o) Test-PlToggleFilter -Item $o }
+    $grid.ItemsSource = $script:Ui.ToggleView
     if ($keep) {
         $again = @($sorted | Where-Object { [string]$_.Label -eq $keep }) | Select-Object -First 1
         if ($null -ne $again) { $grid.SelectedItem = $again }
@@ -29801,6 +29947,14 @@ function Connect-PlUiEvents {
     $c.CmbCat.Add_SelectionChanged({ if ($null -ne $script:Ui.CheckView) { $script:Ui.CheckView.Refresh() } })
     $c.CmbStatus.Add_SelectionChanged({ if ($null -ne $script:Ui.CheckView) { $script:Ui.CheckView.Refresh() } })
     $c.ChkChanged.Add_Click({ if ($null -ne $script:Ui.CheckView) { $script:Ui.CheckView.Refresh() } })
+    # About 60 switches: filtered at once, with no timer.
+    $c.TxtToggleSearch.Add_TextChanged({
+            try {
+                if ($null -ne $script:Ui.ToggleView) { $script:Ui.ToggleView.Refresh() }
+                Update-PlSearchStatus -Grid 'GridToggles'
+            }
+            catch { Show-PlError $_ }
+        })
     $c.TxtInvSearch.Add_TextChanged({ if ($null -ne $script:Ui.InvSearchTimer) { $script:Ui.InvSearchTimer.Stop(); $script:Ui.InvSearchTimer.Start() } })
     $c.CmbKind.Add_SelectionChanged({ if ($null -ne $script:Ui.InvView) { $script:Ui.InvView.Refresh() } })
     $c.ChkNonDefault.Add_Click({ if ($null -ne $script:Ui.InvView) { $script:Ui.InvView.Refresh() } })
@@ -29849,7 +30003,7 @@ function New-PlMainWindow {
     $script:Ui = @{
         Window = $w.Window; C = $w.C; Sync = $sync; Job = $null; Busy = $false; PendingPlan = $null
         PendingJobs = (New-Object System.Collections.ArrayList); Results = (New-Object 'System.Collections.ObjectModel.ObservableCollection[object]')
-        Inventory = @(); InvView = $null; CheckView = $null; LastScan = $null; Journal = $null; JournalSource = ''; Actions = (New-PlMap); Started = $false; Timer = $null; InTick = $false
+        Inventory = @(); InvView = $null; CheckView = $null; ToggleRows = @(); ToggleView = $null; LastScan = $null; Journal = $null; JournalSource = ''; Actions = (New-PlMap); Started = $false; Timer = $null; InTick = $false
         WorkerRs = $null; CheckSearchTimer = $null; InvSearchTimer = $null; LogBuffer = (New-Object System.Text.StringBuilder); LogLines = 0
         Drift = @(); DriftView = $null; DriftSummary = ''; DriftSearchTimer = $null; ExtraProfiles = $null
         ItemOpen = $false; ItemChoice = $null; ItemText = ''; MenuRow = $null; MenuMouse = $false; AboutOpen = $false; AboutText = ''; QuickNote = ''
@@ -29888,7 +30042,14 @@ function Start-PlGui {
     # Filter boxes refresh 250 ms after the last keystroke instead of on every character.
     $script:Ui.CheckSearchTimer = New-Object System.Windows.Threading.DispatcherTimer
     $script:Ui.CheckSearchTimer.Interval = [TimeSpan]::FromMilliseconds(250)
-    $script:Ui.CheckSearchTimer.Add_Tick({ $script:Ui.CheckSearchTimer.Stop(); if ($null -ne $script:Ui.CheckView) { $script:Ui.CheckView.Refresh() } })
+    $script:Ui.CheckSearchTimer.Add_Tick({
+            $script:Ui.CheckSearchTimer.Stop()
+            try {
+                if ($null -ne $script:Ui.CheckView) { $script:Ui.CheckView.Refresh() }
+                Update-PlSearchStatus -Grid 'GridChecks'
+            }
+            catch { Show-PlError $_ }
+        })
     $script:Ui.InvSearchTimer = New-Object System.Windows.Threading.DispatcherTimer
     $script:Ui.InvSearchTimer.Interval = [TimeSpan]::FromMilliseconds(250)
     $script:Ui.InvSearchTimer.Add_Tick({ $script:Ui.InvSearchTimer.Stop(); if ($null -ne $script:Ui.InvView) { $script:Ui.InvView.Refresh() } })
