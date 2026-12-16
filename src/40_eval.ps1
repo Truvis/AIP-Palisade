@@ -296,14 +296,17 @@ function Test-PlUserApplies {
         nobody at the console (1.28.0).
     .DESCRIPTION
         A check whose every target is a per-user setting does not apply then, and says why. A check that also
-        has settings of the PC is judged on those (Get-PlCheckTargets leaves the per-user ones out).
+        has settings of the PC is judged on those (Get-PlCheckTargets leaves the per-user ones out). Since 1.29.0
+        a check of per-user settings applies when someone is signed in in another session, as it is judged on
+        their settings (Get-PlOtherUserSids).
     .PARAMETER Check
         The catalog check, as parsed from the embedded catalog JSON.
     #>
     param($Check)
     if (Test-PlNoUser) {
         $ts = @(Get-PlList (Get-PlField $Check 'targets'))
-        if ($ts.Count -gt 0 -and @($ts | Where-Object { -not (Test-PlUserTarget -Target $_) }).Count -eq 0) {
+        # 1.29.0: the people signed in over Remote Desktop still have settings to judge.
+        if ($ts.Count -gt 0 -and @($ts | Where-Object { -not (Test-PlUserTarget -Target $_) }).Count -eq 0 -and @(Get-PlOtherUserSids).Count -eq 0) {
             return @{ Applies = $false; Reason = (Get-PlNoUserText) }
         }
     }
@@ -314,17 +317,31 @@ function Get-PlCheckTargets {
     <#
     .SYNOPSIS
         Returns a check's targets, computing them for checks whose targets depend on the machine.
+    .DESCRIPTION
+        A per-user setting (HKCU) is the setting of the user Palisade reads as HKCU. Since 1.29.0, run elevated, it
+        is followed by a copy for each other person signed in (Get-PlOtherUserSids, New-PlUserTargetCopy), so a
+        check is judged, and a profile applied, for everyone signed in on the PC.
     .PARAMETER Check
         The catalog check, as parsed from the embedded catalog JSON.
+    .PARAMETER NoOtherUsers
+        Leave out the copies for other people: for what describes the PC, such as a reference snapshot.
     #>
-    param($Check)
+    param($Check, [switch]$NoOtherUsers)
     $fn = [string](Get-PlField $Check 'targetsFn')
     if ($fn) { return @(& $fn) }
     $ts = @(Get-PlList (Get-PlField $Check 'targets'))
+    if ($ts.Count -eq 0) { return $ts }
+    $users = @(Get-PlList (Get-PlField $Check 'targets') | Where-Object { Test-PlUserTarget -Target $_ })
+    if ($users.Count -eq 0) { return $ts }
+    $others = @()
+    if (-not $NoOtherUsers) { $others = @(Get-PlOtherUserSids) }
     # 1.28.0: run as a service account with nobody at the console, HKCU is that account's hive; its per-user
     # settings are neither judged nor changed (Test-PlNoUser).
-    if ($ts.Count -gt 0 -and (Test-PlNoUser)) { $ts = @($ts | Where-Object { -not (Test-PlUserTarget -Target $_) }) }
-    return $ts
+    $noUser = Test-PlNoUser
+    $out = New-Object System.Collections.Generic.List[object]
+    foreach ($t in $ts) { if (-not $noUser -or -not (Test-PlUserTarget -Target $t)) { $out.Add($t) } }
+    foreach ($sid in $others) { foreach ($t in $users) { $out.Add((New-PlUserTargetCopy -Target $t -Sid $sid)) } }
+    return $out.ToArray()
 }
 
 function Join-PlTip {
@@ -2400,6 +2417,9 @@ function Test-PlDriftSetting {
     #>
     param($Target, $Index)
     if ($null -ne $Index -and $Index.ContainsKey((Get-PlTargetKey $Target))) { return $true }
+    # 1.29.0: the setting of a person signed in in another session is a copy of a per-user catalog setting.
+    $twin = Get-PlHkcuTwin -Target $Target
+    if ($null -ne $Index -and $null -ne $twin -and $Index.ContainsKey((Get-PlTargetKey $twin))) { return $true }
     if ([string](Get-PlField $Target 'kind') -ne 'Registry') { return $false }
     $path = [string](Get-PlField $Target 'path'); $name = [string](Get-PlField $Target 'name')
     foreach ($d in @(Get-PlDynAllowRules)) {
@@ -2419,7 +2439,8 @@ function Test-PlJournalDrift {
         autostart entry, service, task or firewall rule is back), Warn otherwise. An item of the Running &
         persistence list is listed only when its change lowers protection. Not compared: entries that
         failed or did not take effect, process entries, entries that fail the integrity check, per-user values
-        written for another user, and targets Palisade no longer knows.
+        written for another user (since 1.29.0 compared when that person is signed in and Palisade runs
+        elevated), and targets Palisade no longer knows.
     .PARAMETER Check
         The catalog check, as parsed from the embedded catalog JSON.
     .PARAMETER Inventory
@@ -2459,6 +2480,9 @@ function Test-PlJournalDrift {
         $t = $allowed.Target
         if (-not $allowed.Allowed -or $null -eq $t) { $notChecked++; continue }
         if ([string](Get-PlField $t 'path' '') -match '^(?i)HKCU\\' -and -not [string]::Equals([string](Get-PlField $e 'user' ''), $user, [StringComparison]::OrdinalIgnoreCase)) { $otherUser++; continue }
+        # 1.29.0: the setting of a person in another session can be read only while they are signed in, elevated.
+        $tus = Get-PlUserTargetSid -Target $t
+        if ($tus -and (-not $script:Pl.IsAdmin -or -not (Test-PlUserHiveLoaded -Sid $tus))) { $otherUser++; continue }
         $want = Get-PlField $e 'verified'
         if ($null -eq $want) { $want = Get-PlField $e 'after' }
         if ($null -eq $want) { $notChecked++; continue }

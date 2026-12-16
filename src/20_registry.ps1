@@ -65,6 +65,14 @@ function Open-PlRegKey {
     $r = Resolve-PlRegPath -Path $Path
     $base = Open-PlRegBase -Hive $r.Hive
     if ([string]::IsNullOrEmpty($r.SubKey)) { return @{ Base = $base; Key = $base; Own = $false } }
+    if ($Create -and $r.Hive -eq 'HKU') {
+        # 1.29.0: the hive of a person is there only while they are signed in. Palisade never creates one.
+        $top = $r.SubKey.Split('\')[0]
+        $hk = $null
+        try { $hk = $base.OpenSubKey($top) } catch { $hk = $null }
+        if ($null -eq $hk) { $base.Dispose(); throw ('HKU\{0} is not loaded: the person it belongs to is not signed in now.' -f $top) }
+        $hk.Close()
+    }
     if ($Create) { $key = $base.CreateSubKey($r.SubKey) }
     else { $key = $base.OpenSubKey($r.SubKey, [bool]$Writable) }
     return @{ Base = $base; Key = $key; Own = $true }

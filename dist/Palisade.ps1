@@ -280,7 +280,7 @@
     Show the version, the build, the SHA-256 of the file and where the journal and the reports are kept.
 
 .NOTES
-    Version : 1.28.2
+    Version : 1.29.0
     Copyright (c) 2026 TRUValue Information Security
     License : MIT License
     Website : https://truv.is
@@ -379,7 +379,7 @@ if ($PSVersionTable.PSEdition -ne 'Core' -and $env:PSModulePath) {
     $plModulePath = Get-PlDesktopModulePath -Path $env:PSModulePath -ShellHome $PSHOME
     if ($plModulePath -ne $env:PSModulePath) { $script:PlModulePathWas = $env:PSModulePath; $env:PSModulePath = $plModulePath }
 }
-$script:PlVersion = '1.28.2'
+$script:PlVersion = '1.29.0'
 $script:PlToolName = 'Palisade'
 $script:PlCompany = 'TRUValue Information Security'
 $script:PlCopyrightYear = '2026'
@@ -7697,6 +7697,77 @@ function Test-PlUserTarget {
     if ($null -eq $Target -or [string](Get-PlField $Target 'kind') -ne 'Registry') { return $false }
     return ([string](Get-PlField $Target 'path') -match '^(?i)(?:HKCU|HKEY_CURRENT_USER):?\\')
 }
+function Get-PlUserTargetSid {
+    param($Target)
+    if ($null -eq $Target -or [string](Get-PlField $Target 'kind') -ne 'Registry') { return '' }
+    $m = [regex]::Match([string](Get-PlField $Target 'path'), '^(?i)(?:HKU|HKEY_USERS):?\\(S-1-(?:5-21|12-1)(?:-\d+)+)\\')
+    if ($m.Success) { return $m.Groups[1].Value.ToUpperInvariant() }
+    return ''
+}
+function Test-PlPersonSid {
+    param([string]$Sid)
+    return ($Sid -match '^(?i)S-1-(?:5-21|12-1)(?:-\d+)+$')
+}
+function New-PlUserTargetCopy {
+    param($Target, [string]$Sid)
+    $sub = ([string](Get-PlField $Target 'path')) -replace '^(?i)(?:HKCU|HKEY_CURRENT_USER):?\\', ''
+    $h = (New-PlOrderedMap)
+    if ($Target -is [System.Collections.IDictionary]) { foreach ($k in @($Target.Keys)) { $h[[string]$k] = $Target[$k] } }
+    else { foreach ($pr in $Target.PSObject.Properties) { $h[$pr.Name] = $pr.Value } }
+    $h['path'] = 'HKU\' + $Sid.ToUpperInvariant() + '\' + $sub
+    $h['userSid'] = $Sid.ToUpperInvariant()
+    return [pscustomobject]$h
+}
+function Get-PlHkcuTwin {
+    param($Target)
+    $sid = Get-PlUserTargetSid -Target $Target
+    if (-not $sid) { return $null }
+    $sub = ([string](Get-PlField $Target 'path')) -replace '^(?i)(?:HKU|HKEY_USERS):?\\[^\\]+\\', ''
+    return [pscustomobject]@{ kind = 'Registry'; path = ('HKCU\' + $sub); name = [string](Get-PlField $Target 'name') }
+}
+function Test-PlUserHiveLoaded {
+    param([string]$Sid)
+    if (-not $Sid) { return $false }
+    foreach ($n in @(Get-PlRegSubKeyNames -Path 'HKU\')) { if ([string]::Equals([string]$n, $Sid, [StringComparison]::OrdinalIgnoreCase)) { return $true } }
+    return $false
+}
+function Get-PlShellOwnerSids {
+    $out = New-Object System.Collections.Generic.List[string]
+    foreach ($p in @(Get-CimInstance -ClassName Win32_Process -Filter "Name = 'explorer.exe'" -OperationTimeoutSec $script:PlCimTimeoutSec -ErrorAction Stop)) {
+        $o = $null
+        try { $o = Invoke-CimMethod -InputObject $p -MethodName GetOwnerSid -OperationTimeoutSec $script:PlCimTimeoutSec -ErrorAction Stop } catch { continue }
+        if ([int]$o.ReturnValue -eq 0 -and $o.Sid) { $out.Add(([string]$o.Sid).ToUpperInvariant()) }
+    }
+    return $out.ToArray()
+}
+function Get-PlOtherUserSids {
+    if (-not $script:Pl.IsAdmin) { return @() }
+    $r = $null
+    try {
+        $r = Get-PlCachedValue -Key 'OtherUsers' -Fetch {
+            $mine = ''
+            if (-not (Test-PlNoUser)) { $mine = Get-PlUserHiveSid }
+            $loaded = (New-PlMap)
+            foreach ($n in @(Get-PlRegSubKeyNames -Path 'HKU\')) { $loaded[[string]$n] = $true }
+            $found = New-Object System.Collections.Generic.List[string]
+            $owners = @()
+            try { $owners = @(Get-PlShellOwnerSids) }
+            catch { Write-PlLog ('The people signed in in other sessions could not be read: ' + $_.Exception.Message) 'Warn' }
+            foreach ($sid in $owners) {
+                $sid = ([string]$sid).ToUpperInvariant()
+                if (-not (Test-PlPersonSid -Sid $sid) -or -not $loaded.ContainsKey($sid)) { continue }
+                if ([string]::Equals($sid, $mine, [StringComparison]::OrdinalIgnoreCase) -or $found.Contains($sid)) { continue }
+                $found.Add($sid)
+            }
+            @{ Sids = [string[]]@($found | Sort-Object) }
+        }
+    }
+    catch {
+        Write-PlLog ('The people signed in in other sessions could not be read: ' + $_.Exception.Message) 'Warn'
+        return @()
+    }
+    return @($r.Sids)
+}
 function Get-PlNoUserText {
     return ('Palisade runs as {0} and nobody is signed in at the console, so there is no user whose per-user settings it could read: those of {0} protect nobody. Run it while the user is signed in at the console, or in the session of that user.' -f (Get-PlSidAccountName -Sid ([string](Get-PlOsInfo).CurrentUserSid)))
 }
@@ -7733,6 +7804,13 @@ function Open-PlRegKey {
     $r = Resolve-PlRegPath -Path $Path
     $base = Open-PlRegBase -Hive $r.Hive
     if ([string]::IsNullOrEmpty($r.SubKey)) { return @{ Base = $base; Key = $base; Own = $false } }
+    if ($Create -and $r.Hive -eq 'HKU') {
+        $top = $r.SubKey.Split('\')[0]
+        $hk = $null
+        try { $hk = $base.OpenSubKey($top) } catch { $hk = $null }
+        if ($null -eq $hk) { $base.Dispose(); throw ('HKU\{0} is not loaded: the person it belongs to is not signed in now.' -f $top) }
+        $hk.Close()
+    }
     if ($Create) { $key = $base.CreateSubKey($r.SubKey) }
     else { $key = $base.OpenSubKey($r.SubKey, [bool]$Writable) }
     return @{ Base = $base; Key = $key; Own = $true }
@@ -9234,6 +9312,8 @@ function Get-PlTargetLabelText {
     if ($kind -eq 'Registry') {
         $n = & $g 'name'
         if ($n -eq '') { $n = '(Default)' }
+        $us = Get-PlUserTargetSid -Target $Target
+        if ($us) { return ((& $g 'path') + '\' + $n + ' (settings of ' + (Get-PlSidAccountName -Sid $us) + ')') }
         return ((& $g 'path') + '\' + $n)
     }
     if ($kind -eq 'Service') { return ('Service ' + (& $g 'name')) }
@@ -9833,19 +9913,27 @@ function Test-PlUserApplies {
     param($Check)
     if (Test-PlNoUser) {
         $ts = @(Get-PlList (Get-PlField $Check 'targets'))
-        if ($ts.Count -gt 0 -and @($ts | Where-Object { -not (Test-PlUserTarget -Target $_) }).Count -eq 0) {
+        if ($ts.Count -gt 0 -and @($ts | Where-Object { -not (Test-PlUserTarget -Target $_) }).Count -eq 0 -and @(Get-PlOtherUserSids).Count -eq 0) {
             return @{ Applies = $false; Reason = (Get-PlNoUserText) }
         }
     }
     return @{ Applies = $true; Reason = '' }
 }
 function Get-PlCheckTargets {
-    param($Check)
+    param($Check, [switch]$NoOtherUsers)
     $fn = [string](Get-PlField $Check 'targetsFn')
     if ($fn) { return @(& $fn) }
     $ts = @(Get-PlList (Get-PlField $Check 'targets'))
-    if ($ts.Count -gt 0 -and (Test-PlNoUser)) { $ts = @($ts | Where-Object { -not (Test-PlUserTarget -Target $_) }) }
-    return $ts
+    if ($ts.Count -eq 0) { return $ts }
+    $users = @(Get-PlList (Get-PlField $Check 'targets') | Where-Object { Test-PlUserTarget -Target $_ })
+    if ($users.Count -eq 0) { return $ts }
+    $others = @()
+    if (-not $NoOtherUsers) { $others = @(Get-PlOtherUserSids) }
+    $noUser = Test-PlNoUser
+    $out = New-Object System.Collections.Generic.List[object]
+    foreach ($t in $ts) { if (-not $noUser -or -not (Test-PlUserTarget -Target $t)) { $out.Add($t) } }
+    foreach ($sid in $others) { foreach ($t in $users) { $out.Add((New-PlUserTargetCopy -Target $t -Sid $sid)) } }
+    return $out.ToArray()
 }
 function Join-PlTip {
     param([string]$Does, [string]$SideEffects, [string]$Advice = '')
@@ -11158,6 +11246,8 @@ function Test-PlLsassDumpConfig {
 function Test-PlDriftSetting {
     param($Target, $Index)
     if ($null -ne $Index -and $Index.ContainsKey((Get-PlTargetKey $Target))) { return $true }
+    $twin = Get-PlHkcuTwin -Target $Target
+    if ($null -ne $Index -and $null -ne $twin -and $Index.ContainsKey((Get-PlTargetKey $twin))) { return $true }
     if ([string](Get-PlField $Target 'kind') -ne 'Registry') { return $false }
     $path = [string](Get-PlField $Target 'path'); $name = [string](Get-PlField $Target 'name')
     foreach ($d in @(Get-PlDynAllowRules)) {
@@ -11199,6 +11289,8 @@ function Test-PlJournalDrift {
         $t = $allowed.Target
         if (-not $allowed.Allowed -or $null -eq $t) { $notChecked++; continue }
         if ([string](Get-PlField $t 'path' '') -match '^(?i)HKCU\\' -and -not [string]::Equals([string](Get-PlField $e 'user' ''), $user, [StringComparison]::OrdinalIgnoreCase)) { $otherUser++; continue }
+        $tus = Get-PlUserTargetSid -Target $t
+        if ($tus -and (-not $script:Pl.IsAdmin -or -not (Test-PlUserHiveLoaded -Sid $tus))) { $otherUser++; continue }
         $want = Get-PlField $e 'verified'
         if ($null -eq $want) { $want = Get-PlField $e 'after' }
         if ($null -eq $want) { $notChecked++; continue }
@@ -11355,6 +11447,17 @@ function Get-PlCatalogTargetIndex {
     }
     return $script:PlStatic['TargetIndex']
 }
+function Get-PlCatalogTargetEntry {
+    param($Target)
+    $idx = Get-PlCatalogTargetIndex
+    $key = Get-PlTargetKey $Target
+    if ($idx.ContainsKey($key)) { return @{ Target = $idx[$key].Target; CheckId = [string]$idx[$key].CheckId } }
+    $twin = Get-PlHkcuTwin -Target $Target
+    if ($null -eq $twin) { return $null }
+    $tk = Get-PlTargetKey $twin
+    if (-not $idx.ContainsKey($tk)) { return $null }
+    return @{ Target = (New-PlUserTargetCopy -Target $idx[$tk].Target -Sid (Get-PlUserTargetSid -Target $Target)); CheckId = [string]$idx[$tk].CheckId }
+}
 function Get-PlDynAllowRules {
     if ($null -eq $script:PlStatic['DynAllow']) {
         $rules = New-Object System.Collections.Generic.List[object]
@@ -11373,8 +11476,12 @@ function Test-PlTargetAllowed {
     $kind = [string](Get-PlField $Target 'kind')
     if ($script:PlKnownKinds -notcontains $kind) { return @{ Allowed = $false; Reason = "Unknown target kind '$kind'"; Target = $Target; CheckId = '' } }
     try { $key = Get-PlTargetKey $Target } catch { return @{ Allowed = $false; Reason = $_.Exception.Message; Target = $Target; CheckId = '' } }
-    $idx = Get-PlCatalogTargetIndex
-    if ($idx.ContainsKey($key)) { return @{ Allowed = $true; Reason = 'Catalog setting'; Target = $idx[$key].Target; CheckId = $idx[$key].CheckId } }
+    $ce = Get-PlCatalogTargetEntry -Target $Target
+    if ($null -ne $ce) {
+        $why = 'Catalog setting'
+        if (Get-PlUserTargetSid -Target $Target) { $why = 'Catalog setting of a person signed in in another session' }
+        return @{ Allowed = $true; Reason = $why; Target = $ce.Target; CheckId = $ce.CheckId }
+    }
     if ($kind -eq 'Registry') {
         $path = [string](Get-PlField $Target 'path')
         $name = [string](Get-PlField $Target 'name')
@@ -11448,6 +11555,8 @@ function Get-PlPlanNote {
             if (-not $who) { $who = 'the current user' }
             $notes.Add('Per-user setting, applied to the settings of ' + $who + '.')
         }
+        $us = Get-PlUserTargetSid -Target $Target
+        if ($us) { $notes.Add('Per-user setting, applied to the settings of ' + (Get-PlSidAccountName -Sid $us) + ', who is signed in in another session.') }
     }
     if ($kind -eq 'MpPref' -or $kind -eq 'MpAsr') { $notes.Add('Tamper Protection or Intune/GPO can silently reject local Defender changes; the result is verified after applying.') }
     if ($kind -eq 'Share' -and $null -ne $Desired -and [string](Get-PlField $Desired 'State') -eq 'Absent') {
@@ -11525,12 +11634,12 @@ function Get-PlWeakeningNote {
     param($Target, $Before, $Desired, [string]$CheckId)
     if ($null -eq $Before -or $null -eq $Desired) { return '' }
     $kind = [string](Get-PlField $Target 'kind')
-    $idx = Get-PlCatalogTargetIndex
     $tk = Get-PlTargetKey $Target
     $ref = $null
-    if ($idx.ContainsKey($tk)) {
+    $ce = Get-PlCatalogTargetEntry -Target $Target
+    if ($null -ne $ce) {
         $ref = $Target
-        if (-not $CheckId) { $CheckId = [string]$idx[$tk].CheckId }
+        if (-not $CheckId) { $CheckId = [string]$ce.CheckId }
     }
     elseif ($kind -eq 'Registry') {
         $path = [string](Get-PlField $Target 'path'); $name = [string](Get-PlField $Target 'name')
@@ -12025,6 +12134,11 @@ function New-PlPlanFromJournal {
         if ($null -ne $jt) { $allowed = Test-PlTargetAllowed -Target $jt }
         $t = $allowed.Target
         if ($null -eq $t) { $left++; continue }
+        $us = [string](Get-PlField $e 'userSid' '')
+        if ($Mode -eq 'Restore' -and $allowed.Allowed -and $us -and (Test-PlUserTarget -Target $t) -and -not [string]::Equals($us, $hiveSid, [StringComparison]::OrdinalIgnoreCase) -and
+            $script:Pl.IsAdmin -and (Test-PlPersonSid -Sid $us) -and (Test-PlUserHiveLoaded -Sid $us)) {
+            $t = New-PlUserTargetCopy -Target $t -Sid $us
+        }
         if (-not $allowed.Allowed) { $block = 'Blocked: ' + $allowed.Reason }
         elseif (-not $r.Trusted) {
             $block = 'Journal integrity check failed at or before this line'
@@ -12055,11 +12169,17 @@ function New-PlPlanFromJournal {
         $res = [string](Get-PlField $e 'result' '')
         $ownEntry = ($own -and [bool]$r.Trusted -and [string]::Equals([string](Get-PlField $e 'computer' ''), [string](Get-PlOsInfo).ComputerName, [StringComparison]::OrdinalIgnoreCase))
         $skip = ''
-        $us = [string](Get-PlField $e 'userSid' '')
+        $tus = Get-PlUserTargetSid -Target $t
         if ($Mode -eq 'Restore' -and $us -and (Test-PlUserTarget -Target $t) -and -not [string]::Equals($us, $hiveSid, [StringComparison]::OrdinalIgnoreCase)) {
             $nowName = 'nobody, as nobody is signed in at the console'
             if ($hiveSid) { $nowName = Get-PlSidAccountName -Sid $hiveSid }
-            $skip = ('A per-user setting of {0}. Palisade now reads and writes those of {1}. Restore it while {0} is signed in at the console, or in the session of {0}' -f (Get-PlSidAccountName -Sid $us), $nowName)
+            $skip = ('A per-user setting of {0}. Palisade now reads and writes those of {1}. Restore it while {0} is signed in, with Palisade run elevated, or in the session of {0}' -f (Get-PlSidAccountName -Sid $us), $nowName)
+        }
+        elseif ($tus -and -not (Test-PlUserHiveLoaded -Sid $tus)) {
+            $skip = ('A per-user setting of {0}, who is not signed in on this PC now. Palisade changes it only while {0} is signed in' -f (Get-PlSidAccountName -Sid $tus))
+        }
+        elseif ($tus -and -not $script:Pl.IsAdmin -and -not [string]::Equals($tus, [string](Get-PlOsInfo).CurrentUserSid, [StringComparison]::OrdinalIgnoreCase)) {
+            $skip = ('A per-user setting of {0}. Run Palisade elevated to change the settings of another person' -f (Get-PlSidAccountName -Sid $tus))
         }
         elseif ($Mode -eq 'Restore' -and -not [bool](Get-PlField $e 'reversible' $true)) { $skip = 'Original change is not reversible' }
         elseif ($Mode -eq 'Restore' -and $res -eq 'Failed' -and -not [bool](Get-PlField $e 'changed' $false)) { $skip = 'Original change failed; nothing to restore' }
@@ -12286,6 +12406,7 @@ function Invoke-PlPlan {
             restoredFrom = $it.EntryId
         }
         if (Test-PlUserTarget -Target $t) { $entry['userSid'] = Get-PlUserHiveSid }
+        elseif (Get-PlUserTargetSid -Target $t) { $entry['userSid'] = Get-PlUserTargetSid -Target $t }
         try {
             $h = Add-PlJournalEntry -Entry $entry
             $records.Add([pscustomobject]@{ Line = 0; Trusted = $true; Entry = (ConvertFrom-PlJson -Json (ConvertTo-PlJson -InputObject $entry -Compress)); Hash = $h })
@@ -16865,7 +16986,7 @@ function Get-PlSnapshotEntries {
     Send-PlMessage -Type 'Progress' -Data @{ Text = 'Snapshot: catalog settings...' }
     foreach ($c in @((Get-PlCatalog).checks)) {
         $targets = @()
-        try { $targets = @(Get-PlCheckTargets -Check $c) } catch { continue }
+        try { $targets = @(Get-PlCheckTargets -Check $c -NoOtherUsers) } catch { continue }
         foreach ($t in $targets) {
             $kind = [string](Get-PlField $t 'kind')
             $v = '(unreadable)'
@@ -18033,6 +18154,8 @@ function Invoke-PlScan {
     }
     $done = 0
     Write-PlLog ('Scan started: {0} checks on {1} ({2} build {3}.{4}, {5}), elevated: {6}' -f $total, $os.ComputerName, $os.EditionId, $os.Build, $os.Ubr, $os.PSEdition, $script:Pl.IsAdmin)
+    $others = @(Get-PlOtherUserSids)
+    if ($others.Count -gt 0) { Write-PlLog ('Per-user settings are also judged for the people signed in in other sessions: ' + (@($others | ForEach-Object { Get-PlSidAccountName -Sid $_ }) -join ', ')) }
     $stopped = $false
     foreach ($c in $pre) {
         if (Test-PlStopRequested) { $stopped = $true; break }

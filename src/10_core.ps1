@@ -1470,6 +1470,146 @@ function Test-PlUserTarget {
     return ([string](Get-PlField $Target 'path') -match '^(?i)(?:HKCU|HKEY_CURRENT_USER):?\\')
 }
 
+function Get-PlUserTargetSid {
+    <#
+    .SYNOPSIS
+        Returns the SID of the person a registry target under HKU\<SID> belongs to, or '' for any other target
+        (1.29.0).
+    .DESCRIPTION
+        Such a target is the copy of a per-user setting for a person signed in in another session
+        (New-PlUserTargetCopy). Only the hives of people count: SIDs of local and domain accounts (S-1-5-21) and
+        of Microsoft Entra ID accounts (S-1-12-1), not their _Classes hives and not the service accounts.
+    .PARAMETER Target
+        The target definition: its kind plus the location fields of that kind.
+    #>
+    param($Target)
+    if ($null -eq $Target -or [string](Get-PlField $Target 'kind') -ne 'Registry') { return '' }
+    $m = [regex]::Match([string](Get-PlField $Target 'path'), '^(?i)(?:HKU|HKEY_USERS):?\\(S-1-(?:5-21|12-1)(?:-\d+)+)\\')
+    if ($m.Success) { return $m.Groups[1].Value.ToUpperInvariant() }
+    return ''
+}
+
+function Test-PlPersonSid {
+    <#
+    .SYNOPSIS
+        Returns $true for the SID of a person's account: local or domain (S-1-5-21) or Microsoft Entra ID (S-1-12-1).
+    .PARAMETER Sid
+        A SID in its text form.
+    #>
+    param([string]$Sid)
+    return ($Sid -match '^(?i)S-1-(?:5-21|12-1)(?:-\d+)+$')
+}
+
+function New-PlUserTargetCopy {
+    <#
+    .SYNOPSIS
+        Returns a copy of a per-user registry target that points at the hive of one person, HKU\<SID> (1.29.0).
+    .DESCRIPTION
+        The copy keeps every field of the catalog target; its path names the hive of that person instead of
+        HKCU, and userSid says whose it is. Reads and writes then go to that hive whoever Palisade runs as, and the
+        key of the copy (Get-PlTargetKey) differs from the key of the setting under HKCU.
+    .PARAMETER Target
+        A registry target under HKCU.
+    .PARAMETER Sid
+        The SID of the person.
+    #>
+    param($Target, [string]$Sid)
+    $sub = ([string](Get-PlField $Target 'path')) -replace '^(?i)(?:HKCU|HKEY_CURRENT_USER):?\\', ''
+    $h = (New-PlOrderedMap)
+    if ($Target -is [System.Collections.IDictionary]) { foreach ($k in @($Target.Keys)) { $h[[string]$k] = $Target[$k] } }
+    else { foreach ($pr in $Target.PSObject.Properties) { $h[$pr.Name] = $pr.Value } }
+    $h['path'] = 'HKU\' + $Sid.ToUpperInvariant() + '\' + $sub
+    $h['userSid'] = $Sid.ToUpperInvariant()
+    return [pscustomobject]$h
+}
+
+function Get-PlHkcuTwin {
+    <#
+    .SYNOPSIS
+        Returns the HKCU form of a per-user target under HKU\<SID>, for finding the catalog setting it copies, or
+        $null for any other target (1.29.0).
+    .PARAMETER Target
+        The target definition: its kind plus the location fields of that kind.
+    #>
+    param($Target)
+    $sid = Get-PlUserTargetSid -Target $Target
+    if (-not $sid) { return $null }
+    $sub = ([string](Get-PlField $Target 'path')) -replace '^(?i)(?:HKU|HKEY_USERS):?\\[^\\]+\\', ''
+    return [pscustomobject]@{ kind = 'Registry'; path = ('HKCU\' + $sub); name = [string](Get-PlField $Target 'name') }
+}
+
+function Test-PlUserHiveLoaded {
+    <#
+    .SYNOPSIS
+        Returns $true when the registry hive of an account is loaded under HKU, as it is while that person is
+        signed in.
+    .PARAMETER Sid
+        A SID in its text form.
+    #>
+    param([string]$Sid)
+    if (-not $Sid) { return $false }
+    foreach ($n in @(Get-PlRegSubKeyNames -Path 'HKU\')) { if ([string]::Equals([string]$n, $Sid, [StringComparison]::OrdinalIgnoreCase)) { return $true } }
+    return $false
+}
+
+function Get-PlShellOwnerSids {
+    <#
+    .SYNOPSIS
+        Returns the SID of the account of each Explorer process, in every session (1.29.0).
+    .DESCRIPTION
+        Throws when the processes cannot be listed. A process that ends while it is asked, or whose account
+        cannot be read, is left out.
+    #>
+    $out = New-Object System.Collections.Generic.List[string]
+    foreach ($p in @(Get-CimInstance -ClassName Win32_Process -Filter "Name = 'explorer.exe'" -OperationTimeoutSec $script:PlCimTimeoutSec -ErrorAction Stop)) {
+        $o = $null
+        try { $o = Invoke-CimMethod -InputObject $p -MethodName GetOwnerSid -OperationTimeoutSec $script:PlCimTimeoutSec -ErrorAction Stop } catch { continue }
+        if ([int]$o.ReturnValue -eq 0 -and $o.Sid) { $out.Add(([string]$o.Sid).ToUpperInvariant()) }
+    }
+    return $out.ToArray()
+}
+
+function Get-PlOtherUserSids {
+    <#
+    .SYNOPSIS
+        Returns the SIDs of the other people signed in on the PC, whose per-user settings Palisade judges and
+        changes besides those of the user it reads as HKCU (1.29.0).
+    .DESCRIPTION
+        A person counts as signed in while Explorer runs as them in a session (at the console, over Remote
+        Desktop, or switched away from) and their hive is loaded under HKU. Not counted: the user whose settings
+        Palisade reads as HKCU (Get-PlUserHiveSid), service accounts, and people with a shell other than Explorer.
+        Without elevation the hives of other people cannot be opened, so the list is empty. Read once per scan,
+        and once per task of the window, which starts with empty caches.
+    #>
+    if (-not $script:Pl.IsAdmin) { return @() }
+    $r = $null
+    try {
+        $r = Get-PlCachedValue -Key 'OtherUsers' -Fetch {
+            $mine = ''
+            if (-not (Test-PlNoUser)) { $mine = Get-PlUserHiveSid }
+            $loaded = (New-PlMap)
+            foreach ($n in @(Get-PlRegSubKeyNames -Path 'HKU\')) { $loaded[[string]$n] = $true }
+            $found = New-Object System.Collections.Generic.List[string]
+            $owners = @()
+            # Logged once: the list is kept, empty, for the rest of the scan.
+            try { $owners = @(Get-PlShellOwnerSids) }
+            catch { Write-PlLog ('The people signed in in other sessions could not be read: ' + $_.Exception.Message) 'Warn' }
+            foreach ($sid in $owners) {
+                $sid = ([string]$sid).ToUpperInvariant()
+                if (-not (Test-PlPersonSid -Sid $sid) -or -not $loaded.ContainsKey($sid)) { continue }
+                if ([string]::Equals($sid, $mine, [StringComparison]::OrdinalIgnoreCase) -or $found.Contains($sid)) { continue }
+                $found.Add($sid)
+            }
+            @{ Sids = [string[]]@($found | Sort-Object) }
+        }
+    }
+    catch {
+        Write-PlLog ('The people signed in in other sessions could not be read: ' + $_.Exception.Message) 'Warn'
+        return @()
+    }
+    return @($r.Sids)
+}
+
 function Get-PlNoUserText {
     <#
     .SYNOPSIS

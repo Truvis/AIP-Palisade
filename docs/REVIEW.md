@@ -4,6 +4,30 @@ Scope: every feature of Palisade 1.0 (then called Bulwark) and every combination
 
 Tags follow the project convention: [VERIFIED: source], [INFERENCE: basis], [ASSUMPTION: basis], [SPECULATION].
 
+## 1.29.0: the per-user settings of every person signed in
+
+Asked for: start 1.29.0 with the first item of the plan re-ranked for hardening and auditing: harden and audit every signed-in person, not only the console user.
+
+### What changed
+
+- R-296 (gap, since per-user checks). A per-user setting (`HKCU`) was judged and changed for one user: the console user when Palisade ran as another account, else the account it ran as. Anyone else signed in, in another session or over Remote Desktop, was neither judged nor hardened, and run as SYSTEM with nobody at the console, which is how a management tool runs it on a PC used over Remote Desktop, the 6 checks that are only per-user did not apply at all [VERIFIED: source of 1.28.2; its scan as SYSTEM on this PC, below].
+  - `Get-PlOtherUserSids` lists the other people signed in: the accounts Explorer runs as, in any session (`Get-PlShellOwnerSids`, `Win32_Process` and its `GetOwnerSid`), whose hive is loaded under `HKU`, apart from the user Palisade reads as `HKCU`. Only SIDs of people count, local or domain (`S-1-5-21`) and Microsoft Entra ID (`S-1-12-1`). Read once per scan or plan, and only when Palisade runs elevated, as the hives of other people cannot be opened without.
+  - `Get-PlCheckTargets` follows each per-user setting of a check with a copy for each of them (`New-PlUserTargetCopy`): the same catalog target, with its path in their hive, `HKU\<SID>\...`, and `userSid`. Every row, plan item and journal entry of a copy is then a setting of its own: a check fails when anyone's setting fails, the review lists one change per person, and its location names whose settings they are. Run as SYSTEM with nobody at the console, a check of per-user settings applies when someone is signed in over Remote Desktop.
+  - The journal records `userSid` for a copy too. The restore allowlist finds a copy by its `HKCU` form (`Get-PlCatalogTargetEntry`) and takes the catalog definition, copied to that person, so an edited journal cannot change it; a path under `HKU` that is not a copy of a catalog setting is refused, as before. A copy is restored while its person is signed in and Palisade runs elevated, and says so when not.
+  - An entry of 1.28.0 for the console user, restored while someone else is at the console, now goes back into the hive of the person it was changed for when they are signed in, in any session, and Palisade runs elevated. Before, only while they were the user Palisade read as `HKCU`.
+  - `PERS-DRIFT` compares a copy while its person is signed in and Palisade runs elevated; otherwise it counts as a setting of another user, not compared.
+  - `Open-PlRegKey` refuses to create a key under `HKU\<SID>` when that hive is not loaded, as when a person signs out between the review and the apply, instead of leaving it to Windows.
+  - A reference snapshot leaves the copies out (`Get-PlCheckTargets -NoOtherUsers`): it describes the PC, and the SIDs of this PC mean nothing on another.
+  - The scan log names the people whose per-user settings were judged besides the user read as `HKCU`.
+
+### Decided
+
+- **Signed in means Explorer runs as them and their hive is loaded.** A loaded hive alone would take in the accounts of services and scheduled tasks that run with a profile, whose settings protect no person. A person with another shell than Explorer is not seen; Explorer is the shell of a standard Windows sign-in.
+- **Still no `reg load` of the hive of someone who is not signed in**, for the reason 1.28.0 gives. Their per-user settings are judged at a scan while they are signed in.
+- **A copy is a target of its own, under `HKU\<SID>`, not the `HKCU` target with a person attached.** Reads and writes go to that hive whoever Palisade runs as, its key differs from the key under `HKCU`, so a plan, the switches of a row and the journal keep them apart without a new field in any of them, and a journal of 1.28.0 is read as it was.
+- **SYSTEM with people only over Remote Desktop**: 1.28.0 left their per-user settings alone, as picking one session would be a guess. Every one of them is judged now, so there is nothing to pick. The per-user places where programs start (`PERS-RUNKEYS`, `PERS-ASEP`, `PERS-COM`) are still read for one user; reading them for every signed-in person is detection work for a later release, and those checks keep naming who was not read.
+- **A plan reads who is signed in when it is made**, as every task of the window starts with empty caches. A review can then list a change for someone who signed in after the scan, named in its location, and leaves out someone who signed out; the window's rows show them after the next scan or Check again.
+
 ## 1.28.2: a per-user COM class that names the machine's own server is not a hijack
 
 Asked for: push, merge and keep going after 1.28.1, whose test found it.
