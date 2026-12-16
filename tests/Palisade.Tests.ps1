@@ -1970,6 +1970,9 @@ Describe 'Reads that fail are said, never taken as safe (1.13.0)' {
             Add-PlRegUnread -Path 'HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\DefenderAgentScan.exe' -ErrorRecord $null
             New-PlInvItem -Kind 'Persistence' -Name 'x'
         }
+        # The note on the other profiles of the PC has its own tests (1.28.0); here it would depend on the test PC,
+        # which may have another profile, such as the ADMIN_ account of Administrator protection (1.30.0).
+        Mock Add-PlOtherUsersNote { return }
         $null = @(Get-PlInventory -Only @('Persistence'))
         $script:Pl.ReadFor | Should -BeNullOrEmpty -Because 'the inventory sets it back after each part'
         @($script:Pl.InvErrors.Keys) | Should -Be @('PERS-ASEP')

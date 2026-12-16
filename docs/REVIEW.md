@@ -27,7 +27,24 @@ Asked for: add Intel AMT to the checks. A security risk register had listed it f
 
 ### Checked
 
-On the Windows 11 test PC: Windows 11 Enterprise 26H2, build 26300.10251. It is a QEMU VM with no Intel ME.
+On the Windows 11 test PC: Windows 11 Enterprise 26H2, build 26300.10251. It is a QEMU VM with no Intel ME. This session ran without elevation: Claude Code was no longer running as an administrator.
+
+- `tools/build.py` on the code of this version: exit 0, 633 checks, 686 functions and 0 findings from every check and harness. The two builds have the same syntax tree (661,554 nodes); doccheck 0 findings. `tests/combo_harness.py`: 407,176 combinations, 292,496 round trips, 0 problems.
+- The new Pester tests, in Windows PowerShell 5.1 and PowerShell 7.7.1 (7 tests):
+  - N/A with its reason without the Intel software.
+  - Fail with LMS Automatic and running, and the change it offers.
+  - Pass with LMS disabled and nothing listening.
+  - Fail, naming the program, when something listens while LMS is disabled.
+  - Pass without LMS when nothing listens, and Error when the ports cannot be read.
+  - How the Intel software is found, including when a read fails.
+  - The listener lines, read once per scan.
+  - Also, the test that names what a check needs now includes `PLAT-AMT`. The suites that take every program as installed also take the Intel software as installed.
+  - The first run of the presence test failed, through a mistake of the test: a mock with a parameter filter wins over a later one without, so LMS stayed "installed". Each mock now reads a variable.
+- Live, without elevation, in Windows PowerShell 5.1 and PowerShell 7.7.1, with the build of this version:
+  - As the PC is, the check is N/A with its reason. `Test-PlIntelAmtPresent` took 1,500 ms in a new 5.1 process, most of it the first CIM call, and 559 ms in 7.7.1.
+  - A PowerShell process listening on 127.0.0.1:16992 made the check apply. The LMS row passed as not installed, and the check failed, naming `TCP 16992 on 127.0.0.1 (powershell, PID ...)`.
+  - With the listener stopped, the check was N/A again, and nothing was left listening.
+- Not run, for want of elevation: disabling and restoring LMS on the PC itself, and the elevated Pester runs and scans. The write goes through the service provider that `NET-SSDP` and the other service checks use. The Pester suites and the combination harness cover planning, harden, restore and replay of the new target.
 
 ## 1.29.1: search for several checks at once
 
