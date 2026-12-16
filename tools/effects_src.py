@@ -82,6 +82,8 @@ U_UAC = 'https://learn.microsoft.com/en-us/windows/security/application-security
 U_NTLMSRV = ('https://learn.microsoft.com/en-us/previous-versions/windows/it-pro/windows-10/security/threat-protection/'
              'security-policy-settings/network-security-minimum-session-security-for-ntlm-ssp-based-including-secure-rpc-servers')
 
+U_AMTGUIDE = 'https://cdrdv2-public.intel.com/841935/intc-sa-00075_mitigation_guide-r1.2.pdf'
+
 VERIFIED, INFERENCE = 'VERIFIED', 'INFERENCE'
 NOTES = {}
 
@@ -336,6 +338,9 @@ V('NET-SSDP', 'Stops and disables the SSDP Discovery and UPnP Device Host servic
 I('NET-TEREDO', 'Turns the Teredo IPv6 tunnel off.',
   'IPv6 over Teredo stops. A PC with native IPv6, or none, is not affected; peer-to-peer programs and games that relied on Teredo may connect less well.',
   'https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-admx-tcpip')
+V('PLAT-AMT', 'Stops and disables the Intel LMS service (Local Management Service), and checks that nothing else listens on the Intel AMT ports.',
+  'Programs on this PC that manage Intel AMT through LMS stop working, such as Intel SCS (ACUConfig) and vPro management agents, and AMT can no longer be unprovisioned with them: do that first. Remote management through a provisioned AMT does not pass through Windows and goes on. An Intel software or driver update can install or enable LMS again.',
+  U_AMTGUIDE)
 V('PLAT-SBOPTOUT', 'Removes the opt-out from the automatic update of the Secure Boot certificates (HighConfidenceOptOut).',
   'Windows Update may then write the 2023 certificates to the Secure Boot variables of the firmware as its rollout reaches this PC; that firmware change cannot be undone from Windows. Restoring from the journal only puts the opt-out back.',
   U_SBKEYS)

@@ -4,6 +4,31 @@ Scope: every feature of Palisade 1.0 (then called Bulwark) and every combination
 
 Tags follow the project convention: [VERIFIED: source], [INFERENCE: basis], [ASSUMPTION: basis], [SPECULATION].
 
+## 1.30.0: Intel AMT
+
+Asked for: add Intel AMT to the checks. A security risk register had listed it for one PC: its management stack was listening there, and nobody knew whether AMT was provisioned.
+
+### What changed
+
+- R-298 (coverage). Palisade had no check for Intel AMT. On Intel vPro PCs, AMT is a remote management channel in the firmware. It works below Windows, where antivirus and Windows logging do not see it. LMS (Intel Management and Security Application Local Management Service) is the Windows service that lets programs on the PC reach it. INTEL-SA-00075 (CVE-2017-5689) describes two flaws. Through a provisioned AMT, a network attacker could gain system privileges. Through LMS, a local user without rights could provision AMT features and gain privileges. Intel's mitigation guide for the advisory gives three steps: unprovision AMT with the tool that provisioned it, disable LMS (`sc config LMS start=disabled`), and confirm that nothing listens on the AMT ports 16992 to 16995, 623 and 664. [VERIFIED: Intel INTEL-SA-00075 mitigation guide, revision 1.2]
+  - The new check `PLAT-AMT` (Platform & Boot Integrity, Medium) has one setting: LMS Disabled and stopped. It is in Strict, so also in Developer workstation, Small office and High security.
+  - It applies where Windows can reach AMT (`Test-PlIntelAmtPresent`): when LMS is installed, an Intel Management Engine Interface device is present (`Win32_PnPEntity`), or something listens on an AMT port. Elsewhere it is N/A and says so. That covers AMD PCs, virtual machines and Intel PCs without the Management Engine software.
+  - Once the LMS setting passes, `Get-PlAmtRuntime` makes the guide's last check: it reads the TCP listeners and UDP endpoints on the six ports (`Get-PlAmtListeners`, once per scan). The check fails when something is listening, and the detail names the port, the address and the process. When nothing listens, the detail says that the provisioning state cannot be read from Windows, and where to look for it: the MEBx or the firmware setup.
+  - Harden disables and stops LMS through the service provider, with a journal entry, so restore puts the start type back. Revert to default writes Automatic.
+
+### Decided
+
+- **LMS, not AMT itself.** Windows cannot unprovision AMT or turn it off. That is done in the MEBx, in the firmware setup, or with Intel's tools, such as `ACUConfig.exe UnConfigure`, and those tools need LMS running. So Palisade takes Intel's second step and confirms the third. The first step is in the side effects and in "Before you apply": unprovision a provisioned AMT before applying this. [VERIFIED: the guide, "Step 2"]
+- **The provisioning state is not read.** From Windows, AMT tells its control mode over WS-Management only after local administrator credentials have been obtained from it, or through the MEI driver in Intel's own protocol. Neither could be tested on the test PCs, which have no Intel ME, and a wrong answer here would be a false pass on the one question that matters. The detail says the state is unknown and where to look. [INFERENCE]
+- **The listeners decide, not only the service.** A disabled LMS keeps running until it is stopped, and other programs do what LMS does. The guide names MicroLMS, which is part of MeshCentral. [VERIFIED: the guide, "What are alternate LMS"]
+- **A read that failed does not make the check N/A.** If neither the devices nor the ports can be read, the check is evaluated, and the error shows.
+- **Strict, not Essential.** Disabling LMS stops local AMT management that some organizations use, such as Intel SCS and vPro management agents. Such management is rare on home and small-office PCs.
+- **Revert to default writes Automatic.** That is the start type the Intel installer gives LMS [INFERENCE]. Windows itself has no default for a service it does not ship.
+
+### Checked
+
+On the Windows 11 test PC: Windows 11 Enterprise 26H2, build 26300.10251. It is a QEMU VM with no Intel ME.
+
 ## 1.29.1: search for several checks at once
 
 Asked for: a way to search for check ids and quickly turn their settings on and off, after checking a security risk register against the catalog: the register's Windows items map to about a dozen check ids.

@@ -1334,6 +1334,85 @@ function Test-PlMdeOnboarded {
     return [bool]$info
 }
 
+# The ports that Intel's mitigation guide for INTEL-SA-00075 looks at to confirm that LMS, and programs that do the
+# same (MicroLMS of MeshCentral, for one), no longer listen: 16992 to 16995, 623 and 664 (1.30.0).
+$script:PlAmtPorts = @(16992, 16993, 16994, 16995, 623, 664)
+
+function Get-PlAmtListeners {
+    <#
+    .SYNOPSIS
+        Lists what listens on the ports of Intel AMT on this PC, read once per scan.
+    .DESCRIPTION
+        TCP listeners and UDP endpoints on the ports in $script:PlAmtPorts. Returns an object whose Lines hold one line
+        per protocol, port and process, such as "TCP 16992 on 127.0.0.1 (LMS, PID 4242)", ordered by port. Throws when
+        the endpoints cannot be read.
+    #>
+    return (Get-PlCachedValue -Key 'AmtListeners' -Fetch {
+            $found = New-Object System.Collections.Generic.List[object]
+            foreach ($ep in @(Get-NetTCPConnection -State Listen -ErrorAction Stop)) {
+                if ($script:PlAmtPorts -contains [int]$ep.LocalPort) { $found.Add([pscustomobject]@{ Proto = 'TCP'; Port = [int]$ep.LocalPort; ProcId = [int]$ep.OwningProcess; Address = [string]$ep.LocalAddress }) }
+            }
+            foreach ($ep in @(Get-NetUDPEndpoint -ErrorAction Stop)) {
+                if ($script:PlAmtPorts -contains [int]$ep.LocalPort) { $found.Add([pscustomobject]@{ Proto = 'UDP'; Port = [int]$ep.LocalPort; ProcId = [int]$ep.OwningProcess; Address = [string]$ep.LocalAddress }) }
+            }
+            $lines = New-Object System.Collections.Generic.List[string]
+            foreach ($g in @($found | Group-Object -Property Port, Proto, ProcId | Sort-Object -Property { [int]$_.Group[0].Port }, { [string]$_.Group[0].Proto })) {
+                $first = $g.Group[0]
+                $addrs = @($g.Group | ForEach-Object { [string]$_.Address } | Select-Object -Unique)
+                $proc = Get-Process -Id $first.ProcId -ErrorAction SilentlyContinue
+                $pname = 'process'
+                if ($null -ne $proc) { $pname = [string]$proc.ProcessName }
+                $lines.Add(('{0} {1} on {2} ({3}, PID {4})' -f $first.Proto, $first.Port, ($addrs -join ', '), $pname, $first.ProcId))
+            }
+            [pscustomobject]@{ Lines = $lines.ToArray() }
+        })
+}
+
+function Test-PlIntelAmtPresent {
+    <#
+    .SYNOPSIS
+        Returns $true when Windows on this PC can reach Intel AMT: the LMS service is installed, an Intel Management
+        Engine Interface (MEI) device is present, or something listens on an Intel AMT port.
+    .DESCRIPTION
+        LMS (Intel Management and Security Application Local Management Service) passes local traffic on the AMT ports
+        to the firmware through the MEI driver, as Intel's mitigation guide for INTEL-SA-00075 describes it. AMD PCs,
+        virtual machines and Intel PCs without the Management Engine software have none of the three. When neither the
+        devices nor the ports can be read, the check is evaluated, so that the reading error shows (Get-PlAmtRuntime).
+    #>
+    if (Test-PlServiceInstalled -Name 'LMS') { return $true }
+    $unread = $false
+    try {
+        $mei = Get-PlCachedValue -Key 'IntelMei' -Fetch { @(Get-CimInstance -ClassName Win32_PnPEntity -Filter "Name LIKE '%Management Engine Interface%'" -OperationTimeoutSec $script:PlCimTimeoutSec -ErrorAction Stop).Count }
+        if ([int]$mei -gt 0) { return $true }
+    }
+    catch {
+        Write-PlLog ('The Intel Management Engine Interface device could not be looked for: ' + $_.Exception.Message) 'Warn'
+        $unread = $true
+    }
+    try { return (@((Get-PlAmtListeners).Lines).Count -gt 0) }
+    catch { return $unread }
+}
+
+function Get-PlAmtRuntime {
+    <#
+    .SYNOPSIS
+        Confirms, once LMS is off or not installed, what Intel's mitigation guide for INTEL-SA-00075 confirms: that
+        nothing listens on the Intel AMT ports.
+    .DESCRIPTION
+        A disabled LMS still runs until it is stopped, and other programs do what it does (MicroLMS of MeshCentral, for
+        one), so the listeners decide. Whether AMT is provisioned in the firmware cannot be read from Windows; the
+        detail says where to look.
+    .PARAMETER Check
+        The catalog check, as parsed from the embedded catalog JSON.
+    #>
+    param($Check)
+    $note = 'Whether Intel AMT is provisioned in the firmware cannot be read from Windows: look in the Intel MEBx (Ctrl+P at startup on many PCs) or the firmware setup, or ask whoever set the PC up. A provisioned AMT answers on the network below Windows whatever LMS does; unprovision it with the tool that provisioned it, or turn it off in the firmware setup.'
+    try { $lines = @((Get-PlAmtListeners).Lines) }
+    catch { return @{ Status = 'Error'; Detail = ('The listening ports could not be read: {0} {1}' -f $_.Exception.Message, $note) } }
+    if ($lines.Count -gt 0) { return @{ Status = 'Fail'; Detail = ('Listening on an Intel AMT port: {0}. {1}' -f ($lines -join '; '), $note) } }
+    return @{ Status = 'Pass'; Detail = ('Nothing listens on the Intel AMT ports (TCP and UDP 16992 to 16995, 623 and 664). ' + $note) }
+}
+
 function Test-PlPwsh7Installed {
     <#
     .SYNOPSIS

@@ -1,6 +1,6 @@
 # Palisade risk catalog
 
-Palisade 1.29.1. 632 checks across 17 categories. Severity reflects the risk of the insecure state; Impact reflects the likelihood that the recommended setting breaks something. Technique IDs are validated against MITRE Enterprise ATT&CK v20.1.
+Palisade 1.30.0. 633 checks across 17 categories. Severity reflects the risk of the insecure state; Impact reflects the likelihood that the recommended setting breaks something. Technique IDs are validated against MITRE Enterprise ATT&CK v20.1.
 
 | Category | Checks |
 |---|---|
@@ -15,7 +15,7 @@ Palisade 1.29.1. 632 checks across 17 categories. Severity reflects the risk of 
 | Privilege & UAC | 17 |
 | Execution & Content Trust | 26 |
 | Logging & Visibility | 28 |
-| Platform & Boot Integrity | 17 |
+| Platform & Boot Integrity | 18 |
 | Data Protection | 6 |
 | Security Service Integrity | 7 |
 | Persistence & Tampering Indicators | 38 |
@@ -4252,6 +4252,7 @@ Palisade 1.29.1. 632 checks across 17 categories. Severity reflects the risk of 
 | PLAT-SPECEXEC | High | Spectre/Meltdown kernel mitigations not disabled | T1212, T1068 | FeatureSettingsOverride bits 0 and 1 clear (or the values absent) | Absent: mitigations on for client Windows | None |  |
 | PLAT-SECSVC | Medium | Configured VBS security services are running | T1068, T1014, T1542 | Every service from 3 to 7 in SecurityServicesConfigured is also in SecurityServicesRunning (Credential Guard and memory integrity have checks of their own) | None configured on most PCs | None |  |
 | PLAT-BLPIN | Medium | BitLocker asks for a PIN before Windows starts (TPM+PIN) | T1006, T1200 | OS drive has a TPM And PIN (or TPM And PIN And Startup Key) protector | TPM only | None |  |
+| PLAT-AMT | Medium | Intel AMT local management service (LMS) off | T1068, T1219, T1542.002 | LMS Disabled and stopped, nothing listening on the Intel AMT ports (16992 to 16995, 623, 664); AMT unprovisioned first where it is provisioned | Installed with the Intel Management Engine software: Automatic, running | Low | Strict |
 
 ### PLAT-SECUREBOOT - UEFI Secure Boot enabled
 
@@ -4562,6 +4563,27 @@ Palisade 1.29.1. 632 checks across 17 categories. Severity reflects the risk of 
 - https://learn.microsoft.com/en-us/windows/win32/secprov/getkeyprotectors-win32-encryptablevolume
 - https://attack.mitre.org/techniques/T1006/
 - https://attack.mitre.org/techniques/T1200/
+
+### PLAT-AMT - Intel AMT local management service (LMS) off
+
+**Risk.** Intel AMT on vPro PCs is a remote management channel in the firmware that works below Windows, out of sight of antivirus and Windows logging. LMS lets programs on the PC reach it; through LMS the flaws of INTEL-SA-00075 let a local user without rights provision AMT features and gain privileges through them. Intel tells owners to unprovision AMT, then disable LMS and confirm that nothing listens on the AMT ports.
+
+**What it does.** Stops and disables the Intel LMS service (Local Management Service), and checks that nothing else listens on the Intel AMT ports.
+
+**Side effects (verified).** Programs on this PC that manage Intel AMT through LMS stop working, such as Intel SCS (ACUConfig) and vPro management agents, and AMT can no longer be unprovisioned with them: do that first. Remote management through a provisioned AMT does not pass through Windows and goes on. An Intel software or driver update can install or enable LMS again.
+
+- https://cdrdv2-public.intel.com/841935/intc-sa-00075_mitigation_guide-r1.2.pdf
+
+**Impact (Low).** Programs on this PC that manage AMT through LMS stop working, such as Intel SCS (ACUConfig) and vPro management agents. Unprovision a provisioned AMT before applying this: the unprovisioning tools need LMS. An Intel software or driver update can install or enable LMS again.
+
+**ATT&CK:** T1068 Exploitation for Privilege Escalation; T1219 Remote Access Tools; T1542.002 Component Firmware
+
+**Basis:** VERIFIED: Intel INTEL-SA-00075 mitigation guide (unprovision first, then sc config LMS start=disabled; LMS listens on 16992 to 16995, 623 and 664 and passes the traffic to the firmware through the MEI driver; confirm with netstat that nothing listens on those ports; reinstalling the Intel software can bring LMS back); INFERENCE: LMS installed as Automatic, and the device name Intel(R) Management Engine Interface
+- https://www.intel.com/content/www/us/en/security-center/advisory/intel-sa-00075.html
+- https://cdrdv2-public.intel.com/841935/intc-sa-00075_mitigation_guide-r1.2.pdf
+- https://attack.mitre.org/techniques/T1068/
+- https://attack.mitre.org/techniques/T1219/
+- https://attack.mitre.org/techniques/T1542/002/
 
 ## Data Protection
 

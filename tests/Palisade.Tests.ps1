@@ -3262,7 +3262,7 @@ Describe 'What a check needs that this Windows 10 may not have: N/A with the rea
         Mock Get-PlMpStatus { [pscustomobject]@{ AMRunningMode = 'Normal' } }
         Mock Get-PlMissingMpPrefs { @() }
         Mock Test-PlServiceInstalled { $true }
-        foreach ($fn in @('Test-PlOfficeInstalled', 'Test-PlPwsh7Installed', 'Test-PlEdgeInstalled', 'Test-PlMdeOnboarded', 'Test-PlWslStoreInstalled', 'Test-PlChromeInstalled')) { Mock $fn { $true } }
+        foreach ($fn in @('Test-PlOfficeInstalled', 'Test-PlPwsh7Installed', 'Test-PlEdgeInstalled', 'Test-PlMdeOnboarded', 'Test-PlWslStoreInstalled', 'Test-PlChromeInstalled', 'Test-PlIntelAmtPresent')) { Mock $fn { $true } }
         $checks = @((Get-PlCatalog).checks)
         $na = 0
         foreach ($b in $script:W10) {
@@ -3292,6 +3292,7 @@ Describe 'What a check needs that this Windows 10 may not have: N/A with the rea
         @{ Id = 'EXEC-WSLLEGACY'; Fn = 'Test-PlWslStoreInstalled'; Text = 'WSL from the Microsoft Store is not installed on this PC*' }
         @{ Id = 'EXEC-EDGEEXT'; Fn = 'Test-PlEdgeInstalled'; Text = 'Microsoft Edge is not installed on this PC*' }
         @{ Id = 'EXEC-CHROMEEXT'; Fn = 'Test-PlChromeInstalled'; Text = 'Google Chrome is not installed on this PC.' }
+        @{ Id = 'PLAT-AMT'; Fn = 'Test-PlIntelAmtPresent'; Text = 'This PC has no Intel Management Engine Interface device, no LMS service and nothing listening on the Intel AMT ports*' }
     ) {
         param($Id, $Fn, $Text)
         $script:NewOs = [pscustomobject]@{ Build = 19045; Ubr = 6466; Family = 'Enterprise'; EditionId = 'Enterprise'; DomainJoined = $true; EntraJoined = $false; MdmEnrolled = $false; FactErrors = ''; IsAdmin = $true; ProductType = 1 }
@@ -3468,7 +3469,7 @@ Describe 'What a check needs that this Windows 11 may not have: N/A with the rea
         Mock Get-PlMpStatus { [pscustomobject]@{ AMRunningMode = 'Normal' } }
         Mock Get-PlMissingMpPrefs { @() }
         Mock Test-PlServiceInstalled { $true }
-        foreach ($fn in @('Test-PlOfficeInstalled', 'Test-PlPwsh7Installed', 'Test-PlEdgeInstalled', 'Test-PlMdeOnboarded', 'Test-PlWslStoreInstalled', 'Test-PlRecallInstalled', 'Test-PlChromeInstalled')) { Mock $fn { $true } }
+        foreach ($fn in @('Test-PlOfficeInstalled', 'Test-PlPwsh7Installed', 'Test-PlEdgeInstalled', 'Test-PlMdeOnboarded', 'Test-PlWslStoreInstalled', 'Test-PlRecallInstalled', 'Test-PlChromeInstalled', 'Test-PlIntelAmtPresent')) { Mock $fn { $true } }
         $checks = @((Get-PlCatalog).checks)
         $na = 0
         $seen = @{}
@@ -4338,6 +4339,104 @@ Describe 'Searching for several checks at once (1.29.1)' {
         $terms.Count | Should -Be 11
         $found = @(@((Get-PlCatalog).checks) | Where-Object { Test-PlSearchMatch -Text ([string]$_.id) -Terms $terms } | ForEach-Object { [string]$_.id } | Sort-Object)
         $found | Should -Be @($terms | Sort-Object)
+    }
+}
+Describe 'Intel AMT and its local management service, LMS (1.30.0)' -Tag 'Windows' -Skip:($env:OS -ne 'Windows_NT') {
+    BeforeEach {
+        Clear-PlCache
+        Mock Write-PlLog { return }
+    }
+    AfterAll { Clear-PlCache }
+    It 'is N/A, and says why, on a PC without the Intel Management Engine software' {
+        Mock Test-PlIntelAmtPresent { $false }
+        $r = Invoke-PlCheck -Check (Get-PlCheckById 'PLAT-AMT') -Inventory $null
+        $r.Status | Should -Be 'N/A'
+        $r.Current | Should -BeLike 'This PC has no Intel Management Engine Interface device, no LMS service and nothing listening on the Intel AMT ports*'
+    }
+    It 'fails while LMS starts automatically and runs, and offers to disable and stop it' {
+        Mock Test-PlIntelAmtPresent { $true }
+        Mock Get-PlServiceState { [pscustomobject]@{ Exists = $true; Start = 'Automatic'; Status = 'Running' } }
+        Mock Get-PlAmtListeners { [pscustomobject]@{ Lines = @('TCP 16992 on 127.0.0.1 (LMS, PID 4242)') } }
+        $r = Invoke-PlCheck -Check (Get-PlCheckById 'PLAT-AMT') -Inventory $null
+        $r.Status | Should -Be 'Fail'
+        $r.Current | Should -BeExactly 'Automatic / Running'
+        $r.CanHarden | Should -BeTrue
+        @($r.Targets)[0].Recommended | Should -BeExactly 'Disabled / Stopped'
+        @($r.Targets)[0].ToRec | Should -BeTrue
+    }
+    It 'passes once LMS is disabled and nothing listens on the AMT ports, and says that provisioning cannot be seen from Windows' {
+        Mock Test-PlIntelAmtPresent { $true }
+        Mock Get-PlServiceState { [pscustomobject]@{ Exists = $true; Start = 'Disabled'; Status = 'Stopped' } }
+        Mock Get-PlAmtListeners { [pscustomobject]@{ Lines = @() } }
+        $r = Invoke-PlCheck -Check (Get-PlCheckById 'PLAT-AMT') -Inventory $null
+        $r.Status | Should -Be 'Pass'
+        $r.Detail | Should -BeLike '*Runtime: Nothing listens on the Intel AMT ports (TCP and UDP 16992 to 16995, 623 and 664).*'
+        $r.Detail | Should -BeLike '*Whether Intel AMT is provisioned in the firmware cannot be read from Windows*'
+    }
+    It 'fails when LMS is disabled but a program still listens on an AMT port, and names it' {
+        Mock Test-PlIntelAmtPresent { $true }
+        Mock Get-PlServiceState { [pscustomobject]@{ Exists = $true; Start = 'Disabled'; Status = 'Stopped' } }
+        Mock Get-PlAmtListeners { [pscustomobject]@{ Lines = @('TCP 16992 on 127.0.0.1 (MeshAgent, PID 77)', 'TCP 16993 on 127.0.0.1 (MeshAgent, PID 77)') } }
+        $r = Invoke-PlCheck -Check (Get-PlCheckById 'PLAT-AMT') -Inventory $null
+        $r.Status | Should -Be 'Fail'
+        $r.Detail | Should -BeLike '*Listening on an Intel AMT port: TCP 16992 on 127.0.0.1 (MeshAgent, PID 77); TCP 16993 on 127.0.0.1 (MeshAgent, PID 77).*'
+    }
+    It 'passes without LMS when nothing listens, and is an error when the ports cannot be read' {
+        Mock Test-PlIntelAmtPresent { $true }
+        Mock Get-PlServiceState { [pscustomobject]@{ Exists = $false; Start = $null; Status = $null } }
+        Mock Get-PlAmtListeners { [pscustomobject]@{ Lines = @() } }
+        $r = Invoke-PlCheck -Check (Get-PlCheckById 'PLAT-AMT') -Inventory $null
+        $r.Status | Should -Be 'Pass'
+        $r.Current | Should -BeExactly '(not installed)'
+        Mock Get-PlAmtListeners { throw 'Access is denied.' }
+        $r = Invoke-PlCheck -Check (Get-PlCheckById 'PLAT-AMT') -Inventory $null
+        $r.Status | Should -Be 'Error'
+        $r.Detail | Should -BeLike '*The listening ports could not be read: Access is denied. Whether Intel AMT is provisioned*'
+    }
+    It 'finds the Intel software through the LMS service, the MEI device or a listener, and checks what it could not read' {
+        # Each mock reads a variable, as a mock with a parameter filter would win over a later one without.
+        $script:AmtLms = $true; $script:AmtMei = 'throw'; $script:AmtPorts = @()
+        Mock Test-PlServiceInstalled { $script:AmtLms } -ParameterFilter { $Name -eq 'LMS' }
+        Mock Get-CimInstance {
+            if ($script:AmtMei -eq 'throw') { throw 'The RPC server is unavailable.' }
+            if ($script:AmtMei -eq 'one') { [pscustomobject]@{ Name = 'Intel(R) Management Engine Interface #1' } }
+        } -ParameterFilter { $ClassName -eq 'Win32_PnPEntity' -and $Filter -eq "Name LIKE '%Management Engine Interface%'" }
+        Mock Get-PlAmtListeners {
+            if ($script:AmtPorts -eq 'throw') { throw 'Access is denied.' }
+            [pscustomobject]@{ Lines = @($script:AmtPorts) }
+        }
+        Test-PlIntelAmtPresent | Should -BeTrue
+        Should -Invoke Get-CimInstance -Times 0 -Exactly
+        $script:AmtLms = $false; $script:AmtMei = 'one'
+        Test-PlIntelAmtPresent | Should -BeTrue
+        Clear-PlCache
+        $script:AmtMei = 'none'
+        Test-PlIntelAmtPresent | Should -BeFalse
+        $script:AmtPorts = @('TCP 16992 on 0.0.0.0 (MeshAgent, PID 77)')
+        Test-PlIntelAmtPresent | Should -BeTrue
+        Clear-PlCache
+        $script:AmtMei = 'throw'; $script:AmtPorts = @()
+        Test-PlIntelAmtPresent | Should -BeFalse -Because 'the ports were read, and nothing listens'
+        $script:AmtPorts = 'throw'
+        Test-PlIntelAmtPresent | Should -BeTrue -Because 'what could not be read is shown by the check, not hidden as N/A'
+        Should -Invoke Write-PlLog -ParameterFilter { $Message -like '*Management Engine Interface device could not be looked for: The RPC server is unavailable.' }
+    }
+    It 'lists what listens on the AMT ports once per scan, one line per port, protocol and process, in port order' {
+        Mock Get-NetTCPConnection { @(
+                [pscustomobject]@{ LocalAddress = '127.0.0.1'; LocalPort = 16992; OwningProcess = 4242 }
+                [pscustomobject]@{ LocalAddress = '::1'; LocalPort = 16992; OwningProcess = 4242 }
+                [pscustomobject]@{ LocalAddress = '127.0.0.1'; LocalPort = 16993; OwningProcess = 4242 }
+                [pscustomobject]@{ LocalAddress = '0.0.0.0'; LocalPort = 445; OwningProcess = 4 }) }
+        Mock Get-NetUDPEndpoint { @(
+                [pscustomobject]@{ LocalAddress = '0.0.0.0'; LocalPort = 623; OwningProcess = 900 }
+                [pscustomobject]@{ LocalAddress = '0.0.0.0'; LocalPort = 5353; OwningProcess = 900 }) }
+        Mock Get-Process { [pscustomobject]@{ ProcessName = 'LMS' } } -ParameterFilter { $Id -contains 4242 }
+        Mock Get-Process { return } -ParameterFilter { $Id -contains 900 }
+        @((Get-PlAmtListeners).Lines) | Should -Be @('UDP 623 on 0.0.0.0 (process, PID 900)', 'TCP 16992 on 127.0.0.1, ::1 (LMS, PID 4242)', 'TCP 16993 on 127.0.0.1 (LMS, PID 4242)')
+        Should -Invoke Get-NetTCPConnection -Times 1 -Exactly -ParameterFilter { $State -contains 'Listen' }
+        $null = Get-PlAmtListeners
+        Should -Invoke Get-NetTCPConnection -Times 1 -Exactly
+        Should -Invoke Get-NetUDPEndpoint -Times 1 -Exactly
     }
 }
 

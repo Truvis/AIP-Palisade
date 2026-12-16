@@ -118,10 +118,12 @@ Describe 'Every catalog check through plan, apply, verify, journal, restore and 
         }
         # The programs and services a check needs are taken as installed, and the Defender of the test PC as having
         # every setting: this suite is about writing and restoring, and Palisade.Tests.ps1 covers the conditions.
-        foreach ($fn in @('Test-PlOfficeInstalled', 'Test-PlPwsh7Installed', 'Test-PlEdgeInstalled', 'Test-PlWslStoreInstalled', 'Test-PlMdeOnboarded', 'Test-PlServiceInstalled', 'Test-PlRecallInstalled', 'Test-PlChromeInstalled')) { Mock $fn { $true } }
+        foreach ($fn in @('Test-PlOfficeInstalled', 'Test-PlPwsh7Installed', 'Test-PlEdgeInstalled', 'Test-PlWslStoreInstalled', 'Test-PlMdeOnboarded', 'Test-PlServiceInstalled', 'Test-PlRecallInstalled', 'Test-PlChromeInstalled', 'Test-PlIntelAmtPresent')) { Mock $fn { $true } }
         Mock Get-PlMissingMpPrefs { @() }
         Mock Get-PlRunningDependents { @() }
         Mock Get-PlDeviceGuard { [pscustomobject]@{ SecurityServicesRunning = @(1, 2); VirtualizationBasedSecurityStatus = 2 } }
+        # Nothing listens on the Intel AMT ports (PLAT-AMT), whatever runs on the test PC.
+        Mock Get-PlAmtListeners { [pscustomobject]@{ Lines = @() } }
 
         Mock Get-PlRegState { Read-TestState -Key ('Registry|' + $Path + '|' + $Name) -Kind 'Registry' }
         Mock Set-PlRegState {
