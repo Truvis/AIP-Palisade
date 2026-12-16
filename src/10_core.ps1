@@ -1470,6 +1470,52 @@ function Test-PlUserTarget {
     return ([string](Get-PlField $Target 'path') -match '^(?i)(?:HKCU|HKEY_CURRENT_USER):?\\')
 }
 
+function Get-PlSearchTerms {
+    <#
+    .SYNOPSIS
+        Splits what was typed in a search box into the terms to look for: one phrase, or several check ids.
+    .DESCRIPTION
+        Commas, semicolons, tabs and line breaks always separate terms, so a list of check ids pasted from a
+        spreadsheet, a report or a risk register finds each of them. Spaces separate terms only when every
+        word looks like a check id (letters and digits joined by hyphens, as in "LOG-SBL NET-LLMNR"); otherwise
+        the words stay one phrase, so "screen lock" still looks for that phrase. Terms are trimmed, and a term
+        given twice, in any case, is kept once.
+    .PARAMETER Query
+        What was typed.
+    #>
+    param([string]$Query)
+    $terms = New-Object System.Collections.Generic.List[string]
+    if ([string]::IsNullOrWhiteSpace($Query)) { return [string[]]@() }
+    foreach ($part in ($Query -split '[,;\t\r\n]+')) {
+        $p = $part.Trim()
+        if (-not $p) { continue }
+        $words = @($p -split '\s+')
+        $ids = @($words | Where-Object { $_ -match '^(?i)[a-z0-9]+(?:-[a-z0-9]+)+$' })
+        $add = @($p)
+        if ($words.Count -gt 1 -and $ids.Count -eq $words.Count) { $add = $words }
+        foreach ($t in $add) { if ($terms -notcontains $t) { $terms.Add($t) } }
+    }
+    return [string[]]$terms.ToArray()
+}
+
+function Test-PlSearchMatch {
+    <#
+    .SYNOPSIS
+        Says whether a row's search text holds any of the terms of a search, ignoring case.
+    .DESCRIPTION
+        No terms match every row. Each term is looked for as it is, anywhere in the text, so a part of an id
+        ("NET-") finds every check whose id starts with it.
+    .PARAMETER Text
+        The search text of the row.
+    .PARAMETER Terms
+        The terms, from Get-PlSearchTerms.
+    #>
+    param([string]$Text, [string[]]$Terms)
+    if (@($Terms).Count -eq 0) { return $true }
+    foreach ($t in @($Terms)) { if ($Text.IndexOf([string]$t, [StringComparison]::OrdinalIgnoreCase) -ge 0) { return $true } }
+    return $false
+}
+
 function Get-PlUserTargetSid {
     <#
     .SYNOPSIS

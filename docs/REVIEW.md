@@ -4,6 +4,36 @@ Scope: every feature of Palisade 1.0 (then called Bulwark) and every combination
 
 Tags follow the project convention: [VERIFIED: source], [INFERENCE: basis], [ASSUMPTION: basis], [SPECULATION].
 
+## 1.29.1: search for several checks at once
+
+Asked for: a way to search for check ids and quickly turn their settings on and off, after checking a security risk register against the catalog: the register's Windows items map to about a dozen check ids.
+
+### What changed
+
+- R-297 (usability). The search box of Security settings looked for what was typed as one piece of text, so a list of ids, `LOG-SBL, NET-LLMNR`, found nothing, and Quick hardening had no search box: its switches were found by scrolling. Several checks could be planned at once by id only from the command line, with `-Check`.
+  - `Get-PlSearchTerms` splits a search into terms. Commas, semicolons, tabs and line breaks always separate them, so a column of ids pasted from a spreadsheet works. Spaces separate them only when every word looks like a check id (letters and digits joined by hyphens), so `LOG-SBL NET-LLMNR` is two terms and `screen lock` is still one phrase. `Test-PlSearchMatch` shows a row that holds any term, as a part of its text, case ignored, as before for one term.
+  - Security settings: with two terms or more, the status bar says how many checks are shown for how many terms, names each term that matched no check of the last scan (a mistyped id, or one that is not in this version), and says that Ctrl+A selects them all for Harden selected or Revert selected. The list already took several selected rows; Harden selected and Revert selected plan them in one review.
+  - Quick hardening has a search box, over the switch name, the check id, status, severity and current value, with the same terms and the same status line. The rows are kept apart from the filtered view (`$script:Ui.ToggleRows`), so a tick given on another tab still reaches a switch the search hides.
+  - Both search boxes have a tooltip and a name for screen readers.
+
+### Decided
+
+- **Any term, not every term.** A list of ids is a union: each id is one check. A search for a phrase is one term, so nothing it found before is lost.
+- **Spaces split only a list of ids.** Splitting every space would turn `screen lock` into `screen` or `lock` and show twice as many rows.
+- **A term is still a part of the text, not a whole id.** `NET-` keeps finding the network checks. A full id can then also find a longer one that starts with it (`MSB-1000` finds `MSB-10000` to `MSB-10009`); every check row shows its id, so that is seen.
+- **The Running & persistence, Changes and snapshot searches are unchanged.** They search items and entries, not check ids.
+- The Quick hardening screenshot in `docs/screens` predates the search box and was not taken again.
+
+### Checked
+
+On the Windows 11 test PC: Windows 11 Enterprise 26H2, build 26300.10251.
+
+- `tools/build.py` on the code of this version: exit 0, 632 checks, 683 functions and 0 findings from every check and harness, the two builds with the same syntax tree (659,536 nodes); the XAML of the five windows 3,773 elements, 0 findings; bindcheck 0 findings; doccheck 0 findings. `tests/combo_harness.py`: 406,352 combinations, 291,672 round trips, 0 problems.
+- The new Pester tests, in Windows PowerShell 5.1 and PowerShell 7.7.1, elevated: the 5 of `Get-PlSearchTerms` and `Test-PlSearchMatch`, among them the eleven ids of a risk register's Windows items pasted as one list, each found in the catalog; and the window test, which builds the main window in WPF without showing it, searches Security settings for three ids (two found, the third named in the status bar), selects the two shown, searches for a phrase, and searches Quick hardening through its own box, wired as in the window.
+  - The window test failed first twice, both mistakes of the test: the search timers exist only once the window is shown, so the test refreshes the view itself; and a made-up result has no targets to harden, so the tick is given as `Switch-PlTick` gives it.
+  - Against a copy of the build with the old row loop of `Update-PlTickRows`, which reads the rows the search shows, the test fails: the switch the search hides gets no tick. With the new loop it passes.
+- The twelve Pester suites and the full scans of 1.29.0 and 1.29.1 in six PowerShells, elevated and not, were still running when this version was merged, at the request to merge it then; their result is recorded under 1.29.1 when they finish.
+
 ## 1.29.0: the per-user settings of every person signed in
 
 Asked for: start 1.29.0 with the first item of the plan re-ranked for hardening and auditing: harden and audit every signed-in person, not only the console user.

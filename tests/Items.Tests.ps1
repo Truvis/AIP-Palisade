@@ -839,6 +839,65 @@ $script:Ui.Window.Close()
         ($out -join "`n") | Should -Be 'done'
     }
 
+    It 'finds several checks from one search, names a term that found none, and searches the Quick hardening switches without losing a tick (1.29.1)' {
+        $out = Invoke-InSta -Body @'
+New-PlMainWindow
+$script:Pl.IsAdmin = $true
+$c = $script:Ui.C
+$rows = foreach ($id in @('LOG-SBL', 'NET-LLMNR', 'LOG-CMDLINE', 'ACCT-INACTIVITY', 'PRIV-UAC', 'EXEC-OFFICEMACRO')) {
+    $r = New-PlResult -Check (Get-PlCheckById $id)
+    Set-PlResultStatus $r 'Fail'
+    $r
+}
+Set-PlResultsView -Items @($rows)
+function Get-Shown { param($Grid, [string]$Field) @(@($Grid.Items) | ForEach-Object { [string]$_.$Field } | Sort-Object) -join ',' }
+# Security settings: ids separated by a comma and by a space, one of them in no check.
+$c.TxtCheckSearch.Text = 'NET-LLMNR, LOG-SBL NOPE-XYZ'
+# The window has no timers until it is shown: the delayed refresh of the search box is done here.
+$script:Ui.CheckView.Refresh()
+Update-PlSearchStatus -Grid 'GridChecks'
+if ((Get-Shown $c.GridChecks 'Id') -cne 'LOG-SBL,NET-LLMNR') { 'Security settings shows [' + (Get-Shown $c.GridChecks 'Id') + '] for three ids' }
+$st = [string]$c.TxtStatus.Text
+if ($st -notlike 'Showing 2 checks for 3 search terms.*') { 'the status bar does not count the search: ' + $st }
+if ($st -notlike '*Ctrl+A*') { 'the status bar does not say how to select them all: ' + $st }
+if ($st -notlike '*Nothing matches: NOPE-XYZ.') { 'the status bar does not name the id that matched nothing: ' + $st }
+$c.GridChecks.SelectAll()
+if (@($c.GridChecks.SelectedItems).Count -ne 2) { 'Ctrl+A selects ' + @($c.GridChecks.SelectedItems).Count + ' rows, not the 2 shown' }
+# One phrase is still one term, and says nothing in the status bar.
+$c.TxtStatus.Text = 'before'
+$c.TxtCheckSearch.Text = 'script block'
+$script:Ui.CheckView.Refresh()
+Update-PlSearchStatus -Grid 'GridChecks'
+if ((Get-Shown $c.GridChecks 'Id') -cne 'LOG-SBL') { 'a phrase shows [' + (Get-Shown $c.GridChecks 'Id') + ']' }
+if ([string]$c.TxtStatus.Text -cne 'before') { 'a search of one term changed the status bar' }
+$c.TxtCheckSearch.Text = ''
+$script:Ui.CheckView.Refresh()
+if (@($c.GridChecks.Items).Count -ne 6) { 'an empty search shows ' + @($c.GridChecks.Items).Count + ' checks, not 6' }
+# Quick hardening: the box filters at once, by check id or name.
+Update-PlToggles
+$all = @($script:Ui.ToggleRows).Count
+if ($all -lt 3) { 'only ' + $all + ' Quick hardening rows for the test' }
+$c.TxtToggleSearch.Text = 'NET-LLMNR'
+if ((Get-Shown $c.GridToggles 'CheckId') -cne 'NET-LLMNR') { 'Quick hardening shows [' + (Get-Shown $c.GridToggles 'CheckId') + '] for NET-LLMNR' }
+$c.TxtToggleSearch.Text = 'NET-LLMNR LOG-SBL'
+if ((Get-Shown $c.GridToggles 'CheckId') -cne 'LOG-SBL,NET-LLMNR') { 'Quick hardening shows [' + (Get-Shown $c.GridToggles 'CheckId') + '] for two ids' }
+if ([string]$c.TxtStatus.Text -notlike 'Showing 2 switches for 2 search terms.*') { 'the Quick hardening search is not counted: ' + $c.TxtStatus.Text }
+$c.TxtToggleSearch.Text = 'NET-LLMNR'
+# A tick given on Security settings reaches the switch that the search hides.
+$hidden = @($script:Ui.ToggleRows | Where-Object { [string]$_.CheckId -eq 'LOG-SBL' })[0]
+$res = $script:Ui.Results | Where-Object { [string]$_.Id -eq 'LOG-SBL' } | Select-Object -First 1
+# A made-up result has no targets to harden, so the tick is given as Switch-PlTick gives it, then shown.
+(Get-PlTicks)['LOG-SBL'] = @{ Want = $true; Id = 'Harden' }
+Update-PlTickRows -Id 'LOG-SBL'
+if ([string]$hidden.SwitchEdge -ceq '0') { 'the hidden switch of LOG-SBL shows no tick' }
+if ([string]$hidden.SwitchEdge -cne [string]$res.SwitchEdge -or [bool]$hidden.SwitchShow -ne [bool]$res.SwitchShow) { 'the hidden switch of LOG-SBL did not get the tick' }
+$c.TxtToggleSearch.Text = ''
+if (@($c.GridToggles.Items).Count -ne $all) { 'an empty search shows ' + @($c.GridToggles.Items).Count + ' switches, not ' + $all }
+$script:Ui.Window.Close()
+'done'
+'@
+        ($out -join "`n") | Should -Be 'done'
+    }
     It 'builds the review dialog: one change shows its note at once, and Apply with nothing ticked says so and stays open' {
         $out = Invoke-InSta -Body @'
 $script:Ui = @{ Window = $null; C = @{}; Busy = $false }
