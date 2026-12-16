@@ -2554,6 +2554,37 @@ Describe 'Reads that fail are said, never taken as safe (1.13.0)' {
         @($script:Pl.InvErrors['PERS-ACCESSIBILITY']) | Should -Be @(('The key ' + $ifeo + '\sethc.exe could not be read: Requested registry access is not allowed.'), ('The key HKLM\SOFTWARE\WOW6432Node\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\sethc.exe could not be read: Requested registry access is not allowed.'))
         foreach ($id in @('PERS-WINLOGON', 'PERS-APPINIT')) { $script:Pl.InvErrors.ContainsKey($id) | Should -BeFalse -Because $id }
     }
+    It 'takes a per-user COM server for the machine one only when the program and its arguments are the same: <Case> (1.28.2)' -TestCases @(
+        @{ Case = 'the same'; User = '"C:\Program Files\HandBrake\HandBrake.exe" -ToastActivated'; Machine = '"C:\Program Files\HandBrake\HandBrake.exe" -ToastActivated'; Want = $true }
+        @{ Case = 'other case and blanks'; User = ' "c:\program files\handbrake\HANDBRAKE.EXE" -toastactivated'; Machine = '"C:\Program Files\HandBrake\HandBrake.exe" -ToastActivated '; Want = $true }
+        @{ Case = 'one as stored with a variable'; User = 'C:\Program Files\App\app.dll'; Machine = '%ProgramFiles%\App\app.dll'; Want = $true }
+        @{ Case = 'another program'; User = 'C:\Users\Public\app.dll'; Machine = 'C:\Program Files\App\app.dll'; Want = $false }
+        @{ Case = 'other arguments'; User = 'C:\Windows\System32\rundll32.exe C:\Users\Public\x.dll,Run'; Machine = 'C:\Windows\System32\rundll32.exe C:\Program Files\App\app.dll,Run'; Want = $false }
+        @{ Case = 'no machine server'; User = 'C:\Program Files\App\app.dll'; Machine = ''; Want = $false }
+    ) {
+        param($Case, $User, $Machine, $Want)
+        $User = $User.Replace('C:\Program Files', $env:ProgramFiles)
+        $Machine = $Machine.Replace('C:\Program Files', $env:ProgramFiles)
+        Test-PlSameComServer -User $User -Machine $Machine | Should -Be $Want
+    }
+    It 'lists a per-user COM class that names another server than the machine, and not one that names the same (1.28.2)' -Skip:($env:OS -ne 'Windows_NT') {
+        $script:ComSame = '{0000AAAA-0000-0000-0000-000000000001}'
+        $script:ComOther = '{0000AAAA-0000-0000-0000-000000000002}'
+        $script:ComValues = @{
+            ('HKCU\Software\Classes\CLSID\' + $script:ComSame + '\LocalServer32') = '"C:\Program Files\HandBrake\HandBrake.exe" -ToastActivated'
+            ('HKLM\SOFTWARE\Classes\CLSID\' + $script:ComSame + '\LocalServer32') = '"C:\Program Files\HandBrake\HandBrake.exe" -ToastActivated'
+            ('HKCU\Software\Classes\CLSID\' + $script:ComOther + '\InprocServer32') = 'C:\Users\Public\hook.dll'
+            ('HKLM\SOFTWARE\Classes\CLSID\' + $script:ComOther + '\InprocServer32') = 'C:\Program Files\App\app.dll'
+        }
+        Mock Get-PlRegSubKeyNames { @($script:ComSame, $script:ComOther) } -ParameterFilter { $Path -eq 'HKCU\Software\Classes\CLSID' }
+        Mock Get-PlRegValue { $script:ComValues[$Path] } -ParameterFilter { $Path -like 'HK*\Classes\CLSID\{0000AAAA-*' }
+        Mock Test-PlRegKey { $true } -ParameterFilter { $Path -like 'HKLM\SOFTWARE\Classes\CLSID\{0000AAAA-*' }
+        $items = @(@(Get-PlInvPersistence) | Where-Object { $_.Name -like 'Per-user COM * {0000AAAA-*' })
+        @($items.Name) | Should -Be @('Per-user COM override ' + $script:ComOther)
+        $items[0].Severity | Should -Be 'High'
+        (@($items[0].ReasonList) -join ' | ') | Should -Match 'Per-user registration hijacks a machine COM class'
+        $items[0].Path | Should -BeExactly 'C:\Users\Public\hook.dll'
+    }
     It 'lists no root certificate store as searched when it could not be read' -Skip:($env:OS -ne 'Windows_NT') {
         Mock Get-ChildItem { throw 'The store is locked.' } -ParameterFilter { [string]$LiteralPath -like 'Cert:*' }
         $null = @(Get-PlInvPersistence)

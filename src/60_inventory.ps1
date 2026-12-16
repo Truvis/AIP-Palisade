@@ -2657,6 +2657,25 @@ function Get-PlInvWmiSubscriptions {
     }
 }
 
+function Test-PlSameComServer {
+    <#
+    .SYNOPSIS
+        Whether the per-user server of a COM class is the one the machine registers for it (1.28.2).
+    .DESCRIPTION
+        Pure. Both as stored, unexpanded, then expanded (Expand-PlEnv, so a %USERPROFILE% of the user's value is
+        their folder), compared without regard to case or the blanks around them. The program and its arguments
+        must both match: the same program with other arguments can do something else. No machine server is no
+        match.
+    .PARAMETER User
+        The default value of InprocServer32 or LocalServer32 under HKCU\Software\Classes\CLSID\{class}.
+    .PARAMETER Machine
+        The same value under HKLM\SOFTWARE\Classes\CLSID\{class}.
+    #>
+    param([string]$User, [string]$Machine)
+    if (-not $User -or -not $Machine) { return $false }
+    return [string]::Equals((Expand-PlEnv $User).Trim(), (Expand-PlEnv $Machine).Trim(), [StringComparison]::OrdinalIgnoreCase)
+}
+
 function Get-PlInvPersistence {
     <#
     .SYNOPSIS
@@ -2918,6 +2937,9 @@ function Get-PlInvPersistence {
             $v = Get-PlRegValue -Path ($hk + '\' + $clsid + '\' + $srv) -Name ''
             if (-not $v) { continue }
             if (-not (Test-PlRegKey ('HKLM\SOFTWARE\Classes\CLSID\' + $clsid))) { continue }
+            # A per-user registration that names the server the machine registers for the class overrides nothing:
+            # programs such as HandBrake register their class for the machine and again for the user (1.28.2).
+            if (Test-PlSameComServer -User ([string](Get-PlRegValue -Path ($hk + '\' + $clsid + '\' + $srv) -Name '' -Raw)) -Machine ([string](Get-PlRegValue -Path ('HKLM\SOFTWARE\Classes\CLSID\' + $clsid + '\' + $srv) -Name '' -Raw))) { continue }
             $p = Get-PlExecutablePath -Command ([string]$v)
             $it = New-PlInvItem -Kind 'Persistence' -Name ('Per-user COM override ' + $clsid) -Path $p -Command ([string]$v) -Location ($hk + '\' + $clsid + '\' + $srv)
             Measure-PlInvItem -Item $it
