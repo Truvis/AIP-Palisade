@@ -4078,6 +4078,8 @@ Describe 'The user whose settings Palisade reads and changes, and -FailOn (1.28.
     BeforeEach {
         Set-TestUser
         Mock Get-PlOsInfo { $script:TestOs }
+        # 1.29.0: nobody else signed in, whoever runs the tests.
+        Mock Get-PlOtherUserSids { return @() }
     }
     AfterAll {
         $script:Pl.TargetUserSid = $script:SavedTarget
@@ -4200,7 +4202,7 @@ Describe 'The user whose settings Palisade reads and changes, and -FailOn (1.28.
         $u.Count | Should -Be 2
         $other = @($u | Where-Object { -not $_.CanApply })
         $other.Count | Should -Be 1
-        $other[0].Note | Should -BeExactly 'A per-user setting of TESTPC\u1002. Palisade now reads and writes those of TESTPC\u1004. Restore it while TESTPC\u1002 is signed in at the console, or in the session of TESTPC\u1002'
+        $other[0].Note | Should -BeExactly 'A per-user setting of TESTPC\u1002. Palisade now reads and writes those of TESTPC\u1004. Restore it while TESTPC\u1002 is signed in, with Palisade run elevated, or in the session of TESTPC\u1002'
         @($u | Where-Object { $_.CanApply }).Count | Should -Be 1
         (Get-UserRow -Items $r -Machine)[0].CanApply | Should -BeTrue
         Set-TestUser -Target 'S-1-5-21-11-22-33-1002'
@@ -4304,6 +4306,257 @@ Describe 'The user whose settings Palisade reads and changes, and -FailOn (1.28.
         $many.Line.Length | Should -BeLessThan 2048
     }
 }
+Describe 'The per-user settings of every person signed in (1.29.0)' -Tag 'Windows' -Skip:($env:OS -ne 'Windows_NT') {
+    BeforeAll {
+        $script:SavedTarget = $script:Pl.TargetUserSid
+        $script:SavedAdmin = $script:Pl.IsAdmin
+        $script:SavedJournal = $script:Pl.JournalPath
+        $script:A = 'S-1-5-21-11-22-33-1002'
+        $script:B = 'S-1-5-21-11-22-33-1004'
+        $script:E = 'S-1-12-1-5-6-7-8'
+        function Set-TestUser {
+            <# The account Palisade runs as, and the console user when that is another account. #>
+            param([string]$Running = 'S-1-5-21-11-22-33-1001', [string]$Target = $null)
+            $script:Pl.TargetUserSid = $Target
+            $script:PlUserFolders = $null
+            $script:TestOs = [pscustomobject]@{
+                ComputerName = 'TESTPC'; Build = 26100; Ubr = 1000; DisplayVersion = '24H2'; EditionId = 'Enterprise'; Family = 'Enterprise'
+                Caption = 'Test'; ProductType = 1; Arch = 'AMD64'; DomainJoined = $false; Domain = ''; EntraJoined = $false; MdmEnrolled = $false
+                ConsoleUser = ''; CurrentUser = 'TESTPC\admin'; CurrentUserSid = $Running; RemoteDesktop = $false; RemotePS = $false
+                IsAdmin = $true; PSVersion = '5.1'; PSEdition = 'Desktop'; LastBoot = $null; Release = $null; FactErrors = ''; IsVirtualMachine = $false
+            }
+        }
+        function Set-TestStore {
+            <# A stand-in registry: one value per path and name, under HKCU, HKLM and HKU alike. #>
+            $script:Store = @{}
+            Mock Get-PlRegState { $k = $Path + '|' + $Name; if ($script:Store.ContainsKey($k)) { $script:Store[$k] } else { [pscustomobject]@{ Exists = $false; KeyExists = $true; Type = $null; Data = $null } } }
+            Mock Set-PlRegState {
+                $k = $Path + '|' + $Name
+                if (-not [bool](Get-PlField $Desired 'Exists' $true)) { $script:Store[$k] = [pscustomobject]@{ Exists = $false; KeyExists = $true; Type = $null; Data = $null }; return }
+                $script:Store[$k] = [pscustomobject]@{ Exists = $true; KeyExists = $true; Type = [string](Get-PlField $Desired 'Type'); Data = (Get-PlField $Desired 'Data') }
+            }
+        }
+    }
+    BeforeEach {
+        Set-TestUser
+        $script:Pl.IsAdmin = $true
+        Mock Get-PlOsInfo { $script:TestOs }
+        Mock Get-PlSidAccountName { 'TESTPC\u' + $Sid.Split('-')[-1] }
+        Mock Get-PlRegSubKeyNames { @('.DEFAULT', 'S-1-5-18', 'S-1-5-21-11-22-33-1001', $script:A, ($script:A + '_Classes'), $script:B) } -ParameterFilter { $Path -eq 'HKU\' }
+    }
+    AfterAll {
+        $script:Pl.TargetUserSid = $script:SavedTarget
+        $script:Pl.IsAdmin = $script:SavedAdmin
+        $script:Pl.JournalPath = $script:SavedJournal
+        $script:PlUserFolders = $null
+        Clear-PlCache
+    }
+
+    It 'tells the hive of a person from any other registry path' {
+        $t = [pscustomobject]@{ kind = 'Registry'; path = 'HKCU\SOFTWARE\X'; name = 'V'; type = 'DWord'; rec = 1 }
+        Get-PlUserTargetSid -Target $t | Should -BeExactly ''
+        foreach ($p in @('HKU\S-1-5-18\SOFTWARE\X', 'HKU\.DEFAULT\SOFTWARE\X', ('HKU\' + $script:A + '_Classes\X'), 'HKLM\SOFTWARE\X', ('HKU\' + $script:A))) {
+            Get-PlUserTargetSid -Target ([pscustomobject]@{ kind = 'Registry'; path = $p; name = 'V' }) | Should -BeExactly '' -Because $p
+        }
+        Get-PlUserTargetSid -Target ([pscustomobject]@{ kind = 'Service'; path = ('HKU\' + $script:A + '\X'); name = 'V' }) | Should -BeExactly ''
+        Get-PlUserTargetSid -Target ([pscustomobject]@{ kind = 'Registry'; path = ('hkey_users\' + $script:E.ToLowerInvariant() + '\Software\X'); name = 'V' }) | Should -BeExactly $script:E
+        Test-PlPersonSid -Sid $script:A | Should -BeTrue
+        Test-PlPersonSid -Sid $script:E | Should -BeTrue
+        foreach ($sid in @('S-1-5-18', 'S-1-5-19', 'S-1-5-20', 'S-1-5-80-1-2-3-4-5', ($script:A + '_Classes'), '.DEFAULT', '')) { Test-PlPersonSid -Sid $sid | Should -BeFalse -Because $sid }
+        $c = New-PlUserTargetCopy -Target $t -Sid $script:B.ToLowerInvariant()
+        [string]$c.path | Should -BeExactly ('HKU\' + $script:B + '\SOFTWARE\X')
+        [string]$c.userSid | Should -BeExactly $script:B
+        $c.rec | Should -Be 1
+        [string]$t.path | Should -BeExactly 'HKCU\SOFTWARE\X'
+        Get-PlUserTargetSid -Target $c | Should -BeExactly $script:B
+        (Get-PlTargetKey $c) | Should -Not -Be (Get-PlTargetKey $t)
+        (Get-PlTargetKey (Get-PlHkcuTwin -Target $c)) | Should -BeExactly (Get-PlTargetKey $t)
+        Get-PlHkcuTwin -Target $t | Should -BeNullOrEmpty
+        Get-PlTargetLabel $c | Should -BeExactly ('HKU\' + $script:B + '\SOFTWARE\X\V (settings of TESTPC\u1004)')
+    }
+
+    It 'counts as signed in the people Explorer runs as, whose hive is loaded, apart from the user read as HKCU' {
+        Clear-PlCache
+        Set-TestUser -Running 'S-1-5-18' -Target $script:A
+        Mock Get-PlShellOwnerSids { @($script:A, $script:B.ToLowerInvariant(), $script:B, 'S-1-5-21-11-22-33-1009', 'S-1-5-18', 'S-1-5-90-0-2', '') }
+        @(Get-PlOtherUserSids) | Should -Be @($script:B)
+        Should -Invoke Get-PlShellOwnerSids -Times 1 -Exactly
+        # Read once per scan
+        @(Get-PlOtherUserSids) | Should -Be @($script:B)
+        Should -Invoke Get-PlShellOwnerSids -Times 1 -Exactly
+        # Run as SYSTEM with nobody at the console: everyone signed in
+        Clear-PlCache
+        Set-TestUser -Running 'S-1-5-18'
+        @(Get-PlOtherUserSids) | Should -Be @($script:A, $script:B)
+        # Run as one of them: the others
+        Clear-PlCache
+        Set-TestUser -Running $script:B
+        @(Get-PlOtherUserSids) | Should -Be @($script:A)
+        # Without elevation the hives of others cannot be opened
+        Clear-PlCache
+        $script:Pl.IsAdmin = $false
+        @(Get-PlOtherUserSids).Count | Should -Be 0
+        $script:Pl.IsAdmin = $true
+        # The processes cannot be listed: nobody else, said once
+        Clear-PlCache
+        Mock Get-PlShellOwnerSids { throw 'WMI is broken' }
+        Mock Write-PlLog { return }
+        @(Get-PlOtherUserSids).Count | Should -Be 0
+        @(Get-PlOtherUserSids).Count | Should -Be 0
+        Should -Invoke Write-PlLog -Times 1 -Exactly -ParameterFilter { $Message -like 'The people signed in in other sessions could not be read: *' }
+        Clear-PlCache
+    }
+
+    It 'judges a per-user setting for everyone signed in, and leaves it out of a reference snapshot' {
+        Set-TestUser -Target $script:A
+        Set-TestStore
+        Mock Get-PlOtherUserSids { return @($script:B) }
+        $chk = Get-PlCheckById 'LOCK-SHELLEXT'
+        $ts = @(Get-PlCheckTargets -Check $chk)
+        $ts.Count | Should -Be 2
+        [string]$ts[0].path | Should -BeLike 'HKCU\*'
+        [string]$ts[1].path | Should -BeExactly ('HKU\' + $script:B + '\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\Explorer')
+        @(Get-PlCheckTargets -Check $chk -NoOtherUsers).Count | Should -Be 1
+        # A check of the PC alone is not copied
+        @(Get-PlCheckTargets -Check (Get-PlCheckById 'NET-LLMNR')).Count | Should -Be @(Get-PlList (Get-PlCheckById 'NET-LLMNR').targets).Count
+        $script:Store['HKCU\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\Explorer|EnforceShellExtensionSecurity'] = [pscustomobject]@{ Exists = $true; KeyExists = $true; Type = 'DWord'; Data = 1 }
+        $script:Store[('HKU\' + $script:B + '\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\Explorer|EnforceShellExtensionSecurity')] = [pscustomobject]@{ Exists = $true; KeyExists = $true; Type = 'DWord'; Data = 0 }
+        $r = Invoke-PlCheck -Check $chk -Inventory $null
+        $r.Status | Should -Be 'Fail'
+        $r.Current | Should -BeExactly '1 of 2 settings compliant'
+        @($r.Targets).Count | Should -Be 2
+        $r.Targets[1].Location | Should -BeLike '*\EnforceShellExtensionSecurity (settings of TESTPC\u1004)'
+        $r.Targets[1].Status | Should -Be 'Fail'
+        $r.Targets[1].ToRec | Should -BeTrue
+        # Both pass: the check passes
+        $script:Store[('HKU\' + $script:B + '\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\Explorer|EnforceShellExtensionSecurity')].Data = 1
+        (Invoke-PlCheck -Check $chk -Inventory $null).Status | Should -Be 'Pass'
+    }
+
+    It 'judges the settings of the people signed in over Remote Desktop when run as SYSTEM with nobody at the console' {
+        Set-TestUser -Running 'S-1-5-18'
+        Set-TestStore
+        Mock Get-PlOtherUserSids { return @($script:A, $script:B) }
+        $chk = Get-PlCheckById 'LOCK-SHELLEXT'
+        (Test-PlApplies -Check $chk).Applies | Should -BeTrue
+        $ts = @(Get-PlCheckTargets -Check $chk)
+        $ts.Count | Should -Be 2
+        @($ts | ForEach-Object { Get-PlUserTargetSid -Target $_ }) | Should -Be @($script:A, $script:B)
+        # A check with a setting of the PC: that one, and a copy of the per-user one for each of them; never SYSTEM's own
+        $m = @(Get-PlCheckTargets -Check (Get-PlCheckById 'LOCK-RUNLIST'))
+        $m.Count | Should -Be 3
+        [string]$m[0].path | Should -BeLike 'HKLM\*'
+        @($m | Where-Object { [string]$_.path -like 'HKCU\*' }).Count | Should -Be 0
+        # Nobody signed in at all: as before
+        Mock Get-PlOtherUserSids { return @() }
+        (Test-PlApplies -Check $chk).Applies | Should -BeFalse
+    }
+
+    It 'plans, applies and journals the change of each person in their own hive, and restores it there' {
+        Set-TestUser -Target $script:A
+        Set-TestStore
+        Mock Get-PlOtherUserSids { return @($script:B) }
+        Mock Test-PlTrustedOwner { $true }
+        $script:Pl.JournalPath = Join-Path $TestDrive ('all-' + [guid]::NewGuid().ToString('N') + '.jsonl')
+        $plan = @(New-PlPlan -CheckIds @('LOCK-SHELLEXT') -Mode Recommended)
+        $plan.Count | Should -Be 2
+        $plan[1].Location | Should -BeLike '*(settings of TESTPC\u1004)'
+        $plan[1].Note | Should -BeLike '*Per-user setting, applied to the settings of TESTPC\u1004, who is signed in in another session.*'
+        $plan[0].Note | Should -BeLike '*Per-user setting, applied to the settings of TESTPC\u1002.*'
+        (Invoke-PlPlan -Items $plan -Label 'all').Applied | Should -Be 2
+        $script:Store[('HKU\' + $script:B + '\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\Explorer|EnforceShellExtensionSecurity')].Data | Should -Be 1
+        $script:Store['HKCU\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\Explorer|EnforceShellExtensionSecurity'].Data | Should -Be 1
+        $recs = @((Read-PlJournal -Path $script:Pl.JournalPath).Records)
+        $recs.Count | Should -Be 2
+        @($recs | ForEach-Object { [string]$_.Entry.userSid }) | Should -Be @($script:A, $script:B)
+        [string]$recs[1].Entry.checkId | Should -BeExactly 'LOCK-SHELLEXT'
+        # The catalog knows the copy, so a restore takes the definition from the catalog, not from the journal
+        $a = Test-PlTargetAllowed -Target $recs[1].Entry.target
+        $a.Allowed | Should -BeTrue
+        $a.CheckId | Should -BeExactly 'LOCK-SHELLEXT'
+        [string]$a.Target.path | Should -BeLike ('HKU\' + $script:B + '\*')
+        Test-PlDriftSetting -Target $recs[1].Entry.target -Index (Get-PlCatalogTargetIndex) | Should -BeTrue
+        # Restore: each into the hive it came from, with the warning that protection goes down
+        $r = @(New-PlPlanFromJournal -Records $recs -Mode Restore)
+        $r.Count | Should -Be 2
+        @($r | Where-Object { $_.CanApply }).Count | Should -Be 2
+        $r[1].Note | Should -BeLike 'LOWERS PROTECTION: LOCK-SHELLEXT passes now and would not afterwards.*'
+        (Invoke-PlPlan -Items $r -Label 'undo').Applied | Should -Be 2
+        $script:Store[('HKU\' + $script:B + '\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\Explorer|EnforceShellExtensionSecurity')].Exists | Should -BeFalse
+        # Signed out since: not written, and said why
+        Mock Get-PlRegSubKeyNames { @('.DEFAULT', 'S-1-5-18', $script:A) } -ParameterFilter { $Path -eq 'HKU\' }
+        $x = @(New-PlPlanFromJournal -Records $recs -Mode Restore | Where-Object { Get-PlUserTargetSid -Target $_.Target })
+        $x.Count | Should -Be 1
+        $x[0].CanApply | Should -BeFalse
+        $x[0].Note | Should -BeExactly 'A per-user setting of TESTPC\u1004, who is not signed in on this PC now. Palisade changes it only while TESTPC\u1004 is signed in'
+        # Signed in, but Palisade not elevated
+        Mock Get-PlRegSubKeyNames { @('.DEFAULT', 'S-1-5-18', $script:A, $script:B) } -ParameterFilter { $Path -eq 'HKU\' }
+        $script:Pl.IsAdmin = $false
+        $y = @(New-PlPlanFromJournal -Records $recs -Mode Restore | Where-Object { Get-PlUserTargetSid -Target $_.Target })
+        $y[0].CanApply | Should -BeFalse
+        $y[0].Note | Should -BeExactly 'A per-user setting of TESTPC\u1004. Run Palisade elevated to change the settings of another person'
+    }
+
+    It 'restores a change made for the console user into their hive while they are signed in in another session' {
+        Set-TestUser -Target $script:A
+        Set-TestStore
+        Mock Get-PlOtherUserSids { return @() }
+        Mock Test-PlTrustedOwner { $true }
+        $script:Pl.JournalPath = Join-Path $TestDrive ('move-' + [guid]::NewGuid().ToString('N') + '.jsonl')
+        (Invoke-PlPlan -Items @(New-PlPlan -CheckIds @('LOCK-SHELLEXT') -Mode Recommended) -Label 'a').Applied | Should -Be 1
+        $recs = @((Read-PlJournal -Path $script:Pl.JournalPath).Records)
+        [string]$recs[0].Entry.userSid | Should -BeExactly $script:A
+        # The next person at the console is B; A is still signed in, in another session
+        Set-TestUser -Target $script:B
+        $script:Store[('HKU\' + $script:A + '\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\Explorer|EnforceShellExtensionSecurity')] = [pscustomobject]@{ Exists = $true; KeyExists = $true; Type = 'DWord'; Data = 1 }
+        $r = @(New-PlPlanFromJournal -Records $recs -Mode Restore)
+        $r.Count | Should -Be 1
+        $r[0].CanApply | Should -BeTrue
+        [string]$r[0].Target.path | Should -BeLike ('HKU\' + $script:A + '\*')
+        $r[0].Location | Should -BeLike '*(settings of TESTPC\u1002)'
+        (Invoke-PlPlan -Items $r -Label 'undo').Applied | Should -Be 1
+        $script:Store[('HKU\' + $script:A + '\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\Explorer|EnforceShellExtensionSecurity')].Exists | Should -BeFalse
+        # Signed out: as in 1.28.0
+        Mock Get-PlRegSubKeyNames { @('.DEFAULT', 'S-1-5-18', $script:B) } -ParameterFilter { $Path -eq 'HKU\' }
+        $s = @(New-PlPlanFromJournal -Records $recs -Mode Restore)
+        $s[0].CanApply | Should -BeFalse
+        $s[0].Note | Should -BeLike 'A per-user setting of TESTPC\u1002. Palisade now reads and writes those of TESTPC\u1004. Restore it while*'
+    }
+
+    It 'compares a setting of another person in the drift check only while they are signed in' {
+        Set-TestUser -Target $script:A
+        Set-TestStore
+        Mock Get-PlOtherUserSids { return @($script:B) }
+        Mock Test-PlTrustedOwner { $true }
+        $script:Pl.JournalPath = Join-Path $TestDrive ('drift-' + [guid]::NewGuid().ToString('N') + '.jsonl')
+        # The journal records the account that ran Palisade; the drift check compares its HKCU entries only when that is the same.
+        $script:TestOs.CurrentUser = [Security.Principal.WindowsIdentity]::GetCurrent().Name
+        (Invoke-PlPlan -Items @(New-PlPlan -CheckIds @('LOCK-SHELLEXT') -Mode Recommended) -Label 'a').Applied | Should -Be 2
+        $d = Get-PlCheckById 'PERS-DRIFT'
+        (Test-PlJournalDrift -Check $d -Inventory $null).Status | Should -Be 'Pass'
+        $script:Store[('HKU\' + $script:B + '\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\Explorer|EnforceShellExtensionSecurity')].Data = 0
+        $f = Test-PlJournalDrift -Check $d -Inventory $null
+        $f.Status | Should -Be 'Fail'
+        $f.Detail | Should -BeLike '*(settings of TESTPC\u1004)*'
+        Mock Get-PlRegSubKeyNames { @('.DEFAULT', 'S-1-5-18', $script:A) } -ParameterFilter { $Path -eq 'HKU\' }
+        $g = Test-PlJournalDrift -Check $d -Inventory $null
+        $g.Status | Should -Be 'Pass'
+        $g.Detail | Should -BeLike '*1 per-user setting(s) of another user not compared.*'
+    }
+
+    It 'never creates the hive of a person who is not signed in' {
+        $sid = 'S-1-5-21-0-0-0-' + (Get-Random -Minimum 100000 -Maximum 999999)
+        { Open-PlRegKey -Path ('HKU\' + $sid + '\Software\Palisade-test') -Create } | Should -Throw ('HKU\' + $sid + ' is not loaded: the person it belongs to is not signed in now.')
+    }
+
+    It 'reads the account of every Explorer on this PC, this one included' {
+        $me = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value.ToUpperInvariant()
+        $o = @(Get-PlShellOwnerSids)
+        if (@(Get-Process -Name explorer -ErrorAction SilentlyContinue | Where-Object { $_.SessionId -eq (Get-Process -Id $PID).SessionId }).Count -eq 0) { Set-ItResult -Skipped -Because 'no Explorer runs in this session'; return }
+        $o | Should -Contain $me
+    }
+}
+
 Describe 'The root store of the console user, read from their hive (1.28.0)' -Tag 'Windows' -Skip:($env:OS -ne 'Windows_NT') {
     BeforeAll {
         # A certificate made in memory, never put in a store.

@@ -47,6 +47,9 @@ function Invoke-PlScan {
     }
     $done = 0
     Write-PlLog ('Scan started: {0} checks on {1} ({2} build {3}.{4}, {5}), elevated: {6}' -f $total, $os.ComputerName, $os.EditionId, $os.Build, $os.Ubr, $os.PSEdition, $script:Pl.IsAdmin)
+    # 1.29.0: whose per-user settings the checks judge besides those Palisade reads as HKCU.
+    $others = @(Get-PlOtherUserSids)
+    if ($others.Count -gt 0) { Write-PlLog ('Per-user settings are also judged for the people signed in in other sessions: ' + (@($others | ForEach-Object { Get-PlSidAccountName -Sid $_ }) -join ', ')) }
     # Stop in the window ends the scan between two checks or two parts of the inventory. A scan stopped part-way
     # returns nothing: a part of a scan is not a scan, and the window keeps the last whole one.
     $stopped = $false

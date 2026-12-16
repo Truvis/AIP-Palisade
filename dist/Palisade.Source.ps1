@@ -280,7 +280,7 @@
     Show the version, the build, the SHA-256 of the file and where the journal and the reports are kept.
 
 .NOTES
-    Version : 1.28.2
+    Version : 1.29.0
     Copyright (c) 2026 TRUValue Information Security
     License : MIT License
     Website : https://truv.is
@@ -425,7 +425,7 @@ if ($PSVersionTable.PSEdition -ne 'Core' -and $env:PSModulePath) {
     if ($plModulePath -ne $env:PSModulePath) { $script:PlModulePathWas = $env:PSModulePath; $env:PSModulePath = $plModulePath }
 }
 
-$script:PlVersion = '1.28.2'
+$script:PlVersion = '1.29.0'
 $script:PlToolName = 'Palisade'
 # Who holds the copyright and where to find the company and the project, written as the About box of the AIP
 # Linux Control Panel writes them: the About window, -About and the script help say the same.
@@ -8488,6 +8488,146 @@ function Test-PlUserTarget {
     return ([string](Get-PlField $Target 'path') -match '^(?i)(?:HKCU|HKEY_CURRENT_USER):?\\')
 }
 
+function Get-PlUserTargetSid {
+    <#
+    .SYNOPSIS
+        Returns the SID of the person a registry target under HKU\<SID> belongs to, or '' for any other target
+        (1.29.0).
+    .DESCRIPTION
+        Such a target is the copy of a per-user setting for a person signed in in another session
+        (New-PlUserTargetCopy). Only the hives of people count: SIDs of local and domain accounts (S-1-5-21) and
+        of Microsoft Entra ID accounts (S-1-12-1), not their _Classes hives and not the service accounts.
+    .PARAMETER Target
+        The target definition: its kind plus the location fields of that kind.
+    #>
+    param($Target)
+    if ($null -eq $Target -or [string](Get-PlField $Target 'kind') -ne 'Registry') { return '' }
+    $m = [regex]::Match([string](Get-PlField $Target 'path'), '^(?i)(?:HKU|HKEY_USERS):?\\(S-1-(?:5-21|12-1)(?:-\d+)+)\\')
+    if ($m.Success) { return $m.Groups[1].Value.ToUpperInvariant() }
+    return ''
+}
+
+function Test-PlPersonSid {
+    <#
+    .SYNOPSIS
+        Returns $true for the SID of a person's account: local or domain (S-1-5-21) or Microsoft Entra ID (S-1-12-1).
+    .PARAMETER Sid
+        A SID in its text form.
+    #>
+    param([string]$Sid)
+    return ($Sid -match '^(?i)S-1-(?:5-21|12-1)(?:-\d+)+$')
+}
+
+function New-PlUserTargetCopy {
+    <#
+    .SYNOPSIS
+        Returns a copy of a per-user registry target that points at the hive of one person, HKU\<SID> (1.29.0).
+    .DESCRIPTION
+        The copy keeps every field of the catalog target; its path names the hive of that person instead of
+        HKCU, and userSid says whose it is. Reads and writes then go to that hive whoever Palisade runs as, and the
+        key of the copy (Get-PlTargetKey) differs from the key of the setting under HKCU.
+    .PARAMETER Target
+        A registry target under HKCU.
+    .PARAMETER Sid
+        The SID of the person.
+    #>
+    param($Target, [string]$Sid)
+    $sub = ([string](Get-PlField $Target 'path')) -replace '^(?i)(?:HKCU|HKEY_CURRENT_USER):?\\', ''
+    $h = (New-PlOrderedMap)
+    if ($Target -is [System.Collections.IDictionary]) { foreach ($k in @($Target.Keys)) { $h[[string]$k] = $Target[$k] } }
+    else { foreach ($pr in $Target.PSObject.Properties) { $h[$pr.Name] = $pr.Value } }
+    $h['path'] = 'HKU\' + $Sid.ToUpperInvariant() + '\' + $sub
+    $h['userSid'] = $Sid.ToUpperInvariant()
+    return [pscustomobject]$h
+}
+
+function Get-PlHkcuTwin {
+    <#
+    .SYNOPSIS
+        Returns the HKCU form of a per-user target under HKU\<SID>, for finding the catalog setting it copies, or
+        $null for any other target (1.29.0).
+    .PARAMETER Target
+        The target definition: its kind plus the location fields of that kind.
+    #>
+    param($Target)
+    $sid = Get-PlUserTargetSid -Target $Target
+    if (-not $sid) { return $null }
+    $sub = ([string](Get-PlField $Target 'path')) -replace '^(?i)(?:HKU|HKEY_USERS):?\\[^\\]+\\', ''
+    return [pscustomobject]@{ kind = 'Registry'; path = ('HKCU\' + $sub); name = [string](Get-PlField $Target 'name') }
+}
+
+function Test-PlUserHiveLoaded {
+    <#
+    .SYNOPSIS
+        Returns $true when the registry hive of an account is loaded under HKU, as it is while that person is
+        signed in.
+    .PARAMETER Sid
+        A SID in its text form.
+    #>
+    param([string]$Sid)
+    if (-not $Sid) { return $false }
+    foreach ($n in @(Get-PlRegSubKeyNames -Path 'HKU\')) { if ([string]::Equals([string]$n, $Sid, [StringComparison]::OrdinalIgnoreCase)) { return $true } }
+    return $false
+}
+
+function Get-PlShellOwnerSids {
+    <#
+    .SYNOPSIS
+        Returns the SID of the account of each Explorer process, in every session (1.29.0).
+    .DESCRIPTION
+        Throws when the processes cannot be listed. A process that ends while it is asked, or whose account
+        cannot be read, is left out.
+    #>
+    $out = New-Object System.Collections.Generic.List[string]
+    foreach ($p in @(Get-CimInstance -ClassName Win32_Process -Filter "Name = 'explorer.exe'" -OperationTimeoutSec $script:PlCimTimeoutSec -ErrorAction Stop)) {
+        $o = $null
+        try { $o = Invoke-CimMethod -InputObject $p -MethodName GetOwnerSid -OperationTimeoutSec $script:PlCimTimeoutSec -ErrorAction Stop } catch { continue }
+        if ([int]$o.ReturnValue -eq 0 -and $o.Sid) { $out.Add(([string]$o.Sid).ToUpperInvariant()) }
+    }
+    return $out.ToArray()
+}
+
+function Get-PlOtherUserSids {
+    <#
+    .SYNOPSIS
+        Returns the SIDs of the other people signed in on the PC, whose per-user settings Palisade judges and
+        changes besides those of the user it reads as HKCU (1.29.0).
+    .DESCRIPTION
+        A person counts as signed in while Explorer runs as them in a session (at the console, over Remote
+        Desktop, or switched away from) and their hive is loaded under HKU. Not counted: the user whose settings
+        Palisade reads as HKCU (Get-PlUserHiveSid), service accounts, and people with a shell other than Explorer.
+        Without elevation the hives of other people cannot be opened, so the list is empty. Read once per scan,
+        and once per task of the window, which starts with empty caches.
+    #>
+    if (-not $script:Pl.IsAdmin) { return @() }
+    $r = $null
+    try {
+        $r = Get-PlCachedValue -Key 'OtherUsers' -Fetch {
+            $mine = ''
+            if (-not (Test-PlNoUser)) { $mine = Get-PlUserHiveSid }
+            $loaded = (New-PlMap)
+            foreach ($n in @(Get-PlRegSubKeyNames -Path 'HKU\')) { $loaded[[string]$n] = $true }
+            $found = New-Object System.Collections.Generic.List[string]
+            $owners = @()
+            # Logged once: the list is kept, empty, for the rest of the scan.
+            try { $owners = @(Get-PlShellOwnerSids) }
+            catch { Write-PlLog ('The people signed in in other sessions could not be read: ' + $_.Exception.Message) 'Warn' }
+            foreach ($sid in $owners) {
+                $sid = ([string]$sid).ToUpperInvariant()
+                if (-not (Test-PlPersonSid -Sid $sid) -or -not $loaded.ContainsKey($sid)) { continue }
+                if ([string]::Equals($sid, $mine, [StringComparison]::OrdinalIgnoreCase) -or $found.Contains($sid)) { continue }
+                $found.Add($sid)
+            }
+            @{ Sids = [string[]]@($found | Sort-Object) }
+        }
+    }
+    catch {
+        Write-PlLog ('The people signed in in other sessions could not be read: ' + $_.Exception.Message) 'Warn'
+        return @()
+    }
+    return @($r.Sids)
+}
+
 function Get-PlNoUserText {
     <#
     .SYNOPSIS
@@ -8564,6 +8704,14 @@ function Open-PlRegKey {
     $r = Resolve-PlRegPath -Path $Path
     $base = Open-PlRegBase -Hive $r.Hive
     if ([string]::IsNullOrEmpty($r.SubKey)) { return @{ Base = $base; Key = $base; Own = $false } }
+    if ($Create -and $r.Hive -eq 'HKU') {
+        # 1.29.0: the hive of a person is there only while they are signed in. Palisade never creates one.
+        $top = $r.SubKey.Split('\')[0]
+        $hk = $null
+        try { $hk = $base.OpenSubKey($top) } catch { $hk = $null }
+        if ($null -eq $hk) { $base.Dispose(); throw ('HKU\{0} is not loaded: the person it belongs to is not signed in now.' -f $top) }
+        $hk.Close()
+    }
     if ($Create) { $key = $base.CreateSubKey($r.SubKey) }
     else { $key = $base.OpenSubKey($r.SubKey, [bool]$Writable) }
     return @{ Base = $base; Key = $key; Own = $true }
@@ -11342,6 +11490,9 @@ function Get-PlTargetLabelText {
     if ($kind -eq 'Registry') {
         $n = & $g 'name'
         if ($n -eq '') { $n = '(Default)' }
+        # 1.29.0: the setting of a person signed in in another session names them.
+        $us = Get-PlUserTargetSid -Target $Target
+        if ($us) { return ((& $g 'path') + '\' + $n + ' (settings of ' + (Get-PlSidAccountName -Sid $us) + ')') }
         return ((& $g 'path') + '\' + $n)
     }
     if ($kind -eq 'Service') { return ('Service ' + (& $g 'name')) }
@@ -12229,14 +12380,17 @@ function Test-PlUserApplies {
         nobody at the console (1.28.0).
     .DESCRIPTION
         A check whose every target is a per-user setting does not apply then, and says why. A check that also
-        has settings of the PC is judged on those (Get-PlCheckTargets leaves the per-user ones out).
+        has settings of the PC is judged on those (Get-PlCheckTargets leaves the per-user ones out). Since 1.29.0
+        a check of per-user settings applies when someone is signed in in another session, as it is judged on
+        their settings (Get-PlOtherUserSids).
     .PARAMETER Check
         The catalog check, as parsed from the embedded catalog JSON.
     #>
     param($Check)
     if (Test-PlNoUser) {
         $ts = @(Get-PlList (Get-PlField $Check 'targets'))
-        if ($ts.Count -gt 0 -and @($ts | Where-Object { -not (Test-PlUserTarget -Target $_) }).Count -eq 0) {
+        # 1.29.0: the people signed in over Remote Desktop still have settings to judge.
+        if ($ts.Count -gt 0 -and @($ts | Where-Object { -not (Test-PlUserTarget -Target $_) }).Count -eq 0 -and @(Get-PlOtherUserSids).Count -eq 0) {
             return @{ Applies = $false; Reason = (Get-PlNoUserText) }
         }
     }
@@ -12247,17 +12401,31 @@ function Get-PlCheckTargets {
     <#
     .SYNOPSIS
         Returns a check's targets, computing them for checks whose targets depend on the machine.
+    .DESCRIPTION
+        A per-user setting (HKCU) is the setting of the user Palisade reads as HKCU. Since 1.29.0, run elevated, it
+        is followed by a copy for each other person signed in (Get-PlOtherUserSids, New-PlUserTargetCopy), so a
+        check is judged, and a profile applied, for everyone signed in on the PC.
     .PARAMETER Check
         The catalog check, as parsed from the embedded catalog JSON.
+    .PARAMETER NoOtherUsers
+        Leave out the copies for other people: for what describes the PC, such as a reference snapshot.
     #>
-    param($Check)
+    param($Check, [switch]$NoOtherUsers)
     $fn = [string](Get-PlField $Check 'targetsFn')
     if ($fn) { return @(& $fn) }
     $ts = @(Get-PlList (Get-PlField $Check 'targets'))
+    if ($ts.Count -eq 0) { return $ts }
+    $users = @(Get-PlList (Get-PlField $Check 'targets') | Where-Object { Test-PlUserTarget -Target $_ })
+    if ($users.Count -eq 0) { return $ts }
+    $others = @()
+    if (-not $NoOtherUsers) { $others = @(Get-PlOtherUserSids) }
     # 1.28.0: run as a service account with nobody at the console, HKCU is that account's hive; its per-user
     # settings are neither judged nor changed (Test-PlNoUser).
-    if ($ts.Count -gt 0 -and (Test-PlNoUser)) { $ts = @($ts | Where-Object { -not (Test-PlUserTarget -Target $_) }) }
-    return $ts
+    $noUser = Test-PlNoUser
+    $out = New-Object System.Collections.Generic.List[object]
+    foreach ($t in $ts) { if (-not $noUser -or -not (Test-PlUserTarget -Target $t)) { $out.Add($t) } }
+    foreach ($sid in $others) { foreach ($t in $users) { $out.Add((New-PlUserTargetCopy -Target $t -Sid $sid)) } }
+    return $out.ToArray()
 }
 
 function Join-PlTip {
@@ -14333,6 +14501,9 @@ function Test-PlDriftSetting {
     #>
     param($Target, $Index)
     if ($null -ne $Index -and $Index.ContainsKey((Get-PlTargetKey $Target))) { return $true }
+    # 1.29.0: the setting of a person signed in in another session is a copy of a per-user catalog setting.
+    $twin = Get-PlHkcuTwin -Target $Target
+    if ($null -ne $Index -and $null -ne $twin -and $Index.ContainsKey((Get-PlTargetKey $twin))) { return $true }
     if ([string](Get-PlField $Target 'kind') -ne 'Registry') { return $false }
     $path = [string](Get-PlField $Target 'path'); $name = [string](Get-PlField $Target 'name')
     foreach ($d in @(Get-PlDynAllowRules)) {
@@ -14352,7 +14523,8 @@ function Test-PlJournalDrift {
         autostart entry, service, task or firewall rule is back), Warn otherwise. An item of the Running &
         persistence list is listed only when its change lowers protection. Not compared: entries that
         failed or did not take effect, process entries, entries that fail the integrity check, per-user values
-        written for another user, and targets Palisade no longer knows.
+        written for another user (since 1.29.0 compared when that person is signed in and Palisade runs
+        elevated), and targets Palisade no longer knows.
     .PARAMETER Check
         The catalog check, as parsed from the embedded catalog JSON.
     .PARAMETER Inventory
@@ -14392,6 +14564,9 @@ function Test-PlJournalDrift {
         $t = $allowed.Target
         if (-not $allowed.Allowed -or $null -eq $t) { $notChecked++; continue }
         if ([string](Get-PlField $t 'path' '') -match '^(?i)HKCU\\' -and -not [string]::Equals([string](Get-PlField $e 'user' ''), $user, [StringComparison]::OrdinalIgnoreCase)) { $otherUser++; continue }
+        # 1.29.0: the setting of a person in another session can be read only while they are signed in, elevated.
+        $tus = Get-PlUserTargetSid -Target $t
+        if ($tus -and (-not $script:Pl.IsAdmin -or -not (Test-PlUserHiveLoaded -Sid $tus))) { $otherUser++; continue }
         $want = Get-PlField $e 'verified'
         if ($null -eq $want) { $want = Get-PlField $e 'after' }
         if ($null -eq $want) { $notChecked++; continue }
@@ -14618,6 +14793,28 @@ function Get-PlCatalogTargetIndex {
     return $script:PlStatic['TargetIndex']
 }
 
+function Get-PlCatalogTargetEntry {
+    <#
+    .SYNOPSIS
+        Returns @{ Target; CheckId } of the catalog setting a target is, or $null when it is none.
+    .DESCRIPTION
+        Since 1.29.0 the setting of a person signed in in another session is a copy of a per-user catalog setting
+        under HKU\<SID> (New-PlUserTargetCopy). It is found by its HKCU form, and the target returned is the
+        catalog definition copied to that person, so catalog flags cannot be overridden by an edited journal.
+    .PARAMETER Target
+        The target definition: its kind plus the location fields of that kind.
+    #>
+    param($Target)
+    $idx = Get-PlCatalogTargetIndex
+    $key = Get-PlTargetKey $Target
+    if ($idx.ContainsKey($key)) { return @{ Target = $idx[$key].Target; CheckId = [string]$idx[$key].CheckId } }
+    $twin = Get-PlHkcuTwin -Target $Target
+    if ($null -eq $twin) { return $null }
+    $tk = Get-PlTargetKey $twin
+    if (-not $idx.ContainsKey($tk)) { return $null }
+    return @{ Target = (New-PlUserTargetCopy -Target $idx[$tk].Target -Sid (Get-PlUserTargetSid -Target $Target)); CheckId = [string]$idx[$tk].CheckId }
+}
+
 function Get-PlDynAllowRules {
     <#
     .SYNOPSIS
@@ -14657,8 +14854,12 @@ function Test-PlTargetAllowed {
     $kind = [string](Get-PlField $Target 'kind')
     if ($script:PlKnownKinds -notcontains $kind) { return @{ Allowed = $false; Reason = "Unknown target kind '$kind'"; Target = $Target; CheckId = '' } }
     try { $key = Get-PlTargetKey $Target } catch { return @{ Allowed = $false; Reason = $_.Exception.Message; Target = $Target; CheckId = '' } }
-    $idx = Get-PlCatalogTargetIndex
-    if ($idx.ContainsKey($key)) { return @{ Allowed = $true; Reason = 'Catalog setting'; Target = $idx[$key].Target; CheckId = $idx[$key].CheckId } }
+    $ce = Get-PlCatalogTargetEntry -Target $Target
+    if ($null -ne $ce) {
+        $why = 'Catalog setting'
+        if (Get-PlUserTargetSid -Target $Target) { $why = 'Catalog setting of a person signed in in another session' }
+        return @{ Allowed = $true; Reason = $why; Target = $ce.Target; CheckId = $ce.CheckId }
+    }
     if ($kind -eq 'Registry') {
         $path = [string](Get-PlField $Target 'path')
         $name = [string](Get-PlField $Target 'name')
@@ -14761,6 +14962,8 @@ function Get-PlPlanNote {
             if (-not $who) { $who = 'the current user' }
             $notes.Add('Per-user setting, applied to the settings of ' + $who + '.')
         }
+        $us = Get-PlUserTargetSid -Target $Target
+        if ($us) { $notes.Add('Per-user setting, applied to the settings of ' + (Get-PlSidAccountName -Sid $us) + ', who is signed in in another session.') }
     }
     if ($kind -eq 'MpPref' -or $kind -eq 'MpAsr') { $notes.Add('Tamper Protection or Intune/GPO can silently reject local Defender changes; the result is verified after applying.') }
     if ($kind -eq 'Share' -and $null -ne $Desired -and [string](Get-PlField $Desired 'State') -eq 'Absent') {
@@ -14901,12 +15104,12 @@ function Get-PlWeakeningNote {
     param($Target, $Before, $Desired, [string]$CheckId)
     if ($null -eq $Before -or $null -eq $Desired) { return '' }
     $kind = [string](Get-PlField $Target 'kind')
-    $idx = Get-PlCatalogTargetIndex
     $tk = Get-PlTargetKey $Target
     $ref = $null
-    if ($idx.ContainsKey($tk)) {
+    $ce = Get-PlCatalogTargetEntry -Target $Target
+    if ($null -ne $ce) {
         $ref = $Target
-        if (-not $CheckId) { $CheckId = [string]$idx[$tk].CheckId }
+        if (-not $CheckId) { $CheckId = [string]$ce.CheckId }
     }
     elseif ($kind -eq 'Registry') {
         # A per-interface setting (NET-NETBT) is not in the static index: its check lists a target for each
@@ -15696,6 +15899,13 @@ function New-PlPlanFromJournal {
         if ($null -ne $jt) { $allowed = Test-PlTargetAllowed -Target $jt }
         $t = $allowed.Target
         if ($null -eq $t) { $left++; continue }
+        # 1.29.0: a per-user setting of another person goes back into their hive while they are signed in, in any
+        # session, when Palisade runs elevated; before, only while they were the user Palisade read as HKCU.
+        $us = [string](Get-PlField $e 'userSid' '')
+        if ($Mode -eq 'Restore' -and $allowed.Allowed -and $us -and (Test-PlUserTarget -Target $t) -and -not [string]::Equals($us, $hiveSid, [StringComparison]::OrdinalIgnoreCase) -and
+            $script:Pl.IsAdmin -and (Test-PlPersonSid -Sid $us) -and (Test-PlUserHiveLoaded -Sid $us)) {
+            $t = New-PlUserTargetCopy -Target $t -Sid $us
+        }
         if (-not $allowed.Allowed) { $block = 'Blocked: ' + $allowed.Reason }
         elseif (-not $r.Trusted) {
             $block = 'Journal integrity check failed at or before this line'
@@ -15730,12 +15940,19 @@ function New-PlPlanFromJournal {
         # An intact entry of this computer's own journal: what Palisade itself recorded here.
         $ownEntry = ($own -and [bool]$r.Trusted -and [string]::Equals([string](Get-PlField $e 'computer' ''), [string](Get-PlOsInfo).ComputerName, [StringComparison]::OrdinalIgnoreCase))
         $skip = ''
-        $us = [string](Get-PlField $e 'userSid' '')
+        $tus = Get-PlUserTargetSid -Target $t
         if ($Mode -eq 'Restore' -and $us -and (Test-PlUserTarget -Target $t) -and -not [string]::Equals($us, $hiveSid, [StringComparison]::OrdinalIgnoreCase)) {
             # 1.28.0: written back only into the hive it was taken from, never into the settings of whoever is signed in now.
             $nowName = 'nobody, as nobody is signed in at the console'
             if ($hiveSid) { $nowName = Get-PlSidAccountName -Sid $hiveSid }
-            $skip = ('A per-user setting of {0}. Palisade now reads and writes those of {1}. Restore it while {0} is signed in at the console, or in the session of {0}' -f (Get-PlSidAccountName -Sid $us), $nowName)
+            $skip = ('A per-user setting of {0}. Palisade now reads and writes those of {1}. Restore it while {0} is signed in, with Palisade run elevated, or in the session of {0}' -f (Get-PlSidAccountName -Sid $us), $nowName)
+        }
+        elseif ($tus -and -not (Test-PlUserHiveLoaded -Sid $tus)) {
+            # The hive of a person who is not signed in is not loaded: Palisade does not load it.
+            $skip = ('A per-user setting of {0}, who is not signed in on this PC now. Palisade changes it only while {0} is signed in' -f (Get-PlSidAccountName -Sid $tus))
+        }
+        elseif ($tus -and -not $script:Pl.IsAdmin -and -not [string]::Equals($tus, [string](Get-PlOsInfo).CurrentUserSid, [StringComparison]::OrdinalIgnoreCase)) {
+            $skip = ('A per-user setting of {0}. Run Palisade elevated to change the settings of another person' -f (Get-PlSidAccountName -Sid $tus))
         }
         elseif ($Mode -eq 'Restore' -and -not [bool](Get-PlField $e 'reversible' $true)) { $skip = 'Original change is not reversible' }
         elseif ($Mode -eq 'Restore' -and $res -eq 'Failed' -and -not [bool](Get-PlField $e 'changed' $false)) { $skip = 'Original change failed; nothing to restore' }
@@ -16038,6 +16255,7 @@ function Invoke-PlPlan {
         # 1.28.0: whose per-user setting this is. HKCU in the target is the hive of the console user, or of the
         # account Palisade ran as, so the journal alone did not say whose setting a restore would write back.
         if (Test-PlUserTarget -Target $t) { $entry['userSid'] = Get-PlUserHiveSid }
+        elseif (Get-PlUserTargetSid -Target $t) { $entry['userSid'] = Get-PlUserTargetSid -Target $t }
         try {
             $h = Add-PlJournalEntry -Entry $entry
             $records.Add([pscustomobject]@{ Line = 0; Trusted = $true; Entry = (ConvertFrom-PlJson -Json (ConvertTo-PlJson -InputObject $entry -Compress)); Hash = $h })
@@ -22685,7 +22903,7 @@ function Get-PlSnapshotEntries {
     Send-PlMessage -Type 'Progress' -Data @{ Text = 'Snapshot: catalog settings...' }
     foreach ($c in @((Get-PlCatalog).checks)) {
         $targets = @()
-        try { $targets = @(Get-PlCheckTargets -Check $c) } catch { continue }
+        try { $targets = @(Get-PlCheckTargets -Check $c -NoOtherUsers) } catch { continue }
         foreach ($t in $targets) {
             $kind = [string](Get-PlField $t 'kind')
             $v = '(unreadable)'
@@ -24278,6 +24496,9 @@ function Invoke-PlScan {
     }
     $done = 0
     Write-PlLog ('Scan started: {0} checks on {1} ({2} build {3}.{4}, {5}), elevated: {6}' -f $total, $os.ComputerName, $os.EditionId, $os.Build, $os.Ubr, $os.PSEdition, $script:Pl.IsAdmin)
+    # 1.29.0: whose per-user settings the checks judge besides those Palisade reads as HKCU.
+    $others = @(Get-PlOtherUserSids)
+    if ($others.Count -gt 0) { Write-PlLog ('Per-user settings are also judged for the people signed in in other sessions: ' + (@($others | ForEach-Object { Get-PlSidAccountName -Sid $_ }) -join ', ')) }
     # Stop in the window ends the scan between two checks or two parts of the inventory. A scan stopped part-way
     # returns nothing: a part of a scan is not a scan, and the window keeps the last whole one.
     $stopped = $false

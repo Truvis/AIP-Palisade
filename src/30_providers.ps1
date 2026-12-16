@@ -2448,6 +2448,9 @@ function Get-PlTargetLabelText {
     if ($kind -eq 'Registry') {
         $n = & $g 'name'
         if ($n -eq '') { $n = '(Default)' }
+        # 1.29.0: the setting of a person signed in in another session names them.
+        $us = Get-PlUserTargetSid -Target $Target
+        if ($us) { return ((& $g 'path') + '\' + $n + ' (settings of ' + (Get-PlSidAccountName -Sid $us) + ')') }
         return ((& $g 'path') + '\' + $n)
     }
     if ($kind -eq 'Service') { return ('Service ' + (& $g 'name')) }

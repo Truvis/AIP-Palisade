@@ -222,7 +222,7 @@ function Get-PlSnapshotEntries {
     Send-PlMessage -Type 'Progress' -Data @{ Text = 'Snapshot: catalog settings...' }
     foreach ($c in @((Get-PlCatalog).checks)) {
         $targets = @()
-        try { $targets = @(Get-PlCheckTargets -Check $c) } catch { continue }
+        try { $targets = @(Get-PlCheckTargets -Check $c -NoOtherUsers) } catch { continue }
         foreach ($t in $targets) {
             $kind = [string](Get-PlField $t 'kind')
             $v = '(unreadable)'

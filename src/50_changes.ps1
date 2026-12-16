@@ -32,6 +32,28 @@ function Get-PlCatalogTargetIndex {
     return $script:PlStatic['TargetIndex']
 }
 
+function Get-PlCatalogTargetEntry {
+    <#
+    .SYNOPSIS
+        Returns @{ Target; CheckId } of the catalog setting a target is, or $null when it is none.
+    .DESCRIPTION
+        Since 1.29.0 the setting of a person signed in in another session is a copy of a per-user catalog setting
+        under HKU\<SID> (New-PlUserTargetCopy). It is found by its HKCU form, and the target returned is the
+        catalog definition copied to that person, so catalog flags cannot be overridden by an edited journal.
+    .PARAMETER Target
+        The target definition: its kind plus the location fields of that kind.
+    #>
+    param($Target)
+    $idx = Get-PlCatalogTargetIndex
+    $key = Get-PlTargetKey $Target
+    if ($idx.ContainsKey($key)) { return @{ Target = $idx[$key].Target; CheckId = [string]$idx[$key].CheckId } }
+    $twin = Get-PlHkcuTwin -Target $Target
+    if ($null -eq $twin) { return $null }
+    $tk = Get-PlTargetKey $twin
+    if (-not $idx.ContainsKey($tk)) { return $null }
+    return @{ Target = (New-PlUserTargetCopy -Target $idx[$tk].Target -Sid (Get-PlUserTargetSid -Target $Target)); CheckId = [string]$idx[$tk].CheckId }
+}
+
 function Get-PlDynAllowRules {
     <#
     .SYNOPSIS
@@ -71,8 +93,12 @@ function Test-PlTargetAllowed {
     $kind = [string](Get-PlField $Target 'kind')
     if ($script:PlKnownKinds -notcontains $kind) { return @{ Allowed = $false; Reason = "Unknown target kind '$kind'"; Target = $Target; CheckId = '' } }
     try { $key = Get-PlTargetKey $Target } catch { return @{ Allowed = $false; Reason = $_.Exception.Message; Target = $Target; CheckId = '' } }
-    $idx = Get-PlCatalogTargetIndex
-    if ($idx.ContainsKey($key)) { return @{ Allowed = $true; Reason = 'Catalog setting'; Target = $idx[$key].Target; CheckId = $idx[$key].CheckId } }
+    $ce = Get-PlCatalogTargetEntry -Target $Target
+    if ($null -ne $ce) {
+        $why = 'Catalog setting'
+        if (Get-PlUserTargetSid -Target $Target) { $why = 'Catalog setting of a person signed in in another session' }
+        return @{ Allowed = $true; Reason = $why; Target = $ce.Target; CheckId = $ce.CheckId }
+    }
     if ($kind -eq 'Registry') {
         $path = [string](Get-PlField $Target 'path')
         $name = [string](Get-PlField $Target 'name')
@@ -175,6 +201,8 @@ function Get-PlPlanNote {
             if (-not $who) { $who = 'the current user' }
             $notes.Add('Per-user setting, applied to the settings of ' + $who + '.')
         }
+        $us = Get-PlUserTargetSid -Target $Target
+        if ($us) { $notes.Add('Per-user setting, applied to the settings of ' + (Get-PlSidAccountName -Sid $us) + ', who is signed in in another session.') }
     }
     if ($kind -eq 'MpPref' -or $kind -eq 'MpAsr') { $notes.Add('Tamper Protection or Intune/GPO can silently reject local Defender changes; the result is verified after applying.') }
     if ($kind -eq 'Share' -and $null -ne $Desired -and [string](Get-PlField $Desired 'State') -eq 'Absent') {
@@ -315,12 +343,12 @@ function Get-PlWeakeningNote {
     param($Target, $Before, $Desired, [string]$CheckId)
     if ($null -eq $Before -or $null -eq $Desired) { return '' }
     $kind = [string](Get-PlField $Target 'kind')
-    $idx = Get-PlCatalogTargetIndex
     $tk = Get-PlTargetKey $Target
     $ref = $null
-    if ($idx.ContainsKey($tk)) {
+    $ce = Get-PlCatalogTargetEntry -Target $Target
+    if ($null -ne $ce) {
         $ref = $Target
-        if (-not $CheckId) { $CheckId = [string]$idx[$tk].CheckId }
+        if (-not $CheckId) { $CheckId = [string]$ce.CheckId }
     }
     elseif ($kind -eq 'Registry') {
         # A per-interface setting (NET-NETBT) is not in the static index: its check lists a target for each
@@ -1110,6 +1138,13 @@ function New-PlPlanFromJournal {
         if ($null -ne $jt) { $allowed = Test-PlTargetAllowed -Target $jt }
         $t = $allowed.Target
         if ($null -eq $t) { $left++; continue }
+        # 1.29.0: a per-user setting of another person goes back into their hive while they are signed in, in any
+        # session, when Palisade runs elevated; before, only while they were the user Palisade read as HKCU.
+        $us = [string](Get-PlField $e 'userSid' '')
+        if ($Mode -eq 'Restore' -and $allowed.Allowed -and $us -and (Test-PlUserTarget -Target $t) -and -not [string]::Equals($us, $hiveSid, [StringComparison]::OrdinalIgnoreCase) -and
+            $script:Pl.IsAdmin -and (Test-PlPersonSid -Sid $us) -and (Test-PlUserHiveLoaded -Sid $us)) {
+            $t = New-PlUserTargetCopy -Target $t -Sid $us
+        }
         if (-not $allowed.Allowed) { $block = 'Blocked: ' + $allowed.Reason }
         elseif (-not $r.Trusted) {
             $block = 'Journal integrity check failed at or before this line'
@@ -1144,12 +1179,19 @@ function New-PlPlanFromJournal {
         # An intact entry of this computer's own journal: what Palisade itself recorded here.
         $ownEntry = ($own -and [bool]$r.Trusted -and [string]::Equals([string](Get-PlField $e 'computer' ''), [string](Get-PlOsInfo).ComputerName, [StringComparison]::OrdinalIgnoreCase))
         $skip = ''
-        $us = [string](Get-PlField $e 'userSid' '')
+        $tus = Get-PlUserTargetSid -Target $t
         if ($Mode -eq 'Restore' -and $us -and (Test-PlUserTarget -Target $t) -and -not [string]::Equals($us, $hiveSid, [StringComparison]::OrdinalIgnoreCase)) {
             # 1.28.0: written back only into the hive it was taken from, never into the settings of whoever is signed in now.
             $nowName = 'nobody, as nobody is signed in at the console'
             if ($hiveSid) { $nowName = Get-PlSidAccountName -Sid $hiveSid }
-            $skip = ('A per-user setting of {0}. Palisade now reads and writes those of {1}. Restore it while {0} is signed in at the console, or in the session of {0}' -f (Get-PlSidAccountName -Sid $us), $nowName)
+            $skip = ('A per-user setting of {0}. Palisade now reads and writes those of {1}. Restore it while {0} is signed in, with Palisade run elevated, or in the session of {0}' -f (Get-PlSidAccountName -Sid $us), $nowName)
+        }
+        elseif ($tus -and -not (Test-PlUserHiveLoaded -Sid $tus)) {
+            # The hive of a person who is not signed in is not loaded: Palisade does not load it.
+            $skip = ('A per-user setting of {0}, who is not signed in on this PC now. Palisade changes it only while {0} is signed in' -f (Get-PlSidAccountName -Sid $tus))
+        }
+        elseif ($tus -and -not $script:Pl.IsAdmin -and -not [string]::Equals($tus, [string](Get-PlOsInfo).CurrentUserSid, [StringComparison]::OrdinalIgnoreCase)) {
+            $skip = ('A per-user setting of {0}. Run Palisade elevated to change the settings of another person' -f (Get-PlSidAccountName -Sid $tus))
         }
         elseif ($Mode -eq 'Restore' -and -not [bool](Get-PlField $e 'reversible' $true)) { $skip = 'Original change is not reversible' }
         elseif ($Mode -eq 'Restore' -and $res -eq 'Failed' -and -not [bool](Get-PlField $e 'changed' $false)) { $skip = 'Original change failed; nothing to restore' }
@@ -1452,6 +1494,7 @@ function Invoke-PlPlan {
         # 1.28.0: whose per-user setting this is. HKCU in the target is the hive of the console user, or of the
         # account Palisade ran as, so the journal alone did not say whose setting a restore would write back.
         if (Test-PlUserTarget -Target $t) { $entry['userSid'] = Get-PlUserHiveSid }
+        elseif (Get-PlUserTargetSid -Target $t) { $entry['userSid'] = Get-PlUserTargetSid -Target $t }
         try {
             $h = Add-PlJournalEntry -Entry $entry
             $records.Add([pscustomobject]@{ Line = 0; Trusted = $true; Entry = (ConvertFrom-PlJson -Json (ConvertTo-PlJson -InputObject $entry -Compress)); Hash = $h })
