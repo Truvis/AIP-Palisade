@@ -17,6 +17,7 @@ Asked for: add Intel AMT to the checks. A security risk register had listed it f
   - Harden disables and stops LMS through the service provider, with a journal entry, so restore puts the start type back. Revert to default writes Automatic.
 - R-299 (side effects, `PRIV-ADMINPROT`). Before this release was tested, Administrator protection had been turned on on the test PC, with this check, and the PC had restarted. Windows had then made a profile for the separate account it elevates with: `ADMIN_` followed by the user's name. This session had run elevated before the restart and ran without elevation after it, most likely for that reason [INFERENCE]. The side effects said that every elevation asks for Windows Hello or credentials, and that some installers behave differently. They did not say what a person notices first: a program run as administrator is no longer the user's own.
   - The side effects now also say two things. Nothing elevates by itself any more. A program run as administrator runs as a separate, hidden account with its own profile, so it does not see the user's settings, sign-ins, drive mappings or profile folders, and what it saves goes to that profile. The note before applying says the same in short. [VERIFIED: Administrator protection, Microsoft Learn; "Enhance your application security with administrator protection", Windows developer blog: a hidden, system-managed, profile-separated account with its own SID, made at the first elevation; auto-elevation removed] The profile name is the one the test PC shows. [VERIFIED: ProfileList on the test PC]
+- Tests. A test of the notes on the inventory (1.24.1) counted the notes of a scan of persistence and found three, not two. The third was the note that other people have profiles on this PC (1.28.0), which came from the `ADMIN_` profile above. That note has tests of its own, so this test now leaves it out, and its result no longer depends on the profiles of the PC it runs on.
 
 ### Decided
 
@@ -31,7 +32,7 @@ Asked for: add Intel AMT to the checks. A security risk register had listed it f
 
 On the Windows 11 test PC: Windows 11 Enterprise 26H2, build 26300.10251. It is a QEMU VM with no Intel ME. This session ran without elevation: Claude Code was no longer running as an administrator.
 
-- `tools/build.py` on the code of this version: exit 0, 633 checks, 686 functions and 0 findings from every check and harness. The two builds have the same syntax tree (661,554 nodes); doccheck 0 findings. `tests/combo_harness.py`: 407,176 combinations, 292,496 round trips, 0 problems.
+- `tools/build.py` on the code of this version, R-299 included: exit 0, 633 checks, 686 functions and 0 findings from every check and harness. The two builds have the same syntax tree (661,554 nodes); doccheck 0 findings. `tests/combo_harness.py`: 407,176 combinations, 292,496 round trips, 0 problems.
 - The new Pester tests, in Windows PowerShell 5.1 and PowerShell 7.7.1 (7 tests):
   - N/A with its reason without the Intel software.
   - Fail with LMS Automatic and running, and the change it offers.
@@ -46,6 +47,13 @@ On the Windows 11 test PC: Windows 11 Enterprise 26H2, build 26300.10251. It is 
   - As the PC is, the check is N/A with its reason. `Test-PlIntelAmtPresent` took 1,500 ms in a new 5.1 process, most of it the first CIM call, and 559 ms in 7.7.1.
   - A PowerShell process listening on 127.0.0.1:16992 made the check apply. The LMS row passed as not installed, and the check failed, naming `TCP 16992 on 127.0.0.1 (powershell, PID ...)`.
   - With the listener stopped, the check was N/A again, and nothing was left listening.
+- The twelve Pester suites, without elevation, with the build of this version:
+  - Windows PowerShell 5.1: 6,916 passed, 0 failed, 4 skipped, of 6,920, in 3,362 s.
+  - PowerShell 7.7.1: 6,917 passed, 0 failed, 3 skipped, of 6,920, in 967 s.
+  - The skipped tests need elevation or the other PowerShell.
+- Full scans of 1.29.0, 1.29.1 and this version, each in Windows PowerShell 5.1 and PowerShell 7.2.24, 7.4.22, 7.5.13, 7.6.11 and 7.7.1, without elevation: 18 scans, each exit 0.
+  - All 18 agree on the status and the current value of each of the 632 earlier checks: 139 Pass, 376 Fail, 5 Warn, 17 Info, 18 N/A, 74 that need elevation, and 3 Error. The 3 are reads refused without elevation (`PERS-IFEO`, `PERS-POLICY`, `PERS-REGHIDE`), said as errors, not taken as safe.
+  - The one difference: this version adds `PLAT-AMT`, N/A in all six PowerShells, with its reason.
 - Not run, for want of elevation: disabling and restoring LMS on the PC itself, and the elevated Pester runs and scans. The write goes through the service provider that `NET-SSDP` and the other service checks use. The Pester suites and the combination harness cover planning, harden, restore and replay of the new target.
 
 ## 1.29.1: search for several checks at once
@@ -76,7 +84,10 @@ On the Windows 11 test PC: Windows 11 Enterprise 26H2, build 26300.10251.
 - The new Pester tests, in Windows PowerShell 5.1 and PowerShell 7.7.1, elevated: the 5 of `Get-PlSearchTerms` and `Test-PlSearchMatch`, among them the eleven ids of a risk register's Windows items pasted as one list, each found in the catalog; and the window test, which builds the main window in WPF without showing it, searches Security settings for three ids (two found, the third named in the status bar), selects the two shown, searches for a phrase, and searches Quick hardening through its own box, wired as in the window.
   - The window test failed first twice, both mistakes of the test: the search timers exist only once the window is shown, so the test refreshes the view itself; and a made-up result has no targets to harden, so the tick is given as `Switch-PlTick` gives it.
   - Against a copy of the build with the old row loop of `Update-PlTickRows`, which reads the rows the search shows, the test fails: the switch the search hides gets no tick. With the new loop it passes.
-- The twelve Pester suites and the full scans of 1.29.0 and 1.29.1 in six PowerShells, elevated and not, were still running when this version was merged, at the request to merge it then; their result is recorded under 1.29.1 when they finish.
+- The twelve Pester suites and the full scans of 1.29.0 and 1.29.1 in six PowerShells were still running when this version was merged, at the request to merge it then. Their results came after the merge, all without elevation. Partway through, the test PC had restarted with Administrator protection on (see 1.30.0), and the session ran without elevation from then on, so the elevated runs were not done.
+  - Pester, with the build of 1.29.1: Windows PowerShell 5.1, 6,903 passed, 1 failed, 4 skipped, of 6,908, in 3,563 s; PowerShell 7.7.1, 6,904 passed, 1 failed, 3 skipped, in 915 s.
+  - The one failure, the same in both, was a test of the notes on the inventory (1.24.1). It found a third note, which came from the profile that Administrator protection had made on the PC, not from the code. 1.30.0 changes the test.
+  - Scans of 1.29.0 and 1.29.1 in the six PowerShells: the same status and current value for each of the 632 checks.
 
 ## 1.29.0: the per-user settings of every person signed in
 
