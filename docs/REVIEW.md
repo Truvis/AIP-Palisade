@@ -4,6 +4,58 @@ Scope: every feature of Palisade 1.0 (then called Bulwark) and every combination
 
 Tags follow the project convention: [VERIFIED: source], [INFERENCE: basis], [ASSUMPTION: basis], [SPECULATION].
 
+## 1.30.0: Intel AMT, and the side effects of Administrator protection
+
+Asked for: add Intel AMT to the checks. A security risk register had listed it for one PC: its management stack was listening there, and nobody knew whether AMT was provisioned.
+
+### What changed
+
+- R-298 (coverage). Palisade had no check for Intel AMT. On Intel vPro PCs, AMT is a remote management channel in the firmware. It works below Windows, where antivirus and Windows logging do not see it. LMS (Intel Management and Security Application Local Management Service) is the Windows service that lets programs on the PC reach it. INTEL-SA-00075 (CVE-2017-5689) describes two flaws. Through a provisioned AMT, a network attacker could gain system privileges. Through LMS, a local user without rights could provision AMT features and gain privileges. Intel's mitigation guide for the advisory gives three steps: unprovision AMT with the tool that provisioned it, disable LMS (`sc config LMS start=disabled`), and confirm that nothing listens on the AMT ports 16992 to 16995, 623 and 664. [VERIFIED: Intel INTEL-SA-00075 mitigation guide, revision 1.2]
+  - The new check `PLAT-AMT` (Platform & Boot Integrity, Medium) has one setting: LMS Disabled and stopped. It is in Strict, so also in Developer workstation, Small office and High security.
+  - It applies where Windows can reach AMT (`Test-PlIntelAmtPresent`): when LMS is installed, an Intel Management Engine Interface device is present (`Win32_PnPEntity`), or something listens on an AMT port. Elsewhere it is N/A and says so. That covers AMD PCs, virtual machines and Intel PCs without the Management Engine software.
+  - Once the LMS setting passes, `Get-PlAmtRuntime` makes the guide's last check: it reads the TCP listeners and UDP endpoints on the six ports (`Get-PlAmtListeners`, once per scan). The check fails when something is listening, and the detail names the port, the address and the process. When nothing listens, the detail says that the provisioning state cannot be read from Windows, and where to look for it: the MEBx or the firmware setup.
+  - Harden disables and stops LMS through the service provider, with a journal entry, so restore puts the start type back. Revert to default writes Automatic.
+- R-299 (side effects, `PRIV-ADMINPROT`). Before this release was tested, Administrator protection had been turned on on the test PC, with this check, and the PC had restarted. Windows had then made a profile for the separate account it elevates with: `ADMIN_` followed by the user's name. This session had run elevated before the restart and ran without elevation after it, most likely for that reason [INFERENCE]. The side effects said that every elevation asks for Windows Hello or credentials, and that some installers behave differently. They did not say what a person notices first: a program run as administrator is no longer the user's own.
+  - The side effects now also say two things. Nothing elevates by itself any more. A program run as administrator runs as a separate, hidden account with its own profile, so it does not see the user's settings, sign-ins, drive mappings or profile folders, and what it saves goes to that profile. The note before applying says the same in short. [VERIFIED: Administrator protection, Microsoft Learn; "Enhance your application security with administrator protection", Windows developer blog: a hidden, system-managed, profile-separated account with its own SID, made at the first elevation; auto-elevation removed] The profile name is the one the test PC shows. [VERIFIED: ProfileList on the test PC]
+- Tests. A test of the notes on the inventory (1.24.1) counted the notes of a scan of persistence and found three, not two. The third was the note that other people have profiles on this PC (1.28.0), which came from the `ADMIN_` profile above. That note has tests of its own, so this test now leaves it out, and its result no longer depends on the profiles of the PC it runs on.
+
+### Decided
+
+- **LMS, not AMT itself.** Windows cannot unprovision AMT or turn it off. That is done in the MEBx, in the firmware setup, or with Intel's tools, such as `ACUConfig.exe UnConfigure`, and those tools need LMS running. So Palisade takes Intel's second step and confirms the third. The first step is in the side effects and in "Before you apply": unprovision a provisioned AMT before applying this. [VERIFIED: the guide, "Step 2"]
+- **The provisioning state is not read.** From Windows, AMT tells its control mode over WS-Management only after local administrator credentials have been obtained from it, or through the MEI driver in Intel's own protocol. Neither could be tested on the test PCs, which have no Intel ME, and a wrong answer here would be a false pass on the one question that matters. The detail says the state is unknown and where to look. [INFERENCE]
+- **The listeners decide, not only the service.** A disabled LMS keeps running until it is stopped, and other programs do what LMS does. The guide names MicroLMS, which is part of MeshCentral. [VERIFIED: the guide, "What are alternate LMS"]
+- **A read that failed does not make the check N/A.** If neither the devices nor the ports can be read, the check is evaluated, and the error shows.
+- **Strict, not Essential.** Disabling LMS stops local AMT management that some organizations use, such as Intel SCS and vPro management agents. Such management is rare on home and small-office PCs.
+- **Revert to default writes Automatic.** That is the start type the Intel installer gives LMS [INFERENCE]. Windows itself has no default for a service it does not ship.
+
+### Checked
+
+On the Windows 11 test PC: Windows 11 Enterprise 26H2, build 26300.10251. It is a QEMU VM with no Intel ME. This session ran without elevation: Claude Code was no longer running as an administrator.
+
+- `tools/build.py` on the code of this version, R-299 included: exit 0, 633 checks, 686 functions and 0 findings from every check and harness. The two builds have the same syntax tree (661,554 nodes); doccheck 0 findings. `tests/combo_harness.py`: 407,176 combinations, 292,496 round trips, 0 problems.
+- The new Pester tests, in Windows PowerShell 5.1 and PowerShell 7.7.1 (7 tests):
+  - N/A with its reason without the Intel software.
+  - Fail with LMS Automatic and running, and the change it offers.
+  - Pass with LMS disabled and nothing listening.
+  - Fail, naming the program, when something listens while LMS is disabled.
+  - Pass without LMS when nothing listens, and Error when the ports cannot be read.
+  - How the Intel software is found, including when a read fails.
+  - The listener lines, read once per scan.
+  - Also, the test that names what a check needs now includes `PLAT-AMT`. The suites that take every program as installed also take the Intel software as installed.
+  - The first run of the presence test failed, through a mistake of the test: a mock with a parameter filter wins over a later one without, so LMS stayed "installed". Each mock now reads a variable.
+- Live, without elevation, in Windows PowerShell 5.1 and PowerShell 7.7.1, with the build of this version:
+  - As the PC is, the check is N/A with its reason. `Test-PlIntelAmtPresent` took 1,500 ms in a new 5.1 process, most of it the first CIM call, and 559 ms in 7.7.1.
+  - A PowerShell process listening on 127.0.0.1:16992 made the check apply. The LMS row passed as not installed, and the check failed, naming `TCP 16992 on 127.0.0.1 (powershell, PID ...)`.
+  - With the listener stopped, the check was N/A again, and nothing was left listening.
+- The twelve Pester suites, without elevation, with the build of this version:
+  - Windows PowerShell 5.1: 6,916 passed, 0 failed, 4 skipped, of 6,920, in 3,362 s.
+  - PowerShell 7.7.1: 6,917 passed, 0 failed, 3 skipped, of 6,920, in 967 s.
+  - The skipped tests need elevation or the other PowerShell.
+- Full scans of 1.29.0, 1.29.1 and this version, each in Windows PowerShell 5.1 and PowerShell 7.2.24, 7.4.22, 7.5.13, 7.6.11 and 7.7.1, without elevation: 18 scans, each exit 0.
+  - All 18 agree on the status and the current value of each of the 632 earlier checks: 139 Pass, 376 Fail, 5 Warn, 17 Info, 18 N/A, 74 that need elevation, and 3 Error. The 3 are reads refused without elevation (`PERS-IFEO`, `PERS-POLICY`, `PERS-REGHIDE`), said as errors, not taken as safe.
+  - The one difference: this version adds `PLAT-AMT`, N/A in all six PowerShells, with its reason.
+- Not run, for want of elevation: disabling and restoring LMS on the PC itself, and the elevated Pester runs and scans. The write goes through the service provider that `NET-SSDP` and the other service checks use. The Pester suites and the combination harness cover planning, harden, restore and replay of the new target.
+
 ## 1.29.1: search for several checks at once
 
 Asked for: a way to search for check ids and quickly turn their settings on and off, after checking a security risk register against the catalog: the register's Windows items map to about a dozen check ids.
@@ -32,7 +84,10 @@ On the Windows 11 test PC: Windows 11 Enterprise 26H2, build 26300.10251.
 - The new Pester tests, in Windows PowerShell 5.1 and PowerShell 7.7.1, elevated: the 5 of `Get-PlSearchTerms` and `Test-PlSearchMatch`, among them the eleven ids of a risk register's Windows items pasted as one list, each found in the catalog; and the window test, which builds the main window in WPF without showing it, searches Security settings for three ids (two found, the third named in the status bar), selects the two shown, searches for a phrase, and searches Quick hardening through its own box, wired as in the window.
   - The window test failed first twice, both mistakes of the test: the search timers exist only once the window is shown, so the test refreshes the view itself; and a made-up result has no targets to harden, so the tick is given as `Switch-PlTick` gives it.
   - Against a copy of the build with the old row loop of `Update-PlTickRows`, which reads the rows the search shows, the test fails: the switch the search hides gets no tick. With the new loop it passes.
-- The twelve Pester suites and the full scans of 1.29.0 and 1.29.1 in six PowerShells, elevated and not, were still running when this version was merged, at the request to merge it then; their result is recorded under 1.29.1 when they finish.
+- The twelve Pester suites and the full scans of 1.29.0 and 1.29.1 in six PowerShells were still running when this version was merged, at the request to merge it then. Their results came after the merge, all without elevation. Partway through, the test PC had restarted with Administrator protection on (see 1.30.0), and the session ran without elevation from then on, so the elevated runs were not done.
+  - Pester, with the build of 1.29.1: Windows PowerShell 5.1, 6,903 passed, 1 failed, 4 skipped, of 6,908, in 3,563 s; PowerShell 7.7.1, 6,904 passed, 1 failed, 3 skipped, in 915 s.
+  - The one failure, the same in both, was a test of the notes on the inventory (1.24.1). It found a third note, which came from the profile that Administrator protection had made on the PC, not from the code. 1.30.0 changes the test.
+  - Scans of 1.29.0 and 1.29.1 in the six PowerShells: the same status and current value for each of the 632 checks.
 
 ## 1.29.0: the per-user settings of every person signed in
 

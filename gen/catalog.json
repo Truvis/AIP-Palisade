@@ -96,6 +96,7 @@
   "T1505.005": "Terminal Services DLL",
   "T1542": "Pre-OS Boot",
   "T1542.001": "System Firmware",
+  "T1542.002": "Component Firmware",
   "T1542.003": "Bootkit",
   "T1543.003": "Windows Service",
   "T1546": "Event Triggered Execution",
@@ -6560,7 +6561,7 @@
    "recText": "TypeOfAdminApprovalMode = 2",
    "defText": "Legacy Admin Approval Mode",
    "impact": "Medium",
-   "impactNote": "Every elevation needs Windows Hello or credential authorization. Microsoft does not recommend it for devices managed with Windows LAPS, Cloud PCs or devices that depend on Hyper-V; test app compatibility first. Restart required.",
+   "impactNote": "Every elevation needs Windows Hello or credential authorization, and a program run as administrator runs as a separate account with its own profile, without the user's settings and sign-ins. Microsoft does not recommend it for devices managed with Windows LAPS, Cloud PCs or devices that depend on Hyper-V; test app compatibility first. Restart required.",
    "profiles": [
     "Strict",
     "Baseline"
@@ -6607,9 +6608,12 @@
     "why": "Administrator protection came to Windows 11 24H2 and 25H2 with the update of August 27, 2026; before it, Windows does not read the value."
    },
    "does": "Turns on Administrator protection: each elevation uses a separate, temporary admin token after Windows Hello or credential confirmation.",
-   "effects": "Every elevation asks for Windows Hello or credentials, some installers that expect the admin's own profile or drive mappings behave differently, and a restart is needed.",
+   "effects": "Every elevation asks for Windows Hello or credentials, and nothing elevates by itself any more. A program run as administrator runs as a separate, hidden account with its own profile (on the Windows 11 test PC, ADMIN_ and the user's name), so it does not see the user's settings, sign-ins, drive mappings or profile folders, and what it saves goes to that profile. Some installers behave differently, and a restart is needed.",
    "effBasis": "INFERENCE",
-   "effRefs": []
+   "effRefs": [
+    "https://learn.microsoft.com/en-us/windows/security/application-security/application-control/administrator-protection",
+    "https://blogs.windows.com/windowsdeveloper/2025/05/19/enhance-your-application-security-with-administrator-protection/"
+   ]
   },
   {
    "id": "PRIV-AIE",
@@ -12427,6 +12431,64 @@
      "t": "control:Microsoft.BitLockerDriveEncryption",
      "x": "Lists how the Windows drive is unlocked at startup. A startup PIN also needs the policy that requires additional authentication at startup."
     }
+   ]
+  },
+  {
+   "id": "PLAT-AMT",
+   "cat": "PLAT",
+   "title": "Intel AMT local management service (LMS) off",
+   "sev": "Medium",
+   "attack": [
+    "T1068",
+    "T1219",
+    "T1542.002"
+   ],
+   "risk": "Intel AMT on vPro PCs is a remote management channel in the firmware that works below Windows, out of sight of antivirus and Windows logging. LMS lets programs on the PC reach it; through LMS the flaws of INTEL-SA-00075 let a local user without rights provision AMT features and gain privileges through them. Intel tells owners to unprovision AMT, then disable LMS and confirm that nothing listens on the AMT ports.",
+   "recText": "LMS Disabled and stopped, nothing listening on the Intel AMT ports (16992 to 16995, 623, 664); AMT unprovisioned first where it is provisioned",
+   "defText": "Installed with the Intel Management Engine software: Automatic, running",
+   "impact": "Low",
+   "impactNote": "Programs on this PC that manage AMT through LMS stop working, such as Intel SCS (ACUConfig) and vPro management agents. Unprovision a provisioned AMT before applying this: the unprovisioning tools need LMS. An Intel software or driver update can install or enable LMS again.",
+   "profiles": [
+    "Strict"
+   ],
+   "reboot": false,
+   "admin": false,
+   "basis": "VERIFIED: Intel INTEL-SA-00075 mitigation guide (unprovision first, then sc config LMS start=disabled; LMS listens on 16992 to 16995, 623 and 664 and passes the traffic to the firmware through the MEI driver; confirm with netstat that nothing listens on those ports; reinstalling the Intel software can bring LMS back); INFERENCE: LMS installed as Automatic, and the device name Intel(R) Management Engine Interface",
+   "refs": [
+    "https://www.intel.com/content/www/us/en/security-center/advisory/intel-sa-00075.html",
+    "https://cdrdv2-public.intel.com/841935/intc-sa-00075_mitigation_guide-r1.2.pdf",
+    "https://attack.mitre.org/techniques/T1068/",
+    "https://attack.mitre.org/techniques/T1219/",
+    "https://attack.mitre.org/techniques/T1542/002/"
+   ],
+   "targets": [
+    {
+     "kind": "Service",
+     "name": "LMS",
+     "rec": {
+      "start": "Disabled",
+      "status": "Stopped"
+     },
+     "def": {
+      "start": "Automatic",
+      "status": null
+     },
+     "ok": [
+      "Disabled"
+     ],
+     "absentOk": true
+    }
+   ],
+   "applies": {
+    "requiresFn": "Test-PlIntelAmtPresent",
+    "requiresText": "This PC has no Intel Management Engine Interface device, no LMS service and nothing listening on the Intel AMT ports, so Windows cannot reach Intel AMT here (AMD PCs, virtual machines, Intel PCs without the Management Engine software)."
+   },
+   "runtimeFn": "Get-PlAmtRuntime",
+   "does": "Stops and disables the Intel LMS service (Local Management Service), and checks that nothing else listens on the Intel AMT ports.",
+   "effects": "Programs on this PC that manage Intel AMT through LMS stop working, such as Intel SCS (ACUConfig) and vPro management agents, and AMT can no longer be unprovisioned with them: do that first. Remote management through a provisioned AMT does not pass through Windows and goes on. An Intel software or driver update can install or enable LMS again.",
+   "effBasis": "VERIFIED",
+   "effRefs": [
+    "https://cdrdv2-public.intel.com/841935/intc-sa-00075_mitigation_guide-r1.2.pdf"
    ]
   },
   {
