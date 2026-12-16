@@ -4,7 +4,7 @@ Scope: every feature of Palisade 1.0 (then called Bulwark) and every combination
 
 Tags follow the project convention: [VERIFIED: source], [INFERENCE: basis], [ASSUMPTION: basis], [SPECULATION].
 
-## 1.30.0: Intel AMT
+## 1.30.0: Intel AMT, and the side effects of Administrator protection
 
 Asked for: add Intel AMT to the checks. A security risk register had listed it for one PC: its management stack was listening there, and nobody knew whether AMT was provisioned.
 
@@ -15,6 +15,8 @@ Asked for: add Intel AMT to the checks. A security risk register had listed it f
   - It applies where Windows can reach AMT (`Test-PlIntelAmtPresent`): when LMS is installed, an Intel Management Engine Interface device is present (`Win32_PnPEntity`), or something listens on an AMT port. Elsewhere it is N/A and says so. That covers AMD PCs, virtual machines and Intel PCs without the Management Engine software.
   - Once the LMS setting passes, `Get-PlAmtRuntime` makes the guide's last check: it reads the TCP listeners and UDP endpoints on the six ports (`Get-PlAmtListeners`, once per scan). The check fails when something is listening, and the detail names the port, the address and the process. When nothing listens, the detail says that the provisioning state cannot be read from Windows, and where to look for it: the MEBx or the firmware setup.
   - Harden disables and stops LMS through the service provider, with a journal entry, so restore puts the start type back. Revert to default writes Automatic.
+- R-299 (side effects, `PRIV-ADMINPROT`). Before this release was tested, Administrator protection had been turned on on the test PC, with this check, and the PC had restarted. Windows had then made a profile for the separate account it elevates with: `ADMIN_` followed by the user's name. This session had run elevated before the restart and ran without elevation after it, most likely for that reason [INFERENCE]. The side effects said that every elevation asks for Windows Hello or credentials, and that some installers behave differently. They did not say what a person notices first: a program run as administrator is no longer the user's own.
+  - The side effects now also say two things. Nothing elevates by itself any more. A program run as administrator runs as a separate, hidden account with its own profile, so it does not see the user's settings, sign-ins, drive mappings or profile folders, and what it saves goes to that profile. The note before applying says the same in short. [VERIFIED: Administrator protection, Microsoft Learn; "Enhance your application security with administrator protection", Windows developer blog: a hidden, system-managed, profile-separated account with its own SID, made at the first elevation; auto-elevation removed] The profile name is the one the test PC shows. [VERIFIED: ProfileList on the test PC]
 
 ### Decided
 

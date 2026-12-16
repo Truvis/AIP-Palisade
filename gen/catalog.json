@@ -6561,7 +6561,7 @@
    "recText": "TypeOfAdminApprovalMode = 2",
    "defText": "Legacy Admin Approval Mode",
    "impact": "Medium",
-   "impactNote": "Every elevation needs Windows Hello or credential authorization. Microsoft does not recommend it for devices managed with Windows LAPS, Cloud PCs or devices that depend on Hyper-V; test app compatibility first. Restart required.",
+   "impactNote": "Every elevation needs Windows Hello or credential authorization, and a program run as administrator runs as a separate account with its own profile, without the user's settings and sign-ins. Microsoft does not recommend it for devices managed with Windows LAPS, Cloud PCs or devices that depend on Hyper-V; test app compatibility first. Restart required.",
    "profiles": [
     "Strict",
     "Baseline"
@@ -6608,9 +6608,12 @@
     "why": "Administrator protection came to Windows 11 24H2 and 25H2 with the update of August 27, 2026; before it, Windows does not read the value."
    },
    "does": "Turns on Administrator protection: each elevation uses a separate, temporary admin token after Windows Hello or credential confirmation.",
-   "effects": "Every elevation asks for Windows Hello or credentials, some installers that expect the admin's own profile or drive mappings behave differently, and a restart is needed.",
+   "effects": "Every elevation asks for Windows Hello or credentials, and nothing elevates by itself any more. A program run as administrator runs as a separate, hidden account with its own profile (on the Windows 11 test PC, ADMIN_ and the user's name), so it does not see the user's settings, sign-ins, drive mappings or profile folders, and what it saves goes to that profile. Some installers behave differently, and a restart is needed.",
    "effBasis": "INFERENCE",
-   "effRefs": []
+   "effRefs": [
+    "https://learn.microsoft.com/en-us/windows/security/application-security/application-control/administrator-protection",
+    "https://blogs.windows.com/windowsdeveloper/2025/05/19/enhance-your-application-security-with-administrator-protection/"
+   ]
   },
   {
    "id": "PRIV-AIE",

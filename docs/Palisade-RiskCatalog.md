@@ -2993,9 +2993,12 @@ Palisade 1.30.0. 633 checks across 17 categories. Severity reflects the risk of 
 
 **What it does.** Turns on Administrator protection: each elevation uses a separate, temporary admin token after Windows Hello or credential confirmation.
 
-**Side effects (inferred).** Every elevation asks for Windows Hello or credentials, some installers that expect the admin's own profile or drive mappings behave differently, and a restart is needed.
+**Side effects (inferred).** Every elevation asks for Windows Hello or credentials, and nothing elevates by itself any more. A program run as administrator runs as a separate, hidden account with its own profile (on the Windows 11 test PC, ADMIN_ and the user's name), so it does not see the user's settings, sign-ins, drive mappings or profile folders, and what it saves goes to that profile. Some installers behave differently, and a restart is needed.
 
-**Impact (Medium).** Every elevation needs Windows Hello or credential authorization. Microsoft does not recommend it for devices managed with Windows LAPS, Cloud PCs or devices that depend on Hyper-V; test app compatibility first. Restart required.
+- https://learn.microsoft.com/en-us/windows/security/application-security/application-control/administrator-protection
+- https://blogs.windows.com/windowsdeveloper/2025/05/19/enhance-your-application-security-with-administrator-protection/
+
+**Impact (Medium).** Every elevation needs Windows Hello or credential authorization, and a program run as administrator runs as a separate account with its own profile, without the user's settings and sign-ins. Microsoft does not recommend it for devices managed with Windows LAPS, Cloud PCs or devices that depend on Hyper-V; test app compatibility first. Restart required.
 
 **ATT&CK:** T1548.002 Bypass User Account Control
 

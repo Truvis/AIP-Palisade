@@ -918,7 +918,7 @@ chk('PRIV-LATFP', 'PRIV', 'Remote UAC token filtering applies to local accounts'
 chk('PRIV-ADMINPROT', 'PRIV', 'Administrator protection (Windows 11)', 'Medium', ['T1548.002'],
     'Administrator protection replaces split-token UAC with a separate isolated admin account and Windows Hello authorization for every elevation, which eliminates token-sharing UAC bypasses. It reached general availability in 2026 and is part of the 24H2-26H2 baselines.',
     'TypeOfAdminApprovalMode = 2', 'Legacy Admin Approval Mode', 'Medium',
-    'Every elevation needs Windows Hello or credential authorization. Microsoft does not recommend it for devices managed with Windows LAPS, Cloud PCs or devices that depend on Hyper-V; test app compatibility first. Restart required.', S,
+    'Every elevation needs Windows Hello or credential authorization, and a program run as administrator runs as a separate account with its own profile, without the user\'s settings and sign-ins. Microsoft does not recommend it for devices managed with Windows LAPS, Cloud PCs or devices that depend on Hyper-V; test app compatibility first. Restart required.', S,
     targets=[reg(HK_POL_SYS, 'TypeOfAdminApprovalMode', 2, eff=1)], reboot=True,
     applies={'minBuild': 26100, 'minUpdate': {'date': '2026-08-27', 'builds': [{'build': 26100, 'ubr': 9278, 'kb': 'KB5120998'}, {'build': 26200, 'ubr': 9278, 'kb': 'KB5120998'}]},
              'why': 'Administrator protection came to Windows 11 24H2 and 25H2 with the update of August 27, 2026; before it, Windows does not read the value.'},

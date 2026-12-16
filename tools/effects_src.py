@@ -415,7 +415,9 @@ V('PRIV-UACBUILTIN', 'Puts the built-in Administrator account in Admin Approval 
 I('PRIV-LATFP', 'Applies UAC token filtering to local accounts that sign in over the network.',
   'Remote administration with a local account (admin shares, WMI, PowerShell remoting, PsExec) no longer gets admin rights; domain accounts are unaffected.')
 I('PRIV-ADMINPROT', 'Turns on Administrator protection: each elevation uses a separate, temporary admin token after Windows Hello or credential confirmation.',
-  'Every elevation asks for Windows Hello or credentials, some installers that expect the admin\'s own profile or drive mappings behave differently, and a restart is needed.')
+  'Every elevation asks for Windows Hello or credentials, and nothing elevates by itself any more. A program run as administrator runs as a separate, hidden account with its own profile (on the Windows 11 test PC, ADMIN_ and the user\'s name), so it does not see the user\'s settings, sign-ins, drive mappings or profile folders, and what it saves goes to that profile. Some installers behave differently, and a restart is needed.',
+  'https://learn.microsoft.com/en-us/windows/security/application-security/application-control/administrator-protection',
+  'https://blogs.windows.com/windowsdeveloper/2025/05/19/enhance-your-application-security-with-administrator-protection/')
 I('PRIV-AIE', 'Turns off AlwaysInstallElevated, which lets any user install MSI packages as SYSTEM.',
   'Nothing visible, since it is off by default; MSI installs that relied on it need an administrator.')
 I('PRIV-MSIUSER', 'Stops users from changing Windows Installer options during installs.',

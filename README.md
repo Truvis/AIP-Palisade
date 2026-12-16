@@ -976,7 +976,7 @@ On any other kind of PC, start on a VM you can throw away: run the Pester suites
 
 | Version | What it brought |
 |---|---|
-| 1.30.0 | A check for Intel AMT, `PLAT-AMT`: on a PC with the Intel Management Engine software it fails while LMS, the service through which programs reach AMT, runs or anything listens on the AMT ports, and disables LMS as Intel's INTEL-SA-00075 guide says; it says that whether AMT is provisioned in the firmware cannot be read from Windows, and where to look |
+| 1.30.0 | A check for Intel AMT, `PLAT-AMT`: on a PC with the Intel Management Engine software it fails while LMS, the service through which programs reach AMT, runs or anything listens on the AMT ports, and disables LMS as Intel's INTEL-SA-00075 guide says; it says that whether AMT is provisioned in the firmware cannot be read from Windows, and where to look. The side effects of `PRIV-ADMINPROT` say that with Administrator protection a program run as administrator runs as a separate account, with its own profile |
 | 1.29.1 | The search boxes of Security settings and Quick hardening take several check ids at once, separated by commas or spaces, and say which matched nothing; Quick hardening has a search box |
 | 1.29.0 | Per-user settings are judged and changed for every person signed in on the PC, each in their own registry, when Palisade runs elevated, also as SYSTEM with nobody at the console; the journal restores such a setting into the registry of its person while they are signed in, in any session |
 | 1.28.2 | A per-user COM class that names the server the machine registers for it is no longer reported as a hijack |
