@@ -1314,34 +1314,42 @@ function Get-PlLocalUserTable {
 function Get-PlLocalUserState {
     <#
     .SYNOPSIS
-        Reads whether the local account with a given RID exists and is enabled.
+        Reads whether the local account with a given RID exists, is enabled and must have a password.
     .PARAMETER Rid
         Relative ID of the local account (500 Administrator, 501 Guest).
     #>
     param([int]$Rid)
     foreach ($u in @(Get-PlLocalUserTable)) {
         if ([string]$u.SID -match ('-' + $Rid + '$')) {
-            return [pscustomobject]@{ Exists = $true; Enabled = (-not [bool]$u.Disabled); Name = [string]$u.Name; Sid = [string]$u.SID }
+            return [pscustomobject]@{ Exists = $true; Enabled = (-not [bool]$u.Disabled); Name = [string]$u.Name; Sid = [string]$u.SID; PasswordRequired = [bool]$u.PasswordRequired }
         }
     }
-    return [pscustomobject]@{ Exists = $false; Enabled = $null; Name = $null; Sid = $null }
+    return [pscustomobject]@{ Exists = $false; Enabled = $null; Name = $null; Sid = $null; PasswordRequired = $null }
 }
 
 function Set-PlLocalUserState {
     <#
     .SYNOPSIS
-        Enables or disables the local account with a given RID.
+        Enables or disables the local account with a given RID, or sets whether it must have a password.
+    .DESCRIPTION
+        With Prop PasswordRequired (1.31.0) this sets the account's "password required" flag, as
+        net user /passwordreq does, and leaves its password as it is.
     .PARAMETER Rid
         Relative ID of the local account (500 Administrator, 501 Guest).
     .PARAMETER Desired
         The state to apply: Exists plus the fields of the target kind (Data, Start, Enabled and so on).
+    .PARAMETER Prop
+        Empty to enable or disable the account; PasswordRequired to set whether it must have a password.
     #>
-    param([int]$Rid, $Desired)
+    param([int]$Rid, $Desired, [string]$Prop = '')
     $cur = Get-PlLocalUserState -Rid $Rid
     if (-not $cur.Exists) { throw "No local account with RID $Rid." }
+    $field = 'Enabled'; $switch = '/active:'
+    if ($Prop -eq 'PasswordRequired') { $field = 'PasswordRequired'; $switch = '/passwordreq:' }
+    elseif ($Prop) { throw "Unknown local account setting '$Prop'." }
     $flag = 'no'
-    if (ConvertTo-PlBool (Get-PlField $Desired 'Enabled')) { $flag = 'yes' }
-    $r = Invoke-PlNative -FilePath (Get-PlSystemTool 'net.exe') -Arguments @('user', $cur.Name, ('/active:' + $flag))
+    if (ConvertTo-PlBool (Get-PlField $Desired $field)) { $flag = 'yes' }
+    $r = Invoke-PlNative -FilePath (Get-PlSystemTool 'net.exe') -Arguments @('user', $cur.Name, ($switch + $flag))
     if ($r.ExitCode -ne 0) { throw ('net user failed ({0}): {1}' -f $r.ExitCode, ($r.Output -join ' ')) }
 }
 #endregion
@@ -2403,7 +2411,11 @@ function Get-PlTargetKey {
         if ($p) { return ('EventLog|' + (& $f 'log') + '|' + $p) }
         return ('EventLog|' + (& $f 'log'))
     }
-    if ($kind -eq 'LocalUser') { return ('LocalUser|' + (& $f 'rid')) }
+    if ($kind -eq 'LocalUser') {
+        $p = & $f 'prop'
+        if ($p) { return ('LocalUser|' + (& $f 'rid') + '|' + $p) }
+        return ('LocalUser|' + (& $f 'rid'))
+    }
     if ($kind -eq 'Appx') { return ('Appx|' + (& $f 'name')) }
     if ($kind -eq 'Task') { return ('Task|' + (& $f 'path') + (& $f 'name')) }
     if ($kind -eq 'Process') { return ('Process|' + (& $f 'pid') + '|' + (& $f 'started')) }
@@ -2469,7 +2481,14 @@ function Get-PlTargetLabelText {
         if ((& $g 'prop') -eq 'Enabled') { return ('Event log enabled ' + (& $g 'log')) }
         return ('Event log size ' + (& $g 'log'))
     }
-    if ($kind -eq 'LocalUser') { return ('Local account RID ' + (& $g 'rid')) }
+    if ($kind -eq 'LocalUser') {
+        if ([string](& $g 'prop') -eq 'PasswordRequired') {
+            $n = [string](& $g 'account')
+            if ($n) { return ('Password required, local account ' + $n) }
+            return ('Password required, local account RID ' + (& $g 'rid'))
+        }
+        return ('Local account RID ' + (& $g 'rid'))
+    }
     if ($kind -eq 'Appx') { return ('App package ' + (& $g 'name')) }
     if ($kind -eq 'Task') { return ('Scheduled task ' + (& $g 'path') + (& $g 'name')) }
     if ($kind -eq 'Process') { return (('Process ' + (& $g 'name')).Trim() + ' (PID ' + (& $g 'pid') + ')') }
@@ -2550,7 +2569,7 @@ function Set-PlTargetState {
     if ($kind -eq 'Audit') { Set-PlAuditState -Guid (& $g 'guid') -Desired $Desired; return }
     if ($kind -eq 'SecPol') { Set-PlSecPolState -Key (& $g 'key') -Desired $Desired; return }
     if ($kind -eq 'EventLog') { Set-PlEventLogState -Log (& $g 'log') -Desired $Desired -Prop ([string](& $g 'prop')); return }
-    if ($kind -eq 'LocalUser') { Set-PlLocalUserState -Rid ([int](& $g 'rid')) -Desired $Desired; return }
+    if ($kind -eq 'LocalUser') { Set-PlLocalUserState -Rid ([int](& $g 'rid')) -Desired $Desired -Prop ([string](& $g 'prop')); return }
     if ($kind -eq 'Appx') { Set-PlAppxState -Name (& $g 'name') -Desired $Desired; return }
     if ($kind -eq 'Task') { Set-PlTaskState -TaskPath (& $g 'path') -TaskName (& $g 'name') -Desired $Desired; return }
     if ($kind -eq 'Process') { Set-PlProcessState -ProcessId (ConvertTo-PlProcessId (& $g 'pid')) -Started ([string](& $g 'started')) -Desired $Desired; return }
@@ -2611,6 +2630,9 @@ function Format-PlState {
         if (-not $exists) { return '(no such account)' }
         $n = ConvertTo-PlVisibleText -Text ([string](Get-PlField $State 'Name'))
         $e = 'Disabled'; if (ConvertTo-PlBool (Get-PlField $State 'Enabled')) { $e = 'Enabled' }
+        if ([string](Get-PlField $Target 'prop') -eq 'PasswordRequired') {
+            $e = 'Not required'; if (ConvertTo-PlBool (Get-PlField $State 'PasswordRequired')) { $e = 'Required' }
+        }
         if ($n) { return ($e + ' (' + $n + ')') }
         return $e
     }
@@ -2800,6 +2822,7 @@ function Get-PlEffectiveValue {
         return $e
     }
     if ($kind -eq 'Feature' -or $kind -eq 'Appx') { if ($exists) { return (Get-PlField $State 'State') }; return $null }
+    if ($kind -eq 'LocalUser' -and [string](Get-PlField $Target 'prop') -eq 'PasswordRequired') { if ($exists) { return (Get-PlField $State 'PasswordRequired') }; return $null }
     if ($kind -eq 'LocalUser' -or $kind -eq 'Task' -or $kind -eq 'FwRule') { if ($exists) { return (Get-PlField $State 'Enabled') }; return $null }
     return (Get-PlField $State 'Value')
 }
@@ -2910,6 +2933,7 @@ function Get-PlDesiredState {
     }
     if ($kind -eq 'FwProfile') { return [pscustomobject]@{ Exists = $true; Local = [string]$val; Effective = $null } }
     if ($kind -eq 'Feature' -or $kind -eq 'Appx') { return [pscustomobject]@{ Exists = $true; State = [string]$val } }
+    if ($kind -eq 'LocalUser' -and [string](Get-PlField $Target 'prop') -eq 'PasswordRequired') { return [pscustomobject]@{ Exists = $true; PasswordRequired = (ConvertTo-PlBool $val) } }
     if ($kind -eq 'LocalUser' -or $kind -eq 'Task' -or $kind -eq 'FwRule') { return [pscustomobject]@{ Exists = $true; Enabled = (ConvertTo-PlBool $val) } }
     return [pscustomobject]@{ Exists = $true; Value = $val }
 }
@@ -3030,6 +3054,10 @@ function Test-PlStateEqual {
         $ha = [string](Get-PlField $A 'Sha256' ''); $hb = [string](Get-PlField $B 'Sha256' '')
         if ($ha -and $hb) { return [string]::Equals($ha, $hb, [StringComparison]::OrdinalIgnoreCase) }
         return $true
+    }
+    if ($kind -eq 'LocalUser' -and [string](Get-PlField $Target 'prop') -eq 'PasswordRequired') {
+        if (-not $ea) { return $false }
+        return ((ConvertTo-PlBool (Get-PlField $A 'PasswordRequired')) -eq (ConvertTo-PlBool (Get-PlField $B 'PasswordRequired')))
     }
     if ($kind -eq 'LocalUser' -or $kind -eq 'Task' -or $kind -eq 'FwRule') {
         if (-not $ea) { return $false }

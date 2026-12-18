@@ -120,6 +120,9 @@ I('UPD-WSUS', 'Checks that a WSUS update source is reached over HTTPS rather tha
 # ---- Defender Antivirus
 I('AV-PRIMARY', 'Confirms through Windows Security Center that an antivirus is registered, enabled and up to date.',
   'Read-only. When a third-party antivirus is the active product, Defender runs in passive mode and several Defender checks report differently.')
+V('AV-DEFACTIVE', 'Reads which antivirus is on in Windows Security Center and the running mode Defender reports, and warns when Defender is not the active antivirus.',
+  'Read-only. With another antivirus active, the Defender checks of Palisade are N/A, and this check says what does not run instead: attack surface reduction rules, network protection, controlled folder access, cloud-delivered protection and PUA protection.',
+  'https://learn.microsoft.com/en-us/defender-endpoint/microsoft-defender-antivirus-compatibility', 'https://learn.microsoft.com/en-us/defender-endpoint/microsoft-defender-passive-mode')
 I('AV-RTP', 'Turns on Defender real-time protection, which scans files as they are opened, created or run.',
   'A small CPU and disk cost during heavy file work (builds, unpacking archives, VM images). With Tamper Protection on, other tools cannot turn it off, which is intended.')
 I('AV-BEHAV', 'Turns on behavior monitoring, which watches what running processes do instead of matching file signatures.',
@@ -384,8 +387,9 @@ I('ACCT-ADMIN500', 'Disables the built-in Administrator account.',
   'Anything that signs in as the built-in Administrator (old scripts, scheduled tasks, local recovery habits) stops working. Make sure another administrator account exists first.')
 I('ACCT-GUEST', 'Disables the Guest account.',
   'Nothing visible; this is the Windows default.')
-I('ACCT-PWREQ', 'Checks that every enabled local account must have a password.',
-  'Read-only. Requiring a password on an account without one means its user has to set one.')
+I('ACCT-PWREQ', 'Sets the "password required" flag of each enabled local account, as net user <name> /passwordreq:yes does. The password itself does not change.',
+  'Nothing visible for an account that has a password. An account without one keeps its empty password until it is changed, and then needs one that meets the password policy. Restore clears the flag again.',
+  'https://learn.microsoft.com/en-us/previous-versions/windows/it-pro/windows-server-2012-r2-and-2012/cc771865(v=ws.11)')
 I('ACCT-ADMINS', 'Lists the members of the local Administrators group.',
   'Read-only. Removing a member takes administrator rights away from that person or tool.')
 I('ACCT-MINLEN', 'Sets the local minimum password length to 14 characters.',

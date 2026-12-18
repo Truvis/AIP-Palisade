@@ -1,11 +1,11 @@
 # Palisade risk catalog
 
-Palisade 1.30.0. 633 checks across 17 categories. Severity reflects the risk of the insecure state; Impact reflects the likelihood that the recommended setting breaks something. Technique IDs are validated against MITRE Enterprise ATT&CK v20.1.
+Palisade 1.31.0. 634 checks across 17 categories. Severity reflects the risk of the insecure state; Impact reflects the likelihood that the recommended setting breaks something. Technique IDs are validated against MITRE Enterprise ATT&CK v20.1.
 
 | Category | Checks |
 |---|---|
 | Updates & Lifecycle | 6 |
-| Microsoft Defender Antivirus | 25 |
+| Microsoft Defender Antivirus | 26 |
 | Attack Surface Reduction Rules | 18 |
 | Windows Firewall | 5 |
 | Network Protocols & Exposure | 53 |
@@ -140,6 +140,7 @@ Palisade 1.30.0. 633 checks across 17 categories. Severity reflects the risk of 
 | ID | Severity | Check | ATT&CK | Recommended | Windows default | Impact | Profiles |
 |---|---|---|---|---|---|---|---|
 | AV-PRIMARY | Critical | An antivirus product is active and up to date | T1685 | At least one registered AV product reports enabled and up to date. | Microsoft Defender Antivirus active. | None |  |
+| AV-DEFACTIVE | Medium | Microsoft Defender Antivirus is the active antivirus (review) | T1685 | Defender active (running mode Normal), or the other antivirus reviewed and known to cover what Defender would do | Active, unless another antivirus is installed | None |  |
 | AV-RTP | Critical | Defender real-time protection on | T1685 | DisableRealtimeMonitoring = False | On | Low | Essential, Strict |
 | AV-BEHAV | High | Defender behavior monitoring on | T1685, T1059 | DisableBehaviorMonitoring = False | On | Low | Essential, Strict |
 | AV-IOAV | High | Defender scans downloads and attachments | T1566.001, T1105 | DisableIOAVProtection = False | On | Low | Essential, Strict |
@@ -178,6 +179,26 @@ Palisade 1.30.0. 633 checks across 17 categories. Severity reflects the risk of 
 **ATT&CK:** T1685 Disable or Modify Tools
 
 **Basis:** INFERENCE: root\SecurityCenter2 AntiVirusProduct productState decoding is undocumented but widely used
+- https://attack.mitre.org/techniques/T1685/
+
+### AV-DEFACTIVE - Microsoft Defender Antivirus is the active antivirus (review)
+
+**Risk.** With another antivirus on, Defender is disabled, or passive on a PC in Microsoft Defender for Endpoint, and its attack surface reduction rules, network protection, controlled folder access, cloud-delivered protection and PUA protection do not run. What protects the PC then depends on the other product, which may have no behavior-based blocking (EDR).
+
+**What it does.** Reads which antivirus is on in Windows Security Center and the running mode Defender reports, and warns when Defender is not the active antivirus.
+
+**Side effects (verified).** Read-only. With another antivirus active, the Defender checks of Palisade are N/A, and this check says what does not run instead: attack surface reduction rules, network protection, controlled folder access, cloud-delivered protection and PUA protection.
+
+- https://learn.microsoft.com/en-us/defender-endpoint/microsoft-defender-antivirus-compatibility
+- https://learn.microsoft.com/en-us/defender-endpoint/microsoft-defender-passive-mode
+
+**Impact (None).** Read-only. Palisade does not install or remove antivirus products.
+
+**ATT&CK:** T1685 Disable or Modify Tools
+
+**Basis:** VERIFIED: Microsoft Defender Antivirus compatibility with other security products (with a non-Microsoft antivirus, Defender goes into disabled mode on a Windows client not onboarded to Defender for Endpoint, or passive mode with Smart App Control on; network protection, attack surface reduction rules, controlled folder access, cloud-delivered protection and PUA protection run in active mode only); Microsoft Defender Antivirus in passive mode (AMRunningMode Normal, Passive, EDR Block Mode); INFERENCE: Security Center productState decoding, as AV-PRIMARY
+- https://learn.microsoft.com/en-us/defender-endpoint/microsoft-defender-antivirus-compatibility
+- https://learn.microsoft.com/en-us/defender-endpoint/microsoft-defender-passive-mode
 - https://attack.mitre.org/techniques/T1685/
 
 ### AV-RTP - Defender real-time protection on
@@ -2653,7 +2674,7 @@ Palisade 1.30.0. 633 checks across 17 categories. Severity reflects the risk of 
 |---|---|---|---|---|---|---|---|
 | ACCT-ADMIN500 | High | Built-in Administrator account disabled | T1078.003, T1110 | Disabled | Disabled | Medium | Essential, Strict |
 | ACCT-GUEST | High | Guest account disabled | T1078.001 | Disabled | Disabled | Low | Essential, Strict |
-| ACCT-PWREQ | High | Enabled local accounts require a password | T1078.003 | No enabled account with PasswordRequired = False | All accounts require passwords | None |  |
+| ACCT-PWREQ | High | Enabled local accounts require a password | T1078.003 | Password required on every enabled local account | Required, as net user creates accounts; some accounts are made without it | Low | Essential, Strict |
 | ACCT-ADMINS | Medium | Local Administrators group membership (review) | T1098, T1136.001 | Built-in Administrator plus named admins only | Administrator and the first user | None |  |
 | ACCT-MINLEN | Medium | Minimum password length 14 | T1110 | MinimumPasswordLength >= 14 | 0 | Low | Essential, Strict, Baseline |
 | ACCT-COMPLEX | Low | Password complexity required | T1110 | PasswordComplexity = 1 | 0 on standalone machines | Low | Essential, Strict, Baseline |
@@ -2699,17 +2720,20 @@ Palisade 1.30.0. 633 checks across 17 categories. Severity reflects the risk of 
 
 ### ACCT-PWREQ - Enabled local accounts require a password
 
-**Risk.** Accounts flagged "password not required" can be logged on with an empty password.
+**Risk.** An account flagged "password not required" may be given an empty password whatever the password policy says, and an account with an empty password can be signed in to by anyone at the PC.
 
-**What it does.** Checks that every enabled local account must have a password.
+**What it does.** Sets the "password required" flag of each enabled local account, as net user <name> /passwordreq:yes does. The password itself does not change.
 
-**Side effects (inferred).** Read-only. Requiring a password on an account without one means its user has to set one.
+**Side effects (inferred).** Nothing visible for an account that has a password. An account without one keeps its empty password until it is changed, and then needs one that meets the password policy. Restore clears the flag again.
 
-**Impact (None).** Read-only. Fix with: net user <name> /passwordreq:yes
+- https://learn.microsoft.com/en-us/previous-versions/windows/it-pro/windows-server-2012-r2-and-2012/cc771865(v=ws.11)
+
+**Impact (Low).** Sets the flag only: each account keeps the password it has, an empty one included, until it is changed. Give an account without a password one first. Together with a minimum password length (ACCT-MINLEN), an empty password can then no longer be set.
 
 **ATT&CK:** T1078.003 Local Accounts
 
-**Basis:** INFERENCE: Win32_UserAccount PasswordRequired
+**Basis:** VERIFIED: net user reference (/passwordreq: whether an account must have a password; the default is yes); INFERENCE: Win32_UserAccount PasswordRequired is that flag; clearing it does not change the current password, as Microsoft describes for the flag in Active Directory, where it overrides the password policy when a password is set
+- https://learn.microsoft.com/en-us/previous-versions/windows/it-pro/windows-server-2012-r2-and-2012/cc771865(v=ws.11)
 - https://attack.mitre.org/techniques/T1078/003/
 
 ### ACCT-ADMINS - Local Administrators group membership (review)

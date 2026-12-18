@@ -3,7 +3,7 @@
     Palisade - Windows 10/11 security posture scanner, hardening console and change journal.
 
 .DESCRIPTION
-    Palisade scans a Windows 10/11 workstation against 633 checks: 295 curated checks (Defender,
+    Palisade scans a Windows 10/11 workstation against 634 checks: 296 curated checks (Defender,
     ASR, firewall, network protocols, remote access, credential protection, UAC, script execution,
     logging, platform integrity, data protection, service integrity, opt-in lockdown switches)
     and 338 generated from the Microsoft Security Baseline. It also inventories what is running
@@ -280,7 +280,7 @@
     Show the version, the build, the SHA-256 of the file and where the journal and the reports are kept.
 
 .NOTES
-    Version : 1.30.0
+    Version : 1.31.0
     Copyright (c) 2026 TRUValue Information Security
     License : MIT License
     Website : https://truv.is
@@ -425,7 +425,7 @@ if ($PSVersionTable.PSEdition -ne 'Core' -and $env:PSModulePath) {
     if ($plModulePath -ne $env:PSModulePath) { $script:PlModulePathWas = $env:PSModulePath; $env:PSModulePath = $plModulePath }
 }
 
-$script:PlVersion = '1.30.0'
+$script:PlVersion = '1.31.0'
 $script:PlToolName = 'Palisade'
 # Who holds the copyright and where to find the company and the project, written as the About box of the AIP
 # Linux Control Panel writes them: the About window, -About and the script help say the same.
@@ -449,6 +449,7 @@ $script:PlCatalogJson = @'
 {"id":"UPD-POLICY","cat":"UPD","title":"Windows Update not disabled by policy","sev":"High","attack":["T1685"],"risk":"Policies that disable automatic updates or block access to Windows Update freeze the patch level. Malware and careless tuning scripts both set these values.","recText":"NoAutoUpdate and DisableWindowsUpdateAccess absent or 0.","defText":"Not configured (updates enabled).","impact":"Low","impactNote":"Removing the values returns Windows Update to its default behavior. Managed devices may intentionally defer updates through WSUS or Intune instead.","profiles":["Essential","Strict"],"reboot":false,"admin":false,"basis":"INFERENCE: Windows Update Group Policy registry values","refs":["https://www.cisa.gov/news-events/cybersecurity-advisories/aa23-278a","https://attack.mitre.org/techniques/T1685/"],"targets":[{"kind":"Registry","path":"HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows\\WindowsUpdate\\AU","name":"NoAutoUpdate","type":"DWord","rec":null,"def":null,"eff":0,"cmp":"in","ok":[0]},{"kind":"Registry","path":"HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows\\WindowsUpdate","name":"DisableWindowsUpdateAccess","type":"DWord","rec":null,"def":null,"eff":0,"cmp":"in","ok":[0]}],"does":"Removes policy values that switch off or postpone Windows Update (NoAutoUpdate, DisableWindowsUpdateAccess and similar).","effects":"Windows Update returns to its normal schedule, including automatic downloads and restarts outside active hours. On managed devices WSUS, Intune or Group Policy may set the values again at the next refresh.","effBasis":"INFERENCE","effRefs":[]},
 {"id":"UPD-PENDING","cat":"UPD","title":"Pending reboot to finish servicing","sev":"Low","attack":[],"risk":"Updates staged but awaiting restart are not protecting the system yet.","recText":"No pending reboot.","defText":"n/a","impact":"None","impactNote":"Read-only. Restart to complete servicing.","profiles":[],"reboot":false,"admin":false,"basis":"INFERENCE: CBS RebootPending / WU RebootRequired / PendingFileRenameOperations","refs":["https://www.cisa.gov/news-events/cybersecurity-advisories/aa23-278a"],"eval":"Test-PlPendingReboot","does":"Detects servicing work that is waiting for a restart (updates, component store, pending file renames).","effects":"Read-only. Until the PC restarts some fixes are not active, and further updates may refuse to install.","effBasis":"INFERENCE","effRefs":[],"routes":[{"l":"Open Windows Update","t":"ms-settings:windowsupdate","x":"Restart from there, or from the Start menu, to finish installing updates."}]},
 {"id":"AV-PRIMARY","cat":"AV","title":"An antivirus product is active and up to date","sev":"Critical","attack":["T1685"],"risk":"With no active real-time antivirus, commodity malware and ransomware run unchallenged. If a third-party AV is registered, Defender runs passive and the Defender checks in this tool become informational.","recText":"At least one registered AV product reports enabled and up to date.","defText":"Microsoft Defender Antivirus active.","impact":"None","impactNote":"Read-only (Windows Security Center, client SKUs only).","profiles":[],"reboot":false,"admin":false,"basis":"INFERENCE: root\\SecurityCenter2 AntiVirusProduct productState decoding is undocumented but widely used","refs":["https://attack.mitre.org/techniques/T1685/"],"eval":"Test-PlAvProducts","does":"Confirms through Windows Security Center that an antivirus is registered, enabled and up to date.","effects":"Read-only. When a third-party antivirus is the active product, Defender runs in passive mode and several Defender checks report differently.","effBasis":"INFERENCE","effRefs":[],"routes":[{"l":"Open Windows Security","t":"ms-settings:windowsdefender","x":"Virus & threat protection shows which antivirus is active and lets you turn it on or update it."}]},
+{"id":"AV-DEFACTIVE","cat":"AV","title":"Microsoft Defender Antivirus is the active antivirus (review)","sev":"Medium","attack":["T1685"],"risk":"With another antivirus on, Defender is disabled, or passive on a PC in Microsoft Defender for Endpoint, and its attack surface reduction rules, network protection, controlled folder access, cloud-delivered protection and PUA protection do not run. What protects the PC then depends on the other product, which may have no behavior-based blocking (EDR).","recText":"Defender active (running mode Normal), or the other antivirus reviewed and known to cover what Defender would do","defText":"Active, unless another antivirus is installed","impact":"None","impactNote":"Read-only. Palisade does not install or remove antivirus products.","profiles":[],"reboot":false,"admin":false,"basis":"VERIFIED: Microsoft Defender Antivirus compatibility with other security products (with a non-Microsoft antivirus, Defender goes into disabled mode on a Windows client not onboarded to Defender for Endpoint, or passive mode with Smart App Control on; network protection, attack surface reduction rules, controlled folder access, cloud-delivered protection and PUA protection run in active mode only); Microsoft Defender Antivirus in passive mode (AMRunningMode Normal, Passive, EDR Block Mode); INFERENCE: Security Center productState decoding, as AV-PRIMARY","refs":["https://learn.microsoft.com/en-us/defender-endpoint/microsoft-defender-antivirus-compatibility","https://learn.microsoft.com/en-us/defender-endpoint/microsoft-defender-passive-mode","https://attack.mitre.org/techniques/T1685/"],"eval":"Test-PlDefenderActive","does":"Reads which antivirus is on in Windows Security Center and the running mode Defender reports, and warns when Defender is not the active antivirus.","effects":"Read-only. With another antivirus active, the Defender checks of Palisade are N/A, and this check says what does not run instead: attack surface reduction rules, network protection, controlled folder access, cloud-delivered protection and PUA protection.","effBasis":"VERIFIED","effRefs":["https://learn.microsoft.com/en-us/defender-endpoint/microsoft-defender-antivirus-compatibility","https://learn.microsoft.com/en-us/defender-endpoint/microsoft-defender-passive-mode"],"routes":[{"l":"Open Windows Security","t":"ms-settings:windowsdefender","x":"Virus & threat protection shows which antivirus is active. Check what the other product covers, or uninstall it in Settings, Apps, after which Windows Security shows whether Defender is on."}]},
 {"id":"AV-RTP","cat":"AV","title":"Defender real-time protection on","sev":"Critical","attack":["T1685"],"risk":"Real-time protection is the on-access scanner. Disabling it is the first thing hands-on-keyboard operators do before staging tools.","recText":"DisableRealtimeMonitoring = False","defText":"On","impact":"Low","impactNote":"With Tamper Protection on, Windows ignores attempts to turn this off, which is intended.","profiles":["Essential","Strict"],"reboot":false,"admin":false,"basis":"VERIFIED: Set-MpPreference reference","refs":["https://learn.microsoft.com/en-us/powershell/module/defender/set-mppreference","https://attack.mitre.org/techniques/T1685/"],"targets":[{"kind":"MpPref","name":"DisableRealtimeMonitoring","rec":false,"def":false,"cmp":"eq"}],"toggle":"Defender real-time protection on","applies":{"defender":true},"runtimeFn":"Get-PlRtpRuntime","does":"Turns on Defender real-time protection, which scans files as they are opened, created or run.","effects":"A small CPU and disk cost during heavy file work (builds, unpacking archives, VM images). With Tamper Protection on, other tools cannot turn it off, which is intended.","effBasis":"INFERENCE","effRefs":[]},
 {"id":"AV-BEHAV","cat":"AV","title":"Defender behavior monitoring on","sev":"High","attack":["T1685","T1059"],"risk":"Behavior monitoring catches fileless and living-off-the-land activity that has no file on disk to scan.","recText":"DisableBehaviorMonitoring = False","defText":"On","impact":"Low","impactNote":"No expected breakage.","profiles":["Essential","Strict"],"reboot":false,"admin":false,"basis":"VERIFIED: Set-MpPreference reference","refs":["https://learn.microsoft.com/en-us/powershell/module/defender/set-mppreference","https://attack.mitre.org/techniques/T1685/","https://attack.mitre.org/techniques/T1059/"],"targets":[{"kind":"MpPref","name":"DisableBehaviorMonitoring","rec":false,"def":false,"cmp":"eq"}],"applies":{"defender":true},"does":"Turns on behavior monitoring, which watches what running processes do instead of matching file signatures.","effects":"Now and then a legitimate tool that behaves like malware (credential or automation tools, some anti-cheat software) is stopped and listed in Protection history.","effBasis":"INFERENCE","effRefs":[],"quietNote":true},
 {"id":"AV-IOAV","cat":"AV","title":"Defender scans downloads and attachments","sev":"High","attack":["T1566.001","T1105"],"risk":"IOAV scanning inspects files as browsers and mail clients write them, before the user opens the payload.","recText":"DisableIOAVProtection = False","defText":"On","impact":"Low","impactNote":"No expected breakage.","profiles":["Essential","Strict"],"reboot":false,"admin":false,"basis":"VERIFIED: Set-MpPreference reference","refs":["https://learn.microsoft.com/en-us/powershell/module/defender/set-mppreference","https://attack.mitre.org/techniques/T1566/001/","https://attack.mitre.org/techniques/T1105/"],"targets":[{"kind":"MpPref","name":"DisableIOAVProtection","rec":false,"def":false,"cmp":"eq"}],"applies":{"defender":true},"does":"Scans files and attachments as they are downloaded.","effects":"Downloads complete a moment later while the scan runs; files that are detected are quarantined.","effBasis":"INFERENCE","effRefs":[],"quietNote":true},
@@ -550,7 +551,7 @@ $script:PlCatalogJson = @'
 {"id":"CRED-DENYNET","cat":"CRED","title":"Local accounts denied network logon (domain-joined)","sev":"High","attack":["T1550.002","T1021.002"],"risk":"Denying network logon to the \"Local account\" SID (S-1-5-113) stops local-admin pass-the-hash lateral movement across a domain.","recText":"SeDenyNetworkLogonRight includes *S-1-5-113","defText":"Not configured","impact":"High","impactNote":"Read-only. Breaks remote management with local accounts; configure through Group Policy.","profiles":[],"reboot":false,"admin":true,"basis":"INFERENCE: CIS/MS baseline for member workstations","refs":["https://attack.mitre.org/techniques/T1550/002/","https://attack.mitre.org/techniques/T1021/002/"],"eval":"Test-PlDenyNetworkLocal","applies":{"domainJoined":true},"does":"On domain-joined PCs, checks that local accounts are denied network and Remote Desktop logon.","effects":"Read-only. When applied through Group Policy, remote administration with local accounts (SMB, WMI, Remote Desktop) stops working; use domain accounts instead.","effBasis":"VERIFIED","effRefs":["https://support.microsoft.com/en-us/kb/4488256"],"routes":[{"l":"Open Local Security Policy","t":"secpol.msc","x":"User rights are under Local Policies, User Rights Assignment. Palisade does not write user rights: a wrong entry can lock every account out. Home edition has no such console."}]},
 {"id":"ACCT-ADMIN500","cat":"ACCT","title":"Built-in Administrator account disabled","sev":"High","attack":["T1078.003","T1110"],"risk":"The RID-500 account is a well-known target, exempt from Admin Approval Mode by default, and historically exempt from lockout.","recText":"Disabled","defText":"Disabled","impact":"Medium","impactNote":"Make sure another administrator account exists before disabling.","profiles":["Essential","Strict"],"reboot":false,"admin":false,"basis":"INFERENCE: well-known RID 500","refs":["https://attack.mitre.org/techniques/T1078/003/","https://attack.mitre.org/techniques/T1110/"],"targets":[{"kind":"LocalUser","rid":500,"rec":false,"def":false,"cmp":"eq"}],"does":"Disables the built-in Administrator account.","effects":"Anything that signs in as the built-in Administrator (old scripts, scheduled tasks, local recovery habits) stops working. Make sure another administrator account exists first.","effBasis":"INFERENCE","effRefs":[]},
 {"id":"ACCT-GUEST","cat":"ACCT","title":"Guest account disabled","sev":"High","attack":["T1078.001"],"risk":"An enabled Guest account allows unauthenticated-equivalent access.","recText":"Disabled","defText":"Disabled","impact":"Low","impactNote":"No expected breakage.","profiles":["Essential","Strict"],"reboot":false,"admin":false,"basis":"INFERENCE: well-known RID 501","refs":["https://attack.mitre.org/techniques/T1078/001/"],"targets":[{"kind":"LocalUser","rid":501,"rec":false,"def":false,"cmp":"eq"}],"toggle":"Guest account off","does":"Disables the Guest account.","effects":"Nothing visible; this is the Windows default.","effBasis":"INFERENCE","effRefs":[],"quietNote":true},
-{"id":"ACCT-PWREQ","cat":"ACCT","title":"Enabled local accounts require a password","sev":"High","attack":["T1078.003"],"risk":"Accounts flagged \"password not required\" can be logged on with an empty password.","recText":"No enabled account with PasswordRequired = False","defText":"All accounts require passwords","impact":"None","impactNote":"Read-only. Fix with: net user <name> /passwordreq:yes","profiles":[],"reboot":false,"admin":false,"basis":"INFERENCE: Win32_UserAccount PasswordRequired","refs":["https://attack.mitre.org/techniques/T1078/003/"],"eval":"Test-PlLocalAccounts","does":"Checks that every enabled local account must have a password.","effects":"Read-only. Requiring a password on an account without one means its user has to set one.","effBasis":"INFERENCE","effRefs":[],"routes":[{"l":"Open Other users in Settings","t":"ms-settings:otherusers","x":"Give each account listed under Detail a password, or remove the account."}]},
+{"id":"ACCT-PWREQ","cat":"ACCT","title":"Enabled local accounts require a password","sev":"High","attack":["T1078.003"],"risk":"An account flagged \"password not required\" may be given an empty password whatever the password policy says, and an account with an empty password can be signed in to by anyone at the PC.","recText":"Password required on every enabled local account","defText":"Required, as net user creates accounts; some accounts are made without it","impact":"Low","impactNote":"Sets the flag only: each account keeps the password it has, an empty one included, until it is changed. Give an account without a password one first. Together with a minimum password length (ACCT-MINLEN), an empty password can then no longer be set.","profiles":["Essential","Strict"],"reboot":false,"admin":false,"basis":"VERIFIED: net user reference (/passwordreq: whether an account must have a password; the default is yes); INFERENCE: Win32_UserAccount PasswordRequired is that flag; clearing it does not change the current password, as Microsoft describes for the flag in Active Directory, where it overrides the password policy when a password is set","refs":["https://learn.microsoft.com/en-us/previous-versions/windows/it-pro/windows-server-2012-r2-and-2012/cc771865(v=ws.11)","https://attack.mitre.org/techniques/T1078/003/"],"targetsFn":"Get-PlPwReqTargets","dynAllow":[{"kind":"LocalUser","prop":"PasswordRequired"}],"does":"Sets the \"password required\" flag of each enabled local account, as net user <name> /passwordreq:yes does. The password itself does not change.","effects":"Nothing visible for an account that has a password. An account without one keeps its empty password until it is changed, and then needs one that meets the password policy. Restore clears the flag again.","effBasis":"INFERENCE","effRefs":["https://learn.microsoft.com/en-us/previous-versions/windows/it-pro/windows-server-2012-r2-and-2012/cc771865(v=ws.11)"]},
 {"id":"ACCT-ADMINS","cat":"ACCT","title":"Local Administrators group membership (review)","sev":"Medium","attack":["T1098","T1136.001"],"risk":"Every extra member of Administrators is another credential that yields full control. Unknown or orphaned SIDs are a persistence red flag.","recText":"Built-in Administrator plus named admins only","defText":"Administrator and the first user","impact":"None","impactNote":"Read-only.","profiles":[],"reboot":false,"admin":false,"basis":"INFERENCE: ADSI WinNT group enumeration of S-1-5-32-544","refs":["https://www.cisa.gov/news-events/cybersecurity-advisories/aa23-278a","https://attack.mitre.org/techniques/T1098/","https://attack.mitre.org/techniques/T1136/001/"],"eval":"Test-PlAdminGroup","does":"Lists the members of the local Administrators group.","effects":"Read-only. Removing a member takes administrator rights away from that person or tool.","effBasis":"INFERENCE","effRefs":[],"quietNote":true,"routes":[{"l":"Open Other users in Settings","t":"ms-settings:otherusers","x":"Change an account from Administrator to Standard user there, or remove it. The check is a review: decide which members are expected."}]},
 {"id":"ACCT-MINLEN","cat":"ACCT","title":"Minimum password length 14","sev":"Medium","attack":["T1110"],"risk":"Short passwords fall to online guessing and offline cracking.","recText":"MinimumPasswordLength >= 14","defText":"0","impact":"Low","impactNote":"Applies at the next password change. Domain accounts use the domain policy instead.","profiles":["Essential","Strict","Baseline"],"reboot":false,"admin":true,"basis":"INFERENCE: CIS password policy","refs":["https://attack.mitre.org/techniques/T1110/"],"targets":[{"kind":"SecPol","key":"MinimumPasswordLength","rec":14,"def":0,"cmp":"ge"}],"does":"Sets the local minimum password length to 14 characters.","effects":"Applies to local accounts at their next password change, when shorter passwords are refused. Microsoft and domain accounts follow their own policies.","effBasis":"INFERENCE","effRefs":[]},
 {"id":"ACCT-COMPLEX","cat":"ACCT","title":"Password complexity required","sev":"Low","attack":["T1110"],"risk":"Complexity rules block the most common dictionary passwords.","recText":"PasswordComplexity = 1","defText":"0 on standalone machines","impact":"Low","impactNote":"Applies at the next password change.","profiles":["Essential","Strict","Baseline"],"reboot":false,"admin":true,"basis":"INFERENCE: CIS password policy","refs":["https://attack.mitre.org/techniques/T1110/"],"targets":[{"kind":"SecPol","key":"PasswordComplexity","rec":1,"def":0,"cmp":"eq"}],"does":"Requires local passwords to mix character types and not contain the user name.","effects":"Applies at the next password change, when simple passwords are refused.","effBasis":"INFERENCE","effRefs":[],"quietNote":true},
@@ -10403,34 +10404,42 @@ function Get-PlLocalUserTable {
 function Get-PlLocalUserState {
     <#
     .SYNOPSIS
-        Reads whether the local account with a given RID exists and is enabled.
+        Reads whether the local account with a given RID exists, is enabled and must have a password.
     .PARAMETER Rid
         Relative ID of the local account (500 Administrator, 501 Guest).
     #>
     param([int]$Rid)
     foreach ($u in @(Get-PlLocalUserTable)) {
         if ([string]$u.SID -match ('-' + $Rid + '$')) {
-            return [pscustomobject]@{ Exists = $true; Enabled = (-not [bool]$u.Disabled); Name = [string]$u.Name; Sid = [string]$u.SID }
+            return [pscustomobject]@{ Exists = $true; Enabled = (-not [bool]$u.Disabled); Name = [string]$u.Name; Sid = [string]$u.SID; PasswordRequired = [bool]$u.PasswordRequired }
         }
     }
-    return [pscustomobject]@{ Exists = $false; Enabled = $null; Name = $null; Sid = $null }
+    return [pscustomobject]@{ Exists = $false; Enabled = $null; Name = $null; Sid = $null; PasswordRequired = $null }
 }
 
 function Set-PlLocalUserState {
     <#
     .SYNOPSIS
-        Enables or disables the local account with a given RID.
+        Enables or disables the local account with a given RID, or sets whether it must have a password.
+    .DESCRIPTION
+        With Prop PasswordRequired (1.31.0) this sets the account's "password required" flag, as
+        net user /passwordreq does, and leaves its password as it is.
     .PARAMETER Rid
         Relative ID of the local account (500 Administrator, 501 Guest).
     .PARAMETER Desired
         The state to apply: Exists plus the fields of the target kind (Data, Start, Enabled and so on).
+    .PARAMETER Prop
+        Empty to enable or disable the account; PasswordRequired to set whether it must have a password.
     #>
-    param([int]$Rid, $Desired)
+    param([int]$Rid, $Desired, [string]$Prop = '')
     $cur = Get-PlLocalUserState -Rid $Rid
     if (-not $cur.Exists) { throw "No local account with RID $Rid." }
+    $field = 'Enabled'; $switch = '/active:'
+    if ($Prop -eq 'PasswordRequired') { $field = 'PasswordRequired'; $switch = '/passwordreq:' }
+    elseif ($Prop) { throw "Unknown local account setting '$Prop'." }
     $flag = 'no'
-    if (ConvertTo-PlBool (Get-PlField $Desired 'Enabled')) { $flag = 'yes' }
-    $r = Invoke-PlNative -FilePath (Get-PlSystemTool 'net.exe') -Arguments @('user', $cur.Name, ('/active:' + $flag))
+    if (ConvertTo-PlBool (Get-PlField $Desired $field)) { $flag = 'yes' }
+    $r = Invoke-PlNative -FilePath (Get-PlSystemTool 'net.exe') -Arguments @('user', $cur.Name, ($switch + $flag))
     if ($r.ExitCode -ne 0) { throw ('net user failed ({0}): {1}' -f $r.ExitCode, ($r.Output -join ' ')) }
 }
 #endregion
@@ -11492,7 +11501,11 @@ function Get-PlTargetKey {
         if ($p) { return ('EventLog|' + (& $f 'log') + '|' + $p) }
         return ('EventLog|' + (& $f 'log'))
     }
-    if ($kind -eq 'LocalUser') { return ('LocalUser|' + (& $f 'rid')) }
+    if ($kind -eq 'LocalUser') {
+        $p = & $f 'prop'
+        if ($p) { return ('LocalUser|' + (& $f 'rid') + '|' + $p) }
+        return ('LocalUser|' + (& $f 'rid'))
+    }
     if ($kind -eq 'Appx') { return ('Appx|' + (& $f 'name')) }
     if ($kind -eq 'Task') { return ('Task|' + (& $f 'path') + (& $f 'name')) }
     if ($kind -eq 'Process') { return ('Process|' + (& $f 'pid') + '|' + (& $f 'started')) }
@@ -11558,7 +11571,14 @@ function Get-PlTargetLabelText {
         if ((& $g 'prop') -eq 'Enabled') { return ('Event log enabled ' + (& $g 'log')) }
         return ('Event log size ' + (& $g 'log'))
     }
-    if ($kind -eq 'LocalUser') { return ('Local account RID ' + (& $g 'rid')) }
+    if ($kind -eq 'LocalUser') {
+        if ([string](& $g 'prop') -eq 'PasswordRequired') {
+            $n = [string](& $g 'account')
+            if ($n) { return ('Password required, local account ' + $n) }
+            return ('Password required, local account RID ' + (& $g 'rid'))
+        }
+        return ('Local account RID ' + (& $g 'rid'))
+    }
     if ($kind -eq 'Appx') { return ('App package ' + (& $g 'name')) }
     if ($kind -eq 'Task') { return ('Scheduled task ' + (& $g 'path') + (& $g 'name')) }
     if ($kind -eq 'Process') { return (('Process ' + (& $g 'name')).Trim() + ' (PID ' + (& $g 'pid') + ')') }
@@ -11639,7 +11659,7 @@ function Set-PlTargetState {
     if ($kind -eq 'Audit') { Set-PlAuditState -Guid (& $g 'guid') -Desired $Desired; return }
     if ($kind -eq 'SecPol') { Set-PlSecPolState -Key (& $g 'key') -Desired $Desired; return }
     if ($kind -eq 'EventLog') { Set-PlEventLogState -Log (& $g 'log') -Desired $Desired -Prop ([string](& $g 'prop')); return }
-    if ($kind -eq 'LocalUser') { Set-PlLocalUserState -Rid ([int](& $g 'rid')) -Desired $Desired; return }
+    if ($kind -eq 'LocalUser') { Set-PlLocalUserState -Rid ([int](& $g 'rid')) -Desired $Desired -Prop ([string](& $g 'prop')); return }
     if ($kind -eq 'Appx') { Set-PlAppxState -Name (& $g 'name') -Desired $Desired; return }
     if ($kind -eq 'Task') { Set-PlTaskState -TaskPath (& $g 'path') -TaskName (& $g 'name') -Desired $Desired; return }
     if ($kind -eq 'Process') { Set-PlProcessState -ProcessId (ConvertTo-PlProcessId (& $g 'pid')) -Started ([string](& $g 'started')) -Desired $Desired; return }
@@ -11700,6 +11720,9 @@ function Format-PlState {
         if (-not $exists) { return '(no such account)' }
         $n = ConvertTo-PlVisibleText -Text ([string](Get-PlField $State 'Name'))
         $e = 'Disabled'; if (ConvertTo-PlBool (Get-PlField $State 'Enabled')) { $e = 'Enabled' }
+        if ([string](Get-PlField $Target 'prop') -eq 'PasswordRequired') {
+            $e = 'Not required'; if (ConvertTo-PlBool (Get-PlField $State 'PasswordRequired')) { $e = 'Required' }
+        }
         if ($n) { return ($e + ' (' + $n + ')') }
         return $e
     }
@@ -11889,6 +11912,7 @@ function Get-PlEffectiveValue {
         return $e
     }
     if ($kind -eq 'Feature' -or $kind -eq 'Appx') { if ($exists) { return (Get-PlField $State 'State') }; return $null }
+    if ($kind -eq 'LocalUser' -and [string](Get-PlField $Target 'prop') -eq 'PasswordRequired') { if ($exists) { return (Get-PlField $State 'PasswordRequired') }; return $null }
     if ($kind -eq 'LocalUser' -or $kind -eq 'Task' -or $kind -eq 'FwRule') { if ($exists) { return (Get-PlField $State 'Enabled') }; return $null }
     return (Get-PlField $State 'Value')
 }
@@ -11999,6 +12023,7 @@ function Get-PlDesiredState {
     }
     if ($kind -eq 'FwProfile') { return [pscustomobject]@{ Exists = $true; Local = [string]$val; Effective = $null } }
     if ($kind -eq 'Feature' -or $kind -eq 'Appx') { return [pscustomobject]@{ Exists = $true; State = [string]$val } }
+    if ($kind -eq 'LocalUser' -and [string](Get-PlField $Target 'prop') -eq 'PasswordRequired') { return [pscustomobject]@{ Exists = $true; PasswordRequired = (ConvertTo-PlBool $val) } }
     if ($kind -eq 'LocalUser' -or $kind -eq 'Task' -or $kind -eq 'FwRule') { return [pscustomobject]@{ Exists = $true; Enabled = (ConvertTo-PlBool $val) } }
     return [pscustomobject]@{ Exists = $true; Value = $val }
 }
@@ -12119,6 +12144,10 @@ function Test-PlStateEqual {
         $ha = [string](Get-PlField $A 'Sha256' ''); $hb = [string](Get-PlField $B 'Sha256' '')
         if ($ha -and $hb) { return [string]::Equals($ha, $hb, [StringComparison]::OrdinalIgnoreCase) }
         return $true
+    }
+    if ($kind -eq 'LocalUser' -and [string](Get-PlField $Target 'prop') -eq 'PasswordRequired') {
+        if (-not $ea) { return $false }
+        return ((ConvertTo-PlBool (Get-PlField $A 'PasswordRequired')) -eq (ConvertTo-PlBool (Get-PlField $B 'PasswordRequired')))
     }
     if ($kind -eq 'LocalUser' -or $kind -eq 'Task' -or $kind -eq 'FwRule') {
         if (-not $ea) { return $false }
@@ -13055,6 +13084,50 @@ function Test-PlAvProducts {
     return (New-PlEval 'Fail' $cur 'No registered AV product reports real-time protection on.')
 }
 
+function Test-PlDefenderActive {
+    <#
+    .SYNOPSIS
+        Evaluates whether Microsoft Defender Antivirus is the active antivirus, or another one has replaced it.
+    .DESCRIPTION
+        1.31.0. With another antivirus on, Defender is disabled, or passive on a PC onboarded to Microsoft Defender
+        for Endpoint, and attack surface reduction rules, network protection, controlled folder access,
+        cloud-delivered protection and PUA protection do not run. Every Defender check is then N/A, so this check
+        says so in one place. It passes when Defender reports the Normal running mode (active), whatever else is
+        registered; it warns when another antivirus is on or Defender is not active.
+    .PARAMETER Check
+        The catalog check, as parsed from the embedded catalog JSON.
+    .PARAMETER Inventory
+        The inventory collected by this scan, or $null when the scan skipped it.
+    #>
+    param($Check, $Inventory)
+    try { $prods = @(Get-CimInstance -Namespace 'root/SecurityCenter2' -ClassName 'AntiVirusProduct' -OperationTimeoutSec $script:PlCimTimeoutSec -ErrorAction Stop) }
+    catch { return (New-PlEval 'Info' 'Security Center is not available (server SKU or service stopped), so the active antivirus cannot be read') }
+    $others = New-Object System.Collections.Generic.List[string]
+    foreach ($p in $prods) {
+        $dn = [string]$p.displayName
+        if ($dn -match '(?i)windows defender|microsoft defender') { continue }
+        $hex = '{0:X6}' -f [int]$p.productState
+        if ($hex.Substring(2, 2) -eq '10' -or $hex.Substring(2, 2) -eq '11') { $others.Add((ConvertTo-PlVisibleText -Text $dn)) }
+    }
+    $mode = ''; $modeErr = ''
+    try { $mode = [string](Get-PlMpStatus).AMRunningMode } catch { $modeErr = $_.Exception.Message }
+    if ($mode -eq 'Normal') {
+        $cur = 'Microsoft Defender Antivirus is active (running mode Normal)'
+        if ($others.Count -gt 0) { $cur += '; also registered as on: ' + ($others -join ', ') }
+        return (New-PlEval 'Pass' $cur)
+    }
+    $what = 'Microsoft Defender Antivirus is not running'
+    if ($mode) { $what = 'Microsoft Defender Antivirus running mode: ' + $mode }
+    elseif ($modeErr) { $what = 'Microsoft Defender Antivirus is not running or cannot be read (' + $modeErr + ')' }
+    $lost = 'Without Defender active, its attack surface reduction rules, network protection, controlled folder access, cloud-delivered protection and PUA protection do not run, and the Defender checks of Palisade are N/A.'
+    if ($others.Count -gt 0) {
+        $cur = ($others -join ', ') + ' is the active antivirus; ' + $what
+        return (New-PlEval 'Warn' $cur ($lost + ' Check that ' + ($others -join ', ') + ' covers what they do, behavior-based blocking (EDR) above all, or remove it so that Defender takes over.') 'Changed')
+    }
+    if (-not $mode -and $modeErr) { return (New-PlEval 'Info' $what 'No other antivirus is registered as on; AV-PRIMARY says whether any antivirus is.') }
+    return (New-PlEval 'Warn' $what ($lost + ' No other antivirus is registered as on: Defender may be passive by policy (ForceDefenderPassiveMode) or for Microsoft Defender for Endpoint.') 'Changed')
+}
+
 function Get-PlRtpRuntime {
     <#
     .SYNOPSIS
@@ -13826,19 +13899,23 @@ function Test-PlDenyNetworkLocal {
     return (New-PlEval 'Fail' 'Local accounts are not denied network logon' 'Configure "Deny access to this computer from the network" with "Local account and member of Administrators group" (S-1-5-114) or "Local account" (S-1-5-113) through Group Policy.')
 }
 
-function Test-PlLocalAccounts {
+function Get-PlPwReqTargets {
     <#
     .SYNOPSIS
-        Evaluates whether every enabled local account requires a password.
-    .PARAMETER Check
-        The catalog check, as parsed from the embedded catalog JSON.
-    .PARAMETER Inventory
-        The inventory collected by this scan, or $null when the scan skipped it.
+        Builds one "password required" target per enabled local account, for ACCT-PWREQ.
+    .DESCRIPTION
+        Before 1.31.0 the check only read the accounts. Each target now names one account by its RID, so a
+        profile can set the flag on each account with a journal entry of its own, and a restore can clear it
+        again. The account name is carried for the label only: the RID is what is matched and written.
     #>
-    param($Check, $Inventory)
-    $bad = @(Get-PlLocalUserTable | Where-Object { -not [bool]$_.Disabled -and -not [bool]$_.PasswordRequired })
-    if ($bad.Count -eq 0) { return (New-PlEval 'Pass' 'All enabled local accounts require a password') }
-    return (New-PlEval 'Fail' ('{0} enabled account(s) without a password requirement' -f $bad.Count) (($bad | ForEach-Object { $_.Name + ' (' + $_.SID + ')' }) -join "`r`n") 'Changed')
+    $out = New-Object System.Collections.Generic.List[object]
+    foreach ($u in @(Get-PlLocalUserTable)) {
+        if ([bool]$u.Disabled) { continue }
+        $rid = 0
+        if (-not [int]::TryParse(([string]$u.SID).Split('-')[-1], [ref]$rid)) { continue }
+        $out.Add([pscustomobject]@{ kind = 'LocalUser'; rid = $rid; prop = 'PasswordRequired'; account = [string]$u.Name; rec = $true; def = $true; cmp = 'eq' })
+    }
+    return @($out.ToArray() | Sort-Object -Property rid)
 }
 
 function Get-PlAdminGroupMembers {
@@ -14964,6 +15041,27 @@ function Get-PlDynAllowRules {
     return $script:PlStatic['DynAllow']
 }
 
+function Get-PlDynAllowCheckId {
+    <#
+    .SYNOPSIS
+        Returns the id of the check whose targets of a kind and property depend on the PC (dynAllow), or ''.
+    .DESCRIPTION
+        ACCT-PWREQ (1.31.0) lists a target for each enabled local account, so its targets are not in the
+        catalog; its dynAllow entry names the kind and the property it may change.
+    .PARAMETER Kind
+        The target kind, such as LocalUser.
+    .PARAMETER Prop
+        The property of that kind, such as PasswordRequired.
+    #>
+    param([string]$Kind, [string]$Prop)
+    foreach ($c in @((Get-PlCatalog).checks)) {
+        foreach ($d in @(Get-PlList (Get-PlField $c 'dynAllow'))) {
+            if ([string](Get-PlField $d 'kind') -eq $Kind -and [string](Get-PlField $d 'prop') -eq $Prop) { return [string]$c.id }
+        }
+    }
+    return ''
+}
+
 function Test-PlTargetAllowed {
     <#
     .SYNOPSIS
@@ -15029,6 +15127,18 @@ function Test-PlTargetAllowed {
         if (-not [bool](Get-PlField $s 'Exists' $false)) { return @{ Allowed = $false; Reason = "Event log '$log' does not exist on this system"; Target = $Target; CheckId = '' } }
         if (Test-PlClassicEventLog -Log $log) { return @{ Allowed = $false; Reason = 'Palisade does not switch the classic logs (Application, System, Security and the like) on or off'; Target = $Target; CheckId = '' } }
         return @{ Allowed = $true; Reason = 'Existing event log (switched on or off only)'; Target = $clean; CheckId = '' }
+    }
+    if ($kind -eq 'LocalUser' -and [string](Get-PlField $Target 'prop') -eq 'PasswordRequired') {
+        # ACCT-PWREQ (1.31.0) has a target for each enabled local account, so a restore or replay may set whether an
+        # account that exists must have a password, and nothing else. The target is rebuilt from the RID, so nothing
+        # else an edited journal adds to it is used.
+        $rid = 0
+        if (-not [int]::TryParse([string](Get-PlField $Target 'rid'), [ref]$rid) -or $rid -lt 500) { return @{ Allowed = $false; Reason = 'Not the RID of a local account'; Target = $Target; CheckId = '' } }
+        $clean = [pscustomobject]@{ kind = 'LocalUser'; rid = $rid; prop = 'PasswordRequired'; account = ''; rec = $true; def = $true; cmp = 'eq' }
+        try { $s = Get-PlTargetState $clean } catch { return @{ Allowed = $false; Reason = $_.Exception.Message; Target = $Target; CheckId = '' } }
+        if (-not [bool](Get-PlField $s 'Exists' $false)) { return @{ Allowed = $false; Reason = "No local account with RID $rid on this system"; Target = $Target; CheckId = '' } }
+        $clean.account = [string](Get-PlField $s 'Name' '')
+        return @{ Allowed = $true; Reason = 'Existing local account (whether it must have a password only)'; Target = $clean; CheckId = (Get-PlDynAllowCheckId -Kind 'LocalUser' -Prop 'PasswordRequired') }
     }
     if ($kind -eq 'Audit') {
         # Every subcategory of the audit policy can be set from its row (Get-PlInvAuditPolicy), so a restore or
@@ -15153,7 +15263,7 @@ function Get-PlPlanGuard {
         if ($stopping -and $os.RemoteDesktop -and $n -in @('TermService', 'UmRdpService', 'SessionEnv')) { return 'You are connected over Remote Desktop: stopping this service ends your session.' }
         if ($stopping -and $os.RemotePS -and $n -eq 'WinRM') { return 'This session runs over PowerShell remoting: stopping WinRM ends it.' }
     }
-    if ($kind -eq 'LocalUser' -and -not (ConvertTo-PlBool (Get-PlField $Desired 'Enabled'))) {
+    if ($kind -eq 'LocalUser' -and -not [string](Get-PlField $Target 'prop') -and -not (ConvertTo-PlBool (Get-PlField $Desired 'Enabled'))) {
         $u = $null
         try { $u = Get-PlLocalUserState -Rid ([int](Get-PlField $Target 'rid')) } catch { }
         if ($null -ne $u -and $u.Exists -and $os.CurrentUserSid -and $u.Sid -eq $os.CurrentUserSid) {
@@ -15250,6 +15360,17 @@ function Get-PlWeakeningNote {
                 if ((Get-PlTargetKey $ct) -eq $tk) { $ref = $ct; $CheckId = [string]$d.CheckId; break }
             }
             if ($null -ne $ref) { break }
+        }
+    }
+    elseif ($kind -eq 'LocalUser' -and [string](Get-PlField $Target 'prop') -eq 'PasswordRequired') {
+        # ACCT-PWREQ (1.31.0) lists a target for each enabled local account; the one with this key says what passes.
+        $cid = Get-PlDynAllowCheckId -Kind 'LocalUser' -Prop 'PasswordRequired'
+        $chk = $null
+        if ($cid) { $chk = Get-PlCheckById $cid }
+        if ($null -ne $chk) {
+            foreach ($ct in @(Get-PlCheckTargets -Check $chk)) {
+                if ((Get-PlTargetKey $ct) -eq $tk) { $ref = $ct; $CheckId = $cid; break }
+            }
         }
     }
     if ($null -ne $ref) {

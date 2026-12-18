@@ -169,14 +169,21 @@ Describe 'Every catalog check through plan, apply, verify, journal, restore and 
             if ($Prop -eq 'Enabled') { $v = [bool]$v } else { $v = [long]$v }
             Write-TestState $k ([pscustomobject]@{ Exists = $true; Value = $v })
         }
+        # ACCT-PWREQ (1.31.0) has a target for each enabled local account: one made-up account, not those of the test PC.
+        Mock Get-PlLocalUserTable { [pscustomobject]@{ Name = 'user1001'; SID = 'S-1-5-21-11-22-33-1001'; Disabled = $false; PasswordRequired = $false } }
         Mock Get-PlLocalUserState {
             $k = ('LocalUser|' + $Rid).ToUpperInvariant()
-            if (-not $script:Store.ContainsKey($k)) { $script:Store[$k] = [pscustomobject]@{ Exists = $true; Enabled = $true; Name = ('user' + $Rid); Sid = ('S-1-5-21-11-22-33-' + $Rid) } }
+            if (-not $script:Store.ContainsKey($k)) { $script:Store[$k] = [pscustomobject]@{ Exists = $true; Enabled = $true; Name = ('user' + $Rid); Sid = ('S-1-5-21-11-22-33-' + $Rid); PasswordRequired = $false } }
             return $script:Store[$k]
         }
         Mock Set-PlLocalUserState {
             $cur = Get-PlLocalUserState -Rid $Rid
-            Write-TestState ('LocalUser|' + $Rid) ([pscustomobject]@{ Exists = $true; Enabled = (ConvertTo-PlBool (Get-PlField $Desired 'Enabled')); Name = $cur.Name; Sid = $cur.Sid })
+            # 1.31.0: -Prop PasswordRequired sets whether the account must have a password and leaves it enabled.
+            if ($Prop -eq 'PasswordRequired') {
+                Write-TestState ('LocalUser|' + $Rid) ([pscustomobject]@{ Exists = $true; Enabled = $cur.Enabled; Name = $cur.Name; Sid = $cur.Sid; PasswordRequired = (ConvertTo-PlBool (Get-PlField $Desired 'PasswordRequired')) })
+                return
+            }
+            Write-TestState ('LocalUser|' + $Rid) ([pscustomobject]@{ Exists = $true; Enabled = (ConvertTo-PlBool (Get-PlField $Desired 'Enabled')); Name = $cur.Name; Sid = $cur.Sid; PasswordRequired = $cur.PasswordRequired })
         }
         Mock Get-PlAppxState { Read-TestState -Key ('Appx|' + $Name) -Kind 'Appx' }
         Mock Set-PlAppxState {

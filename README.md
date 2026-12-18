@@ -2,7 +2,7 @@
 
 # Palisade
 
-**Palisade hardens and audits Windows 10 and 11.** It measures a PC with 633 checks drawn from the Microsoft Security Baseline and Microsoft's own guidance, applies the ones you choose after you have seen each change in a review, reads every write back, and keeps a hash-chained journal from which any change can be undone. Its reports show where a PC stands against the baseline and what drifted since it was hardened. It also lists everything that starts on the PC, so a backdoor hiding among ordinary autostarts is found too. It is one PowerShell file: nothing to install, nothing downloaded, nothing sent anywhere.
+**Palisade hardens and audits Windows 10 and 11.** It measures a PC with 634 checks drawn from the Microsoft Security Baseline and Microsoft's own guidance, applies the ones you choose after you have seen each change in a review, reads every write back, and keeps a hash-chained journal from which any change can be undone. Its reports show where a PC stands against the baseline and what drifted since it was hardened. It also lists everything that starts on the PC, so a backdoor hiding among ordinary autostarts is found too. It is one PowerShell file: nothing to install, nothing downloaded, nothing sent anywhere.
 
 ![The Overview after a scan of a Windows 11 PC: the posture score, compliance with the Microsoft Security Baseline, the counts of failing and warning checks, the hardening profiles with how many of each profile's checks do not pass, and the top findings](docs/screens/Palisade-1-overview.png)
 
@@ -12,9 +12,9 @@
 
 ### Hardening
 
-633 checks in 17 categories. Each says what it does, the side effects people may notice and how to undo it. Among them:
+634 checks in 17 categories. Each says what it does, the side effects people may notice and how to undo it. Among them:
 
-- Defender, Tamper Protection and the attack surface reduction rules;
+- Defender, Tamper Protection and the attack surface reduction rules, and whether another antivirus has taken Defender's place;
 - the firewall;
 - credential theft: LSA protection, Credential Guard, WDigest, NTLM and Kerberos;
 - name resolution that attackers poison: LLMNR, NetBIOS, WPAD and mDNS;
@@ -41,7 +41,7 @@ How a change is made:
 
 ### Auditing and compliance
 
-- **The Microsoft Security Baseline.** It runs 633 checks: 295 curated checks with risk notes, ATT&CK mapping and Microsoft sources, plus 338 checks generated from the Microsoft Security Baseline for Windows 11 25H2, which bring 437 of that baseline's 443 settings under Palisade (99%). The Overview shows how much of the baseline the PC meets. `docs/COVERAGE.md` sets the checks against the CIS Benchmark and the DISA STIG.
+- **The Microsoft Security Baseline.** It runs 634 checks: 296 curated checks with risk notes, ATT&CK mapping and Microsoft sources, plus 338 checks generated from the Microsoft Security Baseline for Windows 11 25H2, which bring 437 of that baseline's 443 settings under Palisade (99%). The Overview shows how much of the baseline the PC meets. `docs/COVERAGE.md` sets the checks against the CIS Benchmark and the DISA STIG.
 - **Drift.** Drift from a reference snapshot of a known-good build lists every setting that changed since (pictured below). `PERS-DRIFT` catches drift from what Palisade applied: a hardened setting that has since been weakened.
 - **Reports.** The parts you choose, in HTML, Markdown, text, CSV and JSON: the findings, every check by category, the inventory flagged Medium or higher, and the audit policy with the Security log events each subcategory writes. Every recorded change opens a report of its own.
 - **Unattended audits.** Everything the window does has a command-line form. `-NoGui` scans without a window, from a scheduled task or a management tool, and writes the report where you say. `-FailOn High` ends with exit code 4 when a check of that severity fails, for an Intune remediation or any tool that acts on exit codes.
@@ -134,7 +134,7 @@ flowchart TB
   end
   subgraph DATA["Data embedded at build time"]
     direction LR
-    CAT["Check catalog<br/>633 checks"]
+    CAT["Check catalog<br/>634 checks"]
     RUL["Inventory rules<br/>weights, startup-location defaults"]
     PRF["Profiles<br/>nine built in"]
   end
@@ -222,7 +222,7 @@ A check is a JSON record in the catalog, not code. This is the LLMNR check as th
 
 - `rec` is the recommended value, `def` the Windows default (`null`: not set), and `eff` what Windows behaves as when the value is not set. A missing `EnableMulticast` therefore reads as 1, LLMNR on, and fails.
 - `cmp` says how the current value is compared with the recommendation: equal, one of a list, at least, at most, within a range, all bits set, equal ignoring white space, empty, absent, or a named test function.
-- `does`, `effects` and `effBasis` are the text shown in the detail pane, the row tooltip and the review. `effBasis` records whether that text was verified against the cited Microsoft pages (Intel's guide, for `PLAT-AMT`) or inferred; 300 of the 633 notes are verified.
+- `does`, `effects` and `effBasis` are the text shown in the detail pane, the row tooltip and the review. `effBasis` records whether that text was verified against the cited Microsoft pages (Intel's guide, for `PLAT-AMT`) or inferred; 301 of the 634 notes are verified.
 - `toggle` puts the check on the Quick hardening tab, and `profiles` names the catalog tags (`Essential`, `Strict`, `Baseline`) that profiles are built on.
 - `applies` limits a check to some Windows: a first or last build (with `minUbr`, the cumulative update of the first build that brought the setting), editions, a PC joined to a domain (`domainJoined`) or to a domain or Microsoft Entra ID (`joined`), Defender or Windows Firewall in use. `runtimeFn` names a test of whether the protection really runs; with `runtimeDefault` a check whose values are not set passes when the protection runs, as Credential Guard does by default from Windows 11 22H2 on. `vmNote` is added to the detail of a check that fails on a virtual machine, where the fix is a setting of the machine on its host.
 
@@ -561,7 +561,7 @@ What a row offers depends on what it is:
 
 | Row | Commands |
 |---|---|
-| A check Palisade writes (518 of 633) | Set to the recommended value, Set to the Windows default, Switch this protection off (the four checks that have an off value), Check again. A write is offered exactly when it would change something. |
+| A check Palisade writes (519 of 634) | Set to the recommended value, Set to the Windows default, Switch this protection off (the four checks that have an off value), Check again. A write is offered exactly when it would change something. |
 | A check Palisade only reads (90) | Where it is changed: a Windows Settings page, BitLocker in Control Panel, a management console (Services, Local Security Policy, TPM), the list of the items behind an inventory finding, or, for nine checks, a sentence saying who changes it (firmware, Group Policy or MDM, software Palisade does not install, permissions it does not rewrite). |
 | A service, task, autostart entry, firewall rule, persistence point | Its actions (disable, remove, reset; a disabled service or task can be enabled again), the check that reports it, its file location, and the Windows console for everything else. |
 | A process, or a listener with the process behind it | End process, unless it is one Palisade does not end; then the row says why (Windows cannot run without it, it hosts services, it belongs to Microsoft Defender, Palisade runs under it). Also what starts it: the commands of the service that runs in it, or of the scheduled task or startup entry that runs its program. Task Manager for everything else. |
@@ -599,7 +599,7 @@ Message boxes, file dialogs and the elevation prompt are drawn by Windows and ke
 
 The checks fall into 17 categories: Updates & Lifecycle, Microsoft Defender Antivirus, Attack Surface Reduction Rules, Windows Firewall, Network Protocols & Exposure, Remote Access, Credential Protection, Local Accounts & Password Policy, Privilege & UAC, Execution & Content Trust, Logging & Visibility, Platform & Boot Integrity, Data Protection, Security Service Integrity, Persistence & Tampering Indicators, Lockdown (opt-in), and Microsoft Security Baseline, which holds the generated checks.
 
-Every check says what it does and what people may notice once it is applied, written for this tool from Microsoft documentation (and Intel's, for `PLAT-AMT`) and tagged as verified (checked against the pages it cites) or inferred (follows from how the setting works); 300 of the 633 notes are verified. The text appears in the Security settings detail pane (What it does, Side effects you may notice, Before you apply with the undo path, Why it matters, sources), as a tooltip on every row, and in the review before anything changes. Running & persistence actions say what stops working, and restore or replay items what comes back.
+Every check says what it does and what people may notice once it is applied, written for this tool from Microsoft documentation (and Intel's, for `PLAT-AMT`) and tagged as verified (checked against the pages it cites) or inferred (follows from how the setting works); 301 of the 634 notes are verified. The text appears in the Security settings detail pane (What it does, Side effects you may notice, Before you apply with the undo path, Why it matters, sources), as a tooltip on every row, and in the review before anything changes. Running & persistence actions say what stops working, and restore or replay items what comes back.
 
 - **A check that cannot apply** to this PC shows N/A, greyed, with a reason that names what is missing: a newer release of Windows 10 or 11 or a later monthly update (the one that brought the setting, and the build this PC runs), another edition, or something not installed or not in use (Microsoft Office, PowerShell 7, Microsoft Edge, WSL from the Microsoft Store, onboarding to Microsoft Defender for Endpoint, the Xbox services, or a setting the Defender platform of the PC does not have yet). Such a check cannot be hardened, a profile leaves it out, and the score does not count it. `docs/WINDOWS10-APPLICABILITY.md` and `docs/WINDOWS11-APPLICABILITY.md` list, for every release and edition, which checks apply and why the others do not.
 - **A risk that is not installed passes.** A check that switches off something that is a risk in itself (SMB 1.0, Telnet, IIS, the OpenSSH server, PowerShell 2.0, Recall and others) passes when it is not installed, and says "(not installed)".
@@ -941,7 +941,7 @@ The scans only read. `-BitsJob` makes one suspended BITS job for the probes and 
 
 ## Validation status
 
-Every release passes the whole build before it is merged. For 1.30.0 that is: 686 functions with 0 findings from the 21 lint rules and the 25 bug-pattern rules; the two builds with identical syntax trees (661,554 nodes); the XAML of the five windows against the WPF API (10 documents, 3,773 elements, 8,275 attributes, 0 findings); the theme table (54 contrast pairs, 529 measurements, none below its target); every .NET member (3,838 type references, 0 findings); every cmdlet and named parameter (1,187 calls, 743 parameters, 0 findings); the data bindings of 11 lists (112 paths, 0 findings); the documents against the script; and every harness with 0 problems and every wrong variant caught. The combination harness ran 407,176 target and OS combinations and 292,496 round trips with 0 problems.
+Every release passes the whole build before it is merged. For 1.31.0 that is: 688 functions with 0 findings from the 21 lint rules and the 25 bug-pattern rules; the two builds with identical syntax trees (665,900 nodes); the XAML of the five windows against the WPF API (10 documents, 3,773 elements, 8,275 attributes, 0 findings); the theme table (54 contrast pairs, 529 measurements, none below its target); every .NET member (3,866 type references, 0 findings); every cmdlet and named parameter (1,189 calls, 748 parameters, 0 findings); the data bindings of 11 lists (112 paths, 0 findings); the documents against the script; and every harness with 0 problems and every wrong variant caught. The combination harness ran 408,000 target and OS combinations and 292,496 round trips with 0 problems.
 
 Since 1.10.1 most releases have also been tested on Windows before they were merged, on two test PCs:
 
@@ -949,7 +949,7 @@ Since 1.10.1 most releases have also been tested on Windows before they were mer
 |---|---|---|---|
 | A VM in a workgroup, run elevated over Remote Desktop | Windows 10 Pro 22H2, build 19045 | Windows PowerShell 5.1 and PowerShell 7.7.1 from the Microsoft Store; from 1.23.0 also 7.2.24, 7.4.22, 7.5.13 and 7.6.11 | 1.10.1 to 1.14.0, 1.20.0, 1.22.0 to 1.26.4 |
 | A VM in a workgroup (QEMU with a BIOS, so no Secure Boot, TPM or VBS) | Windows 11 Enterprise 24H2, build 26100 | Windows PowerShell 5.1 and PowerShell 7.7.1 | 1.16.0 |
-| The same VM, upgraded | Windows 11 Enterprise 26H2, build 26300 | Windows PowerShell 5.1, and PowerShell 7.2.24, 7.4.22, 7.5.13, 7.6.11 and 7.7.1 | 1.23.1 to 1.30.0 |
+| The same VM, upgraded | Windows 11 Enterprise 26H2, build 26300 | Windows PowerShell 5.1, and PowerShell 7.2.24, 7.4.22, 7.5.13, 7.6.11 and 7.7.1 | 1.23.1 to 1.31.0 |
 
 A run on a test PC covers, as the release needs:
 
@@ -976,6 +976,7 @@ On any other kind of PC, start on a VM you can throw away: run the Pester suites
 
 | Version | What it brought |
 |---|---|
+| 1.31.0 | `ACCT-PWREQ` sets the "password required" flag of each enabled local account that lacks it, with a review, a journal entry per account and an undo, as `net user <name> /passwordreq:yes` does; it was read-only. A new check, `AV-DEFACTIVE`, warns when another antivirus has replaced Microsoft Defender, names it, and says which Defender protections then do not run: attack surface reduction rules, network protection, controlled folder access, cloud-delivered protection and PUA protection |
 | 1.30.0 | A check for Intel AMT, `PLAT-AMT`: on a PC with the Intel Management Engine software it fails while LMS, the service through which programs reach AMT, runs or anything listens on the AMT ports, and disables LMS as Intel's INTEL-SA-00075 guide says; it says that whether AMT is provisioned in the firmware cannot be read from Windows, and where to look. The side effects of `PRIV-ADMINPROT` say that with Administrator protection a program run as administrator runs as a separate account, with its own profile |
 | 1.29.1 | The search boxes of Security settings and Quick hardening take several check ids at once, separated by commas or spaces, and say which matched nothing; Quick hardening has a search box |
 | 1.29.0 | Per-user settings are judged and changed for every person signed in on the PC, each in their own registry, when Palisade runs elevated, also as SYSTEM with nobody at the console; the journal restores such a setting into the registry of its person while they are signed in, in any session |

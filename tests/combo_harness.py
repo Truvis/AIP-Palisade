@@ -294,6 +294,8 @@ def effective_value(t, s, os):
         return e
     if k in ('Feature', 'Appx'):
         return f(s, 'State') if ex else None
+    if k == 'LocalUser' and t.get('prop') == 'PasswordRequired':
+        return f(s, 'PasswordRequired') if ex else None
     if k in ('LocalUser', 'Task', 'FwRule'):
         return f(s, 'Enabled') if ex else None
     return f(s, 'Value')
@@ -386,6 +388,8 @@ def desired_state(t, mode, os):
         return {'Exists': True, 'Local': ps_str(val), 'Effective': None}
     if k in ('Feature', 'Appx'):
         return {'Exists': True, 'State': ps_str(val)}
+    if k == 'LocalUser' and t.get('prop') == 'PasswordRequired':
+        return {'Exists': True, 'PasswordRequired': to_bool(val)}
     if k in ('LocalUser', 'Task', 'FwRule'):
         return {'Exists': True, 'Enabled': to_bool(val)}
     return {'Exists': True, 'Value': val}
@@ -443,6 +447,10 @@ def state_equal(t, a, b):
         return sa.casefold() == sb.casefold()
     if k == 'Appx':
         return ps_str(f(a, 'State')).casefold() == ps_str(f(b, 'State')).casefold()
+    if k == 'LocalUser' and t.get('prop') == 'PasswordRequired':
+        if not ea:
+            return False
+        return to_bool(f(a, 'PasswordRequired')) == to_bool(f(b, 'PasswordRequired'))
     if k in ('LocalUser', 'Task', 'FwRule'):
         if not ea:
             return False
@@ -599,6 +607,9 @@ def readback(t, desired, os, prior=None, check=True):
         return {'Exists': True, 'State': s}
     if k == 'Appx':
         return {'Exists': True, 'State': desired['State']}
+    if k == 'LocalUser' and t.get('prop') == 'PasswordRequired':
+        # Set-PlLocalUserState -Prop PasswordRequired: net user /passwordreq; the account stays enabled.
+        return {'Exists': True, 'Enabled': True, 'Name': 'x', 'Sid': 'S-1-5-21-1-2-3-%s' % t['rid'], 'PasswordRequired': bool(desired['PasswordRequired'])}
     if k == 'LocalUser':
         return {'Exists': True, 'Enabled': bool(desired['Enabled']), 'Name': 'x', 'Sid': 'S-1-5-21-1-2-3-%s' % t['rid']}
     if k in ('Task', 'FwRule'):
@@ -757,6 +768,9 @@ def check_targets(check):
     if check.get('targetsFn') == 'Get-PlNetbiosTargets':
         base = 'HKLM\\SYSTEM\\CurrentControlSet\\Services\\NetBT\\Parameters\\Interfaces'
         return [{'kind': 'Registry', 'path': base + '\\Tcpip_{0}', 'name': 'NetbiosOptions', 'type': 'DWord', 'rec': 2, 'def': 0, 'eff': 0, 'cmp': 'eq'}]
+    if check.get('targetsFn') == 'Get-PlPwReqTargets':
+        # One target per enabled local account (src/40_eval.ps1), here one account.
+        return [{'kind': 'LocalUser', 'rid': 1001, 'prop': 'PasswordRequired', 'account': 'x', 'rec': True, 'def': True, 'cmp': 'eq'}]
     return check.get('targets', [])
 
 
