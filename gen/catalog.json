@@ -922,6 +922,44 @@
    ]
   },
   {
+   "id": "AV-DEFACTIVE",
+   "cat": "AV",
+   "title": "Microsoft Defender Antivirus is the active antivirus (review)",
+   "sev": "Medium",
+   "attack": [
+    "T1685"
+   ],
+   "risk": "With another antivirus on, Defender is disabled, or passive on a PC in Microsoft Defender for Endpoint, and its attack surface reduction rules, network protection, controlled folder access, cloud-delivered protection and PUA protection do not run. What protects the PC then depends on the other product, which may have no behavior-based blocking (EDR).",
+   "recText": "Defender active (running mode Normal), or the other antivirus reviewed and known to cover what Defender would do",
+   "defText": "Active, unless another antivirus is installed",
+   "impact": "None",
+   "impactNote": "Read-only. Palisade does not install or remove antivirus products.",
+   "profiles": [],
+   "reboot": false,
+   "admin": false,
+   "basis": "VERIFIED: Microsoft Defender Antivirus compatibility with other security products (with a non-Microsoft antivirus, Defender goes into disabled mode on a Windows client not onboarded to Defender for Endpoint, or passive mode with Smart App Control on; network protection, attack surface reduction rules, controlled folder access, cloud-delivered protection and PUA protection run in active mode only); Microsoft Defender Antivirus in passive mode (AMRunningMode Normal, Passive, EDR Block Mode); INFERENCE: Security Center productState decoding, as AV-PRIMARY",
+   "refs": [
+    "https://learn.microsoft.com/en-us/defender-endpoint/microsoft-defender-antivirus-compatibility",
+    "https://learn.microsoft.com/en-us/defender-endpoint/microsoft-defender-passive-mode",
+    "https://attack.mitre.org/techniques/T1685/"
+   ],
+   "eval": "Test-PlDefenderActive",
+   "does": "Reads which antivirus is on in Windows Security Center and the running mode Defender reports, and warns when Defender is not the active antivirus.",
+   "effects": "Read-only. With another antivirus active, the Defender checks of Palisade are N/A, and this check says what does not run instead: attack surface reduction rules, network protection, controlled folder access, cloud-delivered protection and PUA protection.",
+   "effBasis": "VERIFIED",
+   "effRefs": [
+    "https://learn.microsoft.com/en-us/defender-endpoint/microsoft-defender-antivirus-compatibility",
+    "https://learn.microsoft.com/en-us/defender-endpoint/microsoft-defender-passive-mode"
+   ],
+   "routes": [
+    {
+     "l": "Open Windows Security",
+     "t": "ms-settings:windowsdefender",
+     "x": "Virus & threat protection shows which antivirus is active. Check what the other product covers, or uninstall it in Settings, Apps, after which Windows Security shows whether Defender is on."
+    }
+   ]
+  },
+  {
    "id": "AV-RTP",
    "cat": "AV",
    "title": "Defender real-time protection on",
@@ -6003,29 +6041,34 @@
    "attack": [
     "T1078.003"
    ],
-   "risk": "Accounts flagged \"password not required\" can be logged on with an empty password.",
-   "recText": "No enabled account with PasswordRequired = False",
-   "defText": "All accounts require passwords",
-   "impact": "None",
-   "impactNote": "Read-only. Fix with: net user <name> /passwordreq:yes",
-   "profiles": [],
+   "risk": "An account flagged \"password not required\" may be given an empty password whatever the password policy says, and an account with an empty password can be signed in to by anyone at the PC.",
+   "recText": "Password required on every enabled local account",
+   "defText": "Required, as net user creates accounts; some accounts are made without it",
+   "impact": "Low",
+   "impactNote": "Sets the flag only: each account keeps the password it has, an empty one included, until it is changed. Give an account without a password one first. Together with a minimum password length (ACCT-MINLEN), an empty password can then no longer be set.",
+   "profiles": [
+    "Essential",
+    "Strict"
+   ],
    "reboot": false,
    "admin": false,
-   "basis": "INFERENCE: Win32_UserAccount PasswordRequired",
+   "basis": "VERIFIED: net user reference (/passwordreq: whether an account must have a password; the default is yes); INFERENCE: Win32_UserAccount PasswordRequired is that flag; clearing it does not change the current password, as Microsoft describes for the flag in Active Directory, where it overrides the password policy when a password is set",
    "refs": [
+    "https://learn.microsoft.com/en-us/previous-versions/windows/it-pro/windows-server-2012-r2-and-2012/cc771865(v=ws.11)",
     "https://attack.mitre.org/techniques/T1078/003/"
    ],
-   "eval": "Test-PlLocalAccounts",
-   "does": "Checks that every enabled local account must have a password.",
-   "effects": "Read-only. Requiring a password on an account without one means its user has to set one.",
-   "effBasis": "INFERENCE",
-   "effRefs": [],
-   "routes": [
+   "targetsFn": "Get-PlPwReqTargets",
+   "dynAllow": [
     {
-     "l": "Open Other users in Settings",
-     "t": "ms-settings:otherusers",
-     "x": "Give each account listed under Detail a password, or remove the account."
+     "kind": "LocalUser",
+     "prop": "PasswordRequired"
     }
+   ],
+   "does": "Sets the \"password required\" flag of each enabled local account, as net user <name> /passwordreq:yes does. The password itself does not change.",
+   "effects": "Nothing visible for an account that has a password. An account without one keeps its empty password until it is changed, and then needs one that meets the password policy. Restore clears the flag again.",
+   "effBasis": "INFERENCE",
+   "effRefs": [
+    "https://learn.microsoft.com/en-us/previous-versions/windows/it-pro/windows-server-2012-r2-and-2012/cc771865(v=ws.11)"
    ]
   },
   {

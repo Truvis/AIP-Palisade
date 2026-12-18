@@ -77,6 +77,27 @@ function Get-PlDynAllowRules {
     return $script:PlStatic['DynAllow']
 }
 
+function Get-PlDynAllowCheckId {
+    <#
+    .SYNOPSIS
+        Returns the id of the check whose targets of a kind and property depend on the PC (dynAllow), or ''.
+    .DESCRIPTION
+        ACCT-PWREQ (1.31.0) lists a target for each enabled local account, so its targets are not in the
+        catalog; its dynAllow entry names the kind and the property it may change.
+    .PARAMETER Kind
+        The target kind, such as LocalUser.
+    .PARAMETER Prop
+        The property of that kind, such as PasswordRequired.
+    #>
+    param([string]$Kind, [string]$Prop)
+    foreach ($c in @((Get-PlCatalog).checks)) {
+        foreach ($d in @(Get-PlList (Get-PlField $c 'dynAllow'))) {
+            if ([string](Get-PlField $d 'kind') -eq $Kind -and [string](Get-PlField $d 'prop') -eq $Prop) { return [string]$c.id }
+        }
+    }
+    return ''
+}
+
 function Test-PlTargetAllowed {
     <#
     .SYNOPSIS
@@ -142,6 +163,18 @@ function Test-PlTargetAllowed {
         if (-not [bool](Get-PlField $s 'Exists' $false)) { return @{ Allowed = $false; Reason = "Event log '$log' does not exist on this system"; Target = $Target; CheckId = '' } }
         if (Test-PlClassicEventLog -Log $log) { return @{ Allowed = $false; Reason = 'Palisade does not switch the classic logs (Application, System, Security and the like) on or off'; Target = $Target; CheckId = '' } }
         return @{ Allowed = $true; Reason = 'Existing event log (switched on or off only)'; Target = $clean; CheckId = '' }
+    }
+    if ($kind -eq 'LocalUser' -and [string](Get-PlField $Target 'prop') -eq 'PasswordRequired') {
+        # ACCT-PWREQ (1.31.0) has a target for each enabled local account, so a restore or replay may set whether an
+        # account that exists must have a password, and nothing else. The target is rebuilt from the RID, so nothing
+        # else an edited journal adds to it is used.
+        $rid = 0
+        if (-not [int]::TryParse([string](Get-PlField $Target 'rid'), [ref]$rid) -or $rid -lt 500) { return @{ Allowed = $false; Reason = 'Not the RID of a local account'; Target = $Target; CheckId = '' } }
+        $clean = [pscustomobject]@{ kind = 'LocalUser'; rid = $rid; prop = 'PasswordRequired'; account = ''; rec = $true; def = $true; cmp = 'eq' }
+        try { $s = Get-PlTargetState $clean } catch { return @{ Allowed = $false; Reason = $_.Exception.Message; Target = $Target; CheckId = '' } }
+        if (-not [bool](Get-PlField $s 'Exists' $false)) { return @{ Allowed = $false; Reason = "No local account with RID $rid on this system"; Target = $Target; CheckId = '' } }
+        $clean.account = [string](Get-PlField $s 'Name' '')
+        return @{ Allowed = $true; Reason = 'Existing local account (whether it must have a password only)'; Target = $clean; CheckId = (Get-PlDynAllowCheckId -Kind 'LocalUser' -Prop 'PasswordRequired') }
     }
     if ($kind -eq 'Audit') {
         # Every subcategory of the audit policy can be set from its row (Get-PlInvAuditPolicy), so a restore or
@@ -266,7 +299,7 @@ function Get-PlPlanGuard {
         if ($stopping -and $os.RemoteDesktop -and $n -in @('TermService', 'UmRdpService', 'SessionEnv')) { return 'You are connected over Remote Desktop: stopping this service ends your session.' }
         if ($stopping -and $os.RemotePS -and $n -eq 'WinRM') { return 'This session runs over PowerShell remoting: stopping WinRM ends it.' }
     }
-    if ($kind -eq 'LocalUser' -and -not (ConvertTo-PlBool (Get-PlField $Desired 'Enabled'))) {
+    if ($kind -eq 'LocalUser' -and -not [string](Get-PlField $Target 'prop') -and -not (ConvertTo-PlBool (Get-PlField $Desired 'Enabled'))) {
         $u = $null
         try { $u = Get-PlLocalUserState -Rid ([int](Get-PlField $Target 'rid')) } catch { }
         if ($null -ne $u -and $u.Exists -and $os.CurrentUserSid -and $u.Sid -eq $os.CurrentUserSid) {
@@ -363,6 +396,17 @@ function Get-PlWeakeningNote {
                 if ((Get-PlTargetKey $ct) -eq $tk) { $ref = $ct; $CheckId = [string]$d.CheckId; break }
             }
             if ($null -ne $ref) { break }
+        }
+    }
+    elseif ($kind -eq 'LocalUser' -and [string](Get-PlField $Target 'prop') -eq 'PasswordRequired') {
+        # ACCT-PWREQ (1.31.0) lists a target for each enabled local account; the one with this key says what passes.
+        $cid = Get-PlDynAllowCheckId -Kind 'LocalUser' -Prop 'PasswordRequired'
+        $chk = $null
+        if ($cid) { $chk = Get-PlCheckById $cid }
+        if ($null -ne $chk) {
+            foreach ($ct in @(Get-PlCheckTargets -Check $chk)) {
+                if ((Get-PlTargetKey $ct) -eq $tk) { $ref = $ct; $CheckId = $cid; break }
+            }
         }
     }
     if ($null -ne $ref) {

@@ -924,6 +924,50 @@ function Test-PlAvProducts {
     return (New-PlEval 'Fail' $cur 'No registered AV product reports real-time protection on.')
 }
 
+function Test-PlDefenderActive {
+    <#
+    .SYNOPSIS
+        Evaluates whether Microsoft Defender Antivirus is the active antivirus, or another one has replaced it.
+    .DESCRIPTION
+        1.31.0. With another antivirus on, Defender is disabled, or passive on a PC onboarded to Microsoft Defender
+        for Endpoint, and attack surface reduction rules, network protection, controlled folder access,
+        cloud-delivered protection and PUA protection do not run. Every Defender check is then N/A, so this check
+        says so in one place. It passes when Defender reports the Normal running mode (active), whatever else is
+        registered; it warns when another antivirus is on or Defender is not active.
+    .PARAMETER Check
+        The catalog check, as parsed from the embedded catalog JSON.
+    .PARAMETER Inventory
+        The inventory collected by this scan, or $null when the scan skipped it.
+    #>
+    param($Check, $Inventory)
+    try { $prods = @(Get-CimInstance -Namespace 'root/SecurityCenter2' -ClassName 'AntiVirusProduct' -OperationTimeoutSec $script:PlCimTimeoutSec -ErrorAction Stop) }
+    catch { return (New-PlEval 'Info' 'Security Center is not available (server SKU or service stopped), so the active antivirus cannot be read') }
+    $others = New-Object System.Collections.Generic.List[string]
+    foreach ($p in $prods) {
+        $dn = [string]$p.displayName
+        if ($dn -match '(?i)windows defender|microsoft defender') { continue }
+        $hex = '{0:X6}' -f [int]$p.productState
+        if ($hex.Substring(2, 2) -eq '10' -or $hex.Substring(2, 2) -eq '11') { $others.Add((ConvertTo-PlVisibleText -Text $dn)) }
+    }
+    $mode = ''; $modeErr = ''
+    try { $mode = [string](Get-PlMpStatus).AMRunningMode } catch { $modeErr = $_.Exception.Message }
+    if ($mode -eq 'Normal') {
+        $cur = 'Microsoft Defender Antivirus is active (running mode Normal)'
+        if ($others.Count -gt 0) { $cur += '; also registered as on: ' + ($others -join ', ') }
+        return (New-PlEval 'Pass' $cur)
+    }
+    $what = 'Microsoft Defender Antivirus is not running'
+    if ($mode) { $what = 'Microsoft Defender Antivirus running mode: ' + $mode }
+    elseif ($modeErr) { $what = 'Microsoft Defender Antivirus is not running or cannot be read (' + $modeErr + ')' }
+    $lost = 'Without Defender active, its attack surface reduction rules, network protection, controlled folder access, cloud-delivered protection and PUA protection do not run, and the Defender checks of Palisade are N/A.'
+    if ($others.Count -gt 0) {
+        $cur = ($others -join ', ') + ' is the active antivirus; ' + $what
+        return (New-PlEval 'Warn' $cur ($lost + ' Check that ' + ($others -join ', ') + ' covers what they do, behavior-based blocking (EDR) above all, or remove it so that Defender takes over.') 'Changed')
+    }
+    if (-not $mode -and $modeErr) { return (New-PlEval 'Info' $what 'No other antivirus is registered as on; AV-PRIMARY says whether any antivirus is.') }
+    return (New-PlEval 'Warn' $what ($lost + ' No other antivirus is registered as on: Defender may be passive by policy (ForceDefenderPassiveMode) or for Microsoft Defender for Endpoint.') 'Changed')
+}
+
 function Get-PlRtpRuntime {
     <#
     .SYNOPSIS
@@ -1695,19 +1739,23 @@ function Test-PlDenyNetworkLocal {
     return (New-PlEval 'Fail' 'Local accounts are not denied network logon' 'Configure "Deny access to this computer from the network" with "Local account and member of Administrators group" (S-1-5-114) or "Local account" (S-1-5-113) through Group Policy.')
 }
 
-function Test-PlLocalAccounts {
+function Get-PlPwReqTargets {
     <#
     .SYNOPSIS
-        Evaluates whether every enabled local account requires a password.
-    .PARAMETER Check
-        The catalog check, as parsed from the embedded catalog JSON.
-    .PARAMETER Inventory
-        The inventory collected by this scan, or $null when the scan skipped it.
+        Builds one "password required" target per enabled local account, for ACCT-PWREQ.
+    .DESCRIPTION
+        Before 1.31.0 the check only read the accounts. Each target now names one account by its RID, so a
+        profile can set the flag on each account with a journal entry of its own, and a restore can clear it
+        again. The account name is carried for the label only: the RID is what is matched and written.
     #>
-    param($Check, $Inventory)
-    $bad = @(Get-PlLocalUserTable | Where-Object { -not [bool]$_.Disabled -and -not [bool]$_.PasswordRequired })
-    if ($bad.Count -eq 0) { return (New-PlEval 'Pass' 'All enabled local accounts require a password') }
-    return (New-PlEval 'Fail' ('{0} enabled account(s) without a password requirement' -f $bad.Count) (($bad | ForEach-Object { $_.Name + ' (' + $_.SID + ')' }) -join "`r`n") 'Changed')
+    $out = New-Object System.Collections.Generic.List[object]
+    foreach ($u in @(Get-PlLocalUserTable)) {
+        if ([bool]$u.Disabled) { continue }
+        $rid = 0
+        if (-not [int]::TryParse(([string]$u.SID).Split('-')[-1], [ref]$rid)) { continue }
+        $out.Add([pscustomobject]@{ kind = 'LocalUser'; rid = $rid; prop = 'PasswordRequired'; account = [string]$u.Name; rec = $true; def = $true; cmp = 'eq' })
+    }
+    return @($out.ToArray() | Sort-Object -Property rid)
 }
 
 function Get-PlAdminGroupMembers {

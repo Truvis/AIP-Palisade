@@ -4738,3 +4738,159 @@ Describe 'The root store of the console user, read from their hive (1.28.0)' -Ta
         Should -Invoke Write-PlLog -Times 1 -Exactly -ParameterFilter { $Message -like '*\BBBB: no certificate could be read from its Blob value' }
     }
 }
+
+Describe 'ACCT-PWREQ sets the password-required flag of each enabled local account (1.31.0)' -Tag 'Windows' -Skip:($env:OS -ne 'Windows_NT') {
+    BeforeEach {
+        Clear-PlCache
+        Mock Write-PlLog { return }
+        $script:PwUsers = @(
+            [pscustomobject]@{ Name = 'kim'; SID = 'S-1-5-21-11-22-33-1002'; Disabled = $false; PasswordRequired = $true },
+            [pscustomobject]@{ Name = 'alex'; SID = 'S-1-5-21-11-22-33-1001'; Disabled = $false; PasswordRequired = $false },
+            [pscustomobject]@{ Name = 'Guest'; SID = 'S-1-5-21-11-22-33-501'; Disabled = $true; PasswordRequired = $false })
+        Mock Get-PlLocalUserTable { $script:PwUsers }
+    }
+    AfterAll { Clear-PlCache }
+    It 'lists one target per enabled account, by RID, and leaves disabled accounts out' {
+        $ts = @(Get-PlCheckTargets -Check (Get-PlCheckById 'ACCT-PWREQ'))
+        $ts.Count | Should -Be 2
+        @($ts | ForEach-Object { $_.rid }) | Should -Be @(1001, 1002)
+        Get-PlTargetKey $ts[0] | Should -BeExactly 'LocalUser|1001|PASSWORDREQUIRED'
+        Get-PlTargetLabel $ts[0] | Should -BeExactly 'Password required, local account alex'
+    }
+    It 'fails for the account without the flag, names it, and offers to set it' {
+        $r = Invoke-PlCheck -Check (Get-PlCheckById 'ACCT-PWREQ') -Inventory $null
+        $r.Status | Should -Be 'Fail'
+        $r.Current | Should -BeExactly '1 of 2 settings compliant'
+        $r.CanHarden | Should -BeTrue
+        $r.Detail.Contains('[Fail] Password required, local account alex: Not required (alex)') | Should -BeTrue -Because $r.Detail
+        $r.Detail.Contains('[Pass] Password required, local account kim: Required (kim)') | Should -BeTrue -Because $r.Detail
+        $rows = @($r.Targets)
+        $rows[0].Recommended | Should -BeExactly 'Required'
+        [bool]$rows[0].ToRec | Should -BeTrue
+        [bool]$rows[1].ToRec | Should -BeFalse
+    }
+    It 'passes once every enabled account requires a password' {
+        $script:PwUsers[1].PasswordRequired = $true
+        $r = Invoke-PlCheck -Check (Get-PlCheckById 'ACCT-PWREQ') -Inventory $null
+        $r.Status | Should -Be 'Pass'
+    }
+    It 'writes the flag with net user /passwordreq and still enables and disables accounts with /active' {
+        $script:NetArgs = $null
+        Mock Get-PlSystemTool { 'C:\Windows\System32\net.exe' }
+        Mock Invoke-PlNative { $script:NetArgs = $Arguments; [pscustomobject]@{ ExitCode = 0; Output = @() } }
+        Set-PlLocalUserState -Rid 1001 -Prop 'PasswordRequired' -Desired ([pscustomobject]@{ Exists = $true; PasswordRequired = $true })
+        $script:NetArgs | Should -Be @('user', 'alex', '/passwordreq:yes')
+        Set-PlLocalUserState -Rid 1001 -Prop 'PasswordRequired' -Desired ([pscustomobject]@{ Exists = $true; PasswordRequired = $false })
+        $script:NetArgs | Should -Be @('user', 'alex', '/passwordreq:no')
+        Set-PlLocalUserState -Rid 1001 -Desired ([pscustomobject]@{ Exists = $true; Enabled = $false })
+        $script:NetArgs | Should -Be @('user', 'alex', '/active:no')
+        { Set-PlLocalUserState -Rid 1001 -Prop 'FullName' -Desired ([pscustomobject]@{ Exists = $true }) } | Should -Throw "*Unknown local account setting 'FullName'*"
+    }
+    It 'lets a journal entry set the flag of an existing account back, rebuilt from its RID alone' {
+        $a = Test-PlTargetAllowed -Target ([pscustomobject]@{ kind = 'LocalUser'; rid = '1001'; prop = 'PasswordRequired'; account = 'someone else'; readonly = $false; reversible = $true })
+        $a.Allowed | Should -BeTrue
+        $a.CheckId | Should -BeExactly 'ACCT-PWREQ'
+        $a.Target.account | Should -BeExactly 'alex'
+        @($a.Target.PSObject.Properties.Name) | Should -Be @('kind', 'rid', 'prop', 'account', 'rec', 'def', 'cmp')
+        (Test-PlTargetAllowed -Target ([pscustomobject]@{ kind = 'LocalUser'; rid = '4242'; prop = 'PasswordRequired' })).Allowed | Should -BeFalse
+        (Test-PlTargetAllowed -Target ([pscustomobject]@{ kind = 'LocalUser'; rid = '12'; prop = 'PasswordRequired' })).Allowed | Should -BeFalse
+        (Test-PlTargetAllowed -Target ([pscustomobject]@{ kind = 'LocalUser'; rid = 'x'; prop = 'PasswordRequired' })).Allowed | Should -BeFalse
+        (Test-PlTargetAllowed -Target ([pscustomobject]@{ kind = 'LocalUser'; rid = '1001' })).Allowed | Should -BeFalse -Because 'enabling or disabling an account stays limited to the catalog'
+    }
+    It 'says that clearing the flag lowers protection, and gives no lock-out warning for the signed-in account' {
+        $t = @(Get-PlCheckTargets -Check (Get-PlCheckById 'ACCT-PWREQ'))[1]
+        $before = [pscustomobject]@{ Exists = $true; Enabled = $true; Name = 'kim'; Sid = 'S-1-5-21-11-22-33-1002'; PasswordRequired = $true }
+        Get-PlWeakeningNote -Target $t -Before $before -Desired ([pscustomobject]@{ Exists = $true; PasswordRequired = $false }) | Should -BeExactly 'ACCT-PWREQ passes now and would not afterwards.'
+        Get-PlWeakeningNote -Target $t -Before $before -Desired ([pscustomobject]@{ Exists = $true; PasswordRequired = $true }) | Should -BeExactly ''
+        Mock Get-PlOsInfo { [pscustomobject]@{ CurrentUserSid = 'S-1-5-21-11-22-33-1002'; RemoteDesktop = $false; RemotePS = $false } }
+        Get-PlPlanGuard -Target $t -Desired ([pscustomobject]@{ Exists = $true; PasswordRequired = $true }) | Should -BeExactly ''
+    }
+    It 'plans, applies and journals the change of each account, and restores it from the journal' {
+        Mock Test-PlTrustedOwner { $true }
+        Mock Set-PlLocalUserState {
+            foreach ($u in $script:PwUsers) { if ([string]$u.SID -like ('*-' + $Rid)) { $u.PasswordRequired = (ConvertTo-PlBool (Get-PlField $Desired 'PasswordRequired')) } }
+        }
+        $savedJournal = $script:Pl.JournalPath; $savedAdmin = $script:Pl.IsAdmin
+        $script:Pl.JournalPath = Join-Path $TestDrive ('pwreq-' + [guid]::NewGuid().ToString('N') + '.jsonl')
+        $script:Pl.IsAdmin = $true
+        try {
+            $plan = @(New-PlPlan -CheckIds @('ACCT-PWREQ') -Mode Recommended)
+            $plan.Count | Should -Be 1 -Because 'kim requires a password already'
+            $plan[0].Location | Should -BeExactly 'Password required, local account alex'
+            [bool]$plan[0].Include | Should -BeTrue
+            $sum = Invoke-PlPlan -Items $plan -Label 'pwreq'
+            $sum.Applied | Should -Be 1
+            $sum.NotEffective | Should -Be 0
+            $script:PwUsers[1].PasswordRequired | Should -BeTrue
+            $recs = @((Read-PlJournal -Path $script:Pl.JournalPath).Records)
+            $recs.Count | Should -Be 1
+            [string]$recs[0].Entry.checkId | Should -BeExactly 'ACCT-PWREQ'
+            $r = @(New-PlPlanFromJournal -Records $recs -Mode Restore)
+            $r.Count | Should -Be 1
+            [bool]$r[0].CanApply | Should -BeTrue
+            $r[0].Note | Should -BeLike 'LOWERS PROTECTION: ACCT-PWREQ passes now and would not afterwards.*'
+            (Invoke-PlPlan -Items $r -Label 'undo').Applied | Should -Be 1
+            $script:PwUsers[1].PasswordRequired | Should -BeFalse
+            $script:PwUsers[0].PasswordRequired | Should -BeTrue -Because 'the other account was not changed'
+        }
+        finally { $script:Pl.JournalPath = $savedJournal; $script:Pl.IsAdmin = $savedAdmin }
+    }
+}
+
+Describe 'AV-DEFACTIVE: another antivirus in place of Microsoft Defender (1.31.0)' -Tag 'Windows' -Skip:($env:OS -ne 'Windows_NT') {
+    BeforeEach {
+        Clear-PlCache
+        Mock Write-PlLog { return }
+        # productState: the second byte 0x10 or 0x11 is on, 0x01 off (as AV-PRIMARY reads it).
+        $script:AvProds = @([pscustomobject]@{ displayName = 'Windows Defender'; productState = 0x061100 })
+        $script:AvMode = 'Normal'
+        Mock Get-CimInstance { $script:AvProds } -ParameterFilter { $Namespace -eq 'root/SecurityCenter2' }
+        Mock Get-PlMpStatus { if ($script:AvMode -eq 'throw') { throw 'The service cannot be started' }; [pscustomobject]@{ AMRunningMode = $script:AvMode } }
+    }
+    AfterAll { Clear-PlCache }
+    It 'passes while Defender is active' {
+        $r = Invoke-PlCheck -Check (Get-PlCheckById 'AV-DEFACTIVE') -Inventory $null
+        $r.Status | Should -Be 'Pass'
+        $r.Current | Should -BeExactly 'Microsoft Defender Antivirus is active (running mode Normal)'
+    }
+    It 'passes while Defender is active, and names another antivirus that is also on' {
+        $script:AvProds += [pscustomobject]@{ displayName = 'Norton 360'; productState = 0x061000 }
+        $r = Invoke-PlCheck -Check (Get-PlCheckById 'AV-DEFACTIVE') -Inventory $null
+        $r.Status | Should -Be 'Pass'
+        $r.Current | Should -BeLike '*; also registered as on: Norton 360'
+    }
+    It 'warns when another antivirus has replaced Defender, and says what no longer runs' {
+        $script:AvProds = @([pscustomobject]@{ displayName = 'Norton 360'; productState = 0x061000 }, [pscustomobject]@{ displayName = 'Windows Defender'; productState = 0x060100 })
+        $script:AvMode = 'Passive'
+        $r = Invoke-PlCheck -Check (Get-PlCheckById 'AV-DEFACTIVE') -Inventory $null
+        $r.Status | Should -Be 'Warn'
+        $r.Current | Should -BeExactly 'Norton 360 is the active antivirus; Microsoft Defender Antivirus running mode: Passive'
+        $r.Detail | Should -BeLike '*attack surface reduction rules, network protection, controlled folder access, cloud-delivered protection and PUA protection do not run*'
+        $r.Detail | Should -BeLike '*Check that Norton 360 covers what they do, behavior-based blocking (EDR) above all*'
+    }
+    It 'warns when another antivirus is on and Defender does not answer' {
+        $script:AvProds = @([pscustomobject]@{ displayName = 'Norton 360'; productState = 0x061000 })
+        $script:AvMode = 'throw'
+        $r = Invoke-PlCheck -Check (Get-PlCheckById 'AV-DEFACTIVE') -Inventory $null
+        $r.Status | Should -Be 'Warn'
+        $r.Current | Should -BeLike 'Norton 360 is the active antivirus; Microsoft Defender Antivirus is not running or cannot be read (*The service cannot be started*)'
+    }
+    It 'warns when Defender is passive with no other antivirus on, and ignores one that is off' {
+        $script:AvProds += [pscustomobject]@{ displayName = 'Old AV'; productState = 0x060100 }
+        $script:AvMode = 'EDR Block Mode'
+        $r = Invoke-PlCheck -Check (Get-PlCheckById 'AV-DEFACTIVE') -Inventory $null
+        $r.Status | Should -Be 'Warn'
+        $r.Current | Should -BeExactly 'Microsoft Defender Antivirus running mode: EDR Block Mode'
+        $r.Detail | Should -BeLike '*No other antivirus is registered as on*'
+    }
+    It 'is informational when neither Security Center nor Defender can be read' {
+        $script:AvMode = 'throw'
+        $r = Invoke-PlCheck -Check (Get-PlCheckById 'AV-DEFACTIVE') -Inventory $null
+        $r.Status | Should -Be 'Info'
+        Mock Get-CimInstance { throw 'Invalid namespace' } -ParameterFilter { $Namespace -eq 'root/SecurityCenter2' }
+        Clear-PlCache
+        $r = Invoke-PlCheck -Check (Get-PlCheckById 'AV-DEFACTIVE') -Inventory $null
+        $r.Status | Should -Be 'Info'
+        $r.Current | Should -BeLike 'Security Center is not available*'
+    }
+}

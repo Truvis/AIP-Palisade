@@ -33,6 +33,8 @@ R_WPAD = 'https://learn.microsoft.com/en-us/troubleshoot/windows-server/networki
 R_AUDGUID = 'https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-gpac/77878370-0712-47cd-997d-b07053429f6d'
 R_AUDCONST = 'https://learn.microsoft.com/en-us/windows/win32/secauthz/auditing-constants'
 R_AUDPROC = 'https://learn.microsoft.com/en-us/windows/security/threat-protection/auditing/audit-process-creation'
+R_DEFCOMPAT = 'https://learn.microsoft.com/en-us/defender-endpoint/microsoft-defender-antivirus-compatibility'
+R_DEFPASSIVE = 'https://learn.microsoft.com/en-us/defender-endpoint/microsoft-defender-passive-mode'
 R_MPPREF = 'https://learn.microsoft.com/en-us/powershell/module/defender/set-mppreference'
 R_DEFCSP = 'https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-defender'
 R_CLOUD = 'https://learn.microsoft.com/en-us/defender-endpoint/cloud-protection-configure'
@@ -49,6 +51,7 @@ R_PNP2 = 'https://support.microsoft.com/help/5005010'
 R_MACRO = 'https://learn.microsoft.com/en-us/deployoffice/security/internet-macros-blocked'
 R_MDNS = 'https://techcommunity.microsoft.com/blog/networkingblog/mdns-in-the-enterprise/3275777'
 R_NBNS = 'https://techcommunity.microsoft.com/blog/networkingblog/aligning-on-mdns-ramping-down-netbios-name-resolution-and-llmnr/3290816'
+R_NETUSER = 'https://learn.microsoft.com/en-us/previous-versions/windows/it-pro/windows-server-2012-r2-and-2012/cc771865(v=ws.11)'
 R_ADMINPROT = 'https://learn.microsoft.com/en-us/windows/security/application-security/application-control/administrator-protection'
 R_ADMINPROTBLOG = 'https://techcommunity.microsoft.com/blog/windows-itpro-blog/administrator-protection-on-windows-11/4303482'
 R_ACSC = 'https://www.cyber.gov.au/publication/hardening-microsoft-windows-11-workstations'
@@ -320,6 +323,12 @@ chk('AV-PRIMARY', 'AV', 'An antivirus product is active and up to date', 'Critic
     'At least one registered AV product reports enabled and up to date.', 'Microsoft Defender Antivirus active.',
     'None', 'Read-only (Windows Security Center, client SKUs only).', N,
     eval_='Test-PlAvProducts', basis='INFERENCE: root\\SecurityCenter2 AntiVirusProduct productState decoding is undocumented but widely used')
+chk('AV-DEFACTIVE', 'AV', 'Microsoft Defender Antivirus is the active antivirus (review)', 'Medium', ['T1685'],
+    'With another antivirus on, Defender is disabled, or passive on a PC in Microsoft Defender for Endpoint, and its attack surface reduction rules, network protection, controlled folder access, cloud-delivered protection and PUA protection do not run. What protects the PC then depends on the other product, which may have no behavior-based blocking (EDR).',
+    'Defender active (running mode Normal), or the other antivirus reviewed and known to cover what Defender would do', 'Active, unless another antivirus is installed',
+    'None', 'Read-only. Palisade does not install or remove antivirus products.', N,
+    eval_='Test-PlDefenderActive',
+    basis='VERIFIED: Microsoft Defender Antivirus compatibility with other security products (with a non-Microsoft antivirus, Defender goes into disabled mode on a Windows client not onboarded to Defender for Endpoint, or passive mode with Smart App Control on; network protection, attack surface reduction rules, controlled folder access, cloud-delivered protection and PUA protection run in active mode only); Microsoft Defender Antivirus in passive mode (AMRunningMode Normal, Passive, EDR Block Mode); INFERENCE: Security Center productState decoding, as AV-PRIMARY', refs=[R_DEFCOMPAT, R_DEFPASSIVE])
 chk('AV-RTP', 'AV', 'Defender real-time protection on', 'Critical', ['T1685'],
     'Real-time protection is the on-access scanner. Disabling it is the first thing hands-on-keyboard operators do before staging tools.',
     'DisableRealtimeMonitoring = False', 'On', 'Low', 'With Tamper Protection on, Windows ignores attempts to turn this off, which is intended.',
@@ -857,9 +866,11 @@ chk('ACCT-GUEST', 'ACCT', 'Guest account disabled', 'High', ['T1078.001'],
     'Disabled', 'Disabled', 'Low', 'No expected breakage.', E, targets=[lu(501, False)], toggle='Guest account off',
     basis='INFERENCE: well-known RID 501')
 chk('ACCT-PWREQ', 'ACCT', 'Enabled local accounts require a password', 'High', ['T1078.003'],
-    'Accounts flagged "password not required" can be logged on with an empty password.',
-    'No enabled account with PasswordRequired = False', 'All accounts require passwords', 'None', 'Read-only. Fix with: net user <name> /passwordreq:yes', N,
-    eval_='Test-PlLocalAccounts', basis='INFERENCE: Win32_UserAccount PasswordRequired')
+    'An account flagged "password not required" may be given an empty password whatever the password policy says, and an account with an empty password can be signed in to by anyone at the PC.',
+    'Password required on every enabled local account', 'Required, as net user creates accounts; some accounts are made without it',
+    'Low', 'Sets the flag only: each account keeps the password it has, an empty one included, until it is changed. Give an account without a password one first. Together with a minimum password length (ACCT-MINLEN), an empty password can then no longer be set.', E,
+    targetsFn='Get-PlPwReqTargets', dynAllow=[{'kind': 'LocalUser', 'prop': 'PasswordRequired'}],
+    basis='VERIFIED: net user reference (/passwordreq: whether an account must have a password; the default is yes); INFERENCE: Win32_UserAccount PasswordRequired is that flag; clearing it does not change the current password, as Microsoft describes for the flag in Active Directory, where it overrides the password policy when a password is set', refs=[R_NETUSER])
 chk('ACCT-ADMINS', 'ACCT', 'Local Administrators group membership (review)', 'Medium', ['T1098', 'T1136.001'],
     'Every extra member of Administrators is another credential that yields full control. Unknown or orphaned SIDs are a persistence red flag.',
     'Built-in Administrator plus named admins only', 'Administrator and the first user', 'None', 'Read-only.', N,

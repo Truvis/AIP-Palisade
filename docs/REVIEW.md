@@ -4,6 +4,34 @@ Scope: every feature of Palisade 1.0 (then called Bulwark) and every combination
 
 Tags follow the project convention: [VERIFIED: source], [INFERENCE: basis], [ASSUMPTION: basis], [SPECULATION].
 
+## 1.31.0: a password required on every local account, and another antivirus in place of Defender
+
+Asked for: two follow-ups to the same security risk register as 1.30.0. On the PC it describes, another antivirus had replaced Microsoft Defender, and the register noted that nothing did behavior-based blocking any more; a scan showed every Defender check as N/A and said no more. And `ACCT-PWREQ` failed on the Windows 11 test PC with no way to fix it from Palisade.
+
+### What changed
+
+- R-300 (`ACCT-PWREQ` can be applied). The check read whether each enabled local account carries the "password required" flag, and could not set it. Its advice, to give each account a password, did not clear the flag either: the account on the Windows 11 test PC had a password and still failed.
+  - The check now has a setting for each enabled local account, named by its RID (`Get-PlPwReqTargets`). Applying it sets the flag as `net user <name> /passwordreq:yes` does, with a journal entry per account, and a restore clears it again. [VERIFIED: net user reference: /passwordreq says whether an account must have a password, and the default is yes]
+  - A local account setting now has a property, as an event log setting has (`prop`, here `PasswordRequired`). Without one, a setting still enables or disables the account, as `ACCT-ADMIN500` and `ACCT-GUEST` do.
+  - A journal entry for the flag may be restored or replayed for an account that exists, rebuilt from its RID alone (`Test-PlTargetAllowed`). Clearing the flag is named as lowering protection. The warning that disabling the account you are signed in with can lock you out is no longer given for this flag, which does not disable anything.
+  - The check is in Essential and Strict. "Revert to default" also sets the flag, as `net user` creates accounts with it.
+  - Its route is gone, as Palisade now writes the check itself. Its side effects and the note before applying say what it does not do: the password stays as it is.
+- R-301 (coverage). A new check, `AV-DEFACTIVE` (Microsoft Defender Antivirus, Medium, read-only). It passes while Defender reports the Normal running mode, which is active. It warns when another antivirus is on and Defender is not active, and names the product and Defender's running mode. It also warns when Defender is passive with no other antivirus on, such as by policy or for Microsoft Defender for Endpoint.
+  - Its detail says what does not run without Defender active: attack surface reduction rules, network protection, controlled folder access, cloud-delivered protection and PUA protection. These are the features Microsoft lists as active-mode only. [VERIFIED: Microsoft Defender Antivirus compatibility with other security products, the table of what Defender's mode does to Defender for Endpoint features] It asks to check that the other product covers them, behavior-based blocking (EDR) above all, or to remove it.
+  - With a non-Microsoft antivirus, Defender goes into disabled mode on a Windows client not onboarded to Defender for Endpoint, or passive mode with Smart App Control on. [VERIFIED: the same page] The running modes are those Microsoft documents: Normal, Passive, EDR Block Mode. [VERIFIED: Microsoft Defender Antivirus in passive mode] Whether another product is on is read from Security Center as `AV-PRIMARY` reads it. [INFERENCE: the productState decoding is not documented]
+
+### Decided
+
+- **The flag, not the password.** Palisade cannot tell whether an account has an empty password without trying to sign in with one, which would count as a failed sign-in. The flag is what `net user` sets and what the check reads. In Active Directory, Microsoft describes the flag as overriding the password policy when a password is set, and an attempt to clear it failing while the password is empty and the policy asks for a length. [VERIFIED: "Do you allow blank passwords in your domain?", Microsoft PFE blog] For a local account, the same is assumed [INFERENCE]: an account keeps the password it has, an empty one included, until it is changed. The note before applying says to give such an account a password first, and that with a minimum password length (`ACCT-MINLEN`) an empty password can no longer be set. Should Windows refuse to set the flag, the change is reported as failed and nothing else is touched.
+- **One setting per account, not one for all.** Each change is reviewed, journaled and restored for the account it was made for. A disabled account has no setting, as before.
+- **Essential.** The flag changes nothing for an account that has a password, such as any account that signs in over Remote Desktop, which Windows refuses to an empty password by default.
+- **`AV-DEFACTIVE` warns, it does not fail.** Another antivirus is a choice, not a misconfiguration; what Palisade can say is what is lost, and that someone should check the other product covers it. It passes whenever Defender is active, even when another product is also registered as on, as then nothing is lost.
+- **Read-only.** Palisade does not install or remove antivirus products.
+
+### Checked
+
+__CHECKED_131__
+
 ## 1.30.0: Intel AMT, and the side effects of Administrator protection
 
 Asked for: add Intel AMT to the checks. A security risk register had listed it for one PC: its management stack was listening there, and nobody knew whether AMT was provisioned.
