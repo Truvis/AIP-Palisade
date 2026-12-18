@@ -54,7 +54,14 @@ On the Windows 11 test PC: Windows 11 Enterprise 26H2, build 26300.10251, a QEMU
   - `ACCT-PWREQ` had one setting, for the one enabled account (this account): Fail, "Not required". `net user` says the same ("Password required No"), and so does `Get-LocalUser`.
   - `AV-DEFACTIVE` passed: Defender reports the running mode Normal, and no other antivirus is registered.
   - The plan of `ACCT-PWREQ` listed the one change, ticked. `-Apply` without elevation ended with exit 3, and no account's flag changed.
-- Still running when this version was merged, at the request to merge it then: the twelve Pester suites in Windows PowerShell 5.1 and PowerShell 7.7.1, and the scans of 1.30.0 and 1.31.0 in six PowerShells. Their results are recorded here when they finish.
+- After the merge, as asked, the rest of the tests ran on the merged code:
+  - The twelve Pester suites in full, without elevation: Windows PowerShell 5.1, 6,933 passed of 6,937, 0 failed, 4 skipped; PowerShell 7.7.1, 6,934 passed, 0 failed, 3 skipped. The skipped ones need elevation, or the other edition.
+  - Full read-only scans of 1.30.0 and 1.31.0 in Windows PowerShell 5.1 and PowerShell 7.2.24, 7.4.22, 7.5.13, 7.6.11 and 7.7.1, without elevation.
+    - The six scans of each build gave the same status and current value for every check.
+    - 1.31.0 gave the same as 1.30.0, apart from two expected changes:
+      - the new `AV-DEFACTIVE`, Pass;
+      - `ACCT-PWREQ`, still Fail, now states its value per account: "Not required (this account)" in place of "1 enabled account(s) without a password requirement".
+  - The first run of the scans lost the four portable PowerShell 7 midway, as Storage Sense on this PC deletes old files in the temp folder, and the files unpacked from a ZIP keep their old dates. Unpacked again outside the temp folder, the scans ran in full.
 - Not run, for want of elevation and of such a PC: setting and clearing the flag on an account of the PC, and a PC with another antivirus. The Pester tests cover both.
 
 ## 1.30.0: Intel AMT, and the side effects of Administrator protection
