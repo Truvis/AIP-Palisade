@@ -30,7 +30,32 @@ Asked for: two follow-ups to the same security risk register as 1.30.0. On the P
 
 ### Checked
 
-__CHECKED_131__
+On the Windows 11 test PC: Windows 11 Enterprise 26H2, build 26300.10251, a QEMU VM. This session ran without elevation, as Administrator protection is on there (see 1.30.0).
+
+- `tools/build.py` on the code of this version: exit 0, 634 checks, 688 functions and 0 findings from every check and harness. The two builds have the same syntax tree (665,900 nodes); doccheck 0 findings.
+- `tests/combo_harness.py`: 408,000 combinations, 292,496 round trips, 0 problems.
+  - The round trips did not grow: the harness counts one only from a stock state that fails, and `ACCT-PWREQ` passes at the default of `net user`.
+  - Its write, read-back, default and journal checks ran for each of the 824 Windows variants.
+- The new Pester tests, in Windows PowerShell 5.1 and PowerShell 7.7.1 (13 tests):
+  - `ACCT-PWREQ` (7):
+    - one setting per enabled account, by RID, with its key and label, and none for a disabled account;
+    - Fail naming the account, with the change it offers, and Pass once every account has the flag;
+    - the arguments given to `net user`: `/passwordreq:yes` and `no`, and `/active` as before;
+    - a journal entry for an existing account, rebuilt from its RID; refused for an account that does not exist, a RID below 500, a RID that is not a number, and an entry without the property;
+    - clearing the flag named as lowering protection, and no lock-out warning for the account signed in;
+    - a plan, its apply and journal entry, and the restore from the journal, end to end.
+  - `AV-DEFACTIVE` (6):
+    - Pass with Defender active, also when another product is registered as on;
+    - Warn with another antivirus and Defender passive, or not answering;
+    - Warn with Defender passive and no other antivirus on, a product that is off not counted;
+    - Info when neither can be read.
+  - Two mistakes of the tests failed the first run: a mock of the account table returned the list as one item, so every account read as disabled; and a wildcard took `[Fail]` for a set of characters.
+- Live, without elevation, in Windows PowerShell 5.1 and PowerShell 7.7.1, with the build of this version:
+  - `ACCT-PWREQ` had one setting, for the one enabled account (this account): Fail, "Not required". `net user` says the same ("Password required No"), and so does `Get-LocalUser`.
+  - `AV-DEFACTIVE` passed: Defender reports the running mode Normal, and no other antivirus is registered.
+  - The plan of `ACCT-PWREQ` listed the one change, ticked. `-Apply` without elevation ended with exit 3, and no account's flag changed.
+- Still running when this version was merged, at the request to merge it then: the twelve Pester suites in Windows PowerShell 5.1 and PowerShell 7.7.1, and the scans of 1.30.0 and 1.31.0 in six PowerShells. Their results are recorded here when they finish.
+- Not run, for want of elevation and of such a PC: setting and clearing the flag on an account of the PC, and a PC with another antivirus. The Pester tests cover both.
 
 ## 1.30.0: Intel AMT, and the side effects of Administrator protection
 
