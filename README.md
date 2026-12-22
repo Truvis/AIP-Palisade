@@ -888,6 +888,17 @@ On the Windows 11 test PC a build took about nine minutes up to 1.31.0, and the 
 
 `tests/Actions.Tests.ps1` has one group tagged `Live` that starts a `ping.exe` and ends it through Palisade's own function, which is the only way to see the handle, the start time and the end of a process work together; `-ExcludeTag Live` leaves it out. Nothing else in the suites ends, unshares or unregisters anything on the PC.
 
+### Tests on GitHub
+
+`.github/workflows/windows.yml` runs on every pull request that changes more than documents, on every such change of `main`, and by hand (Actions, "Windows", "Run workflow"). It uses two of GitHub's machines, Windows Server 2025 on x64 and Windows 11 Enterprise on ARM64, and on each both Windows PowerShell 5.1 and PowerShell 7:
+
+- the fourteen Pester suites, through `tools/vm_pester.ps1`;
+- a full read-only scan with the version before the change and with the new one. The run fails when a check that had an answer now ends in an error, and its page lists every check whose answer changed and every new or missing finding;
+- what needs real permissions: the data folder where somebody else left a link, and a Startup folder that is a link to `System32`;
+- the installer: the version before, the new one over it, a repair from the installed folder, an upgrade while a file is open, a destination that is a link, and the uninstaller.
+
+It does not replace the two test PCs. GitHub offers no Windows 10 and no Windows 11 on x64, its machines run as an administrator with User Account Control off, and nobody looks at the window. `tools/ci_windows.ps1` installs and removes things, so it refuses to run anywhere but on GitHub.
+
 The suites are written for Pester 5. Pester 6 (on the PowerShell Gallery since July 2026) changes mocking and discovery, so the commands pin 5.x and the test files refuse to run under another major version. On Windows PowerShell 5.1 the inbox Pester is 3.4, hence the install step.
 
 ### What the build does
@@ -1111,7 +1122,9 @@ tools/measure_coverage.py  how much of a benchmark list (HardeningKitty CSV form
 tools/make_vmkit.py        the test kit for a Windows 10 VM: the repository, PowerShell 7 ZIP files and Pester, in one folder
 tools/vm_test.ps1          runs in the VM: facts, read-only scans in each PowerShell, probes, optional Pester; packs the results
 tools/vm_probe.ps1         one PowerShell's module loading and what Palisade reads through it (run by vm_test.ps1)
-tools/vm_pester.ps1        the Pester suites with the kit's Pester (run by vm_test.ps1 -Pester)
+tools/vm_pester.ps1        the Pester suites, all or some, with a summary (run by vm_test.ps1 -Pester and on GitHub)
+tools/ci_windows.ps1       a scan compared with the version before, links and permissions, and the installer, on GitHub only
+.github/workflows/windows.yml  runs the two scripts above on the Windows machines of GitHub for every pull request
 tools/compare_vm.py        reads the results of a VM and lists what Palisade got wrong there
 tools/screens.ps1          draws the README pictures in docs/screens from the real windows after a real scan
 tools/measure_window.ps1   the rows in view and the cut columns of every list of the window, at several sizes
