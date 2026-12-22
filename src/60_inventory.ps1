@@ -769,19 +769,162 @@ function Get-PlSignatureInfo {
     return $info
 }
 
-function Start-PlSignatureRun {
+# Runs beside the first checks of a scan (Start-PlSignatureAhead), one for each part of the inventory: lists the
+# files that part will ask for and verifies each. The list is a hint, no answer: what it misses is verified when
+# the part is read. Only files on a drive letter are opened (Test-PlNetworkPath), and each is named by the key of
+# Get-PlSigKey, read before it is verified: a file replaced since has another key and is verified again.
+$script:PlSigAheadWorker = @'
+param([string]$Area, $Seen, [string]$Verify, [int]$TimeoutSec)
+$check = [scriptblock]::Create($Verify)
+$windows = ([string]$env:SystemRoot).TrimEnd('\')
+$found = New-Object System.Collections.Generic.List[string]
+if ($Area -eq 'Processes') { foreach ($p in @(Get-CimInstance -ClassName Win32_Process -OperationTimeoutSec $TimeoutSec)) { $found.Add([string]$p.ExecutablePath) } }
+elseif ($Area -eq 'Drivers') { foreach ($d in @(Get-CimInstance -ClassName Win32_SystemDriver -OperationTimeoutSec $TimeoutSec)) { $found.Add([string]$d.PathName) } }
+elseif ($Area -eq 'Services') {
+    $base = [Microsoft.Win32.RegistryKey]::OpenBaseKey('LocalMachine', 'Registry64')
+    foreach ($s in @(Get-CimInstance -ClassName Win32_Service -OperationTimeoutSec $TimeoutSec)) {
+        $c = [string]$s.PathName
+        if ($c -notmatch '(?i)\\svchost\.exe') { $found.Add($c); continue }
+        foreach ($sub in @("SYSTEM\CurrentControlSet\Services\$($s.Name)\Parameters", "SYSTEM\CurrentControlSet\Services\$($s.Name)")) {
+            $dll = $null
+            try { $key = $base.OpenSubKey($sub); if ($null -ne $key) { try { $dll = $key.GetValue('ServiceDll') } finally { $key.Close() } } } catch { $dll = $null }
+            if ($dll) { $found.Add([string]$dll); break }
+        }
+    }
+}
+foreach ($f in $found) {
+    $p = $f
+    if ($p -match '^"([^"]+)"') { $p = $Matches[1] }
+    elseif ($p -match '^(.+?\.(?:exe|sys|dll))(?:\s|$)') { $p = $Matches[1] }
+    if ($p.StartsWith('\??\', [StringComparison]::Ordinal)) { $p = $p.Substring(4) }
+    $p = $p -replace '^(?i)\\SystemRoot\\', ($windows + '\') -replace '^(?i)(?=system32\\)', ($windows + '\')
+    if ($p -notmatch '^[A-Za-z]:\\[^/:%~"<>|]+$') { continue }
+    try {
+        $i = New-Object System.IO.FileInfo($p)
+        if (-not $i.Exists) { continue }
+        $k = '{0}|{1}|{2}' -f $p.ToLowerInvariant(), $i.Length, $i.LastWriteTimeUtc.Ticks
+        if ($Seen.ContainsKey($k)) { continue }
+        $Seen[$k] = $true
+        [pscustomobject]@{ Key = $k; Info = (& $check -Paths @($p)) }
+    }
+    catch { continue }
+}
+'@
+
+# How long a step waits for a file that is verified ahead before it goes on without the rest, in milliseconds.
+$script:PlSigAheadWaitMs = 5000
+
+function Start-PlSignatureAhead {
     <#
     .SYNOPSIS
-        Starts verifying files in parallel (runspace pool), for Complete-PlSignatureRun; $null when there are too
-        few to be worth it or no pool can be made.
+        Starts verifying what processes, services and drivers run, one thread for each, while the scan goes on.
+    .PARAMETER Areas
+        The parts of the inventory that will be read; Processes, Services and Drivers have files here.
+    #>
+    param([string[]]$Areas)
+    $want = @(@('Processes', 'Services', 'Drivers') | Where-Object { $Areas -contains $_ })
+    # A window that has scanned before still knows nearly every file.
+    if ($want.Count -eq 0 -or $script:Pl.SigCache.Count -gt 200) { return }
+    $run = @{ Pool = $null; Jobs = (New-PlOrderedMap) }
+    $script:Pl.Cache['AheadSig'] = $run
+    try {
+        $seen = [hashtable]::Synchronized((New-PlMap))
+        foreach ($k in @($script:Pl.SigCache.Keys)) { $seen[$k] = $true }
+        $run.Pool = [runspacefactory]::CreateRunspacePool(1, $want.Count)
+        $run.Pool.Open()
+        foreach ($a in $want) {
+            $ps = [powershell]::Create()
+            $ps.RunspacePool = $run.Pool
+            [void]$ps.AddScript($script:PlSigAheadWorker).AddArgument($a).AddArgument($seen).AddArgument($script:PlSigWorker).AddArgument($script:PlCimTimeoutSec)
+            $in = New-Object 'System.Management.Automation.PSDataCollection[psobject]'
+            $in.Complete()
+            $out = New-Object 'System.Management.Automation.PSDataCollection[psobject]'
+            $run.Jobs[$a] = @{ PS = $ps; Out = $out; Handle = $ps.BeginInvoke($in, $out) }
+        }
+    }
+    catch {
+        Write-PlLog ('Signatures are not verified ahead: ' + $_.Exception.Message)
+        Stop-PlSignatureAhead
+    }
+}
+
+function Receive-PlSignatureAhead {
+    <#
+    .SYNOPSIS
+        Puts what was verified ahead in the signature cache, after waiting for the files of one part.
     .DESCRIPTION
-        Only files that are there and not in the signature cache yet, each once.
+        A thread that hands over nothing for $script:PlSigAheadWaitMs, as with a file whose verification does not
+        return, is not waited for: the files left are verified by Invoke-PlSignaturePrefetch, with its time limit.
+    .PARAMETER Area
+        The part to wait for; empty to take only what is there.
+    #>
+    param([string]$Area)
+    $run = $script:Pl.Cache['AheadSig']
+    if ($null -eq $run) { return }
+    try {
+        $job = $null
+        if ($Area) { $job = $run.Jobs[$Area] }
+        if ($null -ne $job) {
+            $clock = [System.Diagnostics.Stopwatch]::StartNew()
+            $n = -1
+            while (-not $job.Handle.IsCompleted -and -not (Test-PlStopRequested) -and $clock.ElapsedMilliseconds -lt $script:PlSigAheadWaitMs) {
+                if ($job.Out.Count -ne $n) { $n = $job.Out.Count; $clock.Restart() }
+                [void]$job.Handle.AsyncWaitHandle.WaitOne(50)
+            }
+        }
+        $open = 0
+        foreach ($j in $run.Jobs.Values) {
+            if (-not $j.Handle.IsCompleted) { $open++ }
+            foreach ($o in @($j.Out.ReadAll())) {
+                $i = $o.Info
+                $script:Pl.SigCache[[string]$o.Key] = ConvertTo-PlSignatureInfo -Status ([string]$i.Status) -Subject ([string]$i.Subject) -IsOs ([bool]$i.IsOs) -Company ([string]$i.Company) -Failed ([bool]$i.Failed)
+            }
+        }
+        if ($open -eq 0) { Stop-PlSignatureAhead }
+    }
+    catch {
+        Write-PlLog ('Signatures verified ahead could not be taken over: ' + $_.Exception.Message)
+        Stop-PlSignatureAhead
+    }
+}
+
+function Stop-PlSignatureAhead {
+    <#
+    .SYNOPSIS
+        Ends the threads of Start-PlSignatureAhead; one that waits for Windows ends when that call returns.
+    #>
+    $run = $script:Pl.Cache['AheadSig']
+    if ($null -eq $run) { return }
+    [void]$script:Pl.Cache.Remove('AheadSig')
+    $stuck = $false
+    foreach ($j in $run.Jobs.Values) {
+        if ($j.Handle.IsCompleted) { try { $j.PS.Dispose() } catch { } }
+        else { $stuck = $true; try { [void]$j.PS.BeginStop($null, $null) } catch { } }
+    }
+    if ($null -eq $run.Pool) { return }
+    $pool = [System.Management.Automation.Runspaces.RunspacePool]$run.Pool
+    if ($stuck) { try { [void]$pool.BeginClose($null, $null) } catch { } }
+    else { try { $pool.Close(); $pool.Dispose() } catch { } }
+}
+
+function Invoke-PlSignaturePrefetch {
+    <#
+    .SYNOPSIS
+        Verifies many files in parallel and fills the signature cache before the collectors run.
+    .DESCRIPTION
+        Verifies many files in parallel (runspace pool) and fills the signature cache, so the collectors
+        that follow hit the cache. Any failure falls back to the serial, on-demand path. Results are read as
+        they come; what is not verified within $script:PlSigTimeoutSec seconds is cached as not verified
+        (Status TimedOut, Origin Unknown), so the collector does not verify it again one file at a time, and the
+        next scan tries again. A stop asked for in the window ends the wait at once and caches nothing for
+        the files left.
     .PARAMETER Paths
         File paths to verify.
-    .PARAMETER Spare
-        Processors to leave to the work that goes on beside it.
+    .PARAMETER Area
+        The part of the inventory that asks, when the scan started verifying its files ahead (Start-PlSignatureAhead).
     #>
-    param([string[]]$Paths, [int]$Spare = 0)
+    param([string[]]$Paths, [string]$Area)
+    Receive-PlSignatureAhead -Area $Area
     $cache = $script:Pl.SigCache
     $keyOf = (New-PlMap)
     $seen = (New-PlMap)
@@ -794,82 +937,39 @@ function Start-PlSignatureRun {
         $keyOf[$p] = $k
         $todo.Add($p)
     }
-    if ($todo.Count -lt 24) { return $null }
-    $threads = [Math]::Max(2, [Math]::Min(8, [Environment]::ProcessorCount - $Spare))
-    $run = @{ Pool = $null; Jobs = [System.Collections.Generic.List[object]]::new(); KeyOf = $keyOf }
+    if ($todo.Count -lt 24) { return }
+    $threads = [Math]::Max(2, [Math]::Min(8, [Environment]::ProcessorCount))
+    $pool = $null
+    $jobs = [System.Collections.Generic.List[object]]::new()
     try {
-        $run.Pool = [runspacefactory]::CreateRunspacePool(1, $threads)
-        $run.Pool.Open()
+        $pool = [runspacefactory]::CreateRunspacePool(1, $threads)
+        $pool.Open()
         $chunk = [int][Math]::Ceiling($todo.Count / [double]($threads * 3))
         for ($i = 0; $i -lt $todo.Count; $i += $chunk) {
             $slice = $todo.GetRange($i, [Math]::Min($chunk, $todo.Count - $i)).ToArray()
             $ps = [powershell]::Create()
-            $ps.RunspacePool = $run.Pool
+            $ps.RunspacePool = $pool
             [void]$ps.AddScript($script:PlSigWorker).AddArgument($slice)
             # The output buffer holds each result as soon as it is written, so the files verified before one
             # that hangs keep their answer.
             $in = New-Object 'System.Management.Automation.PSDataCollection[psobject]'
             $in.Complete()
             $out = New-Object 'System.Management.Automation.PSDataCollection[psobject]'
-            $run.Jobs.Add(@{ PS = $ps; Out = $out; Handle = $ps.BeginInvoke($in, $out); Paths = $slice })
+            $jobs.Add(@{ PS = $ps; Out = $out; Handle = $ps.BeginInvoke($in, $out); Paths = $slice })
         }
-        return $run
-    }
-    catch {
-        Write-PlLog ('Parallel signature check unavailable, continuing serially: ' + $_.Exception.Message) 'Warn'
-        Close-PlSignatureRun -Run $run
-        return $null
-    }
-}
-
-function Close-PlSignatureRun {
-    <#
-    .SYNOPSIS
-        Ends a run of Start-PlSignatureRun and frees its threads; what is still being verified is left.
-    .PARAMETER Run
-        What Start-PlSignatureRun returned.
-    #>
-    param($Run)
-    $stuck = $false
-    foreach ($j in $Run.Jobs) {
-        if ($j.Handle.IsCompleted) { try { $j.PS.Dispose() } catch { } }
-        else { $stuck = $true; try { [void]$j.PS.BeginStop($null, $null) } catch { } }
-    }
-    if ($null -eq $Run.Pool) { return }
-    $pool = [System.Management.Automation.Runspaces.RunspacePool]$Run.Pool
-    # Close would wait for a verification that does not return: the pool is closed without waiting, and
-    # its threads end when the call they are in returns.
-    if ($stuck) { try { [void]$pool.BeginClose($null, $null) } catch { } }
-    else { try { $pool.Close(); $pool.Dispose() } catch { } }
-}
-
-function Complete-PlSignatureRun {
-    <#
-    .SYNOPSIS
-        Waits for a run of Start-PlSignatureRun and puts its answers in the signature cache.
-    .DESCRIPTION
-        What is not verified within $script:PlSigTimeoutSec seconds of this call is cached as not verified (Status
-        TimedOut, Origin Unknown), so the collector does not verify it again one file at a time, and the next scan
-        tries again. A stop asked for in the window ends the wait at once and caches nothing for the files left.
-    .PARAMETER Run
-        What Start-PlSignatureRun returned.
-    #>
-    param($Run)
-    $cache = $script:Pl.SigCache
-    try {
         $deadline = [DateTime]::UtcNow.AddSeconds($script:PlSigTimeoutSec)
-        foreach ($j in $Run.Jobs) {
+        foreach ($j in $jobs) {
             while (-not $j.Handle.IsCompleted -and [DateTime]::UtcNow -lt $deadline -and -not (Test-PlStopRequested)) { [void]$j.Handle.AsyncWaitHandle.WaitOne(200) }
         }
         $late = [System.Collections.Generic.List[string]]::new()
-        foreach ($j in $Run.Jobs) {
+        foreach ($j in $jobs) {
             foreach ($o in @($j.Out.ReadAll())) {
-                $cache[$Run.KeyOf[[string]$o.Path]] = ConvertTo-PlSignatureInfo -Status ([string]$o.Status) -Subject ([string]$o.Subject) -IsOs ([bool]$o.IsOs) -Company ([string]$o.Company) -Failed ([bool]$o.Failed)
+                $cache[$keyOf[[string]$o.Path]] = ConvertTo-PlSignatureInfo -Status ([string]$o.Status) -Subject ([string]$o.Subject) -IsOs ([bool]$o.IsOs) -Company ([string]$o.Company) -Failed ([bool]$o.Failed)
             }
             if ($j.Handle.IsCompleted) { [void]$j.PS.EndInvoke($j.Handle); continue }
             if (Test-PlStopRequested) { continue }
             foreach ($p in $j.Paths) {
-                $k = $Run.KeyOf[$p]
+                $k = $keyOf[$p]
                 if ($cache.ContainsKey($k)) { continue }
                 $info = ConvertTo-PlSignatureInfo -Status '' -Subject '' -IsOs $false -Company '' -Failed $true
                 $info.Status = 'TimedOut'
@@ -883,75 +983,19 @@ function Complete-PlSignatureRun {
         }
     }
     catch { Write-PlLog ('Parallel signature check unavailable, continuing serially: ' + $_.Exception.Message) 'Warn' }
-    finally { Close-PlSignatureRun -Run $Run }
-}
-
-function Invoke-PlSignaturePrefetch {
-    <#
-    .SYNOPSIS
-        Verifies many files in parallel and fills the signature cache before the collectors run.
-    .DESCRIPTION
-        Verifies many files in parallel (Start-PlSignatureRun, Complete-PlSignatureRun) and fills the signature
-        cache, so the collectors that follow hit the cache. Any failure falls back to the serial, on-demand path.
-        The files the scan started with (Start-PlScanAhead) are waited for first.
-    .PARAMETER Paths
-        File paths to verify.
-    #>
-    param([string[]]$Paths)
-    $ahead = $script:Pl.Cache['AheadSig']
-    if ($null -ne $ahead) {
-        $script:Pl.Cache.Remove('AheadSig')
-        Complete-PlSignatureRun -Run $ahead
-    }
-    $run = Start-PlSignatureRun -Paths $Paths
-    if ($null -ne $run) { Complete-PlSignatureRun -Run $run }
-}
-
-function Get-PlAheadFiles {
-    <#
-    .SYNOPSIS
-        Lists the files that processes, services and drivers run, to verify their signatures while the first checks
-        run (Start-PlScanAhead).
-    .DESCRIPTION
-        A hint, no answer: the collectors list what they judge themselves, and a file missing here is verified then.
-        So a service whose key denies reading is left out without a note.
-    .PARAMETER Areas
-        The parts of the inventory that will be read; Processes, Services and Drivers have files here.
-    #>
-    param([string[]]$Areas)
-    $out = [System.Collections.Generic.List[string]]::new()
-    if ($Areas -contains 'Processes') {
-        try { foreach ($p in @(Get-CimInstance -ClassName Win32_Process -OperationTimeoutSec $script:PlCimTimeoutSec -ErrorAction Stop)) { if ($p.ExecutablePath) { $out.Add([string]$p.ExecutablePath) } } }
-        catch { Write-PlLog ('The processes could not be listed ahead: ' + $_.Exception.Message) }
-    }
-    $lines = [System.Collections.Generic.List[string]]::new()
-    if ($Areas -contains 'Services') {
-        try {
-            $base = Open-PlRegBase -Hive 'HKLM'
-            foreach ($s in @((Get-PlServiceTable).Values)) {
-                if ([string]$s.PathName -notmatch '(?i)\\svchost\.exe') { $lines.Add([string]$s.PathName); continue }
-                foreach ($sub in @(('SYSTEM\CurrentControlSet\Services\' + $s.Name + '\Parameters'), ('SYSTEM\CurrentControlSet\Services\' + $s.Name))) {
-                    $dll = $null
-                    try {
-                        $key = $base.OpenSubKey($sub)
-                        if ($null -ne $key) { try { $dll = $key.GetValue('ServiceDll') } finally { $key.Close() } }
-                    }
-                    catch { continue }
-                    if ($dll) { $out.Add([string]$dll); break }
-                }
-            }
+    finally {
+        $stuck = $false
+        foreach ($j in $jobs) {
+            if ($j.Handle.IsCompleted) { try { $j.PS.Dispose() } catch { } }
+            else { $stuck = $true; try { [void]$j.PS.BeginStop($null, $null) } catch { } }
         }
-        catch { Write-PlLog ('The services could not be listed ahead: ' + $_.Exception.Message) }
+        if ($null -ne $pool) {
+            # Close would wait for a verification that does not return: the pool is closed without waiting, and
+            # its threads end when the call they are in returns.
+            if ($stuck) { try { [void]$pool.BeginClose($null, $null) } catch { } }
+            else { try { $pool.Close(); $pool.Dispose() } catch { } }
+        }
     }
-    if ($Areas -contains 'Drivers') {
-        try { foreach ($d in @(Get-CimInstance -ClassName Win32_SystemDriver -OperationTimeoutSec $script:PlCimTimeoutSec -ErrorAction Stop)) { $lines.Add([string]$d.PathName) } }
-        catch { Write-PlLog ('The drivers could not be listed ahead: ' + $_.Exception.Message) }
-    }
-    foreach ($c in $lines) {
-        # Most are a plain path already, which Get-PlExecutablePath would return as it is.
-        if ($c -match '^[A-Za-z]:\\[^"%/~]+\.(?:sys|exe)$') { $out.Add($c) } else { $out.Add([string](Get-PlExecutablePath -Command $c)) }
-    }
-    return $out.ToArray()
 }
 
 function Get-PlOriginReason {
@@ -1393,11 +1437,11 @@ function Get-PlOwnToolIds {
     .SYNOPSIS
         Returns the ids of the tools this scan started and that still run, and of the hosts Windows starts for them.
     .DESCRIPTION
-        Since 1.32.0 the inventory is read while dism.exe still lists the Windows features, and dism.exe runs its work
-        in a copy of DismHost.exe under a user's Temp folder: rated as any process, the scan would report itself. A
-        tool is known by the process Palisade started, whose id no other process gets while that is held. Of its
-        children only conhost.exe and DismHost.exe count, started after it and signed as part of Windows; any other
-        one is listed.
+        Since 1.32.0 the inventory is read while dism.exe still lists the Windows features, so the scan would list its
+        own dism.exe, and the DismHost.exe that does the work for it: from System32\Dism on Windows 11 and Windows
+        Server 2025, and a copy in a Temp folder, which DISM also uses, would be rated Medium. A tool is known by the
+        process Palisade started, whose id no other process gets while that is held. Of its children only conhost.exe
+        and DismHost.exe count, started after it and signed as part of Windows; any other one is listed.
     .PARAMETER Procs
         The processes as Windows reports them (Win32_Process).
     #>
@@ -1452,7 +1496,7 @@ function Get-PlInvProcesses {
         try { $system = ([System.Security.Principal.SecurityIdentifier]'S-1-5-18').Translate([System.Security.Principal.NTAccount]).Value } catch { $system = '' }
         if ($system) { foreach ($k in @($lsaIds.Keys)) { $owners[[int]$k] = $system } }
     }
-    Invoke-PlSignaturePrefetch -Paths @($procs | ForEach-Object { [string]$_.ExecutablePath })
+    Invoke-PlSignaturePrefetch -Area 'Processes' -Paths @($procs | ForEach-Object { [string]$_.ExecutablePath })
     $byPid = (New-PlMap)
     foreach ($p in $procs) { $byPid[[int]$p.ProcessId] = $p }
     $script:Pl.Cache['ProcByPid'] = $byPid
@@ -1718,7 +1762,7 @@ function Get-PlInvServices {
     $svc = @((Get-PlServiceTable).Values)
     # The DLL of a hosted service is read for the checks that judge what the service runs (Get-PlServiceDllFor):
     # a Parameters key that denies reading leaves those unanswered, not PRIV-UNQUOTED, which reads the image path.
-    Invoke-PlSignaturePrefetch -Paths @(foreach ($s in $svc) {
+    Invoke-PlSignaturePrefetch -Area 'Services' -Paths @(foreach ($s in $svc) {
             $e = Resolve-PlBarePath (Get-PlExecutablePath -Command ([string]$s.PathName))
             if (Test-PlServiceHostImage -Path $e) { Invoke-PlReadFor -CheckIds (Get-PlServiceDllFor -Service $s) -Body { Get-PlServiceDll -Name ([string]$s.Name) } } else { $e }
         })
@@ -1963,7 +2007,7 @@ function Get-PlInvDrivers {
         Lists kernel drivers with signature and path checks.
     #>
     $drv = @(Get-CimInstance -ClassName Win32_SystemDriver -OperationTimeoutSec $script:PlCimTimeoutSec -ErrorAction Stop)
-    Invoke-PlSignaturePrefetch -Paths @($drv | ForEach-Object { Get-PlExecutablePath -Command ([string]$_.PathName) })
+    Invoke-PlSignaturePrefetch -Area 'Drivers' -Paths @($drv | ForEach-Object { Get-PlExecutablePath -Command ([string]$_.PathName) })
     $i = 0
     foreach ($d in $drv) {
         $i++

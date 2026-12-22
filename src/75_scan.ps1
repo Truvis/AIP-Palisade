@@ -29,13 +29,7 @@ function Start-PlScanAhead {
             if ([string]$t.kind -eq 'Appx') { Invoke-PlWinPS -Command (Get-PlAppxStateCommand -Name ([string]$t.name)) -Ahead }
         }
     }
-    # A window that has scanned before still knows nearly every file: the few new ones are verified where they appear.
-    if ($script:Pl.SigCache.Count -gt 200) { return }
-    $files = @(Get-PlAheadFiles -Areas $Areas)
-    if ($files.Count -gt 0) {
-        $run = Start-PlSignatureRun -Paths $files -Spare 1
-        if ($null -ne $run) { $script:Pl.Cache['AheadSig'] = $run }
-    }
+    Start-PlSignatureAhead -Areas $Areas
 }
 
 function Stop-PlScanAhead {
@@ -54,9 +48,7 @@ function Stop-PlScanAhead {
     $hf = $script:Pl.Cache['AheadHotFix']
     $script:Pl.Cache.Remove('AheadHotFix')
     if ($null -ne $hf) { try { if ($hf.Handle.IsCompleted) { $hf.PS.Dispose() } else { [void]$hf.PS.BeginStop($null, $null) } } catch { } }
-    $sig = $script:Pl.Cache['AheadSig']
-    $script:Pl.Cache.Remove('AheadSig')
-    if ($null -ne $sig) { Close-PlSignatureRun -Run $sig }
+    Stop-PlSignatureAhead
 }
 
 function Invoke-PlScan {
@@ -67,8 +59,9 @@ function Invoke-PlScan {
         Settings checks, then the inventory, then the checks that are fed by the inventory. The checks that need the
         list of Windows features wait until the inventory is read (1.32.0): dism.exe takes 4 to 6 seconds for the list
         on Windows 11, 50 when it is the first call since the start of Windows, and 53 to 62 on Windows Server 2025, and
-        at its place in the catalog the first of them stopped the scan for most of that. The results are in the order of
-        the catalog either way.
+        at its place in the catalog the first of them stopped the scan for most of that. The check of the installed
+        updates, which Windows takes a second to list, waits with them. The results are in the order of the catalog
+        either way.
     .PARAMETER SkipInventory
         Skip the running and persistence inventory.
     .PARAMETER CheckIds
@@ -96,8 +89,9 @@ function Invoke-PlScan {
     $order += @($checks | Where-Object { [string](Get-PlField $_ 'stage' '') -eq 'Post' })
     $total = $order.Length
     $arr = New-Object object[] $total
-    # Where in that order the checks sit that wait for a list of dism.exe.
+    # Where in that order the checks sit that wait for a list of dism.exe, or for the installed updates.
     $late = (New-PlMap)
+    for ($i = 0; $i -lt $total; $i++) { if ([string]$order[$i].eval -eq 'Test-PlPatchRecency') { $late[$i] = $true } }
     if (-not (Test-PlStopRequested) -and $script:Pl.IsAdmin) {
         # One DISM list of each kind instead of one query per feature target, read by dism.exe while the first
         # checks run (Start-PlDismPrefetch): the first check that reads a feature waits for what is left.

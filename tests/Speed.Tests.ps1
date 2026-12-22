@@ -293,15 +293,16 @@ Describe 'The order of a scan' {
         Mock Get-PlOsInfo { [pscustomobject]@{ ComputerName = 'TESTPC'; EditionId = 'Professional'; Build = 26100; Ubr = 1; PSEdition = 'Desktop' } }
         Mock Get-PlOtherUserSids { @() }
         Mock Start-PlDismPrefetch { return }
+        Mock Start-PlScanAhead { return }
         Mock Get-PlInventory { $script:Ran.Add('Inventory'); New-PlInvItem -Kind 'Service' -Name 'x' }
         Mock Invoke-PlCheck { $script:Ran.Add([string]$Check.id); if ($null -ne $Inventory) { $script:Ran.Add('fed') }; New-PlResult -Check $Check }
         $script:All = @((Get-PlCatalog).checks)
         $script:Pre = @($script:All | Where-Object { [string](Get-PlField $_ 'stage' '') -ne 'Post' } | ForEach-Object { [string]$_.id })
         $script:Post = @($script:All | Where-Object { [string](Get-PlField $_ 'stage' '') -eq 'Post' } | ForEach-Object { [string]$_.id })
-        $script:Wait = @($script:All | Where-Object { @($_.targets | Where-Object { $_.kind -eq 'Feature' }).Count -gt 0 -or [string](Get-PlField $_.applies 'requiresFn' '') -eq 'Test-PlRecallInstalled' } | ForEach-Object { [string]$_.id })
+        $script:Wait = @($script:All | Where-Object { @($_.targets | Where-Object { $_.kind -eq 'Feature' }).Count -gt 0 -or [string](Get-PlField $_.applies 'requiresFn' '') -eq 'Test-PlRecallInstalled' -or $_.id -eq 'UPD-RECENT' } | ForEach-Object { [string]$_.id })
     }
     AfterEach { $script:Pl.IsAdmin = $script:WasAdmin; $script:Pl.Sync = $null }
-    It 'reads the checks that wait for dism.exe after the inventory, each once, with the results in the order of the catalog' {
+    It 'reads the checks that wait for dism.exe or the updates after the inventory, each once, with the results in the order of the catalog' {
         $script:Pl.IsAdmin = $true
         $script:Wait.Count | Should -BeGreaterThan 8
         @($script:Wait | Where-Object { $script:Pre -notcontains $_ }).Count | Should -Be 0
@@ -310,10 +311,10 @@ Describe 'The order of a scan' {
         $want = @($script:Pre | Where-Object { $script:Wait -notcontains $_ }) + 'Inventory' + $script:Wait + @($script:Post | ForEach-Object { $_; 'fed' })
         $script:Ran -join ',' | Should -BeExactly ($want -join ',')
     }
-    It 'keeps the order of the catalog without elevation, when no list is read' {
+    It 'waits only for the updates without elevation, when no list is read' {
         $script:Pl.IsAdmin = $false
         $scan = Invoke-PlScan
-        $script:Ran -join ',' | Should -BeExactly (($script:Pre + 'Inventory' + @($script:Post | ForEach-Object { $_; 'fed' })) -join ',')
+        $script:Ran -join ',' | Should -BeExactly ((@($script:Pre | Where-Object { $_ -ne 'UPD-RECENT' }) + 'Inventory' + 'UPD-RECENT' + @($script:Post | ForEach-Object { $_; 'fed' })) -join ',')
         @($scan.Results).Count | Should -Be $script:All.Count
     }
     It 'reads no inventory when none is wanted, and gives the results of a few checks alone' {
@@ -382,10 +383,11 @@ Describe 'What a scan starts before it needs it' {
         $script:Pl.IsAdmin = $Admin
         Mock Test-Path { $true } -ParameterFilter { $LiteralPath -like '*CiTool.exe' }
         Mock Start-PlHotFixAhead { $script:Started.Add('updates') }
-        Mock Get-PlAheadFiles { @() }
+        Mock Start-PlSignatureAhead { $script:Started.Add('files of ' + ($Areas -join ' ')) }
         Start-PlScanAhead -Checks @((Get-PlCatalog).checks) -Areas @($script:PlInvFeeds.Keys)
         @($script:Started | Where-Object { $_ -eq 'updates' }).Count | Should -Be 1
-        $script:Started.Count | Should -Be ($Tools + 1)
+        @($script:Started | Where-Object { $_ -eq ('files of ' + (@($script:PlInvFeeds.Keys) -join ' ')) }).Count | Should -Be 1
+        $script:Started.Count | Should -Be ($Tools + 2)
         $script:Started.Clear()
         try { $null = @(Read-PlAppxPackages) } catch { $null = $_ }
         try { $null = Test-PlAppControl -Check $null -Inventory $null } catch { $null = $_ }
@@ -399,7 +401,6 @@ Describe 'What a scan starts before it needs it' {
     It 'starts nothing for checks and parts that do not need it' {
         $script:Pl.IsAdmin = $true
         Mock Start-PlHotFixAhead { $script:Started.Add('updates') }
-        Mock Get-CimInstance { throw 'not called' }
         Start-PlScanAhead -Checks @((Get-PlCatalog).checks | Where-Object { $_.id -eq 'CRED-LSAPPL' }) -Areas @('Policies')
         $script:Started.Count | Should -Be 0
         $script:Pl.Cache.ContainsKey('AheadSig') | Should -BeFalse
@@ -415,51 +416,90 @@ Describe 'What a scan starts before it needs it' {
         (Get-PlHotFixes).HotFixID | Should -BeExactly 'KB1'
         Should -Invoke Write-PlLog -Times 1 -Exactly -ParameterFilter { $Message -like '*read again: *no WMI*' }
     }
-    It 'lists the files of processes, services and drivers, and notes no key that denies reading' {
-        Mock Get-CimInstance { @([pscustomobject]@{ ExecutablePath = 'C:\p.exe' }, [pscustomobject]@{ ExecutablePath = $null }) } -ParameterFilter { $ClassName -eq 'Win32_Process' }
-        Mock Get-CimInstance { @([pscustomobject]@{ PathName = 'C:\Windows\system32\drivers\d.sys' }, [pscustomobject]@{ PathName = '"C:\a b\e.sys"' }, [pscustomobject]@{ PathName = $null }) } -ParameterFilter { $ClassName -eq 'Win32_SystemDriver' }
-        Mock Get-PlServiceTable { @{ HOSTED = [pscustomobject]@{ Name = 'Hosted'; PathName = 'C:\Windows\system32\svchost.exe -k n' }; SHUT = [pscustomobject]@{ Name = 'Denied'; PathName = 'C:\Windows\System32\svchost.exe -k n' }; OWN = [pscustomobject]@{ Name = 'Own'; PathName = '"C:\x\own.exe" -run' } } }
-        $script:TestBase = New-TestHive
-        $script:TestBase | Add-Member -MemberType ScriptMethod -Name OpenSubKey -Force -Value {
-            param($s)
-            if ($s -like '*\Denied*') { throw (New-Object System.Security.SecurityException('Requested registry access is not allowed.')) }
-            $k = [pscustomobject]@{ P = $s }
-            $k | Add-Member -MemberType ScriptMethod -Name GetValue -Value { param($n) if ($this.P -like '*\Hosted') { 'C:\Windows\System32\hosted.dll' } }
-            $k | Add-Member -MemberType ScriptMethod -Name Close -Value { $null }
-            return $k
+    It 'verifies the files of each part beside the scan, names each by the key the inventory uses, and opens none on another computer' {
+        # The worker runs alone here, with functions in place of the cmdlets that only Windows has.
+        $script:Rows = @{
+            Win32_Process      = @('C:\p.exe', $null, 'C:\gone.exe')
+            Win32_SystemDriver = @('C:\Windows\system32\drivers\d.sys', '\SystemRoot\System32\drivers\r.sys', 'system32\drivers\s.sys', '\??\C:\q.sys', '\\server\share\n.sys', '\??\UNC\server\share\u.sys', '//server/share/v.sys', 'C:\p.exe')
+            Win32_Service      = @('"C:\a b\own.exe" -run', 'C:\plain.exe -k x', 'C:\Windows\System32\other.dll')
         }
-        Mock Open-PlRegBase { return $script:TestBase }
-        $n = [int]$script:Pl.RegUnreadCount
-        $l = @(Get-PlAheadFiles -Areas @('Processes', 'Services', 'Drivers') | Where-Object { $_ } | Sort-Object)
-        $l -join '|' | Should -BeExactly 'C:\a b\e.sys|C:\p.exe|C:\Windows\system32\drivers\d.sys|C:\Windows\System32\hosted.dll|C:\x\own.exe'
-        [int]$script:Pl.RegUnreadCount | Should -Be $n
-        @(Get-PlAheadFiles -Areas @('Policies')).Count | Should -Be 0
-        # The newest mock with a filter that fits is the one that answers.
-        Mock Get-CimInstance { throw 'WMI is broken' } -ParameterFilter { $true }
-        @(Get-PlAheadFiles -Areas @('Processes', 'Drivers')).Count | Should -Be 0
-    }
-    It 'verifies files while the scan goes on, hands the answers over, and verifies a file again that changed since' {
-        $worker = $script:PlSigWorker
-        $script:Pl.SigCache.Clear()
+        function Get-CimInstance {
+            param($ClassName, $OperationTimeoutSec)
+            foreach ($r in $script:Rows[$ClassName]) { [pscustomobject]@{ ExecutablePath = $r; PathName = $r; Name = 'N' } }
+        }
+        $text = $script:PlSigAheadWorker
+        $text = $text.Replace("New-Object System.IO.FileInfo(`$p)", "Get-TestFile `$p").Replace('[Microsoft.Win32.RegistryKey]::OpenBaseKey(''LocalMachine'', ''Registry64'')', '$null')
+        $text.Contains('Get-TestFile') | Should -BeTrue
+        $script:Opened = New-Object System.Collections.Generic.List[string]
+        function Get-TestFile {
+            param($p)
+            $script:Opened.Add($p)
+            return [pscustomobject]@{ Exists = ($p -notlike '*gone*'); Length = 7; LastWriteTimeUtc = [datetime]::new(99) }
+        }
+        $root = $env:SystemRoot
         try {
-            $script:PlSigWorker = 'param([string[]]$Paths) foreach ($p in $Paths) { [pscustomobject]@{ Path = $p; Status = ''Valid''; Subject = ''CN=T''; IsOs = $false; Company = [System.IO.File]::ReadAllText($p); Failed = $false } }'
-            $files = @(foreach ($i in 1..30) { $f = Join-Path $TestDrive "s$i.bin"; [System.IO.File]::WriteAllText($f, 'old'); $f })
-            Mock Get-PlAheadFiles { $script:AheadList }
-            $script:AheadList = $files
-            Start-PlScanAhead -Checks @() -Areas @('Drivers')
-            $script:Pl.Cache.ContainsKey('AheadSig') | Should -BeTrue
+            $env:SystemRoot = 'C:\Windows'
+            $seen = [hashtable]::Synchronized(@{})
+            $got = @(foreach ($a in @('Processes', 'Services', 'Drivers')) { & ([scriptblock]::Create($text)) -Area $a -Seen $seen -Verify 'param($Paths) ''info of '' + $Paths[0]' -TimeoutSec 5 })
+        }
+        finally { $env:SystemRoot = $root }
+        ($got | ForEach-Object { $_.Key }) -join ' ' | Should -BeExactly 'c:\p.exe|7|99 c:\a b\own.exe|7|99 c:\plain.exe|7|99 c:\windows\system32\other.dll|7|99 c:\windows\system32\drivers\d.sys|7|99 c:\windows\system32\drivers\r.sys|7|99 c:\windows\system32\drivers\s.sys|7|99 c:\q.sys|7|99'
+        $got[0].Info | Should -BeExactly 'info of C:\p.exe'
+        @($script:Opened | Where-Object { $_ -match 'server' }).Count | Should -Be 0
+    }
+    It 'takes over what was verified ahead, waits for the part that asks, and verifies a file again that changed since' {
+        $worker = $script:PlSigAheadWorker; $verify = $script:PlSigWorker; $wait = $script:PlSigAheadWaitMs
+        $script:Pl.SigCache.Clear()
+        $file = Join-Path $TestDrive 'changed.bin'
+        [System.IO.File]::WriteAllText($file, 'old')
+        $key = Get-PlSigKey -Path $file
+        try {
+            $script:PlSigWorker = $key
+            # Processes hands over a file, waits and hands over a second; Drivers hangs after its first.
+            $script:PlSigAheadWorker = 'param($Area, $Seen, $Verify, $TimeoutSec)
+$i = [pscustomobject]@{ Status = ''Valid''; Subject = ''CN=T''; IsOs = $false; Company = ''old''; Failed = $false }
+[pscustomobject]@{ Key = ($Area + ''1''); Info = $i }
+if ($Area -eq ''Processes'') { Start-Sleep -Milliseconds 700; [pscustomobject]@{ Key = $Verify; Info = $i } }
+if ($Area -eq ''Drivers'') { Start-Sleep -Seconds 60; [pscustomobject]@{ Key = ''late''; Info = $i } }'
+            Start-PlScanAhead -Checks @() -Areas @('Processes', 'Drivers', 'Tasks')
+            @($script:Pl.Cache['AheadSig'].Jobs.Keys) -join ',' | Should -BeExactly 'Processes,Drivers'
             $script:Pl.SigCache.Count | Should -Be 0
-            foreach ($j in $script:Pl.Cache['AheadSig'].Jobs) { [void]$j.Handle.AsyncWaitHandle.WaitOne(30000) }
-            foreach ($f in $files) { [System.IO.File]::WriteAllText($f, 'newer') }
-            Invoke-PlSignaturePrefetch -Paths $files
+            Invoke-PlSignaturePrefetch -Area 'Processes' -Paths @()
+            $script:Pl.SigCache.ContainsKey('Processes1') | Should -BeTrue
+            $script:Pl.SigCache[$key].Company | Should -BeExactly 'old'
+            $script:Pl.Cache.ContainsKey('AheadSig') | Should -BeTrue -Because 'the drivers are still verified'
+            [System.IO.File]::WriteAllText($file, 'newer')
+            $script:Pl.SigCache.ContainsKey((Get-PlSigKey -Path $file)) | Should -BeFalse
+            $script:PlSigAheadWaitMs = 600
+            (Measure-Command { Invoke-PlSignaturePrefetch -Area 'Drivers' -Paths @() }).TotalSeconds | Should -BeLessThan 5 -Because 'a file that hangs is not waited for'
+            $script:Pl.SigCache.ContainsKey('Drivers1') | Should -BeTrue
+            $script:Pl.SigCache.ContainsKey('late') | Should -BeFalse
+            (Measure-Command { Stop-PlScanAhead }).TotalSeconds | Should -BeLessThan 5
             $script:Pl.Cache.ContainsKey('AheadSig') | Should -BeFalse
-            foreach ($f in $files) { $script:Pl.SigCache[(Get-PlSigKey -Path $f)].Company | Should -BeExactly 'newer' }
-            $script:Pl.SigCache.Count | Should -Be 60
-            foreach ($i in 1..200) { $script:Pl.SigCache["k$i"] = [pscustomobject]@{ Status = 'Valid' } }
+            foreach ($i in 1..201) { $script:Pl.SigCache["k$i"] = [pscustomobject]@{ Status = 'Valid' } }
             Start-PlScanAhead -Checks @() -Areas @('Drivers')
             $script:Pl.Cache.ContainsKey('AheadSig') | Should -BeFalse -Because 'a second scan knows the files'
         }
-        finally { $script:PlSigWorker = $worker; $script:Pl.SigCache.Clear() }
+        finally { $script:PlSigAheadWorker = $worker; $script:PlSigWorker = $verify; $script:PlSigAheadWaitMs = $wait; $script:Pl.SigCache.Clear() }
+    }
+    It 'waits no longer when the window asks to stop, and scans on without helpers when they cannot start' {
+        $worker = $script:PlSigAheadWorker
+        try {
+            $script:PlSigAheadWorker = 'param($Area, $Seen, $Verify, $TimeoutSec) Start-Sleep 60'
+            Start-PlSignatureAhead -Areas @('Services')
+            $script:Pl.Sync = @{ Cancel = $true }
+            (Measure-Command { Receive-PlSignatureAhead -Area 'Services' }).TotalSeconds | Should -BeLessThan 3
+            Stop-PlSignatureAhead
+            $script:Pl.Sync = $null
+            $script:PlSigAheadWorker = 'param($Area, $Seen, $Verify, $TimeoutSec) $null'
+            Start-PlSignatureAhead -Areas @('Services')
+            Receive-PlSignatureAhead -Area 'Services'
+            $script:Pl.Cache.ContainsKey('AheadSig') | Should -BeFalse -Because 'the threads are freed as soon as the last has ended'
+            Mock New-Object { throw 'no memory' } -ParameterFilter { $TypeName -like '*PSDataCollection*' }
+            { Start-PlSignatureAhead -Areas @('Services') } | Should -Not -Throw
+            $script:Pl.Cache.ContainsKey('AheadSig') | Should -BeFalse
+        }
+        finally { $script:PlSigAheadWorker = $worker; $script:Pl.Sync = $null }
     }
     It 'ends what nobody asked for: the tool, the read and the verification' {
         $exe = (Get-Process -Id $PID).Path
@@ -470,14 +510,14 @@ Describe 'What a scan starts before it needs it' {
         $script:Pl.Cache['Ahead']['x'] = [pscustomobject]@{ Process = $p }
         $ps = [powershell]::Create(); [void]$ps.AddScript('Start-Sleep 60')
         $script:Pl.Cache['AheadHotFix'] = @{ PS = $ps; Handle = $ps.BeginInvoke() }
-        $worker = $script:PlSigWorker
+        $worker = $script:PlSigAheadWorker
         try {
-            $script:PlSigWorker = 'param([string[]]$Paths) Start-Sleep 60'
-            $script:Pl.Cache['AheadSig'] = Start-PlSignatureRun -Paths @(foreach ($i in 1..30) { $f = Join-Path $TestDrive "e$i.bin"; [System.IO.File]::WriteAllText($f, 'x'); $f })
+            $script:PlSigAheadWorker = 'param($Area, $Seen, $Verify, $TimeoutSec) Start-Sleep 60'
+            Start-PlSignatureAhead -Areas @('Services')
             $script:Pl.Cache['AheadSig'] | Should -Not -BeNullOrEmpty
             (Measure-Command { Stop-PlScanAhead }).TotalSeconds | Should -BeLessThan 5
         }
-        finally { $script:PlSigWorker = $worker }
+        finally { $script:PlSigAheadWorker = $worker }
         foreach ($k in @('Ahead', 'AheadSig', 'AheadHotFix')) { $script:Pl.Cache.ContainsKey($k) | Should -BeFalse }
         $end = [datetime]::UtcNow.AddSeconds(10)
         while ([datetime]::UtcNow -lt $end -and @(Get-Process -Id $id -ErrorAction SilentlyContinue | Where-Object { -not $_.HasExited }).Count) { Start-Sleep -Milliseconds 100 }
@@ -593,6 +633,25 @@ Describe 'What Windows says of the updates' -Tag 'Windows' -Skip:($env:OS -ne 'W
         Mock Get-HotFix { throw 'not called' }
         $got = @(Get-PlHotFixes | ForEach-Object { '{0} {1:yyyy-MM-dd} {2}' -f $_.HotFixID, $_.InstalledOn, $_.Description } | Sort-Object)
         $got -join '|' | Should -BeExactly ($want -join '|')
+    }
+}
+
+Describe 'The files verified ahead' -Tag 'Windows' -Skip:($env:OS -ne 'Windows_NT') {
+    It 'are most of those that processes, services and drivers run, and have the answers of a single look' {
+        $script:Pl.SigCache.Clear()
+        Start-PlSignatureAhead -Areas @('Processes', 'Services', 'Drivers')
+        foreach ($a in @('Processes', 'Services', 'Drivers')) { Receive-PlSignatureAhead -Area $a }
+        $script:Pl.Cache.ContainsKey('AheadSig') | Should -BeFalse -Because 'all three have ended'
+        $script:Pl.SigCache.Count | Should -BeGreaterThan 150
+        $sys = @(Get-CimInstance -ClassName Win32_SystemDriver | ForEach-Object { Get-PlExecutablePath -Command ([string]$_.PathName) } | Where-Object { $_ -and (Get-PlSigKey -Path $_) } | Select-Object -Unique)
+        $known = @($sys | Where-Object { $script:Pl.SigCache.ContainsKey((Get-PlSigKey -Path $_)) })
+        ($known.Count / $sys.Count) | Should -BeGreaterThan 0.95
+        foreach ($p in @($known | Select-Object -First 5) + @(Join-Path $env:SystemRoot 'System32\svchost.exe')) {
+            $k = Get-PlSigKey -Path $p
+            $ahead = $script:Pl.SigCache[$k] | ConvertTo-Json
+            $script:Pl.SigCache.Remove($k)
+            Get-PlSignatureInfo -Path $p | ConvertTo-Json | Should -BeExactly $ahead
+        }
     }
 }
 

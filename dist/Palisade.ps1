@@ -13647,8 +13647,117 @@ function Get-PlSignatureInfo {
     $cache[$key] = $info
     return $info
 }
-function Start-PlSignatureRun {
-    param([string[]]$Paths, [int]$Spare = 0)
+$script:PlSigAheadWorker = @'
+param([string]$Area, $Seen, [string]$Verify, [int]$TimeoutSec)
+$check = [scriptblock]::Create($Verify)
+$windows = ([string]$env:SystemRoot).TrimEnd('\')
+$found = New-Object System.Collections.Generic.List[string]
+if ($Area -eq 'Processes') { foreach ($p in @(Get-CimInstance -ClassName Win32_Process -OperationTimeoutSec $TimeoutSec)) { $found.Add([string]$p.ExecutablePath) } }
+elseif ($Area -eq 'Drivers') { foreach ($d in @(Get-CimInstance -ClassName Win32_SystemDriver -OperationTimeoutSec $TimeoutSec)) { $found.Add([string]$d.PathName) } }
+elseif ($Area -eq 'Services') {
+    $base = [Microsoft.Win32.RegistryKey]::OpenBaseKey('LocalMachine', 'Registry64')
+    foreach ($s in @(Get-CimInstance -ClassName Win32_Service -OperationTimeoutSec $TimeoutSec)) {
+        $c = [string]$s.PathName
+        if ($c -notmatch '(?i)\\svchost\.exe') { $found.Add($c); continue }
+        foreach ($sub in @("SYSTEM\CurrentControlSet\Services\$($s.Name)\Parameters", "SYSTEM\CurrentControlSet\Services\$($s.Name)")) {
+            $dll = $null
+            try { $key = $base.OpenSubKey($sub); if ($null -ne $key) { try { $dll = $key.GetValue('ServiceDll') } finally { $key.Close() } } } catch { $dll = $null }
+            if ($dll) { $found.Add([string]$dll); break }
+        }
+    }
+}
+foreach ($f in $found) {
+    $p = $f
+    if ($p -match '^"([^"]+)"') { $p = $Matches[1] }
+    elseif ($p -match '^(.+?\.(?:exe|sys|dll))(?:\s|$)') { $p = $Matches[1] }
+    if ($p.StartsWith('\??\', [StringComparison]::Ordinal)) { $p = $p.Substring(4) }
+    $p = $p -replace '^(?i)\\SystemRoot\\', ($windows + '\') -replace '^(?i)(?=system32\\)', ($windows + '\')
+    if ($p -notmatch '^[A-Za-z]:\\[^/:%~"<>|]+$') { continue }
+    try {
+        $i = New-Object System.IO.FileInfo($p)
+        if (-not $i.Exists) { continue }
+        $k = '{0}|{1}|{2}' -f $p.ToLowerInvariant(), $i.Length, $i.LastWriteTimeUtc.Ticks
+        if ($Seen.ContainsKey($k)) { continue }
+        $Seen[$k] = $true
+        [pscustomobject]@{ Key = $k; Info = (& $check -Paths @($p)) }
+    }
+    catch { continue }
+}
+'@
+$script:PlSigAheadWaitMs = 5000
+function Start-PlSignatureAhead {
+    param([string[]]$Areas)
+    $want = @(@('Processes', 'Services', 'Drivers') | Where-Object { $Areas -contains $_ })
+    if ($want.Count -eq 0 -or $script:Pl.SigCache.Count -gt 200) { return }
+    $run = @{ Pool = $null; Jobs = (New-PlOrderedMap) }
+    $script:Pl.Cache['AheadSig'] = $run
+    try {
+        $seen = [hashtable]::Synchronized((New-PlMap))
+        foreach ($k in @($script:Pl.SigCache.Keys)) { $seen[$k] = $true }
+        $run.Pool = [runspacefactory]::CreateRunspacePool(1, $want.Count)
+        $run.Pool.Open()
+        foreach ($a in $want) {
+            $ps = [powershell]::Create()
+            $ps.RunspacePool = $run.Pool
+            [void]$ps.AddScript($script:PlSigAheadWorker).AddArgument($a).AddArgument($seen).AddArgument($script:PlSigWorker).AddArgument($script:PlCimTimeoutSec)
+            $in = New-Object 'System.Management.Automation.PSDataCollection[psobject]'
+            $in.Complete()
+            $out = New-Object 'System.Management.Automation.PSDataCollection[psobject]'
+            $run.Jobs[$a] = @{ PS = $ps; Out = $out; Handle = $ps.BeginInvoke($in, $out) }
+        }
+    }
+    catch {
+        Write-PlLog ('Signatures are not verified ahead: ' + $_.Exception.Message)
+        Stop-PlSignatureAhead
+    }
+}
+function Receive-PlSignatureAhead {
+    param([string]$Area)
+    $run = $script:Pl.Cache['AheadSig']
+    if ($null -eq $run) { return }
+    try {
+        $job = $null
+        if ($Area) { $job = $run.Jobs[$Area] }
+        if ($null -ne $job) {
+            $clock = [System.Diagnostics.Stopwatch]::StartNew()
+            $n = -1
+            while (-not $job.Handle.IsCompleted -and -not (Test-PlStopRequested) -and $clock.ElapsedMilliseconds -lt $script:PlSigAheadWaitMs) {
+                if ($job.Out.Count -ne $n) { $n = $job.Out.Count; $clock.Restart() }
+                [void]$job.Handle.AsyncWaitHandle.WaitOne(50)
+            }
+        }
+        $open = 0
+        foreach ($j in $run.Jobs.Values) {
+            if (-not $j.Handle.IsCompleted) { $open++ }
+            foreach ($o in @($j.Out.ReadAll())) {
+                $i = $o.Info
+                $script:Pl.SigCache[[string]$o.Key] = ConvertTo-PlSignatureInfo -Status ([string]$i.Status) -Subject ([string]$i.Subject) -IsOs ([bool]$i.IsOs) -Company ([string]$i.Company) -Failed ([bool]$i.Failed)
+            }
+        }
+        if ($open -eq 0) { Stop-PlSignatureAhead }
+    }
+    catch {
+        Write-PlLog ('Signatures verified ahead could not be taken over: ' + $_.Exception.Message)
+        Stop-PlSignatureAhead
+    }
+}
+function Stop-PlSignatureAhead {
+    $run = $script:Pl.Cache['AheadSig']
+    if ($null -eq $run) { return }
+    [void]$script:Pl.Cache.Remove('AheadSig')
+    $stuck = $false
+    foreach ($j in $run.Jobs.Values) {
+        if ($j.Handle.IsCompleted) { try { $j.PS.Dispose() } catch { } }
+        else { $stuck = $true; try { [void]$j.PS.BeginStop($null, $null) } catch { } }
+    }
+    if ($null -eq $run.Pool) { return }
+    $pool = [System.Management.Automation.Runspaces.RunspacePool]$run.Pool
+    if ($stuck) { try { [void]$pool.BeginClose($null, $null) } catch { } }
+    else { try { $pool.Close(); $pool.Dispose() } catch { } }
+}
+function Invoke-PlSignaturePrefetch {
+    param([string[]]$Paths, [string]$Area)
+    Receive-PlSignatureAhead -Area $Area
     $cache = $script:Pl.SigCache
     $keyOf = (New-PlMap)
     $seen = (New-PlMap)
@@ -13661,60 +13770,37 @@ function Start-PlSignatureRun {
         $keyOf[$p] = $k
         $todo.Add($p)
     }
-    if ($todo.Count -lt 24) { return $null }
-    $threads = [Math]::Max(2, [Math]::Min(8, [Environment]::ProcessorCount - $Spare))
-    $run = @{ Pool = $null; Jobs = [System.Collections.Generic.List[object]]::new(); KeyOf = $keyOf }
+    if ($todo.Count -lt 24) { return }
+    $threads = [Math]::Max(2, [Math]::Min(8, [Environment]::ProcessorCount))
+    $pool = $null
+    $jobs = [System.Collections.Generic.List[object]]::new()
     try {
-        $run.Pool = [runspacefactory]::CreateRunspacePool(1, $threads)
-        $run.Pool.Open()
+        $pool = [runspacefactory]::CreateRunspacePool(1, $threads)
+        $pool.Open()
         $chunk = [int][Math]::Ceiling($todo.Count / [double]($threads * 3))
         for ($i = 0; $i -lt $todo.Count; $i += $chunk) {
             $slice = $todo.GetRange($i, [Math]::Min($chunk, $todo.Count - $i)).ToArray()
             $ps = [powershell]::Create()
-            $ps.RunspacePool = $run.Pool
+            $ps.RunspacePool = $pool
             [void]$ps.AddScript($script:PlSigWorker).AddArgument($slice)
             $in = New-Object 'System.Management.Automation.PSDataCollection[psobject]'
             $in.Complete()
             $out = New-Object 'System.Management.Automation.PSDataCollection[psobject]'
-            $run.Jobs.Add(@{ PS = $ps; Out = $out; Handle = $ps.BeginInvoke($in, $out); Paths = $slice })
+            $jobs.Add(@{ PS = $ps; Out = $out; Handle = $ps.BeginInvoke($in, $out); Paths = $slice })
         }
-        return $run
-    }
-    catch {
-        Write-PlLog ('Parallel signature check unavailable, continuing serially: ' + $_.Exception.Message) 'Warn'
-        Close-PlSignatureRun -Run $run
-        return $null
-    }
-}
-function Close-PlSignatureRun {
-    param($Run)
-    $stuck = $false
-    foreach ($j in $Run.Jobs) {
-        if ($j.Handle.IsCompleted) { try { $j.PS.Dispose() } catch { } }
-        else { $stuck = $true; try { [void]$j.PS.BeginStop($null, $null) } catch { } }
-    }
-    if ($null -eq $Run.Pool) { return }
-    $pool = [System.Management.Automation.Runspaces.RunspacePool]$Run.Pool
-    if ($stuck) { try { [void]$pool.BeginClose($null, $null) } catch { } }
-    else { try { $pool.Close(); $pool.Dispose() } catch { } }
-}
-function Complete-PlSignatureRun {
-    param($Run)
-    $cache = $script:Pl.SigCache
-    try {
         $deadline = [DateTime]::UtcNow.AddSeconds($script:PlSigTimeoutSec)
-        foreach ($j in $Run.Jobs) {
+        foreach ($j in $jobs) {
             while (-not $j.Handle.IsCompleted -and [DateTime]::UtcNow -lt $deadline -and -not (Test-PlStopRequested)) { [void]$j.Handle.AsyncWaitHandle.WaitOne(200) }
         }
         $late = [System.Collections.Generic.List[string]]::new()
-        foreach ($j in $Run.Jobs) {
+        foreach ($j in $jobs) {
             foreach ($o in @($j.Out.ReadAll())) {
-                $cache[$Run.KeyOf[[string]$o.Path]] = ConvertTo-PlSignatureInfo -Status ([string]$o.Status) -Subject ([string]$o.Subject) -IsOs ([bool]$o.IsOs) -Company ([string]$o.Company) -Failed ([bool]$o.Failed)
+                $cache[$keyOf[[string]$o.Path]] = ConvertTo-PlSignatureInfo -Status ([string]$o.Status) -Subject ([string]$o.Subject) -IsOs ([bool]$o.IsOs) -Company ([string]$o.Company) -Failed ([bool]$o.Failed)
             }
             if ($j.Handle.IsCompleted) { [void]$j.PS.EndInvoke($j.Handle); continue }
             if (Test-PlStopRequested) { continue }
             foreach ($p in $j.Paths) {
-                $k = $Run.KeyOf[$p]
+                $k = $keyOf[$p]
                 if ($cache.ContainsKey($k)) { continue }
                 $info = ConvertTo-PlSignatureInfo -Status '' -Subject '' -IsOs $false -Company '' -Failed $true
                 $info.Status = 'TimedOut'
@@ -13728,52 +13814,17 @@ function Complete-PlSignatureRun {
         }
     }
     catch { Write-PlLog ('Parallel signature check unavailable, continuing serially: ' + $_.Exception.Message) 'Warn' }
-    finally { Close-PlSignatureRun -Run $Run }
-}
-function Invoke-PlSignaturePrefetch {
-    param([string[]]$Paths)
-    $ahead = $script:Pl.Cache['AheadSig']
-    if ($null -ne $ahead) {
-        $script:Pl.Cache.Remove('AheadSig')
-        Complete-PlSignatureRun -Run $ahead
-    }
-    $run = Start-PlSignatureRun -Paths $Paths
-    if ($null -ne $run) { Complete-PlSignatureRun -Run $run }
-}
-function Get-PlAheadFiles {
-    param([string[]]$Areas)
-    $out = [System.Collections.Generic.List[string]]::new()
-    if ($Areas -contains 'Processes') {
-        try { foreach ($p in @(Get-CimInstance -ClassName Win32_Process -OperationTimeoutSec $script:PlCimTimeoutSec -ErrorAction Stop)) { if ($p.ExecutablePath) { $out.Add([string]$p.ExecutablePath) } } }
-        catch { Write-PlLog ('The processes could not be listed ahead: ' + $_.Exception.Message) }
-    }
-    $lines = [System.Collections.Generic.List[string]]::new()
-    if ($Areas -contains 'Services') {
-        try {
-            $base = Open-PlRegBase -Hive 'HKLM'
-            foreach ($s in @((Get-PlServiceTable).Values)) {
-                if ([string]$s.PathName -notmatch '(?i)\\svchost\.exe') { $lines.Add([string]$s.PathName); continue }
-                foreach ($sub in @(('SYSTEM\CurrentControlSet\Services\' + $s.Name + '\Parameters'), ('SYSTEM\CurrentControlSet\Services\' + $s.Name))) {
-                    $dll = $null
-                    try {
-                        $key = $base.OpenSubKey($sub)
-                        if ($null -ne $key) { try { $dll = $key.GetValue('ServiceDll') } finally { $key.Close() } }
-                    }
-                    catch { continue }
-                    if ($dll) { $out.Add([string]$dll); break }
-                }
-            }
+    finally {
+        $stuck = $false
+        foreach ($j in $jobs) {
+            if ($j.Handle.IsCompleted) { try { $j.PS.Dispose() } catch { } }
+            else { $stuck = $true; try { [void]$j.PS.BeginStop($null, $null) } catch { } }
         }
-        catch { Write-PlLog ('The services could not be listed ahead: ' + $_.Exception.Message) }
+        if ($null -ne $pool) {
+            if ($stuck) { try { [void]$pool.BeginClose($null, $null) } catch { } }
+            else { try { $pool.Close(); $pool.Dispose() } catch { } }
+        }
     }
-    if ($Areas -contains 'Drivers') {
-        try { foreach ($d in @(Get-CimInstance -ClassName Win32_SystemDriver -OperationTimeoutSec $script:PlCimTimeoutSec -ErrorAction Stop)) { $lines.Add([string]$d.PathName) } }
-        catch { Write-PlLog ('The drivers could not be listed ahead: ' + $_.Exception.Message) }
-    }
-    foreach ($c in $lines) {
-        if ($c -match '^[A-Za-z]:\\[^"%/~]+\.(?:sys|exe)$') { $out.Add($c) } else { $out.Add([string](Get-PlExecutablePath -Command $c)) }
-    }
-    return $out.ToArray()
 }
 function Get-PlOriginReason {
     param([string]$Origin, [string]$Status = '')
@@ -14041,7 +14092,7 @@ function Get-PlInvProcesses {
         try { $system = ([System.Security.Principal.SecurityIdentifier]'S-1-5-18').Translate([System.Security.Principal.NTAccount]).Value } catch { $system = '' }
         if ($system) { foreach ($k in @($lsaIds.Keys)) { $owners[[int]$k] = $system } }
     }
-    Invoke-PlSignaturePrefetch -Paths @($procs | ForEach-Object { [string]$_.ExecutablePath })
+    Invoke-PlSignaturePrefetch -Area 'Processes' -Paths @($procs | ForEach-Object { [string]$_.ExecutablePath })
     $byPid = (New-PlMap)
     foreach ($p in $procs) { $byPid[[int]$p.ProcessId] = $p }
     $script:Pl.Cache['ProcByPid'] = $byPid
@@ -14202,7 +14253,7 @@ function Test-PlServiceHostImage {
 }
 function Get-PlInvServices {
     $svc = @((Get-PlServiceTable).Values)
-    Invoke-PlSignaturePrefetch -Paths @(foreach ($s in $svc) {
+    Invoke-PlSignaturePrefetch -Area 'Services' -Paths @(foreach ($s in $svc) {
             $e = Resolve-PlBarePath (Get-PlExecutablePath -Command ([string]$s.PathName))
             if (Test-PlServiceHostImage -Path $e) { Invoke-PlReadFor -CheckIds (Get-PlServiceDllFor -Service $s) -Body { Get-PlServiceDll -Name ([string]$s.Name) } } else { $e }
         })
@@ -14376,7 +14427,7 @@ function Find-PlDriverStoreCopy {
 }
 function Get-PlInvDrivers {
     $drv = @(Get-CimInstance -ClassName Win32_SystemDriver -OperationTimeoutSec $script:PlCimTimeoutSec -ErrorAction Stop)
-    Invoke-PlSignaturePrefetch -Paths @($drv | ForEach-Object { Get-PlExecutablePath -Command ([string]$_.PathName) })
+    Invoke-PlSignaturePrefetch -Area 'Drivers' -Paths @($drv | ForEach-Object { Get-PlExecutablePath -Command ([string]$_.PathName) })
     $i = 0
     foreach ($d in $drv) {
         $i++
@@ -19057,12 +19108,7 @@ function Start-PlScanAhead {
             if ([string]$t.kind -eq 'Appx') { Invoke-PlWinPS -Command (Get-PlAppxStateCommand -Name ([string]$t.name)) -Ahead }
         }
     }
-    if ($script:Pl.SigCache.Count -gt 200) { return }
-    $files = @(Get-PlAheadFiles -Areas $Areas)
-    if ($files.Count -gt 0) {
-        $run = Start-PlSignatureRun -Paths $files -Spare 1
-        if ($null -ne $run) { $script:Pl.Cache['AheadSig'] = $run }
-    }
+    Start-PlSignatureAhead -Areas $Areas
 }
 function Stop-PlScanAhead {
     $ahead = $script:Pl.Cache['Ahead']
@@ -19076,9 +19122,7 @@ function Stop-PlScanAhead {
     $hf = $script:Pl.Cache['AheadHotFix']
     $script:Pl.Cache.Remove('AheadHotFix')
     if ($null -ne $hf) { try { if ($hf.Handle.IsCompleted) { $hf.PS.Dispose() } else { [void]$hf.PS.BeginStop($null, $null) } } catch { } }
-    $sig = $script:Pl.Cache['AheadSig']
-    $script:Pl.Cache.Remove('AheadSig')
-    if ($null -ne $sig) { Close-PlSignatureRun -Run $sig }
+    Stop-PlSignatureAhead
 }
 function Invoke-PlScan {
     param([switch]$SkipInventory, [string[]]$CheckIds, [string[]]$Collectors, [switch]$NoChecks)
@@ -19097,6 +19141,7 @@ function Invoke-PlScan {
     $total = $order.Length
     $arr = New-Object object[] $total
     $late = (New-PlMap)
+    for ($i = 0; $i -lt $total; $i++) { if ([string]$order[$i].eval -eq 'Test-PlPatchRecency') { $late[$i] = $true } }
     if (-not (Test-PlStopRequested) -and $script:Pl.IsAdmin) {
         $lists = (New-PlMap)
         for ($i = 0; $i -lt $total; $i++) {

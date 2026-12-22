@@ -1,5 +1,5 @@
 # Temporary, with .github/workflows/profile.yml: the parts of a scan of two builds, in turn on the same machine.
-param([string]$One = '', [string]$Out = '', [string]$Old = '', [string]$New = '', [int]$Rounds = 3, [string]$Shell = '')
+param([string]$One = '', [string]$Out = '', [string]$Old = '', [string]$Mid = '', [string]$New = '', [int]$Rounds = 3, [string]$Shell = '')
 $ErrorActionPreference = 'Stop'
 if ($One) {
     $b = @{ Clock = [Diagnostics.Stopwatch]::StartNew(); Steps = New-Object System.Collections.Generic.List[object]; T = [ordered]@{} }
@@ -34,13 +34,13 @@ if ($One) {
     [IO.File]::WriteAllLines(($Out + '.txt'), [string[]]$a)
     return
 }
-$all = @{ old = @(); new = @() }
+$all = @{ old = @(); mid = @(); new = @() }
 $ans = @{}
 $tmp = Join-Path ([IO.Path]::GetTempPath()) 'bench.json'
 for ($r = 0; $r -le $Rounds; $r++) {
-    $order = @('old', 'new'); if ($r % 2) { $order = @('new', 'old') }
+    $order = @('old', 'mid', 'new'); if ($r % 2) { $order = @('new', 'mid', 'old') }
     foreach ($w in $order) {
-        $file = $Old; if ($w -eq 'new') { $file = $New }
+        $file = @{ old = $Old; mid = $Mid; new = $New }[$w]
         $sw = [Diagnostics.Stopwatch]::StartNew()
         & $Shell -NoProfile -ExecutionPolicy Bypass -File $PSCommandPath -One $file -Out $tmp | Out-Null
         $j = [IO.File]::ReadAllText($tmp) | ConvertFrom-Json
@@ -53,6 +53,6 @@ for ($r = 0; $r -le $Rounds; $r++) {
 Write-Host ('== answers of the last round: old {0}, new {1}; what only one of them has' -f $ans.old.Count, $ans.new.Count)
 Compare-Object $ans.old $ans.new | ForEach-Object { Write-Host ($_.SideIndicator + ' ' + $_.InputObject) }
 $med = { param($w, $n) $v = @($all[$w] | ForEach-Object { [double]$_.$n } | Sort-Object); if ($v.Count -eq 0) { 0 } elseif ($v.Count % 2) { $v[($v.Count - 1) / 2] } else { ($v[$v.Count / 2] + $v[$v.Count / 2 - 1]) / 2 } }
-$names = @($all.old + $all.new | ForEach-Object { $_.PSObject.Properties.Name } | Select-Object -Unique)
-Write-Host '== median of old, new, difference (ms)'
-foreach ($n in $names) { $o = & $med 'old' $n; $e = & $med 'new' $n; Write-Host ('{0,9:N0} {1,9:N0} {2,9:N0}  {3}' -f $o, $e, ($e - $o), $n) }
+$names = @($all.old + $all.mid + $all.new | ForEach-Object { $_.PSObject.Properties.Name } | Select-Object -Unique)
+Write-Host '== median of old, mid, new, new less old (ms)'
+foreach ($n in $names) { $o = & $med 'old' $n; $m = & $med 'mid' $n; $e = & $med 'new' $n; Write-Host ('{0,9:N0} {1,9:N0} {2,9:N0} {3,9:N0}  {4}' -f $o, $m, $e, ($e - $o), $n) }

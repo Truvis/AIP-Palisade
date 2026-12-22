@@ -75,10 +75,10 @@ EXTRA_INSTANCE = {}
 EXTRA_METHODS = {
     'properties': 'Newtonsoft.Json.Linq.JObject.Properties(), called in ConvertFrom-PlJToken after "-is [Newtonsoft.Json.Linq.JObject]" [INFERENCE: Json.NET API]',
     'readall': 'System.Management.Automation.PSDataCollection[psobject].ReadAll(), on the output buffer of a pooled signature check in '
-               'Complete-PlSignatureRun [VERIFIED by reflection in Windows PowerShell 5.1.19041 and PowerShell 7.7.1, 2026-12-11]',
+               'Invoke-PlSignaturePrefetch and Receive-PlSignatureAhead [VERIFIED by reflection in Windows PowerShell 5.1.19041 and PowerShell 7.7.1, 2026-12-11]',
     'beginstop': 'System.Management.Automation.PowerShell.BeginStop(AsyncCallback, Object), on a signature check that ran out of time in '
-                 'Close-PlSignatureRun [VERIFIED by reflection in Windows PowerShell 5.1.19041 and PowerShell 7.7.1, 2026-12-11]',
-    'beginclose': 'System.Management.Automation.Runspaces.RunspacePool.BeginClose(AsyncCallback, Object), in Close-PlSignatureRun, where the pool is cast to that type '
+                 'Invoke-PlSignaturePrefetch and Stop-PlSignatureAhead [VERIFIED by reflection in Windows PowerShell 5.1.19041 and PowerShell 7.7.1, 2026-12-11]',
+    'beginclose': 'System.Management.Automation.Runspaces.RunspacePool.BeginClose(AsyncCallback, Object), in Stop-PlSignatureAhead, where the pool is cast to that type '
                   '[VERIFIED by reflection in PowerShell 7.4.6, 2026-12-22; it ran in Windows PowerShell 5.1 in the same function since 1.13.0]',
 }
 # Members PowerShell adds to every value, or to the kinds named.
