@@ -325,3 +325,52 @@ function Seed-B25Good {
     $rowKind = [string]$Entry.kind
     if ($Kind -eq 'dll') { Write-Host $rowKind }
 }
+
+# B3: a collection made with ::new() has a Count of its own, and so has a map a function returns on every path.
+function Get-PlSeedMap {
+    return [System.Collections.Hashtable]::new([System.StringComparer]::OrdinalIgnoreCase)
+}
+function Get-PlSeedMapOrItem {
+    param($Value)
+    if ($null -eq $Value) { return [System.Collections.Hashtable]::new([System.StringComparer]::OrdinalIgnoreCase) }
+    return $Value
+}
+function Seed-B3GoodNew {
+    $l = [System.Collections.Generic.List[string]]::new()
+    $d = [System.Collections.Generic.Dictionary[string, object[]]]::new()
+    $m = (Get-PlSeedMap)
+    return ($l.Count + $d.Count + $m.Count)
+}
+function Seed-B3BadMapOrItem {
+    param($Value)
+    $m = Get-PlSeedMapOrItem -Value $Value
+    return $m.Count
+}
+
+# B14: a key from Open-PlRegKey is closed in a finally block, by Close-PlRegKey or by what it does written out.
+function Seed-B14GoodWrittenOut {
+    param([string]$Path)
+    $h = Open-PlRegKey -Path $Path
+    $key = $h.Key
+    try { return $key.GetValueNames() } finally { if ($h.Own -and $null -ne $key) { $key.Close() } }
+}
+function Seed-B14GoodByFunction {
+    param([string]$Path)
+    $h = Open-PlRegKey -Path $Path
+    try { return $h.Key.GetValueNames() } finally { Close-PlRegKey -Handle $h }
+}
+function Seed-B14BadNotFinally {
+    param([string]$Path)
+    $h = Open-PlRegKey -Path $Path
+    $n = $h.Key.GetValueNames()
+    if ($h.Own) { $h.Key.Close() }
+    return $n
+}
+function Seed-B14BadOneOfTwo {
+    param([string]$Path)
+    $h = Open-PlRegKey -Path $Path
+    $key = $h.Key
+    try { $n = $key.GetValueNames() } finally { if ($h.Own) { $key.Close() } }
+    $h = Open-PlRegKey -Path ($Path + '\Other')
+    return $n
+}

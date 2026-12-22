@@ -129,7 +129,7 @@ function Get-PlProfileDirs {
         elevated: without that their files cannot be opened. Folders of service accounts are left out. Local and
         domain accounts (S-1-5-21-) and Microsoft Entra ID accounts (S-1-12-1-, on an Entra joined PC) are kept.
     #>
-    $out = New-Object System.Collections.Generic.List[string]
+    $out = [System.Collections.Generic.List[string]]::new()
     $own = Get-PlUserFolder -Name UserProfile
     if ($own) { $out.Add($own.TrimEnd('\')) }
     if (-not $script:Pl.IsAdmin) { return $out.ToArray() }
@@ -273,14 +273,14 @@ function Get-PlHidePsProfiles {
     #>
     $win = [Environment]::GetFolderPath('Windows')
     $names = @('profile.ps1', 'Microsoft.PowerShell_profile.ps1', 'Microsoft.PowerShellISE_profile.ps1', 'Microsoft.VSCode_profile.ps1')
-    $machine = New-Object System.Collections.Generic.List[string]
+    $machine = [System.Collections.Generic.List[string]]::new()
     $machine.Add((Join-Path $win 'System32\WindowsPowerShell\v1.0'))
     $machine.Add((Join-Path $win 'SysWOW64\WindowsPowerShell\v1.0'))
     $pf = Join-Path ([Environment]::GetFolderPath('ProgramFiles')) 'PowerShell'
     if (Test-PlOnDisk -Path $pf -Container) {
         foreach ($d in @(Get-ChildItem -LiteralPath $pf -Directory -Force -ErrorAction SilentlyContinue)) { $machine.Add($d.FullName) }
     }
-    $docs = New-Object System.Collections.Generic.List[string]
+    $docs = [System.Collections.Generic.List[string]]::new()
     $myDocs = Get-PlUserFolder -Name MyDocuments
     if ($myDocs) { $docs.Add($myDocs) }
     foreach ($p in @(Get-PlProfileDirs)) {
@@ -294,7 +294,7 @@ function Get-PlHidePsProfiles {
             if (-not $dup) { $docs.Add($d) }
         }
     }
-    $cands = New-Object System.Collections.Generic.List[object]
+    $cands = [System.Collections.Generic.List[object]]::new()
     foreach ($m in $machine) { foreach ($n in $names) { $cands.Add(@{ Path = (Join-Path $m $n); All = $true }) } }
     foreach ($d in $docs) { foreach ($sub in @('WindowsPowerShell', 'PowerShell')) { foreach ($n in $names) { $cands.Add(@{ Path = (Join-Path (Join-Path $d $sub) $n); All = $false }) } } }
     foreach ($c in $cands) {
@@ -696,7 +696,7 @@ function Get-PlSshKeyFiles {
     param($Settings, [string[]]$Profiles, [string]$ProgramData)
     $root = $ProgramData.TrimEnd('\')
     $seen = (New-PlMap)
-    $all = New-Object System.Collections.Generic.List[object]
+    $all = [System.Collections.Generic.List[object]]::new()
     $all.Add(@{ Path = ($root + '\ssh\administrators_authorized_keys'); Admin = $true })
     foreach ($p in $Profiles) { $all.Add(@{ Path = ($p.TrimEnd('\') + '\.ssh\authorized_keys'); Admin = $false }) }
     foreach ($s in @($Settings)) {
@@ -859,7 +859,7 @@ function Get-PlHideStreams {
         is Medium, and High in a Startup folder.
     #>
     $startup = @(Get-PlStartupFolders)
-    $dirs = New-Object System.Collections.Generic.List[string]
+    $dirs = [System.Collections.Generic.List[string]]::new()
     $lad = Get-PlUserFolder -Name LocalApplicationData
     $userTemp = ''
     if ($lad) { $userTemp = Join-Path $lad 'Temp' }
@@ -963,7 +963,7 @@ function Get-PlHideOffice {
         locations part (PERS-ASEP).
     #>
     $appdata = Get-PlUserFolder -Name ApplicationData
-    $folders = New-Object System.Collections.Generic.List[object]
+    $folders = [System.Collections.Generic.List[object]]::new()
     if ($appdata) {
         $folders.Add(@{ Dir = (Join-Path $appdata 'Microsoft\Word\STARTUP'); What = 'Word loads every template and add-in in this folder when it starts' })
         $folders.Add(@{ Dir = (Join-Path $appdata 'Microsoft\Excel\XLSTART'); What = 'Excel opens every workbook and add-in in this folder when it starts' })
@@ -1444,13 +1444,13 @@ function Get-PlHideRegistry {
     $sw = [System.Diagnostics.Stopwatch]::StartNew()
     $keys = 0
     $ctl = '[\x00-\x1F]'
-    $closed = New-Object System.Collections.Generic.List[string]
+    $closed = [System.Collections.Generic.List[string]]::new()
     $payloadKinds = @([Microsoft.Win32.RegistryValueKind]::String, [Microsoft.Win32.RegistryValueKind]::ExpandString, [Microsoft.Win32.RegistryValueKind]::Binary, [Microsoft.Win32.RegistryValueKind]::MultiString)
     foreach ($r in $roots) {
         $h = Open-PlRegKey -Path $r.Path
         try {
             if ($null -eq $h.Key) { continue }
-            $stack = New-Object System.Collections.Generic.Stack[object]
+            $stack = [System.Collections.Generic.Stack[object]]::new()
             $stack.Push(@{ Rel = ''; Depth = 0 })
             while ($stack.Count -gt 0) {
                 if ($sw.Elapsed.TotalSeconds -ge 30) {
@@ -1689,7 +1689,7 @@ function Get-PlPeHashes {
     #>
     param([string]$Path)
     $out = @{ Sha256 = ''; Auth = '' }
-    $len = (New-Object System.IO.FileInfo($Path)).Length
+    $len = [System.IO.FileInfo]::new($Path).Length
     if ($len -gt 268435456) { return $out }
     $b = [System.IO.File]::ReadAllBytes($Path)
     $sha = [System.Security.Cryptography.SHA256]::Create()

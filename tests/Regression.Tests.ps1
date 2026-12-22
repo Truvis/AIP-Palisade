@@ -288,7 +288,6 @@ Describe 'A path on another computer is rated and not opened (T1187)' {
         @{ Path = '\\srv\share\x.exe' }, @{ Path = '//srv/share/x.exe' }, @{ Path = '\\?\UNC\srv\share\x.exe' }, @{ Path = '\\?\GLOBALROOT\Device\Mup\srv\share\x.exe' }, @{ Path = '\/srv\share\x.exe' }
     ) {
         Mock Get-AuthenticodeSignature { throw 'opened' }
-        Mock New-Object { throw 'opened' } -ParameterFilter { $TypeName -eq 'System.IO.FileInfo' }
         Test-PlNetworkPath -Path $Path | Should -BeTrue
         Get-PlSigKey -Path $Path | Should -BeNullOrEmpty
         $s = Get-PlSignatureInfo -Path $Path

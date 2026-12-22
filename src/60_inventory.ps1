@@ -149,7 +149,13 @@ function Get-PlPathWeight {
         Path class.
     #>
     param([string]$Class)
-    foreach ($r in @((Get-PlRules).pathRules)) { if ([string]$r.cls -eq $Class) { return [int]$r.w } }
+    $m = $script:Pl.Cache['PathWeights']
+    if ($null -eq $m) {
+        $m = (New-PlMap)
+        foreach ($r in @((Get-PlRules).pathRules)) { if (-not $m.ContainsKey([string]$r.cls)) { $m[[string]$r.cls] = [int]$r.w } }
+        $script:Pl.Cache['PathWeights'] = $m
+    }
+    if ($m.ContainsKey($Class)) { return $m[$Class] }
     return 0
 }
 
@@ -237,7 +243,7 @@ function Get-PlRegexLiteralPrefix {
         elseif ($c -ceq ')') { $depth-- }
         elseif ($c -ceq '|' -and $depth -eq 0) { return '' }
     }
-    $sb = New-Object System.Text.StringBuilder
+    $sb = [System.Text.StringBuilder]::new()
     $i = 0
     while ($i -lt $p.Length) {
         $c = [string]$p[$i]
@@ -333,7 +339,7 @@ function ConvertTo-PlPlainPath {
         elseif ($rest -match '^[A-Za-z]:\\') { $p = $rest }
     }
     if ($p -notmatch '^[A-Za-z]:\\' -or $p -notmatch '\\\.{0,2}\\|\\\.{1,2}$') { return $p }
-    $keep = New-Object System.Collections.Generic.List[string]
+    $keep = [System.Collections.Generic.List[string]]::new()
     foreach ($seg in $p.Substring(3).Split('\')) {
         if ($seg -eq '' -or $seg -eq '.') { continue }
         if ($seg -eq '..') { if ($keep.Count -gt 0) { $keep.RemoveAt($keep.Count - 1) }; continue }
@@ -356,6 +362,8 @@ function Test-PlNetworkPath {
     #>
     param([string]$Path)
     if ([string]::IsNullOrEmpty($Path)) { return $false }
+    # No spelling of a path that begins with a drive letter is one of these (ConvertTo-PlPlainPath only shortens it).
+    if ($Path -match '^[A-Za-z]:') { return $false }
     return (ConvertTo-PlPlainPath -Path $Path).StartsWith('\\', [StringComparison]::Ordinal)
 }
 
@@ -475,7 +483,7 @@ function Test-PlAppAlias {
     param([string]$Path)
     if ($Path -notmatch '(?i)^[A-Z]:\\.+\\Microsoft\\WindowsApps\\(?:[^\\]+\\)?[^\\]+$') { return $false }
     try {
-        $f = New-Object System.IO.FileInfo($Path)
+        $f = [System.IO.FileInfo]::new($Path)
         if (([int]$f.Attributes -band [int][System.IO.FileAttributes]::ReparsePoint) -eq 0 -or $f.Length -ne 0) { return $false }
     }
     catch { return $false }
@@ -503,7 +511,7 @@ function Find-PlProgramOnPath {
     if (-not (Test-PlPathChars -Path $Name) -or $Name -match '[\\/:]') { return '' }
     $dirs = $script:Pl.Cache['PathFolders']
     if ($null -eq $dirs) {
-        $dirs = New-Object System.Collections.Generic.List[string]
+        $dirs = [System.Collections.Generic.List[string]]::new()
         foreach ($k in @('HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\Environment', 'HKCU\Environment')) {
             foreach ($d in ([string](Get-PlRegValue -Path $k -Name 'Path' -Default '' -Raw)).Split(';')) {
                 $x = Expand-PlEnv ($d.Trim().Trim('"').Trim())
@@ -699,15 +707,24 @@ function Get-PlSigKey {
     .DESCRIPTION
         Signature cache key: path plus size and last-write time, so a file replaced during a GUI session is
         verified again. $null when the file does not exist, and for a path that Palisade does not open
-        (Test-PlNetworkPath).
+        (Test-PlNetworkPath). While the inventory runs, a path is looked at once (1.32.0, see Get-PlInventory): the
+        file is asked for its size and time when its signature is verified ahead, and not again for each item.
     .PARAMETER Path
         File path.
     #>
     param([string]$Path)
-    if (-not (Test-PlPathChars -Path $Path) -or $Path -notmatch '^(?:[A-Za-z]:|[\\/])' -or (Test-PlNetworkPath -Path $Path)) { return $null }
-    try { $fi = New-Object System.IO.FileInfo($Path) } catch { return $null }
-    if (-not $fi.Exists) { return $null }
-    return ('{0}|{1}|{2}' -f $Path.ToLowerInvariant(), $fi.Length, $fi.LastWriteTimeUtc.Ticks)
+    $known = $script:Pl.Cache['InvSigKeys']
+    if ($null -ne $known -and $known.ContainsKey($Path)) { return $known[$Path] }
+    $key = $null
+    if ($Path -match '^(?:[A-Za-z]:|[\\/])' -and $Path -notmatch '[\x00-\x1F"<>|]' -and -not (Test-PlNetworkPath -Path $Path)) {
+        try {
+            $fi = [System.IO.FileInfo]::new($Path)
+            if ($fi.Exists) { $key = '{0}|{1}|{2}' -f $Path.ToLowerInvariant(), $fi.Length, $fi.LastWriteTimeUtc.Ticks }
+        }
+        catch { $key = $null }
+    }
+    if ($null -ne $known) { $known[$Path] = $key }
+    return $key
 }
 
 function Get-PlSignatureInfo {
@@ -770,7 +787,7 @@ function Invoke-PlSignaturePrefetch {
     $cache = $script:Pl.SigCache
     $keyOf = (New-PlMap)
     $seen = (New-PlMap)
-    $todo = New-Object System.Collections.Generic.List[string]
+    $todo = [System.Collections.Generic.List[string]]::new()
     foreach ($p in @($Paths)) {
         if (-not $p) { continue }
         $k = Get-PlSigKey -Path $p
@@ -782,7 +799,7 @@ function Invoke-PlSignaturePrefetch {
     if ($todo.Count -lt 24) { return }
     $threads = [Math]::Max(2, [Math]::Min(8, [Environment]::ProcessorCount))
     $pool = $null
-    $jobs = New-Object System.Collections.Generic.List[object]
+    $jobs = [System.Collections.Generic.List[object]]::new()
     try {
         $pool = [runspacefactory]::CreateRunspacePool(1, $threads)
         $pool.Open()
@@ -803,7 +820,7 @@ function Invoke-PlSignaturePrefetch {
         foreach ($j in $jobs) {
             while (-not $j.Handle.IsCompleted -and [DateTime]::UtcNow -lt $deadline -and -not (Test-PlStopRequested)) { [void]$j.Handle.AsyncWaitHandle.WaitOne(200) }
         }
-        $late = New-Object System.Collections.Generic.List[string]
+        $late = [System.Collections.Generic.List[string]]::new()
         foreach ($j in $jobs) {
             foreach ($o in @($j.Out.ReadAll())) {
                 $cache[$keyOf[[string]$o.Path]] = ConvertTo-PlSignatureInfo -Status ([string]$o.Status) -Subject ([string]$o.Subject) -IsOs ([bool]$o.IsOs) -Company ([string]$o.Company) -Failed ([bool]$o.Failed)
@@ -975,8 +992,12 @@ function Complete-PlInvItem {
         The inventory item to finalize.
     #>
     param($Item)
-    $band = Get-PlSeverityRank (Get-PlSeverityFromScore -Score $Item.Score)
-    if ($band -lt 1) { $band = 1 }
+    # The rank of a score is worked out once per scan: some 2,400 items share a few dozen scores.
+    $ranks = $script:Pl.Cache['ScoreRanks']
+    if ($null -eq $ranks) { $ranks = (New-PlMap); $script:Pl.Cache['ScoreRanks'] = $ranks }
+    $score = [int]$Item.Score
+    if (-not $ranks.ContainsKey($score)) { $ranks[$score] = [Math]::Max(1, [int](Get-PlSeverityRank (Get-PlSeverityFromScore -Score $score))) }
+    $band = $ranks[$score]
     $rank = [Math]::Max($band, [int]$Item.MinSevRank)
     $Item.SevRank = $rank
     $Item.Severity = $script:PlSevNames[$rank]
@@ -1001,7 +1022,9 @@ function Test-PlWindowsPlace {
         Its path class (Get-PlPathClass).
     #>
     param([string]$Path, [string]$Class)
-    $wp = (Get-PlRules).windowsPlaces
+    $rules = $script:Pl.Rules
+    if ($null -eq $rules) { $rules = Get-PlRules }
+    $wp = $rules.windowsPlaces
     if (@($wp.classes) -contains $Class) { return $true }
     return (Test-PlRegex -Text $Path -Pattern ([string]$wp.re))
 }
@@ -1027,6 +1050,33 @@ function Test-PlDefaultWindows {
     return (Test-PlWindowsPlace -Path ([string]$Item.Path) -Class ([string]$Item.PathClass))
 }
 
+function Get-PlPathFacts {
+    <#
+    .SYNOPSIS
+        Returns what scoring needs to know of a file, whatever item names it: signature, folder and their weights
+        (1.32.0).
+    .DESCRIPTION
+        @{ Sig; SigWeight; SigWhy; Stream; Class; Weight; Folder; Moved }. Stream: the path names an alternate data
+        stream. Moved: a program of Windows outside the folders Windows installs to (Test-PlWindowsPlace). While the
+        inventory runs, the answer for a path is kept (Get-PlInventory): half of the items of a scan are a file met
+        before, svchost.exe most of all.
+    .PARAMETER Path
+        The path, with a folder.
+    #>
+    param([string]$Path)
+    $known = $script:Pl.Cache['InvPathFacts']
+    if ($null -ne $known -and $known.ContainsKey($Path)) { return $known[$Path] }
+    $rules = Get-PlRules
+    $sig = Get-PlSignatureInfo -Path $Path
+    $cls = Get-PlPathClass -Path $Path
+    $f = @{ Sig = $sig; SigWeight = [int](Get-PlField $rules.sigWeights $sig.Origin 0); SigWhy = ''; Stream = ($Path -match '^[A-Za-z]:[^:]+:'); Class = $cls; Weight = [int](Get-PlPathWeight -Class $cls); Folder = ''; Moved = $false }
+    if ($f.SigWeight -gt 0) { $f.SigWhy = Get-PlOriginReason $sig.Origin -Status ([string]$sig.Status) }
+    if ($f.Weight -gt 0) { $f.Folder = Get-PlPathClassLabel $cls }
+    if ($sig.Origin -eq 'Windows') { $f.Moved = -not (Test-PlWindowsPlace -Path $Path -Class $cls) }
+    if ($null -ne $known) { $known[$Path] = $f }
+    return $f
+}
+
 function Measure-PlInvItem {
     <#
     .SYNOPSIS
@@ -1040,12 +1090,13 @@ function Measure-PlInvItem {
         Whether the item starts automatically, which raises its weight.
     #>
     param($Item, [switch]$Persistence)
-    $rules = Get-PlRules
+    $rules = $script:Pl.Rules
+    if ($null -eq $rules) { $rules = Get-PlRules }
     $path = [string]$Item.Path
     $alias = $false
     # A text direction control in a name, a path or a command line (ATT&CK T1036.002): what a grid or Explorer
     # shows then differs from what runs. Scored once, wherever it sits.
-    $bidi = Get-PlField $rules 'bidi'
+    $bidi = $rules.bidi
     if ($null -ne $bidi -and (Test-PlRegex -Text (([string]$Item.Name) + "`n" + $path + "`n" + ([string]$Item.Command)) -Pattern ([string]$bidi.re))) {
         Add-PlReason $Item ([int]$bidi.w) ([string]$bidi.why)
     }
@@ -1060,19 +1111,16 @@ function Measure-PlInvItem {
         }
     }
     if ($path -and $path.Contains('\')) {
-        $sig = Get-PlSignatureInfo -Path $path
-        $Item.Origin = $sig.Origin
-        $Item.Publisher = $sig.Signer
-        $Item.Company = $sig.Company
-        $w = [int](Get-PlField $rules.sigWeights $sig.Origin 0)
-        if ($w -gt 0) { Add-PlReason $Item $w (Get-PlOriginReason $sig.Origin -Status ([string]$sig.Status)) }
-        $ads = Get-PlField $rules 'ads'
-        if ($null -ne $ads -and $path -match '^[A-Za-z]:[^:]+:') { Add-PlReason $Item ([int]$ads.w) ([string]$ads.why) }
-        $cls = Get-PlPathClass -Path $path
-        $Item.PathClass = $cls
-        $pw = Get-PlPathWeight -Class $cls
-        if ($pw -gt 0) { Add-PlReason $Item $pw ('Runs from ' + (Get-PlPathClassLabel $cls)) }
-        if ($sig.Origin -eq 'Windows' -and -not (Test-PlWindowsPlace -Path $path -Class $cls)) {
+        $pf = Get-PlPathFacts -Path $path
+        $Item.Origin = $pf.Sig.Origin
+        $Item.Publisher = $pf.Sig.Signer
+        $Item.Company = $pf.Sig.Company
+        if ($pf.SigWeight -gt 0) { Add-PlReason $Item $pf.SigWeight $pf.SigWhy }
+        $ads = $rules.ads
+        if ($null -ne $ads -and $pf.Stream) { Add-PlReason $Item ([int]$ads.w) ([string]$ads.why) }
+        $Item.PathClass = $pf.Class
+        if ($pf.Weight -gt 0) { Add-PlReason $Item $pf.Weight ('Runs from ' + $pf.Folder) }
+        if ($pf.Moved) {
             $wp = $rules.windowsPlaces
             Add-PlReason $Item ([int]$wp.w) ([string]$wp.why)
         }
@@ -1347,8 +1395,8 @@ function Add-PlStarterActions {
     #>
     param([object[]]$Items)
     # Runs on the window's thread after every scan, over the whole list: foreach statements, not pipelines.
-    $procs = New-Object System.Collections.Generic.List[object]
-    $starters = New-Object System.Collections.Generic.List[object]
+    $procs = [System.Collections.Generic.List[object]]::new()
+    $starters = [System.Collections.Generic.List[object]]::new()
     foreach ($i in @($Items)) {
         if ($null -eq $i) { continue }
         $kind = [string]$i.Kind
@@ -1357,7 +1405,7 @@ function Add-PlStarterActions {
     }
     if ($procs.Count -eq 0) { return }
     $byPid = (New-PlMap); $byPath = (New-PlMap); $byCmd = (New-PlMap)
-    $add = { param($map, [string]$key, $item) if (-not $map.ContainsKey($key)) { $map[$key] = New-Object System.Collections.Generic.List[object] }; $map[$key].Add($item) }
+    $add = { param($map, [string]$key, $item) if (-not $map.ContainsKey($key)) { $map[$key] = [System.Collections.Generic.List[object]]::new() }; $map[$key].Add($item) }
     foreach ($i in $starters) {
         $kind = [string]$i.Kind
         $has = $false
@@ -1374,16 +1422,16 @@ function Add-PlStarterActions {
         }
     }
     foreach ($p in $procs) {
-        $own = New-Object System.Collections.Generic.List[object]
+        $own = [System.Collections.Generic.List[object]]::new()
         foreach ($a in @($p.Actions)) { if ($null -ne $a -and -not [bool](Get-PlField $a 'Starter' $false)) { $own.Add($a) } }
-        $from = New-Object System.Collections.Generic.List[object]
+        $from = [System.Collections.Generic.List[object]]::new()
         $procId = [string][int](Get-PlField $p 'ProcessId' 0)
         if ($byPid.ContainsKey($procId)) { $from.AddRange($byPid[$procId]) }
         $path = [string]$p.Path
         if ($path -and (Get-PlLeafName -Path $path) -notmatch $script:PlSharedHostRe -and $byPath.ContainsKey($path)) { $from.AddRange($byPath[$path]) }
         $ck = ConvertTo-PlCommandKey -Command ([string]$p.Command)
         if ($ck -and $byCmd.ContainsKey($ck)) { $from.AddRange($byCmd[$ck]) }
-        $acts = New-Object System.Collections.Generic.List[object]
+        $acts = [System.Collections.Generic.List[object]]::new()
         $seen = New-Object System.Collections.Generic.HashSet[string]
         foreach ($src in $from) {
             if (-not $seen.Add([string]$src.Id)) { continue }
@@ -1585,7 +1633,7 @@ function Get-PlInvServices {
         if ($it.NonDefault -and $it.Score -ge 15) { Add-PlFinding $it 'PERS-SERVICES' }
         $note = ''
         if (-not $it.NonDefault) { $note = 'This is a Windows component; disabling it can break features.' }
-        $acts = New-Object System.Collections.Generic.List[object]
+        $acts = [System.Collections.Generic.List[object]]::new()
         $t = [pscustomobject]@{ kind = 'Service'; name = $name }
         if ([string]$s.StartMode -ne 'Disabled') {
             $acts.Add([pscustomobject]@{ Label = 'Stop and disable service'; Target = $t; Desired = [pscustomobject]@{ Exists = $true; Start = 'Disabled'; Status = 'Stopped' }; CheckId = 'PERS-SERVICES'; Title = 'Disable service ' + $name; Note = $note })
@@ -1605,7 +1653,7 @@ function Get-PlInvServices {
     # A service installed after the service table was read is in the registry and not in the table, and the
     # service manager shows it: before 1.28.1 it was taken for a service its permissions hide, High. Listed by
     # Win32_Service now, it was installed during the scan, and the next scan judges it as any other.
-    $late = New-Object System.Collections.Generic.List[string]
+    $late = [System.Collections.Generic.List[string]]::new()
     foreach ($u in @(Get-PlUnlistedServices -Known (Get-PlServiceTable))) {
         $scm = Get-PlServiceManagerState -Name $u.Name
         if ($scm -eq 'Shown' -and (Test-PlServiceListedNow -Name $u.Name)) {
@@ -1756,7 +1804,7 @@ function Find-PlDriverStoreCopy {
                 try { $files = [IO.Directory]::GetFiles($dir, '*.sys') } catch { continue }
                 foreach ($f in $files) {
                     $n = [IO.Path]::GetFileName($f)
-                    if (-not $t.ContainsKey($n)) { $t[$n] = New-Object System.Collections.Generic.List[string] }
+                    if (-not $t.ContainsKey($n)) { $t[$n] = [System.Collections.Generic.List[string]]::new() }
                     $t[$n].Add($f)
                 }
             }
@@ -1937,7 +1985,7 @@ function Get-PlTaskFileCommand {
     $rel = ([string]$TaskPath).TrimStart('\')
     $file = Join-Path $Root $rel
     try {
-        $fi = New-Object System.IO.FileInfo($file)
+        $fi = [System.IO.FileInfo]::new($file)
         if (-not $fi.Exists -or $fi.Length -gt 1048576) { return '' }
         $xml = [System.IO.File]::ReadAllText($file)
     }
@@ -1970,7 +2018,7 @@ function Get-PlHiddenTaskItems {
         if ($script:Pl.IsAdmin) { Add-PlInvError -CheckIds @('PERS-TASKS') -Message 'The task registrations in the registry could not be opened, so tasks hidden from Task Scheduler were not looked for.' }
         return
     }
-    $stack = New-Object System.Collections.Generic.Stack[string]
+    $stack = [System.Collections.Generic.Stack[string]]::new()
     $stack.Push('')
     $count = 0
     $unread = 0
@@ -2422,7 +2470,7 @@ function Get-PlWatchedPlaces {
     #>
     param($Entry, [string]$Key, [int]$Limit = 2000)
     $mode = [string]$Entry.mode
-    $places = New-Object System.Collections.Generic.List[object]
+    $places = [System.Collections.Generic.List[object]]::new()
     $over = $false
     if ($mode -in @('value', 'values')) { $places.Add(@($Key, '')) }
     elseif ($mode -eq 'tree') {
@@ -2431,7 +2479,7 @@ function Get-PlWatchedPlaces {
         $places.Add(@($Key, ''))
         $level = @(, @($Key, ''))
         for ($d = 1; $d -le $depth -and $level.Length -gt 0; $d++) {
-            $next = New-Object System.Collections.Generic.List[object]
+            $next = [System.Collections.Generic.List[object]]::new()
             foreach ($node in $level) {
                 $subs = @(Get-PlRegSubKeyNames -Path ([string]$node[0]) | Select-Object -First ($Limit + 1))
                 if ($subs.Length -gt $Limit) { $over = $true }
@@ -2512,7 +2560,7 @@ function Split-PlWatchedList {
         The characters that separate elements.
     #>
     param($Data, [string]$Separators)
-    $out = New-Object System.Collections.Generic.List[string]
+    $out = [System.Collections.Generic.List[string]]::new()
     $seen = (New-PlMap)
     foreach ($d in @($Data)) {
         foreach ($part in ([string]$d).Split($Separators.ToCharArray())) {
@@ -2590,7 +2638,8 @@ function Get-PlWatchedContent {
     $packed = $Spec.Packed
     $onlyNamed = $Spec.OnlyNamed
     $nameSuffix = $Spec.NameSuffix
-    foreach ($v in @(Get-PlRegValues -Path $Path)) {
+    if ($onlyNamed) { $vals = @(Get-PlRegValues -Path $Path -Names $names) } else { $vals = @(Get-PlRegValues -Path $Path) }
+    foreach ($v in $vals) {
         $vn = [string]$v.Name
         if ($onlyNamed -and -not ($names -contains $vn)) { continue }
         if ($skipName -and (Test-PlRegex -Text $vn -Pattern $skipName)) { continue }
@@ -2622,7 +2671,7 @@ function Get-PlWatchedItems {
     #>
     $limit = 2000
     $readFor = $script:Pl.ReadFor
-    $work = New-Object System.Collections.Generic.List[object]
+    $work = [System.Collections.Generic.List[object]]::new()
     try {
         foreach ($e in @((Get-PlRules).asep)) {
             if ([string]$e.mode -eq 'special') { continue }
@@ -2892,7 +2941,7 @@ function Get-PlInvWmiSubscriptions {
                 $cmd = ('{0} {1} {2}' -f $c.ScriptingEngine, $c.ScriptFileName, $txt).Trim()
             }
             # A binding belongs to this consumer by name and by class: two classes can each have a consumer of one name.
-            $bound = New-Object System.Collections.Generic.List[string]
+            $bound = [System.Collections.Generic.List[string]]::new()
             foreach ($b in $bindings) {
                 $ref = Get-PlWmiRef -Ref (Get-PlField $b 'Consumer')
                 if (-not [string]::Equals([string]$ref.Name, $name, [StringComparison]::OrdinalIgnoreCase)) { continue }
@@ -3328,7 +3377,7 @@ function Get-PlInvPersistence {
         # file) has not been searched: that is an unanswered check, not "no password found".
         $txt = ''; $unread = ''
         try {
-            $len = (New-Object System.IO.FileInfo($p)).Length
+            $len = [System.IO.FileInfo]::new($p).Length
             if ($len -gt 4194304) { $unread = ('it is {0:N0} bytes, more than is read of an answer file' -f $len) }
             else { $txt = [System.IO.File]::ReadAllText($p) }
         }
@@ -3444,7 +3493,7 @@ function Get-PlInvPolicies {
         WOW6432Node path is the same key and is not read: before 1.16.0 every policy value was listed twice.
     #>
     $roots = @('HKLM\SOFTWARE\Policies', 'HKCU\SOFTWARE\Policies')
-    $queue = New-Object System.Collections.Generic.Queue[object]
+    $queue = [System.Collections.Generic.Queue[object]]::new()
     foreach ($r in $roots) { $queue.Enqueue(@($r, 0)) }
     $seen = 0
     while ($queue.Count -gt 0) {
@@ -3567,7 +3616,7 @@ function Get-PlInvNetwork {
             $it = New-PlInvItem -Kind 'Share' -Name $name -Path ([string]$s.Path) -Location ('\\' + $env:COMPUTERNAME + '\' + $name) -Detail ([string]$s.Description)
             $it.Origin = 'Share'
             $acc = @(Get-SmbShareAccess -Name $name -ErrorAction SilentlyContinue)
-            $txt = New-Object System.Collections.Generic.List[string]
+            $txt = [System.Collections.Generic.List[string]]::new()
             $worst = 'Low'
             foreach ($a in $acc) {
                 $txt.Add(('{0}: {1} {2}' -f $a.AccountName, $a.AccessControlType, $a.AccessRight))
@@ -3696,7 +3745,7 @@ function Get-PlEolFinding {
         if ($null -eq $m -or -not $m.Success) { continue }
         $end = [string](Get-PlField $e 'end' '')
         if (-not $end) {
-            $parts = New-Object System.Collections.Generic.List[string]
+            $parts = [System.Collections.Generic.List[string]]::new()
             for ($g = 1; $g -lt $m.Groups.Count; $g++) { $parts.Add([string]$m.Groups[$g].Value) }
             $end = [string](Get-PlField $e.ends ($parts -join '.') '')
         }
@@ -4060,10 +4109,10 @@ function Get-PlAuditCatalog {
         Title.
     #>
     $byName = (New-PlMap)
-    $list = New-Object System.Collections.Generic.List[object]
+    $list = [System.Collections.Generic.List[object]]::new()
     foreach ($row in $script:PlAuditSubcategories) {
         $p = ([string]$row).Split('|')
-        $e = [pscustomobject]@{ Guid = $p[0].ToUpperInvariant(); Category = $p[1]; Name = $p[2]; Events = (New-Object System.Collections.Generic.List[object]) }
+        $e = [pscustomobject]@{ Guid = $p[0].ToUpperInvariant(); Category = $p[1]; Name = $p[2]; Events = ([System.Collections.Generic.List[object]]::new()) }
         $byName[$p[2]] = $e
         $list.Add($e)
     }
@@ -4116,7 +4165,7 @@ function Get-PlInvAuditPolicy {
         $ids = @($s.Events | ForEach-Object { [string]$_.Id })
         if ($ids.Count -gt 0) { $it.ReasonList.Add('Events ' + ($ids -join ', ')) }
         else { $it.ReasonList.Add('Microsoft lists no events for this subcategory') }
-        $lines = New-Object System.Collections.Generic.List[string]
+        $lines = [System.Collections.Generic.List[string]]::new()
         $lines.Add(('Category {0}, subcategory GUID {1}. Records now: {2}. The events it writes to the Security log:' -f $s.Category, $s.Guid, $now))
         foreach ($e in $s.Events) {
             $m = ''
@@ -4185,7 +4234,7 @@ function Add-PlInvError {
     if ($null -eq $script:Pl.InvErrors) { $script:Pl.InvErrors = (New-PlMap) }
     foreach ($id in @($CheckIds)) {
         if (-not $id) { continue }
-        if (-not $script:Pl.InvErrors.ContainsKey($id)) { $script:Pl.InvErrors[$id] = New-Object System.Collections.Generic.List[string] }
+        if (-not $script:Pl.InvErrors.ContainsKey($id)) { $script:Pl.InvErrors[$id] = [System.Collections.Generic.List[string]]::new() }
         if (-not $script:Pl.InvErrors[$id].Contains($Message)) { $script:Pl.InvErrors[$id].Add($Message) }
     }
 }
@@ -4258,7 +4307,7 @@ function Add-PlInvNote {
     if ($null -eq $script:Pl.InvNotes) { $script:Pl.InvNotes = (New-PlMap) }
     foreach ($id in @($CheckIds)) {
         if (-not $id) { continue }
-        if (-not $script:Pl.InvNotes.ContainsKey($id)) { $script:Pl.InvNotes[$id] = New-Object System.Collections.Generic.List[string] }
+        if (-not $script:Pl.InvNotes.ContainsKey($id)) { $script:Pl.InvNotes[$id] = [System.Collections.Generic.List[string]]::new() }
         if (-not $script:Pl.InvNotes[$id].Contains($Message)) { $script:Pl.InvNotes[$id].Add($Message) }
     }
 }
@@ -4275,7 +4324,7 @@ function Get-PlOtherProfiles {
     $hive = ''
     if (-not (Test-PlNoUser)) { $hive = Get-PlUserHiveSid }
     $loaded = @(Get-PlRegSubKeyNames -Path 'HKU\')
-    $out = New-Object System.Collections.Generic.List[object]
+    $out = [System.Collections.Generic.List[object]]::new()
     foreach ($sid in @(Get-PlRegSubKeyNames -Path 'HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList')) {
         if ($sid -notmatch '^S-1-(?:5-21|12-1)-[0-9-]+$') { continue }
         if ([string]::Equals($sid, $hive, [StringComparison]::OrdinalIgnoreCase)) { continue }
@@ -4372,7 +4421,7 @@ function Get-PlInvCollectorsFor {
         Ids of inventory checks.
     #>
     param([string[]]$CheckIds)
-    $names = New-Object System.Collections.Generic.List[string]
+    $names = [System.Collections.Generic.List[string]]::new()
     foreach ($k in $script:PlInvFeeds.Keys) {
         foreach ($id in @($CheckIds)) {
             if (@($script:PlInvFeeds[$k]) -contains $id) { $names.Add([string]$k); break }
@@ -4410,7 +4459,11 @@ function Get-PlInventory {
     $script:Pl.InvNeedsAdmin = (New-PlMap)
     $script:Pl.SlowMatchMs = 0
     $script:Pl.Cache.Remove('FindingIndex')
-    $items = New-Object System.Collections.Generic.List[object]
+    # What is known of a file is kept while the inventory runs, and no longer: a re-check reads it anew. By the exact
+    # text of the path, so that no two spellings share an answer.
+    $script:Pl.Cache['InvSigKeys'] = [System.Collections.Hashtable]::new([System.StringComparer]::Ordinal)
+    $script:Pl.Cache['InvPathFacts'] = [System.Collections.Hashtable]::new([System.StringComparer]::Ordinal)
+    $items = [System.Collections.Generic.List[object]]::new()
     $n = 0
     foreach ($k in $collectors.Keys) {
         $n++
@@ -4463,6 +4516,8 @@ function Get-PlInventory {
         }
         Write-PlLog ('Inventory {0}: done in {1:N1}s' -f $k, $sw.Elapsed.TotalSeconds)
     }
+    $script:Pl.Cache.Remove('InvSigKeys')
+    $script:Pl.Cache.Remove('InvPathFacts')
     if (-not $Only -or $Only -contains 'Autoruns' -or $Only -contains 'Persistence') {
         try { Add-PlOtherUsersNote } catch { Write-PlLog ('The other profiles of this PC could not be listed: ' + $_.Exception.Message) 'Warn' }
     }

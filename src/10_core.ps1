@@ -14,7 +14,8 @@ function New-PlMap {
         that is filled with names from the system (services, registry values, files) would then keep one of two
         such entries and never list the other. PowerShell 7 already compares the way this map does.
     #>
-    return (New-Object System.Collections.Hashtable ([System.StringComparer]::OrdinalIgnoreCase))
+    # ::new(), not New-Object: 0.08 ms against 0.5 ms in Windows PowerShell 5.1, and a scan makes thousands (1.32.0).
+    return [System.Collections.Hashtable]::new([System.StringComparer]::OrdinalIgnoreCase)
 }
 
 function New-PlOrderedMap {
@@ -23,7 +24,7 @@ function New-PlOrderedMap {
         Returns an empty ordered dictionary whose keys are compared character by character, without regard to
         case (see New-PlMap); the counterpart of [ordered]@{}.
     #>
-    return (New-Object System.Collections.Specialized.OrderedDictionary ([System.StringComparer]::OrdinalIgnoreCase))
+    return [System.Collections.Specialized.OrderedDictionary]::new([System.StringComparer]::OrdinalIgnoreCase)
 }
 
 function Set-PlSafeCulture {
@@ -95,17 +96,18 @@ function Initialize-PlState {
         SigCache      = (New-PlMap)
         Catalog       = $null
         Rules         = $null
-        RegexCache    = (New-PlMap)
+        # Patterns are told apart by case: \s and \S are two patterns, and until 1.32.0 the second got the regex of the first.
+        RegexCache    = [System.Collections.Hashtable]::new([System.StringComparer]::Ordinal)
         RegexTimeouts = 0
         RegUnreadCount = 0
-        RegUnread     = (New-Object System.Collections.Generic.List[object])
+        RegUnread     = ([System.Collections.Generic.List[object]]::new())
         ReadFor       = $null
         SlowMatchMs   = 0
         InvErrors     = (New-PlMap)
         InvNotes      = (New-PlMap)
         InvNeedsAdmin = (New-PlMap)
         SnapshotUnread = (New-PlMap)
-        StartupNotes  = (New-Object System.Collections.Generic.List[string])
+        StartupNotes  = ([System.Collections.Generic.List[string]]::new())
         Utf8NoBom     = (New-Object System.Text.UTF8Encoding($false))
     }
     if ($isWin) { $script:Pl.IsAdmin = Test-PlAdmin }
@@ -332,7 +334,7 @@ function Get-PlUniqueStrings {
     #>
     param([object[]]$Values)
     $seen = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
-    $out = New-Object System.Collections.Generic.List[string]
+    $out = [System.Collections.Generic.List[string]]::new()
     foreach ($v in @($Values)) {
         $t = [string]$v
         if ($seen.Add($t)) { $out.Add($t) }
@@ -390,7 +392,12 @@ function Test-PlRegex {
     #>
     param([string]$Text, [string]$Pattern)
     if ($null -eq $Text) { $Text = '' }
-    try { return (Get-PlRegex -Pattern $Pattern).IsMatch($Text) }
+    try {
+        # The pattern is looked up here: a call of Get-PlRegex costs more than the match, and a scan asks some 15,000 times.
+        $re = $script:Pl.RegexCache[$Pattern]
+        if ($null -eq $re) { $re = Get-PlRegex -Pattern $Pattern }
+        return $re.IsMatch($Text)
+    }
     catch {
         if ($_.Exception.GetBaseException() -is [System.Text.RegularExpressions.RegexMatchTimeoutException]) {
             $script:Pl.RegexTimeouts = 1 + [int]$script:Pl.RegexTimeouts
@@ -491,12 +498,12 @@ function Export-PlCsv {
         File to write; the lines are returned when empty.
     #>
     param([object[]]$Rows, [string[]]$Columns, [string]$Path)
-    $lines = New-Object System.Collections.Generic.List[string]
+    $lines = [System.Collections.Generic.List[string]]::new()
     $lines.Add((@($Columns | ForEach-Object { '"' + ([string]$_).Replace('"', '""') + '"' }) -join ','))
-    $safe = New-Object System.Collections.Generic.List[object]
+    $safe = [System.Collections.Generic.List[object]]::new()
     foreach ($r in @($Rows)) {
         if ($null -eq $r) { continue }
-        $o = (New-PlOrderedMap)
+        $o = [System.Collections.Specialized.OrderedDictionary]::new([System.StringComparer]::OrdinalIgnoreCase)
         $dict = ($r -is [System.Collections.IDictionary])
         foreach ($c in $Columns) {
             $v = $null
@@ -641,7 +648,7 @@ function ConvertFrom-PlJToken {
         return [pscustomobject]$o
     }
     if ($Token -is [Newtonsoft.Json.Linq.JArray]) {
-        $list = New-Object System.Collections.Generic.List[object]
+        $list = [System.Collections.Generic.List[object]]::new()
         foreach ($i in $Token) { $list.Add((ConvertFrom-PlJToken -Token $i)) }
         return , $list.ToArray()
     }
@@ -712,7 +719,7 @@ function Expand-PlEnv {
         Text with %VARIABLE% references.
     #>
     param([string]$Text)
-    if ([string]::IsNullOrEmpty($Text)) { return $Text }
+    if ([string]::IsNullOrEmpty($Text) -or $Text.IndexOf('%', [StringComparison]::Ordinal) -lt 0) { return $Text }
     # 1.28.0: the folders of the user whose settings Palisade reads, not those of the account it runs as.
     return [Environment]::ExpandEnvironmentVariables((Expand-PlUserEnv -Text $Text))
 }
@@ -781,7 +788,13 @@ function Test-PlOnDisk {
         Test for a folder instead of a file.
     #>
     param([string]$Path, [switch]$Container)
-    if (-not (Test-PlPathChars -Path $Path)) { return $false }
+    if ([string]::IsNullOrEmpty($Path) -or $Path -match '[\x00-\x1F"<>|]') { return $false }
+    # A file .NET finds is one Test-Path finds, at a third of the time (1.32.0). The other way round is not certain
+    # (a file that Windows holds open, a name with a stream), so a file it does not find is asked for as before.
+    if ($Path -match '^[A-Za-z]:\\[^:]*$') {
+        if ($Container) { if ([System.IO.Directory]::Exists($Path)) { return $true } }
+        elseif ([System.IO.File]::Exists($Path)) { return $true }
+    }
     $type = 'Leaf'
     if ($Container) { $type = 'Container' }
     try { return [bool](Test-Path -LiteralPath $Path -PathType $type -ErrorAction Stop) } catch { return $false }
@@ -815,7 +828,7 @@ function ConvertTo-PlNativeArgument {
     param([string]$Text)
     if ($null -eq $Text) { $Text = '' }
     if ($Text.Length -gt 0 -and $Text.IndexOfAny([char[]]@([char]' ', [char]9, [char]10, [char]11, [char]13, [char]'"')) -lt 0) { return $Text }
-    $sb = New-Object System.Text.StringBuilder
+    $sb = [System.Text.StringBuilder]::new()
     [void]$sb.Append([char]'"')
     $slashes = 0
     foreach ($ch in $Text.ToCharArray()) {
@@ -869,7 +882,7 @@ function Start-PlNative {
     if (-not (Test-Path -LiteralPath $FilePath -PathType Leaf)) { throw "Tool not found: $FilePath" }
     $psi = New-Object System.Diagnostics.ProcessStartInfo
     $psi.FileName = $FilePath
-    $quoted = New-Object System.Collections.Generic.List[string]
+    $quoted = [System.Collections.Generic.List[string]]::new()
     foreach ($a in @($Arguments)) { $quoted.Add((ConvertTo-PlNativeArgument -Text ([string]$a))) }
     $psi.Arguments = ($quoted -join ' ')
     $psi.UseShellExecute = $false
@@ -1543,8 +1556,8 @@ function Test-PlUserTarget {
         The target definition: its kind plus the location fields of that kind.
     #>
     param($Target)
-    if ($null -eq $Target -or [string](Get-PlField $Target 'kind') -ne 'Registry') { return $false }
-    return ([string](Get-PlField $Target 'path') -match '^(?i)(?:HKCU|HKEY_CURRENT_USER):?\\')
+    if ($null -eq $Target -or [string]$Target.kind -ne 'Registry') { return $false }
+    return ([string]$Target.path -match '^(?i)(?:HKCU|HKEY_CURRENT_USER):?\\')
 }
 
 function Get-PlSearchTerms {
@@ -1561,7 +1574,7 @@ function Get-PlSearchTerms {
         What was typed.
     #>
     param([string]$Query)
-    $terms = New-Object System.Collections.Generic.List[string]
+    $terms = [System.Collections.Generic.List[string]]::new()
     if ([string]::IsNullOrWhiteSpace($Query)) { return [string[]]@() }
     foreach ($part in ($Query -split '[,;\t\r\n]+')) {
         $p = $part.Trim()
@@ -1606,8 +1619,8 @@ function Get-PlUserTargetSid {
         The target definition: its kind plus the location fields of that kind.
     #>
     param($Target)
-    if ($null -eq $Target -or [string](Get-PlField $Target 'kind') -ne 'Registry') { return '' }
-    $m = [regex]::Match([string](Get-PlField $Target 'path'), '^(?i)(?:HKU|HKEY_USERS):?\\(S-1-(?:5-21|12-1)(?:-\d+)+)\\')
+    if ($null -eq $Target -or [string]$Target.kind -ne 'Registry') { return '' }
+    $m = [regex]::Match([string]$Target.path, '^(?i)(?:HKU|HKEY_USERS):?\\(S-1-(?:5-21|12-1)(?:-\d+)+)\\')
     if ($m.Success) { return $m.Groups[1].Value.ToUpperInvariant() }
     return ''
 }
@@ -1683,7 +1696,7 @@ function Get-PlShellOwnerSids {
         Throws when the processes cannot be listed. A process that ends while it is asked, or whose account
         cannot be read, is left out.
     #>
-    $out = New-Object System.Collections.Generic.List[string]
+    $out = [System.Collections.Generic.List[string]]::new()
     foreach ($p in @(Get-CimInstance -ClassName Win32_Process -Filter "Name = 'explorer.exe'" -OperationTimeoutSec $script:PlCimTimeoutSec -ErrorAction Stop)) {
         $o = $null
         try { $o = Invoke-CimMethod -InputObject $p -MethodName GetOwnerSid -OperationTimeoutSec $script:PlCimTimeoutSec -ErrorAction Stop } catch { continue }
@@ -1712,7 +1725,7 @@ function Get-PlOtherUserSids {
             if (-not (Test-PlNoUser)) { $mine = Get-PlUserHiveSid }
             $loaded = (New-PlMap)
             foreach ($n in @(Get-PlRegSubKeyNames -Path 'HKU\')) { $loaded[[string]$n] = $true }
-            $found = New-Object System.Collections.Generic.List[string]
+            $found = [System.Collections.Generic.List[string]]::new()
             $owners = @()
             # Logged once: the list is kept, empty, for the rest of the scan.
             try { $owners = @(Get-PlShellOwnerSids) }

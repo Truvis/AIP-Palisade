@@ -938,7 +938,7 @@ The fourteen Pester suites run the real PowerShell code:
 - `tests/Combinations.Tests.ps1` takes every check and toggle through plan, apply, verify, journal, restore and replay against an in-memory provider, so it changes nothing and runs on any OS.
 - `tests/Cli.Tests.ps1`, `tests/Sequences.Tests.ps1`, `tests/Text.Tests.ps1`, `tests/Items.Tests.ps1`, `tests/Watched.Tests.ps1`, `tests/Software.Tests.ps1` and `tests/Actions.Tests.ps1` replay the corpora of the harnesses. `tests/Items.Tests.ps1` also builds, on Windows and without showing them, the main window with its wiring, the details window for a row of every outcome, the context menu, and the About window.
 - `tests/Reports.Tests.ps1` covers the parts and the five formats of a report and the reports from the command line, `tests/Hiding.Tests.ps1` what each hiding place judges, and with the PC's own data what it reads here, and `tests/Detections.Tests.ps1` the detections of 1.19.0 and 1.20.0, among them `PERS-DRIFT`.
-- `tests/Protection.Tests.ps1` covers how Palisade protects itself (the module path, the data folder, change files, the installer), and `tests/Regression.Tests.ps1` one block for each fault fixed in 1.32.0.
+- `tests/Protection.Tests.ps1` covers how Palisade protects itself (the module path, the data folder, change files, the installer), `tests/Regression.Tests.ps1` one block for each fault fixed in 1.32.0, and `tests/Speed.Tests.ps1` that the shorter ways through a scan of 1.32.0 answer as the longer ones do.
 
 `tests/Measure-Palisade.ps1` times the engine on a real machine and changes nothing; `-Live` prints how long each step takes.
 
@@ -1138,7 +1138,8 @@ tests/                     corpus.json, make_variants.py, test_rules.py, combo_h
                            text_harness.py, item_harness.py, asep_harness.py, soft_harness.py, action_harness.py (Python);
                            Palisade.Tests.ps1, Combinations.Tests.ps1, Cli.Tests.ps1, Sequences.Tests.ps1, Text.Tests.ps1,
                            Items.Tests.ps1, Watched.Tests.ps1, Software.Tests.ps1, Actions.Tests.ps1, Reports.Tests.ps1,
-                           Hiding.Tests.ps1, Detections.Tests.ps1, Protection.Tests.ps1, Regression.Tests.ps1 (Pester 5);
+                           Hiding.Tests.ps1, Detections.Tests.ps1, Protection.Tests.ps1, Regression.Tests.ps1, Speed.Tests.ps1
+                           (Pester 5);
                            cli_corpus.json, seq_corpus.json, text_corpus.json, item_corpus.json, asep_corpus.json,
                            soft_corpus.json, action_corpus.json (written by the harnesses, replayed by the suites);
                            psbugs_seeds.ps1, Measure-Palisade.ps1 (timing, read-only)

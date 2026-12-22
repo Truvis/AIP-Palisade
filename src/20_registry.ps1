@@ -48,12 +48,18 @@ function Open-PlRegBase {
     throw "Unsupported registry hive '$Hive'."
 }
 
+# The hives opened so far. A hive is one of the handles Windows keeps for every process (OpenBaseKey opens nothing,
+# and closing it does nothing), so one object per hive serves every read of a scan, some 10,000 of them (1.32.0).
+$script:PlRegBases = [System.Collections.Hashtable]::new([System.StringComparer]::Ordinal)
+
 function Open-PlRegKey {
     <#
     .SYNOPSIS
         Opens a registry key for reading or writing, optionally creating it.
     .DESCRIPTION
-        Returns @{ Base; Key; Own }. Key is $null when the subkey does not exist (and -Create not given).
+        Returns @{ Base; Key; Own }. Key is $null when the subkey does not exist (and -Create not given). A path
+        written HKLM\... or HKCU\..., as nearly every one is, is taken apart here as Resolve-PlRegPath does it: three
+        function calls per read were a tenth of the time of a scan in Windows PowerShell 5.1 (1.32.0).
     .PARAMETER Path
         Registry key path.
     .PARAMETER Writable
@@ -62,33 +68,43 @@ function Open-PlRegKey {
         Create the key when it is missing.
     #>
     param([string]$Path, [switch]$Writable, [switch]$Create)
-    $r = Resolve-PlRegPath -Path $Path
-    $base = Open-PlRegBase -Hive $r.Hive
-    if ([string]::IsNullOrEmpty($r.SubKey)) { return @{ Base = $base; Key = $base; Own = $false } }
-    if ($Create -and $r.Hive -eq 'HKU') {
+    if ($Path.StartsWith('HKLM\', [StringComparison]::Ordinal)) { $hive = 'HKLM'; $sub = $Path.TrimEnd().Substring(5).Trim('\') }
+    elseif (-not $script:Pl.TargetUserSid -and $Path.StartsWith('HKCU\', [StringComparison]::Ordinal)) { $hive = 'HKCU'; $sub = $Path.TrimEnd().Substring(5).Trim('\') }
+    else {
+        $r = Resolve-PlRegPath -Path $Path
+        $hive = [string]$r.Hive; $sub = [string]$r.SubKey
+    }
+    $base = $script:PlRegBases[$hive]
+    if ($null -eq $base) {
+        $base = Open-PlRegBase -Hive $hive
+        $script:PlRegBases[$hive] = $base
+    }
+    if ($sub.Length -eq 0) { return @{ Base = $base; Key = $base; Own = $false } }
+    if ($Create -and $hive -eq 'HKU') {
         # 1.29.0: the hive of a person is there only while they are signed in. Palisade never creates one.
-        $top = $r.SubKey.Split('\')[0]
+        $top = $sub.Split('\')[0]
         $hk = $null
         try { $hk = $base.OpenSubKey($top) } catch { $hk = $null }
-        if ($null -eq $hk) { $base.Dispose(); throw ('HKU\{0} is not loaded: the person it belongs to is not signed in now.' -f $top) }
+        if ($null -eq $hk) { throw ('HKU\{0} is not loaded: the person it belongs to is not signed in now.' -f $top) }
         $hk.Close()
     }
-    if ($Create) { $key = $base.CreateSubKey($r.SubKey) }
-    else { $key = $base.OpenSubKey($r.SubKey, [bool]$Writable) }
+    if ($Create) { $key = $base.CreateSubKey($sub) }
+    else { $key = $base.OpenSubKey($sub, [bool]$Writable) }
     return @{ Base = $base; Key = $key; Own = $true }
 }
 
 function Close-PlRegKey {
     <#
     .SYNOPSIS
-        Closes the key and hive handles that Open-PlRegKey returned.
+        Closes the key that Open-PlRegKey returned. The hive stays open for the next read.
+    .DESCRIPTION
+        The functions that read run thousands of times per scan and close the key themselves, in the same way.
     .PARAMETER Handle
         The object Open-PlRegKey returned.
     #>
     param([hashtable]$Handle)
     if ($null -eq $Handle) { return }
     if ($Handle.Own -and $null -ne $Handle.Key) { $Handle.Key.Close() }
-    if ($null -ne $Handle.Base) { $Handle.Base.Close() }
 }
 
 function ConvertTo-PlRegData {
@@ -158,16 +174,17 @@ function Get-PlRegState {
     #>
     param([string]$Path, [string]$Name)
     $h = Open-PlRegKey -Path $Path
+    $key = $h.Key
     try {
-        if ($null -eq $h.Key) { return [pscustomobject]@{ Exists = $false; KeyExists = $false; Type = $null; Data = $null } }
+        if ($null -eq $key) { return [pscustomobject]@{ Exists = $false; KeyExists = $false; Type = $null; Data = $null } }
         $found = $false
-        foreach ($n in $h.Key.GetValueNames()) { if ([string]::Equals($n, $Name, [StringComparison]::OrdinalIgnoreCase)) { $found = $true; break } }
+        foreach ($n in $key.GetValueNames()) { if ([string]::Equals($n, $Name, [StringComparison]::OrdinalIgnoreCase)) { $found = $true; break } }
         if (-not $found) { return [pscustomobject]@{ Exists = $false; KeyExists = $true; Type = $null; Data = $null } }
-        $kind = $h.Key.GetValueKind($Name).ToString()
-        $raw = $h.Key.GetValue($Name, $null, [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
+        $kind = $key.GetValueKind($Name).ToString()
+        $raw = $key.GetValue($Name, $null, [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
         return [pscustomobject]@{ Exists = $true; KeyExists = $true; Type = $kind; Data = (ConvertTo-PlRegData -Type $kind -Data $raw) }
     }
-    finally { Close-PlRegKey -Handle $h }
+    finally { if ($h.Own -and $null -ne $key) { $key.Close() } }
 }
 
 function Set-PlRegState {
@@ -256,7 +273,7 @@ function Get-PlRegUnreadSince {
     $total = [int]$script:Pl.RegUnreadCount - $Since
     if ($total -le 0) { return '' }
     $keys = New-Object System.Collections.Generic.HashSet[string]([StringComparer]::OrdinalIgnoreCase)
-    $shown = New-Object System.Collections.Generic.List[string]
+    $shown = [System.Collections.Generic.List[string]]::new()
     $kept = 0
     foreach ($e in $script:Pl.RegUnread) {
         if ([int]$e.N -le $Since) { continue }
@@ -294,15 +311,16 @@ function Get-PlRegValue {
     param([string]$Path, [string]$Name, $Default = $null, [switch]$Raw)
     try {
         $h = Open-PlRegKey -Path $Path
+        $key = $h.Key
+        if ($null -eq $key) { return $Default }
         try {
-            if ($null -eq $h.Key) { return $Default }
             $opt = [Microsoft.Win32.RegistryValueOptions]::None
             if ($Raw) { $opt = [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames }
-            $v = $h.Key.GetValue($Name, $null, $opt)
+            $v = $key.GetValue($Name, $null, $opt)
             if ($null -eq $v) { return $Default }
             return $v
         }
-        finally { Close-PlRegKey -Handle $h }
+        finally { if ($h.Own) { $key.Close() } }
     }
     catch { Add-PlRegUnread -Path $Path -ErrorRecord $_; return $Default }
 }
@@ -317,11 +335,10 @@ function Get-PlRegSubKeyNames {
     param([string]$Path)
     try {
         $h = Open-PlRegKey -Path $Path
-        try {
-            if ($null -eq $h.Key) { return }
-            foreach ($n in $h.Key.GetSubKeyNames()) { $n }
-        }
-        finally { Close-PlRegKey -Handle $h }
+        $key = $h.Key
+        if ($null -eq $key) { return }
+        try { foreach ($n in $key.GetSubKeyNames()) { $n } }
+        finally { if ($h.Own) { $key.Close() } }
     }
     catch { Add-PlRegUnread -Path $Path -ErrorRecord $_; return }
 }
@@ -337,18 +354,28 @@ function Get-PlRegValues {
         A value whose data does not fit its type (a REG_DWORD of three bytes, which any program can write in a key
         of its own user) is listed as Unknown with its bytes, and the values after it are read as always. Before
         1.32.0 it ended the list, so one such value hid every later entry of a Run key.
+        With -Names only those values are read, and a value under another name does not make the key count as not
+        fully read (1.32.0): a startup location is one value in a key that can hold twenty others, as the key of a
+        service does.
     .PARAMETER Path
         Registry key path.
+    .PARAMETER Names
+        Names of the values to read, compared as -contains compares them; every value when it is not given.
     #>
-    param([string]$Path)
+    param([string]$Path, [string[]]$Names)
+    $all = -not $PSBoundParameters.ContainsKey('Names')
     try {
         $h = Open-PlRegKey -Path $Path
+        $key = $h.Key
+        if ($null -eq $key) { return }
         try {
-            if ($null -eq $h.Key) { return }
-            foreach ($n in $h.Key.GetValueNames()) {
-                $kind = $h.Key.GetValueKind($n).ToString()
-                $raw = $h.Key.GetValue($n, $null, [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
-                $exp = $h.Key.GetValue($n, $null)
+            foreach ($n in $key.GetValueNames()) {
+                if (-not $all -and $Names -notcontains $n) { continue }
+                $kind = $key.GetValueKind($n).ToString()
+                $raw = $key.GetValue($n, $null, [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
+                # Windows expands the data of a REG_EXPAND_SZ value only.
+                $exp = $raw
+                if ($kind -eq 'ExpandString') { $exp = $key.GetValue($n, $null) }
                 if ($kind -eq 'String' -or $kind -eq 'ExpandString') { $data = [string]$raw }
                 elseif ($kind -eq 'DWord' -and $raw -is [int]) { $data = $raw }
                 else {
@@ -364,7 +391,7 @@ function Get-PlRegValues {
                 [pscustomobject]@{ Name = $n; Type = $kind; Data = $data; Expanded = $exp }
             }
         }
-        finally { Close-PlRegKey -Handle $h }
+        finally { if ($h.Own) { $key.Close() } }
     }
     catch { Add-PlRegUnread -Path $Path -ErrorRecord $_; return }
 }
@@ -379,7 +406,9 @@ function Test-PlRegKey {
     param([string]$Path)
     try {
         $h = Open-PlRegKey -Path $Path
-        try { return ($null -ne $h.Key) } finally { Close-PlRegKey -Handle $h }
+        $key = $h.Key
+        try { return ($null -ne $key) }
+        finally { if ($h.Own -and $null -ne $key) { $key.Close() } }
     }
     catch { Add-PlRegUnread -Path $Path -ErrorRecord $_; return $false }
 }

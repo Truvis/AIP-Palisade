@@ -126,9 +126,9 @@ function Get-PlBaselineCompliance {
     $pass = 0; $total = 0
     foreach ($r in @($Results)) {
         foreach ($row in @($r.Targets)) {
-            $k = [string](Get-PlField $row 'Key')
+            $k = [string]$row.Key
             if (-not $k -or -not $keys.ContainsKey($k) -or $null -ne $keys[$k]) { continue }
-            $keys[$k] = [string](Get-PlField $row 'Status')
+            $keys[$k] = [string]$row.Status
         }
     }
     foreach ($k in @($keys.Keys)) {
@@ -173,7 +173,7 @@ function Get-PlReportParts {
     .DESCRIPTION
         Pure. Each part has Id (the category id, or the collector's name), Name and Group: Checks or Inventory.
     #>
-    $out = New-Object System.Collections.Generic.List[object]
+    $out = [System.Collections.Generic.List[object]]::new()
     foreach ($c in @((Get-PlCatalog).categories)) { $out.Add([pscustomobject]@{ Id = [string]$c.id; Name = [string]$c.name; Group = 'Checks' }) }
     foreach ($k in $script:PlReportAreas.Keys) { $out.Add([pscustomobject]@{ Id = [string]$k; Name = [string]$script:PlReportAreas[$k]; Group = 'Inventory' }) }
     return $out.ToArray()
@@ -208,7 +208,7 @@ function Resolve-PlReportScope {
     $parts = @(Get-PlReportParts)
     $keys = (New-PlMap)
     foreach ($p in $parts) { $keys[(ConvertTo-PlReportKey -Text $p.Id)] = $true; $keys[(ConvertTo-PlReportKey -Text $p.Name)] = $true }
-    $flat = New-Object System.Collections.Generic.List[string]
+    $flat = [System.Collections.Generic.List[string]]::new()
     foreach ($n in @($Names)) {
         $whole = ([string]$n).Trim()
         if (-not $whole) { continue }
@@ -216,7 +216,7 @@ function Resolve-PlReportScope {
         foreach ($piece in $whole.Split(',')) { if ($piece.Trim()) { $flat.Add($piece.Trim()) } }
     }
     $want = (New-PlMap)
-    $unknown = New-Object System.Collections.Generic.List[string]
+    $unknown = [System.Collections.Generic.List[string]]::new()
     $full = ($flat.Count -eq 0)
     foreach ($n in $flat) {
         $k = ConvertTo-PlReportKey -Text $n
@@ -235,9 +235,9 @@ function Resolve-PlReportScope {
         if ($null -eq $hit) { $unknown.Add($n); continue }
         $want[$hit.Group + '|' + $hit.Id] = $true
     }
-    $cats = New-Object System.Collections.Generic.List[string]
-    $areas = New-Object System.Collections.Generic.List[string]
-    $shown = New-Object System.Collections.Generic.List[string]
+    $cats = [System.Collections.Generic.List[string]]::new()
+    $areas = [System.Collections.Generic.List[string]]::new()
+    $shown = [System.Collections.Generic.List[string]]::new()
     foreach ($p in $parts) {
         if (-not $full -and -not $want.ContainsKey($p.Group + '|' + $p.Id)) { continue }
         if ($p.Group -eq 'Checks') { $cats.Add($p.Id) } else { $areas.Add($p.Id) }
@@ -263,7 +263,7 @@ function Resolve-PlReportFormats {
     param([string[]]$Names)
     $alias = @{ HTM = 'Html'; MD = 'Markdown'; TXT = 'Text' }
     $want = (New-PlMap)
-    $unknown = New-Object System.Collections.Generic.List[string]
+    $unknown = [System.Collections.Generic.List[string]]::new()
     $any = $false
     foreach ($n in @($Names)) {
         foreach ($piece in ([string]$n).Split(',')) {
@@ -277,7 +277,7 @@ function Resolve-PlReportFormats {
             if ($hit) { $want[$hit] = $true } else { $unknown.Add($t) }
         }
     }
-    $out = New-Object System.Collections.Generic.List[string]
+    $out = [System.Collections.Generic.List[string]]::new()
     if (-not $any) { foreach ($f in $script:PlReportDefaultFormats) { $out.Add([string]$f) } }
     else { foreach ($f in $script:PlReportFormats.Keys) { if ($want.ContainsKey([string]$f)) { $out.Add([string]$f) } } }
     return [pscustomobject]@{ Formats = $out.ToArray(); Unknown = $unknown.ToArray() }
@@ -300,13 +300,13 @@ function Get-PlReportScanPlan {
     param($Scope, [string[]]$CheckIds)
     $named = @($CheckIds | Where-Object { $_ })
     if ($Scope.Full) { return [pscustomobject]@{ CheckIds = $named; Collectors = $null } }
-    $ids = New-Object System.Collections.Generic.List[string]
+    $ids = [System.Collections.Generic.List[string]]::new()
     foreach ($c in @((Get-PlCatalog).checks)) {
         if (@($Scope.Categories) -notcontains [string]$c.cat) { continue }
         if ($named.Count -gt 0 -and $named -notcontains [string]$c.id) { continue }
         $ids.Add([string]$c.id)
     }
-    $cols = New-Object System.Collections.Generic.List[string]
+    $cols = [System.Collections.Generic.List[string]]::new()
     foreach ($k in $script:PlInvFeeds.Keys) {
         $feeds = $false
         foreach ($id in @($script:PlInvFeeds[$k])) { if ($ids.Contains([string]$id)) { $feeds = $true; break } }
@@ -360,7 +360,7 @@ function Get-PlReportAuditRows {
         $cat = ([string]$i.Location) -replace '^Audit policy\\', ''
         $guid = ''; $events = @()
         if ($null -ne $s) { $cat = [string]$s.Category; $guid = [string]$s.Guid; $events = @($s.Events) }
-        $ids = New-Object System.Collections.Generic.List[string]
+        $ids = [System.Collections.Generic.List[string]]::new()
         foreach ($e in $events) { $ids.Add([string]$e.Id) }
         [pscustomobject]@{
             Category    = $cat
@@ -430,6 +430,9 @@ function Get-PlReportFacts {
     }
 }
 
+# Any character or text that ConvertTo-PlMdText changes.
+$script:PlMdSpecialRe = [regex]::new(('[&<>\\`*_\[\]|#!~\r\n]|://|(?i:www)\.|' + $script:PlHiddenTextRe.ToString()), [System.Text.RegularExpressions.RegexOptions]::CultureInvariant)
+
 function ConvertTo-PlMdText {
     <#
     .SYNOPSIS
@@ -444,7 +447,10 @@ function ConvertTo-PlMdText {
     #>
     param($Text)
     if ($null -eq $Text) { return '' }
-    $t = ConvertTo-PlVisibleText -Text ([string]$Text) -KeepLines
+    $t = [string]$Text
+    # Most cells need nothing: one test here instead of a call and five replacements for each of some ten thousand.
+    if (-not $script:PlMdSpecialRe.IsMatch($t)) { return $t }
+    $t = ConvertTo-PlVisibleText -Text $t -KeepLines
     $t = $t.Replace('&', '&amp;').Replace('<', '&lt;').Replace('>', '&gt;')
     $t = [regex]::Replace($t, '([\\`*_\[\]|#!~])', '\$1')
     # An address in a value becomes a link by itself in many viewers, and a command line in a report may name the
@@ -478,7 +484,7 @@ function ConvertTo-PlReportMarkdown {
     $f = Get-PlReportFacts -Scan $Scan
     $results = @($Scan.Results | Sort-Object -Property 'StatusRank', @{ Expression = 'SevRank'; Descending = $true }, 'Id')
     $inv = @($Scan.Inventory | Where-Object { $null -ne $_ })
-    $L = New-Object System.Collections.Generic.List[string]
+    $L = [System.Collections.Generic.List[string]]::new()
     $L.Add('# Palisade security report: ' + (ConvertTo-PlMdText $f.Computer)); $L.Add('')
     $L.Add('| | |'); $L.Add('|---|---|')
     $L.Add('| Computer | ' + (ConvertTo-PlMdText $f.Computer) + ' |')
@@ -495,7 +501,7 @@ function ConvertTo-PlReportMarkdown {
     if ($results.Count -gt 0) {
         $L.Add('| ' + (ConvertTo-PlMdText $f.ScoreName) + ' | ' + (@($c.Keys) -join ' | ') + ' |')
         $L.Add('|---' + ('|---' * @($c.Keys).Count) + '|')
-        $vals = New-Object System.Collections.Generic.List[string]
+        $vals = [System.Collections.Generic.List[string]]::new()
         foreach ($k in $c.Keys) { $vals.Add([string]$c[$k]) }
         $L.Add('| ' + $f.Score + ' | ' + ($vals -join ' | ') + ' |'); $L.Add('')
     }
@@ -589,7 +595,7 @@ function ConvertTo-PlReportText {
     $f = Get-PlReportFacts -Scan $Scan
     $results = @($Scan.Results | Sort-Object -Property 'StatusRank', @{ Expression = 'SevRank'; Descending = $true }, 'Id')
     $inv = @($Scan.Inventory | Where-Object { $null -ne $_ })
-    $L = New-Object System.Collections.Generic.List[string]
+    $L = [System.Collections.Generic.List[string]]::new()
     $title = 'PALISADE SECURITY REPORT'
     $L.Add($title); $L.Add(('=' * $title.Length))
     $L.Add('Computer:   ' + (ConvertTo-PlVisibleText -Text $f.Computer))
@@ -605,7 +611,7 @@ function ConvertTo-PlReportText {
     $L.Add('SUMMARY'); $L.Add('-------')
     if ($results.Count -gt 0) {
         $L.Add(('{0}: {1}' -f $f.ScoreName, $f.Score))
-        $vals = New-Object System.Collections.Generic.List[string]
+        $vals = [System.Collections.Generic.List[string]]::new()
         foreach ($k in $c.Keys) { $vals.Add(('{0} {1}' -f $k, $c[$k])) }
         $L.Add(($vals -join ' | '))
     }
@@ -698,7 +704,7 @@ function Export-PlReport {
     $fmts = @($Formats | Where-Object { $_ })
     if ($fmts.Count -eq 0) { $fmts = $script:PlReportDefaultFormats }
     $sel = Select-PlReportScan -Scan $Scan -Scope $Scope
-    $written = New-Object System.Collections.Generic.List[string]
+    $written = [System.Collections.Generic.List[string]]::new()
     foreach ($k in $script:PlReportFormats.Keys) {
         $asked = $false
         foreach ($x in $fmts) { if ([string]::Equals([string]$x, [string]$k, [StringComparison]::OrdinalIgnoreCase)) { $asked = $true } }
@@ -783,7 +789,7 @@ function Export-PlScanReport {
     }
     $os = $Scan.Os
     $counts = Get-PlScanCounts -Results $results
-    $sb = New-Object System.Text.StringBuilder
+    $sb = [System.Text.StringBuilder]::new()
     [void]$sb.Append('<!DOCTYPE html><html><head><meta charset="utf-8"><title>Palisade report - ' + (ConvertTo-PlHtml $os.ComputerName) + '</title><style>' + (Get-PlReportCss) + '</style></head><body>')
     [void]$sb.Append('<header><h1>Palisade security posture report</h1><div>' + (ConvertTo-PlHtml ('{0} | {1} {2} build {3}.{4} | {5} | scanned {6:yyyy-MM-dd HH:mm} | Palisade {7}' -f $os.ComputerName, $os.Caption, $os.DisplayVersion, $os.Build, $os.Ubr, $os.CurrentUser, $Scan.Started, $script:PlVersion)) + '</div></header><main>')
     if (-not $Scan.IsAdmin) { [void]$sb.Append('<p><b>Note:</b> this scan ran without elevation; checks marked NeedsAdmin were not evaluated and the inventory is partial.</p>') }
@@ -886,7 +892,7 @@ function New-PlChangeReport {
         Report title.
     #>
     param([object[]]$Records, [string]$Path, [string]$Title = 'Palisade change report')
-    $sb = New-Object System.Text.StringBuilder
+    $sb = [System.Text.StringBuilder]::new()
     $first = $null
     if (@($Records).Count -gt 0) { $first = $Records[0].Entry }
     $sub = ''
@@ -918,7 +924,7 @@ function Export-PlChangeCsv {
     #>
     param([object[]]$Records, [string]$Path)
     $cols = @('TimeUtc', 'Computer', 'User', 'Batch', 'Action', 'Source', 'CheckId', 'Title', 'Kind', 'Setting', 'Before', 'Requested', 'ReadBack', 'Result', 'Message', 'Reboot', 'Reversible', 'EntryId')
-    $rows = New-Object System.Collections.Generic.List[object]
+    $rows = [System.Collections.Generic.List[object]]::new()
     foreach ($r in @($Records)) {
         if ($null -eq $r) { continue }
         $e = $r.Entry
@@ -980,7 +986,7 @@ function Export-PlCatalog {
         Export-PlCsv -Rows @($rows) -Columns $cols -Path $Path
         return
     }
-    $sb = New-Object System.Text.StringBuilder
+    $sb = [System.Text.StringBuilder]::new()
     [void]$sb.AppendLine('# Palisade risk catalog')
     [void]$sb.AppendLine('')
     [void]$sb.AppendLine(('Palisade {0}. {1} checks across {2} categories. Severity reflects the risk of the insecure state; Impact reflects the likelihood that the recommended setting breaks something. Technique IDs are validated against MITRE Enterprise ATT&CK v{3}.' -f $script:PlVersion, $checks.Count, @($cat.categories).Count, [string]$cat.attackVersion))
@@ -1204,7 +1210,7 @@ function Get-PlAboutText {
         [pscustomobject]@{ K = 'Reports'; V = [string]$Info.Reports }
         [pscustomobject]@{ K = 'Log'; V = [string]$Info.Log }
     )
-    $sb = New-Object System.Text.StringBuilder
+    $sb = [System.Text.StringBuilder]::new()
     [void]$sb.AppendLine(('{0} {1}, {2}' -f $Info.Name, $Info.Version, $Info.Build))
     [void]$sb.AppendLine('Windows 10 and 11 security posture scanner, hardening console and change journal.')
     [void]$sb.AppendLine('')

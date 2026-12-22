@@ -11,10 +11,10 @@ defaults:
   run:
     shell: cmd
 jobs:
-  measure:
-    name: Measure (${{ matrix.os }}, ${{ matrix.shell }})
+  profile:
+    name: Profile (${{ matrix.shell }}, ${{ matrix.os }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
@@ -24,4 +24,4 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: ${{ matrix.shell }} -NoProfile -ExecutionPolicy Bypass -File .github\measure.ps1
+      - run: ${{ matrix.shell }} -NoProfile -ExecutionPolicy Bypass -File tools\profile_scan.ps1 -Warm -Top 60
