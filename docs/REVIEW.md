@@ -55,7 +55,7 @@ Asked for: a full review with fixes, for security, features and speed, without b
 
 ### What changed: speed
 
-- R-328. Settings are compared with fewer function calls, each of which costs about 0.15 ms in Windows PowerShell 5.1. A hosts file of 100,000 lines, comments in browser settings and long text in reports are read in time that grows with their length.
+- R-328. Settings are compared with fewer function calls, each of which costs about 0.15 ms in Windows PowerShell 5.1. A hosts file of 100,000 lines, comments in browser settings and long text in reports are read in time that grows with their length. A full scan of an ordinary PC takes as long as before (see "Checked"): its time goes elsewhere, and where is not measured yet.
 - R-329. The window builds the inventory list once per scan and hands control back every 60 ms.
 - R-330. The build runs the checks and harnesses that do not depend on each other at the same time, up to four. The command-line harness stops testing a wrong variant at the first problem, with the same combinations and the same corpus.
 
@@ -73,7 +73,8 @@ Asked for: a full review with fixes, for security, features and speed, without b
 
 - A full scan of 1.31.0 and one of 1.32.0, in all four combinations: the same status for each of the 634 checks and the same findings.
 - The data folder where somebody else left a link, a Startup folder that is a link to `System32`, and the installer (over 1.31.0, from the installed folder, with a file open, to a link, and the uninstaller), in all four: as described above.
-- The fourteen Pester suites in PowerShell 7.6.11 on Windows Server 2025: 7,224 passed, 0 failed, 2 skipped. The page of each run on the pull request has the counts of the other combinations.
+- The time of that scan, 1.31.0 against 1.32.0, both with the files already in the cache: 118 and 120 seconds on Windows Server and 98 and 98 on Windows 11 in Windows PowerShell 5.1, 87 and 88 and 44 and 45 in PowerShell 7.6.11. One scan each, so a difference of a second or two means nothing.
+- The fourteen Pester suites, on both: 7,224 passed, 0 failed, 2 skipped in PowerShell 7.6.11, and 7,223 passed, 0 failed, 3 skipped in Windows PowerShell 5.1. Those skipped are for the other PowerShell or need a run without elevation.
 
 On Linux:
 
