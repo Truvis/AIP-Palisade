@@ -12,52 +12,16 @@ defaults:
     shell: cmd
 jobs:
   measure:
-    name: Measure (${{ matrix.os }})
+    name: Measure (${{ matrix.os }}, ${{ matrix.shell }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
         os: [windows-2025, windows-11-arm]
+        shell: [powershell, pwsh]
     steps:
-      - shell: powershell
-        run: |
-          function T($n, [scriptblock]$b) { $sw = [Diagnostics.Stopwatch]::StartNew(); $r = $null; try { $r = & $b } catch { $r = 'ERR ' + $_.Exception.Message }; '{0,8:N0} ms  {1}  -> {2}' -f $sw.Elapsed.TotalMilliseconds, $n, ((@($r) -join ' ') -replace '\s+', ' ') }
-          $d = "$env:SystemRoot\System32\dism.exe"
-          function D([string]$a) { $o = & $d ('/English /Online ' + $a).Split(' ') 2>&1; "exit $LASTEXITCODE, $(@($o | Where-Object { $_ -match '\|' }).Count) rows" }
-          foreach ($round in 1, 2) {
-            "== round $round"
-            T 'features' { D '/Get-Features /Format:Table' }
-            T 'capabilities' { D '/Get-Capabilities /Format:Table' }
-            T 'capabilities, limit access' { D '/Get-Capabilities /LimitAccess /Format:Table' }
-            T 'one feature' { D '/Get-FeatureInfo /FeatureName:SMB1Protocol' }
-            T 'one capability' { D '/Get-CapabilityInfo /CapabilityName:VBSCRIPT~~~~ /LimitAccess' }
-            T 'both together' { $x = @(foreach ($a in '/Get-Features', '/Get-Capabilities') { Start-Process $d -ArgumentList "/English /Online $a /Format:Table" -PassThru -NoNewWindow -RedirectStandardOutput "$env:TEMP\$($a.Substring(1)).txt" }); $sw2 = [Diagnostics.Stopwatch]::StartNew(); foreach ($p in $x) { $null = $p.Handle; $p.WaitForExit(); '{0:N0}' -f $sw2.Elapsed.TotalMilliseconds } }
-            T 'Win32_OptionalFeature' { $f = @(Get-CimInstance Win32_OptionalFeature); "$($f.Count) features, $(@($f | ? InstallState -eq 1).Count) on" }
-            T 'Get-WindowsOptionalFeature' { @(Get-WindowsOptionalFeature -Online).Count }
-          }
-          $hf = $null
-          T 'Get-HotFix' { @(Get-HotFix).Count }
-          T 'Get-HotFix again' { @(Get-HotFix).Count }
-          "cores $env:NUMBER_OF_PROCESSORS"
-          "== micro, 5.1, 2000 calls each"
-          function F0 { }
-          function F1 { param([string]$A) $A }
-          function F2 { [CmdletBinding()] param([string]$A) $A }
-          function M($n, [scriptblock]$b) { $sw = [Diagnostics.Stopwatch]::StartNew(); for ($i = 0; $i -lt 2000; $i++) { $null = & $b }; '{0,8:N1} us  {1}' -f ($sw.Elapsed.TotalMilliseconds * 1000 / 2000), $n }
-          M 'empty block' { }
-          M 'function' { F0 }
-          M 'function with a string' { F1 'a' }
-          M 'cmdletbinding' { F2 'a' }
-          M 'OpenBaseKey' { [Microsoft.Win32.RegistryKey]::OpenBaseKey('LocalMachine', 'Registry64') }
-          $hk = [Microsoft.Win32.RegistryKey]::OpenBaseKey('LocalMachine', 'Registry64')
-          M 'OpenSubKey' { $k = $hk.OpenSubKey('SOFTWARE\Microsoft\Windows\CurrentVersion'); $k.Dispose() }
-          M 'OpenSubKey missing' { $hk.OpenSubKey('SOFTWARE\Microsoft\Nope\CurrentVersion') }
-          M 'New-Object List' { New-Object System.Collections.Generic.List[object] }
-          M '[List]::new' { [System.Collections.Generic.List[object]]::new() }
-          M 'New-Object FileInfo' { New-Object System.IO.FileInfo('C:\Windows\notepad.exe') }
-          M '[FileInfo]' { [System.IO.FileInfo]'C:\Windows\notepad.exe' }
-          M 'Test-Path' { Test-Path -LiteralPath 'C:\Windows\notepad.exe' -PathType Leaf }
-          M 'File.Exists' { [IO.File]::Exists('C:\Windows\notepad.exe') }
-          M 'try' { try { 1 } catch { } }
-          M 'pscustomobject 8' { [pscustomobject]@{ A = 1; B = 2; C = 3; D = 4; E = 5; F = 6; G = 7; H = 8 } }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: ${{ matrix.shell }} -NoProfile -ExecutionPolicy Bypass -File .github\measure.ps1
