@@ -69,7 +69,13 @@ Asked for: a full review with fixes, for security, features and speed, without b
 
 ### Checked
 
-**Not on Windows.** This release was written and tested on Linux with PowerShell 7.4.6. The window, the real registry, permissions, services and Windows PowerShell 5.1 were not run. Before merging, run the suites and a scan on the two test PCs, elevated and not, and compare the scan with one of 1.31.0.
+**On GitHub's Windows machines, not yet on the two test PCs.** This release was written on Linux with PowerShell 7.4.6. `.github/workflows/windows.yml`, added with it, runs it on Windows Server 2025 (build 26100, x64) and Windows 11 Enterprise (build 26200, ARM64), each in Windows PowerShell 5.1 and PowerShell 7.6.11, always elevated. What is left for the test PCs before a merge: a run without elevation, Windows 10, Windows 11 on x64, and the window as a person uses it.
+
+- A full scan of 1.31.0 and one of 1.32.0, in all four combinations: the same status for each of the 634 checks and the same findings.
+- The data folder where somebody else left a link, a Startup folder that is a link to `System32`, and the installer (over 1.31.0, from the installed folder, with a file open, to a link, and the uninstaller), in all four: as described above.
+- The fourteen Pester suites in PowerShell 7.6.11 on Windows Server 2025: 7,224 passed, 0 failed, 2 skipped. The page of each run on the pull request has the counts of the other combinations.
+
+On Linux:
 
 - `tools/build.py`: exit 0, 634 checks, 712 functions and 0 findings from every check and harness. The two builds have the same syntax tree (693,839 nodes); doccheck 0 findings. It took 5 minutes 16 seconds with the suites running beside it, and 8 minutes 45 seconds before the change on the same machine.
 - `tests/combo_harness.py`: 408,000 combinations, 292,496 round trips, 0 problems.

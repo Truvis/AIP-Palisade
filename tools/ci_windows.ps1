@@ -5,9 +5,11 @@
     Installs and removes Palisade, puts links in the place of folders of Windows and moves a Startup folder, so it
     runs only on a machine of GitHub Actions, which is thrown away afterwards. In the PowerShell that runs it:
 
-      Scan     a full read-only scan with the version before the change and with this one. Fails when the scan does
-               not end well, when a report is missing, or when a check that had an answer now ends in an error. The
-               checks whose answer changed are listed.
+      Scan     a full read-only scan with the version before the change, with this one, and with the one before
+               again: the first scan of a machine reads everything from the disk, so only the last two are compared
+               in time, and an answer that differs between the two scans of one version is not the change's doing.
+               Fails when a scan does not end well, when a report is missing, or when a check that had an answer now
+               ends in an error. The checks and findings that changed are listed.
       Links    the data folder as a link to somebody else's folder, its permissions, and a Startup folder that is a
                link to System32.
       Install  the version before, this one over it, this one from its installed folder, an upgrade while a file is
@@ -99,52 +101,62 @@ function Test-Link {
 }
 
 function Invoke-Scan {
-    # A full scan with one version; returns its JSON report.
+    # A full scan with one version; returns its JSON report and how many seconds it took.
     param([string]$Package, [string]$Out)
     New-Item -ItemType Directory -Path $Out -Force | Out-Null
     $sw = [Diagnostics.Stopwatch]::StartNew()
     $r = Invoke-Script -File (Join-Path $Package 'Palisade.ps1') -Arguments @('-NoGui', '-ReportFormat', 'Html,Markdown,Text,Csv,Json', '-OutputPath', ('"' + $Out + '"'))
+    $seconds = [int]$sw.Elapsed.TotalSeconds
     $name = Split-Path -Leaf $Package
-    Test-That ('the scan of {0} ends with exit code 0 ({1:N0} s)' -f $name, $sw.Elapsed.TotalSeconds) ($r.Code -eq 0) ('exit code ' + $r.Code)
-    foreach ($e in @('.html', '.md', '.txt', '.csv', '.json')) {
-        Test-That ('{0} writes a {1} report' -f $name, $e) (@(Get-ChildItem -LiteralPath $Out -File | Where-Object { $_.Extension -eq $e -and $_.Length -gt 0 }).Count -gt 0)
-    }
+    Test-That ('the scan of {0} ends with exit code 0 ({1} s)' -f $name, $seconds) ($r.Code -eq 0) ('exit code ' + $r.Code)
+    $have = @(Get-ChildItem -LiteralPath $Out -File | Where-Object { $_.Length -gt 0 } | ForEach-Object { $_.Extension })
+    $lack = @(@('.html', '.md', '.txt', '.csv', '.json') | Where-Object { $have -notcontains $_ })
+    Test-That ($name + ' writes its report in all five formats') ($lack.Count -eq 0) ('missing: ' + ($lack -join ', '))
     $json = @(Get-ChildItem -LiteralPath $Out -File -Filter '*.json')
     if ($json.Count -eq 0) { return $null }
-    return (ConvertFrom-Json -InputObject ([IO.File]::ReadAllText($json[0].FullName)))
+    return [pscustomobject]@{ Report = (ConvertFrom-Json -InputObject ([IO.File]::ReadAllText($json[0].FullName))); Seconds = $seconds }
+}
+
+function Compare-Scan {
+    # What is in one report and not in the other: the checks with another answer, and the findings by check and item.
+    param([object]$Was, [object]$Is)
+    $old = @{}; foreach ($r in @($Was.results)) { $old[[string]$r.Id] = $r }
+    foreach ($r in @($Is.results)) {
+        $o = $old[[string]$r.Id]
+        if ($null -eq $o -or [string]$o.Status -ceq [string]$r.Status) { continue }
+        [pscustomobject]@{ Key = [string]$r.Id; What = 'check'; Broke = ([string]$r.Status -eq 'Error'); Text = ('{0} was {1} and is {2}: {3} {4}' -f $r.Id, $o.Status, $r.Status, $r.Current, $r.Detail) }
+    }
+    $key = { param($i) '{0} | {1} | {2} | {3}' -f ($i.Findings -join ' '), $i.Kind, $i.Name, $i.Location }
+    $a = @(@($Was.inventory) | Where-Object { @($_.Findings).Count -gt 0 } | ForEach-Object { & $key $_ })
+    $b = @(@($Is.inventory) | Where-Object { @($_.Findings).Count -gt 0 } | ForEach-Object { & $key $_ })
+    foreach ($x in $b) { if ($a -notcontains $x) { [pscustomobject]@{ Key = $x; What = 'finding'; Broke = $false; Text = ('new finding: ' + $x) } } }
+    foreach ($x in $a) { if ($b -notcontains $x) { [pscustomobject]@{ Key = $x; What = 'finding'; Broke = $false; Text = ('no longer a finding: ' + $x) } } }
 }
 
 function Test-Scan {
-    $was = Invoke-Scan -Package (Get-PackageFolder $Before) -Out (Join-Path $Work 'before')
+    $old = Get-PackageFolder $Before
+    $first = Invoke-Scan -Package $old -Out (Join-Path $Work 'before')
     $is = Invoke-Scan -Package (Get-PackageFolder $Now) -Out (Join-Path $Work 'now')
-    if ($null -eq $is -or $null -eq $was) { return }
+    $again = Invoke-Scan -Package $old -Out (Join-Path $Work 'again')
+    if ($null -eq $first -or $null -eq $is -or $null -eq $again) { return }
     $checks = @((ConvertFrom-Json -InputObject ([IO.File]::ReadAllText((Join-Path (Split-Path -Parent $PSScriptRoot) 'gen/catalog.json')))).checks).Count
-    Test-That ('the report answers all {0} checks' -f $checks) (@($is.results).Count -eq $checks) ('it has ' + @($is.results).Count)
-    Test-That ('the inventory was read, {0} items' -f @($is.inventory).Count) (@($is.inventory).Count -gt 50)
-    Test-That 'the scan ran elevated' ([bool]$is.elevated)
-    $old = @{}; foreach ($r in @($was.results)) { $old[[string]$r.Id] = $r }
-    $changed = New-Object System.Collections.Generic.List[string]
-    $broke = New-Object System.Collections.Generic.List[string]
-    foreach ($r in @($is.results)) {
-        $o = $old[[string]$r.Id]
-        if ($null -eq $o -or [string]$o.Status -eq [string]$r.Status) { continue }
-        $changed.Add(('| {0} | {1} | {2} | {3} |' -f $r.Id, $o.Status, $r.Status, (([string]$r.Current) -replace '[|\r\n]', ' ')))
-        if ([string]$r.Status -eq 'Error') { $broke.Add([string]$r.Id + ': ' + [string]$r.Detail) }
-    }
+    Test-That ('the report answers all {0} checks' -f $checks) (@($is.Report.results).Count -eq $checks) ('it has ' + @($is.Report.results).Count)
+    Test-That ('the inventory was read, {0} items' -f @($is.Report.inventory).Count) (@($is.Report.inventory).Count -gt 50)
+    Test-That 'the scan ran elevated' ([bool]$is.Report.elevated)
+    # What changed against both scans of the version before; what those two disagree about is the machine's doing.
+    $noise = @(Compare-Scan -Was $first.Report -Is $again.Report | ForEach-Object { $_.Key })
+    $all = @(Compare-Scan -Was $again.Report -Is $is.Report)
+    $changed = @($all | Where-Object { $noise -notcontains $_.Key })
+    # An error counts however much the check varies otherwise, unless the version before had one too.
+    $fresh = @(Compare-Scan -Was $first.Report -Is $is.Report | Where-Object { $_.Broke } | ForEach-Object { $_.Key })
+    $broke = @($all | Where-Object { $_.Broke -and $fresh -contains $_.Key } | ForEach-Object { $_.Text })
     Test-That 'no check that had an answer now ends in an error' ($broke.Count -eq 0) ($broke -join "`n")
-    foreach ($s in @($is.results | Group-Object -Property Status | Sort-Object -Property Name)) { Add-Line ('- {0}: {1}' -f $s.Name, $s.Count) }
-    foreach ($r in @($is.results | Where-Object { [string]$_.Status -eq 'Error' })) { Add-Line ('- error in {0}: {1}' -f $r.Id, (([string]$r.Detail) -replace '[\r\n]+', ' ')) }
     Add-Line ''
-    if ($changed.Count -eq 0) { Add-Line 'Every check gives the same answer as before the change.' }
-    else {
-        foreach ($l in @('| Check | Before | Now | What it found |', '|---|---|---|---|') + $changed.ToArray()) { Add-Line $l }
-    }
-    # The items a check reports now and did not before, and the other way round.
-    $key = { param($i) '{0} | {1} | {2} | {3}' -f ($i.Findings -join ' '), $i.Kind, $i.Name, $i.Location }
-    $a = @(@($was.inventory) | Where-Object { @($_.Findings).Count -gt 0 } | ForEach-Object { & $key $_ })
-    $b = @(@($is.inventory) | Where-Object { @($_.Findings).Count -gt 0 } | ForEach-Object { & $key $_ })
-    foreach ($x in $b) { if ($a -notcontains $x) { Add-Line ('- new finding: ' + $x) } }
-    foreach ($x in $a) { if ($b -notcontains $x) { Add-Line ('- no longer a finding: ' + $x) } }
+    Add-Line ('Scan time: {0} s before, {1} s now. Status: {2}.' -f $again.Seconds, $is.Seconds, (@($is.Report.results | Group-Object -Property Status | Sort-Object -Property Name | ForEach-Object { $_.Name + ' ' + $_.Count }) -join ', '))
+    foreach ($r in @($is.Report.results | Where-Object { [string]$_.Status -eq 'Error' })) { Add-Line ('- error in {0}: {1}' -f $r.Id, (([string]$r.Detail) -replace '[\r\n]+', ' ')) }
+    if ($changed.Count -eq 0) { Add-Line 'Every check and every finding is the same as before the change.' }
+    foreach ($c in $changed) { Add-Line ('- changed: ' + ($c.Text -replace '[\r\n]+', ' ')) }
+    if ($noise.Count) { Add-Line ('Left out, because two scans of the version before disagree too: ' + ($noise -join '; ')) }
 }
 
 function Test-Links {

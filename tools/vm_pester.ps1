@@ -35,6 +35,7 @@ foreach ($c in $r.Containers) { $lines += ('  {0}: {1} tests, {2} failed, result
 foreach ($t in $r.Skipped) { $lines += ('SKIPPED: {0}' -f $t.ExpandedPath) }
 foreach ($t in $r.Failed) { $lines += ('FAILED: {0}' -f $t.ExpandedPath); $lines += ('  ' + (($t.ErrorRecord | Select-Object -First 1) -replace "`r?`n", ' | ')) }
 [IO.File]::WriteAllText($Out, ($lines -join "`r`n"), (New-Object Text.UTF8Encoding($false)))
+Write-Host ($lines -join "`r`n")
 if ($env:GITHUB_ACTIONS -eq 'true') {
     # Each failed test as an annotation of the run, and the summary on its page.
     foreach ($t in $r.Failed) {

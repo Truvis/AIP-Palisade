@@ -893,7 +893,7 @@ On the Windows 11 test PC a build took about nine minutes up to 1.31.0, and the 
 `.github/workflows/windows.yml` runs on every pull request that changes more than documents, on every such change of `main`, and by hand (Actions, "Windows", "Run workflow"). It uses two of GitHub's machines, Windows Server 2025 on x64 and Windows 11 Enterprise on ARM64, and on each both Windows PowerShell 5.1 and PowerShell 7:
 
 - the fourteen Pester suites, through `tools/vm_pester.ps1`;
-- a full read-only scan with the version before the change and with the new one. The run fails when a check that had an answer now ends in an error, and its page lists every check whose answer changed and every new or missing finding;
+- a full read-only scan with the version before the change, with the new one, and with the one before again. The run fails when a check that had an answer now ends in an error, and its page shows both scan times and lists every check whose answer changed and every new or missing finding;
 - what needs real permissions: the data folder where somebody else left a link, and a Startup folder that is a link to `System32`;
 - the installer: the version before, the new one over it, a repair from the installed folder, an upgrade while a file is open, a destination that is a link, and the uninstaller.
 
@@ -968,7 +968,7 @@ Since 1.10.1 most releases have also been tested on Windows before they were mer
 | A VM in a workgroup (QEMU with a BIOS, so no Secure Boot, TPM or VBS) | Windows 11 Enterprise 24H2, build 26100 | Windows PowerShell 5.1 and PowerShell 7.7.1 | 1.16.0 |
 | The same VM, upgraded | Windows 11 Enterprise 26H2, build 26300 | Windows PowerShell 5.1, and PowerShell 7.2.24, 7.4.22, 7.5.13, 7.6.11 and 7.7.1 | 1.23.1 to 1.31.0 |
 
-1.32.0 has not been run on Windows yet: it was written and tested on Linux with PowerShell 7.4.6, where the parts that need Windows are skipped or replaced in the tests (`docs/REVIEW.md`).
+1.32.0 has not been run on the two test PCs yet. It was written on Linux with PowerShell 7.4.6 and is the first release tested on GitHub's Windows machines (Windows Server 2025, and Windows 11 on ARM64; see "Tests on GitHub" below, and `docs/REVIEW.md`).
 
 A run on a test PC covers, as the release needs:
 
