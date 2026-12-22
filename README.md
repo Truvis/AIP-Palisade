@@ -1123,6 +1123,7 @@ tools/make_vmkit.py        the test kit for a Windows 10 VM: the repository, Pow
 tools/vm_test.ps1          runs in the VM: facts, read-only scans in each PowerShell, probes, optional Pester; packs the results
 tools/vm_probe.ps1         one PowerShell's module loading and what Palisade reads through it (run by vm_test.ps1)
 tools/vm_pester.ps1        the Pester suites, all or some, with a summary (run by vm_test.ps1 -Pester and on GitHub)
+tools/profile_scan.ps1     where a full scan spends its time: by step, check, function and line, without slowing it (read-only)
 tools/ci_windows.ps1       a scan compared with the version before, links and permissions, and the installer, on GitHub only
 .github/workflows/windows.yml  runs the two scripts above on the Windows machines of GitHub for every pull request
 tools/compare_vm.py        reads the results of a VM and lists what Palisade got wrong there

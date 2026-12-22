@@ -1,0 +1,27 @@
+# Temporary: measures where a scan spends its time. Removed before the pull request is ready.
+name: Profile
+on:
+  pull_request:
+permissions:
+  contents: read
+concurrency:
+  group: profile-${{ github.ref }}
+  cancel-in-progress: true
+defaults:
+  run:
+    shell: cmd
+jobs:
+  profile:
+    name: Profile (${{ matrix.shell }}, ${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-11-arm]
+        shell: [powershell, pwsh]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: ${{ matrix.shell }} -NoProfile -ExecutionPolicy Bypass -File tools\profile_scan.ps1 -Warm -Top 60
