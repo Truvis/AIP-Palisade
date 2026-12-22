@@ -73,15 +73,16 @@ Asked for: a full review with fixes, for security, features and speed, without b
 
 - A full scan of 1.31.0 and one of 1.32.0, in all four combinations: the same status for each of the 634 checks and the same findings.
 - The data folder where somebody else left a link, a Startup folder that is a link to `System32`, and the installer (over 1.31.0, from the installed folder, with a file open, to a link, and the uninstaller), in all four: as described above.
-- The time of that scan, 1.31.0 against 1.32.0, both with the files already in the cache: 118 and 120 seconds on Windows Server and 98 and 98 on Windows 11 in Windows PowerShell 5.1, 87 and 88 and 44 and 45 in PowerShell 7.6.11. One scan each, so a difference of a second or two means nothing.
-- The fourteen Pester suites, on both: 7,224 passed, 0 failed, 2 skipped in PowerShell 7.6.11, and 7,223 passed, 0 failed, 3 skipped in Windows PowerShell 5.1. Those skipped are for the other PowerShell or need a run without elevation.
+- The time of a full scan, 1.31.0 against 1.32.0, in turn on the same machine, the median of three with the files already in the cache. On Windows 11: 37.7 and 26.9 seconds in Windows PowerShell 5.1, and 36.8 and 28.0 in PowerShell 7. On Windows Server 2025, where `dism.exe` alone takes nearly a minute: 112.1 and 68.4, and 78.9 and 65.6. Only times of one job are compared: these machines differ by a factor of two from one run to the next.
+- The same with the reports in every format, one run each, as the workflow measures it: 96 and 65 seconds on Windows 11 and 129 and 75 on Windows Server in Windows PowerShell 5.1, 44 and 35 and 81 and 64 in PowerShell 7.
+- The fifteen Pester suites, on both: 7,289 passed, 0 failed, 2 skipped in PowerShell 7.6.11, and 7,285 passed, 0 failed, 6 skipped in Windows PowerShell 5.1. Those skipped are for the other PowerShell or need a run without elevation.
 
 On Linux:
 
-- `tools/build.py`: exit 0, 634 checks, 712 functions and 0 findings from every check and harness. The two builds have the same syntax tree (693,839 nodes); doccheck 0 findings. It took 5 minutes 16 seconds with the suites running beside it, and 8 minutes 45 seconds before the change on the same machine.
+- `tools/build.py`: exit 0, 634 checks, 725 functions and 0 findings from every check and harness. The two builds have the same syntax tree (710,843 nodes); doccheck 0 findings. It took 5 minutes 16 seconds with the suites running beside it, and 8 minutes 45 seconds before the change on the same machine.
 - `tests/combo_harness.py`: 408,000 combinations, 292,496 round trips, 0 problems.
-- The fourteen Pester suites in PowerShell 7.4.6 on Linux: 6,714 passed, 82 failed, 430 skipped. Each of the 82 also fails on 1.31.0 there, where 83 do: they call cmdlets and folders only Windows has (`Get-CimInstance`, `Get-HotFix`, `Get-NetFirewallProfile`). 289 of the skipped ones replay the startup locations, which needs Windows.
-- New tests: 133 in `tests/Regression.Tests.ps1` and 38 in `tests/Protection.Tests.ps1`, one of them for Windows only.
+- The fifteen Pester suites in PowerShell 7.4.6 on Linux: 6,776 passed, 82 failed, 433 skipped. Each of the 82 also fails on 1.31.0 there, where 83 do: they call cmdlets and folders only Windows has (`Get-CimInstance`, `Get-HotFix`, `Get-NetFirewallProfile`). 289 of the skipped ones replay the startup locations, which needs Windows.
+- New tests: 133 in `tests/Regression.Tests.ps1`, 65 in `tests/Speed.Tests.ps1`, three of them for Windows only, and 38 in `tests/Protection.Tests.ps1`, one of them for Windows only. For the work on speed, 22 wrong versions of the code were each caught by `tests/Speed.Tests.ps1`.
 - PSScriptAnalyzer 1.24.0: no kind of warning that 1.31.0 does not have.
 
 ## 1.31.0: a password required on every local account, and another antivirus in place of Defender
