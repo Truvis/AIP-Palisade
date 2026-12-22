@@ -1376,11 +1376,27 @@ function Invoke-PlWinPS {
         Windows PowerShell child process is used; the package name is validated first.
     .PARAMETER Command
         PowerShell command text.
+    .PARAMETER Ahead
+        Only start it, for the call without -Ahead that comes later in the scan (Start-PlAhead).
     #>
-    param([string]$Command)
+    param([string]$Command, [switch]$Ahead)
     $exe = Get-PlSystemTool 'WindowsPowerShell\v1.0\powershell.exe'
+    $line = @('-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', $Command)
+    if ($Ahead) { Start-PlAhead -FilePath $exe -Arguments $line; return }
     # Listing the packages of every user, or removing one, can take minutes on a PC with many profiles.
-    return (Invoke-PlNative -FilePath $exe -Arguments @('-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', $Command) -TimeoutSec 900)
+    return (Invoke-PlNative -FilePath $exe -Arguments $line -TimeoutSec 900)
+}
+
+function Get-PlAppxStateCommand {
+    <#
+    .SYNOPSIS
+        Returns the Windows PowerShell command that says whether an app package is installed for any user.
+    .PARAMETER Name
+        App package name, letters, digits, dots and hyphens only.
+    #>
+    param([string]$Name)
+    if ($Name -notmatch '^[A-Za-z0-9.\-]+$') { throw "Invalid package name '$Name'." }
+    return ("`$ErrorActionPreference='Stop'; Get-AppxPackage -AllUsers -Name '" + $Name + "' | Select-Object -First 1 -ExpandProperty PackageFullName")
 }
 
 function Get-PlAppxState {
@@ -1395,7 +1411,7 @@ function Get-PlAppxState {
     $key = 'Appx:' + $Name
     if (-not $script:Pl.Cache.ContainsKey($key)) {
         if (-not $script:Pl.IsAdmin) { throw 'Listing app packages for all users requires elevation.' }
-        $r = Invoke-PlWinPS -Command ("`$ErrorActionPreference='Stop'; Get-AppxPackage -AllUsers -Name '" + $Name + "' | Select-Object -First 1 -ExpandProperty PackageFullName")
+        $r = Invoke-PlWinPS -Command (Get-PlAppxStateCommand -Name $Name)
         if ($r.ExitCode -ne 0) { throw ('Get-AppxPackage failed ({0}): {1}' -f $r.ExitCode, (($r.Output | Where-Object { $_ }) -join ' ')) }
         $rx = '^' + [regex]::Escape($Name) + '_'
         $present = (@($r.Output | Where-Object { $_ -match $rx }).Count -gt 0)

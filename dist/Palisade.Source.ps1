@@ -7217,6 +7217,21 @@ $script:PlPwshSupported = [version]'7.6'
 
 $script:PlNativeModules = @('ConfigDefender', 'Defender', 'NetSecurity', 'ScheduledTasks', 'SmbShare', 'NetTCPIP', 'AppLocker')
 
+function Test-PlModuleFolder {
+    <#
+    .SYNOPSIS
+        Returns $true when a folder of a module's name is on the module path.
+    .PARAMETER Name
+        Name of the module.
+    #>
+    param([string]$Name)
+    foreach ($d in ([string]$env:PSModulePath).Split([System.IO.Path]::PathSeparator)) {
+        if (-not $d) { continue }
+        try { if ([System.IO.Directory]::Exists([System.IO.Path]::Combine($d, $Name))) { return $true } } catch { continue }
+    }
+    return $false
+}
+
 function Import-PlNativeModule {
     <#
     .SYNOPSIS
@@ -7226,17 +7241,23 @@ function Import-PlNativeModule {
         Runs in each runspace (Initialize-PlState), as modules are loaded per runspace. A module this Windows
         does not have, or one that refuses to load, is left to autoloading as before and logged. In Windows
         PowerShell 5.1 nothing is done. ConfigDefender comes before Defender: where both exist, Defender only
-        nests ConfigDefender, and importing it after makes no difference.
+        nests ConfigDefender, and importing it after makes no difference. Get-Module -ListAvailable is asked only
+        about a module without a folder of its name on the module path: it takes 35 to 170 ms for each one, half a
+        second for the seven (Windows 11 on ARM, 1.32.0).
     #>
     if ([string]$PSVersionTable.PSEdition -ne 'Core') { return }
     # -SkipEditionCheck is a parameter of PowerShell 7 only (cmdletcheck reads 5.1), so it is splatted.
     $core = @{ SkipEditionCheck = $true }
     foreach ($n in $script:PlNativeModules) {
         if (Get-Module -Name $n) { continue }
-        if (-not (Get-Module -ListAvailable -Name $n @core)) { continue }
+        $folder = Test-PlModuleFolder -Name $n
+        if (-not $folder -and -not (Get-Module -ListAvailable -Name $n @core)) { continue }
         try { Import-Module -Name $n -ErrorAction Stop -WarningAction SilentlyContinue -Verbose:$false @core }
         catch {
-            $note = ('The {0} module did not load in this PowerShell ({1}); it loads through the Windows PowerShell compatibility layer when used.' -f $n, $_.Exception.Message)
+            # A folder of that name without a module in it is no module that refused to load.
+            $why = $_.Exception.Message
+            if ($folder -and -not (Get-Module -ListAvailable -Name $n @core)) { continue }
+            $note = ('The {0} module did not load in this PowerShell ({1}); it loads through the Windows PowerShell compatibility layer when used.' -f $n, $why)
             if ($script:Pl.LogPath) { Write-PlLog $note 'Warn' } else { $script:Pl.StartupNotes.Add($note) }
         }
     }
@@ -8010,6 +8031,42 @@ function Wait-PlNative {
     finally { $p.Dispose() }
 }
 
+function Get-PlAheadKey {
+    <#
+    .SYNOPSIS
+        Returns the text that names a command: the tool and each of its arguments.
+    .PARAMETER FilePath
+        Absolute path of the console tool.
+    .PARAMETER Arguments
+        Command-line arguments passed to the tool.
+    #>
+    param([string]$FilePath, [string[]]$Arguments)
+    return ($FilePath + "`n" + (@($Arguments) -join "`n"))
+}
+
+function Start-PlAhead {
+    <#
+    .SYNOPSIS
+        Starts a tool whose answer the running scan will need, so that it works while the first checks run.
+    .DESCRIPTION
+        Invoke-PlNative hands the answer to the first caller that asks for the same tool with the same arguments,
+        and waits for what is left. Only a tool that reads is started here, and only by a scan (Start-PlScanAhead),
+        which stops what nobody asked for (Stop-PlScanAhead). One that cannot be started or fails is run when it
+        is needed, as before.
+    .PARAMETER FilePath
+        Absolute path of the console tool.
+    .PARAMETER Arguments
+        Command-line arguments passed to the tool.
+    #>
+    param([string]$FilePath, [string[]]$Arguments)
+    $ahead = $script:Pl.Cache['Ahead']
+    if ($null -eq $ahead) { return }
+    $key = Get-PlAheadKey -FilePath $FilePath -Arguments $Arguments
+    if ($ahead.ContainsKey($key)) { return }
+    try { $ahead[$key] = Start-PlNative -FilePath $FilePath -Arguments $Arguments }
+    catch { Write-PlLog ('{0} could not be started with the scan: {1}' -f [System.IO.Path]::GetFileName($FilePath), $_.Exception.Message) }
+}
+
 function Invoke-PlNative {
     <#
     .SYNOPSIS
@@ -8028,6 +8085,18 @@ function Invoke-PlNative {
         (a Windows feature, the security policy) passes more.
     #>
     param([string]$FilePath, [string[]]$Arguments, [int]$TimeoutSec = 120)
+    # The scan may have started this very command already (Start-PlAhead).
+    $ahead = $script:Pl.Cache['Ahead']
+    if ($null -ne $ahead) {
+        $key = Get-PlAheadKey -FilePath $FilePath -Arguments $Arguments
+        $run = $ahead[$key]
+        if ($null -ne $run) {
+            $ahead.Remove($key)
+            $r = Wait-PlNative -Run $run -TimeoutSec $TimeoutSec
+            if ($r.ExitCode -eq 0) { return $r }
+            Write-PlLog ('{0}, started with the scan, ended with exit code {1}; it is run again.' -f [System.IO.Path]::GetFileName($FilePath), $r.ExitCode)
+        }
+    }
     return (Wait-PlNative -Run (Start-PlNative -FilePath $FilePath -Arguments $Arguments) -TimeoutSec $TimeoutSec)
 }
 
@@ -10655,11 +10724,27 @@ function Invoke-PlWinPS {
         Windows PowerShell child process is used; the package name is validated first.
     .PARAMETER Command
         PowerShell command text.
+    .PARAMETER Ahead
+        Only start it, for the call without -Ahead that comes later in the scan (Start-PlAhead).
     #>
-    param([string]$Command)
+    param([string]$Command, [switch]$Ahead)
     $exe = Get-PlSystemTool 'WindowsPowerShell\v1.0\powershell.exe'
+    $line = @('-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', $Command)
+    if ($Ahead) { Start-PlAhead -FilePath $exe -Arguments $line; return }
     # Listing the packages of every user, or removing one, can take minutes on a PC with many profiles.
-    return (Invoke-PlNative -FilePath $exe -Arguments @('-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', $Command) -TimeoutSec 900)
+    return (Invoke-PlNative -FilePath $exe -Arguments $line -TimeoutSec 900)
+}
+
+function Get-PlAppxStateCommand {
+    <#
+    .SYNOPSIS
+        Returns the Windows PowerShell command that says whether an app package is installed for any user.
+    .PARAMETER Name
+        App package name, letters, digits, dots and hyphens only.
+    #>
+    param([string]$Name)
+    if ($Name -notmatch '^[A-Za-z0-9.\-]+$') { throw "Invalid package name '$Name'." }
+    return ("`$ErrorActionPreference='Stop'; Get-AppxPackage -AllUsers -Name '" + $Name + "' | Select-Object -First 1 -ExpandProperty PackageFullName")
 }
 
 function Get-PlAppxState {
@@ -10674,7 +10759,7 @@ function Get-PlAppxState {
     $key = 'Appx:' + $Name
     if (-not $script:Pl.Cache.ContainsKey($key)) {
         if (-not $script:Pl.IsAdmin) { throw 'Listing app packages for all users requires elevation.' }
-        $r = Invoke-PlWinPS -Command ("`$ErrorActionPreference='Stop'; Get-AppxPackage -AllUsers -Name '" + $Name + "' | Select-Object -First 1 -ExpandProperty PackageFullName")
+        $r = Invoke-PlWinPS -Command (Get-PlAppxStateCommand -Name $Name)
         if ($r.ExitCode -ne 0) { throw ('Get-AppxPackage failed ({0}): {1}' -f $r.ExitCode, (($r.Output | Where-Object { $_ }) -join ' ')) }
         $rx = '^' + [regex]::Escape($Name) + '_'
         $present = (@($r.Output | Where-Object { $_ -match $rx }).Count -gt 0)
@@ -13324,6 +13409,39 @@ function Get-PlLastCumulativeUpdate {
     return $best
 }
 
+function Start-PlHotFixAhead {
+    <#
+    .SYNOPSIS
+        Starts reading the installed updates in a second runspace, for Get-PlHotFixes later in the scan: Windows
+        takes a second to list them.
+    #>
+    $ps = $null
+    try {
+        $ps = [powershell]::Create()
+        [void]$ps.AddScript('Get-HotFix -ErrorAction Stop | ForEach-Object { [pscustomobject]@{ HotFixID = $_.HotFixID; InstalledOn = $_.InstalledOn; Description = $_.Description } }')
+        $script:Pl.Cache['AheadHotFix'] = @{ PS = $ps; Handle = $ps.BeginInvoke() }
+    }
+    catch { if ($null -ne $ps) { $ps.Dispose() } }
+}
+
+function Get-PlHotFixes {
+    <#
+    .SYNOPSIS
+        Returns the installed updates of Get-HotFix: HotFixID, InstalledOn and Description.
+    .DESCRIPTION
+        From the read that the scan started (Start-PlHotFixAhead) when there is one, else, or when that failed,
+        from Get-HotFix here, whose error the caller handles.
+    #>
+    $run = $script:Pl.Cache['AheadHotFix']
+    if ($null -ne $run) {
+        $script:Pl.Cache.Remove('AheadHotFix')
+        try { return @($run.PS.EndInvoke($run.Handle)) }
+        catch { Write-PlLog ('The updates could not be read ahead, so they are read again: ' + $_.Exception.Message) }
+        finally { $run.PS.Dispose() }
+    }
+    return @(Get-HotFix -ErrorAction Stop)
+}
+
 function Test-PlPatchRecency {
     <#
     .SYNOPSIS
@@ -13337,7 +13455,7 @@ function Test-PlPatchRecency {
     $lcu = $null
     try { $lcu = Get-PlLastCumulativeUpdate } catch { $lcu = $null }
     $hf = @()
-    try { $hf = @(Get-HotFix -ErrorAction Stop | Where-Object { $null -ne $_.InstalledOn } | Sort-Object -Property InstalledOn -Descending) }
+    try { $hf = @(Get-PlHotFixes | Where-Object { $null -ne $_.InstalledOn } | Sort-Object -Property InstalledOn -Descending) }
     catch { if ($null -eq $lcu) { throw } }
     $lines = @($hf | Select-Object -First 8 | ForEach-Object { '{0}  {1:yyyy-MM-dd}  {2}' -f $_.HotFixID, [datetime]$_.InstalledOn, $_.Description })
     if ($null -ne $lcu) {
@@ -18239,21 +18357,19 @@ function Get-PlSignatureInfo {
     return $info
 }
 
-function Invoke-PlSignaturePrefetch {
+function Start-PlSignatureRun {
     <#
     .SYNOPSIS
-        Verifies many files in parallel and fills the signature cache before the collectors run.
+        Starts verifying files in parallel (runspace pool), for Complete-PlSignatureRun; $null when there are too
+        few to be worth it or no pool can be made.
     .DESCRIPTION
-        Verifies many files in parallel (runspace pool) and fills the signature cache, so the collectors
-        that follow hit the cache. Any failure falls back to the serial, on-demand path. Results are read as
-        they come; what is not verified within $script:PlSigTimeoutSec seconds is cached as not verified
-        (Status TimedOut, Origin Unknown), so the collector does not verify it again one file at a time, and the
-        next scan tries again. A stop asked for in the window ends the wait at once and caches nothing for
-        the files left.
+        Only files that are there and not in the signature cache yet, each once.
     .PARAMETER Paths
         File paths to verify.
+    .PARAMETER Spare
+        Processors to leave to the work that goes on beside it.
     #>
-    param([string[]]$Paths)
+    param([string[]]$Paths, [int]$Spare = 0)
     $cache = $script:Pl.SigCache
     $keyOf = (New-PlMap)
     $seen = (New-PlMap)
@@ -18266,39 +18382,82 @@ function Invoke-PlSignaturePrefetch {
         $keyOf[$p] = $k
         $todo.Add($p)
     }
-    if ($todo.Count -lt 24) { return }
-    $threads = [Math]::Max(2, [Math]::Min(8, [Environment]::ProcessorCount))
-    $pool = $null
-    $jobs = [System.Collections.Generic.List[object]]::new()
+    if ($todo.Count -lt 24) { return $null }
+    $threads = [Math]::Max(2, [Math]::Min(8, [Environment]::ProcessorCount - $Spare))
+    $run = @{ Pool = $null; Jobs = [System.Collections.Generic.List[object]]::new(); KeyOf = $keyOf }
     try {
-        $pool = [runspacefactory]::CreateRunspacePool(1, $threads)
-        $pool.Open()
+        $run.Pool = [runspacefactory]::CreateRunspacePool(1, $threads)
+        $run.Pool.Open()
         $chunk = [int][Math]::Ceiling($todo.Count / [double]($threads * 3))
         for ($i = 0; $i -lt $todo.Count; $i += $chunk) {
             $slice = $todo.GetRange($i, [Math]::Min($chunk, $todo.Count - $i)).ToArray()
             $ps = [powershell]::Create()
-            $ps.RunspacePool = $pool
+            $ps.RunspacePool = $run.Pool
             [void]$ps.AddScript($script:PlSigWorker).AddArgument($slice)
             # The output buffer holds each result as soon as it is written, so the files verified before one
             # that hangs keep their answer.
             $in = New-Object 'System.Management.Automation.PSDataCollection[psobject]'
             $in.Complete()
             $out = New-Object 'System.Management.Automation.PSDataCollection[psobject]'
-            $jobs.Add(@{ PS = $ps; Out = $out; Handle = $ps.BeginInvoke($in, $out); Paths = $slice })
+            $run.Jobs.Add(@{ PS = $ps; Out = $out; Handle = $ps.BeginInvoke($in, $out); Paths = $slice })
         }
+        return $run
+    }
+    catch {
+        Write-PlLog ('Parallel signature check unavailable, continuing serially: ' + $_.Exception.Message) 'Warn'
+        Close-PlSignatureRun -Run $run
+        return $null
+    }
+}
+
+function Close-PlSignatureRun {
+    <#
+    .SYNOPSIS
+        Ends a run of Start-PlSignatureRun and frees its threads; what is still being verified is left.
+    .PARAMETER Run
+        What Start-PlSignatureRun returned.
+    #>
+    param($Run)
+    $stuck = $false
+    foreach ($j in $Run.Jobs) {
+        if ($j.Handle.IsCompleted) { try { $j.PS.Dispose() } catch { } }
+        else { $stuck = $true; try { [void]$j.PS.BeginStop($null, $null) } catch { } }
+    }
+    if ($null -eq $Run.Pool) { return }
+    $pool = [System.Management.Automation.Runspaces.RunspacePool]$Run.Pool
+    # Close would wait for a verification that does not return: the pool is closed without waiting, and
+    # its threads end when the call they are in returns.
+    if ($stuck) { try { [void]$pool.BeginClose($null, $null) } catch { } }
+    else { try { $pool.Close(); $pool.Dispose() } catch { } }
+}
+
+function Complete-PlSignatureRun {
+    <#
+    .SYNOPSIS
+        Waits for a run of Start-PlSignatureRun and puts its answers in the signature cache.
+    .DESCRIPTION
+        What is not verified within $script:PlSigTimeoutSec seconds of this call is cached as not verified (Status
+        TimedOut, Origin Unknown), so the collector does not verify it again one file at a time, and the next scan
+        tries again. A stop asked for in the window ends the wait at once and caches nothing for the files left.
+    .PARAMETER Run
+        What Start-PlSignatureRun returned.
+    #>
+    param($Run)
+    $cache = $script:Pl.SigCache
+    try {
         $deadline = [DateTime]::UtcNow.AddSeconds($script:PlSigTimeoutSec)
-        foreach ($j in $jobs) {
+        foreach ($j in $Run.Jobs) {
             while (-not $j.Handle.IsCompleted -and [DateTime]::UtcNow -lt $deadline -and -not (Test-PlStopRequested)) { [void]$j.Handle.AsyncWaitHandle.WaitOne(200) }
         }
         $late = [System.Collections.Generic.List[string]]::new()
-        foreach ($j in $jobs) {
+        foreach ($j in $Run.Jobs) {
             foreach ($o in @($j.Out.ReadAll())) {
-                $cache[$keyOf[[string]$o.Path]] = ConvertTo-PlSignatureInfo -Status ([string]$o.Status) -Subject ([string]$o.Subject) -IsOs ([bool]$o.IsOs) -Company ([string]$o.Company) -Failed ([bool]$o.Failed)
+                $cache[$Run.KeyOf[[string]$o.Path]] = ConvertTo-PlSignatureInfo -Status ([string]$o.Status) -Subject ([string]$o.Subject) -IsOs ([bool]$o.IsOs) -Company ([string]$o.Company) -Failed ([bool]$o.Failed)
             }
             if ($j.Handle.IsCompleted) { [void]$j.PS.EndInvoke($j.Handle); continue }
             if (Test-PlStopRequested) { continue }
             foreach ($p in $j.Paths) {
-                $k = $keyOf[$p]
+                $k = $Run.KeyOf[$p]
                 if ($cache.ContainsKey($k)) { continue }
                 $info = ConvertTo-PlSignatureInfo -Status '' -Subject '' -IsOs $false -Company '' -Failed $true
                 $info.Status = 'TimedOut'
@@ -18312,19 +18471,75 @@ function Invoke-PlSignaturePrefetch {
         }
     }
     catch { Write-PlLog ('Parallel signature check unavailable, continuing serially: ' + $_.Exception.Message) 'Warn' }
-    finally {
-        $stuck = $false
-        foreach ($j in $jobs) {
-            if ($j.Handle.IsCompleted) { try { $j.PS.Dispose() } catch { } }
-            else { $stuck = $true; try { [void]$j.PS.BeginStop($null, $null) } catch { } }
-        }
-        if ($null -ne $pool) {
-            # Close would wait for a verification that does not return: the pool is closed without waiting, and
-            # its threads end when the call they are in returns.
-            if ($stuck) { try { [void]$pool.BeginClose($null, $null) } catch { } }
-            else { try { $pool.Close(); $pool.Dispose() } catch { } }
-        }
+    finally { Close-PlSignatureRun -Run $Run }
+}
+
+function Invoke-PlSignaturePrefetch {
+    <#
+    .SYNOPSIS
+        Verifies many files in parallel and fills the signature cache before the collectors run.
+    .DESCRIPTION
+        Verifies many files in parallel (Start-PlSignatureRun, Complete-PlSignatureRun) and fills the signature
+        cache, so the collectors that follow hit the cache. Any failure falls back to the serial, on-demand path.
+        The files the scan started with (Start-PlScanAhead) are waited for first.
+    .PARAMETER Paths
+        File paths to verify.
+    #>
+    param([string[]]$Paths)
+    $ahead = $script:Pl.Cache['AheadSig']
+    if ($null -ne $ahead) {
+        $script:Pl.Cache.Remove('AheadSig')
+        Complete-PlSignatureRun -Run $ahead
     }
+    $run = Start-PlSignatureRun -Paths $Paths
+    if ($null -ne $run) { Complete-PlSignatureRun -Run $run }
+}
+
+function Get-PlAheadFiles {
+    <#
+    .SYNOPSIS
+        Lists the files that processes, services and drivers run, to verify their signatures while the first checks
+        run (Start-PlScanAhead).
+    .DESCRIPTION
+        A hint, no answer: the collectors list what they judge themselves, and a file missing here is verified then.
+        So a service whose key denies reading is left out without a note.
+    .PARAMETER Areas
+        The parts of the inventory that will be read; Processes, Services and Drivers have files here.
+    #>
+    param([string[]]$Areas)
+    $out = [System.Collections.Generic.List[string]]::new()
+    if ($Areas -contains 'Processes') {
+        try { foreach ($p in @(Get-CimInstance -ClassName Win32_Process -OperationTimeoutSec $script:PlCimTimeoutSec -ErrorAction Stop)) { if ($p.ExecutablePath) { $out.Add([string]$p.ExecutablePath) } } }
+        catch { Write-PlLog ('The processes could not be listed ahead: ' + $_.Exception.Message) }
+    }
+    $lines = [System.Collections.Generic.List[string]]::new()
+    if ($Areas -contains 'Services') {
+        try {
+            $base = Open-PlRegBase -Hive 'HKLM'
+            foreach ($s in @((Get-PlServiceTable).Values)) {
+                if ([string]$s.PathName -notmatch '(?i)\\svchost\.exe') { $lines.Add([string]$s.PathName); continue }
+                foreach ($sub in @(('SYSTEM\CurrentControlSet\Services\' + $s.Name + '\Parameters'), ('SYSTEM\CurrentControlSet\Services\' + $s.Name))) {
+                    $dll = $null
+                    try {
+                        $key = $base.OpenSubKey($sub)
+                        if ($null -ne $key) { try { $dll = $key.GetValue('ServiceDll') } finally { $key.Close() } }
+                    }
+                    catch { continue }
+                    if ($dll) { $out.Add([string]$dll); break }
+                }
+            }
+        }
+        catch { Write-PlLog ('The services could not be listed ahead: ' + $_.Exception.Message) }
+    }
+    if ($Areas -contains 'Drivers') {
+        try { foreach ($d in @(Get-CimInstance -ClassName Win32_SystemDriver -OperationTimeoutSec $script:PlCimTimeoutSec -ErrorAction Stop)) { $lines.Add([string]$d.PathName) } }
+        catch { Write-PlLog ('The drivers could not be listed ahead: ' + $_.Exception.Message) }
+    }
+    foreach ($c in $lines) {
+        # Most are a plain path already, which Get-PlExecutablePath would return as it is.
+        if ($c -match '^[A-Za-z]:\\[^"%/~]+\.(?:sys|exe)$') { $out.Add($c) } else { $out.Add([string](Get-PlExecutablePath -Command $c)) }
+    }
+    return $out.ToArray()
 }
 
 function Get-PlOriginReason {
@@ -18761,6 +18976,45 @@ function New-PlRemovalAction {
 #endregion
 
 #region ---- Collectors
+function Get-PlOwnToolIds {
+    <#
+    .SYNOPSIS
+        Returns the ids of the tools this scan started and that still run, and of the hosts Windows starts for them.
+    .DESCRIPTION
+        Since 1.32.0 the inventory is read while dism.exe still lists the Windows features, and dism.exe runs its work
+        in a copy of DismHost.exe under a user's Temp folder: rated as any process, the scan would report itself. A
+        tool is known by the process Palisade started, whose id no other process gets while that is held. Of its
+        children only conhost.exe and DismHost.exe count, started after it and signed as part of Windows; any other
+        one is listed.
+    .PARAMETER Procs
+        The processes as Windows reports them (Win32_Process).
+    #>
+    param([object[]]$Procs)
+    $runs = [System.Collections.Generic.List[object]]::new()
+    foreach ($k in @('DismRun:Features', 'DismRun:Capabilities')) { if ($null -ne $script:Pl.Cache[$k]) { $runs.Add($script:Pl.Cache[$k]) } }
+    $ahead = $script:Pl.Cache['Ahead']
+    if ($null -ne $ahead) { foreach ($r in @($ahead.Values)) { $runs.Add($r) } }
+    $own = (New-PlMap)
+    foreach ($r in $runs) {
+        $p = $r.Process
+        if ($null -eq $p) { continue }
+        # Without its start time no child of it is told from one that was there before.
+        $t = [datetime]::MaxValue
+        try { $t = [datetime]$p.StartTime } catch { $t = [datetime]::MaxValue }
+        try { $own[[int]$p.Id] = $t } catch { continue }
+    }
+    $ids = (New-PlMap)
+    if ($own.Count -eq 0) { return $ids }
+    foreach ($k in $own.Keys) { $ids[$k] = $true }
+    foreach ($q in $Procs) {
+        $up = [int]$q.ParentProcessId
+        if (-not $own.ContainsKey($up) -or @('conhost.exe', 'dismhost.exe') -notcontains [string]$q.Name) { continue }
+        if ($null -eq $q.CreationDate -or [datetime]$q.CreationDate -lt $own[$up]) { continue }
+        if ($q.ExecutablePath -and (Get-PlSignatureInfo -Path ([string]$q.ExecutablePath)).Origin -eq 'Windows') { $ids[[int]$q.ProcessId] = $true }
+    }
+    return $ids
+}
+
 function Get-PlInvProcesses {
     <#
     .SYNOPSIS
@@ -18791,13 +19045,14 @@ function Get-PlInvProcesses {
     foreach ($p in $procs) { $byPid[[int]$p.ProcessId] = $p }
     $script:Pl.Cache['ProcByPid'] = $byPid
     $selfIds = @(Get-PlSelfProcessIds)
+    $ownTools = Get-PlOwnToolIds -Procs $procs
     $officeRe = '^(?i)(?:winword|excel|powerpnt|outlook|onenote|mspub|msaccess|visio)\.exe$'
     $shellRe = '^(?i)(?:cmd|powershell|pwsh|wscript|cscript|mshta|rundll32|regsvr32|certutil|bitsadmin|msbuild|installutil|curl)\.exe$'
     $i = 0
     foreach ($p in $procs) {
         $i++
         $procId = [int]$p.ProcessId
-        if ($procId -le 4) { continue }
+        if ($procId -le 4 -or $ownTools.ContainsKey($procId)) { continue }
         if (($i % 40) -eq 0) { Send-PlMessage -Type 'Progress' -Data @{ Text = ('Processes: {0} of {1}' -f $i, $procs.Count) } }
         $path = [string]$p.ExecutablePath
         $it = New-PlInvItem -Kind 'Process' -Name ([string]$p.Name) -Path $path -Command ([string]$p.CommandLine) -Location ('PID ' + $procId)
@@ -21303,11 +21558,16 @@ function Read-PlAppxPackages {
         The package cmdlets exist only in Windows PowerShell, so one child process lists the packages as JSON
         made of ASCII characters (a publisher name may hold others, and the console code page would garble
         them). As administrator the packages of every user are listed, otherwise those of this user.
+    .PARAMETER Ahead
+        Only start the child process, for the call without -Ahead that comes later in the scan.
     #>
+    param([switch]$Ahead)
     $scope = '-AllUsers'
     if (-not $script:Pl.IsAdmin) { $scope = '' }
     $cmd = '$ErrorActionPreference = ''Stop''; $p = @(Get-AppxPackage __SCOPE__ | Select-Object Name, PackageFullName, Publisher, @{ n = ''Version''; e = { [string]$_.Version } }, @{ n = ''SignatureKind''; e = { [string]$_.SignatureKind } }, IsFramework, IsResourcePackage, NonRemovable, IsDevelopmentMode, InstallLocation); $j = ConvertTo-Json -InputObject $p -Compress -Depth 3; [regex]::Replace($j, ''[^\x20-\x7E]'', { param($m) ''\u{0:x4}'' -f [int][char]$m.Value })'
-    $r = Invoke-PlWinPS -Command ($cmd.Replace('__SCOPE__', $scope))
+    $cmd = $cmd.Replace('__SCOPE__', $scope)
+    if ($Ahead) { Invoke-PlWinPS -Command $cmd -Ahead; return }
+    $r = Invoke-PlWinPS -Command $cmd
     if ($r.ExitCode -ne 0) { throw ('Get-AppxPackage failed ({0}): {1}' -f $r.ExitCode, ((@($r.Output) | Where-Object { $_ } | Select-Object -First 3) -join ' ')) }
     $json = ((@($r.Output) | Where-Object { $_ }) -join '').Trim()
     if (-not $json) { return }
@@ -25692,6 +25952,63 @@ function Get-PlAboutText {
 # A scan runs the settings checks first, then the inventory collectors, then the checks that read
 # the inventory. The same functions serve the GUI worker and the -NoGui mode.
 
+function Start-PlScanAhead {
+    <#
+    .SYNOPSIS
+        Starts what a scan always waits for while its first checks run: the lists of dism.exe, the Store packages,
+        the installed updates, and the signatures of what processes, services and drivers run (1.32.0).
+    .DESCRIPTION
+        Only what the checks and parts of this scan read, and only reads. The step that needs an answer takes it, or
+        waits for what is left of it; what failed is read there as before. Stop-PlScanAhead ends what is left over.
+    .PARAMETER Checks
+        The checks this scan runs.
+    .PARAMETER Areas
+        The parts of the inventory this scan reads; none when empty.
+    #>
+    param([object[]]$Checks, [string[]]$Areas)
+    $script:Pl.Cache['Ahead'] = [System.Collections.Hashtable]::new([System.StringComparer]::Ordinal)
+    if ($Areas -contains 'StoreApps') { Read-PlAppxPackages -Ahead }
+    foreach ($c in $Checks) {
+        if ([string]$c.eval -eq 'Test-PlPatchRecency') { Start-PlHotFixAhead }
+        elseif ([string]$c.eval -eq 'Test-PlAppControl') {
+            $ci = Get-PlSystemTool 'CiTool.exe'
+            if ($ci -and (Test-Path -LiteralPath $ci)) { Start-PlAhead -FilePath $ci -Arguments @('--list-policies', '--json') }
+        }
+        if (-not $script:Pl.IsAdmin) { continue }
+        foreach ($t in @(Get-PlList $c.targets)) {
+            if ([string]$t.kind -eq 'Appx') { Invoke-PlWinPS -Command (Get-PlAppxStateCommand -Name ([string]$t.name)) -Ahead }
+        }
+    }
+    # A window that has scanned before still knows nearly every file: the few new ones are verified where they appear.
+    if ($script:Pl.SigCache.Count -gt 200) { return }
+    $files = @(Get-PlAheadFiles -Areas $Areas)
+    if ($files.Count -gt 0) {
+        $run = Start-PlSignatureRun -Paths $files -Spare 1
+        if ($null -ne $run) { $script:Pl.Cache['AheadSig'] = $run }
+    }
+}
+
+function Stop-PlScanAhead {
+    <#
+    .SYNOPSIS
+        Ends what Start-PlScanAhead started and no step of the scan asked for (a scan stopped in the window).
+    #>
+    $ahead = $script:Pl.Cache['Ahead']
+    $script:Pl.Cache.Remove('Ahead')
+    if ($null -ne $ahead) {
+        foreach ($r in @($ahead.Values)) {
+            try { if (-not $r.Process.HasExited) { $r.Process.Kill() } } catch { }
+            try { $r.Process.Dispose() } catch { }
+        }
+    }
+    $hf = $script:Pl.Cache['AheadHotFix']
+    $script:Pl.Cache.Remove('AheadHotFix')
+    if ($null -ne $hf) { try { if ($hf.Handle.IsCompleted) { $hf.PS.Dispose() } else { [void]$hf.PS.BeginStop($null, $null) } } catch { } }
+    $sig = $script:Pl.Cache['AheadSig']
+    $script:Pl.Cache.Remove('AheadSig')
+    if ($null -ne $sig) { Close-PlSignatureRun -Run $sig }
+}
+
 function Invoke-PlScan {
     <#
     .SYNOPSIS
@@ -25766,26 +26083,35 @@ function Invoke-PlScan {
         @(for ($i = 0; $i -lt $firstPost; $i++) { if ($late.ContainsKey($i)) { $i } })
         @(for ($i = $firstPost; $i -lt $total; $i++) { $i })
     )
-    foreach ($i in $steps) {
-        if ($i -is [string]) {
-            if ($SkipInventory -or -not $runInv) { continue }
-            if (Test-PlStopRequested) { $stopped = $true; break }
-            if ($some) { $inv = @(Get-PlInventory -Only @($Collectors | Where-Object { $_ })) }
-            else { $inv = @(Get-PlInventory) }
-            if (Test-PlStopRequested) { $stopped = $true; break }
-            Send-PlMessage -Type 'Inventory' -Data $inv
-            continue
+    $areas = @()
+    if ($runInv -and -not $SkipInventory) { $areas = @($script:PlInvFeeds.Keys); if ($some) { $areas = @($Collectors | Where-Object { $_ }) } }
+    try {
+        if (-not (Test-PlStopRequested)) {
+            try { Start-PlScanAhead -Checks $order -Areas $areas }
+            catch { Write-PlLog ('Not all of the scan could be started ahead: ' + $_.Exception.Message) }
         }
-        if (Test-PlStopRequested) { $stopped = $true; break }
-        $c = $order[$i]
-        $done++
-        Send-PlMessage -Type 'Progress' -Data @{ Phase = 'Checks'; Done = $done; Total = $total; Text = ('Checking {0}: {1}' -f $c.id, $c.title) }
-        $feed = $null
-        if ($i -ge $firstPost) { $feed = $inv }
-        $r = Invoke-PlCheck -Check $c -Inventory $feed
-        $arr[$i] = $r
-        Send-PlMessage -Type 'CheckResult' -Data $r
+        foreach ($i in $steps) {
+            if ($i -is [string]) {
+                if ($SkipInventory -or -not $runInv) { continue }
+                if (Test-PlStopRequested) { $stopped = $true; break }
+                if ($some) { $inv = @(Get-PlInventory -Only @($Collectors | Where-Object { $_ })) }
+                else { $inv = @(Get-PlInventory) }
+                if (Test-PlStopRequested) { $stopped = $true; break }
+                Send-PlMessage -Type 'Inventory' -Data $inv
+                continue
+            }
+            if (Test-PlStopRequested) { $stopped = $true; break }
+            $c = $order[$i]
+            $done++
+            Send-PlMessage -Type 'Progress' -Data @{ Phase = 'Checks'; Done = $done; Total = $total; Text = ('Checking {0}: {1}' -f $c.id, $c.title) }
+            $feed = $null
+            if ($i -ge $firstPost) { $feed = $inv }
+            $r = Invoke-PlCheck -Check $c -Inventory $feed
+            $arr[$i] = $r
+            Send-PlMessage -Type 'CheckResult' -Data $r
+        }
     }
+    finally { Stop-PlScanAhead }
     if ($stopped) {
         Write-PlLog ('Scan stopped in the window after {0} of {1} checks; nothing was changed' -f $done, $total) 'Warn'
         return $null

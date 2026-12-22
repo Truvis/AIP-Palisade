@@ -26,5 +26,5 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
       - run: |
-          git show e14a9f40ae39fcf11ba713c7d371521d55ef803d5b24ebf8c8150ee5ab744583:dist/Palisade.ps1 > "%RUNNER_TEMP%\old.ps1"
+          git show cd829e8:dist/Palisade.ps1 > "%RUNNER_TEMP%\old.ps1"
           ${{ matrix.shell }} -NoProfile -ExecutionPolicy Bypass -File .github\bench.ps1 -Old "%RUNNER_TEMP%\old.ps1" -New dist\Palisade.ps1 -Shell ${{ matrix.shell }}

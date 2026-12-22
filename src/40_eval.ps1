@@ -847,6 +847,39 @@ function Get-PlLastCumulativeUpdate {
     return $best
 }
 
+function Start-PlHotFixAhead {
+    <#
+    .SYNOPSIS
+        Starts reading the installed updates in a second runspace, for Get-PlHotFixes later in the scan: Windows
+        takes a second to list them.
+    #>
+    $ps = $null
+    try {
+        $ps = [powershell]::Create()
+        [void]$ps.AddScript('Get-HotFix -ErrorAction Stop | ForEach-Object { [pscustomobject]@{ HotFixID = $_.HotFixID; InstalledOn = $_.InstalledOn; Description = $_.Description } }')
+        $script:Pl.Cache['AheadHotFix'] = @{ PS = $ps; Handle = $ps.BeginInvoke() }
+    }
+    catch { if ($null -ne $ps) { $ps.Dispose() } }
+}
+
+function Get-PlHotFixes {
+    <#
+    .SYNOPSIS
+        Returns the installed updates of Get-HotFix: HotFixID, InstalledOn and Description.
+    .DESCRIPTION
+        From the read that the scan started (Start-PlHotFixAhead) when there is one, else, or when that failed,
+        from Get-HotFix here, whose error the caller handles.
+    #>
+    $run = $script:Pl.Cache['AheadHotFix']
+    if ($null -ne $run) {
+        $script:Pl.Cache.Remove('AheadHotFix')
+        try { return @($run.PS.EndInvoke($run.Handle)) }
+        catch { Write-PlLog ('The updates could not be read ahead, so they are read again: ' + $_.Exception.Message) }
+        finally { $run.PS.Dispose() }
+    }
+    return @(Get-HotFix -ErrorAction Stop)
+}
+
 function Test-PlPatchRecency {
     <#
     .SYNOPSIS
@@ -860,7 +893,7 @@ function Test-PlPatchRecency {
     $lcu = $null
     try { $lcu = Get-PlLastCumulativeUpdate } catch { $lcu = $null }
     $hf = @()
-    try { $hf = @(Get-HotFix -ErrorAction Stop | Where-Object { $null -ne $_.InstalledOn } | Sort-Object -Property InstalledOn -Descending) }
+    try { $hf = @(Get-PlHotFixes | Where-Object { $null -ne $_.InstalledOn } | Sort-Object -Property InstalledOn -Descending) }
     catch { if ($null -eq $lcu) { throw } }
     $lines = @($hf | Select-Object -First 8 | ForEach-Object { '{0}  {1:yyyy-MM-dd}  {2}' -f $_.HotFixID, [datetime]$_.InstalledOn, $_.Description })
     if ($null -ne $lcu) {

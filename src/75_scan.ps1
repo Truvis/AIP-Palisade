@@ -2,6 +2,63 @@
 # A scan runs the settings checks first, then the inventory collectors, then the checks that read
 # the inventory. The same functions serve the GUI worker and the -NoGui mode.
 
+function Start-PlScanAhead {
+    <#
+    .SYNOPSIS
+        Starts what a scan always waits for while its first checks run: the lists of dism.exe, the Store packages,
+        the installed updates, and the signatures of what processes, services and drivers run (1.32.0).
+    .DESCRIPTION
+        Only what the checks and parts of this scan read, and only reads. The step that needs an answer takes it, or
+        waits for what is left of it; what failed is read there as before. Stop-PlScanAhead ends what is left over.
+    .PARAMETER Checks
+        The checks this scan runs.
+    .PARAMETER Areas
+        The parts of the inventory this scan reads; none when empty.
+    #>
+    param([object[]]$Checks, [string[]]$Areas)
+    $script:Pl.Cache['Ahead'] = [System.Collections.Hashtable]::new([System.StringComparer]::Ordinal)
+    if ($Areas -contains 'StoreApps') { Read-PlAppxPackages -Ahead }
+    foreach ($c in $Checks) {
+        if ([string]$c.eval -eq 'Test-PlPatchRecency') { Start-PlHotFixAhead }
+        elseif ([string]$c.eval -eq 'Test-PlAppControl') {
+            $ci = Get-PlSystemTool 'CiTool.exe'
+            if ($ci -and (Test-Path -LiteralPath $ci)) { Start-PlAhead -FilePath $ci -Arguments @('--list-policies', '--json') }
+        }
+        if (-not $script:Pl.IsAdmin) { continue }
+        foreach ($t in @(Get-PlList $c.targets)) {
+            if ([string]$t.kind -eq 'Appx') { Invoke-PlWinPS -Command (Get-PlAppxStateCommand -Name ([string]$t.name)) -Ahead }
+        }
+    }
+    # A window that has scanned before still knows nearly every file: the few new ones are verified where they appear.
+    if ($script:Pl.SigCache.Count -gt 200) { return }
+    $files = @(Get-PlAheadFiles -Areas $Areas)
+    if ($files.Count -gt 0) {
+        $run = Start-PlSignatureRun -Paths $files -Spare 1
+        if ($null -ne $run) { $script:Pl.Cache['AheadSig'] = $run }
+    }
+}
+
+function Stop-PlScanAhead {
+    <#
+    .SYNOPSIS
+        Ends what Start-PlScanAhead started and no step of the scan asked for (a scan stopped in the window).
+    #>
+    $ahead = $script:Pl.Cache['Ahead']
+    $script:Pl.Cache.Remove('Ahead')
+    if ($null -ne $ahead) {
+        foreach ($r in @($ahead.Values)) {
+            try { if (-not $r.Process.HasExited) { $r.Process.Kill() } } catch { }
+            try { $r.Process.Dispose() } catch { }
+        }
+    }
+    $hf = $script:Pl.Cache['AheadHotFix']
+    $script:Pl.Cache.Remove('AheadHotFix')
+    if ($null -ne $hf) { try { if ($hf.Handle.IsCompleted) { $hf.PS.Dispose() } else { [void]$hf.PS.BeginStop($null, $null) } } catch { } }
+    $sig = $script:Pl.Cache['AheadSig']
+    $script:Pl.Cache.Remove('AheadSig')
+    if ($null -ne $sig) { Close-PlSignatureRun -Run $sig }
+}
+
 function Invoke-PlScan {
     <#
     .SYNOPSIS
@@ -76,26 +133,35 @@ function Invoke-PlScan {
         @(for ($i = 0; $i -lt $firstPost; $i++) { if ($late.ContainsKey($i)) { $i } })
         @(for ($i = $firstPost; $i -lt $total; $i++) { $i })
     )
-    foreach ($i in $steps) {
-        if ($i -is [string]) {
-            if ($SkipInventory -or -not $runInv) { continue }
-            if (Test-PlStopRequested) { $stopped = $true; break }
-            if ($some) { $inv = @(Get-PlInventory -Only @($Collectors | Where-Object { $_ })) }
-            else { $inv = @(Get-PlInventory) }
-            if (Test-PlStopRequested) { $stopped = $true; break }
-            Send-PlMessage -Type 'Inventory' -Data $inv
-            continue
+    $areas = @()
+    if ($runInv -and -not $SkipInventory) { $areas = @($script:PlInvFeeds.Keys); if ($some) { $areas = @($Collectors | Where-Object { $_ }) } }
+    try {
+        if (-not (Test-PlStopRequested)) {
+            try { Start-PlScanAhead -Checks $order -Areas $areas }
+            catch { Write-PlLog ('Not all of the scan could be started ahead: ' + $_.Exception.Message) }
         }
-        if (Test-PlStopRequested) { $stopped = $true; break }
-        $c = $order[$i]
-        $done++
-        Send-PlMessage -Type 'Progress' -Data @{ Phase = 'Checks'; Done = $done; Total = $total; Text = ('Checking {0}: {1}' -f $c.id, $c.title) }
-        $feed = $null
-        if ($i -ge $firstPost) { $feed = $inv }
-        $r = Invoke-PlCheck -Check $c -Inventory $feed
-        $arr[$i] = $r
-        Send-PlMessage -Type 'CheckResult' -Data $r
+        foreach ($i in $steps) {
+            if ($i -is [string]) {
+                if ($SkipInventory -or -not $runInv) { continue }
+                if (Test-PlStopRequested) { $stopped = $true; break }
+                if ($some) { $inv = @(Get-PlInventory -Only @($Collectors | Where-Object { $_ })) }
+                else { $inv = @(Get-PlInventory) }
+                if (Test-PlStopRequested) { $stopped = $true; break }
+                Send-PlMessage -Type 'Inventory' -Data $inv
+                continue
+            }
+            if (Test-PlStopRequested) { $stopped = $true; break }
+            $c = $order[$i]
+            $done++
+            Send-PlMessage -Type 'Progress' -Data @{ Phase = 'Checks'; Done = $done; Total = $total; Text = ('Checking {0}: {1}' -f $c.id, $c.title) }
+            $feed = $null
+            if ($i -ge $firstPost) { $feed = $inv }
+            $r = Invoke-PlCheck -Check $c -Inventory $feed
+            $arr[$i] = $r
+            Send-PlMessage -Type 'CheckResult' -Data $r
+        }
     }
+    finally { Stop-PlScanAhead }
     if ($stopped) {
         Write-PlLog ('Scan stopped in the window after {0} of {1} checks; nothing was changed' -f $done, $total) 'Warn'
         return $null

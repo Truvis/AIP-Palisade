@@ -139,6 +139,21 @@ $script:PlPwshSupported = [version]'7.6'
 
 $script:PlNativeModules = @('ConfigDefender', 'Defender', 'NetSecurity', 'ScheduledTasks', 'SmbShare', 'NetTCPIP', 'AppLocker')
 
+function Test-PlModuleFolder {
+    <#
+    .SYNOPSIS
+        Returns $true when a folder of a module's name is on the module path.
+    .PARAMETER Name
+        Name of the module.
+    #>
+    param([string]$Name)
+    foreach ($d in ([string]$env:PSModulePath).Split([System.IO.Path]::PathSeparator)) {
+        if (-not $d) { continue }
+        try { if ([System.IO.Directory]::Exists([System.IO.Path]::Combine($d, $Name))) { return $true } } catch { continue }
+    }
+    return $false
+}
+
 function Import-PlNativeModule {
     <#
     .SYNOPSIS
@@ -148,17 +163,23 @@ function Import-PlNativeModule {
         Runs in each runspace (Initialize-PlState), as modules are loaded per runspace. A module this Windows
         does not have, or one that refuses to load, is left to autoloading as before and logged. In Windows
         PowerShell 5.1 nothing is done. ConfigDefender comes before Defender: where both exist, Defender only
-        nests ConfigDefender, and importing it after makes no difference.
+        nests ConfigDefender, and importing it after makes no difference. Get-Module -ListAvailable is asked only
+        about a module without a folder of its name on the module path: it takes 35 to 170 ms for each one, half a
+        second for the seven (Windows 11 on ARM, 1.32.0).
     #>
     if ([string]$PSVersionTable.PSEdition -ne 'Core') { return }
     # -SkipEditionCheck is a parameter of PowerShell 7 only (cmdletcheck reads 5.1), so it is splatted.
     $core = @{ SkipEditionCheck = $true }
     foreach ($n in $script:PlNativeModules) {
         if (Get-Module -Name $n) { continue }
-        if (-not (Get-Module -ListAvailable -Name $n @core)) { continue }
+        $folder = Test-PlModuleFolder -Name $n
+        if (-not $folder -and -not (Get-Module -ListAvailable -Name $n @core)) { continue }
         try { Import-Module -Name $n -ErrorAction Stop -WarningAction SilentlyContinue -Verbose:$false @core }
         catch {
-            $note = ('The {0} module did not load in this PowerShell ({1}); it loads through the Windows PowerShell compatibility layer when used.' -f $n, $_.Exception.Message)
+            # A folder of that name without a module in it is no module that refused to load.
+            $why = $_.Exception.Message
+            if ($folder -and -not (Get-Module -ListAvailable -Name $n @core)) { continue }
+            $note = ('The {0} module did not load in this PowerShell ({1}); it loads through the Windows PowerShell compatibility layer when used.' -f $n, $why)
             if ($script:Pl.LogPath) { Write-PlLog $note 'Warn' } else { $script:Pl.StartupNotes.Add($note) }
         }
     }
@@ -932,6 +953,42 @@ function Wait-PlNative {
     finally { $p.Dispose() }
 }
 
+function Get-PlAheadKey {
+    <#
+    .SYNOPSIS
+        Returns the text that names a command: the tool and each of its arguments.
+    .PARAMETER FilePath
+        Absolute path of the console tool.
+    .PARAMETER Arguments
+        Command-line arguments passed to the tool.
+    #>
+    param([string]$FilePath, [string[]]$Arguments)
+    return ($FilePath + "`n" + (@($Arguments) -join "`n"))
+}
+
+function Start-PlAhead {
+    <#
+    .SYNOPSIS
+        Starts a tool whose answer the running scan will need, so that it works while the first checks run.
+    .DESCRIPTION
+        Invoke-PlNative hands the answer to the first caller that asks for the same tool with the same arguments,
+        and waits for what is left. Only a tool that reads is started here, and only by a scan (Start-PlScanAhead),
+        which stops what nobody asked for (Stop-PlScanAhead). One that cannot be started or fails is run when it
+        is needed, as before.
+    .PARAMETER FilePath
+        Absolute path of the console tool.
+    .PARAMETER Arguments
+        Command-line arguments passed to the tool.
+    #>
+    param([string]$FilePath, [string[]]$Arguments)
+    $ahead = $script:Pl.Cache['Ahead']
+    if ($null -eq $ahead) { return }
+    $key = Get-PlAheadKey -FilePath $FilePath -Arguments $Arguments
+    if ($ahead.ContainsKey($key)) { return }
+    try { $ahead[$key] = Start-PlNative -FilePath $FilePath -Arguments $Arguments }
+    catch { Write-PlLog ('{0} could not be started with the scan: {1}' -f [System.IO.Path]::GetFileName($FilePath), $_.Exception.Message) }
+}
+
 function Invoke-PlNative {
     <#
     .SYNOPSIS
@@ -950,6 +1007,18 @@ function Invoke-PlNative {
         (a Windows feature, the security policy) passes more.
     #>
     param([string]$FilePath, [string[]]$Arguments, [int]$TimeoutSec = 120)
+    # The scan may have started this very command already (Start-PlAhead).
+    $ahead = $script:Pl.Cache['Ahead']
+    if ($null -ne $ahead) {
+        $key = Get-PlAheadKey -FilePath $FilePath -Arguments $Arguments
+        $run = $ahead[$key]
+        if ($null -ne $run) {
+            $ahead.Remove($key)
+            $r = Wait-PlNative -Run $run -TimeoutSec $TimeoutSec
+            if ($r.ExitCode -eq 0) { return $r }
+            Write-PlLog ('{0}, started with the scan, ended with exit code {1}; it is run again.' -f [System.IO.Path]::GetFileName($FilePath), $r.ExitCode)
+        }
+    }
     return (Wait-PlNative -Run (Start-PlNative -FilePath $FilePath -Arguments $Arguments) -TimeoutSec $TimeoutSec)
 }
 
