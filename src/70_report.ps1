@@ -12,7 +12,10 @@ function ConvertTo-PlHtml {
     #>
     param($Text)
     if ($null -eq $Text) { return '' }
-    return [System.Net.WebUtility]::HtmlEncode((ConvertTo-PlVisibleText -Text ([string]$Text) -KeepLines)).Replace("`r`n", '<br>').Replace("`n", '<br>')
+    $t = [string]$Text
+    # Asked here, not in ConvertTo-PlVisibleText: a report has some ten thousand cells and next to none has any.
+    if ($script:PlHiddenTextRe.IsMatch($t)) { $t = ConvertTo-PlVisibleText -Text $t -KeepLines }
+    return [System.Net.WebUtility]::HtmlEncode($t).Replace("`r`n", '<br>').Replace("`n", '<br>').Replace("`r", '<br>')
 }
 
 function Get-PlReportCss {
@@ -387,6 +390,9 @@ function Get-PlReportBaseline {
     return [pscustomobject]@{ Name = ([string]$bl.Name + ', the settings of these parts only'); Pass = $bl.Pass; Total = $bl.Total; Percent = $bl.Percent; Settings = $bl.Settings }
 }
 
+# Said in every format when the scan had no inventory.
+$script:PlInvNotRead = 'The running and persistence inventory was not read in this scan, so this report says nothing about it.'
+
 function Get-PlReportFacts {
     <#
     .SYNOPSIS
@@ -419,6 +425,8 @@ function Get-PlReportFacts {
         Areas      = $areas
         ScoreName  = $scoreName
         Score      = $score
+        # A scan of the settings alone has no inventory: "none flagged" would be untrue in its report.
+        InvRead    = ($null -ne $Scan.Inventory)
     }
 }
 
@@ -439,7 +447,11 @@ function ConvertTo-PlMdText {
     $t = ConvertTo-PlVisibleText -Text ([string]$Text) -KeepLines
     $t = $t.Replace('&', '&amp;').Replace('<', '&lt;').Replace('>', '&gt;')
     $t = [regex]::Replace($t, '([\\`*_\[\]|#!~])', '\$1')
-    return ($t -replace "\r?\n", '<br>')
+    # An address in a value becomes a link by itself in many viewers, and a command line in a report may name the
+    # server of an attacker: written as an entity, the same text is shown and nothing can be clicked.
+    $t = [regex]::Replace($t.Replace('://', '&#58;//'), '(?i)\b(www)\.', '$1&#46;')
+    # A lone CR ends a line in Markdown too, and with it the row of the table.
+    return [regex]::Replace($t, '\r\n?|\n', '<br>')
 }
 
 function Get-PlReportItemPlace {
@@ -475,7 +487,9 @@ function ConvertTo-PlReportMarkdown {
     $L.Add('| Scanned | ' + $f.Scanned + $how + ' |')
     if ($f.Rechecked) { $L.Add('| Read again | ' + $f.Rechecked + ' (some rows show that later state) |') }
     $L.Add('| Palisade | ' + $f.Version + ' |')
-    $L.Add('| Holds | ' + (ConvertTo-PlMdText $f.Scope) + ' |'); $L.Add('')
+    $L.Add('| Holds | ' + (ConvertTo-PlMdText $f.Scope) + ' |')
+    if (-not $f.InvRead) { $L.Add('| Not read | ' + $script:PlInvNotRead + ' |') }
+    $L.Add('')
     $c = Get-PlScanCounts -Results $results
     $L.Add('## Summary'); $L.Add('')
     if ($results.Count -gt 0) {
@@ -536,7 +550,7 @@ function ConvertTo-PlReportMarkdown {
             if ($area -eq 'AuditPolicy') { continue }
             $items = @($inv | Where-Object { [string](Get-PlField $_ 'Collector' '') -eq $area } | Sort-Object -Property @{ Expression = 'SevRank'; Descending = $true }, 'Kind', 'Name')
             $L.Add(('## {0} ({1} items)' -f (ConvertTo-PlMdText $script:PlReportAreas[$area]), $items.Count)); $L.Add('')
-            if ($items.Count -eq 0) { $L.Add('Nothing was listed.'); $L.Add(''); continue }
+            if ($items.Count -eq 0) { $L.Add($(if ($f.InvRead) { 'Nothing was listed.' } else { 'Not read in this scan.' })); $L.Add(''); continue }
             $L.Add('| Severity | Kind | Name | State | Origin | Path or command | Reasons |'); $L.Add('|---|---|---|---|---|---|---|')
             foreach ($i in $items) {
                 $L.Add('| ' + $i.Severity + ' | ' + (ConvertTo-PlMdText $i.Kind) + ' | ' + (ConvertTo-PlMdText $i.Name) + ' | ' + (ConvertTo-PlMdText $i.State) + ' | ' + (ConvertTo-PlMdText $i.Origin) + ' | ' + (ConvertTo-PlMdText (Get-PlReportItemPlace -Item $i)) + ' | ' + (ConvertTo-PlMdText $i.Reasons) + ' |')
@@ -585,6 +599,7 @@ function ConvertTo-PlReportText {
     if ($f.Rechecked) { $L.Add('Read again: ' + $f.Rechecked + ' (some rows show that later state)') }
     $L.Add('Palisade:   ' + $f.Version)
     $L.Add('Holds:      ' + $f.Scope)
+    if (-not $f.InvRead) { $L.Add('Not read:   ' + $script:PlInvNotRead) }
     $L.Add('')
     $c = Get-PlScanCounts -Results $results
     $L.Add('SUMMARY'); $L.Add('-------')
@@ -641,7 +656,7 @@ function ConvertTo-PlReportText {
                 $pc = Get-PlReportItemPlace -Item $i
                 if ($pc) { $L.Add('           ' + (ConvertTo-PlVisibleText -Text $pc)) }
             }
-            if ($items.Count -eq 0) { $L.Add('Nothing was listed.') }
+            if ($items.Count -eq 0) { $L.Add($(if ($f.InvRead) { 'Nothing was listed.' } else { 'Not read in this scan.' })) }
             $L.Add('')
         }
     }
@@ -721,7 +736,7 @@ function Export-PlScanReport {
         $cols = @('Status', 'Severity', 'Id', 'CategoryName', 'Title', 'Current', 'Recommended', 'Default', 'DefaultState', 'Impact', 'Reboot', 'Profiles', 'Toggle', 'Attack', 'Risk', 'Does', 'SideEffects', 'EffBasis', 'Detail', 'Basis', 'References')
         $rows = @($results | Select-Object -Property Status, Severity, Id, CategoryName, Title, Current, Recommended, Default, DefaultState, Impact, Reboot, Profiles, Toggle, Attack, Risk, Does, SideEffects, EffBasis, Detail, Basis, @{ n = 'References'; e = { @($_.Refs) -join ' ' } })
         Export-PlCsv -Rows $rows -Columns $cols -Path $Path
-        $inv = @($Scan.Inventory)
+        $inv = @(@($Scan.Inventory) | Where-Object { $null -ne $_ })
         if ($inv.Count -gt 0) {
             $invPath = [System.IO.Path]::ChangeExtension($Path, $null).TrimEnd('.') + '-inventory.csv'
             $invCols = @('Severity', 'Score', 'Kind', 'Name', 'Origin', 'Publisher', 'Company', 'PathClass', 'NonDefault', 'State', 'User', 'Path', 'Command', 'Payload', 'Location', 'Reasons', 'FindingText', 'Detail')
@@ -760,7 +775,8 @@ function Export-PlScanReport {
             scope     = [ordered]@{ full = [bool]$facts.Full; label = [string]$facts.Scope; categories = @($facts.Categories); areas = @($facts.Areas) }
             auditPolicy = @(foreach ($a in $audit) { [ordered]@{ category = $a.Category; subcategory = $a.Subcategory; setting = $a.Setting; guid = $a.Guid; check = $a.Check; events = @(foreach ($e in @($a.Events)) { [ordered]@{ id = [int]$e.Id; type = [string]$e.Type; title = [string]$e.Title } }) } })
             results   = @($results | Select-Object Id, Category, Title, Severity, Status, Current, Recommended, Default, DefaultState, Impact, Reboot, Profiles, Toggle, AttackIds, Risk, Does, SideEffects, EffBasis, EffRefs, Detail, Basis, Refs, Targets)
-            inventory = @(@($Scan.Inventory) | Select-Object Kind, Name, Severity, Score, Origin, Publisher, Company, PathClass, NonDefault, State, User, ProcessId, Path, Command, Payload, Location, Detail, ReasonList, Findings, Collector, Raw)
+            inventoryRead = [bool]$facts.InvRead
+            inventory = @(@($Scan.Inventory) | Where-Object { $null -ne $_ } | Select-Object Kind, Name, Severity, Score, Origin, Publisher, Company, PathClass, NonDefault, State, User, ProcessId, Path, Command, Payload, Location, Detail, ReasonList, Findings, Collector, Raw)
         }
         [System.IO.File]::WriteAllText($Path, (ConvertTo-PlJson -InputObject $doc), $script:Pl.Utf8NoBom)
         return $Path
@@ -781,9 +797,11 @@ function Export-PlScanReport {
     $blName = 'MS baseline'; if (-not $facts.Full) { $blName = 'MS baseline, these parts' }
     if ($null -ne $bl -and $null -ne $bl.Percent) { [void]$sb.Append('<div class="card"><b>' + $bl.Percent + '%</b>' + $blName + ' (' + $bl.Pass + ' of ' + $bl.Total + ')</div>') }
     if ($showChecks) { foreach ($k in $counts.Keys) { [void]$sb.Append('<div class="card"><b>' + $counts[$k] + '</b>' + (ConvertTo-PlHtml $k) + '</div>') } }
-    if (-not $facts.Full -and @($facts.Areas).Count -gt 0) { [void]$sb.Append('<div class="card"><b>' + @(@($Scan.Inventory) | Where-Object { $null -ne $_ }).Count + '</b>Inventory items in these parts</div>') }
+    if ($facts.InvRead -and -not $facts.Full -and @($facts.Areas).Count -gt 0) { [void]$sb.Append('<div class="card"><b>' + @(@($Scan.Inventory) | Where-Object { $null -ne $_ }).Count + '</b>Inventory items in these parts</div>') }
     $flagged = @(@($Scan.Inventory) | Where-Object { $_.SevRank -ge 3 })
-    [void]$sb.Append('<div class="card"><b>' + $flagged.Count + '</b>Flagged items (Medium+)</div></div>')
+    $flaggedText = 'not read'; if ($facts.InvRead) { $flaggedText = [string]$flagged.Count }
+    [void]$sb.Append('<div class="card"><b>' + $flaggedText + '</b>Flagged items (Medium+)</div></div>')
+    if (-not $facts.InvRead) { [void]$sb.Append('<p><b>Note:</b> ' + (ConvertTo-PlHtml $script:PlInvNotRead) + '</p>') }
     if ($showChecks) { [void]$sb.Append('<p class="muted">Posture score = severity-weighted share of evaluated checks that pass (Warn counts half; Info, N/A and unevaluated checks are excluded). It is a prioritization aid, not a compliance measurement.</p>') }
 
     $fails = @($results | Where-Object { $_.Status -in @('Fail', 'Warn', 'Error') -and [string]$_.Category -ne 'MSB' })

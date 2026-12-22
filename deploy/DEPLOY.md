@@ -37,16 +37,18 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Install-Palisade.ps1
 The installer:
 
 1. checks every file against `SHA256SUMS`, and installs nothing if one is missing or does not match;
-2. copies the package to `%ProgramFiles%\Palisade`, replacing an earlier install there, and gives that folder rights of its own: Administrators and SYSTEM may change it, Users may read and run it. Palisade runs elevated, so whoever can change its file can run code as an administrator;
+2. copies the package to a new folder next to `%ProgramFiles%\Palisade`, checks the copy, and then puts it in place of an earlier install, so an install that fails leaves the earlier one as it was. The folder is made with rights of its own: Administrators and SYSTEM may change it, Users may read and run it. Palisade runs elevated, so whoever can change its file can run code as an administrator;
 3. adds **Palisade** to the Start menu of every user. The shortcut starts it in Windows PowerShell, and Palisade asks to restart elevated (a UAC prompt);
 4. adds **Palisade** to Settings > Apps > Installed apps, with its version and the uninstaller.
+
+Run from the installed folder itself, it checks the files there and puts the rights, the shortcut and the entry in Settings right again. A destination that is a link to another folder is refused.
 
 It changes no setting of Windows, and it leaves Palisade's data folder (`%ProgramData%\Palisade`) as it is. `-Destination <folder>` installs elsewhere, into an empty folder that only administrators can change. `-NoShortcut` adds no shortcut.
 
 | Exit code | Meaning |
 |---|---|
 | 0 | Installed. |
-| 1 | A file is missing or does not match `SHA256SUMS`, or the destination holds other files. Nothing was installed. |
+| 1 | A file is missing or does not match `SHA256SUMS`, the destination holds other files or is a link, or the files could not be copied or put in place. Nothing was installed, and an earlier install is as it was. |
 | 3 | Not run as an administrator. |
 
 From a 32-bit PowerShell on 64-bit Windows, which some deployment agents start, the installer hands over to the 64-bit Windows PowerShell. Palisade then lands in the 64-bit Program Files either way.

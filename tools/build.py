@@ -11,8 +11,10 @@ Assemble Palisade from src/*.ps1, the generated catalog/rules/profiles JSON and 
 Each output is a single ASCII-only, CRLF, BOM-less script so it runs unchanged in Windows
 PowerShell 5.1 (which reads BOM-less files as the ANSI code page) and PowerShell 7.
 """
+import concurrent.futures
 import hashlib
 import json
+import os
 import pathlib
 import re
 import subprocess
@@ -67,6 +69,26 @@ def late_names(text, script):
     local = set(m.group(1).lower() for m in re.finditer(r'(?im)^\s*function\s+(?:script:|global:)?([A-Za-z]+-[A-Za-z0-9]+)', code))
     used = set(re.findall(r'(?<![\w$.-])([A-Z][A-Za-z]+-Pl[A-Z][A-Za-z0-9]+)\b', code))
     return sorted(n for n in used if n.lower() in late and n.lower() not in local)
+
+
+def run_tools(commands):
+    """Runs Python scripts at the same time, at most one per processor and four in all, prints what each says in
+    the order given, and ends the build when one of them fails. A script that is not there is left out."""
+    commands = [c for c in commands if c[0].exists()]
+
+    def run(command):
+        return subprocess.run([sys.executable] + [str(x) for x in command], capture_output=True, text=True)
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=min(4, os.cpu_count() or 1)) as pool:
+        results = list(pool.map(run, commands))
+    failed = []
+    for command, r in zip(commands, results):
+        print(r.stdout.strip())
+        if r.returncode != 0:
+            print(r.stderr.strip())
+            failed.append(command[0].name)
+    if failed:
+        sys.exit(', '.join(failed) + ' failed')
 
 
 def main():
@@ -153,12 +175,7 @@ def main():
     # (tools/netcheck.py), every cmdlet and parameter against Windows PowerShell 5.1 (tools/cmdletcheck.py).
     # tools/bindcheck.py checks what WPF never reports: a column or a row style bound to a property its rows do
     # not have. Each proves its rules on seeded defects first.
-    for tool in ('xamlcheck.py', 'themecheck.py', 'netcheck.py', 'cmdletcheck.py', 'bindcheck.py'):
-        r = subprocess.run([sys.executable, str(ROOT / 'tools' / tool)], capture_output=True, text=True)
-        print(r.stdout.strip())
-        if r.returncode != 0:
-            print(r.stderr.strip())
-            sys.exit(tool + ' failed')
+    run_tools([[ROOT / 'tools' / tool] for tool in ('xamlcheck.py', 'themecheck.py', 'netcheck.py', 'cmdletcheck.py', 'bindcheck.py')])
     # The Pester suites cannot run here; at least every test file must parse, or one typo hides a whole suite.
     # The scripts of tools/ and deploy/ run by hand, in a VM or on the PCs Palisade is deployed to: they must
     # parse too.
@@ -220,11 +237,6 @@ def main():
     print('copied %d shipped profiles to dist/profiles' % len(list(pdir.glob('*.json'))))
     # Command-line model: invariants over every combination, the 1.3.0 ports must still fail, every mutant must
     # die, and tests/cli_corpus.json is rewritten for tests/Cli.Tests.ps1 to replay against the real functions.
-    r = subprocess.run([sys.executable, str(ROOT / 'tests' / 'cli_harness.py'), '--write-corpus'], capture_output=True, text=True)
-    print(r.stdout.strip())
-    if r.returncode != 0:
-        print(r.stderr.strip())
-        sys.exit('cli harness failed')
     # Engine operations in every order (tests/seq_harness.py) and the text that reaches screens, reports and
     # spreadsheets (tests/text_harness.py): invariants, wrong ports that must be caught, and a corpus each for
     # tests/Sequences.Tests.ps1 and tests/Text.Tests.ps1.
@@ -238,16 +250,12 @@ def main():
     # What Palisade ends, removes or moves (a process, a WMI subscription, a share, a Startup file), and the two
     # comparisons that decide what counts as part of Windows (tests/action_harness.py); corpus for
     # tests/Actions.Tests.ps1.
-    for script_name, flag in (('test_rules.py', ''), ('seq_harness.py', '--corpus'), ('text_harness.py', '--corpus'), ('item_harness.py', '--corpus'),
-                              ('asep_harness.py', '--corpus'), ('soft_harness.py', '--corpus'), ('action_harness.py', '--corpus')):
-        hp = ROOT / 'tests' / script_name
-        if not hp.exists():
-            continue
-        r = subprocess.run([sys.executable, str(hp)] + ([flag] if flag else []), capture_output=True, text=True)
-        print(r.stdout.strip())
-        if r.returncode != 0:
-            print(r.stderr.strip())
-            sys.exit(script_name + ' failed')
+    # Each writes its own corpus only, so they run next to each other. Two exceptions: the mirror of the heuristics
+    # goes first, and the text harness goes last and alone, because it measures how long the patterns take.
+    run_tools([[ROOT / 'tests' / 'test_rules.py']])
+    run_tools([[ROOT / 'tests' / 'cli_harness.py', '--write-corpus']] +
+              [[ROOT / 'tests' / n, '--corpus'] for n in ('seq_harness.py', 'item_harness.py', 'asep_harness.py', 'soft_harness.py', 'action_harness.py')])
+    run_tools([[ROOT / 'tests' / 'text_harness.py', '--corpus']])
     # The risk catalog (docs/Palisade-RiskCatalog.md and .csv) and the applicability tables of Windows 10 and 11,
     # written from the catalog just built (tools/export_catalog.py, which runs tools/export_applicability.py).
     # Until 1.28.1 that was a step after the build, and 1.28.0 was merged with the three documents naming 1.27.0.

@@ -61,7 +61,7 @@ ROUTES = {
     'CRED-URA': SECPOL,
     'CRED-DENYNET': SECPOL,
     'ACCT-ADMINS': [{'l': 'Open Other users in Settings', 't': 'ms-settings:otherusers', 'x': 'Change an account from Administrator to Standard user there, or remove it. The check is a review: decide which members are expected.'}],
-    'PRIV-PATHACL': [{'l': 'Not changed by Palisade', 't': 'none', 'x': 'Remove write access for ordinary users from each folder listed under Detail, or take the folder out of the system PATH. Palisade does not rewrite folder permissions.'}],
+    'PRIV-PATHACL': [{'l': 'Not changed by Palisade', 't': 'none', 'x': 'Remove write access for ordinary users from each folder listed under Detail, or take the folder out of the system PATH. An entry whose folder does not exist can go. Palisade does not rewrite folder permissions.'}],
     'LOG-SYSMON': [{'l': 'Not installed by Palisade', 't': 'none', 'x': 'Sysmon is a separate Microsoft Sysinternals download that is installed with a configuration file. Palisade does not install software.'}],
     'PLAT-SECUREBOOT': [{'l': 'Open Recovery in Settings', 't': 'ms-settings:recovery', 'x': 'Secure Boot is a firmware setting. Advanced startup restarts into a menu whose Troubleshoot, Advanced options lead to the UEFI firmware settings.'}],
     'PLAT-TPM': [{'l': 'Open TPM Management', 't': 'tpm.msc', 'x': 'Shows whether a TPM is present and ready. A TPM that is switched off is enabled in the firmware setup of the PC.'}],

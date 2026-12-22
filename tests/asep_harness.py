@@ -128,6 +128,68 @@ def expand_env(text, env=None):
     return re.sub(r'%([^%]+)%', rep, text)
 
 
+def plain_path(path):
+    """ConvertTo-PlPlainPath: the path as Windows reads it (1.32.0)."""
+    p = path
+    if not p or not re.search(r'[/]|\\\.|^\\|.\\\\', p):
+        return p
+    if re.match(r'^(?:[A-Za-z]:|[\\/]{2}|\\\?\?\\)', p):
+        p = p.replace('/', '\\')
+    if re.match(r'^\\(?:\\[?.]|\?\?)\\', p):
+        rest = p[4:]
+        if re.match(r'(?i)^UNC\\', rest):
+            p = '\\\\' + rest[4:]
+        elif re.match(r'^[A-Za-z]:\\', rest):
+            p = rest
+    if not re.match(r'^[A-Za-z]:\\', p) or not re.search(r'\\\.{0,2}\\|\\\.{1,2}$', p):
+        return p
+    keep = []
+    for seg in p[3:].split('\\'):
+        if seg in ('', '.'):
+            continue
+        if seg == '..':
+            if keep:
+                keep.pop()
+            continue
+        keep.append(seg)
+    return p[:3] + '\\'.join(keep)
+
+
+def network_path(path):
+    """Test-PlNetworkPath."""
+    return bool(path) and plain_path(path).startswith('\\\\')
+
+
+def on_disk(path):
+    """Test-PlOnDisk for the files of Windows that the cases rely on; no other file of a case is on the disk."""
+    m = re.match(r'^c:\\windows\\(?:(system32|syswow64)\\)?([^\\]+)$', path.lower().replace('/', '\\'))
+    return bool(m) and m.group(2) in (SYSTEM32 if m.group(1) else WINDOWS_DIR)
+
+
+ARGUMENT_RE = re.compile(r'\s(?:[/"]|-\w|[A-Za-z]:[\\/]|\\\\)')
+
+
+def program_without_extension(text, found):
+    """Get-PlProgramWithoutExtension."""
+    m = re.match(r'^[^\s\\/:"]+(?=\s|$)', text)
+    if m:
+        word = m.group(0)
+        if found == word:
+            return ''
+        if not found or ARGUMENT_RE.search(found) or '\\' in resolve_bare_path(word):
+            return word
+        return ''
+    if found and (not ARGUMENT_RE.search(found) or network_path(text) or on_disk(found)):
+        return ''
+    if network_path(text):
+        return ''
+    for e in [x.start() for x in re.finditer(r'\s+', text)][:32] + [len(text)]:
+        cand = text[:e]
+        if re.match(r'^[^.]+$', leaf_name(cand)) and on_disk(cand + '.exe'):
+            return cand + '.exe'
+    return ''
+
+
 def executable_path(command, env=None):
     c = command[:MAXCMD].strip()
     if not c:
@@ -135,22 +197,30 @@ def executable_path(command, env=None):
     c = expand_env(c, env)
     if c.startswith('\\??\\'):
         c = c[4:]
+        if re.match(r'(?i)^UNC\\', c):
+            c = '\\\\' + c[4:]
     if re.match(r'(?i)^\\SystemRoot\\', c):
         c = ENV['SystemRoot'] + c[11:]
     elif re.match(r'(?i)^(?:system32|syswow64)\\', c):
         c = ENV['SystemRoot'] + '\\' + c
     if c.startswith('"'):
         end = c.find('"', 1)
-        if end > 1:
-            return c[1:end]
-        return c.strip('"')
+        q = plain_path(c[1:end] if end > 1 else c.strip('"'))
+        if re.match(r'^[A-Za-z]:\\(?:.*\\)?[^\\.]+$', q) and not on_disk(q) and on_disk(q + '.exe'):
+            q += '.exe'
+        return q
     m = re.match(r'^(.*?\.(?:exe|com|dll|sys|bat|cmd|ps1|vbs|js|scr|cpl|ocx|msc|hta))(?=[\s,]|$)', c, re.I)
-    if m:
-        return m.group(1)
+    found = m.group(1) if m else ''
+    if not found or re.search(r'\s', found):
+        short = program_without_extension(c, found)
+        if short:
+            return plain_path(short)
+    if found:
+        return plain_path(found)
     sp = c.find(' ')
     if sp > 0:
-        return c[:sp]
-    return c
+        c = c[:sp]
+    return plain_path(c)
 
 
 def path_chars_ok(path):
@@ -175,19 +245,59 @@ def resolve_bare_path(path, wow=False):
     return path
 
 
-PAYLOAD_EXT = 'dll|exe|cpl|ocx|scr|sys|js|jse|vbs|vbe|wsf|wsh|hta|ps1|psm1|bat|cmd|sct|xsl|inf|msi'
-PAYLOAD_RE = re.compile(r'(?i)"([^"]{1,1024}\.(?:' + PAYLOAD_EXT + r'))"|((?:[a-z]:\\|\\\\)[^\s,"]{1,1024}\.(?:' + PAYLOAD_EXT + r'))(?=[\s,"]|$)')
+def ps_payload_patterns():
+    """The payload patterns, read from the source: the port of the search below runs the ones Palisade runs."""
+    src = (HERE.parent / 'src' / '60_inventory.ps1').read_text(encoding='ascii')
+
+    def text_of(name):
+        return re.search(r"\$script:" + name + r" = '((?:[^']|'')*)'", src).group(1).replace("''", "'")
+    start, ext = text_of('PlPathStart'), text_of('PlPayloadExt')
+    return {'main': text_of('PlPayloadRe').format(start, ext), 'single': text_of('PlPayloadSingleRe').format(start, ext),
+            'first': text_of('PlPayloadFirstRe').format(start), 'name': text_of('PlPayloadNameRe').format(ext)}
 
 
-def payload_path(command, env=None):
+def ps_name_list(name):
+    src = (HERE.parent / 'src' / '60_inventory.ps1').read_text(encoding='ascii')
+    return re.findall(r"'([^']+)'", re.search(r'\$script:' + name + r' = @\(([^)]*)\)', src).group(1))
+
+
+PAYLOAD_RES = {k: re.compile(v) for k, v in ps_payload_patterns().items()}
+LOADERS = ps_name_list('PlLoaders')
+DLL_LOADERS = ps_name_list('PlDllLoaders')
+
+
+def payload_path(command, env=None, program=''):
+    """Get-PlPayloadPath: of the paths on the command line the one in the worst folder, the first of equals."""
     if not command:
         return ''
     text = expand_env(command, env)[:MAXCMD]
-    for m in PAYLOAD_RE.finditer(text):
-        v = m.group(1) if m.group(1) is not None else m.group(2)
-        if leaf_name(v).lower() not in LOLBINS:
-            return v
-    return ''
+    if program == 'cmd.exe':
+        text = text.replace('^', '')
+    if program == 'explorer.exe' and re.search(r'(?i)/select\b', text):
+        return ''
+    best, most = '', -1
+    passes = ['main'] + (['single'] if "'" in text else []) + (['first'] if program in LOADERS else []) + ['name']
+    for name in passes:
+        if name == 'name' and best:
+            break
+        for m in PAYLOAD_RES[name].finditer(text):
+            v = m.group(1) if (PAYLOAD_RES[name].groups == 1 or m.group(1) is not None) else m.group(2)
+            if program and m.start() <= 1 and leaf_name(v).lower() in (program, re.sub(r'\.exe$', '', program)):
+                continue
+            if name == 'name' and re.match(r'^[A-Za-z]{2,}://[^/]*$', v):
+                continue
+            v = plain_path(v)
+            leaf = leaf_name(v)
+            cls = tr.path_class(v)
+            if leaf.lower() in LOLBINS and ('\\' not in v or windows_place(v, cls)):
+                continue
+            if name == 'first' and program in DLL_LOADERS and re.match(r'^[^.]+$', leaf):
+                v += '.dll'
+            if path_weight(cls) > most:
+                best, most = v, path_weight(cls)
+            if name == 'first':
+                break
+    return best
 
 
 def path_weight(cls):
@@ -199,6 +309,8 @@ def path_weight(cls):
 
 def sig_of(path, sigs):
     """Signature of a file as the case states it, by file name; a file the case does not name is not on disk."""
+    if network_path(path):
+        return ('Unknown', '', '')
     if not path_chars_ok(path) or not re.match(r'^(?:[A-Za-z]:|[\\/])', path):
         return ('Missing', '', '')
     s = sigs.get(leaf_name(path).lower())
@@ -210,7 +322,7 @@ def sig_of(path, sigs):
 def new_item(kind, name, path='', command='', location=''):
     return {'Kind': kind, 'Name': name, 'Path': path, 'Command': command[:MAXCMD], 'Location': location, 'Detail': '', 'State': '',
             'Origin': '', 'Publisher': '', 'Company': '', 'PathClass': '', 'Payload': '', 'Score': 0, 'MinSevRank': 0, 'Severity': 'Info',
-            'Reasons': [], 'Findings': [], 'Actions': [], 'NonDefault': False}
+            'Reasons': [], 'Findings': [], 'Actions': [], 'NonDefault': False, 'RunsOther': False}
 
 
 def add_reason(it, weight, why):
@@ -237,7 +349,7 @@ def windows_place(path, cls):
 
 def default_windows(it):
     """Test-PlDefaultWindows: a program of Windows in its place (1.26.4)."""
-    if it['Origin'] != 'Windows':
+    if it['Origin'] != 'Windows' or it['RunsOther']:
         return False
     if not it['PathClass']:
         return True
@@ -254,6 +366,8 @@ def measure(it, persistence, sigs, env=None):
         w = RULES['sigWeights'].get(origin, 0)
         if w > 0:
             add_reason(it, w, origin)
+        if re.match(r'^[A-Za-z]:[^:]+:', path):
+            add_reason(it, RULES['ads']['w'], RULES['ads']['why'])
         cls = tr.path_class(path)
         it['PathClass'] = cls
         if path_weight(cls) > 0:
@@ -261,25 +375,37 @@ def measure(it, persistence, sigs, env=None):
         if origin == 'Windows' and not windows_place(path, cls):
             add_reason(it, RULES['windowsPlaces']['w'], RULES['windowsPlaces']['why'])
     elif path:
+        # No PATH and no App Paths in the worlds of this model: the name is found nowhere.
         it['Origin'], it['PathClass'] = 'Unknown', 'Unknown'
+        if persistence:
+            add_reason(it, 10, 'Program named without a folder')
     cmd = it['Command']
     if cmd:
         hits = tr.arg_hits(cmd)
         for h in hits:
             add_reason(it, ARG_W[h], h)
         exe = leaf_name(path).lower() if path else ''
-        if exe in LOLBINS:
-            payload = payload_path(cmd, env)
+        if exe in LOLBINS or exe in RULES['openers']:
+            payload = payload_path(cmd, env, exe)
+            own = True
             if payload:
                 it['Payload'] = payload
                 pc = tr.path_class(payload)
                 if path_weight(pc) > 0:
                     add_reason(it, path_weight(pc), 'Payload in ' + pc)
-                if re.search(r'(?i)\.(?:dll|exe|cpl|ocx|scr|sys)$', payload):
-                    w3 = RULES['sigWeights'].get(sig_of(payload, sigs)[0], 0)
+                own = pc in ('System', 'Windows')
+                if re.search(r'(?i)\.(?:dll|exe|com|pif|cpl|ocx|scr|sys)$', payload) or exe in DLL_LOADERS:
+                    po = sig_of(payload, sigs)[0]
+                    w3 = RULES['sigWeights'].get(po, 0)
                     if w3 > 0:
                         add_reason(it, w3, 'Payload signature')
-            if persistence:
+                    if po in ('Unsigned', 'Invalid', 'ThirdParty', 'ThirdParty-WHQL'):
+                        own = False
+                if re.match(r'^[A-Za-z]:[^:]+:', payload):
+                    add_reason(it, RULES['ads']['w'], 'Payload: ' + RULES['ads']['why'])
+            stock = {r['id'] for r in RULES['argRules'] if r.get('stock')}
+            it['RunsOther'] = (not own) or any(h not in stock for h in hits) or (bool(hits) and not payload)
+            if persistence and exe in LOLBINS:
                 add_reason(it, 10, 'Persistence entry launches ' + exe)
                 if hits:
                     add_reason(it, 15, 'Suspicious arguments in a persistence entry')
@@ -299,6 +425,76 @@ def complete(it):
     rank = max(max(SEV_RANK[severity_from_score(it['Score'])], 1), it['MinSevRank'])
     it['Severity'] = RANK_SEV[rank]
     return it
+
+
+# ------------------------------------------------------------------ the parsers on their own
+# (command line, program): what Windows runs. Negatives are the lines whose answer must stay what it was.
+PROGRAM_CASES = [
+    ('C:/Users/Public/evil.exe -x', 'C:\\Users\\Public\\evil.exe'),
+    ('"C:/Users/Public/evil.exe" -x', 'C:\\Users\\Public\\evil.exe'),
+    ('\\\\?\\C:\\Users\\Public\\evil.exe', 'C:\\Users\\Public\\evil.exe'),
+    ('"\\\\.\\C:\\Users\\Public\\evil.exe" /s', 'C:\\Users\\Public\\evil.exe'),
+    ('C:\\Windows\\System32\\..\\..\\Users\\Public\\evil.exe', 'C:\\Users\\Public\\evil.exe'),
+    ('C:\\Windows\\.\\Temp\\\\evil.exe', 'C:\\Windows\\Temp\\evil.exe'),
+    ('\\??\\UNC\\srv\\share\\evil.exe', '\\\\srv\\share\\evil.exe'),
+    ('//srv/share/evil.exe', '\\\\srv\\share\\evil.exe'),
+    ('cmd /c C:\\Users\\Public\\evil.exe', 'cmd'),
+    ('rundll32 C:\\Users\\Public\\evil.dll,Run', 'rundll32'),
+    ('mshta evil.hta', 'mshta'),
+    ('C:\\Windows\\System32\\cmd /c C:\\Users\\Public\\evil.exe', 'C:\\Windows\\System32\\cmd.exe'),
+    ('"C:\\Windows\\System32\\cmd" /c C:\\Users\\Public\\evil.exe', 'C:\\Windows\\System32\\cmd.exe'),
+    ('C:\\Windows\\System32\\cmd /c echo', 'C:\\Windows\\System32\\cmd.exe'),
+    ('C:\\Program Files\\My App\\run.exe -k "C:\\x\\y.cfg"', 'C:\\Program Files\\My App\\run.exe'),
+    ('C:\\Program Files\\Foo - Bar\\a.exe', 'C:\\Program Files\\Foo - Bar\\a.exe'),
+    ('"C:\\Program Files\\App\\a.exe" /x', 'C:\\Program Files\\App\\a.exe'),
+    ('%SystemRoot%\\system32\\svchost.exe -k netsvcs', 'C:\\Windows\\system32\\svchost.exe'),
+    ('\\SystemRoot\\System32\\drivers\\a.sys', 'C:\\Windows\\System32\\drivers\\a.sys'),
+    ('system32\\drivers\\a.sys', 'C:\\Windows\\system32\\drivers\\a.sys'),
+    ('evil.exe -x', 'evil.exe'), ('evil -x', 'evil'), ('', ''),
+    ('https://host/a.exe', 'https://host/a.exe'),
+]
+PAYLOAD_LINES = [
+    ('cmd.exe', 'cmd.exe /c C:\\Users\\Public\\evil.exe&calc', 'C:\\Users\\Public\\evil.exe'),
+    ('cmd.exe', 'cmd.exe /c (C:\\Users\\Public\\evil.exe)', 'C:\\Users\\Public\\evil.exe'),
+    ('cmd.exe', 'cmd.exe /c C:\\Users\\Public\\evil.exe>nul', 'C:\\Users\\Public\\evil.exe'),
+    ('cmd.exe', 'cmd.exe /c C:\\Us^ers\\Pub^lic\\ev^il.exe', 'C:\\Users\\Public\\evil.exe'),
+    ('cmd.exe', 'cmd.exe /c C:/Users/Public/evil.exe', 'C:\\Users\\Public\\evil.exe'),
+    ('cmd.exe', 'cmd.exe /c "C:\\Program Files\\Good\\good.exe" & C:\\Users\\Public\\evil.exe', 'C:\\Users\\Public\\evil.exe'),
+    ('cmd.exe', 'cmd.exe /c "start C:\\Users\\Public\\evil.exe"', 'C:\\Users\\Public\\evil.exe'),
+    ('cmd.exe', 'cmd.exe /c C:\\Users\\Public\\cmd.exe', 'C:\\Users\\Public\\cmd.exe'),
+    ('cmd.exe', '"C:\\Windows\\System32\\cmd.exe" /c C:\\Windows\\System32\\cscript.exe C:\\p\\q.wsf', 'C:\\p\\q.wsf'),
+    ('powershell.exe', "powershell.exe -c & 'C:\\Users\\Public\\a b.ps1'", 'C:\\Users\\Public\\a b.ps1'),
+    ('rundll32.exe', 'rundll32.exe C:\\Users\\Public\\evil.txt,Run', 'C:\\Users\\Public\\evil.txt'),
+    ('rundll32.exe', 'rundll32.exe C:\\Users\\Public\\evil,Run', 'C:\\Users\\Public\\evil.dll'),
+    ('rundll32.exe', '"C:\\Windows\\System32\\rundll32" "C:\\Users\\Public\\a b.dat",Run', 'C:\\Users\\Public\\a b.dat'),
+    ('rundll32.exe', 'rundll32.exe C:\\Users\\Public\\evil.txt,Run C:\\Windows\\System32\\shell32.dll', 'C:\\Users\\Public\\evil.txt'),
+    ('rundll32.exe', 'rundll32.exe C:\\Windows\\System32\\..\\..\\Users\\Public\\evil.dll,Run', 'C:\\Users\\Public\\evil.dll'),
+    ('rundll32.exe', 'rundll32.exe "C:\\Users\\Public\\note.txt:evil.dll",Run', 'C:\\Users\\Public\\note.txt:evil.dll'),
+    ('wscript.exe', 'wscript.exe //e:vbscript C:\\Users\\Public\\a.log', 'C:\\Users\\Public\\a.log'),
+    ('explorer.exe', 'C:\\Windows\\explorer.exe /root,"C:\\Users\\Public\\evil.exe"', 'C:\\Users\\Public\\evil.exe'),
+    ('mmc.exe', 'mmc.exe C:\\Users\\Public\\evil.msc', 'C:\\Users\\Public\\evil.msc'),
+    ('explorer.exe', 'C:\\Windows\\explorer.exe /select,"C:\\Users\\a\\Downloads\\setup.exe"', ''),
+    ('explorer.exe', 'C:\\Windows\\explorer.exe /factory,{75dff2b7-6936-4c06-a8bb-676a7b00b24b} -Embedding', ''),
+    ('msiexec.exe', 'msiexec.exe /i "C:\\Program Files\\V\\a.msi" /l*v C:\\Windows\\Temp\\a.log', 'C:\\Program Files\\V\\a.msi'),
+    ('cmd.exe', 'cmd.exe /c C:\\a.exe.config', ''),
+    ('cmd.exe', 'cmd.exe /c "C:\\dir with.exe\\notes.txt"', ''),
+    ('cmd.exe', 'cmd.exe /c start https://example.com/a.js', ''),
+    ('cmd.exe', 'cmd.exe /c start "" "https://example.com"', ''),
+    ('cmd.exe', 'cmd.exe /c echo hi', ''),
+]
+
+
+def check_parsers():
+    bad = []
+    for cmd, want in PROGRAM_CASES:
+        got = executable_path(cmd)
+        if got != want:
+            bad.append('P1 program of %r is %r, expected %r' % (cmd, got, want))
+    for program, cmd, want in PAYLOAD_LINES:
+        got = payload_path(cmd, None, program)
+        if got != want:
+            bad.append('P2 payload of %r is %r, expected %r' % (cmd, got, want))
+    return bad
 
 
 # ------------------------------------------------------------------ port: the collectors
@@ -1702,6 +1898,9 @@ def main():
             rec['items'] = [item_record(it) for it in items]
         records.append(rec)
 
+    for b in check_parsers():
+        problem('S7', b)
+
     failed = run_corpus(collect=collect)
     for label, bad in failed:
         cls = next(w['cls'] for w in WORLDS if w['label'] == label)
@@ -1743,7 +1942,9 @@ def main():
         doc = {'about': 'Written by tests/asep_harness.py --corpus. Each case is a small registry with the signatures of the files it names and the '
                         'items the Python port of the collectors produced for it; the label of each case was written by hand and the port agrees '
                         'with it. tests/Watched.Tests.ps1 replays the cases against the real collectors.',
-               'limit': LIMIT, 'cases': records}
+               'limit': LIMIT, 'cases': records,
+               'programs': [{'cmd': c, 'expect': e} for c, e in PROGRAM_CASES],
+               'payloads': [{'program': p, 'cmd': c, 'expect': e} for p, c, e in PAYLOAD_LINES]}
         text = json.dumps(doc, indent=1, ensure_ascii=True) + '\n'
         path.write_bytes(text.encode('ascii'))
         print('wrote %s: %d cases, %d bytes' % (path.name, len(records), len(text)))

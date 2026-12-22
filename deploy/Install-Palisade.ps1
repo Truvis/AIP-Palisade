@@ -10,8 +10,10 @@
     SHA256SUMS without its signature block, and only comment lines may follow the bytes that are compared:
     the installer accepts it and says who signed it.
 
-    An installed copy is replaced. Palisade's data folder, %ProgramData%\Palisade (its journal, reports and
-    logs), is not touched. Installing changes no setting of Windows, and Palisade itself changes nothing until
+    An installed copy is replaced once the new one is complete: the files are copied to a folder next to it and
+    checked there first, so an install that fails leaves the earlier one as it was. Run from the installed folder
+    itself, it checks the files and puts the permissions, the shortcut and the entry in Settings right. Palisade's
+    data folder, %ProgramData%\Palisade (its journal, reports and logs), is not touched. Installing changes no setting of Windows, and Palisade itself changes nothing until
     a change is approved in it.
 
     Run it as an administrator, or as SYSTEM from a deployment tool. A 32-bit PowerShell on 64-bit Windows
@@ -33,6 +35,8 @@ param(
     [switch]$NoShortcut
 )
 $ErrorActionPreference = 'Stop'
+# Modules of Windows only: the module folder of a user comes first in this path, and this script runs elevated.
+$env:PSModulePath = $PSHOME + '\Modules;' + [Environment]::GetFolderPath('System') + '\WindowsPowerShell\v1.0\Modules'
 
 function Stop-Install {
     param([int]$Code, [string]$Message)
@@ -64,6 +68,83 @@ function Test-PackageFile {
     if ($got -eq $Entry.Hash) { return 'file' }
     if ($Entry.Name -like '*.ps1' -and (Get-UnsignedHash -Path $Path) -eq $Entry.Hash) { return 'signed' }
     return ''
+}
+
+function Test-LinkedFolder {
+    # A junction or a symbolic link: its files are somewhere else, and so are the permissions set on it.
+    param([string]$Path)
+    return (([int][IO.File]::GetAttributes($Path) -band [int][IO.FileAttributes]::ReparsePoint) -ne 0)
+}
+
+function New-InstallAcl {
+    # Only administrators and SYSTEM may change the folder; users may read and run it. Inherited from Program Files,
+    # the folder would also let the account that made it change it, in its sessions that are not elevated too, and
+    # Palisade runs elevated. The files copied into it take these rights from the folder.
+    $acl = New-Object System.Security.AccessControl.DirectorySecurity
+    $acl.SetAccessRuleProtection($true, $false)
+    $inherit = [System.Security.AccessControl.InheritanceFlags]'ContainerInherit, ObjectInherit'
+    $none = [System.Security.AccessControl.PropagationFlags]::None
+    $allow = [System.Security.AccessControl.AccessControlType]::Allow
+    $full = [System.Security.AccessControl.FileSystemRights]::FullControl
+    $rights = @(
+        @{ Sid = 'S-1-5-32-544'; Rights = $full }, @{ Sid = 'S-1-5-18'; Rights = $full },
+        @{ Sid = 'S-1-5-32-545'; Rights = [System.Security.AccessControl.FileSystemRights]::ReadAndExecute }
+    )
+    foreach ($r in $rights) {
+        $sid = New-Object System.Security.Principal.SecurityIdentifier($r.Sid)
+        $acl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule($sid, $r.Rights, $inherit, $none, $allow)))
+    }
+    $acl.SetOwner((New-Object System.Security.Principal.SecurityIdentifier('S-1-5-32-544')))
+    return $acl
+}
+
+function Copy-Package {
+    # Copies the files SHA256SUMS lists, and SHA256SUMS, and checks every copy against its hash.
+    param([string]$From, [string]$To, [object[]]$Files)
+    foreach ($name in @($Files | ForEach-Object { $_.Path }) + 'SHA256SUMS') {
+        $target = Join-Path $To $name
+        New-Item -ItemType Directory -Force -Path (Split-Path -Parent $target) | Out-Null
+        Copy-Item -LiteralPath (Join-Path $From $name) -Destination $target -Force
+        # A copy keeps the mark of a download that the ZIP may have carried.
+        Unblock-File -LiteralPath $target
+    }
+    foreach ($f in $Files) {
+        if (-not (Test-PackageFile -Path (Join-Path $To $f.Path) -Entry $f)) { throw ('the copy of ' + $f.Name + ' does not match SHA256SUMS.') }
+    }
+}
+
+function Move-Folder {
+    # Renames a folder. An antivirus or the search indexer holds a new file open for a moment, and Windows does not
+    # rename a folder with an open file in it, so it is tried again for some seconds.
+    param([string]$From, [string]$To, [int]$Tries = 8, [int]$WaitMs = 1000)
+    for ($i = 1; $true; $i++) {
+        try { [IO.Directory]::Move($From, $To); return }
+        catch {
+            if ($i -ge $Tries -or -not (Test-Path -LiteralPath $From -PathType Container)) { throw }
+            Start-Sleep -Milliseconds $WaitMs
+        }
+    }
+}
+
+function Switch-InstallFolder {
+    # Puts the finished copy where the install belongs. The earlier one is moved out of the way first and put back
+    # when the new one cannot take its place; it is deleted last.
+    param([string]$Stage, [string]$Destination, [string]$Aside)
+    $had = Test-Path -LiteralPath $Destination -PathType Container
+    if ($had) { Move-Folder -From $Destination -To $Aside }
+    try { Move-Folder -From $Stage -To $Destination }
+    catch {
+        $why = $_.Exception.Message
+        if ($had) {
+            try { Move-Folder -From $Aside -To $Destination }
+            catch { throw ($why + ' The earlier install could not be put back either: it is in ' + $Aside + '. Rename that folder to ' + $Destination + '.') }
+        }
+        throw
+    }
+    if ($had) {
+        try { Remove-Item -LiteralPath $Aside -Recurse -Force -ErrorAction Stop }
+        catch { Write-Warning ('The earlier install could not be deleted; remove ' + $Aside + ' by hand: ' + $_.Exception.Message) }
+    }
 }
 
 # A 32-bit PowerShell on 64-bit Windows would install under Program Files (x86) and register in the 32-bit
@@ -115,45 +196,41 @@ $m = [regex]::Match($text, '\$script:PlVersion = ''([0-9]+(?:\.[0-9]+)+)''')
 if (-not $m.Success) { Stop-Install 1 'Palisade.ps1 does not say its version.' }
 $version = $m.Groups[1].Value
 
-# The destination: replaced when it holds an earlier install, refused when it holds anything else.
+# The destination: replaced when it holds an earlier install, refused when it holds anything else or is a link.
 if (-not $Destination) { $Destination = Join-Path $env:ProgramFiles 'Palisade' }
 $Destination = [IO.Path]::GetFullPath($Destination)
+$inPlace = [string]::Equals($Destination.TrimEnd('\'), ([IO.Path]::GetFullPath($source)).TrimEnd('\'), [StringComparison]::OrdinalIgnoreCase)
+$earlier = $false
 if (Test-Path -LiteralPath $Destination -PathType Container) {
+    if (Test-LinkedFolder -Path $Destination) { Stop-Install 1 ($Destination + ' is a link to another folder: choose a folder of its own with -Destination. Nothing was installed.') }
     $earlier = (Test-Path -LiteralPath (Join-Path $Destination 'Palisade.ps1')) -and (Test-Path -LiteralPath (Join-Path $Destination 'SHA256SUMS'))
     $empty = @(Get-ChildItem -LiteralPath $Destination -Force).Count -eq 0
     if (-not $earlier -and -not $empty) { Stop-Install 1 ($Destination + ' holds other files: choose an empty folder with -Destination. Nothing was installed.') }
-    if ($earlier) { Remove-Item -LiteralPath $Destination -Recurse -Force }
 }
-New-Item -ItemType Directory -Force -Path $Destination | Out-Null
-# Only administrators and SYSTEM may change the folder; users may read and run it. Inherited from Program Files,
-# the folder would also let the account that made it change it, in its sessions that are not elevated too, and
-# Palisade runs elevated. The files copied below take these rights from the folder.
-$acl = New-Object System.Security.AccessControl.DirectorySecurity
-$acl.SetAccessRuleProtection($true, $false)
-$admins = New-Object System.Security.Principal.SecurityIdentifier('S-1-5-32-544')
-$inherit = [System.Security.AccessControl.InheritanceFlags]'ContainerInherit, ObjectInherit'
-$none = [System.Security.AccessControl.PropagationFlags]::None
-$allow = [System.Security.AccessControl.AccessControlType]::Allow
-$rights = @(
-    @{ Sid = 'S-1-5-32-544'; Rights = [System.Security.AccessControl.FileSystemRights]::FullControl },
-    @{ Sid = 'S-1-5-18'; Rights = [System.Security.AccessControl.FileSystemRights]::FullControl },
-    @{ Sid = 'S-1-5-32-545'; Rights = [System.Security.AccessControl.FileSystemRights]::ReadAndExecute }
-)
-foreach ($r in $rights) {
-    $sid = New-Object System.Security.Principal.SecurityIdentifier($r.Sid)
-    $acl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule($sid, $r.Rights, $inherit, $none, $allow)))
+if ($inPlace) {
+    # Run from the installed folder: its files were checked above. Until 1.32.0 this deleted them, the source of
+    # the copy with them.
+    Set-Acl -LiteralPath $Destination -AclObject (New-InstallAcl)
 }
-$acl.SetOwner($admins)
-Set-Acl -LiteralPath $Destination -AclObject $acl
-foreach ($name in @($files | ForEach-Object { $_.Path }) + 'SHA256SUMS') {
-    $to = Join-Path $Destination $name
-    New-Item -ItemType Directory -Force -Path (Split-Path -Parent $to) | Out-Null
-    Copy-Item -LiteralPath (Join-Path $source $name) -Destination $to -Force
-    # A copy keeps the mark of a download that the ZIP may have carried.
-    Unblock-File -LiteralPath $to
-}
-foreach ($f in $files) {
-    if (-not (Test-PackageFile -Path (Join-Path $Destination $f.Path) -Entry $f)) { Stop-Install 1 ('The copy of ' + $f.Name + ' in ' + $Destination + ' does not match SHA256SUMS.') }
+else {
+    $stage = $Destination.TrimEnd('\') + '.new-' + [guid]::NewGuid().ToString('N')
+    $before = $Destination.TrimEnd('\') + '.old-' + [guid]::NewGuid().ToString('N')
+    try {
+        New-Item -ItemType Directory -Force -Path (Split-Path -Parent $stage) | Out-Null
+        # Created with its permissions, so nobody can put a file in it before it has them.
+        if ([string]$PSVersionTable.PSEdition -eq 'Core') { [IO.FileSystemAclExtensions]::Create((New-Object IO.DirectoryInfo($stage)), (New-InstallAcl)) }
+        else { [void][IO.Directory]::CreateDirectory($stage, (New-InstallAcl)) }
+        Copy-Package -From $source -To $stage -Files $files
+    }
+    catch {
+        if (Test-Path -LiteralPath $stage) { Remove-Item -LiteralPath $stage -Recurse -Force -ErrorAction SilentlyContinue }
+        Stop-Install 1 ('The files could not be copied to ' + $stage + ': ' + $_.Exception.Message + ' Nothing was installed, and an earlier install is as it was.')
+    }
+    try { Switch-InstallFolder -Stage $stage -Destination $Destination -Aside $before }
+    catch {
+        Remove-Item -LiteralPath $stage -Recurse -Force -ErrorAction SilentlyContinue
+        Stop-Install 1 ($Destination + ' could not be replaced (is a file or a prompt open in it?): ' + $_.Exception.Message + ' Nothing was installed.')
+    }
 }
 
 # The Start menu shortcut, for every user. Palisade asks to restart elevated when it is started without.

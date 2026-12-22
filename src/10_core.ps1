@@ -37,6 +37,9 @@ function Set-PlSafeCulture {
         is not taken for a secret, and a process called WSCRIPT.EXE is not taken for a script host. In those two
         languages, and only there, this thread compares and formats by the invariant culture from here on.
         The rule patterns are not affected either way: Get-PlRegex builds them culture-invariant.
+        1.32.0: where the calendar of the culture is not the Gregorian one (Thai, Persian, Arabic in Saudi Arabia),
+        dates are written as in the invariant culture. File names, reports and the log would otherwise say 2569 or
+        1405 for 2026. Matching, numbers and the name of the culture stay, and nothing is returned for this.
     #>
     try {
         $cur = [System.Globalization.CultureInfo]::CurrentCulture
@@ -44,6 +47,11 @@ function Set-PlSafeCulture {
         if ([string]::Equals($lang, 'tr', [StringComparison]::Ordinal) -or [string]::Equals($lang, 'az', [StringComparison]::Ordinal)) {
             [System.Threading.Thread]::CurrentThread.CurrentCulture = [System.Globalization.CultureInfo]::InvariantCulture
             return [string]$cur.Name
+        }
+        if ($cur.DateTimeFormat.Calendar -isnot [System.Globalization.GregorianCalendar]) {
+            $own = [System.Globalization.CultureInfo]$cur.Clone()
+            $own.DateTimeFormat = [System.Globalization.DateTimeFormatInfo][System.Globalization.DateTimeFormatInfo]::InvariantInfo.Clone()
+            [System.Threading.Thread]::CurrentThread.CurrentCulture = $own
         }
     }
     catch { return '' }
@@ -988,17 +996,45 @@ function Test-PlOwnerToMoveAside {
     return ((Get-PlTrustedOwnerSids) -notcontains $owner)
 }
 
-function Protect-PlDirectory {
+function Test-PlLinkedFolder {
     <#
     .SYNOPSIS
-        Restricts a folder to SYSTEM and Administrators, with inheritance off.
+        Returns $true when a path is a junction, a mount point or a symbolic link, and not a folder of its own.
     .DESCRIPTION
-        Admin-only ACL: SYSTEM + Administrators full control, inheritance off, owner Administrators. The
-        change journal drives registry writes on restore/replay, so it must not be user-writable.
+        Any user may create a folder, and so a junction, under %ProgramData%. Its owner and its permissions read and
+        write through to the folder it points at, so a junction to a folder of Windows passes the owner check, and
+        whoever made it can point it at a folder of their own afterwards. The attributes are those of the link.
     .PARAMETER Path
-        Folder to protect.
+        The folder to look at. One that does not exist is no link.
     #>
     param([string]$Path)
+    try { return (([int][System.IO.File]::GetAttributes($Path) -band [int][System.IO.FileAttributes]::ReparsePoint) -ne 0) }
+    catch {
+        $root = $_.Exception.GetBaseException()
+        if ($root -is [System.IO.FileNotFoundException] -or $root -is [System.IO.DirectoryNotFoundException]) { return $false }
+        throw ('Palisade could not read what {0} is, so it was left as it is: {1}' -f $Path, $root.Message)
+    }
+}
+
+function Test-PlFolderToMoveAside {
+    <#
+    .SYNOPSIS
+        Returns $true for the data folder, or something in it, that Palisade must not use: a link, or what somebody
+        who is neither an administrator nor Windows owns.
+    .PARAMETER Path
+        The folder or file; it exists.
+    #>
+    param([string]$Path)
+    if (Test-PlLinkedFolder -Path $Path) { return $true }
+    return (Test-PlOwnerToMoveAside -Path $Path)
+}
+
+function Get-PlAdminOnlyAcl {
+    <#
+    .SYNOPSIS
+        Returns the permissions of the data folder: SYSTEM and Administrators only, nothing inherited, owned by
+        Administrators.
+    #>
     $acl = New-Object System.Security.AccessControl.DirectorySecurity
     $acl.SetAccessRuleProtection($true, $false)
     $inherit = [System.Security.AccessControl.InheritanceFlags]'ContainerInherit, ObjectInherit'
@@ -1009,7 +1045,38 @@ function Protect-PlDirectory {
         $acl.AddAccessRule($rule)
     }
     try { $acl.SetOwner((New-Object System.Security.Principal.SecurityIdentifier('S-1-5-32-544'))) } catch { }
-    Set-Acl -LiteralPath $Path -AclObject $acl -ErrorAction Stop
+    return $acl
+}
+
+function Protect-PlDirectory {
+    <#
+    .SYNOPSIS
+        Restricts a folder to SYSTEM and Administrators and turns inheritance off.
+    .DESCRIPTION
+        Only SYSTEM and Administrators may read or change the data directory (journal integrity, and
+        reports can contain sensitive inventory).
+    .PARAMETER Path
+        Folder to protect.
+    #>
+    param([string]$Path)
+    Set-Acl -LiteralPath $Path -AclObject (Get-PlAdminOnlyAcl) -ErrorAction Stop
+}
+
+function New-PlProtectedDirectory {
+    <#
+    .SYNOPSIS
+        Creates a folder that only SYSTEM and Administrators can use, with its permissions from the first moment.
+    .DESCRIPTION
+        A folder created first and protected after it has the permissions of %ProgramData% in between, which let any
+        user create a folder or a junction inside it. Windows creates this one with its permissions. When somebody
+        else made the folder first, Windows leaves theirs as it is, so the caller has to look at what is there.
+    .PARAMETER Path
+        The folder to create.
+    #>
+    param([string]$Path)
+    $acl = Get-PlAdminOnlyAcl
+    if ([string]$PSVersionTable.PSEdition -eq 'Core') { [System.IO.FileSystemAclExtensions]::Create((New-Object System.IO.DirectoryInfo($Path)), $acl) }
+    else { [void][System.IO.Directory]::CreateDirectory($Path, $acl) }
 }
 
 function Get-PlDataRoot {
@@ -1038,17 +1105,27 @@ function Initialize-PlDataDir {
     $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
     $root = Get-PlDataRoot
     if ($script:Pl.IsAdmin) {
-        if ((Test-Path -LiteralPath $root) -and (Test-PlOwnerToMoveAside -Path $root)) {
+        if ((Test-Path -LiteralPath $root) -and (Test-PlFolderToMoveAside -Path $root)) {
             $aside = 'Palisade.untrusted-' + $stamp
             Rename-Item -LiteralPath $root -NewName $aside -ErrorAction Stop
-            Write-Warning "Existing $root was not owned by Administrators/SYSTEM and was moved aside to $aside."
+            Write-Warning "Existing $root was a link or was not owned by Administrators/SYSTEM and was moved aside to $aside."
         }
-        if (-not (Test-Path -LiteralPath $root)) { New-Item -ItemType Directory -Path $root -Force | Out-Null }
+        if (-not (Test-Path -LiteralPath $root)) { New-PlProtectedDirectory -Path $root }
+        # Read again: between the lines above another program can have put a folder of its own in this place.
+        if (Test-PlFolderToMoveAside -Path $root) { throw ('Another program put a folder of its own at {0} while Palisade was creating it. Nothing was read or changed. Start Palisade again.' -f $root) }
         Protect-PlDirectory -Path $root
+        # The permissions of the data folder do not reach a folder somebody made inside it before: its owner keeps
+        # it, and can change the policy templates and reports an elevated Palisade writes there.
+        foreach ($sub in @('Reports', 'Logs', 'Temp', 'Quarantine', 'Profiles')) {
+            $p = Join-Path $root $sub
+            if (-not (Test-Path -LiteralPath $p) -or -not (Test-PlFolderToMoveAside -Path $p)) { continue }
+            Rename-Item -LiteralPath $p -NewName ($sub + '.untrusted-' + $stamp) -ErrorAction Stop
+            Write-Warning ('{0} was a link or was not owned by Administrators/SYSTEM and was moved aside to {1}.untrusted-{2}.' -f $p, $sub, $stamp)
+        }
         $journal = Join-Path $root 'changes.jsonl'
-        if ((Test-Path -LiteralPath $journal) -and (Test-PlOwnerToMoveAside -Path $journal)) {
+        if ((Test-Path -LiteralPath $journal) -and (Test-PlFolderToMoveAside -Path $journal)) {
             Rename-Item -LiteralPath $journal -NewName ('changes.untrusted-' + $stamp + '.jsonl')
-            Write-Warning 'Existing change journal had an untrusted owner and was moved aside.'
+            Write-Warning 'Existing change journal was a link or had an untrusted owner and was moved aside.'
         }
         # Palisade was called Bulwark before 1.1. Carry an existing journal over once (a byte-for-byte copy,
         # so its hash chain stays valid) so changes made under the old name can still be restored.

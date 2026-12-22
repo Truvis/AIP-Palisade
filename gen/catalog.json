@@ -6831,8 +6831,8 @@
     "T1574.007",
     "T1574.001"
    ],
-   "risk": "A user-writable directory in the machine PATH lets an attacker plant DLLs or executables that privileged processes load by name.",
-   "recText": "No machine PATH entry is writable by Users/Authenticated Users/Everyone",
+   "risk": "A user-writable directory in the machine PATH lets an attacker plant DLLs or executables that privileged processes load by name. An entry whose folder does not exist is as good when standard users can create it, as they can under C:\\.",
+   "recText": "No machine PATH entry is writable by Users/Authenticated Users/Everyone, or missing where they can create it",
    "defText": "Default PATH entries are protected",
    "impact": "None",
    "impactNote": "Read-only. Remove the entry or fix the folder ACL.",
@@ -6845,7 +6845,7 @@
     "https://attack.mitre.org/techniques/T1574/001/"
    ],
    "eval": "Test-PlPathAcl",
-   "does": "Finds folders on the system PATH that standard users can write to.",
+   "does": "Finds folders on the system PATH that standard users can write to, or that do not exist and standard users can create.",
    "effects": "Read-only. Removing the PATH entry breaks tools found through it, and changing folder permissions can break the installer that owns it.",
    "effBasis": "INFERENCE",
    "effRefs": [],
@@ -6853,7 +6853,7 @@
     {
      "l": "Not changed by Palisade",
      "t": "none",
-     "x": "Remove write access for ordinary users from each folder listed under Detail, or take the folder out of the system PATH. Palisade does not rewrite folder permissions."
+     "x": "Remove write access for ordinary users from each folder listed under Detail, or take the folder out of the system PATH. An entry whose folder does not exist can go. Palisade does not rewrite folder permissions."
     }
    ]
   },
@@ -14329,7 +14329,7 @@
     "T1021.001",
     "T1021.004"
    ],
-   "risk": "An SSH key in an authorized_keys file signs in without a password, a changed DefaultShell runs a program at each SSH sign-in, a replaced Remote Desktop service DLL (RDP Wrapper) and shadowing without consent let others into sessions. None of them is a program that a list of startup entries shows.",
+   "risk": "An SSH key in an authorized_keys file signs in without a password, a changed DefaultShell or a ForceCommand in sshd_config runs a program at each SSH sign-in, a replaced Remote Desktop service DLL (RDP Wrapper) and shadowing without consent let others into sessions. None of them is a program that a list of startup entries shows.",
    "recText": "No findings",
    "defText": "n/a",
    "impact": "None",
@@ -14347,7 +14347,7 @@
    ],
    "eval": "Test-PlInventoryFinding",
    "stage": "Post",
-   "does": "Lists SSH keys that sign in without a password, the shell of the SSH server, the DLL of the Remote Desktop service and shadowing without consent.",
+   "does": "Lists SSH keys that sign in without a password, the shell and the ForceCommand of the SSH server, the DLL of the Remote Desktop service and shadowing without consent.",
    "effects": "Putting the Remote Desktop DLL back to termsrv.dll ends RDP Wrapper's several sessions at once after the service restarts; asking before shadowing makes helpdesk tools wait for the user's yes.",
    "effBasis": "INFERENCE",
    "effRefs": [],
@@ -28616,8 +28616,8 @@
    "title": "Microsoft Defender Antivirus: Configure detection for potentially unwanted applications",
    "sev": "Medium",
    "attack": [],
-   "risk": "Part of the Microsoft Security Baseline for Windows 11, version 25H2: Microsoft recommends PUAProtection = 1 or higher (Administrative Templates: Windows Components).",
-   "recText": "PUAProtection = 1 or higher",
+   "risk": "Part of the Microsoft Security Baseline for Windows 11, version 25H2: Microsoft recommends PUAProtection = 1 (Administrative Templates: Windows Components). Only 1 passes: 2 is audit mode, which records potentially unwanted apps and lets them run, although the transcription accepts any value from 1 up.",
+   "recText": "PUAProtection = 1",
    "defText": "Not configured (effective 0)",
    "impact": "Medium",
    "impactNote": "Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.",
@@ -28626,10 +28626,11 @@
    ],
    "reboot": false,
    "admin": false,
-   "basis": "INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value",
+   "basis": "INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value; comparison corrected per Microsoft documentation",
    "refs": [
     "https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231",
-    "https://github.com/scipag/HardeningKitty/tree/master/lists"
+    "https://github.com/scipag/HardeningKitty/tree/master/lists",
+    "https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-defender#puaprotection"
    ],
    "targets": [
     {
@@ -28640,7 +28641,7 @@
      "rec": 1,
      "def": null,
      "eff": 0,
-     "cmp": "ge",
+     "cmp": "eq",
      "absentStatus": "Fail",
      "inferType": true,
      "requireSet": true
@@ -28853,8 +28854,8 @@
    "title": "Microsoft Defender Antivirus: MAPS: Configure the 'Block at First Sight' feature",
    "sev": "Medium",
    "attack": [],
-   "risk": "Part of the Microsoft Security Baseline for Windows 11, version 25H2: Microsoft recommends DisableBlockAtFirstSeen = 0 or higher (Administrative Templates: Windows Components).",
-   "recText": "DisableBlockAtFirstSeen = 0 or higher",
+   "risk": "Part of the Microsoft Security Baseline for Windows 11, version 25H2: Microsoft recommends DisableBlockAtFirstSeen = 0 (Administrative Templates: Windows Components). Only 0 passes: the value turns the feature off, so 1 disables block at first sight, although the transcription accepts any value from 0 up.",
+   "recText": "DisableBlockAtFirstSeen = 0",
    "defText": "Not configured",
    "impact": "Medium",
    "impactNote": "Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.",
@@ -28863,10 +28864,11 @@
    ],
    "reboot": false,
    "admin": false,
-   "basis": "INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value",
+   "basis": "INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value; comparison corrected per Microsoft documentation",
    "refs": [
     "https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231",
-    "https://github.com/scipag/HardeningKitty/tree/master/lists"
+    "https://github.com/scipag/HardeningKitty/tree/master/lists",
+    "https://learn.microsoft.com/en-us/powershell/module/defender/set-mppreference"
    ],
    "targets": [
     {
@@ -28877,7 +28879,7 @@
      "rec": 0,
      "def": null,
      "eff": null,
-     "cmp": "ge",
+     "cmp": "eq",
      "absentStatus": "Fail",
      "inferType": true,
      "requireSet": true

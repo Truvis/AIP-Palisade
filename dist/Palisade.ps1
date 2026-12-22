@@ -280,7 +280,7 @@
     Show the version, the build, the SHA-256 of the file and where the journal and the reports are kept.
 
 .NOTES
-    Version : 1.31.0
+    Version : 1.32.0
     Copyright (c) 2026 TRUValue Information Security
     License : MIT License
     Website : https://truv.is
@@ -355,6 +355,30 @@ if ($plMode -ne 'FullLanguage') {
 $plRefusal = Get-PlLanguageModeRefusal -Mode $plMode -Lockdown $plLockdown -Engine:$EngineOnly
 if ($plRefusal) { throw $plRefusal }
 if ($plMode -ne 'FullLanguage' -and -not $EngineOnly) { Write-Warning ('An application control policy in audit mode would not allow this file: PowerShell says {0}, but restricts nothing yet. Once the policy is enforced, Palisade will not run here until the policy allows the file.' -f $plMode) }
+function Get-PlProtectedModulePath {
+    param([string]$Path, [string]$ShellHome, [string]$ProgramFiles, [string]$SystemFolder)
+    $own = $ShellHome.TrimEnd('\') + '\Modules'
+    $windows = $SystemFolder.TrimEnd('\') + '\WindowsPowerShell\v1.0\Modules'
+    $allowed = @($own, $windows)
+    if ($ProgramFiles) { $allowed += @(($ProgramFiles.TrimEnd('\') + '\WindowsPowerShell\Modules'), ($ProgramFiles.TrimEnd('\') + '\PowerShell\Modules')) }
+    $keep = [System.Collections.Generic.List[string]]::new()
+    foreach ($dir in (@(([string]$Path).Split(';')) + @($own, $windows))) {
+        $d = $dir.Trim().TrimEnd('\')
+        if (-not $d) { continue }
+        $known = $false
+        foreach ($a in $allowed) { if ([string]::Equals($a, $d, [StringComparison]::OrdinalIgnoreCase)) { $known = $true } }
+        foreach ($k in $keep) { if ([string]::Equals($k, $d, [StringComparison]::OrdinalIgnoreCase)) { $known = $false } }
+        if ($known) { $keep.Add($d) }
+    }
+    return [string]::Join(';', $keep.ToArray())
+}
+if (-not $EngineOnly -and [Environment]::OSVersion.Platform -eq [PlatformID]::Win32NT) {
+    $plWindows = [Environment]::GetFolderPath('Windows')
+    $plData = [Environment]::GetFolderPath('CommonApplicationData')
+    if ($plWindows) { $env:SystemRoot = $plWindows; $env:windir = $plWindows }
+    if ($plData) { $env:ProgramData = $plData }
+    $env:PSModulePath = Get-PlProtectedModulePath -Path $env:PSModulePath -ShellHome $PSHOME -ProgramFiles ([Environment]::GetFolderPath('ProgramFiles')) -SystemFolder ([Environment]::GetFolderPath('System'))
+}
 function Get-PlDesktopModulePath {
     param([string]$Path, [string]$ShellHome)
     $keep = New-Object System.Collections.Generic.List[string]
@@ -379,7 +403,7 @@ if ($PSVersionTable.PSEdition -ne 'Core' -and $env:PSModulePath) {
     $plModulePath = Get-PlDesktopModulePath -Path $env:PSModulePath -ShellHome $PSHOME
     if ($plModulePath -ne $env:PSModulePath) { $script:PlModulePathWas = $env:PSModulePath; $env:PSModulePath = $plModulePath }
 }
-$script:PlVersion = '1.31.0'
+$script:PlVersion = '1.32.0'
 $script:PlToolName = 'Palisade'
 $script:PlCompany = 'TRUValue Information Security'
 $script:PlCopyrightYear = '2026'
@@ -515,7 +539,7 @@ $script:PlCatalogJson = @'
 {"id":"PRIV-MSIUSER","cat":"PRIV","title":"Users cannot change Windows Installer options","sev":"Low","attack":["T1548"],"risk":"Stops users from overriding installer security options normally reserved for admins.","recText":"EnableUserControl = 0","defText":"0","impact":"Low","impactNote":"No expected breakage.","profiles":["Essential","Strict","Baseline"],"reboot":false,"admin":false,"basis":"INFERENCE: CIS Windows Installer","refs":["https://attack.mitre.org/techniques/T1548/"],"targets":[{"kind":"Registry","path":"HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows\\Installer","name":"EnableUserControl","type":"DWord","rec":0,"def":null,"eff":0,"cmp":"eq"}],"does":"Stops users from changing Windows Installer options during installs.","effects":"Nothing visible; this is the Windows default.","effBasis":"INFERENCE","effRefs":[],"quietNote":true},
 {"id":"PRIV-UNQUOTED","cat":"PRIV","title":"No exploitable unquoted service paths","sev":"High","attack":["T1574.009"],"risk":"An unquoted service path containing spaces lets anyone who can write to an intermediate folder plant an executable that runs as the service account (often SYSTEM).","recText":"All service image paths with spaces are quoted","defText":"Windows services are quoted; third-party installers sometimes are not","impact":"None","impactNote":"Read-only. Quote the ImagePath in the service registry key.","profiles":[],"reboot":false,"admin":false,"basis":"INFERENCE: path-interception analysis in the inventory engine","refs":["https://attack.mitre.org/techniques/T1574/009/"],"eval":"Test-PlInventoryFinding","stage":"Post","does":"Finds services whose program path contains spaces but no quotes.","effects":"Read-only. Adding quotes is safe for the service, but a mistyped path stops it from starting.","effBasis":"INFERENCE","effRefs":[],"routes":[{"l":"Show the flagged items","t":"tab:inventory","x":"Lists the items behind this finding on the Running & persistence tab. Each item there has its own actions."}]},
 {"id":"PRIV-SVCACL","cat":"PRIV","title":"Service executables not writable by standard users","sev":"Critical","attack":["T1574.010"],"risk":"If a standard user can modify a service binary (or its DLL), they can replace it and run code as the service account at the next start.","recText":"No service binary, and no DLL the service host runs for a service, grants write to Users/Authenticated Users/Everyone","defText":"Windows binaries are TrustedInstaller-owned","impact":"None","impactNote":"Read-only. Fix the file ACL or reinstall the vendor software.","profiles":[],"reboot":false,"admin":true,"basis":"INFERENCE: NTFS ACL inspection in the inventory engine","refs":["https://attack.mitre.org/techniques/T1574/010/"],"eval":"Test-PlInventoryFinding","stage":"Post","does":"Finds service programs, and the DLLs the service host runs for services, that standard users can modify.","effects":"Read-only. Tightening the file permissions can break the vendor's own updater; reinstalling the software is the clean fix.","effBasis":"INFERENCE","effRefs":[],"routes":[{"l":"Show the flagged items","t":"tab:inventory","x":"Lists the items behind this finding on the Running & persistence tab. Each item there has its own actions."}]},
-{"id":"PRIV-PATHACL","cat":"PRIV","title":"System PATH directories not writable by standard users","sev":"High","attack":["T1574.007","T1574.001"],"risk":"A user-writable directory in the machine PATH lets an attacker plant DLLs or executables that privileged processes load by name.","recText":"No machine PATH entry is writable by Users/Authenticated Users/Everyone","defText":"Default PATH entries are protected","impact":"None","impactNote":"Read-only. Remove the entry or fix the folder ACL.","profiles":[],"reboot":false,"admin":false,"basis":"INFERENCE: NTFS ACL inspection","refs":["https://attack.mitre.org/techniques/T1574/007/","https://attack.mitre.org/techniques/T1574/001/"],"eval":"Test-PlPathAcl","does":"Finds folders on the system PATH that standard users can write to.","effects":"Read-only. Removing the PATH entry breaks tools found through it, and changing folder permissions can break the installer that owns it.","effBasis":"INFERENCE","effRefs":[],"routes":[{"l":"Not changed by Palisade","t":"none","x":"Remove write access for ordinary users from each folder listed under Detail, or take the folder out of the system PATH. Palisade does not rewrite folder permissions."}]},
+{"id":"PRIV-PATHACL","cat":"PRIV","title":"System PATH directories not writable by standard users","sev":"High","attack":["T1574.007","T1574.001"],"risk":"A user-writable directory in the machine PATH lets an attacker plant DLLs or executables that privileged processes load by name. An entry whose folder does not exist is as good when standard users can create it, as they can under C:\\.","recText":"No machine PATH entry is writable by Users/Authenticated Users/Everyone, or missing where they can create it","defText":"Default PATH entries are protected","impact":"None","impactNote":"Read-only. Remove the entry or fix the folder ACL.","profiles":[],"reboot":false,"admin":false,"basis":"INFERENCE: NTFS ACL inspection","refs":["https://attack.mitre.org/techniques/T1574/007/","https://attack.mitre.org/techniques/T1574/001/"],"eval":"Test-PlPathAcl","does":"Finds folders on the system PATH that standard users can write to, or that do not exist and standard users can create.","effects":"Read-only. Removing the PATH entry breaks tools found through it, and changing folder permissions can break the installer that owns it.","effBasis":"INFERENCE","effRefs":[],"routes":[{"l":"Not changed by Palisade","t":"none","x":"Remove write access for ordinary users from each folder listed under Detail, or take the folder out of the system PATH. An entry whose folder does not exist can go. Palisade does not rewrite folder permissions."}]},
 {"id":"PRIV-TASKACL","cat":"PRIV","title":"Privileged scheduled tasks do not run user-writable files","sev":"High","attack":["T1053.005","T1574.010"],"risk":"A SYSTEM or highest-privilege task whose executable or script lives in a user-writable path is a privilege escalation waiting to happen.","recText":"Privileged tasks execute files only from protected locations","defText":"Windows tasks run protected binaries","impact":"None","impactNote":"Read-only. Fix the task or the file ACL.","profiles":[],"reboot":false,"admin":true,"basis":"INFERENCE: scheduled task principal and NTFS ACL inspection","refs":["https://attack.mitre.org/techniques/T1053/005/","https://attack.mitre.org/techniques/T1574/010/"],"eval":"Test-PlInventoryFinding","stage":"Post","does":"Finds scheduled tasks that run as SYSTEM or an administrator from files users can modify.","effects":"Read-only. Fixing the permissions can break the vendor's updater; disabling the task stops whatever it maintains.","effBasis":"INFERENCE","effRefs":[],"routes":[{"l":"Show the flagged items","t":"tab:inventory","x":"Lists the items behind this finding on the Running & persistence tab. Each item there has its own actions."}]},
 {"id":"PRIV-DEVMODE","cat":"PRIV","title":"Developer mode / unsigned app sideloading off","sev":"Low","attack":["T1553"],"risk":"Developer mode allows installing unsigned app packages and loosens several platform protections.","recText":"AllowDevelopmentWithoutDevLicense = 0","defText":"Off","impact":"Low","impactNote":"Breaks local app development workflows.","profiles":["Strict"],"reboot":false,"admin":false,"basis":"INFERENCE: AppModelUnlock registry value","refs":["https://attack.mitre.org/techniques/T1553/"],"targets":[{"kind":"Registry","path":"HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\AppModelUnlock","name":"AllowDevelopmentWithoutDevLicense","type":"DWord","rec":0,"def":null,"eff":0,"cmp":"eq"}],"does":"Turns off Developer Mode for installing unsigned app packages.","effects":"Developers lose Developer Mode features such as deploying their own unsigned app packages and creating symbolic links without elevation.","effBasis":"INFERENCE","effRefs":[]},
 {"id":"EXEC-PSV2","cat":"EXEC","title":"PowerShell 2.0 engine removed","sev":"High","attack":["T1689","T1059.001"],"risk":"powershell -Version 2 downgrades to an engine with no AMSI, no script block logging and no Constrained Language Mode, which is a well-known logging and AV bypass. Microsoft removed it from 24H2+ in August 2025.","recText":"MicrosoftWindowsPowerShellV2Root disabled or absent","defText":"Removed on 24H2+; optional feature on older builds","impact":"Low","impactNote":"Only breaks software that hard-requires PowerShell 2.0.","profiles":["Essential","Strict"],"reboot":true,"admin":true,"basis":"VERIFIED: KB5065506 PowerShell 2.0 removal","refs":["https://support.microsoft.com/help/5065506","https://attack.mitre.org/techniques/T1689/","https://attack.mitre.org/techniques/T1059/001/"],"targets":[{"kind":"Feature","name":"MicrosoftWindowsPowerShellV2Root","rec":"Disabled","def":null,"ok":["Disabled","DisabledWithPayloadRemoved"],"absentOk":true},{"kind":"Feature","name":"MicrosoftWindowsPowerShellV2","rec":"Disabled","def":null,"ok":["Disabled","DisabledWithPayloadRemoved"],"absentOk":true}],"toggle":"PowerShell 2.0 off","does":"Removes the PowerShell 2.0 engine, which lacks AMSI and modern logging.","effects":"Software that starts \"powershell -Version 2\" (some old installers and tools) fails; current PowerShell is unaffected.","effBasis":"INFERENCE","effRefs":[]},
@@ -668,7 +692,7 @@ $script:PlCatalogJson = @'
 {"id":"PERS-BROWSEREXT","cat":"PERS","title":"No browser extension is forced in or loaded from a folder","sev":"High","attack":["T1176.001"],"risk":"An extension sees every page the browser opens, passwords and cookies included. Malware installs its own through the ExtensionInstallForcelist policy or the Extensions registry keys, where the browser's page cannot remove it, or loads it unpacked from a folder.","recText":"No findings","defText":"n/a","impact":"None","impactNote":"Read-only. Review the items on the Running & Persistence tab, where entries can be disabled or removed with journaling.","profiles":[],"reboot":false,"admin":false,"basis":"VERIFIED: the Extensions registry keys and their update_url value, which must point to the Chrome Web Store on Windows (Chrome for Developers), the install locations 4 (unpacked) and 8 (command line) of an extension (Chromium source, manifest.mojom); INFERENCE: the ExtensionInstallForcelist policy key and its entries of an id and an update address, and that the preferences keep extensions under extensions.settings","refs":["https://attack.mitre.org/techniques/T1176/001/","https://chromeenterprise.google/policies/#ExtensionInstallForcelist","https://developer.chrome.com/docs/extensions/how-to/distribute/install-extensions","https://chromium.googlesource.com/chromium/src/+/main/extensions/common/mojom/manifest.mojom"],"eval":"Test-PlInventoryFinding","stage":"Post","does":"Lists browser extensions forced in by policy or the registry, or loaded unpacked from a folder.","effects":"Removing a forced extension's policy value lets users remove it from the browser; one your organization forces in comes back with the next policy refresh.","effBasis":"INFERENCE","effRefs":[],"routes":[{"l":"Show the flagged items","t":"tab:inventory","x":"Lists the items behind this finding on the Running & persistence tab. Each item there has its own actions."}]},
 {"id":"PERS-PORTPROXY","cat":"PERS","title":"No port forwarding rules (netsh portproxy)","sev":"Medium","attack":["T1090.001"],"risk":"A rule of netsh interface portproxy makes the IP Helper service listen on a port and pass every connection on: an attacker reaches other computers through this one, or puts Remote Desktop behind a harmless-looking port. A default Windows has none.","recText":"No findings","defText":"n/a","impact":"None","impactNote":"Read-only. Review the items on the Running & Persistence tab, where entries can be disabled or removed with journaling.","profiles":[],"reboot":false,"admin":false,"basis":"VERIFIED: the v4tov4, v4tov6, v6tov4 and v6tov6 rules of netsh interface portproxy (Microsoft Learn) and MITRE ATT&CK T1090.001; INFERENCE: that the IP Helper service does the forwarding and keeps the rules under its PortProxy key","refs":["https://attack.mitre.org/techniques/T1090/001/","https://learn.microsoft.com/en-us/windows-server/networking/technologies/netsh/netsh-interface-portproxy"],"eval":"Test-PlInventoryFinding","stage":"Post","does":"Lists the port forwarding rules of netsh interface portproxy.","effects":"Removing a rule stops the forwarding once the IP Helper service restarts: a tool that relies on it (WSL port forwarding scripts, some lab setups) no longer reaches its target.","effBasis":"INFERENCE","effRefs":[],"routes":[{"l":"Show the flagged items","t":"tab:inventory","x":"Lists the items behind this finding on the Running & persistence tab. Each item there has its own actions."}]},
 {"id":"PERS-HIDDENACCT","cat":"PERS","title":"No local account is hidden","sev":"High","attack":["T1564.002","T1036.010"],"risk":"A value of 0 under Winlogon\\SpecialAccounts\\UserList hides an account from the sign-in screen and from Settings, and a name that ends in $ is left out by net user. An attacker keeps an administrator account that way.","recText":"No findings","defText":"n/a","impact":"None","impactNote":"Read-only. Review the items on the Running & Persistence tab, where entries can be disabled or removed with journaling.","profiles":[],"reboot":false,"admin":false,"basis":"VERIFIED: MITRE ATT&CK T1564.002 (the SpecialAccounts\\UserList value) and T1036.010","refs":["https://attack.mitre.org/techniques/T1564/002/","https://attack.mitre.org/techniques/T1036/010/"],"eval":"Test-PlInventoryFinding","stage":"Post","does":"Lists local accounts hidden from the sign-in screen or with a name ending in $.","effects":"Removing the hiding value shows the account on the sign-in screen again; it changes nothing else about the account.","effBasis":"INFERENCE","effRefs":[],"routes":[{"l":"Show the flagged items","t":"tab:inventory","x":"Lists the items behind this finding on the Running & persistence tab. Each item there has its own actions."}]},
-{"id":"PERS-REMOTE","cat":"PERS","title":"No unknown doors for signing in from elsewhere","sev":"High","attack":["T1098.004","T1505.005","T1021.001","T1021.004"],"risk":"An SSH key in an authorized_keys file signs in without a password, a changed DefaultShell runs a program at each SSH sign-in, a replaced Remote Desktop service DLL (RDP Wrapper) and shadowing without consent let others into sessions. None of them is a program that a list of startup entries shows.","recText":"No findings","defText":"n/a","impact":"None","impactNote":"Read-only. Review the items on the Running & Persistence tab, where entries can be disabled or removed with journaling.","profiles":[],"reboot":false,"admin":true,"basis":"VERIFIED: the OpenSSH key files and DefaultShell (Microsoft Learn), MITRE ATT&CK T1098.004 and T1505.005; INFERENCE: the Shadow values 2 and 4 (control or view without the user's permission)","refs":["https://attack.mitre.org/techniques/T1098/004/","https://attack.mitre.org/techniques/T1505/005/","https://learn.microsoft.com/en-us/windows-server/administration/openssh/openssh-server-configuration","https://attack.mitre.org/techniques/T1021/001/","https://attack.mitre.org/techniques/T1021/004/"],"eval":"Test-PlInventoryFinding","stage":"Post","does":"Lists SSH keys that sign in without a password, the shell of the SSH server, the DLL of the Remote Desktop service and shadowing without consent.","effects":"Putting the Remote Desktop DLL back to termsrv.dll ends RDP Wrapper's several sessions at once after the service restarts; asking before shadowing makes helpdesk tools wait for the user's yes.","effBasis":"INFERENCE","effRefs":[],"routes":[{"l":"Show the flagged items","t":"tab:inventory","x":"Lists the items behind this finding on the Running & persistence tab. Each item there has its own actions."}]},
+{"id":"PERS-REMOTE","cat":"PERS","title":"No unknown doors for signing in from elsewhere","sev":"High","attack":["T1098.004","T1505.005","T1021.001","T1021.004"],"risk":"An SSH key in an authorized_keys file signs in without a password, a changed DefaultShell or a ForceCommand in sshd_config runs a program at each SSH sign-in, a replaced Remote Desktop service DLL (RDP Wrapper) and shadowing without consent let others into sessions. None of them is a program that a list of startup entries shows.","recText":"No findings","defText":"n/a","impact":"None","impactNote":"Read-only. Review the items on the Running & Persistence tab, where entries can be disabled or removed with journaling.","profiles":[],"reboot":false,"admin":true,"basis":"VERIFIED: the OpenSSH key files and DefaultShell (Microsoft Learn), MITRE ATT&CK T1098.004 and T1505.005; INFERENCE: the Shadow values 2 and 4 (control or view without the user's permission)","refs":["https://attack.mitre.org/techniques/T1098/004/","https://attack.mitre.org/techniques/T1505/005/","https://learn.microsoft.com/en-us/windows-server/administration/openssh/openssh-server-configuration","https://attack.mitre.org/techniques/T1021/001/","https://attack.mitre.org/techniques/T1021/004/"],"eval":"Test-PlInventoryFinding","stage":"Post","does":"Lists SSH keys that sign in without a password, the shell and the ForceCommand of the SSH server, the DLL of the Remote Desktop service and shadowing without consent.","effects":"Putting the Remote Desktop DLL back to termsrv.dll ends RDP Wrapper's several sessions at once after the service restarts; asking before shadowing makes helpdesk tools wait for the user's yes.","effBasis":"INFERENCE","effRefs":[],"routes":[{"l":"Show the flagged items","t":"tab:inventory","x":"Lists the items behind this finding on the Running & persistence tab. Each item there has its own actions."}]},
 {"id":"PERS-ADS","cat":"PERS","title":"Nothing is hidden in alternate data streams or as hidden program files","sev":"Medium","attack":["T1564.004","T1564.001"],"risk":"An NTFS file or folder can hold more streams than the one Explorer shows; malware keeps a program or a script in one and starts it from there. Program files marked hidden and system are left out by Explorer and dir.","recText":"No findings","defText":"n/a","impact":"None","impactNote":"Read-only. Review the items on the Running & Persistence tab, where entries can be disabled or removed with journaling.","profiles":[],"reboot":false,"admin":false,"basis":"VERIFIED: MITRE ATT&CK T1564.004 and T1564.001; INFERENCE: the folders read and the stream names programs write (Zone.Identifier and the like)","refs":["https://attack.mitre.org/techniques/T1564/004/","https://attack.mitre.org/techniques/T1564/001/"],"eval":"Test-PlInventoryFinding","stage":"Post","does":"Lists alternate data streams and hidden program files in the folders where malware drops its files.","effects":"Read-only. A few programs keep data of their own in streams (sync clients, older security tools); removing theirs makes them build it again.","effBasis":"INFERENCE","effRefs":[],"routes":[{"l":"Show the flagged items","t":"tab:inventory","x":"Lists the items behind this finding on the Running & persistence tab. Each item there has its own actions."}]},
 {"id":"PERS-OFFICE","cat":"PERS","title":"Office loads nothing at start from files, and macros stay in check","sev":"Medium","attack":["T1137.001","T1137.006","T1137"],"risk":"Word loads every template and add-in in its STARTUP folder, Excel every workbook in XLSTART, and the macros of Normal.dotm run in every document. Macro malware also turns on trust in the VBA object model, or every macro, so its next document needs no click.","recText":"No findings","defText":"n/a","impact":"None","impactNote":"Read-only. Review the items on the Running & Persistence tab, where entries can be disabled or removed with journaling.","profiles":[],"reboot":false,"admin":false,"basis":"VERIFIED: MITRE ATT&CK T1137.001 and T1137.006; INFERENCE: the folders, the Trust Center values (AccessVBOM, VBAWarnings, Outlook Level) and LoadMacroProviderOnBoot","refs":["https://attack.mitre.org/techniques/T1137/001/","https://attack.mitre.org/techniques/T1137/006/","https://attack.mitre.org/techniques/T1137/"],"eval":"Test-PlInventoryFinding","stage":"Post","does":"Lists what Office loads at start from its STARTUP and XLSTART folders, macros in Normal.dotm and Outlook, and Trust Center values that let macros in.","effects":"Putting a Trust Center value back makes Office ask about macros again, or refuse programs that write macros into documents (some add-ins and document generators do).","effBasis":"INFERENCE","effRefs":[],"routes":[{"l":"Show the flagged items","t":"tab:inventory","x":"Lists the items behind this finding on the Running & persistence tab. Each item there has its own actions."}]},
 {"id":"PERS-EARLYBOOT","cat":"PERS","title":"Nothing unexpected runs around the start of Windows","sev":"High","attack":["T1542.001","T1688","T1037"],"risk":"SetupComplete.cmd and ErrorHandler.cmd run as SYSTEM after an installation or upgrade, Reset this PC runs the scripts ResetConfig.xml names and keeps them through the reset, the firmware can hand Windows a program to run (WPBT), a service added to Safe Mode runs where security tools do not, and a file set to replace a Windows file at the next restart gets past the protection of running files.","recText":"No findings","defText":"n/a","impact":"None","impactNote":"Read-only. Review the items on the Running & Persistence tab, where entries can be disabled or removed with journaling.","profiles":[],"reboot":false,"admin":false,"basis":"VERIFIED: SetupComplete.cmd and ErrorHandler.cmd run with local system permissions (Microsoft Learn, Add a custom script to Windows Setup); WPBT binaries are stored in System32 and run at start (Eclypsium); MITRE ATT&CK T1542.001 and T1688; INFERENCE: the file name wpbbin.exe and which Safe Mode entries are flagged","refs":["https://learn.microsoft.com/en-us/windows-hardware/manufacture/desktop/add-a-custom-script-to-windows-setup","https://eclypsium.com/research/everyone-gets-a-rootkit/","https://attack.mitre.org/techniques/T1542/001/","https://learn.microsoft.com/en-us/windows-hardware/manufacture/desktop/resetconfig-xml-reference-s14","https://attack.mitre.org/techniques/T1688/","https://attack.mitre.org/techniques/T1037/"],"eval":"Test-PlInventoryFinding","stage":"Post","does":"Lists Windows Setup scripts, the scripts Reset this PC runs, the program the firmware hands Windows, Safe Mode services of unsigned programs, the Safe Mode shell and files set to replace Windows files at restart.","effects":"Read-only, except putting the Safe Mode shell back to cmd.exe. PC makers leave Setup scripts and WPBT programs on purpose; removing theirs takes away their tools.","effBasis":"INFERENCE","effRefs":[],"routes":[{"l":"Show the flagged items","t":"tab:inventory","x":"Lists the items behind this finding on the Running & persistence tab. Each item there has its own actions."}]},
@@ -962,12 +986,12 @@ $script:PlCatalogJson = @'
 {"id":"MSB-10929","cat":"MSB","title":"Internet Explorer: Security Features: Scripted Window Security Restrictions: Internet Explorer Processes iexplore.exe","sev":"Medium","attack":[],"risk":"Part of the Microsoft Security Baseline for Windows 11, version 25H2: Microsoft recommends iexplore.exe = 1 (Administrative Templates: Windows Components).","recText":"iexplore.exe = 1","defText":"Not configured","impact":"Medium","impactNote":"Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.","profiles":["Baseline"],"reboot":false,"admin":false,"basis":"INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value","refs":["https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231","https://github.com/scipag/HardeningKitty/tree/master/lists"],"targets":[{"kind":"Registry","path":"HKLM\\Software\\Policies\\Microsoft\\Internet Explorer\\Main\\FeatureControl\\FEATURE_WINDOW_RESTRICTIONS","name":"iexplore.exe","type":"DWord","rec":1,"def":null,"eff":null,"cmp":"eq","absentStatus":"Fail","inferType":true,"requireSet":true}],"applies":{"notFamilies":["Home"]},"does":"Sets the Internet Explorer policy \"Security Features: Scripted Window Security Restrictions: Internet Explorer Processes iexplore.exe\" to the Microsoft Security Baseline value.","effects":"An Internet Explorer security feature is turned on for the named process (Internet Explorer or File Explorer); legacy pages that depend on the blocked behavior stop working. This applies to sites opened in Microsoft Edge IE mode, which honors Internet Explorer zone and Protected Mode policies; the stand-alone IE11 app is retired.","effBasis":"VERIFIED","effRefs":["https://learn.microsoft.com/en-us/deployedge/edge-ie-mode","https://learn.microsoft.com/en-us/lifecycle/faq/internet-explorer-microsoft-edge"]},
 {"id":"MSB-10930","cat":"MSB","title":"Internet Explorer: Security Features: Scripted Window Security Restrictions: Internet Explorer Processes explorer.exe","sev":"Medium","attack":[],"risk":"Part of the Microsoft Security Baseline for Windows 11, version 25H2: Microsoft recommends explorer.exe = 1 (Administrative Templates: Windows Components).","recText":"explorer.exe = 1","defText":"Not configured","impact":"Medium","impactNote":"Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.","profiles":["Baseline"],"reboot":false,"admin":false,"basis":"INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value","refs":["https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231","https://github.com/scipag/HardeningKitty/tree/master/lists"],"targets":[{"kind":"Registry","path":"HKLM\\Software\\Policies\\Microsoft\\Internet Explorer\\Main\\FeatureControl\\FEATURE_WINDOW_RESTRICTIONS","name":"explorer.exe","type":"DWord","rec":1,"def":null,"eff":null,"cmp":"eq","absentStatus":"Fail","inferType":true,"requireSet":true}],"applies":{"notFamilies":["Home"]},"does":"Sets the Internet Explorer policy \"Security Features: Scripted Window Security Restrictions: Internet Explorer Processes explorer.exe\" to the Microsoft Security Baseline value.","effects":"An Internet Explorer security feature is turned on for the named process (Internet Explorer or File Explorer); legacy pages that depend on the blocked behavior stop working.","effBasis":"INFERENCE","effRefs":["https://learn.microsoft.com/en-us/lifecycle/faq/internet-explorer-microsoft-edge"]},
 {"id":"MSB-10931","cat":"MSB","title":"Internet Explorer: Security Features: Scripted Window Security Restrictions: Internet Explorer Processes (Reserved)","sev":"Medium","attack":[],"risk":"Part of the Microsoft Security Baseline for Windows 11, version 25H2: Microsoft recommends (Reserved) = 1 (Administrative Templates: Windows Components).","recText":"(Reserved) = 1","defText":"Not configured","impact":"Medium","impactNote":"Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.","profiles":["Baseline"],"reboot":false,"admin":false,"basis":"INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value","refs":["https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231","https://github.com/scipag/HardeningKitty/tree/master/lists"],"targets":[{"kind":"Registry","path":"HKLM\\Software\\Policies\\Microsoft\\Internet Explorer\\Main\\FeatureControl\\FEATURE_WINDOW_RESTRICTIONS","name":"(Reserved)","type":"DWord","rec":1,"def":null,"eff":null,"cmp":"eq","absentStatus":"Fail","inferType":true,"requireSet":true}],"applies":{"notFamilies":["Home"]},"does":"Sets the Internet Explorer policy \"Security Features: Scripted Window Security Restrictions: Internet Explorer Processes (Reserved)\" to the Microsoft Security Baseline value.","effects":"An Internet Explorer security feature is turned on for the named process (Internet Explorer or File Explorer); legacy pages that depend on the blocked behavior stop working. This applies to sites opened in Microsoft Edge IE mode, which honors Internet Explorer zone and Protected Mode policies; the stand-alone IE11 app is retired.","effBasis":"VERIFIED","effRefs":["https://learn.microsoft.com/en-us/deployedge/edge-ie-mode","https://learn.microsoft.com/en-us/lifecycle/faq/internet-explorer-microsoft-edge"]},
-{"id":"MSB-10972","cat":"MSB","title":"Microsoft Defender Antivirus: Configure detection for potentially unwanted applications","sev":"Medium","attack":[],"risk":"Part of the Microsoft Security Baseline for Windows 11, version 25H2: Microsoft recommends PUAProtection = 1 or higher (Administrative Templates: Windows Components).","recText":"PUAProtection = 1 or higher","defText":"Not configured (effective 0)","impact":"Medium","impactNote":"Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.","profiles":["Baseline"],"reboot":false,"admin":false,"basis":"INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value","refs":["https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231","https://github.com/scipag/HardeningKitty/tree/master/lists"],"targets":[{"kind":"Registry","path":"HKLM\\Software\\Policies\\Microsoft\\Windows Defender","name":"PUAProtection","type":"DWord","rec":1,"def":null,"eff":0,"cmp":"ge","absentStatus":"Fail","inferType":true,"requireSet":true}],"applies":{"notFamilies":["Home"],"defender":true},"does":"Through Group Policy: blocks potentially unwanted applications: adware, bundleware that installs other software, and tools built to evade security products.","effects":"Some free-software installers with bundled offers and ad-supported tools are blocked and quarantined, with a notification that starts with PUA:. Restore the file from Protection history if you trust it.","effBasis":"VERIFIED","effRefs":["https://learn.microsoft.com/en-us/defender-endpoint/detect-block-potentially-unwanted-apps-microsoft-defender-antivirus"]},
+{"id":"MSB-10972","cat":"MSB","title":"Microsoft Defender Antivirus: Configure detection for potentially unwanted applications","sev":"Medium","attack":[],"risk":"Part of the Microsoft Security Baseline for Windows 11, version 25H2: Microsoft recommends PUAProtection = 1 (Administrative Templates: Windows Components). Only 1 passes: 2 is audit mode, which records potentially unwanted apps and lets them run, although the transcription accepts any value from 1 up.","recText":"PUAProtection = 1","defText":"Not configured (effective 0)","impact":"Medium","impactNote":"Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.","profiles":["Baseline"],"reboot":false,"admin":false,"basis":"INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value; comparison corrected per Microsoft documentation","refs":["https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231","https://github.com/scipag/HardeningKitty/tree/master/lists","https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-defender#puaprotection"],"targets":[{"kind":"Registry","path":"HKLM\\Software\\Policies\\Microsoft\\Windows Defender","name":"PUAProtection","type":"DWord","rec":1,"def":null,"eff":0,"cmp":"eq","absentStatus":"Fail","inferType":true,"requireSet":true}],"applies":{"notFamilies":["Home"],"defender":true},"does":"Through Group Policy: blocks potentially unwanted applications: adware, bundleware that installs other software, and tools built to evade security products.","effects":"Some free-software installers with bundled offers and ad-supported tools are blocked and quarantined, with a notification that starts with PUA:. Restore the file from Protection history if you trust it.","effBasis":"VERIFIED","effRefs":["https://learn.microsoft.com/en-us/defender-endpoint/detect-block-potentially-unwanted-apps-microsoft-defender-antivirus"]},
 {"id":"MSB-11058","cat":"MSB","title":"Microsoft Defender Antivirus: Configure local administrator merge behavior for lists","sev":"Medium","attack":[],"risk":"Part of the Microsoft Security Baseline for Windows 11, version 25H2: Microsoft recommends DisableLocalAdminMerge = 0 (Administrative Templates: Windows Components).","recText":"DisableLocalAdminMerge = 0","defText":"Not configured","impact":"Medium","impactNote":"Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.","profiles":["Baseline"],"reboot":false,"admin":false,"basis":"INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value","refs":["https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231","https://github.com/scipag/HardeningKitty/tree/master/lists"],"targets":[{"kind":"Registry","path":"HKLM\\Software\\Policies\\Microsoft\\Windows Defender","name":"DisableLocalAdminMerge","type":"DWord","rec":0,"def":null,"eff":null,"cmp":"eq","absentStatus":"Fail","inferType":true,"requireSet":true}],"applies":{"notFamilies":["Home"],"defender":true},"does":"Merges exclusions and settings that local administrators add with those from policy, the Windows default.","effects":"Nothing visible; locally added exclusions keep working alongside policy ones.","effBasis":"INFERENCE","effRefs":[]},
 {"id":"MSB-11059","cat":"MSB","title":"Microsoft Defender Antivirus: Control whether or not exclusions are visible to Local Admins","sev":"Medium","attack":[],"risk":"Part of the Microsoft Security Baseline for Windows 11, version 25H2: Microsoft recommends HideExclusionsFromLocalAdmins = 1 (Administrative Templates: Windows Components).","recText":"HideExclusionsFromLocalAdmins = 1","defText":"Not configured","impact":"Medium","impactNote":"Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.","profiles":["Baseline"],"reboot":false,"admin":false,"basis":"INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value","refs":["https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231","https://github.com/scipag/HardeningKitty/tree/master/lists"],"targets":[{"kind":"Registry","path":"HKLM\\Software\\Policies\\Microsoft\\Windows Defender","name":"HideExclusionsFromLocalAdmins","type":"DWord","rec":1,"def":null,"eff":null,"cmp":"eq","absentStatus":"Fail","inferType":true,"requireSet":true}],"applies":{"notFamilies":["Home"],"defender":true},"does":"Hides the list of Defender exclusions from local administrators.","effects":"Local admins no longer see exclusions in Windows Security or Get-MpPreference, which keeps malware from reading them but makes troubleshooting harder.","effBasis":"INFERENCE","effRefs":[]},
 {"id":"MSB-11061","cat":"MSB","title":"Microsoft Defender Antivirus: Turn off routine remediation","sev":"Medium","attack":[],"risk":"Part of the Microsoft Security Baseline for Windows 11, version 25H2: Microsoft recommends DisableRoutinelyTakingAction = 0 (Administrative Templates: Windows Components).","recText":"DisableRoutinelyTakingAction = 0","defText":"Not configured","impact":"Medium","impactNote":"Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.","profiles":["Baseline"],"reboot":false,"admin":false,"basis":"INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value","refs":["https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231","https://github.com/scipag/HardeningKitty/tree/master/lists"],"targets":[{"kind":"Registry","path":"HKLM\\Software\\Policies\\Microsoft\\Windows Defender","name":"DisableRoutinelyTakingAction","type":"DWord","rec":0,"def":null,"eff":null,"cmp":"eq","absentStatus":"Fail","inferType":true,"requireSet":true}],"applies":{"notFamilies":["Home"],"defender":true},"does":"Lets Defender act on detected threats automatically, the default.","effects":"Nothing visible; detections are remediated without waiting for a user.","effBasis":"INFERENCE","effRefs":[]},
 {"id":"MSB-11069","cat":"MSB","title":"Microsoft Defender Antivirus: Features: Enable EDR in block mode","sev":"Medium","attack":[],"risk":"Part of the Microsoft Security Baseline for Windows 11, version 25H2: Microsoft recommends PassiveRemediation = 1 (Administrative Templates: Windows Components).","recText":"PassiveRemediation = 1","defText":"Not configured (effective 0)","impact":"Medium","impactNote":"Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.","profiles":["Baseline"],"reboot":false,"admin":false,"basis":"INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value","refs":["https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231","https://github.com/scipag/HardeningKitty/tree/master/lists"],"targets":[{"kind":"Registry","path":"HKLM\\Software\\Policies\\Microsoft\\Windows Defender\\Features","name":"PassiveRemediation","type":"DWord","rec":1,"def":null,"eff":0,"cmp":"eq","absentStatus":"Fail","inferType":true,"requireSet":true}],"applies":{"notFamilies":["Home"],"defender":true},"does":"Turns on EDR in block mode, so Defender for Endpoint can remediate detections even when another antivirus is primary.","effects":"Only matters on devices onboarded to Defender for Endpoint; elsewhere it has no effect.","effBasis":"INFERENCE","effRefs":[]},
-{"id":"MSB-10998","cat":"MSB","title":"Microsoft Defender Antivirus: MAPS: Configure the 'Block at First Sight' feature","sev":"Medium","attack":[],"risk":"Part of the Microsoft Security Baseline for Windows 11, version 25H2: Microsoft recommends DisableBlockAtFirstSeen = 0 or higher (Administrative Templates: Windows Components).","recText":"DisableBlockAtFirstSeen = 0 or higher","defText":"Not configured","impact":"Medium","impactNote":"Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.","profiles":["Baseline"],"reboot":false,"admin":false,"basis":"INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value","refs":["https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231","https://github.com/scipag/HardeningKitty/tree/master/lists"],"targets":[{"kind":"Registry","path":"HKLM\\Software\\Policies\\Microsoft\\Windows Defender\\Spynet","name":"DisableBlockAtFirstSeen","type":"DWord","rec":0,"def":null,"eff":null,"cmp":"ge","absentStatus":"Fail","inferType":true,"requireSet":true}],"applies":{"notFamilies":["Home"],"defender":true},"does":"Through Group Policy: block at first sight: a file Defender has never seen is held while the cloud decides whether it is malicious.","effects":"The first run of a brand-new or self-built program can pause for 10 seconds by default (up to 60 with the extended check), and users see a block message when the cloud says no.","effBasis":"VERIFIED","effRefs":["https://learn.microsoft.com/en-us/defender-endpoint/configure-block-at-first-sight-microsoft-defender-antivirus","https://learn.microsoft.com/en-us/defender-endpoint/configure-cloud-block-timeout-period-microsoft-defender-antivirus"]},
+{"id":"MSB-10998","cat":"MSB","title":"Microsoft Defender Antivirus: MAPS: Configure the 'Block at First Sight' feature","sev":"Medium","attack":[],"risk":"Part of the Microsoft Security Baseline for Windows 11, version 25H2: Microsoft recommends DisableBlockAtFirstSeen = 0 (Administrative Templates: Windows Components). Only 0 passes: the value turns the feature off, so 1 disables block at first sight, although the transcription accepts any value from 0 up.","recText":"DisableBlockAtFirstSeen = 0","defText":"Not configured","impact":"Medium","impactNote":"Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.","profiles":["Baseline"],"reboot":false,"admin":false,"basis":"INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value; comparison corrected per Microsoft documentation","refs":["https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231","https://github.com/scipag/HardeningKitty/tree/master/lists","https://learn.microsoft.com/en-us/powershell/module/defender/set-mppreference"],"targets":[{"kind":"Registry","path":"HKLM\\Software\\Policies\\Microsoft\\Windows Defender\\Spynet","name":"DisableBlockAtFirstSeen","type":"DWord","rec":0,"def":null,"eff":null,"cmp":"eq","absentStatus":"Fail","inferType":true,"requireSet":true}],"applies":{"notFamilies":["Home"],"defender":true},"does":"Through Group Policy: block at first sight: a file Defender has never seen is held while the cloud decides whether it is malicious.","effects":"The first run of a brand-new or self-built program can pause for 10 seconds by default (up to 60 with the extended check), and users see a block message when the cloud says no.","effBasis":"VERIFIED","effRefs":["https://learn.microsoft.com/en-us/defender-endpoint/configure-block-at-first-sight-microsoft-defender-antivirus","https://learn.microsoft.com/en-us/defender-endpoint/configure-cloud-block-timeout-period-microsoft-defender-antivirus"]},
 {"id":"MSB-10973","cat":"MSB","title":"Microsoft Defender Antivirus: MAPS: Join Microsoft MAPS","sev":"Medium","attack":[],"risk":"Part of the Microsoft Security Baseline for Windows 11, version 25H2: Microsoft recommends SpynetReporting = 2 (Administrative Templates: Windows Components).","recText":"SpynetReporting = 2","defText":"Not configured (effective 0)","impact":"Medium","impactNote":"Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.","profiles":["Baseline"],"reboot":false,"admin":false,"basis":"INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value","refs":["https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231","https://github.com/scipag/HardeningKitty/tree/master/lists"],"targets":[{"kind":"Registry","path":"HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows Defender\\Spynet","name":"SpynetReporting","type":"DWord","rec":2,"def":null,"eff":0,"cmp":"eq","absentStatus":"Fail","inferType":true,"requireSet":true}],"applies":{"notFamilies":["Home"],"defender":true},"does":"Through Group Policy: joins cloud-delivered protection (MAPS) so Defender can ask Microsoft's cloud about files it does not recognize.","effects":"Details about detected and suspicious files are sent to Microsoft. Block at first sight, network protection and several ASR rules depend on it, so they stop working without it.","effBasis":"VERIFIED","effRefs":["https://learn.microsoft.com/en-us/defender-endpoint/configure-block-at-first-sight-microsoft-defender-antivirus","https://learn.microsoft.com/en-us/defender-endpoint/network-protection","https://learn.microsoft.com/en-us/defender-endpoint/attack-surface-reduction-rules-reference"]},
 {"id":"MSB-10974","cat":"MSB","title":"Microsoft Defender Antivirus: MAPS: Send file samples when further analysis is required","sev":"Medium","attack":[],"risk":"Part of the Microsoft Security Baseline for Windows 11, version 25H2: Microsoft recommends SubmitSamplesConsent = 3 (Administrative Templates: Windows Components). On Windows 10: The Windows 10 22H2 security baseline sends safe samples (1); sending all samples (3), as the Windows 11 baseline does, is accepted too.","recText":"SubmitSamplesConsent = 3","defText":"Not configured","impact":"Medium","impactNote":"Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.","profiles":["Baseline"],"reboot":false,"admin":false,"basis":"INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value; INFERENCE: the Windows 10 22H2 security baseline as transcribed by HardeningKitty sets Send safe samples (1); Policy CSP Defender offers 3 from Windows 10 1507","refs":["https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231","https://github.com/scipag/HardeningKitty/tree/master/lists","https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-10-version-22h2-security-baseline/3655724"],"targets":[{"kind":"Registry","path":"HKLM\\Software\\Policies\\Microsoft\\Windows Defender\\Spynet","name":"SubmitSamplesConsent","type":"DWord","rec":3,"def":null,"eff":null,"cmp":"in","absentStatus":"Fail","inferType":true,"requireSet":true,"ok":[3],"recRules":[{"maxBuild":19045,"rec":1,"ok":[1,3],"why":"The Windows 10 22H2 security baseline sends safe samples (1); sending all samples (3), as the Windows 11 baseline does, is accepted too."}]}],"applies":{"notFamilies":["Home"],"defender":true},"does":"Sends all suspicious file samples to Microsoft automatically, including files that may contain personal data.","effects":"Documents and other files that may hold personal or business data can be uploaded for analysis without a prompt; the AV-SAMPLES check uses the more private \"safe samples\" level.","effBasis":"VERIFIED","effRefs":["https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-defender"]},
 {"id":"MSB-10977","cat":"MSB","title":"Microsoft Defender Antivirus: Microsoft Defender Exploit Guard: Attack Surface Reduction rules","sev":"Medium","attack":[],"risk":"Part of the Microsoft Security Baseline for Windows 11, version 25H2: Microsoft recommends ExploitGuard_ASR_Rules = 1 (Administrative Templates: Windows Components).","recText":"ExploitGuard_ASR_Rules = 1","defText":"Not configured (effective 0)","impact":"Medium","impactNote":"Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.","profiles":["Baseline"],"reboot":false,"admin":false,"basis":"INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value; first Windows build VERIFIED: supportedOn of ExploitGuard_ASR_Rules in WindowsDefender.admx of Windows 10 22H2, \"At least Windows Server 2016, Windows 10 Version 1709\"; Policy CSP Defender AttackSurfaceReductionRules","refs":["https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231","https://github.com/scipag/HardeningKitty/tree/master/lists","https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-defender"],"targets":[{"kind":"Registry","path":"HKLM\\Software\\Policies\\Microsoft\\Windows Defender\\Windows Defender Exploit Guard\\ASR","name":"ExploitGuard_ASR_Rules","type":"DWord","rec":1,"def":null,"eff":0,"cmp":"eq","absentStatus":"Fail","inferType":true,"requireSet":true}],"applies":{"notFamilies":["Home"],"minBuild":16299,"defender":true},"does":"Turns on configuring attack surface reduction rules through Group Policy.","effects":"Nothing by itself: the individual rule settings decide what is blocked or audited.","effBasis":"INFERENCE","effRefs":["https://learn.microsoft.com/en-us/defender-endpoint/attack-surface-reduction-rules-reference"]},
@@ -2736,6 +2760,7 @@ $script:PlRulesJson = @'
   {
    "id": "hidden",
    "w": 15,
+   "stock": true,
    "ctx": "(?i)\\b(?:powershell|pwsh)(?:_ise)?(?:\\.exe)?\\b",
    "why": "Hidden PowerShell window",
    "re": "(?i)(?:^|\\s)[-/]w(?:i|in|ind|indo|indow|indows|indowst|indowsty|indowstyl|indowstyle)?\\s+[\"\\']?(?:h|hi|hid|hidd|hidde|hidden|1)\\b"
@@ -2743,6 +2768,7 @@ $script:PlRulesJson = @'
   {
    "id": "bypass",
    "w": 10,
+   "stock": true,
    "ctx": "(?i)\\b(?:powershell|pwsh)(?:_ise)?(?:\\.exe)?\\b",
    "why": "Execution policy bypass",
    "re": "(?i)(?:^|\\s)[-/](?:ep|ex|exe|exec|execu|execut|executi|executio|execution|executionp|executionpo|executionpol|executionpoli|executionpolic|executionpolicy)\\s+[\"\\']?(?:bypass|unrestricted)\\b"
@@ -2751,7 +2777,7 @@ $script:PlRulesJson = @'
    "id": "cradle",
    "w": 30,
    "why": "Download cradle",
-   "re": "(?i)(?:downloadstring|downloadfile|downloaddata|net\\.webclient|invoke-webrequest|invoke-restmethod|start-bitstransfer|\\biwr\\s|\\birm\\s|bitsadmin(?:\\.exe)?\\s+/transfer|certutil(?:\\.exe)?\\s.*-urlcache|certutil(?:\\.exe)?\\s.*-verifyctl|curl(?:\\.exe)?\\s.*https?://|wget(?:\\.exe)?\\s.*https?://)"
+   "re": "(?i)(?:downloadstring|downloadfile|downloaddata|net\\.webclient|invoke-webrequest|invoke-restmethod|start-bitstransfer|\\biwr\\s|\\birm\\s|bitsadmin(?:\\.exe)?[\"\\']?\\s+/transfer|certutil(?:\\.exe)?[\"\\']?\\s.*[-/](?:urlcache|verifyctl)|curl(?:\\.exe)?[\"\\']?\\s.*https?://|wget(?:\\.exe)?[\"\\']?\\s.*https?://)"
   },
   {
    "id": "iex",
@@ -2763,7 +2789,7 @@ $script:PlRulesJson = @'
    "id": "proxyexec",
    "w": 40,
    "why": "Signed-binary proxy execution (mshta / regsvr32 / rundll32)",
-   "re": "(?i)(?:\\bmshta(?:\\.exe)?\\s+[\"\\']?(?:https?|ftp|javascript|vbscript):|\\bregsvr32(?:\\.exe)?\\s.*/i:\\s*[\"\\']?(?:https?|ftp)|scrobj\\.dll|\\brundll32(?:\\.exe)?\\s.*javascript:|mshtml(?:\\.dll)?\\s*,\\s*runhtmlapplication)"
+   "re": "(?i)(?:\\bmshta(?:\\.exe)?[\"\\']?\\s+[\"\\']?(?:https?|ftp|javascript|vbscript):|\\bregsvr32(?:\\.exe)?[\"\\']?\\s.*/i:\\s*[\"\\']?(?:https?|ftp)|scrobj\\.dll|\\brundll32(?:\\.exe)?[\"\\']?\\s.*javascript:|mshtml(?:\\.dll)?\\s*,\\s*runhtmlapplication)"
   },
   {
    "id": "b64",
@@ -2787,7 +2813,7 @@ $script:PlRulesJson = @'
    "id": "recovery",
    "w": 45,
    "why": "Recovery inhibition (shadow copy / backup deletion)",
-   "re": "(?i)(?:vssadmin(?:\\.exe)?\\s+(?:delete\\s+shadows|resize\\s+shadowstorage)|wbadmin(?:\\.exe)?\\s+delete|bcdedit(?:\\.exe)?\\s.*(?:recoveryenabled\\s+no|bootstatuspolicy\\s+ignoreallfailures)|wmic(?:\\.exe)?\\s+shadowcopy\\s+delete|win32_shadowcopy)"
+   "re": "(?i)(?:vssadmin(?:\\.exe)?[\"\\']?\\s+(?:delete\\s+shadows|resize\\s+shadowstorage)|wbadmin(?:\\.exe)?[\"\\']?\\s+delete|bcdedit(?:\\.exe)?[\"\\']?\\s.*(?:recoveryenabled\\s+no|bootstatuspolicy\\s+ignoreallfailures)|wmic(?:\\.exe)?[\"\\']?\\s+shadowcopy\\s+delete|win32_shadowcopy)"
   },
   {
    "id": "envsub",
@@ -2805,19 +2831,19 @@ $script:PlRulesJson = @'
    "id": "headless",
    "w": 25,
    "why": "conhost --headless (windowless child process)",
-   "re": "(?i)\\bconhost(?:\\.exe)?\\s+-{1,2}headless"
+   "re": "(?i)\\bconhost(?:\\.exe)?[\"\\']?\\s+-{1,2}headless"
   },
   {
    "id": "wmicexec",
    "w": 25,
    "why": "WMIC process creation",
-   "re": "(?i)\\bwmic(?:\\.exe)?\\s.*process\\s+call\\s+create"
+   "re": "(?i)\\bwmic(?:\\.exe)?[\"\\']?\\s.*process\\s+call\\s+create"
   },
   {
    "id": "tunnel",
    "w": 30,
    "why": "Tunneling / reverse port-forward tool",
-   "re": "(?i)(?:\\bngrok\\b|\\bcloudflared\\b|\\bchisel\\b|\\bfrpc\\b|\\bplink(?:\\.exe)?\\s.*\\s-r\\s|\\bssh(?:\\.exe)?\\s.*\\s-r\\s|\\bcode(?:\\.exe)?\\s+tunnel\\b)"
+   "re": "(?i)(?:\\bngrok\\b|\\bcloudflared\\b|\\bchisel\\b|\\bfrpc\\b|\\bplink(?:\\.exe)?[\"\\']?\\s.*\\s-r\\s|\\bssh(?:\\.exe)?[\"\\']?\\s.*\\s-r\\s|\\bcode(?:\\.exe)?[\"\\']?\\s+tunnel\\b)"
   },
   {
    "id": "userscript",
@@ -2829,19 +2855,19 @@ $script:PlRulesJson = @'
    "id": "schtask",
    "w": 15,
    "why": "Creates a scheduled task",
-   "re": "(?i)\\bschtasks(?:\\.exe)?\\s+/create"
+   "re": "(?i)\\bschtasks(?:\\.exe)?[\"\\']?\\s+/create"
   },
   {
    "id": "runkey",
    "w": 20,
    "why": "Writes a Run key",
-   "re": "(?i)\\breg(?:\\.exe)?\\s+add\\s.*\\\\currentversion\\\\run"
+   "re": "(?i)\\breg(?:\\.exe)?[\"\\']?\\s+add\\s.*\\\\currentversion\\\\run"
   },
   {
    "id": "netuser",
    "w": 30,
    "why": "Creates an account or adds one to Administrators",
-   "re": "(?i)\\bnet1?(?:\\.exe)?\\s+(?:user\\s+\\S+\\s+\\S+\\s+/add|localgroup\\s+administrators\\s+\\S+\\s+/add)"
+   "re": "(?i)\\bnet1?(?:\\.exe)?[\"\\']?\\s+(?:user\\s+\\S+\\s+\\S+\\s+/add|localgroup\\s+administrators\\s+\\S+\\s+/add)"
   },
   {
    "id": "rawip",
@@ -2853,19 +2879,19 @@ $script:PlRulesJson = @'
    "id": "ordinal",
    "w": 15,
    "why": "rundll32 export called by ordinal",
-   "re": "(?i)\\brundll32(?:\\.exe)?\\s.*,\\s*#\\d+"
+   "re": "(?i)\\brundll32(?:\\.exe)?[\"\\']?\\s.*,\\s*#\\d+"
   },
   {
    "id": "msiurl",
    "w": 30,
    "why": "msiexec installs a package from a URL",
-   "re": "(?i)\\bmsiexec(?:\\.exe)?\\s.*(?:/i|/package)\\s+[\"\\']?https?://"
+   "re": "(?i)\\bmsiexec(?:\\.exe)?[\"\\']?\\s.*[-/](?:i|package|a|p|update)\\s*[\"\\']?https?://"
   },
   {
    "id": "certdecode",
    "w": 25,
    "why": "certutil decode",
-   "re": "(?i)\\bcertutil(?:\\.exe)?\\s.*-decode"
+   "re": "(?i)\\bcertutil(?:\\.exe)?[\"\\']?\\s.*[-/]decode"
   },
   {
    "id": "charcode",
@@ -3036,6 +3062,14 @@ $script:PlRulesJson = @'
   "msconfig.exe",
   "xwizard.exe"
  ],
+ "openers": [
+  "explorer.exe",
+  "mmc.exe"
+ ],
+ "ads": {
+  "w": 35,
+  "why": "Runs from an alternate data stream, which Explorer does not show"
+ },
  "rmm": [
   {
    "name": "AnyDesk",
@@ -3497,7 +3531,7 @@ $script:PlRulesJson = @'
    "nameRe": "(?i)^.*$"
   },
   {
-   "pathRe": "(?i)^HKLM\\\\SOFTWARE\\\\(?:WOW6432Node\\\\)?Microsoft\\\\Windows NT\\\\CurrentVersion\\\\Image File Execution Options\\\\[^\\\\]+$",
+   "pathRe": "(?i)^HKLM\\\\SOFTWARE\\\\(?:WOW6432Node\\\\)?Microsoft\\\\Windows NT\\\\CurrentVersion\\\\Image File Execution Options\\\\[^\\\\]+(?:\\\\[^\\\\]+)?$",
    "nameRe": "(?i)^debugger$"
   },
   {
@@ -6940,6 +6974,11 @@ function Set-PlSafeCulture {
             [System.Threading.Thread]::CurrentThread.CurrentCulture = [System.Globalization.CultureInfo]::InvariantCulture
             return [string]$cur.Name
         }
+        if ($cur.DateTimeFormat.Calendar -isnot [System.Globalization.GregorianCalendar]) {
+            $own = [System.Globalization.CultureInfo]$cur.Clone()
+            $own.DateTimeFormat = [System.Globalization.DateTimeFormatInfo][System.Globalization.DateTimeFormatInfo]::InvariantInfo.Clone()
+            [System.Threading.Thread]::CurrentThread.CurrentCulture = $own
+        }
     }
     catch { return '' }
     return ''
@@ -7406,8 +7445,21 @@ function Test-PlOwnerToMoveAside {
     catch { throw ('Palisade could not read who owns {0}, so it was left as it is: {1}' -f $Path, $_.Exception.Message) }
     return ((Get-PlTrustedOwnerSids) -notcontains $owner)
 }
-function Protect-PlDirectory {
+function Test-PlLinkedFolder {
     param([string]$Path)
+    try { return (([int][System.IO.File]::GetAttributes($Path) -band [int][System.IO.FileAttributes]::ReparsePoint) -ne 0) }
+    catch {
+        $root = $_.Exception.GetBaseException()
+        if ($root -is [System.IO.FileNotFoundException] -or $root -is [System.IO.DirectoryNotFoundException]) { return $false }
+        throw ('Palisade could not read what {0} is, so it was left as it is: {1}' -f $Path, $root.Message)
+    }
+}
+function Test-PlFolderToMoveAside {
+    param([string]$Path)
+    if (Test-PlLinkedFolder -Path $Path) { return $true }
+    return (Test-PlOwnerToMoveAside -Path $Path)
+}
+function Get-PlAdminOnlyAcl {
     $acl = New-Object System.Security.AccessControl.DirectorySecurity
     $acl.SetAccessRuleProtection($true, $false)
     $inherit = [System.Security.AccessControl.InheritanceFlags]'ContainerInherit, ObjectInherit'
@@ -7418,7 +7470,17 @@ function Protect-PlDirectory {
         $acl.AddAccessRule($rule)
     }
     try { $acl.SetOwner((New-Object System.Security.Principal.SecurityIdentifier('S-1-5-32-544'))) } catch { }
-    Set-Acl -LiteralPath $Path -AclObject $acl -ErrorAction Stop
+    return $acl
+}
+function Protect-PlDirectory {
+    param([string]$Path)
+    Set-Acl -LiteralPath $Path -AclObject (Get-PlAdminOnlyAcl) -ErrorAction Stop
+}
+function New-PlProtectedDirectory {
+    param([string]$Path)
+    $acl = Get-PlAdminOnlyAcl
+    if ([string]$PSVersionTable.PSEdition -eq 'Core') { [System.IO.FileSystemAclExtensions]::Create((New-Object System.IO.DirectoryInfo($Path)), $acl) }
+    else { [void][System.IO.Directory]::CreateDirectory($Path, $acl) }
 }
 function Get-PlDataRoot {
     if (-not $script:Pl.IsWindows) { return '' }
@@ -7430,17 +7492,24 @@ function Initialize-PlDataDir {
     $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
     $root = Get-PlDataRoot
     if ($script:Pl.IsAdmin) {
-        if ((Test-Path -LiteralPath $root) -and (Test-PlOwnerToMoveAside -Path $root)) {
+        if ((Test-Path -LiteralPath $root) -and (Test-PlFolderToMoveAside -Path $root)) {
             $aside = 'Palisade.untrusted-' + $stamp
             Rename-Item -LiteralPath $root -NewName $aside -ErrorAction Stop
-            Write-Warning "Existing $root was not owned by Administrators/SYSTEM and was moved aside to $aside."
+            Write-Warning "Existing $root was a link or was not owned by Administrators/SYSTEM and was moved aside to $aside."
         }
-        if (-not (Test-Path -LiteralPath $root)) { New-Item -ItemType Directory -Path $root -Force | Out-Null }
+        if (-not (Test-Path -LiteralPath $root)) { New-PlProtectedDirectory -Path $root }
+        if (Test-PlFolderToMoveAside -Path $root) { throw ('Another program put a folder of its own at {0} while Palisade was creating it. Nothing was read or changed. Start Palisade again.' -f $root) }
         Protect-PlDirectory -Path $root
+        foreach ($sub in @('Reports', 'Logs', 'Temp', 'Quarantine', 'Profiles')) {
+            $p = Join-Path $root $sub
+            if (-not (Test-Path -LiteralPath $p) -or -not (Test-PlFolderToMoveAside -Path $p)) { continue }
+            Rename-Item -LiteralPath $p -NewName ($sub + '.untrusted-' + $stamp) -ErrorAction Stop
+            Write-Warning ('{0} was a link or was not owned by Administrators/SYSTEM and was moved aside to {1}.untrusted-{2}.' -f $p, $sub, $stamp)
+        }
         $journal = Join-Path $root 'changes.jsonl'
-        if ((Test-Path -LiteralPath $journal) -and (Test-PlOwnerToMoveAside -Path $journal)) {
+        if ((Test-Path -LiteralPath $journal) -and (Test-PlFolderToMoveAside -Path $journal)) {
             Rename-Item -LiteralPath $journal -NewName ('changes.untrusted-' + $stamp + '.jsonl')
-            Write-Warning 'Existing change journal had an untrusted owner and was moved aside.'
+            Write-Warning 'Existing change journal was a link or had an untrusted owner and was moved aside.'
         }
         $legacyJournal = Join-Path (Join-Path $env:ProgramData 'Bulwark') 'changes.jsonl'
         if (-not (Test-Path -LiteralPath $journal) -and (Test-Path -LiteralPath $legacyJournal) -and (Test-PlTrustedOwner -Path $legacyJournal)) {
@@ -7982,8 +8051,16 @@ function Get-PlRegValues {
                 $raw = $h.Key.GetValue($n, $null, [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
                 $exp = $h.Key.GetValue($n, $null)
                 if ($kind -eq 'String' -or $kind -eq 'ExpandString') { $data = [string]$raw }
-                elseif ($kind -eq 'DWord') { $data = [int]$raw }
-                else { $data = ConvertTo-PlRegData -Type $kind -Data $raw }
+                elseif ($kind -eq 'DWord' -and $raw -is [int]) { $data = $raw }
+                else {
+                    try { $data = ConvertTo-PlRegData -Type $kind -Data $raw }
+                    catch {
+                        Add-PlRegUnread -Path $Path -ErrorRecord $_
+                        $kind = 'Unknown'
+                        if ($raw -is [byte[]]) { $data = [Convert]::ToBase64String($raw) } else { $data = [string]$raw }
+                        $exp = $data
+                    }
+                }
                 [pscustomobject]@{ Name = $n; Type = $kind; Data = $data; Expanded = $exp }
             }
         }
@@ -8001,9 +8078,9 @@ function Test-PlRegKey {
 }
 function Format-PlRegState {
     param($State, [switch]$Sensitive)
-    if ($null -eq $State -or -not [bool](Get-PlField $State 'Exists' $false)) { return '(not set)' }
+    if ($null -eq $State -or -not [bool]$State.Exists) { return '(not set)' }
     if ($Sensitive) { return '(set - value hidden)' }
-    $type = [string](Get-PlField $State 'Type')
+    $type = [string]$State.Type
     $data = Get-PlField $State 'Data'
     if ($data -is [string] -and $data -eq '<redacted>') { return '(set - value hidden)' }
     if ($type -eq 'DWord') {
@@ -8300,7 +8377,7 @@ function Get-PlFwRuleState {
     param([string]$Name)
     $r = Get-PlExactFwRule -Name $Name
     if ($null -eq $r) { return [pscustomobject]@{ Exists = $false; Enabled = $null } }
-    return [pscustomobject]@{ Exists = $true; Enabled = ([string]$r.Enabled -eq 'True') }
+    return [pscustomobject]@{ Exists = $true; Enabled = ((ConvertTo-PlFwText -Rule -Prop 'Enabled' -Value $r.Enabled) -eq 'True') }
 }
 function Get-PlExactFwRule {
     param([string]$Name)
@@ -8738,7 +8815,7 @@ function Set-PlLocalUserState {
 }
 function Invoke-PlWinPS {
     param([string]$Command)
-    $exe = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+    $exe = Get-PlSystemTool 'WindowsPowerShell\v1.0\powershell.exe'
     return (Invoke-PlNative -FilePath $exe -Arguments @('-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', $Command) -TimeoutSec 900)
 }
 function Get-PlAppxState {
@@ -9237,8 +9314,34 @@ function Get-PlStartupFileRefusal {
     $leaf = $Path.Substring($cut + 1)
     if (-not $leaf -or $leaf -match '[:*?]' -or $leaf -match '[. ]$') { return 'Windows cannot address a file of this name in the normal way, so Palisade leaves it alone. Remove it by hand.' }
     if ([string]::Equals($leaf, 'desktop.ini', [StringComparison]::OrdinalIgnoreCase)) { return 'desktop.ini only describes the folder; Windows does not start it.' }
-    foreach ($f in @(Get-PlStartupFolders)) { if ([string]::Equals([string]$f, $dir, [StringComparison]::OrdinalIgnoreCase)) { return '' } }
+    foreach ($f in @(Get-PlStartupFolders)) { if ([string]::Equals([string]$f, $dir, [StringComparison]::OrdinalIgnoreCase)) { return (Get-PlFolderLinkRefusal -Folder $dir) } }
     return 'The file is not directly inside a Startup folder of this PC or of a person with a profile on it.'
+}
+function Test-PlAdminPlace {
+    param([string]$Path)
+    foreach ($pd in @(Get-PlProfileDirs)) {
+        $p = ([string]$pd).TrimEnd('\')
+        if ($p -and ($Path.TrimEnd('\') + '\').StartsWith($p + '\', [StringComparison]::OrdinalIgnoreCase)) { return $false }
+    }
+    $cut = $Path.TrimEnd('\').LastIndexOf('\', [StringComparison]::Ordinal)
+    if ($cut -lt 2) { return $false }
+    $up = $Path.Substring(0, $cut)
+    if ($up.Length -eq 2) { $up += '\' }
+    return ((Test-PlTrustedOwner -Path $up) -and -not (Test-PlUserWritable -Path $up -Directory))
+}
+function Get-PlFolderLinkRefusal {
+    param([string]$Folder)
+    $at = ([string]$Folder).TrimEnd('\')
+    while ($at.Length -gt 3) {
+        $bad = $false
+        try { $bad = ((Test-PlLinkedFolder -Path $at) -and -not (Test-PlAdminPlace -Path $at)) }
+        catch { return ('Palisade could not tell whether {0} is a link to another folder, so it leaves the file alone.' -f $at) }
+        if ($bad) { return ('{0} is a link to another folder, in a place where not only administrators can put one, so Palisade does not move files through it. Move the file by hand.' -f $at) }
+        $cut = $at.LastIndexOf('\', [StringComparison]::Ordinal)
+        if ($cut -lt 3) { break }
+        $at = $at.Substring(0, $cut)
+    }
+    return ''
 }
 function Get-PlStartupFileState {
     param([string]$Path)
@@ -9272,6 +9375,8 @@ function Set-PlStartupFileState {
                 $tag = [guid]::NewGuid().ToString('N').Substring(0, 8)
                 $dest = Join-Path $dir ($hash + '-' + $tag + '.quarantine')
             }
+            $why = Get-PlStartupFileRefusal -Path $Path
+            if ($why) { throw $why }
             [System.IO.File]::Move($Path, $dest)
         }
         finally { $fs.Dispose() }
@@ -9290,6 +9395,8 @@ function Set-PlStartupFileState {
         }
     }
     if (-not $src) { throw 'The file is not in quarantine any more, or its content has changed since it was moved there.' }
+    $why = Get-PlStartupFileRefusal -Path $Path
+    if ($why) { throw $why }
     [System.IO.File]::Move($src, $Path)
 }
 function Get-PlTargetKey {
@@ -9384,11 +9491,11 @@ function Get-PlTargetLabelText {
 }
 function Get-PlTargetState {
     param($Target)
-    $kind = [string](Get-PlField $Target 'kind')
+    $kind = [string]$Target.kind
     $g = { param($n) Get-PlField $Target $n }
     if ($kind -eq 'Registry') {
-        $s = Get-PlRegState -Path (& $g 'path') -Name ([string](& $g 'name'))
-        if ([bool](Get-PlField $Target 'sensitive' $false) -and $s.Exists) { $s.Data = '<redacted>' }
+        $s = Get-PlRegState -Path ([string]$Target.path) -Name ([string]$Target.name)
+        if ([bool]$Target.sensitive -and $s.Exists) { $s.Data = '<redacted>' }
         return $s
     }
     if ($kind -eq 'Service') { return (Get-PlServiceState -Name (& $g 'name')) }
@@ -9445,10 +9552,12 @@ function Set-PlTargetState {
 function Format-PlState {
     param($Target, $State, [switch]$Plain)
     if ($null -eq $State) { return '(unknown)' }
-    $kind = [string](Get-PlField $Target 'kind')
-    $exists = [bool](Get-PlField $State 'Exists' $true)
+    $kind = [string]$Target.kind
+    $exists = $State.Exists
+    if ($null -eq $exists) { $exists = Get-PlField $State 'Exists' $true }
+    $exists = [bool]$exists
     if ($kind -eq 'Registry') {
-        $rt = [string](Format-PlRegState -State $State -Sensitive:([bool](Get-PlField $Target 'sensitive' $false)))
+        $rt = [string](Format-PlRegState -State $State -Sensitive:([bool]$Target.sensitive))
         if ($script:PlHiddenTextRe.IsMatch($rt)) { return (ConvertTo-PlVisibleText -Text $rt -KeepLines) }
         return $rt
     }
@@ -9549,7 +9658,7 @@ function Select-PlRuleValue {
 }
 function Get-PlTargetRec {
     param($Target)
-    $rules = Get-PlField $Target 'recRules'
+    $rules = $Target.recRules
     if ($null -ne $rules) {
         $r = Select-PlRule -Rules $rules
         if ($null -ne $r) { return (Get-PlField $r 'rec') }
@@ -9558,28 +9667,31 @@ function Get-PlTargetRec {
 }
 function Get-PlTargetOk {
     param($Target)
-    $rules = Get-PlField $Target 'recRules'
+    $rules = $Target.recRules
     if ($null -ne $rules) {
         $r = Select-PlRule -Rules $rules
         if ($null -ne $r) { return @(Get-PlList (Get-PlField $r 'ok')) }
     }
+    if ($null -eq $Target.ok) { return @() }
     return @(Get-PlList (Get-PlField $Target 'ok'))
 }
 function Get-PlTargetDefault {
     param($Target)
-    $rules = Get-PlField $Target 'defRules'
+    $rules = $Target.defRules
     if ($null -ne $rules) { return (Select-PlRuleValue -Rules $rules -Field 'def' -Fallback (Get-PlField $Target 'def')) }
+    if ($null -eq $Target.def) { return $null }
     return (Get-PlField $Target 'def')
 }
 function Get-PlTargetEff {
     param($Target)
-    $rules = Get-PlField $Target 'effRules'
+    $rules = $Target.effRules
     if ($null -ne $rules) { return (Select-PlRuleValue -Rules $rules -Field 'eff' -Fallback (Get-PlField $Target 'eff')) }
+    if ($null -eq $Target.eff) { return $null }
     return (Get-PlField $Target 'eff')
 }
 function Get-PlDefaultEffective {
     param($Target)
-    $kind = [string](Get-PlField $Target 'kind')
+    $kind = [string]$Target.kind
     $def = Get-PlTargetDefault $Target
     if ($kind -eq 'Registry') { if ($null -eq $def) { return (Get-PlTargetEff $Target) }; return $def }
     if ($kind -eq 'Service') { if ($null -eq $def) { return $null }; return (Get-PlField $def 'start') }
@@ -9589,8 +9701,8 @@ function Get-PlDefaultEffective {
 }
 function Get-PlEffectiveValue {
     param($Target, $State)
-    $kind = [string](Get-PlField $Target 'kind')
-    $exists = [bool](Get-PlField $State 'Exists' $false)
+    $kind = [string]$Target.kind
+    $exists = [bool]$State.Exists
     if ($kind -eq 'Registry') { if ($exists) { return (Get-PlField $State 'Data') }; return (Get-PlTargetEff $Target) }
     if ($kind -eq 'Service') { if ($exists) { return (Get-PlField $State 'Start') }; return $null }
     if ($kind -eq 'MpAsr') { if ($exists) { return [int](Get-PlField $State 'Action') }; return [int](Get-PlField $Target 'eff' 0) }
@@ -9604,12 +9716,28 @@ function Get-PlEffectiveValue {
     if ($kind -eq 'LocalUser' -or $kind -eq 'Task' -or $kind -eq 'FwRule') { if ($exists) { return (Get-PlField $State 'Enabled') }; return $null }
     return (Get-PlField $State 'Value')
 }
+function Test-PlFlagListMeets {
+    param([string]$Value, [string]$Wanted)
+    $have = (New-PlMap)
+    foreach ($part in $Value.Split(',')) {
+        $f = $part.Split('=')
+        if ($f.Count -ne 2) { if ($part.Trim()) { return $false }; continue }
+        $k = $f[0].Trim(); $v = $f[1].Trim()
+        if ($have.ContainsKey($k) -and [string]$have[$k] -ne $v) { return $false }
+        $have[$k] = $v
+    }
+    foreach ($part in $Wanted.Split(',')) {
+        if ($part -notmatch '^\s*([A-Za-z]+)\s*=\s*([0-9]+)\s*$') { return $false }
+        if (-not $have.ContainsKey($Matches[1]) -or [string]$have[$Matches[1]] -ne $Matches[2]) { return $false }
+    }
+    return $true
+}
 function Test-PlTargetPass {
     param($Target, $State)
-    $kind = [string](Get-PlField $Target 'kind')
-    $exists = [bool](Get-PlField $State 'Exists' $false)
+    $kind = [string]$Target.kind
+    $exists = [bool]$State.Exists
     if ($kind -eq 'Service' -or $kind -eq 'Feature') {
-        if (-not $exists) { if ([bool](Get-PlField $Target 'absentOk' $false)) { return 'Pass' }; return 'Fail' }
+        if (-not $exists) { if ([bool]$Target.absentOk) { return 'Pass' }; return 'Fail' }
         $okList = @(Get-PlTargetOk $Target)
         if ($kind -eq 'Feature') {
             if ($okList -contains [string](Get-PlField $State 'State')) { return 'Pass' }
@@ -9620,9 +9748,11 @@ function Test-PlTargetPass {
         if ($okStatus.Count -gt 0 -and $okStatus -notcontains [string](Get-PlField $State 'Status')) { return 'Fail' }
         return 'Pass'
     }
-    $cmp = [string](Get-PlField $Target 'cmp' 'eq')
+    $cmp = $Target.cmp
+    if ($null -eq $cmp) { $cmp = Get-PlField $Target 'cmp' 'eq' }
+    $cmp = [string]$cmp
     if ($cmp -eq 'absent') { if ($exists) { return 'Fail' }; return 'Pass' }
-    if ($kind -eq 'Registry' -and -not $exists -and [bool](Get-PlField $Target 'requireSet' $false)) { return [string](Get-PlField $Target 'absentStatus' 'Fail') }
+    if ($kind -eq 'Registry' -and -not $exists -and [bool]$Target.requireSet) { return [string](Get-PlField $Target 'absentStatus' 'Fail') }
     $value = Get-PlEffectiveValue -Target $Target -State $State
     if ($cmp -eq 'empty') {
         if ($null -eq $value) { return 'Pass' }
@@ -9639,11 +9769,16 @@ function Test-PlTargetPass {
         $a = ([string]$value -replace '\s', '')
         $b = ([string]$rec -replace '\s', '')
         $pass = [string]::Equals($a, $b, [StringComparison]::OrdinalIgnoreCase)
+        if (-not $pass) { $pass = Test-PlFlagListMeets -Value $a -Wanted $b }
     }
     elseif ($cmp -eq 'ge' -or $cmp -eq 'le' -or $cmp -eq 'range') {
         $n = ConvertTo-PlNumber $value
         if ($null -ne $n) {
-            if ($cmp -eq 'ge') { $limit = $rec; if ($ok.Count -gt 0) { $limit = $ok[0] }; $pass = ($n -ge (ConvertTo-PlNumber $limit)) }
+            if ($cmp -eq 'ge') {
+                $limit = $rec; if ($ok.Count -gt 0) { $limit = $ok[0] }
+                if ($kind -eq 'SecPol' -and [string](Get-PlField $Target 'key') -eq 'LockoutDuration') { $n = Get-PlLockoutMinutes -Value $value }
+                $pass = ($n -ge (ConvertTo-PlNumber $limit))
+            }
             elseif ($cmp -eq 'le') { $limit = $rec; if ($ok.Count -gt 0) { $limit = $ok[0] }; $pass = ($n -le (ConvertTo-PlNumber $limit)) }
             else { $pass = ($n -ge (ConvertTo-PlNumber $ok[0]) -and $n -le (ConvertTo-PlNumber $ok[1])) }
         }
@@ -9662,21 +9797,23 @@ function Test-PlTargetPass {
 }
 function Get-PlDesiredState {
     param($Target, [ValidateSet('Recommended', 'Default', 'Off')][string]$Mode)
-    $kind = [string](Get-PlField $Target 'kind')
-    if ([bool](Get-PlField $Target 'readonly' $false)) { return $null }
+    $kind = [string]$Target.kind
+    if ([bool]$Target.readonly) { return $null }
     if ($Mode -eq 'Recommended') { $val = Get-PlTargetRec $Target }
     elseif ($Mode -eq 'Off') {
         if ($null -eq $Target.PSObject.Properties['off'] -and -not ($Target -is [System.Collections.IDictionary] -and $Target.Contains('off'))) { return $null }
         $val = Get-PlField $Target 'off'
     }
     else {
-        if ([bool](Get-PlField $Target 'noDefault' $false)) { return $null }
+        if ([bool]$Target.noDefault) { return $null }
         $val = Get-PlTargetDefault $Target
         if ($null -eq $val -and $kind -notin @('Registry', 'MpAsr')) { return $null }
     }
     if ($kind -eq 'Registry') {
         if ($null -eq $val) { return [pscustomobject]@{ Exists = $false; Type = $null; Data = $null } }
-        return [pscustomobject]@{ Exists = $true; Type = [string](Get-PlField $Target 'type' 'DWord'); Data = $val }
+        $type = $Target.type
+        if ($null -eq $type) { $type = Get-PlField $Target 'type' 'DWord' }
+        return [pscustomobject]@{ Exists = $true; Type = [string]$type; Data = $val }
     }
     if ($kind -eq 'Service') {
         if ($null -eq $val) { return $null }
@@ -9694,8 +9831,8 @@ function Get-PlDesiredState {
 }
 function Resolve-PlDesiredType {
     param($Target, $Before, $Desired)
-    if ($null -ne $Before -and $null -ne $Desired -and [bool](Get-PlField $Target 'inferType' $false) -and [bool](Get-PlField $Before 'Exists' $false) -and
-        [bool](Get-PlField $Desired 'Exists' $false) -and [string](Get-PlField $Before 'Type') -in @('DWord', 'String', 'ExpandString', 'QWord')) {
+    if ($null -ne $Before -and $null -ne $Desired -and [bool]$Target.inferType -and [bool]$Before.Exists -and
+        [bool]$Desired.Exists -and [string]$Before.Type -in @('DWord', 'String', 'ExpandString', 'QWord')) {
         return [pscustomobject]@{ Exists = $true; Type = [string]$Before.Type; Data = $Desired.Data }
     }
     return $Desired
@@ -10404,10 +10541,16 @@ function Test-PlDefenderActive {
         $hex = '{0:X6}' -f [int]$p.productState
         if ($hex.Substring(2, 2) -eq '10' -or $hex.Substring(2, 2) -eq '11') { $others.Add((ConvertTo-PlVisibleText -Text $dn)) }
     }
-    $mode = ''; $modeErr = ''
-    try { $mode = [string](Get-PlMpStatus).AMRunningMode } catch { $modeErr = $_.Exception.Message }
-    if ($mode -eq 'Normal') {
+    $mode = ''; $modeErr = ''; $runs = $false
+    try {
+        $st = Get-PlMpStatus
+        $mode = [string]$st.AMRunningMode
+        $runs = (-not $mode -and $true -eq $st.AntivirusEnabled -and $true -eq $st.RealTimeProtectionEnabled)
+    }
+    catch { $modeErr = $_.Exception.Message }
+    if ($mode -eq 'Normal' -or $runs) {
         $cur = 'Microsoft Defender Antivirus is active (running mode Normal)'
+        if ($runs) { $cur = 'Microsoft Defender Antivirus is active (it reports real-time protection on, and no running mode)' }
         if ($others.Count -gt 0) { $cur += '; also registered as on: ' + ($others -join ', ') }
         return (New-PlEval 'Pass' $cur)
     }
@@ -10565,15 +10708,15 @@ function ConvertFrom-PlHosts {
         if (-not $line) { continue }
         $parts = @($line -split '\s+')
         if ($parts.Count -lt 2) { continue }
-        [pscustomobject]@{ Address = $parts[0]; Names = @($parts | Select-Object -Skip 1); Line = $raw.Trim() }
+        [pscustomobject]@{ Address = $parts[0]; Names = @($parts[1..($parts.Count - 1)]); Line = $raw.Trim() }
     }
 }
 function Get-PlHostsEntries {
-    $path = Join-Path $env:SystemRoot 'System32\drivers\etc\hosts'
+    $path = Get-PlSystemTool 'drivers\etc\hosts'
     if (-not (Test-Path -LiteralPath $path)) { return }
     $entries = @(ConvertFrom-PlHosts -Lines @(Get-Content -LiteralPath $path -ErrorAction Stop))
     foreach ($e in $entries) {
-        $isLocal = (($e.Address -eq '127.0.0.1' -or $e.Address -eq '::1') -and (@($e.Names) -join ' ') -match '^(?i:localhost)$')
+        $isLocal = (($e.Address -eq '127.0.0.1' -or $e.Address -eq '::1') -and $e.Names.Count -eq 1 -and $e.Names[0] -eq 'localhost')
         if (-not $isLocal) { $e }
     }
 }
@@ -10582,8 +10725,24 @@ function Test-PlHostsFile {
     $rules = Get-PlRules
     $entries = @(Get-PlHostsEntries)
     if ($entries.Count -eq 0) { return (New-PlEval 'Pass' 'No active entries' '' 'Default') }
-    $vendor = @($entries | Where-Object { Test-PlRegex -Text (@($_.Names) -join ' ') -Pattern $rules.hostsVendorRe })
-    $detail = ($entries | Select-Object -First 30 | ForEach-Object { $_.Line }) -join "`r`n"
+    $re = Get-PlRegex -Pattern ([string]$rules.hostsVendorRe)
+    $vendor = New-Object System.Collections.Generic.List[object]
+    $rest = New-Object System.Collections.Generic.List[object]
+    foreach ($e in $entries) {
+        $hit = $false
+        try { $hit = $re.IsMatch($e.Names -join ' ') }
+        catch {
+            if ($_.Exception.GetBaseException() -isnot [System.Text.RegularExpressions.RegexMatchTimeoutException]) { throw }
+            $script:Pl.RegexTimeouts = 1 + [int]$script:Pl.RegexTimeouts
+            $hit = $true
+        }
+        if ($hit) { $vendor.Add($e) } else { $rest.Add($e) }
+    }
+    $show = New-Object System.Collections.Generic.List[string]
+    foreach ($e in $vendor) { if ($show.Count -lt 30) { $show.Add([string]$e.Line) } }
+    foreach ($e in $rest) { if ($show.Count -ge 30) { break }; $show.Add([string]$e.Line) }
+    if ($entries.Count -gt $show.Count) { $show.Add(('... and {0:N0} more' -f ($entries.Count - $show.Count))) }
+    $detail = $show -join "`r`n"
     if ($vendor.Count -gt 0) { return (New-PlEval 'Fail' ('{0} entries; {1} redirect security/Microsoft domains' -f $entries.Count, $vendor.Count) $detail 'Changed') }
     return (New-PlEval 'Warn' ('{0} active entries (review)' -f $entries.Count) $detail 'Changed')
 }
@@ -10947,9 +11106,38 @@ function Test-PlPathAcl {
     param($Check, $Inventory)
     $raw = [Environment]::GetEnvironmentVariable('Path', 'Machine')
     $dirs = Get-PlUniqueStrings @($raw -split ';' | ForEach-Object { $entry = ([string]$_).Trim().Trim('"').Trim(); (Expand-PlEnv $entry).TrimEnd('\') } | Where-Object { $_ })
-    $bad = @($dirs | Where-Object { (Test-PlOnDisk -Path $_ -Container) -and (Test-PlUserWritable -Path $_ -Directory) })
-    if ($bad.Count -eq 0) { return (New-PlEval 'Pass' ('{0} machine PATH folders checked; none user-writable' -f $dirs.Count)) }
-    return (New-PlEval 'Fail' ('{0} user-writable folder(s) in the machine PATH' -f $bad.Count) ($bad -join "`r`n") 'Changed')
+    $bad = New-Object System.Collections.Generic.List[string]
+    $make = New-Object System.Collections.Generic.List[string]
+    $gone = New-Object System.Collections.Generic.List[string]
+    foreach ($d in $dirs) {
+        if (Test-PlOnDisk -Path $d -Container) { if (Test-PlUserWritable -Path $d -Directory) { $bad.Add($d) }; continue }
+        $up = Get-PlNearestFolder -Path $d
+        if ($up -and (Test-PlUserWritable -Path $up)) { $make.Add($d + '  (does not exist; standard users can create it in ' + $up + ')') }
+        else { $gone.Add($d + '  (does not exist)') }
+    }
+    $lines = @($bad) + @($make) + @($gone)
+    if ($bad.Count -eq 0 -and $make.Count -eq 0) {
+        $cur = '{0} machine PATH folders checked; none user-writable' -f ($dirs.Count - $gone.Count)
+        if ($gone.Count -gt 0) { $cur += '; {0} more do not exist' -f $gone.Count }
+        return (New-PlEval 'Pass' $cur ($lines -join "`r`n"))
+    }
+    $what = New-Object System.Collections.Generic.List[string]
+    if ($bad.Count -gt 0) { $what.Add('{0} user-writable folder(s) in the machine PATH' -f $bad.Count) }
+    if ($make.Count -gt 0) { $what.Add('{0} missing PATH folder(s) that standard users can create' -f $make.Count) }
+    return (New-PlEval 'Fail' ($what -join '; ') ($lines -join "`r`n") 'Changed')
+}
+function Get-PlNearestFolder {
+    param([string]$Path)
+    if (-not (Test-PlPathChars -Path $Path) -or $Path -notmatch '^[A-Za-z]:\\') { return '' }
+    $at = $Path.TrimEnd('\')
+    while ($true) {
+        $cut = $at.LastIndexOf('\', [StringComparison]::Ordinal)
+        if ($cut -lt 2) { return '' }
+        $at = $at.Substring(0, $cut)
+        if ($at.Length -eq 2) { $at += '\' }
+        if (Test-PlOnDisk -Path $at -Container) { return $at }
+        if ($at.Length -le 3) { return '' }
+    }
 }
 function Test-PlSysmon {
     param($Check, $Inventory)
@@ -11033,7 +11221,7 @@ function Get-PlBcdElements {
     if (-not $m.Success) { return $null }
     $base = 'HKLM\BCD00000000\Objects\' + $m.Value + '\Elements'
     if (-not (Test-PlRegKey -Path $base)) { return $null }
-    $ids = [ordered]@{ '16000049' = 'testsigning'; '16000048' = 'nointegritychecks'; '26000010' = 'debug'; '16000010' = 'bootdebug'; '16000009' = 'recoveryenabled'; '250000e0' = 'bootstatuspolicy' }
+    $ids = [ordered]@{ '16000049' = 'testsigning'; '16000048' = 'nointegritychecks'; '260000a0' = 'debug'; '16000010' = 'bootdebug'; '16000009' = 'recoveryenabled'; '250000e0' = 'bootstatuspolicy' }
     $out = (New-PlMap)
     foreach ($id in $ids.Keys) {
         $v = Get-PlRegValue -Path ($base + '\' + $id) -Name 'Element'
@@ -11831,9 +12019,42 @@ function Get-PlWeakeningNote {
         return 'Puts a file back into a Startup folder, where Windows starts it at every sign-in.'
     }
     if (($kind -eq 'Task' -or $kind -eq 'FwRule') -and $eb) {
-        if (-not (ConvertTo-PlBool (Get-PlField $Before 'Enabled')) -and (ConvertTo-PlBool (Get-PlField $Desired 'Enabled'))) { return ('Re-enables a ' + $(if ($kind -eq 'Task') { 'scheduled task' } else { 'firewall rule' }) + ' that was disabled.') }
+        $on = ConvertTo-PlBool (Get-PlField $Before 'Enabled')
+        $to = ConvertTo-PlBool (Get-PlField $Desired 'Enabled')
+        if ($kind -eq 'Task') {
+            if (-not $on -and $to) { return 'Re-enables a scheduled task that was disabled.' }
+            return ''
+        }
+        if ($on -eq $to) { return '' }
+        $blocks = Test-PlFwRuleBlocks -Name ([string](Get-PlField $Target 'name'))
+        if ($to -and -not $blocks) { return 'Re-enables a firewall rule that was disabled.' }
+        if ($on -and $blocks) { return 'Switches off a firewall rule that blocks connections.' }
+        return ''
+    }
+    if ($kind -eq 'EventLog' -and [string](Get-PlField $Target 'prop') -eq 'Enabled') {
+        if ((ConvertTo-PlBool (Get-PlField $Before 'Enabled')) -and -not (ConvertTo-PlBool (Get-PlField $Desired 'Enabled'))) { return 'Switches off an event log that records now.' }
+    }
+    if ($kind -eq 'Audit') {
+        $lost = @(Get-PlAuditLost -Before (Get-PlField $Before 'Value') -Desired (Get-PlField $Desired 'Value'))
+        if ($lost.Count -gt 0) { return ('Stops auditing the ' + ($lost -join ' and ') + ' events of this subcategory.') }
     }
     return ''
+}
+function Test-PlFwRuleBlocks {
+    param([string]$Name)
+    try {
+        $r = Get-PlExactFwRule -Name $Name
+        return ($null -ne $r -and [string]$r.Action -eq 'Block')
+    }
+    catch { return $false }
+}
+function Get-PlAuditLost {
+    param($Before, $Desired)
+    $was = ConvertTo-PlNumber $Before
+    $new = ConvertTo-PlNumber $Desired
+    if ($null -eq $was -or $null -eq $new) { return }
+    if (([int]$was -band 1) -and -not ([int]$new -band 1)) { 'success' }
+    if (([int]$was -band 2) -and -not ([int]$new -band 2)) { 'failure' }
 }
 function New-PlPlanItem {
     param($Target, $Before, $Desired, [string]$Action, [string]$CheckId = '', [string]$Title = '', [string]$Source = '', [string]$Note = '', [string]$Impact = '', [bool]$Reboot = $false,
@@ -13041,6 +13262,50 @@ function Get-PlSeverityFromScore {
     foreach ($b in @((Get-PlRules).severityBands)) { if ($Score -ge [int]$b.min) { return [string]$b.sev } }
     return 'Info'
 }
+function ConvertTo-PlPlainPath {
+    param([string]$Path)
+    if ([string]::IsNullOrEmpty($Path)) { return $Path }
+    if ($Path -notmatch '[/]|\\\.|^\\|.\\\\') { return $Path }
+    $p = $Path
+    if ($p -match '^(?:[A-Za-z]:|[\\/]{2}|\\\?\?\\)') { $p = $p.Replace('/', '\') }
+    if ($p -match '^\\(?:\\[?.]|\?\?)\\') {
+        $rest = $p.Substring(4)
+        if ($rest -match '^(?i)UNC\\') { $p = '\\' + $rest.Substring(4) }
+        elseif ($rest -match '^[A-Za-z]:\\') { $p = $rest }
+    }
+    if ($p -notmatch '^[A-Za-z]:\\' -or $p -notmatch '\\\.{0,2}\\|\\\.{1,2}$') { return $p }
+    $keep = New-Object System.Collections.Generic.List[string]
+    foreach ($seg in $p.Substring(3).Split('\')) {
+        if ($seg -eq '' -or $seg -eq '.') { continue }
+        if ($seg -eq '..') { if ($keep.Count -gt 0) { $keep.RemoveAt($keep.Count - 1) }; continue }
+        $keep.Add($seg)
+    }
+    return ($p.Substring(0, 3) + ($keep -join '\'))
+}
+function Test-PlNetworkPath {
+    param([string]$Path)
+    if ([string]::IsNullOrEmpty($Path)) { return $false }
+    return (ConvertTo-PlPlainPath -Path $Path).StartsWith('\\', [StringComparison]::Ordinal)
+}
+function Get-PlProgramWithoutExtension {
+    param([string]$Text, [string]$Found)
+    $argument = '\s(?:[/"]|-\w|[A-Za-z]:[\\/]|\\\\)'
+    $m = [regex]::Match($Text, '^[^\s\\/:"]+(?=\s|$)')
+    if ($m.Success) {
+        $word = $m.Value
+        if ($Found -ceq $word) { return '' }
+        if (-not $Found -or $Found -match $argument -or (Resolve-PlBarePath $word).Contains('\')) { return $word }
+        return ''
+    }
+    if ($Found -and ($Found -notmatch $argument -or (Test-PlNetworkPath -Path $Text) -or (Test-PlOnDisk -Path $Found))) { return '' }
+    if (Test-PlNetworkPath -Path $Text) { return '' }
+    $ends = @(@([regex]::Matches($Text, '\s+') | Select-Object -First 32 | ForEach-Object { $_.Index }) + $Text.Length)
+    foreach ($e in $ends) {
+        $cand = $Text.Substring(0, $e)
+        if ((Get-PlLeafName -Path $cand) -match '^[^.]+$' -and (Test-PlOnDisk -Path ($cand + '.exe'))) { return ($cand + '.exe') }
+    }
+    return ''
+}
 function Get-PlExecutablePath {
     param([string]$Command)
     $c = ([string]$Command)
@@ -13048,19 +13313,31 @@ function Get-PlExecutablePath {
     $c = $c.Trim()
     if (-not $c) { return '' }
     $c = Expand-PlEnv $c
-    if ($c.StartsWith('\??\', [StringComparison]::Ordinal)) { $c = $c.Substring(4) }
+    if ($c.StartsWith('\??\', [StringComparison]::Ordinal)) {
+        $c = $c.Substring(4)
+        if ($c -match '^(?i)UNC\\') { $c = '\\' + $c.Substring(4) }
+    }
     if ($c -match '^(?i)\\SystemRoot\\') { $c = $env:SystemRoot + $c.Substring(11) }
-    elseif ($c -match '^(?i)(?:system32|syswow64)\\') { $c = Join-Path $env:SystemRoot $c }
+    elseif ($c -match '^(?i)(?:system32|syswow64)\\') { $c = ([string]$env:SystemRoot).TrimEnd('\') + '\' + $c }
     if ($c.StartsWith('"', [StringComparison]::Ordinal)) {
         $end = $c.IndexOf('"', 1, [StringComparison]::Ordinal)
-        if ($end -gt 1) { return $c.Substring(1, $end - 1) }
-        return $c.Trim('"')
+        $q = $c.Trim('"')
+        if ($end -gt 1) { $q = $c.Substring(1, $end - 1) }
+        $q = ConvertTo-PlPlainPath -Path $q
+        if ($q -match '^[A-Za-z]:\\(?:.*\\)?[^\\.]+$' -and -not (Test-PlOnDisk -Path $q) -and (Test-PlOnDisk -Path ($q + '.exe'))) { $q += '.exe' }
+        return $q
     }
     $m = [regex]::Match($c, '^(.*?\.(?:exe|com|dll|sys|bat|cmd|ps1|vbs|js|scr|cpl|ocx|msc|hta))(?=[\s,]|$)', [System.Text.RegularExpressions.RegexOptions]::IgnoreCase)
-    if ($m.Success) { return $m.Groups[1].Value }
+    $found = ''
+    if ($m.Success) { $found = $m.Groups[1].Value }
+    if (-not $found -or $found -match '\s') {
+        $short = Get-PlProgramWithoutExtension -Text $c -Found $found
+        if ($short) { return (ConvertTo-PlPlainPath -Path $short) }
+    }
+    if ($found) { return (ConvertTo-PlPlainPath -Path $found) }
     $sp = $c.IndexOf(' ', [StringComparison]::Ordinal)
-    if ($sp -gt 0) { return $c.Substring(0, $sp) }
-    return $c
+    if ($sp -gt 0) { $c = $c.Substring(0, $sp) }
+    return (ConvertTo-PlPlainPath -Path $c)
 }
 function Resolve-PlBarePath {
     param([string]$Path, [switch]$Wow)
@@ -13075,23 +13352,88 @@ function Resolve-PlBarePath {
     }
     return $Path
 }
+function Test-PlAppAlias {
+    param([string]$Path)
+    if ($Path -notmatch '(?i)^[A-Z]:\\.+\\Microsoft\\WindowsApps\\(?:[^\\]+\\)?[^\\]+$') { return $false }
+    try {
+        $f = New-Object System.IO.FileInfo($Path)
+        if (([int]$f.Attributes -band [int][System.IO.FileAttributes]::ReparsePoint) -eq 0 -or $f.Length -ne 0) { return $false }
+    }
+    catch { return $false }
+    $kind = ''
+    try { $kind = [string](Get-Item -LiteralPath $Path -Force -ErrorAction Stop).LinkType } catch { $kind = '' }
+    return (@('SymbolicLink', 'Junction', 'HardLink') -notcontains $kind)
+}
+function Find-PlProgramOnPath {
+    param([string]$Name)
+    if (-not (Test-PlPathChars -Path $Name) -or $Name -match '[\\/:]') { return '' }
+    $dirs = $script:Pl.Cache['PathFolders']
+    if ($null -eq $dirs) {
+        $dirs = New-Object System.Collections.Generic.List[string]
+        foreach ($k in @('HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\Environment', 'HKCU\Environment')) {
+            foreach ($d in ([string](Get-PlRegValue -Path $k -Name 'Path' -Default '' -Raw)).Split(';')) {
+                $x = Expand-PlEnv ($d.Trim().Trim('"').Trim())
+                $x = (ConvertTo-PlPlainPath -Path $x).TrimEnd('\')
+                if ($x -match '^[A-Za-z]:' -and (Test-PlPathChars -Path $x)) { $dirs.Add($x) }
+            }
+        }
+        $script:Pl.Cache['PathFolders'] = $dirs
+    }
+    $names = @($Name)
+    if ($Name -notmatch '\.[A-Za-z0-9]{2,4}$') { $names = @(($Name + '.com'), ($Name + '.exe'), ($Name + '.bat'), ($Name + '.cmd')) }
+    foreach ($d in $dirs) { foreach ($n in $names) { if (Test-PlOnDisk -Path ($d + '\' + $n)) { return ($d + '\' + $n) } } }
+    foreach ($n in $names) {
+        foreach ($h in @('HKCU', 'HKLM')) {
+            $v = Expand-PlEnv ([string](Get-PlRegValue -Path ($h + '\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\' + $n) -Name '' -Default '' -Raw))
+            if ($v) { return (Get-PlExecutablePath -Command $v) }
+        }
+    }
+    return ''
+}
+$script:PlLoaders = @('rundll32.exe', 'regsvr32.exe', 'installutil.exe', 'regasm.exe', 'regsvcs.exe', 'msbuild.exe', 'mshta.exe', 'wscript.exe', 'cscript.exe', 'cmstp.exe')
+$script:PlDllLoaders = @('rundll32.exe', 'regsvr32.exe', 'installutil.exe', 'regasm.exe', 'regsvcs.exe')
+$script:PlPathStart = '(?:[a-z]:\\|(?<![a-z])[a-z]:/|\\\\)'
+$script:PlPayloadExt = 'dll|exe|com|pif|cpl|ocx|scr|sys|js|jse|vbs|vbe|wsf|wsh|wsc|hta|ps1|psm1|bat|cmd|sct|xsl|inf|msi|msp|msc|lnk|jar'
+$script:PlPayloadRe = '(?i)"({0}(?:(?!\s(?:[/"]|-\w|[a-z]:))[^"]){{1,1024}}\.(?:{1}))"|({0}[^\s,"]{{1,1024}}?\.(?:{1}))(?=[\s,"&|;)''<>]|$)' -f $script:PlPathStart, $script:PlPayloadExt
+$script:PlPayloadSingleRe = '(?i)''({0}[^''"]{{1,1024}}?\.(?:{1}))''' -f $script:PlPathStart, $script:PlPayloadExt
+$script:PlPayloadFirstRe = '(?i)"({0}[^",]{{1,1024}})|(?<=[\s"])({0}[^\s,"]{{1,1024}})' -f $script:PlPathStart
+$script:PlPayloadNameRe = '(?i)"([^"]{{1,1024}}\.(?:{0}))"' -f $script:PlPayloadExt
 function Get-PlPayloadPath {
-    param([string]$Command)
+    param([string]$Command, [string]$Program = '')
     if (-not $Command) { return '' }
-    $ext = 'dll|exe|cpl|ocx|scr|sys|js|jse|vbs|vbe|wsf|wsh|hta|ps1|psm1|bat|cmd|sct|xsl|inf|msi'
-    $pattern = '(?i)"([^"]{1,1024}\.(?:' + $ext + '))"|((?:[a-z]:\\|\\\\)[^\s,"]{1,1024}\.(?:' + $ext + '))(?=[\s,"]|$)'
     $lol = @((Get-PlRules).lolbins)
     $text = Expand-PlEnv $Command
     if ($text.Length -gt $script:PlMaxCommandText) { $text = $text.Substring(0, $script:PlMaxCommandText) }
+    if ($Program -ceq 'cmd.exe') { $text = $text.Replace('^', '') }
+    $best = ''; $most = -1
+    if ($Program -ceq 'explorer.exe' -and $text -match '(?i)/select\b') { return '' }
+    $passes = @($script:PlPayloadRe)
+    if ($text.IndexOf([char]39) -ge 0) { $passes += $script:PlPayloadSingleRe }
+    if ($script:PlLoaders -contains $Program) { $passes += $script:PlPayloadFirstRe }
+    $passes += $script:PlPayloadNameRe
     $sw = [System.Diagnostics.Stopwatch]::StartNew()
     try {
-        foreach ($x in (Get-PlRegex -Pattern $pattern).Matches($text)) {
-            $v = $x.Groups[2].Value
-            if ($x.Groups[1].Success) { $v = $x.Groups[1].Value }
-            if ($lol -notcontains (Get-PlLeafName -Path $v).ToLowerInvariant()) { return $v }
-            if ($sw.ElapsedMilliseconds -gt $script:PlArgRuleBudgetMs) {
-                $script:Pl.RegexTimeouts = 1 + [int]$script:Pl.RegexTimeouts
-                return ''
+        foreach ($pass in $passes) {
+            $byName = ($pass -ceq $script:PlPayloadNameRe)
+            if ($byName -and $best) { break }
+            $loaded = ($pass -ceq $script:PlPayloadFirstRe)
+            foreach ($x in (Get-PlRegex -Pattern $pass).Matches($text)) {
+                if ($sw.ElapsedMilliseconds -gt $script:PlArgRuleBudgetMs) {
+                    $script:Pl.RegexTimeouts = 1 + [int]$script:Pl.RegexTimeouts
+                    return $best
+                }
+                $v = $x.Groups[2].Value
+                if ($x.Groups[1].Success) { $v = $x.Groups[1].Value }
+                if ($Program -and $x.Index -le 1 -and @($Program, ($Program -replace '\.exe$', '')) -contains (Get-PlLeafName -Path $v)) { continue }
+                if ($byName -and $v -match '^[A-Za-z]{2,}://[^/]*$') { continue }
+                $v = ConvertTo-PlPlainPath -Path $v
+                $leaf = Get-PlLeafName -Path $v
+                $cls = Get-PlPathClass -Path $v
+                if ($lol -contains $leaf.ToLowerInvariant() -and (-not $v.Contains('\') -or (Test-PlWindowsPlace -Path $v -Class $cls))) { continue }
+                if ($loaded -and $script:PlDllLoaders -contains $Program -and $leaf -match '^[^.]+$') { $v += '.dll' }
+                $w = Get-PlPathWeight -Class $cls
+                if ($w -gt $most) { $best = $v; $most = $w }
+                if ($loaded) { break }
             }
         }
     }
@@ -13099,7 +13441,7 @@ function Get-PlPayloadPath {
         if ($_.Exception.GetBaseException() -isnot [System.Text.RegularExpressions.RegexMatchTimeoutException]) { throw }
         $script:Pl.RegexTimeouts = 1 + [int]$script:Pl.RegexTimeouts
     }
-    return ''
+    return $best
 }
 function Test-PlUnquotedPath {
     param([string]$ImagePath)
@@ -13148,7 +13490,7 @@ foreach ($p in $Paths) {
 '@
 function Get-PlSigKey {
     param([string]$Path)
-    if (-not (Test-PlPathChars -Path $Path) -or $Path -notmatch '^(?:[A-Za-z]:|[\\/])') { return $null }
+    if (-not (Test-PlPathChars -Path $Path) -or $Path -notmatch '^(?:[A-Za-z]:|[\\/])' -or (Test-PlNetworkPath -Path $Path)) { return $null }
     try { $fi = New-Object System.IO.FileInfo($Path) } catch { return $null }
     if (-not $fi.Exists) { return $null }
     return ('{0}|{1}|{2}' -f $Path.ToLowerInvariant(), $fi.Length, $fi.LastWriteTimeUtc.Ticks)
@@ -13156,6 +13498,7 @@ function Get-PlSigKey {
 function Get-PlSignatureInfo {
     param([string]$Path)
     if (-not $Path) { return [pscustomobject]@{ Origin = 'Unknown'; Signer = ''; Status = 'NoPath'; Company = '' } }
+    if (Test-PlNetworkPath -Path $Path) { return [pscustomobject]@{ Origin = 'Unknown'; Signer = ''; Status = 'NotOpened'; Company = '' } }
     $key = Get-PlSigKey -Path $Path
     $cache = $script:Pl.SigCache
     if ($null -eq $key) {
@@ -13252,7 +13595,8 @@ function Invoke-PlSignaturePrefetch {
     }
 }
 function Get-PlOriginReason {
-    param([string]$Origin)
+    param([string]$Origin, [string]$Status = '')
+    if ($Status -ceq 'NotOpened') { return 'On another computer or a device; the file was not opened, so its signature is not known' }
     $m = @{ Unsigned = 'Not digitally signed'; Invalid = 'Signature invalid, tampered or untrusted'; Missing = 'File not found on disk'; Unknown = 'Signature could not be verified' }
     if ($m.ContainsKey($Origin)) { return $m[$Origin] }
     return $Origin
@@ -13290,6 +13634,7 @@ function New-PlInvItem {
         FindingText = ''
         Related    = ''
         NonDefault = $false
+        RunsOther  = $false
         Actions    = @()
         ActionText = ''
         Raw        = $null
@@ -13332,7 +13677,7 @@ function Test-PlWindowsPlace {
 }
 function Test-PlDefaultWindows {
     param($Item)
-    if ([string]$Item.Origin -ne 'Windows') { return $false }
+    if ([string]$Item.Origin -ne 'Windows' -or [bool](Get-PlField $Item 'RunsOther' $false)) { return $false }
     if (-not [string]$Item.PathClass) { return $true }
     return (Test-PlWindowsPlace -Path ([string]$Item.Path) -Class ([string]$Item.PathClass))
 }
@@ -13340,9 +13685,20 @@ function Measure-PlInvItem {
     param($Item, [switch]$Persistence)
     $rules = Get-PlRules
     $path = [string]$Item.Path
+    $alias = $false
     $bidi = Get-PlField $rules 'bidi'
     if ($null -ne $bidi -and (Test-PlRegex -Text (([string]$Item.Name) + "`n" + $path + "`n" + ([string]$Item.Command)) -Pattern ([string]$bidi.re))) {
         Add-PlReason $Item ([int]$bidi.w) ([string]$bidi.why)
+    }
+    if ($Persistence -and $path -and -not $path.Contains('\')) {
+        $onPath = Find-PlProgramOnPath -Name $path
+        $alias = ($onPath -and (Test-PlAppAlias -Path $onPath))
+        if ($alias) { $Item.ReasonList.Add('Named without a folder (' + $path + '); the alias of a Store app, ' + $onPath) }
+        elseif ($onPath) {
+            $Item.ReasonList.Add('Named without a folder (' + $path + '); found through PATH or App Paths')
+            $path = $onPath
+            $Item.Path = $onPath
+        }
     }
     if ($path -and $path.Contains('\')) {
         $sig = Get-PlSignatureInfo -Path $path
@@ -13350,7 +13706,9 @@ function Measure-PlInvItem {
         $Item.Publisher = $sig.Signer
         $Item.Company = $sig.Company
         $w = [int](Get-PlField $rules.sigWeights $sig.Origin 0)
-        if ($w -gt 0) { Add-PlReason $Item $w (Get-PlOriginReason $sig.Origin) }
+        if ($w -gt 0) { Add-PlReason $Item $w (Get-PlOriginReason $sig.Origin -Status ([string]$sig.Status)) }
+        $ads = Get-PlField $rules 'ads'
+        if ($null -ne $ads -and $path -match '^[A-Za-z]:[^:]+:') { Add-PlReason $Item ([int]$ads.w) ([string]$ads.why) }
         $cls = Get-PlPathClass -Path $path
         $Item.PathClass = $cls
         $pw = Get-PlPathWeight -Class $cls
@@ -13360,29 +13718,39 @@ function Measure-PlInvItem {
             Add-PlReason $Item ([int]$wp.w) ([string]$wp.why)
         }
     }
-    elseif ($path) { $Item.Origin = 'Unknown'; $Item.PathClass = 'Unknown' }
+    elseif ($path) {
+        $Item.Origin = 'Unknown'; $Item.PathClass = 'Unknown'
+        if ($Persistence -and -not $alias) { Add-PlReason $Item 10 'Program named without a folder; no file of that name in the Windows folders, in PATH or in App Paths' }
+    }
     $cmd = [string]$Item.Command
     if ($cmd) {
         $hits = @(Get-PlArgHits -Command $cmd)
         foreach ($h in $hits) { Add-PlReason $Item ([int]$h.w) ([string]$h.why) }
         $exeName = ''
         if ($path) { $exeName = (Get-PlLeafName -Path $path).ToLowerInvariant() }
-        if (@($rules.lolbins) -contains $exeName) {
+        $isLol = (@($rules.lolbins) -contains $exeName)
+        if ($isLol -or @($rules.openers) -contains $exeName) {
             $slow = [int]$script:Pl.RegexTimeouts
-            $payload = Get-PlPayloadPath -Command $cmd
+            $payload = Get-PlPayloadPath -Command $cmd -Program $exeName
+            $own = $true
             if ([int]$script:Pl.RegexTimeouts -gt $slow) { Add-PlReason $Item 35 'Command text built so that pattern matching takes very long; what it runs was not worked out' }
             if ($payload) {
                 $Item.Payload = $payload
                 $pc = Get-PlPathClass -Path $payload
                 $pw2 = Get-PlPathWeight -Class $pc
                 if ($pw2 -gt 0) { Add-PlReason $Item $pw2 ('Payload in ' + (Get-PlPathClassLabel $pc) + ': ' + $payload) }
-                if ($payload -match '(?i)\.(?:dll|exe|cpl|ocx|scr|sys)$') {
+                $own = (@('System', 'Windows') -contains $pc)
+                if ($payload -match '(?i)\.(?:dll|exe|com|pif|cpl|ocx|scr|sys)$' -or $script:PlDllLoaders -contains $exeName) {
                     $ps = Get-PlSignatureInfo -Path $payload
                     $w3 = [int](Get-PlField $rules.sigWeights $ps.Origin 0)
-                    if ($w3 -gt 0) { Add-PlReason $Item $w3 ('Payload: ' + (Get-PlOriginReason $ps.Origin)) }
+                    if ($w3 -gt 0) { Add-PlReason $Item $w3 ('Payload: ' + (Get-PlOriginReason $ps.Origin -Status ([string]$ps.Status))) }
+                    if (@('Unsigned', 'Invalid', 'ThirdParty', 'ThirdParty-WHQL') -contains [string]$ps.Origin) { $own = $false }
                 }
+                if ($null -ne $ads -and $payload -match '^[A-Za-z]:[^:]+:') { Add-PlReason $Item ([int]$ads.w) ('Payload: ' + [string]$ads.why) }
             }
-            if ($Persistence) {
+            $odd = @($hits | Where-Object { -not [bool](Get-PlField $_ 'stock' $false) })
+            if (-not $own -or $odd.Count -gt 0 -or ($hits.Count -gt 0 -and -not $payload)) { $Item.RunsOther = $true }
+            if ($Persistence -and $isLol) {
                 Add-PlReason $Item 10 ('Persistence entry launches ' + $exeName)
                 if ($hits.Count -gt 0) { Add-PlReason $Item 15 'Suspicious arguments in a persistence entry' }
             }
@@ -13856,7 +14224,7 @@ function Get-PlComServerPath {
     if ($Wow) { $roots = @('HKCU\Software\Classes\WOW6432Node\CLSID\', 'HKLM\SOFTWARE\Classes\WOW6432Node\CLSID\') + $roots }
     foreach ($root in $roots) {
         foreach ($sub in @('\InprocServer32', '\LocalServer32')) {
-            $v = Get-PlRegValue -Path ($root + $id + $sub) -Name ''
+            $v = Expand-PlEnv ([string](Get-PlRegValue -Path ($root + $id + $sub) -Name '' -Raw))
             if (-not $v) { continue }
             $exe = Get-PlExecutablePath -Command ([string]$v)
             if ([string]::Equals((Get-PlLeafName -Path $exe), 'mscoree.dll', [StringComparison]::OrdinalIgnoreCase)) {
@@ -13876,7 +14244,18 @@ function Get-PlTaskActionCommand {
         return @{ Exe = (Get-PlComServerPath -ClassId ([string]$Action.ClassId)); Cmd = ('COM handler {0} {1}' -f $Action.ClassId, $Action.Data).Trim() }
     }
     $raw = Expand-PlEnv ([string]$Action.Execute)
-    return @{ Exe = (Resolve-PlBarePath (Get-PlExecutablePath -Command ('"' + $raw.Trim('"') + '"'))); Cmd = ($raw + ' ' + [string]$Action.Arguments).Trim() }
+    $exe = Resolve-PlBarePath (Get-PlExecutablePath -Command ('"' + $raw.Trim('"') + '"'))
+    if ($exe -and -not $exe.Contains('\')) {
+        $wd = [string](Get-PlField $Action 'WorkingDirectory' '')
+        $wd = Expand-PlEnv ($wd.Trim().Trim('"'))
+        $wd = (ConvertTo-PlPlainPath -Path $wd).TrimEnd('\')
+        if ($wd -match '^[A-Za-z]:') {
+            $at = $wd + '\' + $exe
+            if ($exe -notmatch '\.[A-Za-z0-9]{2,4}$') { $at += '.exe' }
+            if (Test-PlOnDisk -Path $at) { $exe = $at }
+        }
+    }
+    return @{ Exe = $exe; Cmd = ($raw + ' ' + [string]$Action.Arguments).Trim() }
 }
 function Get-PlTaskFileCommand {
     param([string]$TaskPath, [string]$Root = '')
@@ -13970,7 +14349,7 @@ function Get-PlInvTasks {
             if ($msFolder -and $it.Origin -in @('ThirdParty', 'Unsigned', 'Invalid')) { Add-PlReason $it 30 'Task in a Microsoft folder runs a non-Microsoft binary' }
             if ($hidden -and -not $msFolder) { Add-PlReason $it 5 'Hidden task' }
             if ($enabled -and $privileged) { Add-PlWritableChecks -Item $it -Exe $exe -CheckId 'PRIV-TASKACL' -What 'Privileged task' }
-            $it.NonDefault = (-not $msFolder) -or -not ((Test-PlDefaultWindows -Item $it) -or $it.Origin -eq 'Microsoft')
+            $it.NonDefault = (-not $msFolder) -or [bool]$it.RunsOther -or -not ((Test-PlDefaultWindows -Item $it) -or $it.Origin -eq 'Microsoft')
             if ($enabled -and $it.NonDefault -and $it.Score -ge 15 -and -not (Test-PlStockUserProgram -Item $it)) { Add-PlFinding $it 'PERS-TASKS' }
             if (-not $enabled) { $it.ReasonList.Add('Task is disabled') }
             if ($enabled) {
@@ -14018,8 +14397,8 @@ function Get-PlInvAutoruns {
     )
     foreach ($k in $keys) {
         foreach ($v in @(Get-PlRegValues -Path $k.P)) {
-            $cmd = [string]$v.Expanded
-            if ($v.Type -eq 'MultiString') { $cmd = (@($v.Expanded) -join ' ') }
+            $cmd = Expand-PlEnv ([string]$v.Data)
+            if ($v.Type -eq 'MultiString') { $cmd = Expand-PlEnv (@($v.Data) -join ' ') }
             $exe = Resolve-PlBarePath (Get-PlExecutablePath -Command $cmd)
             $it = New-PlInvItem -Kind 'Autorun' -Name ([string]$v.Name) -Path $exe -Command $cmd -Location $k.P
             $disabled = ($k.A -and $off.ContainsKey(($k.A + '|' + $v.Name).ToUpperInvariant()))
@@ -14036,7 +14415,12 @@ function Get-PlInvAutoruns {
         }
     }
     $shell = $null
+    $common = ([string][Environment]::GetFolderPath('CommonStartup')).TrimEnd('\')
+    $mine = ([string](Get-PlUserFolder -Name Startup)).TrimEnd('\')
     foreach ($f in @(Get-PlStartupFolders)) {
+        $hive = ''
+        if ([string]::Equals([string]$f, $common, [StringComparison]::OrdinalIgnoreCase)) { $hive = 'HKLM' }
+        elseif ([string]::Equals([string]$f, $mine, [StringComparison]::OrdinalIgnoreCase)) { $hive = 'HKCU' }
         foreach ($file in @(Get-ChildItem -LiteralPath $f -File -Force -ErrorAction SilentlyContinue)) {
             if ([string]::Equals([string]$file.Name, 'desktop.ini', [StringComparison]::OrdinalIgnoreCase)) { continue }
             $exe = $file.FullName; $cmd = $file.FullName
@@ -14051,10 +14435,12 @@ function Get-PlInvAutoruns {
             }
             $it = New-PlInvItem -Kind 'Autorun' -Name $file.Name -Path $exe -Command $cmd -Location $f
             $it.State = 'Startup folder'
+            $disabled = ($hive -and $off.ContainsKey(($hive + '|StartupFolder|' + $file.Name).ToUpperInvariant()))
+            if ($disabled) { $it.State = 'Startup folder, disabled (Startup apps)' }
             Measure-PlInvItem -Item $it -Persistence
             if (-not (Test-PlExactIn -Text $ext -List @('.lnk', '.url'))) { Add-PlReason $it 10 'File placed directly in a Startup folder' }
             $it.NonDefault = $true
-            if ($it.Score -ge 15) { Add-PlFinding $it 'PERS-RUNKEYS' }
+            if (-not $disabled -and $it.Score -ge 15) { Add-PlFinding $it 'PERS-RUNKEYS' }
             $why = Get-PlStartupFileRefusal -Path ([string]$file.FullName)
             if (-not $why -and ([int]$file.Attributes -band 1024) -ne 0) { $why = 'It is a link to a file somewhere else, and Palisade moves only real files. Remove the link by hand.' }
             if ($why) { $it.Detail = 'Palisade does not move this file. ' + $why }
@@ -14582,6 +14968,15 @@ function Test-PlSameComServer {
     if (-not $User -or -not $Machine) { return $false }
     return [string]::Equals((Expand-PlEnv $User).Trim(), (Expand-PlEnv $Machine).Trim(), [StringComparison]::OrdinalIgnoreCase)
 }
+function Test-PlSameComClass {
+    param([string]$User, [string]$Machine)
+    if (-not (Test-PlSameComServer -User ([string](Get-PlRegValue -Path $User -Name '' -Raw)) -Machine ([string](Get-PlRegValue -Path $Machine -Name '' -Raw)))) { return $false }
+    foreach ($n in @('CodeBase', 'Assembly', 'Class')) {
+        $u = [string](Get-PlRegValue -Path $User -Name $n -Default '')
+        if ($u -and -not [string]::Equals($u.Trim(), ([string](Get-PlRegValue -Path $Machine -Name $n -Default '')).Trim(), [StringComparison]::OrdinalIgnoreCase)) { return $false }
+    }
+    return $true
+}
 function Get-PlInvPersistence {
     $rules = Get-PlRules
     $sys = [Environment]::GetFolderPath('System')
@@ -14626,8 +15021,23 @@ function Get-PlInvPersistence {
     $seenIfeo = (New-PlMap)
     foreach ($base in @($nt, 'HKLM\SOFTWARE\WOW6432Node\Microsoft\Windows NT\CurrentVersion')) {
         $ifeo = $base + '\Image File Execution Options'
-        foreach ($sub in @(Get-PlRegSubKeyNames -Path $ifeo)) {
-            $kp = $ifeo + '\' + $sub
+        $places = @(foreach ($name in @(Get-PlRegSubKeyNames -Path $ifeo)) {
+                [pscustomobject]@{ Name = $name; Key = ($ifeo + '\' + $name); For = $name }
+                $filter = ''
+                try { $filter = [string](Get-PlRegState -Path ($ifeo + '\' + $name) -Name 'UseFilter').Data } catch { continue }
+                if (-not $filter -or $filter -eq '0') { continue }
+                $ids = @('PERS-IFEO')
+                if ($access -contains $name.ToLowerInvariant()) { $ids += 'PERS-ACCESSIBILITY' }
+                foreach ($fk in @(Invoke-PlReadFor -CheckIds $ids -Body { Get-PlRegSubKeyNames -Path ($ifeo + '\' + $name) })) {
+                    $only = ''
+                    try { $only = [string](Get-PlRegState -Path ($ifeo + '\' + $name + '\' + $fk) -Name 'FilterFullPath').Data } catch { $only = '' }
+                    if (-not $only) { $only = $name + ', filter ' + $fk }
+                    [pscustomobject]@{ Name = $name; Key = ($ifeo + '\' + $name + '\' + $fk); For = $only }
+                }
+            })
+        foreach ($place in $places) {
+            $sub = $place.Name
+            $kp = $place.Key
             try { $dbg = Get-PlRegState -Path $kp -Name 'Debugger' }
             catch {
                 $ids = @('PERS-IFEO')
@@ -14637,10 +15047,10 @@ function Get-PlInvPersistence {
             }
             if (-not $dbg.Exists) { continue }
             $data = [string]$dbg.Data
-            $dk = ('D|' + $sub + '|' + $data).ToUpperInvariant()
+            $dk = ('D|' + $place.For + '|' + $data).ToUpperInvariant()
             if ($seenIfeo.ContainsKey($dk)) { continue }
             $seenIfeo[$dk] = $true
-            $it = New-PlInvItem -Kind 'Persistence' -Name ('IFEO debugger for ' + $sub) -Path (Resolve-PlBarePath (Get-PlExecutablePath -Command $data)) -Command $data -Location $kp
+            $it = New-PlInvItem -Kind 'Persistence' -Name ('IFEO debugger for ' + $place.For) -Path (Resolve-PlBarePath (Get-PlExecutablePath -Command $data)) -Command $data -Location $kp
             Measure-PlInvItem -Item $it -Persistence
             if ($access -contains $sub.ToLowerInvariant()) {
                 Set-PlInvMinSeverity $it 'High' 'Debugger set on an accessibility binary (logon-screen backdoor)'
@@ -14648,7 +15058,7 @@ function Get-PlInvPersistence {
             }
             else { Set-PlInvMinSeverity $it 'Medium' 'Image File Execution Options debugger redirects this program' }
             Add-PlFinding $it 'PERS-IFEO'
-            $it.Actions = @(New-PlRemoveValueAction -Path $kp -Name 'Debugger' -Type ([string]$dbg.Type) -CheckId 'PERS-IFEO' -Title ('Remove IFEO debugger for ' + $sub))
+            $it.Actions = @(New-PlRemoveValueAction -Path $kp -Name 'Debugger' -Type ([string]$dbg.Type) -CheckId 'PERS-IFEO' -Title ('Remove IFEO debugger for ' + $place.For))
             $it.NonDefault = $true
             Complete-PlInvItem $it
         }
@@ -14810,15 +15220,25 @@ function Get-PlInvPersistence {
             Complete-PlInvItem $it
         }
     }
-    $hk = 'HKCU\Software\Classes\CLSID'
-    foreach ($clsid in @(Get-PlRegSubKeyNames -Path $hk)) {
-        if ($clsid -notmatch '^\{[0-9A-Fa-f-]{36}\}$') { continue }
+    $classes = @(foreach ($r in @(@{ U = 'HKCU\Software\Classes\CLSID'; M = 'HKLM\SOFTWARE\Classes\CLSID' }, @{ U = 'HKCU\Software\Classes\WOW6432Node\CLSID'; M = 'HKLM\SOFTWARE\Classes\WOW6432Node\CLSID' })) {
+            foreach ($id in @(Get-PlRegSubKeyNames -Path $r.U)) { if ($id -match '^\{[0-9A-Fa-f-]{36}\}$') { [pscustomobject]@{ User = $r.U; Machine = $r.M; Id = $id } } }
+        })
+    foreach ($class in $classes) {
+        $clsid = $class.Id
+        $hk = $class.User
         foreach ($srv in @('InprocServer32', 'LocalServer32')) {
-            $v = Get-PlRegValue -Path ($hk + '\' + $clsid + '\' + $srv) -Name ''
+            $uk = $hk + '\' + $clsid + '\' + $srv
+            $v = Expand-PlEnv ([string](Get-PlRegValue -Path $uk -Name '' -Raw))
             if (-not $v) { continue }
-            if (-not (Test-PlRegKey ('HKLM\SOFTWARE\Classes\CLSID\' + $clsid))) { continue }
-            if (Test-PlSameComServer -User ([string](Get-PlRegValue -Path ($hk + '\' + $clsid + '\' + $srv) -Name '' -Raw)) -Machine ([string](Get-PlRegValue -Path ('HKLM\SOFTWARE\Classes\CLSID\' + $clsid + '\' + $srv) -Name '' -Raw))) { continue }
+            if (-not (Test-PlRegKey ($class.Machine + '\' + $clsid))) { continue }
+            if (Test-PlSameComClass -User $uk -Machine ($class.Machine + '\' + $clsid + '\' + $srv)) { continue }
             $p = Get-PlExecutablePath -Command ([string]$v)
+            $code = Expand-PlEnv ([string](Get-PlRegValue -Path $uk -Name 'CodeBase' -Default '' -Raw))
+            if ($code -and [string]::Equals((Get-PlLeafName -Path $p), 'mscoree.dll', [StringComparison]::OrdinalIgnoreCase)) {
+                $v = [string]$v + '; CodeBase ' + $code
+                $file = [regex]::Match($code.Trim(), '^(?i)file:///?([A-Za-z]:[\\/].{1,1024})$')
+                if ($file.Success) { $p = ConvertTo-PlPlainPath -Path $file.Groups[1].Value }
+            }
             $it = New-PlInvItem -Kind 'Persistence' -Name ('Per-user COM override ' + $clsid) -Path $p -Command ([string]$v) -Location ($hk + '\' + $clsid + '\' + $srv)
             Measure-PlInvItem -Item $it
             if ($it.Origin -in @('Windows', 'Microsoft')) { Set-PlInvMinSeverity $it 'Low' 'Per-user registration overrides a machine COM class (Microsoft-signed target)' }
@@ -14829,7 +15249,7 @@ function Get-PlInvPersistence {
             Complete-PlInvItem $it
         }
         $ta = [string](Get-PlRegValue -Path ($hk + '\' + $clsid + '\TreatAs') -Name '' -Default '')
-        if ($ta -and (Test-PlRegKey ('HKLM\SOFTWARE\Classes\CLSID\' + $clsid))) {
+        if ($ta -and (Test-PlRegKey ($class.Machine + '\' + $clsid))) {
             $it = New-PlInvItem -Kind 'Persistence' -Name ('Per-user COM TreatAs ' + $clsid) -Command $ta -Location ($hk + '\' + $clsid + '\TreatAs')
             Set-PlInvMinSeverity $it 'High' ('A per-user TreatAs sends a machine COM class to the class ' + $ta)
             Add-PlFinding $it 'PERS-COM'
@@ -14954,7 +15374,11 @@ function Get-PlInvPolicies {
     $queue = New-Object System.Collections.Generic.Queue[object]
     foreach ($r in $roots) { $queue.Enqueue(@($r, 0)) }
     $seen = 0
-    while ($queue.Count -gt 0 -and $seen -lt 5000) {
+    while ($queue.Count -gt 0) {
+        if ($seen -ge 5000) {
+            Add-PlInvError -CheckIds @('PERS-POLICY') -Message 'More than 5,000 policy keys; the rest was not read.'
+            break
+        }
         $cur = $queue.Dequeue()
         $path = [string]$cur[0]; $depth = [int]$cur[1]
         $seen++
@@ -14985,6 +15409,12 @@ function Get-PlInvPolicies {
         }
         if ($depth -lt 8) { foreach ($s in @(Get-PlRegSubKeyNames -Path $path)) { $queue.Enqueue(@(($path + '\' + $s), ($depth + 1))) } }
     }
+}
+function Test-PlStockFwRule {
+    param([string]$Group, [string]$Program)
+    if (-not $Group.StartsWith('@', [StringComparison]::Ordinal)) { return $false }
+    if (-not $Program -or @('Any', 'System') -contains $Program) { return $true }
+    return (@('System', 'Windows') -contains (Get-PlPathClass -Path $Program))
 }
 function Get-PlInvNetwork {
     $rules = Get-PlRules
@@ -15073,18 +15503,22 @@ function Get-PlInvNetwork {
         try { foreach ($f in @(Get-NetFirewallAddressFilter -All -ErrorAction Stop)) { $addrs[[string]$f.InstanceID] = $f } } catch { Write-PlLog ('Firewall address filters not read at once: ' + $_.Exception.Message) 'Warn' }
         $unreadRules = 0
         Invoke-PlSignaturePrefetch -Paths @(foreach ($r in $fw) {
-                if (([string]$r.Group).StartsWith('@', [StringComparison]::Ordinal)) { continue }
                 $af = $apps[[string]$r.InstanceID]
-                if ($null -ne $af -and $af.Program) { Expand-PlEnv ([string]$af.Program) }
+                if ($null -eq $af -or -not $af.Program) { continue }
+                $prog = ConvertTo-PlPlainPath -Path (Expand-PlEnv ([string]$af.Program))
+                if (Test-PlStockFwRule -Group ([string]$r.Group) -Program $prog) { continue }
+                $prog
             })
         foreach ($r in $fw) {
-            if (([string]$r.Group).StartsWith('@', [StringComparison]::Ordinal)) { continue }
             $id = [string]$r.InstanceID
-            $af = $apps[$id]; if ($null -eq $af) { $af = $r | Get-NetFirewallApplicationFilter -ErrorAction SilentlyContinue }
+            $stock = ([string]$r.Group).StartsWith('@', [StringComparison]::Ordinal)
+            $af = $apps[$id]
+            if ($stock -and ($null -eq $af -or (Test-PlStockFwRule -Group ([string]$r.Group) -Program (ConvertTo-PlPlainPath -Path (Expand-PlEnv ([string]$af.Program)))))) { continue }
+            if ($null -eq $af) { $af = $r | Get-NetFirewallApplicationFilter -ErrorAction SilentlyContinue }
             $pf = $ports[$id]; if ($null -eq $pf) { $pf = $r | Get-NetFirewallPortFilter -ErrorAction SilentlyContinue }
             $xf = $addrs[$id]; if ($null -eq $xf) { $xf = $r | Get-NetFirewallAddressFilter -ErrorAction SilentlyContinue }
             if ($null -eq $af -or $null -eq $pf -or $null -eq $xf) { $unreadRules++ }
-            $prog = 'Unknown'; if ($null -ne $af) { $prog = 'Any'; if ($af.Program) { $prog = Expand-PlEnv ([string]$af.Program) } }
+            $prog = 'Unknown'; if ($null -ne $af) { $prog = 'Any'; if ($af.Program) { $prog = ConvertTo-PlPlainPath -Path (Expand-PlEnv ([string]$af.Program)) } }
             $pfn = ([string](Get-PlField $r 'PackageFamilyName' '')).Trim()
             if ($pfn -and $prog -eq 'Any') { $prog = 'App package ' + $pfn }
             if ($prog -eq 'Any' -and [string]$af.Package -match '^S-1-15-2-') { $prog = 'App package ' + [string]$af.Package }
@@ -15097,6 +15531,10 @@ function Get-PlInvNetwork {
             Measure-PlInvItem -Item $it
             if ($prog -eq 'Any' -and $lport -eq 'Any' -and $raddr -eq 'Any') { Add-PlReason $it 35 'Allows any program on any port from any address' }
             if ((@($rules.userWritableClasses) -contains $it.PathClass)) { Add-PlReason $it 25 'Allows inbound connections to a program in a user-writable folder' }
+            if ($stock) {
+                if ($it.Score -lt 15) { continue }
+                $it.ReasonList.Add('The rule is in a group of Windows (' + [string]$r.Group + '), but its program is not part of Windows')
+            }
             if ($it.Score -ge 15) { Add-PlFinding $it 'FW-RULES' }
             $it.NonDefault = $true
             $t = [pscustomobject]@{ kind = 'FwRule'; name = [string]$r.Name }
@@ -15207,6 +15645,7 @@ function Get-PlPackageSignatureInfo {
         }
         $script:Pl.Cache['AppxPackages'] = $c
     }
+    $Path = ConvertTo-PlPlainPath -Path $Path
     foreach ($pkg in @($c.Packages)) {
         if ($null -eq $pkg) { continue }
         $root = ([string](Get-PlField $pkg 'InstallLocation' '')).TrimEnd('\')
@@ -15710,7 +16149,12 @@ function Read-PlTextHead {
 }
 function Remove-PlJsonComments {
     param([string]$Text)
-    return [regex]::Replace($Text, '("(?:[^"\\]|\\.)*")|//[^\n]*|/\*[\s\S]*?\*/', '$1')
+    $re = '("(?:[^"\\]|\\[\s\S])*(?:"|\\?\z))|//[^\n]*|/\*[\s\S]*?(?:\*/|\z)'
+    try { return [regex]::Replace($Text, $re, '$1', [System.Text.RegularExpressions.RegexOptions]::None, [TimeSpan]::FromSeconds(5)) }
+    catch {
+        if ($_.Exception.GetBaseException() -isnot [System.Text.RegularExpressions.RegexMatchTimeoutException]) { throw }
+        return $Text
+    }
 }
 function Get-PlProfileDirs {
     $out = New-Object System.Collections.Generic.List[string]
@@ -15863,7 +16307,7 @@ function Get-PlHideShortcuts {
         if (-not $d -or -not (Test-PlOnDisk -Path $d -Container)) { continue }
         foreach ($f in @(Get-ChildItem -LiteralPath $d -Filter '*.lnk' -File -Recurse -Force -ErrorAction SilentlyContinue)) {
             $seen++
-            if ($seen -gt 4000) { Write-PlLog 'Shortcuts: more than 4,000 shortcuts; the rest were not read' 'Warn'; return }
+            if ($seen -gt 4000) { Add-PlInvError -CheckIds @('PERS-SHORTCUTS') -Message 'More than 4,000 shortcuts; the rest was not read.'; return }
             try {
                 if ($null -eq $shell) { $shell = New-Object -ComObject WScript.Shell }
                 $lnk = $shell.CreateShortcut($f.FullName)
@@ -15976,13 +16420,14 @@ function Get-PlHideBrowserExt {
                 if ($null -eq $settings) { continue }
                 foreach ($pr in @($settings.PSObject.Properties)) {
                     $loc = Get-PlField $pr.Value 'location' $null
-                    if ($null -eq $loc -or @(4, 8) -notcontains [int]$loc) { continue }
+                    $loc = $loc -as [int]
+                    if ($null -eq $loc -or @(4, 8) -notcontains $loc) { continue }
                     if ($seenIds.ContainsKey($pr.Name)) { continue }
                     $seenIds[$pr.Name] = $true
                     $epath = [string](Get-PlField $pr.Value 'path' '')
                     $ename = [string](Get-PlField (Get-PlField $pr.Value 'manifest' $null) 'name' '')
                     $how = 'from a folder'
-                    if ([int]$loc -eq 8) { $how = 'from the command line' }
+                    if ($loc -eq 8) { $how = 'from the command line' }
                     $it = New-PlInvItem -Kind 'Extension' -Name (('{0} extension {1} {2}' -f $b.Name, $ename, $pr.Name) -replace '\s+', ' ') -Path $epath -Location $pf
                     Set-PlInvMinSeverity $it 'High' ('Loaded unpacked ' + $how + ' in developer mode, not installed from a store')
                     Add-PlFinding $it 'PERS-BROWSEREXT'
@@ -16091,14 +16536,78 @@ function Get-PlSshKeyFingerprint {
     try { return ('SHA256:' + [Convert]::ToBase64String($sha.ComputeHash($bytes)).TrimEnd('=')) }
     finally { $sha.Dispose() }
 }
+function Get-PlSshdSettings {
+    param([string]$Text)
+    $match = ''
+    foreach ($line in @($Text -split '\r\n?|\n')) {
+        $m = [regex]::Match($line, '^\s*([A-Za-z]+)(?:\s*=\s*|\s+)(\S.*?)\s*$')
+        if (-not $m.Success) { continue }
+        $name = $m.Groups[1].Value
+        if ([string]::Equals($name, 'Match', [StringComparison]::OrdinalIgnoreCase)) { $match = $m.Groups[2].Value; continue }
+        foreach ($known in @('AuthorizedKeysFile', 'ForceCommand')) {
+            if ([string]::Equals($name, $known, [StringComparison]::OrdinalIgnoreCase)) { [pscustomobject]@{ Name = $known; Value = $m.Groups[2].Value; Match = $match } }
+        }
+    }
+}
+function Get-PlSshKeyFiles {
+    param($Settings, [string[]]$Profiles, [string]$ProgramData)
+    $root = $ProgramData.TrimEnd('\')
+    $seen = (New-PlMap)
+    $all = New-Object System.Collections.Generic.List[object]
+    $all.Add(@{ Path = ($root + '\ssh\administrators_authorized_keys'); Admin = $true })
+    foreach ($p in $Profiles) { $all.Add(@{ Path = ($p.TrimEnd('\') + '\.ssh\authorized_keys'); Admin = $false }) }
+    foreach ($s in @($Settings)) {
+        if ($null -eq $s -or [string]$s.Name -cne 'AuthorizedKeysFile') { continue }
+        $admin = ([string]$s.Match -match '(?i)\bgroup\s+"?administrators\b')
+        foreach ($x in [regex]::Matches([string]$s.Value, '"([^"]+)"|(\S+)')) {
+            $f = ($x.Groups[1].Value + $x.Groups[2].Value).Replace('/', '\')
+            if ([string]::Equals($f, 'none', [StringComparison]::OrdinalIgnoreCase)) { continue }
+            $f = [regex]::Replace($f, '(?i)__PROGRAMDATA__', $root.Replace('$', '$$'))
+            $own = ($f -notmatch '^(?:[A-Za-z]:|\\)' -or $f.Contains('%h') -or $f.Contains('%u'))
+            foreach ($p in @(if ($own) { $Profiles } else { '' })) {
+                $file = $f
+                if ($own) {
+                    $file = $f.Replace('%h', $p.TrimEnd('\')).Replace('%u', (Get-PlLeafName -Path $p.TrimEnd('\')))
+                    if ($file -notmatch '^(?:[A-Za-z]:|\\)') { $file = $p.TrimEnd('\') + '\' + $file }
+                }
+                $all.Add(@{ Path = (ConvertTo-PlPlainPath -Path $file.Replace('%%', '%')); Admin = $admin })
+            }
+        }
+    }
+    foreach ($k in $all) {
+        $key = ([string]$k.Path).ToUpperInvariant()
+        if ($seen.ContainsKey($key) -or (Test-PlNetworkPath -Path $k.Path)) { continue }
+        $seen[$key] = $true
+        $k
+    }
+}
 function Get-PlHideRemote {
     $svc = Get-PlServiceTable
     $sshd = $svc['SSHD']
     $sshOn = ($null -ne $sshd)
-    $keyFiles = New-Object System.Collections.Generic.List[object]
-    $keyFiles.Add(@{ Path = (Join-Path ([Environment]::GetFolderPath('CommonApplicationData')) 'ssh\administrators_authorized_keys'); Admin = $true })
-    foreach ($p in @(Get-PlProfileDirs)) { $keyFiles.Add(@{ Path = (Join-Path $p '.ssh\authorized_keys'); Admin = $false }) }
-    foreach ($kf in $keyFiles) {
+    $pdata = [Environment]::GetFolderPath('CommonApplicationData')
+    $conf = $pdata.TrimEnd('\') + '\ssh\sshd_config'
+    $settings = @()
+    if (Test-PlOnDisk -Path $conf) { $settings = @(Get-PlSshdSettings -Text (Read-PlTextHead -Path $conf -Max 1048576)) }
+    foreach ($s in $settings) {
+        if ([string]$s.Name -cne 'ForceCommand' -or [string]$s.Value -match '^(?i)"?(?:internal-sftp\b|none"?$)') { continue }
+        $cmd = [string]$s.Value
+        $it = New-PlInvItem -Kind 'Remote access' -Name 'OpenSSH ForceCommand' -Path (Resolve-PlBarePath (Get-PlExecutablePath -Command $cmd)) -Command $cmd -Location $conf
+        Measure-PlInvItem -Item $it -Persistence
+        $it.State = 'No SSH server'
+        $who = 'every SSH sign-in'
+        if ($s.Match) { $who = 'the SSH sign-ins of "Match ' + $s.Match + '"' }
+        if ($sshOn) {
+            $it.State = ('OpenSSH server ' + [string]$sshd.State)
+            Set-PlInvMinSeverity $it 'Medium' ('This command runs at ' + $who)
+            Add-PlFinding $it 'PERS-REMOTE'
+        }
+        $it.Detail = 'The ForceCommand line of sshd_config. Expected when an administrator set it to limit what an account can do; otherwise remove the line and restart the service sshd.'
+        $it.NonDefault = $true
+        [void](Complete-PlInvItem $it)
+        $it
+    }
+    foreach ($kf in @(Get-PlSshKeyFiles -Settings $settings -Profiles @(Get-PlProfileDirs) -ProgramData $pdata)) {
         if (-not (Test-PlOnDisk -Path $kf.Path)) { continue }
         $text = Read-PlTextHead -Path $kf.Path -Max 1048576
         foreach ($line in @($text -split "`r?`n")) {
@@ -16202,7 +16711,12 @@ function Get-PlHideStreams {
     foreach ($d in $dirs) {
         $inStartup = $false
         foreach ($s in $startup) { if ([string]::Equals($s, $d, [StringComparison]::OrdinalIgnoreCase)) { $inStartup = $true } }
-        $entries = @(Get-Item -LiteralPath $d -Force -ErrorAction SilentlyContinue) + @(Get-ChildItem -LiteralPath $d -Force -ErrorAction SilentlyContinue | Select-Object -First 3000)
+        $kids = @(Get-ChildItem -LiteralPath $d -Force -ErrorAction SilentlyContinue)
+        if ($kids.Count -gt 3000) {
+            Write-PlLog ('{0} holds {1:N0} entries; the 3,000 changed last were searched for hidden streams and programs.' -f $d, $kids.Count) 'Warn'
+            $kids = @($kids | Sort-Object -Property LastWriteTimeUtc -Descending | Select-Object -First 3000)
+        }
+        $entries = @(Get-Item -LiteralPath $d -Force -ErrorAction SilentlyContinue) + $kids
         foreach ($e in $entries) {
             if ($null -eq $e) { continue }
             $sl = @()
@@ -17345,8 +17859,12 @@ function Get-PlDriftSummary {
     $os = Get-PlOsInfo
     $rOs = Get-PlField $Reference 'os'
     $notes = New-Object System.Collections.Generic.List[string]
-    if ([int](Get-PlField $rOs 'Build' 0) -ne [int]$os.Build) { $notes.Add(('Reference is build {0}, this computer is build {1}: some differences come from the Windows version.' -f (Get-PlField $rOs 'Build'), $os.Build)) }
-    if ([string](Get-PlField $rOs 'EditionId' '') -ne [string]$os.EditionId) { $notes.Add(('Reference edition {0}, this computer {1}.' -f (Get-PlField $rOs 'EditionId'), $os.EditionId)) }
+    $said = (New-PlMap)
+    foreach ($n in @('Caption', 'DisplayVersion', 'Build', 'EditionId')) { $said[$n] = ConvertTo-PlVisibleText -Text ([string](Get-PlField $rOs $n '')) }
+    $who = ConvertTo-PlVisibleText -Text ([string](Get-PlField $Reference 'computer' ''))
+    $when = ConvertTo-PlVisibleText -Text ([string](Get-PlField $Reference 'created' ''))
+    if ([string]($said['Build'] -as [int]) -ne [string][int]$os.Build) { $notes.Add(('Reference is build {0}, this computer is build {1}: some differences come from the Windows version.' -f $said['Build'], $os.Build)) }
+    if ([string](Get-PlField $rOs 'EditionId' '') -ne [string]$os.EditionId) { $notes.Add(('Reference edition {0}, this computer {1}.' -f $said['EditionId'], $os.EditionId)) }
     if ([bool](Get-PlField $Reference 'elevated' $true) -ne [bool]$script:Pl.IsAdmin) { $notes.Add('One of the two snapshots was taken without elevation, so admin-only areas differ.') }
     $skip = Get-PlSnapshotSkip -Reference $Reference -Unread $Unread
     $areas = @($skip.Keys | Sort-Object)
@@ -17356,7 +17874,7 @@ function Get-PlDriftSummary {
     $by = (New-PlMap)
     foreach ($r in @($Rows)) { $by[$r.Change] = 1 + [int]$by[$r.Change] }
     $text = ('Compared with {0} ({1}, {2} build {3}, saved {4}): {5} changed, {6} only on this computer, {7} only in the reference.' -f
-        (Get-PlField $Reference 'computer'), (Get-PlField $rOs 'Caption'), (Get-PlField $rOs 'DisplayVersion'), (Get-PlField $rOs 'Build'), (Get-PlField $Reference 'created'),
+        $who, $said['Caption'], $said['DisplayVersion'], $said['Build'], $when,
         [int]$by['Changed'], [int]$by['Only here'], [int]$by['Only in reference'])
     if ($notes.Count -gt 0) { $text += ' ' + ($notes -join ' ') }
     return $text
@@ -17380,7 +17898,9 @@ function Export-PlDriftReport {
 function ConvertTo-PlHtml {
     param($Text)
     if ($null -eq $Text) { return '' }
-    return [System.Net.WebUtility]::HtmlEncode((ConvertTo-PlVisibleText -Text ([string]$Text) -KeepLines)).Replace("`r`n", '<br>').Replace("`n", '<br>')
+    $t = [string]$Text
+    if ($script:PlHiddenTextRe.IsMatch($t)) { $t = ConvertTo-PlVisibleText -Text $t -KeepLines }
+    return [System.Net.WebUtility]::HtmlEncode($t).Replace("`r`n", '<br>').Replace("`n", '<br>').Replace("`r", '<br>')
 }
 function Get-PlReportCss {
     return @'
@@ -17622,6 +18142,7 @@ function Get-PlReportBaseline {
     if ($Full -or $null -eq $bl) { return $bl }
     return [pscustomobject]@{ Name = ([string]$bl.Name + ', the settings of these parts only'); Pass = $bl.Pass; Total = $bl.Total; Percent = $bl.Percent; Settings = $bl.Settings }
 }
+$script:PlInvNotRead = 'The running and persistence inventory was not read in this scan, so this report says nothing about it.'
 function Get-PlReportFacts {
     param($Scan)
     $os = $Scan.Os
@@ -17647,6 +18168,7 @@ function Get-PlReportFacts {
         Areas      = $areas
         ScoreName  = $scoreName
         Score      = $score
+        InvRead    = ($null -ne $Scan.Inventory)
     }
 }
 function ConvertTo-PlMdText {
@@ -17655,7 +18177,8 @@ function ConvertTo-PlMdText {
     $t = ConvertTo-PlVisibleText -Text ([string]$Text) -KeepLines
     $t = $t.Replace('&', '&amp;').Replace('<', '&lt;').Replace('>', '&gt;')
     $t = [regex]::Replace($t, '([\\`*_\[\]|#!~])', '\$1')
-    return ($t -replace "\r?\n", '<br>')
+    $t = [regex]::Replace($t.Replace('://', '&#58;//'), '(?i)\b(www)\.', '$1&#46;')
+    return [regex]::Replace($t, '\r\n?|\n', '<br>')
 }
 function Get-PlReportItemPlace {
     param($Item)
@@ -17676,7 +18199,9 @@ function ConvertTo-PlReportMarkdown {
     $L.Add('| Scanned | ' + $f.Scanned + $how + ' |')
     if ($f.Rechecked) { $L.Add('| Read again | ' + $f.Rechecked + ' (some rows show that later state) |') }
     $L.Add('| Palisade | ' + $f.Version + ' |')
-    $L.Add('| Holds | ' + (ConvertTo-PlMdText $f.Scope) + ' |'); $L.Add('')
+    $L.Add('| Holds | ' + (ConvertTo-PlMdText $f.Scope) + ' |')
+    if (-not $f.InvRead) { $L.Add('| Not read | ' + $script:PlInvNotRead + ' |') }
+    $L.Add('')
     $c = Get-PlScanCounts -Results $results
     $L.Add('## Summary'); $L.Add('')
     if ($results.Count -gt 0) {
@@ -17737,7 +18262,7 @@ function ConvertTo-PlReportMarkdown {
             if ($area -eq 'AuditPolicy') { continue }
             $items = @($inv | Where-Object { [string](Get-PlField $_ 'Collector' '') -eq $area } | Sort-Object -Property @{ Expression = 'SevRank'; Descending = $true }, 'Kind', 'Name')
             $L.Add(('## {0} ({1} items)' -f (ConvertTo-PlMdText $script:PlReportAreas[$area]), $items.Count)); $L.Add('')
-            if ($items.Count -eq 0) { $L.Add('Nothing was listed.'); $L.Add(''); continue }
+            if ($items.Count -eq 0) { $L.Add($(if ($f.InvRead) { 'Nothing was listed.' } else { 'Not read in this scan.' })); $L.Add(''); continue }
             $L.Add('| Severity | Kind | Name | State | Origin | Path or command | Reasons |'); $L.Add('|---|---|---|---|---|---|---|')
             foreach ($i in $items) {
                 $L.Add('| ' + $i.Severity + ' | ' + (ConvertTo-PlMdText $i.Kind) + ' | ' + (ConvertTo-PlMdText $i.Name) + ' | ' + (ConvertTo-PlMdText $i.State) + ' | ' + (ConvertTo-PlMdText $i.Origin) + ' | ' + (ConvertTo-PlMdText (Get-PlReportItemPlace -Item $i)) + ' | ' + (ConvertTo-PlMdText $i.Reasons) + ' |')
@@ -17773,6 +18298,7 @@ function ConvertTo-PlReportText {
     if ($f.Rechecked) { $L.Add('Read again: ' + $f.Rechecked + ' (some rows show that later state)') }
     $L.Add('Palisade:   ' + $f.Version)
     $L.Add('Holds:      ' + $f.Scope)
+    if (-not $f.InvRead) { $L.Add('Not read:   ' + $script:PlInvNotRead) }
     $L.Add('')
     $c = Get-PlScanCounts -Results $results
     $L.Add('SUMMARY'); $L.Add('-------')
@@ -17829,7 +18355,7 @@ function ConvertTo-PlReportText {
                 $pc = Get-PlReportItemPlace -Item $i
                 if ($pc) { $L.Add('           ' + (ConvertTo-PlVisibleText -Text $pc)) }
             }
-            if ($items.Count -eq 0) { $L.Add('Nothing was listed.') }
+            if ($items.Count -eq 0) { $L.Add($(if ($f.InvRead) { 'Nothing was listed.' } else { 'Not read in this scan.' })) }
             $L.Add('')
         }
     }
@@ -17880,7 +18406,7 @@ function Export-PlScanReport {
         $cols = @('Status', 'Severity', 'Id', 'CategoryName', 'Title', 'Current', 'Recommended', 'Default', 'DefaultState', 'Impact', 'Reboot', 'Profiles', 'Toggle', 'Attack', 'Risk', 'Does', 'SideEffects', 'EffBasis', 'Detail', 'Basis', 'References')
         $rows = @($results | Select-Object -Property Status, Severity, Id, CategoryName, Title, Current, Recommended, Default, DefaultState, Impact, Reboot, Profiles, Toggle, Attack, Risk, Does, SideEffects, EffBasis, Detail, Basis, @{ n = 'References'; e = { @($_.Refs) -join ' ' } })
         Export-PlCsv -Rows $rows -Columns $cols -Path $Path
-        $inv = @($Scan.Inventory)
+        $inv = @(@($Scan.Inventory) | Where-Object { $null -ne $_ })
         if ($inv.Count -gt 0) {
             $invPath = [System.IO.Path]::ChangeExtension($Path, $null).TrimEnd('.') + '-inventory.csv'
             $invCols = @('Severity', 'Score', 'Kind', 'Name', 'Origin', 'Publisher', 'Company', 'PathClass', 'NonDefault', 'State', 'User', 'Path', 'Command', 'Payload', 'Location', 'Reasons', 'FindingText', 'Detail')
@@ -17917,7 +18443,8 @@ function Export-PlScanReport {
             scope     = [ordered]@{ full = [bool]$facts.Full; label = [string]$facts.Scope; categories = @($facts.Categories); areas = @($facts.Areas) }
             auditPolicy = @(foreach ($a in $audit) { [ordered]@{ category = $a.Category; subcategory = $a.Subcategory; setting = $a.Setting; guid = $a.Guid; check = $a.Check; events = @(foreach ($e in @($a.Events)) { [ordered]@{ id = [int]$e.Id; type = [string]$e.Type; title = [string]$e.Title } }) } })
             results   = @($results | Select-Object Id, Category, Title, Severity, Status, Current, Recommended, Default, DefaultState, Impact, Reboot, Profiles, Toggle, AttackIds, Risk, Does, SideEffects, EffBasis, EffRefs, Detail, Basis, Refs, Targets)
-            inventory = @(@($Scan.Inventory) | Select-Object Kind, Name, Severity, Score, Origin, Publisher, Company, PathClass, NonDefault, State, User, ProcessId, Path, Command, Payload, Location, Detail, ReasonList, Findings, Collector, Raw)
+            inventoryRead = [bool]$facts.InvRead
+            inventory = @(@($Scan.Inventory) | Where-Object { $null -ne $_ } | Select-Object Kind, Name, Severity, Score, Origin, Publisher, Company, PathClass, NonDefault, State, User, ProcessId, Path, Command, Payload, Location, Detail, ReasonList, Findings, Collector, Raw)
         }
         [System.IO.File]::WriteAllText($Path, (ConvertTo-PlJson -InputObject $doc), $script:Pl.Utf8NoBom)
         return $Path
@@ -17938,9 +18465,11 @@ function Export-PlScanReport {
     $blName = 'MS baseline'; if (-not $facts.Full) { $blName = 'MS baseline, these parts' }
     if ($null -ne $bl -and $null -ne $bl.Percent) { [void]$sb.Append('<div class="card"><b>' + $bl.Percent + '%</b>' + $blName + ' (' + $bl.Pass + ' of ' + $bl.Total + ')</div>') }
     if ($showChecks) { foreach ($k in $counts.Keys) { [void]$sb.Append('<div class="card"><b>' + $counts[$k] + '</b>' + (ConvertTo-PlHtml $k) + '</div>') } }
-    if (-not $facts.Full -and @($facts.Areas).Count -gt 0) { [void]$sb.Append('<div class="card"><b>' + @(@($Scan.Inventory) | Where-Object { $null -ne $_ }).Count + '</b>Inventory items in these parts</div>') }
+    if ($facts.InvRead -and -not $facts.Full -and @($facts.Areas).Count -gt 0) { [void]$sb.Append('<div class="card"><b>' + @(@($Scan.Inventory) | Where-Object { $null -ne $_ }).Count + '</b>Inventory items in these parts</div>') }
     $flagged = @(@($Scan.Inventory) | Where-Object { $_.SevRank -ge 3 })
-    [void]$sb.Append('<div class="card"><b>' + $flagged.Count + '</b>Flagged items (Medium+)</div></div>')
+    $flaggedText = 'not read'; if ($facts.InvRead) { $flaggedText = [string]$flagged.Count }
+    [void]$sb.Append('<div class="card"><b>' + $flaggedText + '</b>Flagged items (Medium+)</div></div>')
+    if (-not $facts.InvRead) { [void]$sb.Append('<p><b>Note:</b> ' + (ConvertTo-PlHtml $script:PlInvNotRead) + '</p>') }
     if ($showChecks) { [void]$sb.Append('<p class="muted">Posture score = severity-weighted share of evaluated checks that pass (Warn counts half; Info, N/A and unevaluated checks are excluded). It is a prioritization aid, not a compliance measurement.</p>') }
     $fails = @($results | Where-Object { $_.Status -in @('Fail', 'Warn', 'Error') -and [string]$_.Category -ne 'MSB' })
     if ($showChecks) { [void]$sb.Append('<h2>Findings to act on (' + $fails.Count + ')</h2><table><tr><th>Status</th><th>Severity</th><th>Check</th><th>Current</th><th>Recommended</th><th>Why it matters</th><th>ATT&amp;CK</th></tr>') }
@@ -18350,7 +18879,7 @@ function Invoke-PlScan {
     }
     $counts = Get-PlScanCounts -Results $arr
     $secs = ($scan.Finished - $started).TotalSeconds
-    if (@($scan.Results).Count -eq 0) { Write-PlLog ('Scan finished in {0:N0}s: no checks, {1} inventory items' -f $secs, @($scan.Inventory).Count) }
+    if (@($scan.Results).Count -eq 0) { Write-PlLog ('Scan finished in {0:N0}s: no checks, {1} inventory items' -f $secs, @(@($scan.Inventory) | Where-Object { $null -ne $_ }).Count) }
     else { Write-PlLog ('Scan finished in {0:N0}s: {1} fail, {2} warn, {3} pass, score {4}' -f $secs, $counts['Fail'], $counts['Warn'], $counts['Pass'], $scan.Score) }
     return $scan
 }
@@ -19898,8 +20427,8 @@ $script:PlMainXaml = @'
               <DataGrid x:Name="GridTop" RowStyle="{StaticResource CheckRow}">
                 <DataGrid.Columns>
                   <DataGridTemplateColumn Header="Hardened" Width="70" MinWidth="70" SortMemberPath="SwitchOn" CellTemplate="{StaticResource SwitchCell}" ToolTipService.ToolTip="Ticked: every setting of the check has a value that passes. A click ticks or unticks the box and writes nothing: a frame marks the change, and Review and apply, in the bar at the bottom of the window, shows every ticked change in one review. Nothing is written until you click Apply there. A greyed box cannot be switched here; point at it to see why."/>
-                  <DataGridTextColumn Header="Status" Binding="{Binding Status}" Width="60" MinWidth="60"/>
-                  <DataGridTextColumn Header="Severity" Binding="{Binding Severity}" Width="65" MinWidth="65"/>
+                  <DataGridTextColumn Header="Status" Binding="{Binding Status}" SortMemberPath="StatusRank" Width="60" MinWidth="60"/>
+                  <DataGridTextColumn Header="Severity" Binding="{Binding Severity}" SortMemberPath="SevRank" Width="65" MinWidth="65"/>
                   <DataGridTextColumn Header="ID" Binding="{Binding Id}" Width="105" MinWidth="105"/>
                   <DataGridTextColumn Header="Check" Binding="{Binding Title}" Width="3*" MinWidth="160"/>
                   <DataGridTextColumn Header="Current" Binding="{Binding Current}" Width="2*" MinWidth="120"/>
@@ -19943,8 +20472,8 @@ $script:PlMainXaml = @'
           <DataGrid x:Name="GridChecks" Grid.Row="2" RowStyle="{StaticResource CheckRow}">
             <DataGrid.Columns>
               <DataGridTemplateColumn Header="Hardened" Width="70" MinWidth="70" SortMemberPath="SwitchOn" CellTemplate="{StaticResource SwitchCell}" ToolTipService.ToolTip="Ticked: every setting of the check has a value that passes. A click ticks or unticks the box and writes nothing: a frame marks the change, and Review and apply, in the bar at the bottom of the window, shows every ticked change in one review. Nothing is written until you click Apply there. A greyed box cannot be switched here; point at it to see why."/>
-              <DataGridTextColumn Header="Status" Binding="{Binding Status}" Width="62" MinWidth="62"/>
-              <DataGridTextColumn Header="Severity" Binding="{Binding Severity}" Width="62" MinWidth="62"/>
+              <DataGridTextColumn Header="Status" Binding="{Binding Status}" SortMemberPath="StatusRank" Width="62" MinWidth="62"/>
+              <DataGridTextColumn Header="Severity" Binding="{Binding Severity}" SortMemberPath="SevRank" Width="62" MinWidth="62"/>
               <DataGridTextColumn Header="ID" Binding="{Binding Id}" Width="105" MinWidth="105"/>
               <DataGridTextColumn Header="Check" Binding="{Binding Title}" Width="2*" MinWidth="180"/>
               <DataGridTextColumn Header="Current" Binding="{Binding Current}" Width="*" MinWidth="110"/>
@@ -19986,8 +20515,8 @@ $script:PlMainXaml = @'
             <DataGrid.Columns>
               <DataGridTemplateColumn Header="Hardened" Width="70" MinWidth="70" SortMemberPath="SwitchOn" CellTemplate="{StaticResource SwitchCell}" ToolTipService.ToolTip="Ticked: every setting of the check has a value that passes. A click ticks or unticks the box and writes nothing: a frame marks the change, and Review and apply, in the bar at the bottom of the window, shows every ticked change in one review. Nothing is written until you click Apply there. A greyed box cannot be switched here; point at it to see why."/>
               <DataGridTextColumn Header="Setting" Binding="{Binding Label}" Width="250" MinWidth="250"/>
-              <DataGridTextColumn Header="Status" Binding="{Binding Status}" Width="60" MinWidth="60"/>
-              <DataGridTextColumn Header="Severity" Binding="{Binding Severity}" Width="62" MinWidth="62"/>
+              <DataGridTextColumn Header="Status" Binding="{Binding Status}" SortMemberPath="StatusRank" Width="60" MinWidth="60"/>
+              <DataGridTextColumn Header="Severity" Binding="{Binding Severity}" SortMemberPath="SevRank" Width="62" MinWidth="62"/>
               <DataGridTextColumn Header="Current" Binding="{Binding Current}" Width="220" MinWidth="220"/>
               <DataGridTextColumn Header="Impact" Binding="{Binding Impact}" Width="72" MinWidth="72"/>
               <DataGridCheckBoxColumn Header="Needs restart" Binding="{Binding Reboot, Mode=OneWay}" Width="104" MinWidth="104" IsReadOnly="True" ElementStyle="{StaticResource PlGridCheck}" CellStyle="{StaticResource PlMarkCell}" ToolTipService.ToolTip="Read only: it reports something and cannot be clicked. A check mark means Windows must restart before this change takes full effect. Palisade never restarts the computer itself: after applying, it says when a restart is needed."/>
@@ -20004,7 +20533,7 @@ $script:PlMainXaml = @'
             <TextBox x:Name="TxtInvSearch" Width="180" Margin="0,4,12,4" VerticalContentAlignment="Center"/>
             <TextBlock Text="Kind" VerticalAlignment="Center" Margin="0,4,6,4"/>
             <ComboBox x:Name="CmbKind" ToolTip="Show only one kind of item, such as services, drivers, scheduled tasks or autostart entries." Width="120" Margin="0,4,12,4"/>
-            <CheckBox x:Name="ChkNonDefault" ToolTip="Hide items that ship with Windows and are expected to be there." Content="Not default Windows only" VerticalAlignment="Center" Margin="0,4,12,4" IsChecked="True"/>
+            <CheckBox x:Name="ChkNonDefault" ToolTip="Hide items that ship with Windows and are expected to be there. An item that a check reports is always listed." Content="Not default Windows only" VerticalAlignment="Center" Margin="0,4,12,4" IsChecked="True"/>
             <CheckBox x:Name="ChkFlagged" ToolTip="Show only items flagged with severity Low or higher." Content="Flagged only (Low and above)" VerticalAlignment="Center" Margin="0,4,12,4"/>
           </WrapPanel>
           <WrapPanel Grid.Row="1" Margin="0,0,0,8">
@@ -20018,7 +20547,7 @@ $script:PlMainXaml = @'
           </WrapPanel>
           <DataGrid x:Name="GridInv" Grid.Row="2" RowStyle="{StaticResource SevRow}">
             <DataGrid.Columns>
-              <DataGridTextColumn Header="Severity" Binding="{Binding Severity}" Width="62" MinWidth="62"/>
+              <DataGridTextColumn Header="Severity" Binding="{Binding Severity}" SortMemberPath="SevRank" Width="62" MinWidth="62"/>
               <DataGridTextColumn Header="Kind" Binding="{Binding Kind}" Width="85" MinWidth="85"/>
               <DataGridTextColumn Header="Name" Binding="{Binding Name}" Width="2*" MinWidth="150"/>
               <DataGridTextColumn Header="Origin" Binding="{Binding Origin}" Width="95" MinWidth="95"/>
@@ -20097,7 +20626,7 @@ $script:PlMainXaml = @'
           <WrapPanel Grid.Row="1" Margin="0,0,0,8">
             <Button x:Name="BtnSnapCompare" ToolTip="Compare this PC with a saved reference snapshot and list what differs. Read-only." AutomationProperties.Name="Compare with a reference..." Style="{StaticResource Primary}"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE8AB;"/><TextBlock Text="Compare with a reference..." VerticalAlignment="Center"/></StackPanel></Button>
             <Button x:Name="BtnSnapSave" ToolTip="Save this PC's settings and inventory as a reference snapshot. Read-only." AutomationProperties.Name="Save this PC as a reference..."><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE722;"/><TextBlock Text="Save this PC as a reference..." VerticalAlignment="Center"/></StackPanel></Button>
-            <Button x:Name="BtnSnapExport" ToolTip="Export the listed differences to a CSV file." AutomationProperties.Name="Export differences..."><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE74E;"/><TextBlock Text="Export differences..." VerticalAlignment="Center"/></StackPanel></Button>
+            <Button x:Name="BtnSnapExport" ToolTip="Save every difference of this comparison, also the ones a filter hides, as an HTML report with a CSV file next to it." AutomationProperties.Name="Export differences..."><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE74E;"/><TextBlock Text="Export differences..." VerticalAlignment="Center"/></StackPanel></Button>
             <TextBlock Style="{StaticResource Hint}" Text="A double-click or Enter on a difference opens the check that writes that setting."/>
           </WrapPanel>
           <TextBlock x:Name="TxtSnap" Grid.Row="2" TextWrapping="Wrap" Margin="0,0,0,8" Foreground="{DynamicResource Pl.Muted}"
@@ -20516,6 +21045,7 @@ function Complete-PlJob {
     try { $j.PS.Dispose() } catch { }
     $script:Ui.C.BtnStop.Visibility = 'Collapsed'
     if ($broken) { Reset-PlWorkerRunspace }
+    if ($broken -and [string]$j.Name -eq 'Scan' -and $script:Ui.ScanOpen) { Restore-PlScanView }
     $script:Ui.Job = $null
     $text = ('Ready. Last task: {0} ({1:N0}s)' -f $j.Name, ((Get-Date) - $j.Started).TotalSeconds)
     if ($broken) { $text = ('{0} ended with an error and did not finish. The Log tab has the reason.' -f $j.Name) }
@@ -20532,14 +21062,16 @@ function Invoke-PlUiTick {
         $q = $script:Ui.Sync['Queue']
         $msg = $null
         $n = 0
-        while ($n -lt 400 -and $q.TryDequeue([ref]$msg)) {
+        $sw = [System.Diagnostics.Stopwatch]::StartNew()
+        while ($n -lt 400 -and $sw.ElapsedMilliseconds -lt 60 -and $q.TryDequeue([ref]$msg)) {
             $n++
             try { Invoke-PlUiMessage -Message $msg } catch { Write-PlLog ('UI message error (' + $msg.Type + '): ' + $_.Exception.Message) 'Error' }
         }
         Update-PlLogView
         if ($null -ne $script:Ui.Job -and $script:Ui.Job.Handle.IsCompleted -and $q.IsEmpty) { Complete-PlJob }
         if (-not $script:Ui.Busy -and -not $script:Ui.ItemOpen) {
-            if ($null -ne $script:Ui.PendingPlan) {
+            if ($null -ne $script:Ui.PendingPlan -and ($script:Ui.AboutOpen -or $script:Ui.ReportOpen)) { }
+            elseif ($null -ne $script:Ui.PendingPlan) {
                 $p = $script:Ui.PendingPlan
                 $script:Ui.PendingPlan = $null
                 $script:Ui.Timer.Stop()
@@ -20590,7 +21122,10 @@ function Invoke-PlUiMessage {
             if ($t) { $c.TxtStatus.Text = $t }
         }
         'CheckResult' { Set-PlRowSwitch -Row $d; $script:Ui.Results.Add($d) }
-        'Inventory' { Set-PlInventoryView -Items @($d) }
+        'Inventory' {
+            Set-PlInventoryView -Items @($d)
+            $script:Ui.InvShown = $true
+        }
         'InventoryPart' {
             $parts = @($d.Collectors)
             $merged = @(@(@($script:Ui.Inventory) | Where-Object { $null -ne $_ -and $parts -notcontains [string]$_.Collector }) + @($d.Items))
@@ -20600,15 +21135,7 @@ function Invoke-PlUiMessage {
         'ScanDone' { Complete-PlScanView -Scan $d }
         'Rechecked' { Update-PlResults -Results @($d) }
         'Stopped' {
-            if ([string]$d.Job -eq 'Scan') {
-                if ($null -ne $script:Ui.LastScan) { Complete-PlScanView -Scan $script:Ui.LastScan }
-                else {
-                    Set-PlResultsView -Items @()
-                    Set-PlInventoryView -Items @()
-                    Update-PlOverview
-                    Update-PlToggles
-                }
-            }
+            if ([string]$d.Job -eq 'Scan') { Restore-PlScanView }
             $script:Ui.QuickNote = [string]$d.Text
             $c.TxtStatus.Text = [string]$d.Text
         }
@@ -20626,6 +21153,10 @@ function Invoke-PlUiMessage {
         'Error' {
             Add-PlLogLine -Line ('ERROR ' + [string]$d)
             Update-PlLogView
+            if ($null -ne $script:Ui.Job -and [string]$script:Ui.Job.Name -eq 'Scan') {
+                Restore-PlScanView
+                $script:Ui.QuickNote = 'The scan failed and did not finish. The Log tab has the reason.'
+            }
             [void](Show-PlMessage -Text ([string]$d) -Title 'Palisade task failed' -Icon 'Error')
         }
     }
@@ -20721,7 +21252,7 @@ function Test-PlInvFilter {
     }
     $k = [string]$c.CmbKind.SelectedItem
     if ($k -and $k -ne 'All' -and $Item.Kind -ne $k) { return $false }
-    if ($c.ChkNonDefault.IsChecked -and -not $Item.NonDefault) { return $false }
+    if ($c.ChkNonDefault.IsChecked -and -not $Item.NonDefault -and -not $Item.FindingText) { return $false }
     if ($c.ChkFlagged.IsChecked -and $Item.SevRank -lt 2) { return $false }
     return $true
 }
@@ -20987,6 +21518,8 @@ function Update-PlToggles {
             SwitchTip  = [string](Get-PlField $r 'SwitchTip' '')
             Status     = $r.Status
             Severity   = $r.Severity
+            StatusRank = $r.StatusRank
+            SevRank    = $r.SevRank
             Current    = $r.Current
             Impact     = $r.Impact
             ImpactNote = $r.ImpactNote
@@ -21008,6 +21541,27 @@ function Update-PlToggles {
     }
     Update-PlTickBar
 }
+function Restore-PlScanView {
+    $script:Ui.ScanOpen = $false
+    $script:Ui.InvShown = $false
+    $kept = @(@($script:Ui.InvKept) | Where-Object { $null -ne $_ })
+    if ($null -ne $script:Ui.LastScan) {
+        foreach ($r in @($script:Ui.LastScan.Results)) { if ($null -ne $r) { Set-PlRowTick -Row $r -Id ([string]$r.Id) } }
+        Complete-PlScanView -Scan $script:Ui.LastScan
+        if ($null -eq $script:Ui.LastScan.Inventory) { Set-PlInventoryView -Items $kept; Update-PlOverview }
+        return
+    }
+    Set-PlResultsView -Items @()
+    Set-PlInventoryView -Items $kept
+    Update-PlOverview
+    Update-PlToggles
+}
+function Get-PlInvRowTarget {
+    param($Item)
+    $key = ''
+    foreach ($a in @($Item.Actions)) { if ($null -ne $a) { $key = [string](Get-PlTargetKey (Get-PlField $a 'Target')); break } }
+    return ([string]$Item.Command + '|' + $key)
+}
 function Set-PlInventoryView {
     param([object[]]$Items)
     Add-PlStarterActions -Items @($Items)
@@ -21016,10 +21570,29 @@ function Set-PlInventoryView {
     $sorted = @($Items | Sort-Object -Property @{ Expression = 'SevRank'; Descending = $true }, 'Kind', 'Name')
     $script:Ui.InvView = [System.Windows.Data.CollectionViewSource]::GetDefaultView($sorted)
     $script:Ui.InvView.Filter = [Predicate[object]]{ param($o) Test-PlInvFilter -Item $o }
+    $kind = [string]$c.CmbKind.SelectedItem
+    $had = (New-PlMap)
+    foreach ($x in @($c.GridInv.SelectedItems)) {
+        if ($null -eq $x) { continue }
+        $k = '{0}|{1}|{2}' -f $x.Kind, $x.Name, $x.Location
+        if (-not $had.ContainsKey($k)) { $had[$k] = New-Object System.Collections.Generic.List[string] }
+        $had[$k].Add((Get-PlInvRowTarget -Item $x))
+    }
     $c.GridInv.ItemsSource = $script:Ui.InvView
     $kinds = @('All') + @($Items | ForEach-Object { $_.Kind } | Sort-Object -Unique)
     $c.CmbKind.ItemsSource = $kinds
-    $c.CmbKind.SelectedIndex = 0
+    $at = 0
+    for ($i = 1; $i -lt $kinds.Count; $i++) { if ([string]$kinds[$i] -eq $kind) { $at = $i } }
+    $c.CmbKind.SelectedIndex = $at
+    if ($had.Count -eq 0 -or $had.Count -gt 200) { return }
+    try {
+        foreach ($x in $sorted) {
+            $k = '{0}|{1}|{2}' -f $x.Kind, $x.Name, $x.Location
+            if (-not $had.ContainsKey($k) -or -not $had[$k].Contains((Get-PlInvRowTarget -Item $x))) { continue }
+            if ($c.GridInv.Items.Contains($x)) { [void]$c.GridInv.SelectedItems.Add($x) }
+        }
+    }
+    catch { Write-PlLog ('Could not select the inventory rows again: ' + $_.Exception.Message) 'Warn' }
 }
 function Set-PlResultsView {
     param([object[]]$Items)
@@ -21036,14 +21609,17 @@ function Set-PlResultsView {
 function Complete-PlScanView {
     param($Scan)
     $script:Ui.LastScan = $Scan
+    $script:Ui.ScanOpen = $false
     $sorted = @($Scan.Results | Sort-Object -Property 'StatusRank', @{ Expression = 'SevRank'; Descending = $true }, 'Id')
     Set-PlResultsView -Items $sorted
-    if ($null -ne $Scan.Inventory) { Set-PlInventoryView -Items @($Scan.Inventory) }
+    if ($null -ne $Scan.Inventory -and -not $script:Ui.InvShown) { Set-PlInventoryView -Items @($Scan.Inventory) }
+    $script:Ui.InvShown = $false
     Update-PlOverview
     Update-PlToggles
     Update-PlProfileList
     $cnt = Get-PlScanCounts -Results $Scan.Results
     $script:Ui.C.TxtStatus.Text = ('Scan complete: {0} fail, {1} warn, {2} pass. Posture score {3}.' -f $cnt['Fail'], $cnt['Warn'], $cnt['Pass'], $Scan.Score)
+    if ($null -eq $Scan.Inventory -and @($script:Ui.Inventory).Count -gt 0) { $script:Ui.C.TxtStatus.Text += ' The inventory was left out: the Running & persistence tab still shows an earlier one.' }
 }
 function Update-PlResults {
     param([object[]]$Results)
@@ -21215,15 +21791,24 @@ function Complete-PlApplyView {
     $s = $Data.Summary
     $quick = [string](Get-PlField $Data 'Quick' '')
     $items = @($Data.Items)
-    foreach ($it in $items) {
-        if ($it.Action -ne 'Inventory' -or $it.Status -notin @('Applied', 'NotEffective')) { continue }
+    $done = @($items | Where-Object { $_.Action -eq 'Inventory' -and $_.Status -in @('Applied', 'NotEffective') })
+    if ($done.Count -gt 0) {
+        $byKey = (New-PlMap)
         foreach ($inv in @($script:Ui.Inventory)) {
+            if ($null -eq $inv) { continue }
             foreach ($a in @($inv.Actions)) {
-                if ((Get-PlTargetKey $a.Target) -eq $it.Key) { $inv.State = ('Changed: ' + $it.VerifiedText + ' (rescan or re-check to refresh)') }
+                if ($null -eq $a) { continue }
+                $k = [string](Get-PlTargetKey $a.Target)
+                if (-not $byKey.ContainsKey($k)) { $byKey[$k] = New-Object System.Collections.Generic.List[object] }
+                $byKey[$k].Add($inv)
             }
         }
+        foreach ($it in $done) {
+            if (-not $byKey.ContainsKey([string]$it.Key)) { continue }
+            foreach ($inv in $byKey[[string]$it.Key]) { $inv.State = ('Changed: ' + $it.VerifiedText + ' (rescan or re-check to refresh)') }
+        }
+        if ($null -ne $script:Ui.InvView) { $script:Ui.InvView.Refresh() }
     }
-    if ($null -ne $script:Ui.InvView) { $script:Ui.InvView.Refresh() }
     Update-PlJournalView -Path $script:Pl.JournalPath
     $ids = @(@($Data.RecheckIds) | Where-Object { $_ } | Where-Object { $null -ne (Get-PlCheckById $_) -and [string](Get-PlField (Get-PlCheckById $_) 'stage' '') -ne 'Post' })
     if ($ids.Count -gt 0) { [void]$script:Ui.PendingJobs.Add(@{ Job = 'Recheck'; Args = @{ CheckIds = $ids }; Status = 'Re-checking changed settings...' }) }
@@ -21450,11 +22035,28 @@ function Get-PlAbsentRoutes {
     }
     return $out
 }
+function Get-PlSettingsHandlerRefusal {
+    param($Hive)
+    try {
+        if ($null -eq $Hive) { $Hive = [Microsoft.Win32.Registry]::CurrentUser }
+        $k = $Hive.OpenSubKey('Software\Classes\ms-settings')
+        if ($null -eq $k) { return '' }
+        $k.Close()
+        return 'The page was not opened: the account Palisade runs as has a command of its own for ms-settings links, in HKCU\Software\Classes\ms-settings. Windows does not set one, and it would run with administrator rights. Look at that key first; the page can be opened from the Start menu.'
+    }
+    catch { return ('The page was not opened: it could not be checked what ms-settings links start here ({0}). Open it from the Start menu.' -f $_.Exception.Message) }
+}
 function Start-PlRoute {
     param([string]$Target)
     if (($Target -cmatch '\.(?:msc|exe)$') -and ($script:PlRouteTools -cnotcontains $Target)) { throw "Unknown route '$Target'." }
     Write-PlLog ('Opening ' + $Target)
-    if ($Target -cmatch '^ms-settings:[a-z-]+$') { Start-Process -FilePath $Target; return }
+    if ($Target -cmatch '^ms-settings:[a-z-]+$') {
+        $why = ''
+        if ($script:Pl.IsAdmin) { $why = Get-PlSettingsHandlerRefusal }
+        if ($why) { Write-PlLog $why 'Warn'; [void](Show-PlMessage -Text $why -Icon 'Warning'); return }
+        Start-Process -FilePath $Target
+        return
+    }
     if ($Target -cmatch '^control:(Microsoft\.[A-Za-z]+)$') {
         Start-Process -FilePath (Get-PlSystemTool 'control.exe') -ArgumentList @('/name', [string]$Matches[1])
         return
@@ -21498,8 +22100,10 @@ function Open-PlBatchReport {
     $short = ([string]$Batch.Batch) -replace '[^0-9A-Za-z]', ''
     if ($short.Length -gt 8) { $short = $short.Substring(0, 8) }
     if (-not $short) { $short = 'batch' }
-    $f = @(Get-ChildItem -LiteralPath $script:Pl.ReportDir -Filter ('changes-*-' + $short + '.html') -ErrorAction SilentlyContinue | Select-Object -First 1)
-    if ($f.Count -gt 0) { Start-Process -FilePath $f[0].FullName; return }
+    if ([string]$script:Ui.JournalSource -eq [string]$script:Pl.JournalPath) {
+        $f = @(Get-ChildItem -LiteralPath $script:Pl.ReportDir -Filter ('changes-*-' + $short + '.html') -ErrorAction SilentlyContinue | Where-Object { $_.Name -match ('^changes-[0-9][0-9-]*-' + $short + '\.html$') } | Select-Object -First 1)
+        if ($f.Count -gt 0) { Start-Process -FilePath $f[0].FullName; return }
+    }
     $tmp = Join-Path $script:Pl.ReportDir ('changes-view-' + $short + '.html')
     New-PlChangeReport -Records @($Batch.Records) -Path $tmp -Title 'Palisade change report'
     Start-Process -FilePath $tmp
@@ -21872,7 +22476,13 @@ function New-PlReportWindow {
                 $dlg.InitialDirectory = $script:Pl.ReportDir
                 $win = [System.Windows.Window]::GetWindow($this)
                 if (-not $dlg.ShowDialog($win)) { return }
-                $script:Ui.ReportBase = [System.IO.Path]::ChangeExtension($dlg.FileName, $null).TrimEnd('.')
+                $base = [System.IO.Path]::ChangeExtension($dlg.FileName, $null).TrimEnd('.')
+                $all = @(foreach ($f in @($ch.Formats)) {
+                        $base + $script:PlReportFormats[[string]$f]
+                        if ([string]$f -eq 'Csv') { $base + '-inventory.csv'; $base + '-auditpolicy.csv' }
+                    })
+                if (-not (Confirm-PlOverwrite -Paths $all -Chosen $dlg.FileName)) { return }
+                $script:Ui.ReportBase = $base
                 $win.DialogResult = $true
             }
             catch { Show-PlError $_ }
@@ -21880,6 +22490,13 @@ function New-PlReportWindow {
     Update-PlReportWindowState -C $rc
     $win.Add_ContentRendered({ try { [void]$this.FindName('BtnReportSave').Focus() } catch { } })
     return @{ Window = $win; C = $rc }
+}
+function Confirm-PlOverwrite {
+    param([string[]]$Paths, [string]$Chosen)
+    $there = @($Paths | Where-Object { $_ -and -not [string]::Equals($_, $Chosen, [StringComparison]::OrdinalIgnoreCase) -and (Test-Path -LiteralPath $_ -PathType Leaf) } | ForEach-Object { [System.IO.Path]::GetFileName($_) })
+    if ($there.Count -eq 0) { return $true }
+    $ans = Show-PlMessage -Text ("These files next to it are replaced as well:`r`n`r`n" + ($there -join "`r`n") + "`r`n`r`nGo on?") -Title 'Replace files' -Buttons 'YesNo' -Icon 'Warning' -Default 'No'
+    return ([string]$ans -eq 'Yes')
 }
 function Get-PlReportToOpen {
     param([string[]]$Paths)
@@ -21905,7 +22522,9 @@ function Show-PlReportWindow {
     $script:Ui.C.TxtStatus.Text = ('Report written: ' + (@($written | ForEach-Object { [System.IO.Path]::GetFileName($_) }) -join ', '))
     if ($ch.Open) {
         $open = Get-PlReportToOpen -Paths $written
-        if ([System.IO.Path]::GetExtension($open) -in @('.html', '.txt')) { Start-Process -FilePath $open }
+        $ext = [System.IO.Path]::GetExtension($open)
+        if ($ext -eq '.html') { Start-Process -FilePath $open }
+        elseif ($ext -eq '.txt') { Start-Process -FilePath (Join-Path $env:SystemRoot 'notepad.exe') -ArgumentList ('"' + $open + '"') }
         elseif ($open) { Start-Process -FilePath (Join-Path $env:SystemRoot 'explorer.exe') -ArgumentList ('/select,"' + $open + '"') }
     }
 }
@@ -22031,6 +22650,9 @@ function Register-PlUiActions {
     $A = (New-PlMap)
     $A['BtnScan'] = {
         if ($script:Ui.Busy) { $script:Ui.C.TxtStatus.Text = $script:PlBusyWhy; return }
+        $script:Ui.InvKept = $script:Ui.Inventory
+        $script:Ui.InvShown = $false
+        $script:Ui.ScanOpen = $true
         $script:Ui.Results.Clear()
         Start-PlJob -Job 'Scan' -JobArgs @{ SkipInventory = [bool]$script:Ui.C.ChkSkipInv.IsChecked } -Status 'Scanning...'
     }
@@ -22124,6 +22746,7 @@ function Register-PlUiActions {
         $dlg.InitialDirectory = $script:Pl.ReportDir
         if (-not $dlg.ShowDialog()) { return }
         $base = [System.IO.Path]::ChangeExtension($dlg.FileName, $null).TrimEnd('.')
+        if (-not (Confirm-PlOverwrite -Paths @(($base + '.html'), ($base + '.csv')) -Chosen $dlg.FileName)) { return }
         Export-PlDriftReport -Rows $rows -Summary $script:Ui.DriftSummary -BasePath $base
         Write-PlLog ('Differences exported: ' + $base + '.html/.csv')
         Start-Process -FilePath ($base + '.html')
@@ -22196,8 +22819,9 @@ function Register-PlUiActions {
         $dlg.Filter = 'Palisade change file (*.jsonl)|*.jsonl'
         $dlg.FileName = ('Palisade-changes-{0}-{1}.jsonl' -f $env:COMPUTERNAME, (Get-Date -Format 'yyyyMMdd-HHmm'))
         if (-not $dlg.ShowDialog()) { return }
-        Export-PlJournalSlice -Records $recs -Path $dlg.FileName
         $base = [System.IO.Path]::ChangeExtension($dlg.FileName, $null).TrimEnd('.')
+        if (-not (Confirm-PlOverwrite -Paths @(($base + '.html'), ($base + '.csv')) -Chosen $dlg.FileName)) { return }
+        Export-PlJournalSlice -Records $recs -Path $dlg.FileName
         New-PlChangeReport -Records $recs -Path ($base + '.html') -Title 'Palisade change report (export)'
         Export-PlChangeCsv -Records $recs -Path ($base + '.csv')
         Write-PlLog ('Exported {0} journal entries to {1}' -f $recs.Count, $dlg.FileName)
@@ -22386,7 +23010,7 @@ function New-PlMainWindow {
     $script:Ui = @{
         Window = $w.Window; C = $w.C; Sync = $sync; Job = $null; Busy = $false; PendingPlan = $null
         PendingJobs = (New-Object System.Collections.ArrayList); Results = (New-Object 'System.Collections.ObjectModel.ObservableCollection[object]')
-        Inventory = @(); InvView = $null; CheckView = $null; ToggleRows = @(); ToggleView = $null; LastScan = $null; Journal = $null; JournalSource = ''; Actions = (New-PlMap); Started = $false; Timer = $null; InTick = $false
+        Inventory = @(); InvKept = @(); InvShown = $false; ScanOpen = $false; InvView = $null; CheckView = $null; ToggleRows = @(); ToggleView = $null; LastScan = $null; Journal = $null; JournalSource = ''; Actions = (New-PlMap); Started = $false; Timer = $null; InTick = $false
         WorkerRs = $null; CheckSearchTimer = $null; InvSearchTimer = $null; LogBuffer = (New-Object System.Text.StringBuilder); LogLines = 0
         Drift = @(); DriftView = $null; DriftSummary = ''; DriftSearchTimer = $null; ExtraProfiles = $null
         ItemOpen = $false; ItemChoice = $null; ItemText = ''; MenuRow = $null; MenuMouse = $false; AboutOpen = $false; AboutText = ''; QuickNote = ''

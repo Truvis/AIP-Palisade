@@ -1096,23 +1096,29 @@ Describe 'The data folder stays where it is unless its owner was read (1.11.0)' 
         $saved = @{}; foreach ($k in @('IsWindows', 'IsAdmin', 'DataDir', 'ReportDir', 'LogDir', 'TempDir', 'LogPath', 'JournalPath')) { $saved[$k] = $script:Pl[$k] }
         $root = Join-Path $TestDrive 'Palisade'
         $null = New-Item -ItemType Directory -Path $root -Force
+        $programData = $env:ProgramData
         try {
+            $env:ProgramData = [string]$TestDrive
             $script:Pl.IsWindows = $true; $script:Pl.IsAdmin = $true
             Mock Get-PlDataRoot { $root }
             Mock Protect-PlDirectory { $null }
+            Mock New-PlProtectedDirectory { $null = New-Item -ItemType Directory -Path $Path }
             Mock Write-PlLog { $null }
-            Mock Rename-Item { $null }
+            Mock Rename-Item { [System.IO.Directory]::Move($LiteralPath, (Join-Path (Split-Path -Parent $LiteralPath) $NewName)) }
             Mock Get-PlOwnerSid { throw "The 'Get-Acl' command was found in the module 'Microsoft.PowerShell.Security', but the module could not be loaded." }
             { Initialize-PlDataDir } | Should -Throw '*could not read who owns*left as it is*'
             Should -Invoke Rename-Item -Times 0 -Exactly
-            Mock Get-PlOwnerSid { 'S-1-5-21-1-2-3-1001' }
+            # The folder that is there belongs to a user; the one Palisade makes in its place does not.
+            $theirs = Join-Path $root 'theirs.txt'
+            Set-Content -LiteralPath $theirs -Value 'x'
+            Mock Get-PlOwnerSid { if (Test-Path -LiteralPath $theirs) { 'S-1-5-21-1-2-3-1001' } else { 'S-1-5-32-544' } }
             Initialize-PlDataDir
             Should -Invoke Rename-Item -Times 1 -Exactly -ParameterFilter { $NewName -like 'Palisade.untrusted-*' }
             Mock Get-PlOwnerSid { 'S-1-5-32-544' }
             Initialize-PlDataDir
             Should -Invoke Rename-Item -Times 1 -Exactly
         }
-        finally { foreach ($k in @($saved.Keys)) { $script:Pl[$k] = $saved[$k] } }
+        finally { $env:ProgramData = $programData; foreach ($k in @($saved.Keys)) { $script:Pl[$k] = $saved[$k] } }
     }
     It 'reads owners in a Windows PowerShell that was given the module path of PowerShell 7' -Tag 'Windows' -Skip:(($env:OS -ne 'Windows_NT') -or -not (Get-Command pwsh.exe -ErrorAction SilentlyContinue)) {
         # Start-Process from PowerShell 7 passes its module path on; a process started with an explicit environment

@@ -440,9 +440,61 @@ function Get-PlWeakeningNote {
         return 'Puts a file back into a Startup folder, where Windows starts it at every sign-in.'
     }
     if (($kind -eq 'Task' -or $kind -eq 'FwRule') -and $eb) {
-        if (-not (ConvertTo-PlBool (Get-PlField $Before 'Enabled')) -and (ConvertTo-PlBool (Get-PlField $Desired 'Enabled'))) { return ('Re-enables a ' + $(if ($kind -eq 'Task') { 'scheduled task' } else { 'firewall rule' }) + ' that was disabled.') }
+        $on = ConvertTo-PlBool (Get-PlField $Before 'Enabled')
+        $to = ConvertTo-PlBool (Get-PlField $Desired 'Enabled')
+        if ($kind -eq 'Task') {
+            if (-not $on -and $to) { return 'Re-enables a scheduled task that was disabled.' }
+            return ''
+        }
+        if ($on -eq $to) { return '' }
+        # 1.32.0: a rule that blocks protects while it is on, so for one the direction is the other way round.
+        $blocks = Test-PlFwRuleBlocks -Name ([string](Get-PlField $Target 'name'))
+        if ($to -and -not $blocks) { return 'Re-enables a firewall rule that was disabled.' }
+        if ($on -and $blocks) { return 'Switches off a firewall rule that blocks connections.' }
+        return ''
+    }
+    # 1.32.0: what the PC records. A change file that switches a log or auditing off hides what comes after it
+    # (ATT&CK T1685.001), and until then its row started ticked, without a word.
+    if ($kind -eq 'EventLog' -and [string](Get-PlField $Target 'prop') -eq 'Enabled') {
+        if ((ConvertTo-PlBool (Get-PlField $Before 'Enabled')) -and -not (ConvertTo-PlBool (Get-PlField $Desired 'Enabled'))) { return 'Switches off an event log that records now.' }
+    }
+    if ($kind -eq 'Audit') {
+        $lost = @(Get-PlAuditLost -Before (Get-PlField $Before 'Value') -Desired (Get-PlField $Desired 'Value'))
+        if ($lost.Count -gt 0) { return ('Stops auditing the ' + ($lost -join ' and ') + ' events of this subcategory.') }
     }
     return ''
+}
+
+function Test-PlFwRuleBlocks {
+    <#
+    .SYNOPSIS
+        Returns $true when a firewall rule blocks connections. A rule that cannot be read counts as one that allows.
+    .PARAMETER Name
+        Firewall rule name (not the display name).
+    #>
+    param([string]$Name)
+    try {
+        $r = Get-PlExactFwRule -Name $Name
+        return ($null -ne $r -and [string]$r.Action -eq 'Block')
+    }
+    catch { return $false }
+}
+
+function Get-PlAuditLost {
+    <#
+    .SYNOPSIS
+        Names the events (success, failure) that an audit subcategory records before a change and not after it.
+    .PARAMETER Before
+        The setting now: 0 none, 1 success, 2 failure, 3 both.
+    .PARAMETER Desired
+        The setting the change writes, in the same numbers.
+    #>
+    param($Before, $Desired)
+    $was = ConvertTo-PlNumber $Before
+    $new = ConvertTo-PlNumber $Desired
+    if ($null -eq $was -or $null -eq $new) { return }
+    if (([int]$was -band 1) -and -not ([int]$new -band 1)) { 'success' }
+    if (([int]$was -band 2) -and -not ([int]$new -band 2)) { 'failure' }
 }
 
 function New-PlPlanItem {

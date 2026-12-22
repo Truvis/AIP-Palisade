@@ -193,8 +193,8 @@ $script:PlMainXaml = @'
               <DataGrid x:Name="GridTop" RowStyle="{StaticResource CheckRow}">
                 <DataGrid.Columns>
                   <DataGridTemplateColumn Header="Hardened" Width="70" MinWidth="70" SortMemberPath="SwitchOn" CellTemplate="{StaticResource SwitchCell}" ToolTipService.ToolTip="Ticked: every setting of the check has a value that passes. A click ticks or unticks the box and writes nothing: a frame marks the change, and Review and apply, in the bar at the bottom of the window, shows every ticked change in one review. Nothing is written until you click Apply there. A greyed box cannot be switched here; point at it to see why."/>
-                  <DataGridTextColumn Header="Status" Binding="{Binding Status}" Width="60" MinWidth="60"/>
-                  <DataGridTextColumn Header="Severity" Binding="{Binding Severity}" Width="65" MinWidth="65"/>
+                  <DataGridTextColumn Header="Status" Binding="{Binding Status}" SortMemberPath="StatusRank" Width="60" MinWidth="60"/>
+                  <DataGridTextColumn Header="Severity" Binding="{Binding Severity}" SortMemberPath="SevRank" Width="65" MinWidth="65"/>
                   <DataGridTextColumn Header="ID" Binding="{Binding Id}" Width="105" MinWidth="105"/>
                   <DataGridTextColumn Header="Check" Binding="{Binding Title}" Width="3*" MinWidth="160"/>
                   <DataGridTextColumn Header="Current" Binding="{Binding Current}" Width="2*" MinWidth="120"/>
@@ -238,8 +238,8 @@ $script:PlMainXaml = @'
           <DataGrid x:Name="GridChecks" Grid.Row="2" RowStyle="{StaticResource CheckRow}">
             <DataGrid.Columns>
               <DataGridTemplateColumn Header="Hardened" Width="70" MinWidth="70" SortMemberPath="SwitchOn" CellTemplate="{StaticResource SwitchCell}" ToolTipService.ToolTip="Ticked: every setting of the check has a value that passes. A click ticks or unticks the box and writes nothing: a frame marks the change, and Review and apply, in the bar at the bottom of the window, shows every ticked change in one review. Nothing is written until you click Apply there. A greyed box cannot be switched here; point at it to see why."/>
-              <DataGridTextColumn Header="Status" Binding="{Binding Status}" Width="62" MinWidth="62"/>
-              <DataGridTextColumn Header="Severity" Binding="{Binding Severity}" Width="62" MinWidth="62"/>
+              <DataGridTextColumn Header="Status" Binding="{Binding Status}" SortMemberPath="StatusRank" Width="62" MinWidth="62"/>
+              <DataGridTextColumn Header="Severity" Binding="{Binding Severity}" SortMemberPath="SevRank" Width="62" MinWidth="62"/>
               <DataGridTextColumn Header="ID" Binding="{Binding Id}" Width="105" MinWidth="105"/>
               <DataGridTextColumn Header="Check" Binding="{Binding Title}" Width="2*" MinWidth="180"/>
               <DataGridTextColumn Header="Current" Binding="{Binding Current}" Width="*" MinWidth="110"/>
@@ -281,8 +281,8 @@ $script:PlMainXaml = @'
             <DataGrid.Columns>
               <DataGridTemplateColumn Header="Hardened" Width="70" MinWidth="70" SortMemberPath="SwitchOn" CellTemplate="{StaticResource SwitchCell}" ToolTipService.ToolTip="Ticked: every setting of the check has a value that passes. A click ticks or unticks the box and writes nothing: a frame marks the change, and Review and apply, in the bar at the bottom of the window, shows every ticked change in one review. Nothing is written until you click Apply there. A greyed box cannot be switched here; point at it to see why."/>
               <DataGridTextColumn Header="Setting" Binding="{Binding Label}" Width="250" MinWidth="250"/>
-              <DataGridTextColumn Header="Status" Binding="{Binding Status}" Width="60" MinWidth="60"/>
-              <DataGridTextColumn Header="Severity" Binding="{Binding Severity}" Width="62" MinWidth="62"/>
+              <DataGridTextColumn Header="Status" Binding="{Binding Status}" SortMemberPath="StatusRank" Width="60" MinWidth="60"/>
+              <DataGridTextColumn Header="Severity" Binding="{Binding Severity}" SortMemberPath="SevRank" Width="62" MinWidth="62"/>
               <DataGridTextColumn Header="Current" Binding="{Binding Current}" Width="220" MinWidth="220"/>
               <DataGridTextColumn Header="Impact" Binding="{Binding Impact}" Width="72" MinWidth="72"/>
               <DataGridCheckBoxColumn Header="Needs restart" Binding="{Binding Reboot, Mode=OneWay}" Width="104" MinWidth="104" IsReadOnly="True" ElementStyle="{StaticResource PlGridCheck}" CellStyle="{StaticResource PlMarkCell}" ToolTipService.ToolTip="Read only: it reports something and cannot be clicked. A check mark means Windows must restart before this change takes full effect. Palisade never restarts the computer itself: after applying, it says when a restart is needed."/>
@@ -299,7 +299,7 @@ $script:PlMainXaml = @'
             <TextBox x:Name="TxtInvSearch" Width="180" Margin="0,4,12,4" VerticalContentAlignment="Center"/>
             <TextBlock Text="Kind" VerticalAlignment="Center" Margin="0,4,6,4"/>
             <ComboBox x:Name="CmbKind" ToolTip="Show only one kind of item, such as services, drivers, scheduled tasks or autostart entries." Width="120" Margin="0,4,12,4"/>
-            <CheckBox x:Name="ChkNonDefault" ToolTip="Hide items that ship with Windows and are expected to be there." Content="Not default Windows only" VerticalAlignment="Center" Margin="0,4,12,4" IsChecked="True"/>
+            <CheckBox x:Name="ChkNonDefault" ToolTip="Hide items that ship with Windows and are expected to be there. An item that a check reports is always listed." Content="Not default Windows only" VerticalAlignment="Center" Margin="0,4,12,4" IsChecked="True"/>
             <CheckBox x:Name="ChkFlagged" ToolTip="Show only items flagged with severity Low or higher." Content="Flagged only (Low and above)" VerticalAlignment="Center" Margin="0,4,12,4"/>
           </WrapPanel>
           <WrapPanel Grid.Row="1" Margin="0,0,0,8">
@@ -313,7 +313,7 @@ $script:PlMainXaml = @'
           </WrapPanel>
           <DataGrid x:Name="GridInv" Grid.Row="2" RowStyle="{StaticResource SevRow}">
             <DataGrid.Columns>
-              <DataGridTextColumn Header="Severity" Binding="{Binding Severity}" Width="62" MinWidth="62"/>
+              <DataGridTextColumn Header="Severity" Binding="{Binding Severity}" SortMemberPath="SevRank" Width="62" MinWidth="62"/>
               <DataGridTextColumn Header="Kind" Binding="{Binding Kind}" Width="85" MinWidth="85"/>
               <DataGridTextColumn Header="Name" Binding="{Binding Name}" Width="2*" MinWidth="150"/>
               <DataGridTextColumn Header="Origin" Binding="{Binding Origin}" Width="95" MinWidth="95"/>
@@ -392,7 +392,7 @@ $script:PlMainXaml = @'
           <WrapPanel Grid.Row="1" Margin="0,0,0,8">
             <Button x:Name="BtnSnapCompare" ToolTip="Compare this PC with a saved reference snapshot and list what differs. Read-only." AutomationProperties.Name="Compare with a reference..." Style="{StaticResource Primary}"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE8AB;"/><TextBlock Text="Compare with a reference..." VerticalAlignment="Center"/></StackPanel></Button>
             <Button x:Name="BtnSnapSave" ToolTip="Save this PC's settings and inventory as a reference snapshot. Read-only." AutomationProperties.Name="Save this PC as a reference..."><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE722;"/><TextBlock Text="Save this PC as a reference..." VerticalAlignment="Center"/></StackPanel></Button>
-            <Button x:Name="BtnSnapExport" ToolTip="Export the listed differences to a CSV file." AutomationProperties.Name="Export differences..."><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE74E;"/><TextBlock Text="Export differences..." VerticalAlignment="Center"/></StackPanel></Button>
+            <Button x:Name="BtnSnapExport" ToolTip="Save every difference of this comparison, also the ones a filter hides, as an HTML report with a CSV file next to it." AutomationProperties.Name="Export differences..."><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE74E;"/><TextBlock Text="Export differences..." VerticalAlignment="Center"/></StackPanel></Button>
             <TextBlock Style="{StaticResource Hint}" Text="A double-click or Enter on a difference opens the check that writes that setting."/>
           </WrapPanel>
           <TextBlock x:Name="TxtSnap" Grid.Row="2" TextWrapping="Wrap" Margin="0,0,0,8" Foreground="{DynamicResource Pl.Muted}"
@@ -926,6 +926,8 @@ function Complete-PlJob {
     $script:Ui.C.BtnStop.Visibility = 'Collapsed'
     # A task that died outside its own error handling may have left the runspace half-initialized.
     if ($broken) { Reset-PlWorkerRunspace }
+    # Ended without a word: neither ScanDone, Stopped nor Error came, so the rows are those of a part of a scan.
+    if ($broken -and [string]$j.Name -eq 'Scan' -and $script:Ui.ScanOpen) { Restore-PlScanView }
     $script:Ui.Job = $null
     $text = ('Ready. Last task: {0} ({1:N0}s)' -f $j.Name, ((Get-Date) - $j.Started).TotalSeconds)
     # A task that ended outside its own error handling showed no message of its own: do not let it read as done.
@@ -950,7 +952,9 @@ function Invoke-PlUiTick {
         $q = $script:Ui.Sync['Queue']
         $msg = $null
         $n = 0
-        while ($n -lt 400 -and $q.TryDequeue([ref]$msg)) {
+        # The window draws and takes input between two ticks, so a tick with much to do leaves the rest to the next.
+        $sw = [System.Diagnostics.Stopwatch]::StartNew()
+        while ($n -lt 400 -and $sw.ElapsedMilliseconds -lt 60 -and $q.TryDequeue([ref]$msg)) {
             $n++
             try { Invoke-PlUiMessage -Message $msg } catch { Write-PlLog ('UI message error (' + $msg.Type + '): ' + $_.Exception.Message) 'Error' }
         }
@@ -958,7 +962,9 @@ function Invoke-PlUiTick {
         if ($null -ne $script:Ui.Job -and $script:Ui.Job.Handle.IsCompleted -and $q.IsEmpty) { Complete-PlJob }
         # A details window is modal: a review opened over it would be owned by a window that cannot take input.
         if (-not $script:Ui.Busy -and -not $script:Ui.ItemOpen) {
-            if ($null -ne $script:Ui.PendingPlan) {
+            # The same holds for About and Export report: the review waits until they are closed.
+            if ($null -ne $script:Ui.PendingPlan -and ($script:Ui.AboutOpen -or $script:Ui.ReportOpen)) { }
+            elseif ($null -ne $script:Ui.PendingPlan) {
                 $p = $script:Ui.PendingPlan
                 $script:Ui.PendingPlan = $null
                 $script:Ui.Timer.Stop()
@@ -1032,7 +1038,10 @@ function Invoke-PlUiMessage {
             if ($t) { $c.TxtStatus.Text = $t }
         }
         'CheckResult' { Set-PlRowSwitch -Row $d; $script:Ui.Results.Add($d) }
-        'Inventory' { Set-PlInventoryView -Items @($d) }
+        'Inventory' {
+            Set-PlInventoryView -Items @($d)
+            $script:Ui.InvShown = $true
+        }
         'InventoryPart' {
             # A re-check read some parts of the inventory again: replace those parts, keep the rest.
             $parts = @($d.Collectors)
@@ -1046,15 +1055,7 @@ function Invoke-PlUiMessage {
         'Rechecked' { Update-PlResults -Results @($d) }
         'Stopped' {
             # A scan stopped part-way: the last complete scan is shown again, or nothing when there was none.
-            if ([string]$d.Job -eq 'Scan') {
-                if ($null -ne $script:Ui.LastScan) { Complete-PlScanView -Scan $script:Ui.LastScan }
-                else {
-                    Set-PlResultsView -Items @()
-                    Set-PlInventoryView -Items @()
-                    Update-PlOverview
-                    Update-PlToggles
-                }
-            }
+            if ([string]$d.Job -eq 'Scan') { Restore-PlScanView }
             # The note is what the status bar says when the task is done (Complete-PlJob).
             $script:Ui.QuickNote = [string]$d.Text
             $c.TxtStatus.Text = [string]$d.Text
@@ -1073,6 +1074,12 @@ function Invoke-PlUiMessage {
         'Error' {
             Add-PlLogLine -Line ('ERROR ' + [string]$d)
             Update-PlLogView
+            # A scan that failed is no scan: the rows it had read would otherwise take the place of the last
+            # complete one, in the window and in an exported report, at the next re-check.
+            if ($null -ne $script:Ui.Job -and [string]$script:Ui.Job.Name -eq 'Scan') {
+                Restore-PlScanView
+                $script:Ui.QuickNote = 'The scan failed and did not finish. The Log tab has the reason.'
+            }
             [void](Show-PlMessage -Text ([string]$d) -Title 'Palisade task failed' -Icon 'Error')
         }
     }
@@ -1247,7 +1254,8 @@ function Test-PlInvFilter {
     }
     $k = [string]$c.CmbKind.SelectedItem
     if ($k -and $k -ne 'All' -and $Item.Kind -ne $k) { return $false }
-    if ($c.ChkNonDefault.IsChecked -and -not $Item.NonDefault) { return $false }
+    # What a check reports is shown, also when it is a part of Windows: the count on the Overview tab includes it.
+    if ($c.ChkNonDefault.IsChecked -and -not $Item.NonDefault -and -not $Item.FindingText) { return $false }
     if ($c.ChkFlagged.IsChecked -and $Item.SevRank -lt 2) { return $false }
     return $true
 }
@@ -1647,6 +1655,9 @@ function Update-PlToggles {
             SwitchTip  = [string](Get-PlField $r 'SwitchTip' '')
             Status     = $r.Status
             Severity   = $r.Severity
+            # What the columns Status and Severity sort by: their text would put Critical between High and Low.
+            StatusRank = $r.StatusRank
+            SevRank    = $r.SevRank
             Current    = $r.Current
             Impact     = $r.Impact
             ImpactNote = $r.ImpactNote
@@ -1670,6 +1681,46 @@ function Update-PlToggles {
     Update-PlTickBar
 }
 
+function Restore-PlScanView {
+    <#
+    .SYNOPSIS
+        Shows the last complete scan again, or nothing when there was none, after a scan that did not end (1.32.0).
+    .DESCRIPTION
+        For a scan that was stopped or failed. The inventory is the one the window showed when that scan started,
+        with the parts that re-checks had read again.
+    #>
+    $script:Ui.ScanOpen = $false
+    $script:Ui.InvShown = $false
+    $kept = @(@($script:Ui.InvKept) | Where-Object { $null -ne $_ })
+    if ($null -ne $script:Ui.LastScan) {
+        # Boxes ticked or unticked while the scan ran are not in these rows yet.
+        foreach ($r in @($script:Ui.LastScan.Results)) { if ($null -ne $r) { Set-PlRowTick -Row $r -Id ([string]$r.Id) } }
+        Complete-PlScanView -Scan $script:Ui.LastScan
+        if ($null -eq $script:Ui.LastScan.Inventory) { Set-PlInventoryView -Items $kept; Update-PlOverview }
+        return
+    }
+    Set-PlResultsView -Items @()
+    Set-PlInventoryView -Items $kept
+    Update-PlOverview
+    Update-PlToggles
+}
+
+function Get-PlInvRowTarget {
+    <#
+    .SYNOPSIS
+        Returns what tells two inventory rows with the same name and location apart: the command, and the key of
+        what their first action changes (1.32.0).
+    .DESCRIPTION
+        Windows makes two firewall rules of one name for a program, one for TCP and one for UDP.
+    .PARAMETER Item
+        The inventory row.
+    #>
+    param($Item)
+    $key = ''
+    foreach ($a in @($Item.Actions)) { if ($null -ne $a) { $key = [string](Get-PlTargetKey (Get-PlField $a 'Target')); break } }
+    return ([string]$Item.Command + '|' + $key)
+}
+
 function Set-PlInventoryView {
     <#
     .SYNOPSIS
@@ -1686,10 +1737,31 @@ function Set-PlInventoryView {
     $sorted = @($Items | Sort-Object -Property @{ Expression = 'SevRank'; Descending = $true }, 'Kind', 'Name')
     $script:Ui.InvView = [System.Windows.Data.CollectionViewSource]::GetDefaultView($sorted)
     $script:Ui.InvView.Filter = [Predicate[object]]{ param($o) Test-PlInvFilter -Item $o }
+    # The kind and the rows the person was working with stay chosen after a re-check read some parts again.
+    $kind = [string]$c.CmbKind.SelectedItem
+    $had = (New-PlMap)
+    foreach ($x in @($c.GridInv.SelectedItems)) {
+        if ($null -eq $x) { continue }
+        $k = '{0}|{1}|{2}' -f $x.Kind, $x.Name, $x.Location
+        if (-not $had.ContainsKey($k)) { $had[$k] = New-Object System.Collections.Generic.List[string] }
+        $had[$k].Add((Get-PlInvRowTarget -Item $x))
+    }
     $c.GridInv.ItemsSource = $script:Ui.InvView
     $kinds = @('All') + @($Items | ForEach-Object { $_.Kind } | Sort-Object -Unique)
     $c.CmbKind.ItemsSource = $kinds
-    $c.CmbKind.SelectedIndex = 0
+    $at = 0
+    for ($i = 1; $i -lt $kinds.Count; $i++) { if ([string]$kinds[$i] -eq $kind) { $at = $i } }
+    $c.CmbKind.SelectedIndex = $at
+    # A few rows only: each one added reads its details, and a whole list was not picked by hand.
+    if ($had.Count -eq 0 -or $had.Count -gt 200) { return }
+    try {
+        foreach ($x in $sorted) {
+            $k = '{0}|{1}|{2}' -f $x.Kind, $x.Name, $x.Location
+            if (-not $had.ContainsKey($k) -or -not $had[$k].Contains((Get-PlInvRowTarget -Item $x))) { continue }
+            if ($c.GridInv.Items.Contains($x)) { [void]$c.GridInv.SelectedItems.Add($x) }
+        }
+    }
+    catch { Write-PlLog ('Could not select the inventory rows again: ' + $_.Exception.Message) 'Warn' }
 }
 
 function Set-PlResultsView {
@@ -1724,14 +1796,18 @@ function Complete-PlScanView {
     #>
     param($Scan)
     $script:Ui.LastScan = $Scan
+    $script:Ui.ScanOpen = $false
     $sorted = @($Scan.Results | Sort-Object -Property 'StatusRank', @{ Expression = 'SevRank'; Descending = $true }, 'Id')
     Set-PlResultsView -Items $sorted
-    if ($null -ne $Scan.Inventory) { Set-PlInventoryView -Items @($Scan.Inventory) }
+    # The list is there already when this scan sent it on its own a moment ago.
+    if ($null -ne $Scan.Inventory -and -not $script:Ui.InvShown) { Set-PlInventoryView -Items @($Scan.Inventory) }
+    $script:Ui.InvShown = $false
     Update-PlOverview
     Update-PlToggles
     Update-PlProfileList
     $cnt = Get-PlScanCounts -Results $Scan.Results
     $script:Ui.C.TxtStatus.Text = ('Scan complete: {0} fail, {1} warn, {2} pass. Posture score {3}.' -f $cnt['Fail'], $cnt['Warn'], $cnt['Pass'], $Scan.Score)
+    if ($null -eq $Scan.Inventory -and @($script:Ui.Inventory).Count -gt 0) { $script:Ui.C.TxtStatus.Text += ' The inventory was left out: the Running & persistence tab still shows an earlier one.' }
 }
 
 function Update-PlResults {
@@ -1998,15 +2074,25 @@ function Complete-PlApplyView {
     $s = $Data.Summary
     $quick = [string](Get-PlField $Data 'Quick' '')
     $items = @($Data.Items)
-    foreach ($it in $items) {
-        if ($it.Action -ne 'Inventory' -or $it.Status -notin @('Applied', 'NotEffective')) { continue }
+    $done = @($items | Where-Object { $_.Action -eq 'Inventory' -and $_.Status -in @('Applied', 'NotEffective') })
+    if ($done.Count -gt 0) {
+        # The key of every action, worked out once: per change it took seconds with a few hundred of them.
+        $byKey = (New-PlMap)
         foreach ($inv in @($script:Ui.Inventory)) {
+            if ($null -eq $inv) { continue }
             foreach ($a in @($inv.Actions)) {
-                if ((Get-PlTargetKey $a.Target) -eq $it.Key) { $inv.State = ('Changed: ' + $it.VerifiedText + ' (rescan or re-check to refresh)') }
+                if ($null -eq $a) { continue }
+                $k = [string](Get-PlTargetKey $a.Target)
+                if (-not $byKey.ContainsKey($k)) { $byKey[$k] = New-Object System.Collections.Generic.List[object] }
+                $byKey[$k].Add($inv)
             }
         }
+        foreach ($it in $done) {
+            if (-not $byKey.ContainsKey([string]$it.Key)) { continue }
+            foreach ($inv in $byKey[[string]$it.Key]) { $inv.State = ('Changed: ' + $it.VerifiedText + ' (rescan or re-check to refresh)') }
+        }
+        if ($null -ne $script:Ui.InvView) { $script:Ui.InvView.Refresh() }
     }
-    if ($null -ne $script:Ui.InvView) { $script:Ui.InvView.Refresh() }
     Update-PlJournalView -Path $script:Pl.JournalPath
     $ids = @(@($Data.RecheckIds) | Where-Object { $_ } | Where-Object { $null -ne (Get-PlCheckById $_) -and [string](Get-PlField (Get-PlCheckById $_) 'stage' '') -ne 'Post' })
     if ($ids.Count -gt 0) { [void]$script:Ui.PendingJobs.Add(@{ Job = 'Recheck'; Args = @{ CheckIds = $ids }; Status = 'Re-checking changed settings...' }) }
@@ -2312,6 +2398,30 @@ function Get-PlAbsentRoutes {
     return $out
 }
 
+function Get-PlSettingsHandlerRefusal {
+    <#
+    .SYNOPSIS
+        Says why a Settings page is not opened from here, or '' when it can be (1.32.0).
+    .DESCRIPTION
+        A program without administrator rights can register its own command for ms-settings: links under
+        HKCU\Software\Classes, and Windows would run that command with the rights of the window that opens the link
+        (T1548.002, T1546.001). Windows has no such key there, so any is a reason not to open the link from an
+        elevated window. The key is read in the hive of the account this process runs as, which is the one Windows
+        uses for it, and not in that of the person whose settings Palisade reads.
+    .PARAMETER Hive
+        The registry key to look in; the current user of this process when not given (for the tests).
+    #>
+    param($Hive)
+    try {
+        if ($null -eq $Hive) { $Hive = [Microsoft.Win32.Registry]::CurrentUser }
+        $k = $Hive.OpenSubKey('Software\Classes\ms-settings')
+        if ($null -eq $k) { return '' }
+        $k.Close()
+        return 'The page was not opened: the account Palisade runs as has a command of its own for ms-settings links, in HKCU\Software\Classes\ms-settings. Windows does not set one, and it would run with administrator rights. Look at that key first; the page can be opened from the Start menu.'
+    }
+    catch { return ('The page was not opened: it could not be checked what ms-settings links start here ({0}). Open it from the Start menu.' -f $_.Exception.Message) }
+}
+
 function Start-PlRoute {
     <#
     .SYNOPSIS
@@ -2323,7 +2433,13 @@ function Start-PlRoute {
     param([string]$Target)
     if (($Target -cmatch '\.(?:msc|exe)$') -and ($script:PlRouteTools -cnotcontains $Target)) { throw "Unknown route '$Target'." }
     Write-PlLog ('Opening ' + $Target)
-    if ($Target -cmatch '^ms-settings:[a-z-]+$') { Start-Process -FilePath $Target; return }
+    if ($Target -cmatch '^ms-settings:[a-z-]+$') {
+        $why = ''
+        if ($script:Pl.IsAdmin) { $why = Get-PlSettingsHandlerRefusal }
+        if ($why) { Write-PlLog $why 'Warn'; [void](Show-PlMessage -Text $why -Icon 'Warning'); return }
+        Start-Process -FilePath $Target
+        return
+    }
     if ($Target -cmatch '^control:(Microsoft\.[A-Za-z]+)$') {
         Start-Process -FilePath (Get-PlSystemTool 'control.exe') -ArgumentList @('/name', [string]$Matches[1])
         return
@@ -2383,8 +2499,12 @@ function Open-PlBatchReport {
     $short = ([string]$Batch.Batch) -replace '[^0-9A-Za-z]', ''
     if ($short.Length -gt 8) { $short = $short.Substring(0, 8) }
     if (-not $short) { $short = 'batch' }
-    $f = @(Get-ChildItem -LiteralPath $script:Pl.ReportDir -Filter ('changes-*-' + $short + '.html') -ErrorAction SilentlyContinue | Select-Object -First 1)
-    if ($f.Count -gt 0) { Start-Process -FilePath $f[0].FullName; return }
+    # The report written with a change is that of this PC's journal only: a change file may name the same batch
+    # with other entries. A view written here before is written again, because its entries may differ too.
+    if ([string]$script:Ui.JournalSource -eq [string]$script:Pl.JournalPath) {
+        $f = @(Get-ChildItem -LiteralPath $script:Pl.ReportDir -Filter ('changes-*-' + $short + '.html') -ErrorAction SilentlyContinue | Where-Object { $_.Name -match ('^changes-[0-9][0-9-]*-' + $short + '\.html$') } | Select-Object -First 1)
+        if ($f.Count -gt 0) { Start-Process -FilePath $f[0].FullName; return }
+    }
     $tmp = Join-Path $script:Pl.ReportDir ('changes-view-' + $short + '.html')
     New-PlChangeReport -Records @($Batch.Records) -Path $tmp -Title 'Palisade change report'
     Start-Process -FilePath $tmp
@@ -2916,7 +3036,13 @@ function New-PlReportWindow {
                 $dlg.InitialDirectory = $script:Pl.ReportDir
                 $win = [System.Windows.Window]::GetWindow($this)
                 if (-not $dlg.ShowDialog($win)) { return }
-                $script:Ui.ReportBase = [System.IO.Path]::ChangeExtension($dlg.FileName, $null).TrimEnd('.')
+                $base = [System.IO.Path]::ChangeExtension($dlg.FileName, $null).TrimEnd('.')
+                $all = @(foreach ($f in @($ch.Formats)) {
+                        $base + $script:PlReportFormats[[string]$f]
+                        if ([string]$f -eq 'Csv') { $base + '-inventory.csv'; $base + '-auditpolicy.csv' }
+                    })
+                if (-not (Confirm-PlOverwrite -Paths $all -Chosen $dlg.FileName)) { return }
+                $script:Ui.ReportBase = $base
                 $win.DialogResult = $true
             }
             catch { Show-PlError $_ }
@@ -2924,6 +3050,25 @@ function New-PlReportWindow {
     Update-PlReportWindowState -C $rc
     $win.Add_ContentRendered({ try { [void]$this.FindName('BtnReportSave').Focus() } catch { } })
     return @{ Window = $win; C = $rc }
+}
+
+function Confirm-PlOverwrite {
+    <#
+    .SYNOPSIS
+        Asks before files are replaced that the Save dialog did not ask about; returns $true to go on (1.32.0).
+    .DESCRIPTION
+        One export writes several files next to each other, and the dialog of Windows asks about the one that was
+        chosen in it. Without files to replace nothing is asked.
+    .PARAMETER Paths
+        The files the export writes.
+    .PARAMETER Chosen
+        The file chosen in the dialog.
+    #>
+    param([string[]]$Paths, [string]$Chosen)
+    $there = @($Paths | Where-Object { $_ -and -not [string]::Equals($_, $Chosen, [StringComparison]::OrdinalIgnoreCase) -and (Test-Path -LiteralPath $_ -PathType Leaf) } | ForEach-Object { [System.IO.Path]::GetFileName($_) })
+    if ($there.Count -eq 0) { return $true }
+    $ans = Show-PlMessage -Text ("These files next to it are replaced as well:`r`n`r`n" + ($there -join "`r`n") + "`r`n`r`nGo on?") -Title 'Replace files' -Buttons 'YesNo' -Icon 'Warning' -Default 'No'
+    return ([string]$ans -eq 'Yes')
 }
 
 function Get-PlReportToOpen {
@@ -2962,7 +3107,9 @@ function Show-PlReportWindow {
     $script:Ui.C.TxtStatus.Text = ('Report written: ' + (@($written | ForEach-Object { [System.IO.Path]::GetFileName($_) }) -join ', '))
     if ($ch.Open) {
         $open = Get-PlReportToOpen -Paths $written
-        if ([System.IO.Path]::GetExtension($open) -in @('.html', '.txt')) { Start-Process -FilePath $open }
+        $ext = [System.IO.Path]::GetExtension($open)
+        if ($ext -eq '.html') { Start-Process -FilePath $open }
+        elseif ($ext -eq '.txt') { Start-Process -FilePath (Join-Path $env:SystemRoot 'notepad.exe') -ArgumentList ('"' + $open + '"') }
         elseif ($open) { Start-Process -FilePath (Join-Path $env:SystemRoot 'explorer.exe') -ArgumentList ('/select,"' + $open + '"') }
     }
 }
@@ -3158,6 +3305,9 @@ function Register-PlUiActions {
     $A = (New-PlMap)
     $A['BtnScan'] = {
         if ($script:Ui.Busy) { $script:Ui.C.TxtStatus.Text = $script:PlBusyWhy; return }
+        $script:Ui.InvKept = $script:Ui.Inventory
+        $script:Ui.InvShown = $false
+        $script:Ui.ScanOpen = $true
         $script:Ui.Results.Clear()
         Start-PlJob -Job 'Scan' -JobArgs @{ SkipInventory = [bool]$script:Ui.C.ChkSkipInv.IsChecked } -Status 'Scanning...'
     }
@@ -3252,6 +3402,7 @@ function Register-PlUiActions {
         $dlg.InitialDirectory = $script:Pl.ReportDir
         if (-not $dlg.ShowDialog()) { return }
         $base = [System.IO.Path]::ChangeExtension($dlg.FileName, $null).TrimEnd('.')
+        if (-not (Confirm-PlOverwrite -Paths @(($base + '.html'), ($base + '.csv')) -Chosen $dlg.FileName)) { return }
         Export-PlDriftReport -Rows $rows -Summary $script:Ui.DriftSummary -BasePath $base
         Write-PlLog ('Differences exported: ' + $base + '.html/.csv')
         Start-Process -FilePath ($base + '.html')
@@ -3326,8 +3477,9 @@ function Register-PlUiActions {
         $dlg.Filter = 'Palisade change file (*.jsonl)|*.jsonl'
         $dlg.FileName = ('Palisade-changes-{0}-{1}.jsonl' -f $env:COMPUTERNAME, (Get-Date -Format 'yyyyMMdd-HHmm'))
         if (-not $dlg.ShowDialog()) { return }
-        Export-PlJournalSlice -Records $recs -Path $dlg.FileName
         $base = [System.IO.Path]::ChangeExtension($dlg.FileName, $null).TrimEnd('.')
+        if (-not (Confirm-PlOverwrite -Paths @(($base + '.html'), ($base + '.csv')) -Chosen $dlg.FileName)) { return }
+        Export-PlJournalSlice -Records $recs -Path $dlg.FileName
         New-PlChangeReport -Records $recs -Path ($base + '.html') -Title 'Palisade change report (export)'
         Export-PlChangeCsv -Records $recs -Path ($base + '.csv')
         Write-PlLog ('Exported {0} journal entries to {1}' -f $recs.Count, $dlg.FileName)
@@ -3544,7 +3696,7 @@ function New-PlMainWindow {
     $script:Ui = @{
         Window = $w.Window; C = $w.C; Sync = $sync; Job = $null; Busy = $false; PendingPlan = $null
         PendingJobs = (New-Object System.Collections.ArrayList); Results = (New-Object 'System.Collections.ObjectModel.ObservableCollection[object]')
-        Inventory = @(); InvView = $null; CheckView = $null; ToggleRows = @(); ToggleView = $null; LastScan = $null; Journal = $null; JournalSource = ''; Actions = (New-PlMap); Started = $false; Timer = $null; InTick = $false
+        Inventory = @(); InvKept = @(); InvShown = $false; ScanOpen = $false; InvView = $null; CheckView = $null; ToggleRows = @(); ToggleView = $null; LastScan = $null; Journal = $null; JournalSource = ''; Actions = (New-PlMap); Started = $false; Timer = $null; InTick = $false
         WorkerRs = $null; CheckSearchTimer = $null; InvSearchTimer = $null; LogBuffer = (New-Object System.Text.StringBuilder); LogLines = 0
         Drift = @(); DriftView = $null; DriftSummary = ''; DriftSearchTimer = $null; ExtraProfiles = $null
         ItemOpen = $false; ItemChoice = $null; ItemText = ''; MenuRow = $null; MenuMouse = $false; AboutOpen = $false; AboutText = ''; QuickNote = ''

@@ -66,7 +66,10 @@ EXTRA_TYPES = {
 # Values whose members no table describes: PowerShell's own objects, and COM objects.
 PS_ROOTS = {'host', 'executioncontext', 'pscmdlet', 'myinvocation', 'psboundparameters', 'error', 'psversiontable', 'input', 'args', 'matches', 'this'}
 DICTS = {'System.Collections.Hashtable', 'System.Collections.Specialized.OrderedDictionary', 'System.Collections.Generic.Dictionary', 'System.Collections.IDictionary'}
-EXTRA_STATIC = {}
+EXTRA_STATIC = {
+    ('System.IO.Directory', 'createdirectory'): 'Directory.CreateDirectory(String, DirectorySecurity), .NET Framework only, called in New-PlProtectedDirectory in Windows PowerShell '
+                                                '5.1 [VERIFIED: https://learn.microsoft.com/en-us/dotnet/api/system.io.directory.createdirectory?view=netframework-4.8.1, 2026-12-22]',
+}
 EXTRA_INSTANCE = {}
 # Methods of libraries that are not in the tables, each called on a value the code has tested for that type first.
 EXTRA_METHODS = {

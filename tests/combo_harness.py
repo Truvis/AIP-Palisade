@@ -301,6 +301,26 @@ def effective_value(t, s, os):
     return f(s, 'Value')
 
 
+def flag_list_meets(value, wanted):
+    """Test-PlFlagListMeets: every wanted name=value is there, in any order; more flags are allowed."""
+    have = {}
+    for part in value.split(','):
+        f = part.split('=')
+        if len(f) != 2:
+            if part.strip():
+                return False
+            continue
+        k, v = f[0].strip().casefold(), f[1].strip().casefold()
+        if have.get(k, v) != v:
+            return False
+        have[k] = v
+    for part in wanted.split(','):
+        m = re.match(r'^\s*([A-Za-z]+)\s*=\s*([0-9]+)\s*$', part)
+        if not m or have.get(m.group(1).casefold()) != m.group(2):
+            return False
+    return True
+
+
 def target_pass(t, s, os, fns):
     k = t['kind']
     ex = bool(f(s, 'Exists', False))
@@ -338,10 +358,13 @@ def target_pass(t, s, os, fns):
         passed = any(value_equal(value, o) for o in ok)
     elif cmp == 'eqns':
         passed = re.sub(r'\s', '', ps_str(value)).casefold() == re.sub(r'\s', '', ps_str(rec)).casefold()
+        passed = passed or flag_list_meets(re.sub(r'\s', '', ps_str(value)), re.sub(r'\s', '', ps_str(rec)))
     elif cmp in ('ge', 'le', 'range'):
         n = to_number(value)
         if n is not None:
             if cmp == 'ge':
+                if k == 'SecPol' and t.get('key') == 'LockoutDuration' and n <= 0:
+                    n = 100000   # until an administrator unlocks it, longer than any number of minutes
                 passed = n >= to_number(ok[0] if ok else rec)
             elif cmp == 'le':
                 passed = n <= to_number(ok[0] if ok else rec)

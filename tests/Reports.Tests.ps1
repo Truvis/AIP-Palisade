@@ -224,8 +224,10 @@ Describe 'A report of some parts holds those parts only' {
         ($rows | Where-Object Subcategory -eq 'Process Creation').Setting | Should -Be 'No auditing'
     }
     It 'escapes text for Markdown so that it cannot become a link, HTML, emphasis or a column' {
-        ConvertTo-PlMdText 'a|b [x](http://e) <img src=x> *b* _i_ `c` # ! ~ \' | Should -BeExactly 'a\|b \[x\](http://e) &lt;img src=x&gt; \*b\* \_i\_ \`c\` \# \! \~ \\'
+        ConvertTo-PlMdText 'a|b [x](http://e) <img src=x> *b* _i_ `c` # ! ~ \' | Should -BeExactly 'a\|b \[x\](http&#58;//e) &lt;img src=x&gt; \*b\* \_i\_ \`c\` \# \! \~ \\'
         ConvertTo-PlMdText "one`r`ntwo" | Should -BeExactly 'one<br>two'
+        ConvertTo-PlMdText "one`rtwo`nthree" | Should -BeExactly 'one<br>two<br>three'
+        ConvertTo-PlMdText 'see WWW.evil.example or https://evil.example/a' | Should -BeExactly 'see WWW&#46;evil.example or https&#58;//evil.example/a'
         ConvertTo-PlMdText ('a' + [char]0x202E + 'b') | Should -BeExactly 'a&lt;U+202E&gt;b'
         ConvertTo-PlMdText $null | Should -BeExactly ''
         ConvertTo-PlMdText 'AT&T' | Should -BeExactly 'AT&amp;T'

@@ -334,6 +334,9 @@ function Get-PlRegValues {
         Emits @{ Name; Type; Data (raw); Expanded } for every value under a key. Text and DWORD values, most of
         what a key holds, are converted here as ConvertTo-PlRegData converts them, without a call for each: the
         Persistence part reads some 16,000 values, and a call costs about 0.1 ms in Windows PowerShell 5.1.
+        A value whose data does not fit its type (a REG_DWORD of three bytes, which any program can write in a key
+        of its own user) is listed as Unknown with its bytes, and the values after it are read as always. Before
+        1.32.0 it ended the list, so one such value hid every later entry of a Run key.
     .PARAMETER Path
         Registry key path.
     #>
@@ -347,8 +350,17 @@ function Get-PlRegValues {
                 $raw = $h.Key.GetValue($n, $null, [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
                 $exp = $h.Key.GetValue($n, $null)
                 if ($kind -eq 'String' -or $kind -eq 'ExpandString') { $data = [string]$raw }
-                elseif ($kind -eq 'DWord') { $data = [int]$raw }
-                else { $data = ConvertTo-PlRegData -Type $kind -Data $raw }
+                elseif ($kind -eq 'DWord' -and $raw -is [int]) { $data = $raw }
+                else {
+                    try { $data = ConvertTo-PlRegData -Type $kind -Data $raw }
+                    catch {
+                        # The key counts as not fully read, so a check that found nothing in it does not pass.
+                        Add-PlRegUnread -Path $Path -ErrorRecord $_
+                        $kind = 'Unknown'
+                        if ($raw -is [byte[]]) { $data = [Convert]::ToBase64String($raw) } else { $data = [string]$raw }
+                        $exp = $data
+                    }
+                }
                 [pscustomobject]@{ Name = $n; Type = $kind; Data = $data; Expanded = $exp }
             }
         }
@@ -382,9 +394,9 @@ function Format-PlRegState {
         Hide the data, for values such as passwords.
     #>
     param($State, [switch]$Sensitive)
-    if ($null -eq $State -or -not [bool](Get-PlField $State 'Exists' $false)) { return '(not set)' }
+    if ($null -eq $State -or -not [bool]$State.Exists) { return '(not set)' }
     if ($Sensitive) { return '(set - value hidden)' }
-    $type = [string](Get-PlField $State 'Type')
+    $type = [string]$State.Type
     $data = Get-PlField $State 'Data'
     # A sensitive value as the journal holds it: [long] would throw, and the restore plan then dropped the row
     # that says why it cannot be applied (R-37).

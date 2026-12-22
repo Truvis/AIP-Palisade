@@ -95,7 +95,7 @@ function Invoke-PlScan {
     }
     $counts = Get-PlScanCounts -Results $arr
     $secs = ($scan.Finished - $started).TotalSeconds
-    if (@($scan.Results).Count -eq 0) { Write-PlLog ('Scan finished in {0:N0}s: no checks, {1} inventory items' -f $secs, @($scan.Inventory).Count) }
+    if (@($scan.Results).Count -eq 0) { Write-PlLog ('Scan finished in {0:N0}s: no checks, {1} inventory items' -f $secs, @(@($scan.Inventory) | Where-Object { $null -ne $_ }).Count) }
     else { Write-PlLog ('Scan finished in {0:N0}s: {1} fail, {2} warn, {3} pass, score {4}' -f $secs, $counts['Fail'], $counts['Warn'], $counts['Pass'], $scan.Score) }
     return $scan
 }

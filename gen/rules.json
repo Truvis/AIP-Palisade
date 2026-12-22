@@ -1707,6 +1707,7 @@
   {
    "id": "hidden",
    "w": 15,
+   "stock": true,
    "ctx": "(?i)\\b(?:powershell|pwsh)(?:_ise)?(?:\\.exe)?\\b",
    "why": "Hidden PowerShell window",
    "re": "(?i)(?:^|\\s)[-/]w(?:i|in|ind|indo|indow|indows|indowst|indowsty|indowstyl|indowstyle)?\\s+[\"\\']?(?:h|hi|hid|hidd|hidde|hidden|1)\\b"
@@ -1714,6 +1715,7 @@
   {
    "id": "bypass",
    "w": 10,
+   "stock": true,
    "ctx": "(?i)\\b(?:powershell|pwsh)(?:_ise)?(?:\\.exe)?\\b",
    "why": "Execution policy bypass",
    "re": "(?i)(?:^|\\s)[-/](?:ep|ex|exe|exec|execu|execut|executi|executio|execution|executionp|executionpo|executionpol|executionpoli|executionpolic|executionpolicy)\\s+[\"\\']?(?:bypass|unrestricted)\\b"
@@ -1722,7 +1724,7 @@
    "id": "cradle",
    "w": 30,
    "why": "Download cradle",
-   "re": "(?i)(?:downloadstring|downloadfile|downloaddata|net\\.webclient|invoke-webrequest|invoke-restmethod|start-bitstransfer|\\biwr\\s|\\birm\\s|bitsadmin(?:\\.exe)?\\s+/transfer|certutil(?:\\.exe)?\\s.*-urlcache|certutil(?:\\.exe)?\\s.*-verifyctl|curl(?:\\.exe)?\\s.*https?://|wget(?:\\.exe)?\\s.*https?://)"
+   "re": "(?i)(?:downloadstring|downloadfile|downloaddata|net\\.webclient|invoke-webrequest|invoke-restmethod|start-bitstransfer|\\biwr\\s|\\birm\\s|bitsadmin(?:\\.exe)?[\"\\']?\\s+/transfer|certutil(?:\\.exe)?[\"\\']?\\s.*[-/](?:urlcache|verifyctl)|curl(?:\\.exe)?[\"\\']?\\s.*https?://|wget(?:\\.exe)?[\"\\']?\\s.*https?://)"
   },
   {
    "id": "iex",
@@ -1734,7 +1736,7 @@
    "id": "proxyexec",
    "w": 40,
    "why": "Signed-binary proxy execution (mshta / regsvr32 / rundll32)",
-   "re": "(?i)(?:\\bmshta(?:\\.exe)?\\s+[\"\\']?(?:https?|ftp|javascript|vbscript):|\\bregsvr32(?:\\.exe)?\\s.*/i:\\s*[\"\\']?(?:https?|ftp)|scrobj\\.dll|\\brundll32(?:\\.exe)?\\s.*javascript:|mshtml(?:\\.dll)?\\s*,\\s*runhtmlapplication)"
+   "re": "(?i)(?:\\bmshta(?:\\.exe)?[\"\\']?\\s+[\"\\']?(?:https?|ftp|javascript|vbscript):|\\bregsvr32(?:\\.exe)?[\"\\']?\\s.*/i:\\s*[\"\\']?(?:https?|ftp)|scrobj\\.dll|\\brundll32(?:\\.exe)?[\"\\']?\\s.*javascript:|mshtml(?:\\.dll)?\\s*,\\s*runhtmlapplication)"
   },
   {
    "id": "b64",
@@ -1758,7 +1760,7 @@
    "id": "recovery",
    "w": 45,
    "why": "Recovery inhibition (shadow copy / backup deletion)",
-   "re": "(?i)(?:vssadmin(?:\\.exe)?\\s+(?:delete\\s+shadows|resize\\s+shadowstorage)|wbadmin(?:\\.exe)?\\s+delete|bcdedit(?:\\.exe)?\\s.*(?:recoveryenabled\\s+no|bootstatuspolicy\\s+ignoreallfailures)|wmic(?:\\.exe)?\\s+shadowcopy\\s+delete|win32_shadowcopy)"
+   "re": "(?i)(?:vssadmin(?:\\.exe)?[\"\\']?\\s+(?:delete\\s+shadows|resize\\s+shadowstorage)|wbadmin(?:\\.exe)?[\"\\']?\\s+delete|bcdedit(?:\\.exe)?[\"\\']?\\s.*(?:recoveryenabled\\s+no|bootstatuspolicy\\s+ignoreallfailures)|wmic(?:\\.exe)?[\"\\']?\\s+shadowcopy\\s+delete|win32_shadowcopy)"
   },
   {
    "id": "envsub",
@@ -1776,19 +1778,19 @@
    "id": "headless",
    "w": 25,
    "why": "conhost --headless (windowless child process)",
-   "re": "(?i)\\bconhost(?:\\.exe)?\\s+-{1,2}headless"
+   "re": "(?i)\\bconhost(?:\\.exe)?[\"\\']?\\s+-{1,2}headless"
   },
   {
    "id": "wmicexec",
    "w": 25,
    "why": "WMIC process creation",
-   "re": "(?i)\\bwmic(?:\\.exe)?\\s.*process\\s+call\\s+create"
+   "re": "(?i)\\bwmic(?:\\.exe)?[\"\\']?\\s.*process\\s+call\\s+create"
   },
   {
    "id": "tunnel",
    "w": 30,
    "why": "Tunneling / reverse port-forward tool",
-   "re": "(?i)(?:\\bngrok\\b|\\bcloudflared\\b|\\bchisel\\b|\\bfrpc\\b|\\bplink(?:\\.exe)?\\s.*\\s-r\\s|\\bssh(?:\\.exe)?\\s.*\\s-r\\s|\\bcode(?:\\.exe)?\\s+tunnel\\b)"
+   "re": "(?i)(?:\\bngrok\\b|\\bcloudflared\\b|\\bchisel\\b|\\bfrpc\\b|\\bplink(?:\\.exe)?[\"\\']?\\s.*\\s-r\\s|\\bssh(?:\\.exe)?[\"\\']?\\s.*\\s-r\\s|\\bcode(?:\\.exe)?[\"\\']?\\s+tunnel\\b)"
   },
   {
    "id": "userscript",
@@ -1800,19 +1802,19 @@
    "id": "schtask",
    "w": 15,
    "why": "Creates a scheduled task",
-   "re": "(?i)\\bschtasks(?:\\.exe)?\\s+/create"
+   "re": "(?i)\\bschtasks(?:\\.exe)?[\"\\']?\\s+/create"
   },
   {
    "id": "runkey",
    "w": 20,
    "why": "Writes a Run key",
-   "re": "(?i)\\breg(?:\\.exe)?\\s+add\\s.*\\\\currentversion\\\\run"
+   "re": "(?i)\\breg(?:\\.exe)?[\"\\']?\\s+add\\s.*\\\\currentversion\\\\run"
   },
   {
    "id": "netuser",
    "w": 30,
    "why": "Creates an account or adds one to Administrators",
-   "re": "(?i)\\bnet1?(?:\\.exe)?\\s+(?:user\\s+\\S+\\s+\\S+\\s+/add|localgroup\\s+administrators\\s+\\S+\\s+/add)"
+   "re": "(?i)\\bnet1?(?:\\.exe)?[\"\\']?\\s+(?:user\\s+\\S+\\s+\\S+\\s+/add|localgroup\\s+administrators\\s+\\S+\\s+/add)"
   },
   {
    "id": "rawip",
@@ -1824,19 +1826,19 @@
    "id": "ordinal",
    "w": 15,
    "why": "rundll32 export called by ordinal",
-   "re": "(?i)\\brundll32(?:\\.exe)?\\s.*,\\s*#\\d+"
+   "re": "(?i)\\brundll32(?:\\.exe)?[\"\\']?\\s.*,\\s*#\\d+"
   },
   {
    "id": "msiurl",
    "w": 30,
    "why": "msiexec installs a package from a URL",
-   "re": "(?i)\\bmsiexec(?:\\.exe)?\\s.*(?:/i|/package)\\s+[\"\\']?https?://"
+   "re": "(?i)\\bmsiexec(?:\\.exe)?[\"\\']?\\s.*[-/](?:i|package|a|p|update)\\s*[\"\\']?https?://"
   },
   {
    "id": "certdecode",
    "w": 25,
    "why": "certutil decode",
-   "re": "(?i)\\bcertutil(?:\\.exe)?\\s.*-decode"
+   "re": "(?i)\\bcertutil(?:\\.exe)?[\"\\']?\\s.*[-/]decode"
   },
   {
    "id": "charcode",
@@ -2007,6 +2009,14 @@
   "msconfig.exe",
   "xwizard.exe"
  ],
+ "openers": [
+  "explorer.exe",
+  "mmc.exe"
+ ],
+ "ads": {
+  "w": 35,
+  "why": "Runs from an alternate data stream, which Explorer does not show"
+ },
  "rmm": [
   {
    "name": "AnyDesk",
@@ -2468,7 +2478,7 @@
    "nameRe": "(?i)^.*$"
   },
   {
-   "pathRe": "(?i)^HKLM\\\\SOFTWARE\\\\(?:WOW6432Node\\\\)?Microsoft\\\\Windows NT\\\\CurrentVersion\\\\Image File Execution Options\\\\[^\\\\]+$",
+   "pathRe": "(?i)^HKLM\\\\SOFTWARE\\\\(?:WOW6432Node\\\\)?Microsoft\\\\Windows NT\\\\CurrentVersion\\\\Image File Execution Options\\\\[^\\\\]+(?:\\\\[^\\\\]+)?$",
    "nameRe": "(?i)^debugger$"
   },
   {
