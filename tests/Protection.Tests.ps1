@@ -349,3 +349,121 @@ Describe 'The installer keeps the earlier install until the new one is in place 
         $real | Should -Not -Exist
     }
 }
+
+Describe 'The installer and the uninstaller finish what they start (1.33.0)' {
+    BeforeAll {
+        # The two scripts as syntax trees: their functions are loaded, and nothing of them runs here.
+        $script:Ast = @{}
+        foreach ($n in @('Install', 'Uninstall')) {
+            $tokens = $null; $errors = $null
+            $script:Ast[$n] = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $script:RepoRoot ('deploy/' + $n + '-Palisade.ps1')), [ref]$tokens, [ref]$errors)
+            if (@($errors).Count) { throw ($n + '-Palisade.ps1 does not parse: ' + $errors[0].Message) }
+        }
+        $script:Find = { param($name, $type) $script:Ast[$name].FindAll({ $args[0] -is $type }.GetNewClosure(), $true) }
+        $want = @('Get-InstallDate', 'Set-StartShortcut', 'Remove-Tree', 'Get-LastFile', 'Test-InstalledFolder', 'Remove-InstalledFolder')
+        foreach ($n in @('Install', 'Uninstall')) {
+            foreach ($f in (& $script:Find $n ([System.Management.Automation.Language.FunctionDefinitionAst]))) { if ($want -contains $f.Name) { . ([scriptblock]::Create($f.Extent.Text)) } }
+        }
+        # An installed folder with a file in a folder of it.
+        function script:New-TestInstall {
+            $to = Join-Path $TestDrive ('u' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+            $null = New-Item -ItemType Directory -Path (Join-Path $to 'profiles') -Force
+            foreach ($n in @('Palisade.ps1', 'SHA256SUMS', 'Uninstall-Palisade.ps1', 'Palisade.ico', 'profiles/a.json')) { [System.IO.File]::WriteAllText((Join-Path $to $n), $n) }
+            return $to
+        }
+    }
+    BeforeEach { Mock Start-Sleep { return } }
+    It 'removes the installed folder' {
+        $to = New-TestInstall
+        Test-InstalledFolder -Path $to | Should -BeTrue
+        Remove-InstalledFolder -Path $to | Should -BeTrue
+        $to | Should -Not -Exist
+        Should -Invoke Start-Sleep -Times 0 -Exactly
+    }
+    It 'deletes every file when a program has the folder open, says that the folder is left, and knows it the next time' {
+        $script:To = New-TestInstall
+        Mock Remove-Tree { throw 'The process cannot access the file because it is being used by another process.' } -ParameterFilter { $Path -eq $script:To }
+        Remove-InstalledFolder -Path $script:To | Should -BeFalse
+        @(Get-ChildItem -LiteralPath $script:To -Recurse -File -Force).Count | Should -Be 0
+        Should -Invoke Start-Sleep -Times 4 -Exactly -Because 'an antivirus holds a folder for a moment only'
+        Test-InstalledFolder -Path $script:To | Should -BeTrue -Because 'an uninstall that could not finish must be able to run again'
+        $again = $script:To; $script:To = 'none'
+        Remove-InstalledFolder -Path $again | Should -BeTrue -Because 'the program was closed'
+        $again | Should -Not -Exist
+    }
+    It 'keeps the uninstaller and what tells the folder from others when a file cannot be deleted' {
+        $to = New-TestInstall; $script:Held = Join-Path $to 'profiles'
+        Mock Remove-Tree { throw 'a.json is open' } -ParameterFilter { $Path -eq $script:Held }
+        { Remove-InstalledFolder -Path $to -Tries 2 } | Should -Throw '*a.json is open*'
+        foreach ($n in @('Palisade.ps1', 'SHA256SUMS', 'Uninstall-Palisade.ps1')) { Join-Path $to $n | Should -Exist }
+        Test-InstalledFolder -Path $to | Should -BeTrue
+        $script:Held = 'none'
+        Remove-InstalledFolder -Path $to | Should -BeTrue
+        # Held at the very end: only the uninstaller is left, and it can still be started and finish.
+        $to = New-TestInstall; $script:Held = Join-Path $to 'Uninstall-Palisade.ps1'
+        { Remove-InstalledFolder -Path $to -Tries 1 } | Should -Throw '*a.json is open*'
+        (@(Get-ChildItem -LiteralPath $to -Force | ForEach-Object { $_.Name }) -join ',') | Should -BeExactly 'Uninstall-Palisade.ps1'
+        Test-InstalledFolder -Path $to | Should -BeTrue
+    }
+    It 'does not take another folder, a drive or Program Files for the installed one' {
+        $to = New-TestInstall
+        Remove-Item -LiteralPath (Join-Path $to 'SHA256SUMS')
+        Test-InstalledFolder -Path $to | Should -BeFalse -Because 'it holds files that are not of the uninstaller'
+        Test-InstalledFolder -Path ([System.IO.Path]::GetPathRoot($to)) | Should -BeFalse
+        $was = $env:ProgramFiles
+        try {
+            $env:ProgramFiles = New-TestInstall
+            Test-InstalledFolder -Path $env:ProgramFiles | Should -BeFalse
+        }
+        finally { $env:ProgramFiles = $was }
+    }
+    It 'leaves the installed folder as the current folder of its process before it deletes it' {
+        $dir = @((& $script:Find 'Uninstall' ([System.Management.Automation.Language.AssignmentStatementAst])) | Where-Object { $_.Left.Extent.Text -eq '[Environment]::CurrentDirectory' })
+        $dir.Count | Should -Be 1
+        foreach ($c in @((& $script:Find 'Uninstall' ([System.Management.Automation.Language.CommandAst])) | Where-Object { $_.GetCommandName() -in @('Start-Process', 'Remove-InstalledFolder') })) {
+            $dir[0].Extent.StartOffset | Should -BeLessThan $c.Extent.StartOffset -Because $c.Extent.Text
+        }
+    }
+    It 'starts Palisade from the Start menu in a folder of Windows, not in the installed one' {
+        $wd = @((& $script:Find 'Install' ([System.Management.Automation.Language.AssignmentStatementAst])) | Where-Object { $_.Left.Extent.Text -like '*.WorkingDirectory' })
+        $wd.Count | Should -Be 1
+        $wd[0].Right.Extent.Text | Should -BeExactly "[Environment]::GetFolderPath('System')"
+    }
+    It 'gives the reason when the shortcut cannot be made, and stops for nothing' {
+        Set-StartShortcut -Path (Join-Path (Join-Path $TestDrive 'no such folder') 'Palisade.lnk') -PowerShell 'C:\p.exe' -Destination 'C:\d' | Should -Not -BeNullOrEmpty
+        $link = Join-Path $TestDrive 'Palisade.lnk'
+        Set-StartShortcut -Path $link -PowerShell '' -Destination '' -Remove | Should -BeExactly ''
+        Set-Content -LiteralPath $link -Value 'x'
+        Set-StartShortcut -Path $link -PowerShell '' -Destination '' -Remove | Should -BeExactly ''
+        $link | Should -Not -Exist
+    }
+    It 'writes the entry in Settings before it makes the shortcut' {
+        $cmd = @(& $script:Find 'Install' ([System.Management.Automation.Language.CommandAst]))
+        $entry = @($cmd | Where-Object { $_.GetCommandName() -eq 'New-ItemProperty' })
+        $link = @($cmd | Where-Object { $_.GetCommandName() -eq 'Set-StartShortcut' })
+        $entry.Count | Should -BeGreaterThan 0
+        $link.Count | Should -Be 1
+        foreach ($e in $entry) { $e.Extent.StartOffset | Should -BeLessThan $link[0].Extent.StartOffset }
+    }
+    It 'writes the day of the install in the Gregorian calendar, whatever the region is: <Culture>' -ForEach @(@{ Culture = 'th-TH' }, @{ Culture = 'ar-SA' }, @{ Culture = 'fa-IR' }, @{ Culture = 'en-US' }) {
+        $was = [System.Threading.Thread]::CurrentThread.CurrentCulture
+        try {
+            [System.Threading.Thread]::CurrentThread.CurrentCulture = [System.Globalization.CultureInfo]::GetCultureInfo($Culture)
+            $now = [DateTime]::Now
+            $d = Get-InstallDate
+        }
+        finally { [System.Threading.Thread]::CurrentThread.CurrentCulture = $was }
+        $d | Should -BeIn @(('{0:0000}{1:00}{2:00}' -f $now.Year, $now.Month, $now.Day), ('{0:0000}{1:00}{2:00}' -f $now.AddDays(1).Year, $now.AddDays(1).Month, $now.AddDays(1).Day))
+    }
+    It 'takes the folders of Windows from Windows, not from variables a user can set: <Name>' -ForEach @(@{ Name = 'Install' }, @{ Name = 'Uninstall' }) {
+        $set = @(& $script:Find $Name ([System.Management.Automation.Language.AssignmentStatementAst]))
+        $read = @((& $script:Find $Name ([System.Management.Automation.Language.VariableExpressionAst])) | Where-Object { $_.VariablePath.UserPath -in @('env:SystemRoot', 'env:ProgramFiles') } | Sort-Object { $_.Extent.StartOffset })
+        foreach ($p in @(@('env:SystemRoot', "[Environment]::GetFolderPath('Windows')"), @('env:ProgramFiles', "[Environment]::GetFolderPath('ProgramFiles')"))) {
+            $a = @($set | Where-Object { $_.Left.Extent.Text -eq ('$' + $p[0]) })
+            $a.Count | Should -Be 1 -Because $p[0]
+            $a[0].Right.Extent.Text | Should -BeExactly $p[1]
+            $first = @($read | Where-Object { $_.VariablePath.UserPath -eq $p[0] })[0]
+            $first.Extent.StartOffset | Should -Be $a[0].Extent.StartOffset -Because 'it is set before it is first read'
+        }
+    }
+}

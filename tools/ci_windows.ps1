@@ -15,7 +15,9 @@
       Report   a report in the data folder, which a standard user, who stands for a browser, may read once it is
                opened and not before, and the next start, which closes the folder again.
       Install  the version before, this one over it, this one from its installed folder, an upgrade while a file is
-               open, a destination that is a link, and the uninstaller.
+               open, a destination that is a link, a shortcut that cannot be made, a variable of the user that names
+               another Program Files, and the uninstaller: alone, while a file of the install is open, and while a
+               program runs in its folder.
       Suites   every Pester suite but Combinations, which asks nothing of Windows. Only with -StandardUser: the jobs
                of the workflow run them all as an administrator.
 .PARAMETER Part
@@ -353,6 +355,33 @@ function Test-Install {
     Test-Installed -When 'after the upgrade' -Folder $folder -Package $new
     Test-That 'Settings names this version' ([string](Get-ItemProperty -LiteralPath $key).DisplayVersion -eq $version)
     Test-That 'the shortcut is there' (Test-Path -LiteralPath $link)
+    # The day by the calendar every other installer uses; the test may run over midnight.
+    $day = [string](Get-ItemProperty -LiteralPath $key).InstallDate
+    $days = @(@(0, -1) | ForEach-Object { [DateTime]::Now.AddDays($_).ToString('yyyyMMdd', [Globalization.CultureInfo]::InvariantCulture) })
+    Test-That 'Settings has the day of the install' ($days -contains $day) $day
+    $system = [Environment]::GetFolderPath('System')
+    $powershell = Join-Path $system 'WindowsPowerShell\v1.0\powershell.exe'
+    if (Test-Path -LiteralPath $link) {
+        $lnk = (New-Object -ComObject WScript.Shell).CreateShortcut($link)
+        Test-That 'the shortcut starts the Windows PowerShell of this PC' ($lnk.TargetPath -eq $powershell) $lnk.TargetPath
+        Test-That 'the shortcut does not start in the installed folder' ($lnk.WorkingDirectory -eq $system) $lnk.WorkingDirectory
+    }
+
+    # A variable the user can set does not say where Program Files is.
+    $programs = $env:ProgramFiles; $other = Join-Path $Work 'other'
+    try { $env:ProgramFiles = $other; $r = Invoke-Script -File (Join-Path $new 'Install-Palisade.ps1') -Folder $new }
+    finally { $env:ProgramFiles = $programs }
+    Test-That 'the installer does not take Program Files from a variable' ($r.Code -eq 0 -and -not (Test-Path -LiteralPath $other)) ('exit code ' + $r.Code)
+    Test-Installed -When 'after that install' -Folder $folder -Package $new
+
+    # A folder where the shortcut belongs: it cannot be made, and Palisade is installed and in Settings all the same.
+    if (Test-Path -LiteralPath $link) { Remove-Item -LiteralPath $link -Force }
+    Remove-Item -LiteralPath $key -Recurse -Force
+    New-Item -ItemType Directory -Path $link | Out-Null
+    try { $r = Invoke-Script -File (Join-Path $new 'Install-Palisade.ps1') -Folder $new }
+    finally { Remove-Item -LiteralPath $link -Recurse -Force }
+    Test-That 'an install whose shortcut cannot be made ends with exit code 0 and says so' ($r.Code -eq 0 -and $r.Text -like '*could not be made*') ('exit code ' + $r.Code)
+    Test-That 'and is in Settings' ((Test-Path -LiteralPath $key) -and [string](Get-ItemProperty -LiteralPath $key).DisplayVersion -eq $version)
 
     $r = Invoke-Script -File (Join-Path $folder 'Install-Palisade.ps1') -Folder $folder
     Test-That 'the installer runs from the installed folder' ($r.Code -eq 0) ('exit code ' + $r.Code)
@@ -376,6 +405,26 @@ function Test-Install {
     $r = Invoke-Script -File (Join-Path $folder 'Uninstall-Palisade.ps1')
     Test-That 'the uninstaller ends with exit code 0' ($r.Code -eq 0) ('exit code ' + $r.Code)
     foreach ($p in @($folder, $key, $link)) { Test-That ('the uninstaller removed ' + $p) (-not (Test-Path -LiteralPath $p)) }
+
+    # An uninstall that cannot finish: with a file of it open it can be run again, and with a program in its folder
+    # only the empty folder is left.
+    $r = Invoke-Script -File (Join-Path $new 'Install-Palisade.ps1') -Folder $new
+    Test-That 'it installs again' ($r.Code -eq 0) ('exit code ' + $r.Code)
+    $open = [IO.File]::Open((Join-Path $folder 'Palisade.ico'), 'Open', 'Read', 'Read')
+    try { $r = Invoke-Script -File (Join-Path $folder 'Uninstall-Palisade.ps1') }
+    finally { $open.Dispose() }
+    Test-That 'the uninstaller ends with exit code 1 while a file is open' ($r.Code -eq 1) ('exit code ' + $r.Code)
+    foreach ($p in @((Join-Path $folder 'Uninstall-Palisade.ps1'), $key, $link)) { Test-That ('it kept ' + $p) (Test-Path -LiteralPath $p) }
+    $inside = Start-Process -FilePath $script:Shell -ArgumentList @('-NoProfile', '-NonInteractive', '-Command', '"Start-Sleep -Seconds 600"') -WorkingDirectory $folder -PassThru -WindowStyle Hidden
+    try {
+        $r = Invoke-Script -File (Join-Path $folder 'Uninstall-Palisade.ps1')
+        Test-That 'the uninstaller ends with exit code 0 while a program runs in the folder, and says that it is left' ($r.Code -eq 0 -and $r.Text -like '*Left: the empty folder*') ('exit code ' + $r.Code)
+        Test-That 'no file is left in the folder' (@(Get-ChildItem -LiteralPath $folder -Recurse -File -Force -ErrorAction SilentlyContinue).Count -eq 0)
+        foreach ($p in @($key, $link)) { Test-That ('the uninstaller removed ' + $p + ' while a program runs in the folder') (-not (Test-Path -LiteralPath $p)) }
+    }
+    finally { Stop-Process -Id $inside.Id -Force; $inside.WaitForExit() }
+    $r = Invoke-Script -File (Join-Path $new 'Uninstall-Palisade.ps1') -Folder $new
+    Test-That 'a second run removes the empty folder' ($r.Code -eq 0 -and -not (Test-Path -LiteralPath $folder)) ('exit code ' + $r.Code)
 }
 
 $os = Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
