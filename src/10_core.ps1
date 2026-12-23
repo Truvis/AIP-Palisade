@@ -656,7 +656,8 @@ function ConvertFrom-PlJToken {
     .SYNOPSIS
         Converts a Newtonsoft JToken into the same shapes ConvertFrom-Json produces.
     .DESCRIPTION
-        Newtonsoft JToken -> the same shapes ConvertFrom-Json produces (PSCustomObject, object[], scalars).
+        Newtonsoft JToken -> the same shapes ConvertFrom-Json produces (PSCustomObject, object[], scalars). The single
+        values of an object, most of what there is, are taken without a call of their own (1.33.0).
     .PARAMETER Token
         The Newtonsoft JToken to convert.
     #>
@@ -665,7 +666,15 @@ function ConvertFrom-PlJToken {
     # Type tests instead of $Token.Type: JObject is a dictionary, so member access could hit a key named 'Type'.
     if ($Token -is [Newtonsoft.Json.Linq.JObject]) {
         $o = (New-PlOrderedMap)
-        foreach ($p in $Token.Properties()) { $o[$p.Name] = ConvertFrom-PlJToken -Token $p.Value }
+        foreach ($p in $Token.Properties()) {
+            $t = $p.Value
+            if ($t -is [Newtonsoft.Json.Linq.JValue]) {
+                $v = $t.Value
+                if ($v -is [long] -and $v -ge [int]::MinValue -and $v -le [int]::MaxValue) { $v = [int]$v }
+                $o[$p.Name] = $v
+            }
+            else { $o[$p.Name] = ConvertFrom-PlJToken -Token $t }
+        }
         return [pscustomobject]$o
     }
     if ($Token -is [Newtonsoft.Json.Linq.JArray]) {

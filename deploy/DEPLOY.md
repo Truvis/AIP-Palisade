@@ -48,7 +48,7 @@ It changes no setting of Windows, and it leaves Palisade's data folder (`%Progra
 | Exit code | Meaning |
 |---|---|
 | 0 | Installed. |
-| 1 | A file is missing or does not match `SHA256SUMS`, the destination holds other files or is a link, or the files could not be copied or put in place. Nothing was installed, and an earlier install is as it was. |
+| 1 | A file is missing or does not match `SHA256SUMS`, the destination holds other files or is a link, or the files could not be copied or put in place. Nothing was installed, and an earlier install is as it was. Or the entry in Settings could not be written: the message then says that the files are in place, and the installer can be run again. |
 | 3 | Not run as an administrator. |
 
 From a 32-bit PowerShell on 64-bit Windows, which some deployment agents start, the installer hands over to the 64-bit Windows PowerShell. Palisade then lands in the 64-bit Program Files either way.
@@ -137,6 +137,8 @@ exit 0
 Use Settings > Apps > Installed apps > Palisade > Uninstall, or the uninstall command above. The uninstaller asks to restart elevated when it needs to. It removes the installed folder, the Start menu shortcut and the entry in Settings.
 
 What Palisade changed on the PC stays as it is. To put a change back, use Restore in Palisade before you uninstall. The data folder `%ProgramData%\Palisade` stays too, with the journal that Restore needs. `-RemoveData` deletes it as well, and then the changes can no longer be put back from it.
+
+Exit codes: 0 removed, or nothing was installed; 1 the folder is not one the installer made, or a file in it could not be deleted (run it again); 3 not run as an administrator. While a program runs in the folder, Windows does not delete it: the empty folder is left, and the output says so.
 
 ## Signed scripts
 
