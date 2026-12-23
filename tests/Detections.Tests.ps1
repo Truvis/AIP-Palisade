@@ -621,3 +621,90 @@ Describe 'A signature counts for what its certificate proves (1.33.0)' {
         }
     }
 }
+
+Describe 'The program behind a COM class (1.33.0)' {
+    BeforeAll {
+        $script:Cls = '{0000BBBB-0000-0000-0000-000000000001}'
+        $script:Vals = @{}
+        function Set-TestClass {
+            <# Registers a class for the user (HKCU) or the computer (HKLM). #>
+            param([string]$Hive, [string]$Server, [string]$CodeBase = '', [string]$Id = $script:Cls, [string]$Wow = '')
+            $k = $Hive + '\SOFTWARE\Classes\' + $Wow + 'CLSID\' + $Id + '\InprocServer32'
+            $script:Vals[($k + '|').ToUpperInvariant()] = $Server
+            if ($CodeBase) { $script:Vals[($k + '|CodeBase').ToUpperInvariant()] = $CodeBase }
+        }
+    }
+    BeforeEach {
+        Set-TestOs
+        $null = Get-PlRules
+        $script:Vals = @{}
+        Mock Get-PlRegValue { $k = ($Path + '|' + $Name).ToUpperInvariant(); if ($script:Vals.ContainsKey($k)) { return $script:Vals[$k] }; return $Default }
+        Mock Test-PlOnDisk { $false }
+        Mock Get-PlSignatureInfo { $o = 'Unsigned'; if ($Path -like '*\System32\*') { $o = 'Windows' }; [pscustomobject]@{ Origin = $o; Signer = ''; Company = ''; Status = '' } }
+    }
+
+    Context 'Whose registration counts' {
+        It 'reads the computer''s first for a task with administrator rights, and the user''s for another' {
+            Set-TestClass 'HKCU' 'C:\Windows\System32\shell32.dll'
+            Set-TestClass 'HKLM' 'C:\ProgramData\evil.dll'
+            $a = [pscustomobject]@{ CimClass = [pscustomobject]@{ CimClassName = 'MSFT_TaskComHandlerAction' }; ClassId = $script:Cls; Data = '' }
+            (Get-PlTaskActionCommand -Action $a -Machine).Exe | Should -BeExactly 'C:\ProgramData\evil.dll'
+            (Get-PlTaskActionCommand -Action $a).Exe | Should -BeExactly 'C:\Windows\System32\shell32.dll'
+        }
+        It 'still finds a class that only one of the two has, 32-bit ones first where they are asked for' {
+            Set-TestClass 'HKCU' 'C:\Users\Public\own.dll'
+            Get-PlComServerPath -ClassId $script:Cls -Machine | Should -BeExactly 'C:\Users\Public\own.dll'
+            Set-TestClass 'HKLM' 'C:\a64.dll'
+            Set-TestClass 'HKLM' 'C:\a32.dll' -Wow 'WOW6432Node\'
+            Get-PlComServerPath -ClassId $script:Cls -Machine -Wow | Should -BeExactly 'C:\a32.dll'
+            Get-PlComServerPath -ClassId $script:Cls -Machine | Should -BeExactly 'C:\a64.dll'
+            Get-PlComServerPath -ClassId $script:Cls | Should -BeExactly 'C:\Users\Public\own.dll'
+        }
+        It 'judges the worse of the two for a startup location of the computer, whichever that is' {
+            $row = @((Get-PlRules).asep | Where-Object { [string]$_.kind -eq 'clsid' })[0]
+            $row | Should -Not -BeNullOrEmpty
+            foreach ($c in @(@{ U = 'C:\Windows\System32\shell32.dll'; M = 'C:\ProgramData\evil.dll' }, @{ U = 'C:\ProgramData\evil.dll'; M = 'C:\Windows\System32\shell32.dll' })) {
+                Set-TestClass 'HKCU' $c.U
+                Set-TestClass 'HKLM' $c.M
+                (Resolve-PlWatchedTarget -Entry $row -Key 'HKLM\SOFTWARE\Test' -Data $script:Cls).Path | Should -BeExactly 'C:\ProgramData\evil.dll'
+                (Resolve-PlWatchedTarget -Entry $row -Key 'HKCU\SOFTWARE\Test' -Data $script:Cls).Path | Should -BeExactly $c.U -Because 'a key of the user is read by the programs of the user'
+            }
+        }
+    }
+
+    Context 'The assembly a class written in .NET loads' {
+        It 'reads <Text> as <Want>' -ForEach @(
+            @{ Text = 'file:///C:/Users/amy/a.dll'; Want = 'C:\Users\amy\a.dll' }
+            @{ Text = ' FILE:///C:\Users\amy\a.dll '; Want = 'C:\Users\amy\a.dll' }
+            @{ Text = 'file://C:/Users/amy/a.dll'; Want = 'C:\Users\amy\a.dll' }
+            @{ Text = 'file:C:/Users/amy/a.dll'; Want = 'C:\Users\amy\a.dll' }
+            @{ Text = 'file:///C|/Users/amy/a.dll'; Want = 'C:\Users\amy\a.dll' }
+            @{ Text = 'file:///C:/Program%20Files/C%23/a.dll'; Want = 'C:\Program Files\C#\a.dll' }
+            @{ Text = 'file:///C:/work/C#/a.dll'; Want = 'C:\work\C#\a.dll' }
+            @{ Text = 'file://srv/share/a.dll'; Want = '\\srv\share\a.dll' }
+            @{ Text = 'file://///srv/share/a.dll'; Want = '\\srv\share\a.dll' }
+            @{ Text = 'http://203.0.113.7/a.dll'; Want = 'http://203.0.113.7/a.dll' }
+            @{ Text = 'C:\Users\amy\a.dll'; Want = 'C:\Users\amy\a.dll' }
+        ) {
+            ConvertFrom-PlCodeBase -Text $Text | Should -BeExactly $Want
+        }
+        It 'keeps a percent sign that is part of the name of the file' {
+            Mock Test-PlOnDisk { $true } -ParameterFilter { $Path -eq 'C:\x\100%25.dll' }
+            ConvertFrom-PlCodeBase -Text 'file:///C:/x/100%25.dll' | Should -BeExactly 'C:\x\100%25.dll'
+        }
+        It 'judges the assembly, and the runtime only when there is no CodeBase' {
+            Set-TestClass 'HKLM' 'mscoree.dll'
+            Get-PlComServerPath -ClassId $script:Cls | Should -BeExactly 'mscoree.dll'
+            foreach ($t in @(@('file:///C:/ProgramData/my%20app/a.dll', 'C:\ProgramData\my app\a.dll'), @('file://srv/share/a.dll', '\\srv\share\a.dll'), @('https://host/a.dll', 'https://host/a.dll'))) {
+                Set-TestClass 'HKLM' 'mscoree.dll' $t[0]
+                Get-PlComServerPath -ClassId $script:Cls | Should -BeExactly $t[1]
+            }
+        }
+        It 'counts an address on the network against the item' {
+            $it = New-PlInvItem -Kind 'Task' -Name 'x' -Path 'https://host/a.dll'
+            Measure-PlInvItem -Item $it -Persistence
+            $it.Score | Should -BeGreaterOrEqual 15
+            (@($it.ReasonList) -join ' ') | Should -Match 'address on the network'
+        }
+    }
+}

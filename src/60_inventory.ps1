@@ -1536,7 +1536,8 @@ function Measure-PlInvItem {
     }
     elseif ($path) {
         $Item.Origin = 'Unknown'; $Item.PathClass = 'Unknown'
-        if ($Persistence -and -not $alias) { Add-PlReason $Item 10 'Program named without a folder; no file of that name in the Windows folders, in PATH or in App Paths' }
+        if ($path -match '^(?i)(?:https?|ftp)://') { Add-PlReason $Item 30 'Loaded from an address on the network, not from a file of this PC' }
+        elseif ($Persistence -and -not $alias) { Add-PlReason $Item 10 'Program named without a folder; no file of that name in the Windows folders, in PATH or in App Paths' }
     }
     $cmd = [string]$Item.Command
     if ($cmd) {
@@ -2346,6 +2347,30 @@ function Get-PlInvDrivers {
     }
 }
 
+function ConvertFrom-PlCodeBase {
+    <#
+    .SYNOPSIS
+        Returns the file a CodeBase value names, or its text when it names no file of this PC or of a share.
+    .DESCRIPTION
+        CodeBase is an address: file:///C:/folder/name.dll, file://server/share/name.dll, or http://host/name.dll,
+        which .NET Framework downloads. A character written as %XX is put back unless a file of the name as it is
+        written exists, because .NET itself writes a percent sign into CodeBase as it is. An address that is no file
+        is returned as it is, so that it is listed and judged and not taken for the .NET runtime (1.33.0).
+    .PARAMETER Text
+        The data of the CodeBase value.
+    #>
+    param([string]$Text)
+    $t = ([string]$Text).Trim()
+    if ($t -notmatch '^(?i)file:([\\/]*)(.+)$') { return $t }
+    $slashes = $Matches[1].Length
+    $rest = $Matches[2].Replace('/', '\')
+    if ($rest -match '^[A-Za-z][:|]\\') { $rest = $rest.Substring(0, 1) + ':' + $rest.Substring(2) }
+    elseif ($slashes -ge 2) { $rest = '\\' + $rest }
+    else { return $t }
+    if ($rest -match '%[0-9A-Fa-f]{2}' -and -not (Test-PlOnDisk -Path $rest)) { $rest = [Uri]::UnescapeDataString($rest) }
+    return $rest
+}
+
 function Get-PlComServerPath {
     <#
     .SYNOPSIS
@@ -2353,18 +2378,26 @@ function Get-PlComServerPath {
     .DESCRIPTION
         The user's registration is read before the computer's, the order in which Windows merges them. For a
         class whose server is the .NET runtime (mscoree.dll), the assembly named by CodeBase is returned when
-        there is one: that file holds the code. An assembly in the global cache has no CodeBase and stays
-        the runtime.
+        there is one: that file holds the code (ConvertFrom-PlCodeBase). An assembly in the global cache has no
+        CodeBase and stays the runtime.
+        With -Machine the computer's registrations are read first (1.33.0): a program above medium integrity does not
+        use the registrations of a user
+        (https://learn.microsoft.com/en-us/archive/blogs/dsnotes/points-to-note-while-registering-and-unregistering-com-components),
+        so what a user registers for the class of a task with administrator rights is not what runs, and must not
+        hide it. A class only the user has registered is still found.
     .PARAMETER ClassId
         COM class id (CLSID) in braces.
     .PARAMETER Wow
         Look among the 32-bit classes first: a class id read from a WOW6432Node key names a 32-bit server.
+    .PARAMETER Machine
+        Look among the classes of the computer first.
     #>
-    param([string]$ClassId, [switch]$Wow)
+    param([string]$ClassId, [switch]$Wow, [switch]$Machine)
     $id = $ClassId.Trim()
     if (-not $id.StartsWith('{', [StringComparison]::Ordinal)) { $id = '{' + $id + '}' }
     $roots = @('HKCU\Software\Classes\CLSID\', 'HKLM\SOFTWARE\Classes\CLSID\')
     if ($Wow) { $roots = @('HKCU\Software\Classes\WOW6432Node\CLSID\', 'HKLM\SOFTWARE\Classes\WOW6432Node\CLSID\') + $roots }
+    if ($Machine) { $roots = @($roots -like 'HKLM\*') + @($roots -like 'HKCU\*') }
     foreach ($root in $roots) {
         foreach ($sub in @('\InprocServer32', '\LocalServer32')) {
             # As written, then expanded for the person whose settings are read: Windows would put the folders of the
@@ -2374,8 +2407,8 @@ function Get-PlComServerPath {
             $exe = Get-PlExecutablePath -Command ([string]$v)
             # A class written in .NET names the runtime as its server; the code is the assembly in CodeBase.
             if ([string]::Equals((Get-PlLeafName -Path $exe), 'mscoree.dll', [StringComparison]::OrdinalIgnoreCase)) {
-                $cb = ([string](Get-PlRegValue -Path ($root + $id + $sub) -Name 'CodeBase' -Default '')).Trim()
-                if ($cb -match '^(?i)file:///?([A-Za-z]:[\\/].{1,1024})$') { return $Matches[1].Replace('/', '\') }
+                $cb = Expand-PlEnv ([string](Get-PlRegValue -Path ($root + $id + $sub) -Name 'CodeBase' -Default '' -Raw))
+                if ($cb.Trim()) { return (ConvertFrom-PlCodeBase -Text $cb) }
             }
             return $exe
         }
@@ -2392,12 +2425,14 @@ function Get-PlTaskActionCommand {
         folder that is not in the Windows folders is looked for in the action's working directory (1.32.0).
     .PARAMETER Action
         One action of a scheduled task.
+    .PARAMETER Machine
+        The task runs with administrator rights: read the computer's registration of a COM class first.
     #>
-    param($Action)
+    param($Action, [switch]$Machine)
     $cls = ''
     try { $cls = [string]$Action.CimClass.CimClassName } catch { }
     if ($cls -eq 'MSFT_TaskComHandlerAction') {
-        return @{ Exe = (Get-PlComServerPath -ClassId ([string]$Action.ClassId)); Cmd = ('COM handler {0} {1}' -f $Action.ClassId, $Action.Data).Trim() }
+        return @{ Exe = (Get-PlComServerPath -ClassId ([string]$Action.ClassId) -Machine:$Machine); Cmd = ('COM handler {0} {1}' -f $Action.ClassId, $Action.Data).Trim() }
     }
     $raw = Expand-PlEnv ([string]$Action.Execute)
     $exe = Resolve-PlBarePath (Get-PlExecutablePath -Command ('"' + $raw.Trim('"') + '"'))
@@ -2511,7 +2546,12 @@ function Get-PlInvTasks {
     #>
     $tasks = @(Get-ScheduledTask -ErrorAction Stop)
     # Resolve every action first and verify the programs' signatures in parallel; the loop reads the cache.
-    $work = @(foreach ($t in $tasks) { [pscustomobject]@{ Task = $t; Acts = @(foreach ($a in @($t.Actions)) { Get-PlTaskActionCommand -Action $a }) } })
+    $work = @(foreach ($t in $tasks) {
+            $principal = [string]$t.Principal.UserId
+            if (-not $principal) { $principal = [string]$t.Principal.GroupId }
+            $privileged = ((Test-PlPrivilegedAccount -Account $principal) -or [string]$t.Principal.RunLevel -eq 'Highest')
+            [pscustomobject]@{ Task = $t; Principal = $principal; Privileged = $privileged; Acts = @(foreach ($a in @($t.Actions)) { Get-PlTaskActionCommand -Action $a -Machine:$privileged }) }
+        })
     Invoke-PlSignaturePrefetch -Paths @(foreach ($w in $work) { foreach ($ac in $w.Acts) { [string]$ac.Exe } })
     $i = 0
     foreach ($w in $work) {
@@ -2519,9 +2559,8 @@ function Get-PlInvTasks {
         $i++
         if (($i % 40) -eq 0) { Send-PlMessage -Type 'Progress' -Data @{ Text = ('Scheduled tasks: {0} of {1}' -f $i, $tasks.Count) } }
         $full = [string]$t.TaskPath + [string]$t.TaskName
-        $principal = [string]$t.Principal.UserId
-        if (-not $principal) { $principal = [string]$t.Principal.GroupId }
-        $privileged = ((Test-PlPrivilegedAccount -Account $principal) -or [string]$t.Principal.RunLevel -eq 'Highest')
+        $principal = $w.Principal
+        $privileged = $w.Privileged
         $enabled = ([string]$t.State -ne 'Disabled')
         $hidden = $false
         try { $hidden = [bool]$t.Settings.Hidden } catch { }
@@ -2664,16 +2703,21 @@ function Resolve-PlClassId {
         Returns the COM class id that a class id or ProgID stands for, or '' when it names none.
     .DESCRIPTION
         A .NET profiler is named by class id or by ProgID. A ProgID is looked up for the user first and then for
-        the computer, the order in which Windows merges the two.
+        the computer, the order in which Windows merges the two; with -Machine the other way round, as in
+        Get-PlComServerPath.
     .PARAMETER Text
         Class id, with or without braces, or a ProgID.
+    .PARAMETER Machine
+        Look among the classes of the computer first.
     #>
-    param([string]$Text)
+    param([string]$Text, [switch]$Machine)
     $t = ([string]$Text).Trim().Trim('"')
     $guid = '^\{?[0-9A-Fa-f]{8}(?:-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}\}?$'
     if ($t -match $guid) { return $t }
     if ($t -notmatch '^[A-Za-z0-9_.\-]{1,128}$') { return '' }
-    foreach ($root in @('HKCU\Software\Classes\', 'HKLM\SOFTWARE\Classes\')) {
+    $roots = @('HKCU\Software\Classes\', 'HKLM\SOFTWARE\Classes\')
+    if ($Machine) { [array]::Reverse($roots) }
+    foreach ($root in $roots) {
         $c = ([string](Get-PlRegValue -Path ($root + $t + '\CLSID') -Name '' -Default '')).Trim()
         if ($c -match $guid) { return $c }
     }
@@ -2789,6 +2833,22 @@ function Resolve-PlWatchedTarget {
     elseif ($kind -eq 'clsid') {
         $clsid = Resolve-PlClassId -Text $text
         if ($clsid) { $path = Resolve-PlBarePath (Get-PlComServerPath -ClassId $clsid -Wow:$wow) -Wow:$wow }
+        if ($Key.StartsWith('HKLM\', [StringComparison]::OrdinalIgnoreCase)) {
+            # A key of the computer is read for every account: this user's programs take the user's registration of
+            # the class, everyone else's the computer's. When the two differ, the one with more against it is judged,
+            # so that a harmless registration of one user does not hide what the computer's runs (1.33.0).
+            $all = ''
+            $clsid = Resolve-PlClassId -Text $text -Machine
+            if ($clsid) { $all = Resolve-PlBarePath (Get-PlComServerPath -ClassId $clsid -Wow:$wow -Machine) -Wow:$wow }
+            if ($all -and -not [string]::Equals($all, $path, [StringComparison]::OrdinalIgnoreCase)) {
+                $weights = @(foreach ($p in @($path, $all)) {
+                        if (-not $p) { -1 }
+                        elseif ($p.Contains('\')) { $f = Get-PlPathFacts -Path $p; [int]$f.SigWeight + [int]$f.Weight }
+                        else { 100 }
+                    })
+                if ($weights[1] -ge $weights[0]) { $path = $all }
+            }
+        }
     }
     if ($kind -eq 'dll' -and $path -and -not $path.Contains('\') -and $bare -eq 'system' -and (Test-PlPathChars -Path $path) -and
         $Key.StartsWith('HKLM\', [StringComparison]::OrdinalIgnoreCase)) {
@@ -3767,8 +3827,7 @@ function Get-PlInvPersistence {
             $code = Expand-PlEnv ([string](Get-PlRegValue -Path $uk -Name 'CodeBase' -Default '' -Raw))
             if ($code -and [string]::Equals((Get-PlLeafName -Path $p), 'mscoree.dll', [StringComparison]::OrdinalIgnoreCase)) {
                 $v = [string]$v + '; CodeBase ' + $code
-                $file = [regex]::Match($code.Trim(), '^(?i)file:///?([A-Za-z]:[\\/].{1,1024})$')
-                if ($file.Success) { $p = ConvertTo-PlPlainPath -Path $file.Groups[1].Value }
+                $p = ConvertTo-PlPlainPath -Path (ConvertFrom-PlCodeBase -Text $code)
             }
             $it = New-PlInvItem -Kind 'Persistence' -Name ('Per-user COM override ' + $clsid) -Path $p -Command ([string]$v) -Location ($hk + '\' + $clsid + '\' + $srv)
             Measure-PlInvItem -Item $it
