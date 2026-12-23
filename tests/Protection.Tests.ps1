@@ -216,7 +216,7 @@ Describe 'Who else can use the data folder (1.33.0)' {
     }
     It 'names the person at the desktop, and never a service account' {
         Mock Get-CimInstance { [pscustomobject]@{ SessionId = [System.Diagnostics.Process]::GetCurrentProcess().SessionId; Sid = $script:Ann }, [pscustomobject]@{ SessionId = 99; Sid = 'S-1-5-21-9-9-9-9' } }
-        Mock Invoke-CimMethod { [pscustomobject]@{ ReturnValue = 0; Sid = $InputObject.Sid } }
+        Mock Invoke-CimMethod { [pscustomobject]@{ ReturnValue = 0; Sid = $InputObject.Sid } } -RemoveParameterType 'InputObject'
         Mock Get-PlOsInfo { [pscustomobject]@{ CurrentUserSid = 'S-1-5-18' } }
         Get-PlDesktopUserSids | Should -BeExactly $script:Ann
         Mock Get-CimInstance { return }
