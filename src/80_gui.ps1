@@ -2044,7 +2044,7 @@ function Update-PlJournalView {
     else {
         $integrity = 'hash chain intact'
         if (-not $j.ChainOk) { $integrity = ('HASH CHAIN BROKEN at line {0}: entries from that line on are untrusted' -f $j.FirstBadLine) }
-        if (-not $j.OwnerTrusted) { $integrity += ('; its entries are untrusted, because ' + [string]$j.Doubt) }
+        if (-not $j.OwnerTrusted) { $integrity += ('; its entries are untrusted, because ' + [string](Get-PlField $j 'Doubt' 'the file is not owned by Administrators or SYSTEM')) }
         $c.TxtJournal.Text = ('{0}: {1} | {2} entries | {3}' -f $src, $Path, $j.Count, $integrity)
     }
     $c.GridBatches.ItemsSource = @(Get-PlJournalBatches -Records @($j.Records))

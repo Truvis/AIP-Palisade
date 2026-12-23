@@ -2864,7 +2864,7 @@ function Test-PlJournalDrift {
         if ($w) { $weaker.Add($line + '. Lowers protection.') } else { $other.Add($line + '.') }
     }
     $notes = [System.Collections.Generic.List[string]]::new()
-    if (-not $j.OwnerTrusted) { $notes.Add(('The entries of the journal were not compared, because ' + [string]$j.Doubt + '.')) }
+    if (-not $j.OwnerTrusted) { $notes.Add(('The entries of the journal were not compared, because ' + [string](Get-PlField $j 'Doubt' 'the file is not owned by Administrators or SYSTEM') + '.')) }
     elseif (-not $j.ChainOk) { $notes.Add(('The journal fails its integrity check from line {0} on; settings whose latest entry comes after it were not compared.' -f $j.FirstBadLine)) }
     if ($untrusted -gt 0) { $notes.Add(('{0} setting(s) not compared: their latest entry fails the integrity check.' -f $untrusted)) }
     if ($unread -gt 0) { $notes.Add(('{0} setting(s) could not be read now.' -f $unread)) }
