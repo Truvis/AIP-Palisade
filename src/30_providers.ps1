@@ -227,7 +227,8 @@ function Set-PlAsrState {
         return
     }
     $action = [int](Get-PlField $Desired 'Action')
-    $names = @{ 0 = 'Disabled'; 1 = 'Enabled'; 2 = 'AuditMode'; 6 = 'Warn' }
+    # 5 is the state of a rule that a tool set to "Not configured". Without it that state could not be put back.
+    $names = @{ 0 = 'Disabled'; 1 = 'Enabled'; 2 = 'AuditMode'; 5 = 'NotConfigured'; 6 = 'Warn' }
     if (-not $names.ContainsKey($action)) { throw "Unsupported ASR action value $action." }
     Add-MpPreference -AttackSurfaceReductionRules_Ids $Id -AttackSurfaceReductionRules_Actions $names[$action] -ErrorAction Stop
 }

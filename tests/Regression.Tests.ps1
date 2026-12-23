@@ -1548,3 +1548,44 @@ Describe 'A comparison with a reference that could not read everything' {
         $rows[0].Change | Should -BeExactly 'Not compared'
     }
 }
+
+Describe 'States that could be recorded and not written back' {
+    BeforeEach { Initialize-PlState; Mock Write-Warning { return } }
+    It 'gives the bytes of a <Type> value back as one byte array (<What>)' -ForEach @(
+        @{ Type = 'Binary'; What = 'three bytes'; Data = 'AQID'; Count = 3 }, @{ Type = 'Binary'; What = 'one byte'; Data = 'AQ=='; Count = 1 }, @{ Type = 'Binary'; What = 'no bytes'; Data = ''; Count = 0 }
+        @{ Type = 'None'; What = 'three bytes'; Data = 'AQID'; Count = 3 }, @{ Type = 'None'; What = 'no bytes'; Data = ''; Count = 0 }
+    ) {
+        # RegistryKey.SetValue takes a byte array for these types. An array that a function returns arrives taken apart.
+        $v = ConvertFrom-PlRegData -Type $Type -Data $Data
+        , $v | Should -BeOfType ([byte[]])
+        $v.Length | Should -Be $Count
+        ConvertTo-PlRegData -Type $Type -Data $v | Should -BeExactly $Data
+    }
+    It 'writes a value of type <Type> back to the registry' -Skip:($env:OS -ne 'Windows_NT') -ForEach @(@{ Type = 'Binary'; Data = 'AQID' }, @{ Type = 'Binary'; Data = 'AQ==' }, @{ Type = 'None'; Data = 'AQID' }, @{ Type = 'None'; Data = '' }) {
+        $path = 'HKCU\SOFTWARE\Palisade-Test-' + [guid]::NewGuid().ToString('N')
+        try {
+            Set-PlRegState -Path $path -Name 'v' -Desired ([pscustomobject]@{ Exists = $true; Type = $Type; Data = $Data })
+            $s = Get-PlRegState -Path $path -Name 'v'
+            $s.Type | Should -BeExactly $Type
+            [string]$s.Data | Should -BeExactly $Data
+        }
+        finally { Remove-Item -LiteralPath ('Registry::HKEY_CURRENT_USER\' + $path.Substring(5)) -Recurse -Force -ErrorAction SilentlyContinue }
+    }
+    It 'says what kind of value it is, and does not promise to undo a type that cannot be written' {
+        Format-PlRegState -State ([pscustomobject]@{ Exists = $true; Type = 'None'; Data = 'AQID' }) | Should -BeExactly 'REG_NONE (base64 "AQID")'
+        $odd = [pscustomobject]@{ Exists = $true; KeyExists = $true; Type = 'Unknown'; Data = 'AQID' }
+        Format-PlRegState -State $odd | Should -BeExactly 'unknown registry type (base64 "AQID")'
+        $t = [pscustomobject]@{ kind = 'Registry'; path = 'HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Run'; name = 'x'; type = 'String' }
+        $gone = [pscustomobject]@{ Exists = $false }
+        (New-PlPlanItem -Target $t -Before $odd -Desired $gone -Action 'Delete' -CheckId '' -Title 'x' -Source 'x').Reversible | Should -BeFalse
+        $odd.Type = 'None'
+        (New-PlPlanItem -Target $t -Before $odd -Desired $gone -Action 'Delete' -CheckId '' -Title 'x' -Source 'x').Reversible | Should -BeTrue
+    }
+    It 'puts back an attack surface reduction rule that was set to Not configured' {
+        $script:Asr = $null
+        function script:Add-MpPreference { param($AttackSurfaceReductionRules_Ids, $AttackSurfaceReductionRules_Actions, $ErrorAction) $script:Asr = [string]$AttackSurfaceReductionRules_Actions }
+        try { Set-PlAsrState -Id 'd4f940ab-401b-4efc-aadc-ad5f3c50688a' -Desired ([pscustomobject]@{ Exists = $true; Action = 5 }) }
+        finally { Remove-Item -LiteralPath 'function:script:Add-MpPreference' -ErrorAction SilentlyContinue; Remove-Item -LiteralPath 'function:Add-MpPreference' -ErrorAction SilentlyContinue }
+        $script:Asr | Should -BeExactly 'NotConfigured'
+    }
+}

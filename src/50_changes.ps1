@@ -196,9 +196,13 @@ function Test-PlReversible {
         The target definition: its kind plus the location fields of that kind.
     .PARAMETER Desired
         The state to apply: Exists plus the fields of the target kind (Data, Start, Enabled and so on).
+    .PARAMETER Before
+        The state now, which an undo has to write.
     #>
-    param($Target, $Desired)
+    param($Target, $Desired, $Before)
     $kind = [string](Get-PlField $Target 'kind')
+    # A registry type that .NET has no name for can be read and deleted, and not written.
+    if ($kind -eq 'Registry' -and [string](Get-PlField $Before 'Type') -eq 'Unknown') { return $false }
     if ($script:PlOnceKinds -contains $kind) { return $false }
     if (-not [bool](Get-PlField $Target 'reversible' $true)) { return $false }
     if ([bool](Get-PlField $Target 'sensitive' $false)) { return $false }
@@ -600,7 +604,7 @@ function New-PlPlanItem {
         AfterText    = (Format-PlState -Target $Target -State $Desired)
         Impact       = $Impact
         Reboot       = $Reboot
-        Reversible   = (Test-PlReversible -Target $Target -Desired $Desired)
+        Reversible   = (Test-PlReversible -Target $Target -Desired $Desired -Before $Before)
         Sensitive    = [bool](Get-PlField $Target 'sensitive' $false)
         Source       = $Source
         Note         = $Note

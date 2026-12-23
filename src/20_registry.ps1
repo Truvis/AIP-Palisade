@@ -137,7 +137,9 @@ function ConvertFrom-PlRegData {
         Converts a JSON value back into the .NET object RegistryKey.SetValue expects for a value type.
     .DESCRIPTION
         JSON value -> .NET object for RegistryKey.SetValue. DWORD accepts 0..0xFFFFFFFF and negatives (two's
-        complement).
+        complement). REG_BINARY and REG_NONE are bytes, and go out as one byte array: PowerShell takes an array apart
+        when a function returns it, and SetValue refuses what is left (an array of objects, one byte, or nothing).
+        A type .NET has no name for reads as Unknown; it cannot be written back (Test-PlReversible).
     .PARAMETER Type
         Registry value type name.
     .PARAMETER Data
@@ -156,7 +158,7 @@ function ConvertFrom-PlRegData {
         if ($null -eq $Data) { return , ([string[]]@()) }
         return , ([string[]]@($Data | ForEach-Object { [string]$_ }))
     }
-    if ($Type -eq 'Binary') { return [Convert]::FromBase64String([string]$Data) }
+    if ($Type -eq 'Binary' -or $Type -eq 'None') { return , ([byte[]][Convert]::FromBase64String([string]$Data)) }
     if ($Type -eq 'String' -or $Type -eq 'ExpandString') { return [string]$Data }
     throw "Unsupported registry value type '$Type'."
 }
@@ -480,6 +482,9 @@ function Format-PlRegState {
     if ($type -eq 'MultiString') { return ('REG_MULTI_SZ [' + ((@($data) | ForEach-Object { '"' + $_ + '"' }) -join ', ') + ']') }
     if ($type -eq 'Binary') { $len = 0; try { $len = ([Convert]::FromBase64String([string]$data)).Length } catch { }; return ('REG_BINARY ({0} bytes)' -f $len) }
     if ($type -eq 'ExpandString') { return ('REG_EXPAND_SZ "' + $data + '"') }
+    # The bytes of these two are kept as base64. Shown as REG_SZ they looked like a text value.
+    if ($type -eq 'None') { return ('REG_NONE (base64 "' + $data + '")') }
+    if ($type -eq 'Unknown') { return ('unknown registry type (base64 "' + $data + '")') }
     return ('REG_SZ "' + $data + '"')
 }
 #endregion
