@@ -81,6 +81,14 @@ Asked for: "change reports dont seem to generate", and a check of all the code f
 - R-363 (fault). With Thai, Saudi Arabic or Persian settings the day of the install in Settings had the year 2569, 1448 or 1405. It is in the Gregorian calendar.
 - R-364 (speed). The change journal is read a hundred entries at a time, and the hash is still taken over the text of each line. With the parser of Windows PowerShell 5.1 and PowerShell 7.5, 5,000 entries took 0.52 s of processor time and not 0.94 s, measured in PowerShell 7.4 on Linux. [INFERENCE for Windows PowerShell 5.1] In PowerShell 7.0 to 7.4, which need a reader of Palisade's own, the same entries took 1.4 s and not 5.1 s.
 
+### Decided
+
+- **The report is opened with a right to read that one file, and not copied to a folder of the user.** A copy in the Temp folder or in Documents can be changed by every program of that user before the browser shows it, and a report names every weakness of the PC.
+- **`PERS-ROOTCA` warns about every root that Microsoft does not have Windows trust,** the one of a company or of an antivirus that inspects HTTPS too. Each is a real change to what this PC trusts, and only the person at the PC knows whether it is wanted. Its severity is Low; it is High for a root of a known interception tool, and for one that has the name of a root of Windows and is not that root. On both of GitHub's machines it lists seven: two that the images made for themselves, and five development and test roots of Microsoft, which are not among the roots that come with Windows. [VERIFIED: https://learn.microsoft.com/en-us/troubleshoot/windows-server/identity/trusted-root-certificates-are-required]
+- **LSA protection and memory integrity that run pass, also when the value has been deleted since Windows started.** The next start then ends the protection, and the next scan fails. `PERS-DRIFT` names the deletion at once on a PC where Palisade had set the value.
+- **A report is still written on the thread of the window.** 638 checks and 2,400 items took 1.2 seconds as HTML and 3.6 seconds in all five formats (PowerShell 7.4 on Linux, on a busy machine).
+- **Looked at and not added:** the state of the Windows Driver Policy, as Microsoft's pages disagree on how long its evaluation lasts (100 hours in KB5083631, 250 hours and 30 days in its article [VERIFIED: https://support.microsoft.com/en-us/windows/hardware/drivers/the-windows-driver-policy]); the history of the Run dialog, which shows what ran and not what starts, and is private; the hooks of Python and of coding assistants, which legitimate packages use as well, so they need a collector and rules of their own.
+
 ## 1.32.0: a review of the whole script: security, faults, speed
 
 Asked for: a full review with fixes, for security, features and speed, without breaking anything.
