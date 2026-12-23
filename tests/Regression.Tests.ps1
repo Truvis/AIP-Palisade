@@ -1375,7 +1375,8 @@ Describe 'A file that asks for less protection' {
         Initialize-PlState
         $script:Pl.JournalPath = Join-Path $TestDrive 'changes.jsonl'
         $script:Now = $null
-        Mock Get-PlTargetState { $script:Now }
+        # This PC has no policy for Remote Desktop, which would decide instead of the local value.
+        Mock Get-PlTargetState { if ([string]$Target.path -like '*\Policies\*\Terminal Services') { return [pscustomobject]@{ Exists = $false; KeyExists = $false; Type = ''; Data = $null } }; $script:Now }
         Mock Write-Warning { return }
     }
     It 'starts <What> unticked and says why' -ForEach @(

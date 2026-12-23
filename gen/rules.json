@@ -2205,6 +2205,11 @@
    "re": "(?i)getscreen"
   },
   {
+   "name": "Velociraptor",
+   "cat": "rmm",
+   "re": "(?i)(?<!wd )\\bvelociraptor"
+  },
+  {
    "name": "Tailscale",
    "cat": "tunnel",
    "re": "(?i)tailscale"
@@ -2228,6 +2233,16 @@
    "name": "VS Code tunnel",
    "cat": "tunnel",
    "re": "(?i)\\bcode(?:\\.exe)?\\s+tunnel\\b|code-tunnel"
+  },
+  {
+   "name": "NetBird",
+   "cat": "tunnel",
+   "re": "(?i)\\bnetbird\\b"
+  },
+  {
+   "name": "QEMU virtual machine",
+   "cat": "tunnel",
+   "re": "(?i)^(?!.*\\\\(?:android-)?sdk\\\\emulator\\\\qemu\\\\).*\\bqemu-system-"
   }
  ],
  "policyWeak": [
@@ -2339,6 +2354,24 @@
    "why": "Edge SmartScreen disabled by policy"
   },
   {
+   "keyRe": "(?i)\\\\policies\\\\microsoft\\\\edge$",
+   "name": "ApplicationBoundEncryptionEnabled",
+   "bad": [
+    0
+   ],
+   "sev": "Medium",
+   "why": "Edge no longer ties the keys of cookies and passwords to itself, so another program of the user can take them (App-Bound Encryption off by policy)"
+  },
+  {
+   "keyRe": "(?i)\\\\policies\\\\google\\\\chrome$",
+   "name": "ApplicationBoundEncryptionEnabled",
+   "bad": [
+    0
+   ],
+   "sev": "Medium",
+   "why": "Chrome no longer ties the keys of cookies and passwords to itself, so another program of the user can take them (App-Bound Encryption off by policy)"
+  },
+  {
    "keyRe": "(?i)\\\\policies\\\\microsoft\\\\windows\\\\powershell\\\\scriptblocklogging$",
    "name": "EnableScriptBlockLogging",
    "bad": [
@@ -2364,6 +2397,15 @@
    ],
    "sev": "Medium",
    "why": "Web pages can run Windows Installer scripts without the security prompt"
+  },
+  {
+   "keyRe": "(?i)\\\\policies\\\\microsoft\\\\windows\\\\installer$",
+   "name": "SecureRepairPolicy",
+   "bad": [
+    2
+   ],
+   "sev": "Low",
+   "why": "Windows Installer repairs the products on a list without asking for an administrator (check the product codes in SecureRepairAllowlist or SecureRepairWhitelist)"
   },
   {
    "keyRe": "(?i)\\\\policies\\\\microsoft\\\\windows\\\\credentialsdelegation$",
@@ -2418,6 +2460,15 @@
    ],
    "sev": "Medium",
    "why": "Unsolicited Remote Assistance allowed"
+  },
+  {
+   "keyRe": "(?i)\\\\policies\\\\microsoft\\\\windows nt\\\\terminal services\\\\client$",
+   "name": "RedirectionWarningDialogVersion",
+   "bad": [
+    1
+   ],
+   "sev": "Medium",
+   "why": "Remote Desktop files open with the previous warning, which does not list each resource of this PC they ask for"
   },
   {
    "keyRe": "(?i)\\\\policies\\\\microsoft\\\\windows nt\\\\printers\\\\pointandprint$",
