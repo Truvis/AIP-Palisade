@@ -115,6 +115,8 @@ BeforeAll {
     function Get-FakeSig {
         param([string]$Path)
         $none = [pscustomobject]@{ Origin = 'Missing'; Signer = ''; Status = 'Missing'; Company = '' }
+        # A file on another computer is not opened, so nothing is known about it.
+        if (Test-PlNetworkPath -Path $Path) { return [pscustomobject]@{ Origin = 'Unknown'; Signer = ''; Status = 'NotOpened'; Company = '' } }
         if (-not (Test-PlPathChars -Path $Path) -or $Path -notmatch '^(?:[A-Za-z]:|[\\/])') { return $none }
         $s = Get-PlField $script:FakeSigs (Get-PlLeafName -Path $Path).ToLowerInvariant()
         if ($null -eq $s) { return $none }

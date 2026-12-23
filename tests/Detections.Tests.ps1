@@ -403,8 +403,8 @@ Describe 'A signature counts for what its certificate proves (1.33.0)' {
         function New-TestCert {
             <# A certificate for tests; signed by -Issuer, or by itself. Made in memory only. #>
             param([string]$Subject, $Issuer = $null)
-            $rsa = [System.Security.Cryptography.RSA]::Create()
-            $rsa.KeySize = 2048
+            # The size as an argument: what Create() answers in .NET Framework has a KeySize that cannot be set.
+            $rsa = [System.Security.Cryptography.RSA]::Create(2048)
             $req = [System.Security.Cryptography.X509Certificates.CertificateRequest]::new($Subject, $rsa, [System.Security.Cryptography.HashAlgorithmName]::SHA256, [System.Security.Cryptography.RSASignaturePadding]::Pkcs1)
             $isCa = ($Subject -like '*Root*' -or $Subject -like '*PCA*')
             $req.CertificateExtensions.Add([System.Security.Cryptography.X509Certificates.X509BasicConstraintsExtension]::new($isCa, $false, 0, $true))
