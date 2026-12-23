@@ -1180,6 +1180,41 @@ function Add-PlJournalEntry {
     finally { if ($null -ne $fs) { $fs.Dispose() } }
 }
 
+function ConvertFrom-PlJournalBlock {
+    <#
+    .SYNOPSIS
+        Parses the entries of some journal lines with one call of the parser; returns one object per entry, or
+        $null when they have to be read one by one.
+    .DESCRIPTION
+        Pure (1.33.0). A call for each entry was most of the time a journal takes to read. Here the entries stand in
+        one JSON array, each followed by a text made up for this call, and the answer counts only when every one of
+        these texts is at its place: an entry that is not one whole object by itself (two objects, an open string, a
+        comment that goes on) moves or swallows one of them, and nobody can write one that looks right. The parser
+        is ConvertFrom-PlJson, as for a single entry, so the values are the same.
+    .PARAMETER Entries
+        The JSON text of each entry, as the hash of its line covers it.
+    #>
+    param([string[]]$Entries)
+    $mark = [guid]::NewGuid().ToString('N')
+    $n = $Entries.Length
+    $parts = New-Object string[] (2 * $n)
+    for ($i = 0; $i -lt $n; $i++) {
+        # An array or a single value may not come out of a list as it comes alone.
+        if ($Entries[$i].Length -eq 0 -or [int]$Entries[$i][0] -ne 0x7B) { return $null }
+        $parts[2 * $i] = $Entries[$i]
+        $parts[2 * $i + 1] = '"' + $mark + $i + '"'
+    }
+    try { $all = @(ConvertFrom-PlJson -Json ('[' + [string]::Join(',', $parts) + ']')) } catch { return $null }
+    if ($all.Length -ne 2 * $n) { return $null }
+    $out = New-Object object[] $n
+    for ($i = 0; $i -lt $n; $i++) {
+        $m = $all[2 * $i + 1]
+        if ($m -isnot [string] -or -not [string]::Equals($m, $mark + $i, [StringComparison]::Ordinal)) { return $null }
+        $out[$i] = $all[2 * $i]
+    }
+    return , $out
+}
+
 function Test-PlJournalText {
     <#
     .SYNOPSIS
@@ -1187,7 +1222,9 @@ function Test-PlJournalText {
     .DESCRIPTION
         Pure: verifies a sequence of journal lines. Returns records @{ Line; Trusted; Entry; Hash; File; Seq;
         Doubt } plus chain status. Seq orders the records of a journal, which only grows at its end; it is 0 for a
-        change file, whose lines can stand in any order.
+        change file, whose lines can stand in any order. The hash of each line is
+        taken over the text of that line. The entries are parsed a hundred at a time (ConvertFrom-PlJournalBlock), and
+        one by one where that has no answer, so one bad line leaves the others as they are.
     .PARAMETER Lines
         Text lines to parse.
     .PARAMETER File
@@ -1202,25 +1239,47 @@ function Test-PlJournalText {
     $firstBad = 0
     $n = 0
     $rx = New-Object System.Text.RegularExpressions.Regex($script:PlJournalLineRe)
-    foreach ($raw in $Lines) {
-        $n++
-        $line = ([string]$raw).Trim()
-        if (-not $line) { continue }
-        $m = $rx.Match($line)
-        if (-not $m.Success) {
-            if (-not $broken) { $broken = $true; $firstBad = $n }
-            continue
+    # As Get-PlSha256Hex does it, without a call for each line.
+    $sha = [System.Security.Cryptography.SHA256]::Create()
+    $utf8 = [System.Text.Encoding]::UTF8
+    # Of each line that is not empty: its number, whether its hash holds, that hash, and the text of its entry
+    # ($null when it is not a journal line).
+    $rows = New-Object System.Collections.Generic.List[object[]]
+    try {
+        foreach ($raw in $Lines) {
+            $n++
+            $line = ([string]$raw).Trim()
+            if (-not $line) { continue }
+            $m = $rx.Match($line)
+            if (-not $m.Success) { $rows.Add(@($n, $false, '', $null)); continue }
+            $h = $m.Groups[1].Value; $p = $m.Groups[2].Value; $ej = $m.Groups[3].Value
+            $ok = ($p -eq $prev) -and ([System.BitConverter]::ToString($sha.ComputeHash($utf8.GetBytes($p + $ej))).Replace('-', '') -eq $h)
+            $rows.Add(@($n, $ok, $h, $ej))
+            $prev = $h
         }
-        $h = $m.Groups[1].Value; $p = $m.Groups[2].Value; $ej = $m.Groups[3].Value
-        $ok = ($p -eq $prev) -and ((Get-PlSha256Hex -Text ($p + $ej)) -eq $h)
-        if (-not $ok -and -not $broken) { $broken = $true; $firstBad = $n }
-        $prev = $h
-        $e = $null
-        try { $e = ConvertFrom-PlJson -Json $ej } catch { if (-not $broken) { $broken = $true; $firstBad = $n }; continue }
-        # An entry exported from an untrusted record stays untrusted, whatever its new chain and file owner say.
-        $marked = [bool][string](Get-PlField $e 'untrustedSource' '')
-        $seq = 0; if ($InOrder) { $seq = $n }
-        $records.Add([pscustomobject]@{ Line = $n; Trusted = ((-not $broken) -and -not $marked); Entry = $e; Hash = $h; File = $File; Seq = $seq; Doubt = '' })
+    }
+    finally { $sha.Dispose() }
+    $texts = New-Object System.Collections.Generic.List[string]
+    for ($from = 0; $from -lt $rows.Count; $from += 100) {
+        $to = [Math]::Min($from + 100, $rows.Count)
+        $texts.Clear()
+        for ($i = $from; $i -lt $to; $i++) { if ($null -ne $rows[$i][3]) { $texts.Add([string]$rows[$i][3]) } }
+        $entries = $null
+        if ($texts.Count -gt 0) { $entries = ConvertFrom-PlJournalBlock -Entries $texts.ToArray() }
+        $k = 0
+        for ($i = $from; $i -lt $to; $i++) {
+            $n, $ok, $h, $ej = $rows[$i]
+            if (-not $ok -and -not $broken) { $broken = $true; $firstBad = $n }
+            if ($null -eq $ej) { continue }
+            $e = $null
+            if ($null -ne $entries) { $e = $entries[$k]; $k++ }
+            else { try { $e = ConvertFrom-PlJson -Json $ej } catch { if (-not $broken) { $broken = $true; $firstBad = $n }; continue } }
+            # An entry exported from an untrusted record stays untrusted, whatever its new chain and file owner say.
+            $marked = $false
+            if ($null -ne $e) { $u = $e.PSObject.Properties['untrustedSource']; if ($null -ne $u) { $marked = [bool][string]$u.Value } }
+            $seq = 0; if ($InOrder) { $seq = $n }
+            $records.Add([pscustomobject]@{ Line = $n; Trusted = ((-not $broken) -and -not $marked); Entry = $e; Hash = $h; File = $File; Seq = $seq; Doubt = '' })
+        }
     }
     return [pscustomobject]@{ Records = $records.ToArray(); ChainOk = (-not $broken); FirstBadLine = $firstBad; Count = $records.Count }
 }
