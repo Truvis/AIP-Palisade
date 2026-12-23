@@ -1090,7 +1090,7 @@ Describe 'What a restore finds in the journal' {
             $script:Pl.ReportDir = $dir
             $script:World = @{}
         }
-        function script:New-DWord { param($Data) [pscustomobject]@{ Exists = $true; KeyExists = $true; Type = 'DWord'; Data = $Data } }
+        function script:New-DWord($Data) { return [pscustomobject]@{ Exists = $true; KeyExists = $true; Type = 'DWord'; Data = $Data } }
         function script:New-LlmnrRecord {
             <# A journal record of one change of NET-LLMNR; values are numbers. #>
             param([int]$Line, [string]$Time, [string]$Result, [bool]$Changed, $Before, $After)
@@ -1354,8 +1354,8 @@ Describe 'A file that asks for less protection' {
             $e = [ordered]@{ id = [guid]::NewGuid().ToString(); batch = 'b'; time = '2026-01-01T00:00:00Z'; computer = $Computer; action = 'Harden'; checkId = $CheckId; title = $Title; key = (Get-PlTargetKey $Target); target = $Target; before = [pscustomobject]@{ Exists = $false }; after = [pscustomobject]$After; result = 'Applied'; changed = $true; reversible = $true }
             return [pscustomobject]@{ Line = 1; Trusted = $true; Entry = [pscustomobject]$e; Hash = '' }
         }
-        function script:Get-FilePlan { param($Record) return @(New-PlPlanFromJournal -Records @($Record) -Mode Replay -SourceFile 'C:\Temp\other.jsonl')[0] }
-        function script:New-Dw { param($Data) [pscustomobject]@{ Exists = $true; KeyExists = $true; Type = 'DWord'; Data = $Data } }
+        function script:Get-FilePlan($Record) { $plan = @(New-PlPlanFromJournal -Records @($Record) -Mode Replay -SourceFile 'C:\Temp\other.jsonl'); return $plan[0] }
+        function script:New-Dw($Data) { [pscustomobject]@{ Exists = $true; KeyExists = $true; Type = 'DWord'; Data = $Data } }
         function script:Write-TestProfile {
             param([string]$Id, [string]$Mode)
             $p = Join-Path $TestDrive ([guid]::NewGuid().ToString('N') + '.json')
@@ -1488,8 +1488,8 @@ Describe 'A file that asks for less protection' {
 
 Describe 'A comparison with a reference that could not read everything' {
     BeforeAll {
-        function script:New-SnapEntry { param([string]$Area, [string]$Key, [string]$Value, [string]$CheckId = '') [pscustomobject]@{ Area = $Area; Key = $Key.ToUpperInvariant(); Label = $Key; Value = $Value; CheckId = $CheckId } }
-        function script:New-SnapRef { param([object[]]$Entries, [object[]]$Unread = @()) [pscustomobject]@{ format = 1; computer = 'REF'; created = '2026-01-01'; elevated = $true; os = [pscustomobject]@{ Build = '1'; EditionId = 'Pro'; Caption = 'W'; DisplayVersion = 'x' }; areas = @($script:PlSnapshotAreas); unread = @($Unread); entries = @($Entries) } }
+        function script:New-SnapEntry([string]$Area, [string]$Key, [string]$Value, [string]$CheckId = '') { [pscustomobject]@{ Area = $Area; Key = $Key.ToUpperInvariant(); Label = $Key; Value = $Value; CheckId = $CheckId } }
+        function script:New-SnapRef([object[]]$Entries, [object[]]$Unread = @()) { [pscustomobject]@{ format = 1; computer = 'REF'; created = '2026-01-01'; elevated = $true; os = [pscustomobject]@{ Build = '1'; EditionId = 'Pro'; Caption = 'W'; DisplayVersion = 'x' }; areas = @($script:PlSnapshotAreas); unread = @($Unread); entries = @($Entries) } }
     }
     BeforeEach { Initialize-PlState; Mock Write-Warning { return } }
     It 'lists a setting that one side, or both, could not read as not compared' {
@@ -1583,7 +1583,7 @@ Describe 'States that could be recorded and not written back' {
     }
     It 'puts back an attack surface reduction rule that was set to Not configured' {
         $script:Asr = $null
-        function script:Add-MpPreference { param($AttackSurfaceReductionRules_Ids, $AttackSurfaceReductionRules_Actions, $ErrorAction) $script:Asr = [string]$AttackSurfaceReductionRules_Actions }
+        function script:Add-MpPreference($AttackSurfaceReductionRules_Ids, $AttackSurfaceReductionRules_Actions, $ErrorAction) { $script:Asr = [string]$AttackSurfaceReductionRules_Actions }
         try { Set-PlAsrState -Id 'd4f940ab-401b-4efc-aadc-ad5f3c50688a' -Desired ([pscustomobject]@{ Exists = $true; Action = 5 }) }
         finally { Remove-Item -LiteralPath 'function:script:Add-MpPreference' -ErrorAction SilentlyContinue; Remove-Item -LiteralPath 'function:Add-MpPreference' -ErrorAction SilentlyContinue }
         $script:Asr | Should -BeExactly 'NotConfigured'

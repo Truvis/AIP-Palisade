@@ -927,7 +927,7 @@ Describe 'Names and data in the registry that Windows tools do not show (1.33.0)
             $script:TestRoots = $Roots
             Mock Open-PlRegKey { @{ Base = $null; Key = $script:TestRoots[$Path]; Own = $false } }
         }
-        function script:Get-Said { param($Items) @($Items | ForEach-Object { '{0}|{1}' -f ([string]$_.Location).Replace([string][char]0, '^'), $_.Severity } | Sort-Object) }
+        function script:Get-Said($Items) { @($Items | ForEach-Object { '{0}|{1}' -f ([string]$_.Location).Replace([string][char]0, '^'), $_.Severity } | Sort-Object) }
     }
     BeforeEach {
         Initialize-PlState
