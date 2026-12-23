@@ -794,7 +794,7 @@ function Initialize-PlFeatureCache {
     }
     if (Test-PlDismModuleUsable) {
         try {
-            foreach ($f in @(Get-WindowsOptionalFeature -Online -ErrorAction Stop)) { $t[([string]$f.FeatureName).ToUpperInvariant()] = [string]$f.State }
+            foreach ($f in @(Invoke-PlInProtectedTemp { Get-WindowsOptionalFeature -Online -ErrorAction Stop })) { $t[([string]$f.FeatureName).ToUpperInvariant()] = [string]$f.State }
             $script:Pl.Cache['Features'] = $t
             return
         }
@@ -865,7 +865,7 @@ function Initialize-PlCapabilityCache {
         }
     }
     if ($null -eq $list -and (Test-PlDismModuleUsable)) {
-        try { $list = @(Get-WindowsCapability -Online -ErrorAction Stop) }
+        try { $list = @(Invoke-PlInProtectedTemp { Get-WindowsCapability -Online -ErrorAction Stop }) }
         catch {
             if (-not $script:Pl.IsAdmin) { throw }
             Set-PlDismFailed -Message $_.Exception.Message
@@ -938,8 +938,8 @@ function Set-PlCapabilityState {
         else { Invoke-PlDismChange -Arguments @('/Remove-Capability', ('/CapabilityName:' + [string]$c.Name)) }
         return
     }
-    if ($add) { Add-WindowsCapability -Online -Name ([string]$c.Name) -ErrorAction Stop | Out-Null }
-    else { Remove-WindowsCapability -Online -Name ([string]$c.Name) -ErrorAction Stop | Out-Null }
+    if ($add) { Invoke-PlInProtectedTemp { Add-WindowsCapability -Online -Name ([string]$c.Name) -ErrorAction Stop } | Out-Null }
+    else { Invoke-PlInProtectedTemp { Remove-WindowsCapability -Online -Name ([string]$c.Name) -ErrorAction Stop } | Out-Null }
 }
 
 function Get-PlFeatureState {
@@ -962,7 +962,7 @@ function Get-PlFeatureState {
         if ($t.ContainsKey($k)) { return [pscustomobject]@{ Exists = $true; State = (ConvertTo-PlFeatureState $t[$k]) } }
         return [pscustomobject]@{ Exists = $false; State = $null }
     }
-    try { $f = Get-WindowsOptionalFeature -Online -FeatureName $Name -ErrorAction Stop }
+    try { $f = Invoke-PlInProtectedTemp { Get-WindowsOptionalFeature -Online -FeatureName $Name -ErrorAction Stop } }
     catch {
         if (-not $script:Pl.IsAdmin) { throw }
         # Elevated, the cmdlet fails only when DISM cannot be used (a name it does not know gives nothing):
@@ -992,9 +992,9 @@ function Set-PlFeatureState {
         else { Invoke-PlDismChange -Arguments @('/Disable-Feature', ('/FeatureName:' + $Name)) }
         return
     }
-    if ($state -eq 'Enabled') { Enable-WindowsOptionalFeature -Online -FeatureName $Name -All -NoRestart -ErrorAction Stop | Out-Null }
-    elseif ($state -eq 'DisabledWithPayloadRemoved') { Disable-WindowsOptionalFeature -Online -FeatureName $Name -Remove -NoRestart -ErrorAction Stop | Out-Null }
-    else { Disable-WindowsOptionalFeature -Online -FeatureName $Name -NoRestart -ErrorAction Stop | Out-Null }
+    if ($state -eq 'Enabled') { Invoke-PlInProtectedTemp { Enable-WindowsOptionalFeature -Online -FeatureName $Name -All -NoRestart -ErrorAction Stop } | Out-Null }
+    elseif ($state -eq 'DisabledWithPayloadRemoved') { Invoke-PlInProtectedTemp { Disable-WindowsOptionalFeature -Online -FeatureName $Name -Remove -NoRestart -ErrorAction Stop } | Out-Null }
+    else { Invoke-PlInProtectedTemp { Disable-WindowsOptionalFeature -Online -FeatureName $Name -NoRestart -ErrorAction Stop } | Out-Null }
 }
 #endregion
 

@@ -4,6 +4,35 @@ Scope: every feature of Palisade 1.0 (then called Bulwark) and every combination
 
 Tags follow the project convention: [VERIFIED: source], [INFERENCE: basis], [ASSUMPTION: basis], [SPECULATION].
 
+## 1.33.0: change reports that open, and a second review of the whole script
+
+Asked for: "change reports dont seem to generate", and a check of all the code for security, speed and what was missed. It builds on 1.32.0.
+
+### The change reports
+
+- R-338 (fault). A change report was written, and then could not be opened: the browser said that there is no such file.
+  - The reports are in `%ProgramData%\Palisade\Reports`, where only administrators and SYSTEM may read. The window opened them through the shell. Edge and Chrome start themselves again without administrator rights, so the page ran as the person at the desktop, who may not read that folder, and Chromium reports a file it may not see as `ERR_FILE_NOT_FOUND`. [VERIFIED: https://chromium.googlesource.com/chromium/src/+/refs/heads/main/base/win/elevation_util.cc, https://chromium-review.googlesource.com/c/chromium/src/+/6515318]
+  - Shown on Windows Server 2025 and Windows 11: with the permissions as released, a reader without administrator rights got "access denied", the shell 0x80070005 and Edge `ERR_FILE_NOT_FOUND`; with an entry to read this one file, all three opened it.
+  - Now the person at the desktop gets that entry when a report is opened: reading, one file, not the folder. Windows does not check the folders above the file for an account that has the right to bypass traverse checking, which every user has by default. [VERIFIED: https://learn.microsoft.com/en-us/windows/win32/secauthz/privilege-constants] The next start takes the entry away.
+  - When it cannot be opened, the window says why and where the report is. Up to 1.32.0 nothing was said.
+- R-339 (fault). When a report could not be written, a line in the log was the only sign of it. The summary after a change says it now, and the message in the status bar after a change from one row says that the Changes tab has the report.
+- R-340 (security). The data folder opened in File Explorer. Explorer runs without administrator rights, and on a folder it may not read it offers "Continue", which gives the account of the user Full Control of the folder and everything in it for good. [VERIFIED: https://learn.microsoft.com/en-us/troubleshoot/windows-server/windows-security/dont-have-permission-access-folder] From then on every program of that user could change the journal, the profiles and the files an elevated Palisade works with. The way around the first fault that suggests itself was the button that did this.
+  - The folder is now shown in the Open dialog of Palisade, and a file chosen there opens as above.
+  - Each start takes such entries away, on the folders and on the files in them, and writes to the log which account had them. The files in Quarantine keep theirs, as they are put back with them. On a file only the entry of a person's account goes: a file put there meanwhile can be a second name of a file of Windows, which must keep its entry for Users.
+
+### What changed: security of the window
+
+- R-341 (ATT&CK T1548.002). An elevated window opened reports, Settings pages, Control Panel, consoles and folders through the shell, which looks up in the registry of the user what to start. Every program of that user can write there, and what it wrote would have run with administrator rights; the class of folders is a known way past User Account Control. [VERIFIED: https://github.com/hfiref0x/UACME] R-307 refused one of these classes.
+  - Reports, Settings pages and Control Panel are opened by the desktop, without administrator rights. [VERIFIED: https://devblogs.microsoft.com/oldnewthing/20131118-00/?p=2643] There is no way back to opening them elevated when that fails: the window says so.
+  - Consoles, Registry Editor and Notepad are started by their full path, without the shell.
+- R-342 (ATT&CK T1574). DISM copies a part of itself with its DLLs to the Temp folder and runs it there, and the Temp folder of the user is open to every program of that user. The tools an elevated Palisade starts, and the DISM cmdlets, use the Temp folder in the data folder. [VERIFIED: https://seclists.org/bugtraq/2016/Jul/110] `%TEMP%` in a command line the scan reads still means the folder of the user.
+
+### What changed: the window
+
+- R-343 (fault). Closing the window during Apply ended the batch wherever it was: a setting could be written and not be in the journal. The window now closes when the change it is making has ended and is journaled, and leaves the rest of the batch undone.
+- R-344. The messages of a restart that was refused went to a console that the window hides. They are in the log. After a scan of the settings only, the cards that still show the inventory of an earlier scan say so.
+- R-345 (speed). The inventory list was filtered three times when a scan had ended. It is filtered once.
+
 ## 1.32.0: a review of the whole script: security, faults, speed
 
 Asked for: a full review with fixes, for security, features and speed, without breaking anything.
@@ -72,7 +101,7 @@ Where a scan spends its time was measured on GitHub's Windows machines, and the 
 ### Decided
 
 - **An independent reading of the finished change** found five faults in it, all fixed before release, each with a test. The worst: without elevation, one key that denies reading (R-268) left 14 checks unanswered instead of two.
-- **Only `ms-settings:` links that the account redefines are refused.** The default apps of the user (UserChoice) are not checked: they are signed by Windows, and refusing them would break normal PCs.
+- **Only `ms-settings:` links that the account redefines are refused.** The default apps of the user (UserChoice) are not checked: they are signed by Windows, and refusing them would break normal PCs. (Corrected in 1.33.0: UserChoice has a hash, not a signature, and there are public tools that compute it. [VERIFIED: https://kolbi.cz/blog/2025/04/20/userchoicelatest-microsofts-new-protection-for-file-type-associations/] Since R-341 it no longer matters, as nothing is opened through the shell with administrator rights.)
 - **A folder too large for streams is a line in the log, not an unanswered check.** A Temp folder with thousands of files is common.
 - **Not found, on record:** short 8.3 names, paths relative to an earlier `cd`, a `:$DATA` suffix, and mapped drives, which are opened like local ones. No report of an attack through an IFEO filter was found; the entry is read because Windows honours it. [SPECULATION]
 - **The list of dism.exe stays, instead of one call for each feature.** Nine calls took 2.6 to 6.7 seconds, the list 3.7 to 6.1 on Windows 11, where it is now ready before it is needed. `Recall` is also answered differently: the list does not show it, `/Get-FeatureInfo` says "Disabled with Payload Removed". `Win32_OptionalFeature` is quick (0.7 to 2 seconds) but does not know a change that waits for a restart.

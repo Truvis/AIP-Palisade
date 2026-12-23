@@ -117,6 +117,115 @@ Describe 'The data folder holds nothing somebody else put there (1.32.0)' {
     }
 }
 
+Describe 'Who else can use the data folder (1.33.0)' {
+    BeforeAll {
+        Initialize-PlState
+        $script:Ann = 'S-1-5-21-1111111111-2222222222-3333333333-1001'
+        $script:Rule = { param($sid, $rights) New-Object System.Security.AccessControl.FileSystemAccessRule((New-Object System.Security.Principal.SecurityIdentifier($sid)), [System.Security.AccessControl.FileSystemRights]$rights, 'Allow') }
+        if ($env:OS -ne 'Windows_NT') {
+            # No CIM cmdlets there; a mock needs a command to stand in for.
+            function script:Get-CimInstance { }
+            function script:Invoke-CimMethod { param($InputObject, $MethodName, $OperationTimeoutSec) }
+        }
+        $script:Entries = { param($p) @(Get-PlForeignRules -Acl (Get-PlFileAccess -Path $p) | Where-Object { -not $_.Inherited } | ForEach-Object { '{0} {1}' -f $_.Sid, $_.Write }) }
+    }
+    BeforeEach {
+        $script:Dir = Join-Path $TestDrive ([guid]::NewGuid().ToString('N').Substring(0, 8))
+        foreach ($sub in @('Reports', 'Quarantine')) { $null = New-Item -ItemType Directory -Path (Join-Path $script:Dir $sub) -Force }
+        $script:Pl.DataDir = $script:Dir
+        $script:File = Join-Path (Join-Path $script:Dir 'Reports') 'r.html'
+        [System.IO.File]::WriteAllText($script:File, 'x')
+    }
+    AfterAll { $script:Pl.DataDir = $null; $script:Pl.TempDir = $null }
+    It 'knows what is inside the folder and what only looks like it' {
+        Test-PlInDataDir -Path $script:Dir | Should -BeTrue
+        Test-PlInDataDir -Path $script:File | Should -BeTrue
+        Test-PlInDataDir -Path ($script:Dir + '2') | Should -BeFalse
+        Test-PlInDataDir -Path (Join-Path $script:Dir '../x.html') | Should -BeFalse
+        Test-PlInDataDir -Path (Join-Path (Join-Path $script:Dir 'Reports') '../../x.html') | Should -BeFalse
+        Test-PlInDataDir -Path '' | Should -BeFalse
+    }
+    It 'gives read access to a file of the folder only' {
+        $out = Join-Path $TestDrive 'out.html'
+        [System.IO.File]::WriteAllText($out, 'x')
+        { Grant-PlFileRead -Path $out -Sids @($script:Ann) } | Should -Throw '*Not a file of the data folder*'
+        { Grant-PlFileRead -Path (Split-Path -Parent $script:File) -Sids @($script:Ann) } | Should -Throw '*Not a file of the data folder*'
+    }
+    It 'lets one account read one report, which the next start takes back' -Tag 'Windows' -Skip:($env:OS -ne 'Windows_NT') {
+        Grant-PlFileRead -Path $script:File -Sids @($script:Ann, 'S-1-1-0', 'S-1-5-32-545')
+        & $script:Entries $script:File | Should -BeExactly ($script:Ann + ' False') -Because 'a group is never let in'
+        @(& $script:Entries (Split-Path -Parent $script:File)).Count | Should -Be 0
+        @(Repair-PlDataAccess -Root $script:Dir).Count | Should -Be 0 -Because 'nobody could change anything'
+        @(& $script:Entries $script:File).Count | Should -Be 0
+    }
+    It 'takes back what "Continue" in File Explorer gave, and names who had it' -Tag 'Windows' -Skip:($env:OS -ne 'Windows_NT') {
+        $q = Join-Path (Join-Path $script:Dir 'Quarantine') 'q.exe'
+        [System.IO.File]::WriteAllText($q, 'x')
+        foreach ($p in @($script:File, (Split-Path -Parent $script:File), $q)) {
+            $acl = Get-PlFileAccess -Path $p
+            $acl.AddAccessRule((& $script:Rule $script:Ann 'FullControl'))
+            if ($p -eq $script:File) { $acl.AddAccessRule((& $script:Rule 'S-1-5-32-545' 'ReadAndExecute')) }
+            Set-PlFileAccess -Path $p -Acl $acl
+        }
+        Repair-PlDataAccess -Root $script:Dir | Should -BeExactly $script:Ann
+        & $script:Entries $script:File | Should -BeExactly 'S-1-5-32-545 False' -Because 'an entry of a group stays on a file, which can be a second name of a file of Windows'
+        @(& $script:Entries (Split-Path -Parent $script:File)).Count | Should -Be 0
+        & $script:Entries $q | Should -BeExactly ($script:Ann + ' True') -Because 'a file in Quarantine is put back with its permissions'
+        @(Repair-PlDataAccess -Root $script:Dir).Count | Should -Be 0
+    }
+    It 'names who could change the folder itself' {
+        Mock Get-PlFileAccess { throw 'not read' }
+        Repair-PlDataAccess -Root $script:Dir -Before @([pscustomobject]@{ Sid = $script:Ann; Write = $true; Inherited = $false }, [pscustomobject]@{ Sid = 'S-1-5-32-545'; Write = $false; Inherited = $false }) | Should -BeExactly $script:Ann
+        @($script:Pl.StartupNotes | Where-Object { $_ -like '*could not be checked: *not read*' }).Count | Should -BeGreaterThan 0
+    }
+    It 'gives DISM its own Temp folder when elevated, and leaves %TEMP% in a command line what it was' {
+        $script:Pl.TempDir = Join-Path $script:Dir 'Reports'
+        $own = $script:Pl.TempDir
+        $was = $env:TEMP + '|' + $env:TMP
+        $script:Pl.IsAdmin = $false
+        Get-PlProtectedTemp | Should -BeExactly ''
+        Invoke-PlInProtectedTemp { $env:TEMP + '|' + $env:TMP } | Should -BeExactly $was
+        $script:Pl.IsAdmin = $true
+        $n = 'seen by the call'
+        Invoke-PlInProtectedTemp { $n + '|' + $env:TEMP + '|' + $env:TMP } | Should -BeExactly ($n + '|' + $own + '|' + $own)
+        { Invoke-PlInProtectedTemp { throw 'dism failed' } } | Should -Throw 'dism failed'
+        ($env:TEMP + '|' + $env:TMP) | Should -BeExactly $was
+        # A tool in a process of its own gets it too, and what it writes comes back as before.
+        $sh = [string](@(Get-Process -Id $PID)[0].Path)
+        $r = Wait-PlNative -Run (Start-PlNative -FilePath $sh -Arguments @('-NoProfile', '-NonInteractive', '-Command', '$env:TEMP + ''|'' + $env:TMP'))
+        $r.ExitCode | Should -Be 0
+        $r.Output -join '' | Should -BeExactly ($own + '|' + $own)
+        ($env:TEMP + '|' + $env:TMP) | Should -BeExactly $was
+        $script:Pl.TempDir = Join-Path $script:Dir 'gone'
+        Get-PlProtectedTemp | Should -BeExactly ''
+    }
+    It 'asks the desktop to open a file, and answers $false when there is none' {
+        $script:Asked = New-Object System.Collections.Generic.List[string]
+        $shell = [pscustomobject]@{ }
+        $shell | Add-Member -MemberType ScriptMethod -Name ShellExecute -Value { $script:Asked.Add(($args -join '|')) }
+        Mock Write-PlLog { return }
+        Mock Get-PlDesktopShell { $shell }
+        Open-PlOnDesktop -File 'a.html' | Should -BeTrue
+        Open-PlOnDesktop -File 'control.exe' -Arguments '/name X' | Should -BeTrue
+        $script:Asked -join '; ' | Should -BeExactly 'a.html; control.exe|/name X'
+        Mock Get-PlDesktopShell { $null }
+        Open-PlOnDesktop -File 'a.html' | Should -BeFalse
+        Mock Get-PlDesktopShell { throw 'no COM' }
+        Open-PlOnDesktop -File 'a.html' | Should -BeFalse
+        Should -Invoke Write-PlLog -Times 2 -Exactly
+    }
+    It 'names the person at the desktop, and never a service account' {
+        Mock Get-CimInstance { [pscustomobject]@{ SessionId = [System.Diagnostics.Process]::GetCurrentProcess().SessionId; Sid = $script:Ann }, [pscustomobject]@{ SessionId = 99; Sid = 'S-1-5-21-9-9-9-9' } }
+        Mock Invoke-CimMethod { [pscustomobject]@{ ReturnValue = 0; Sid = $InputObject.Sid } }
+        Mock Get-PlOsInfo { [pscustomobject]@{ CurrentUserSid = 'S-1-5-18' } }
+        Get-PlDesktopUserSids | Should -BeExactly $script:Ann
+        Mock Get-CimInstance { return }
+        @(Get-PlDesktopUserSids).Count | Should -Be 0 -Because 'SYSTEM is nobody'
+        Mock Get-PlOsInfo { [pscustomobject]@{ CurrentUserSid = $script:Ann } }
+        Get-PlDesktopUserSids | Should -BeExactly $script:Ann
+    }
+}
+
 Describe 'A change file that hides what comes after it starts unticked (1.32.0)' {
     BeforeAll {
         $script:Say = { param($t, $b, $d) Get-PlWeakeningNote -Target ([pscustomobject]$t) -Before ([pscustomobject]$b) -Desired ([pscustomobject]$d) -CheckId '' }

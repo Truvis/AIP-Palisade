@@ -15,14 +15,14 @@ function Start-PlElevated {
     #>
     param([string[]]$Arguments = @())
     if (-not $script:PlScriptPath) {
-        Write-Warning 'Start Palisade from its .ps1 file to relaunch elevated.'
+        Write-PlLog 'Start Palisade from its .ps1 file to relaunch elevated.' 'Warn'
         return $false
     }
     $exe = (Get-Process -Id $PID).Path
     $argList = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-STA', '-File', ('"' + $script:PlScriptPath + '"'))
     foreach ($a in @($Arguments)) {
         if ([string]$a -notmatch '^-?[A-Za-z]+$') {
-            Write-Warning ('Not restarting: the argument "{0}" is not a plain word.' -f $a)
+            Write-PlLog ('Not restarting: the argument "{0}" is not a plain word.' -f $a) 'Warn'
             return $false
         }
         $argList += [string]$a
@@ -32,7 +32,7 @@ function Start-PlElevated {
         return $true
     }
     catch {
-        Write-Warning ('Elevation was cancelled or failed: ' + $_.Exception.Message)
+        Write-PlLog ('Elevation was cancelled or failed: ' + $_.Exception.Message) 'Warn'
         return $false
     }
 }

@@ -280,7 +280,7 @@
     Show the version, the build, the SHA-256 of the file and where the journal and the reports are kept.
 
 .NOTES
-    Version : 1.32.0
+    Version : 1.33.0
     Copyright (c) 2026 TRUValue Information Security
     License : MIT License
     Website : https://truv.is
@@ -473,7 +473,7 @@ if ($PSVersionTable.PSEdition -ne 'Core' -and $env:PSModulePath) {
     if ($plModulePath -ne $env:PSModulePath) { $script:PlModulePathWas = $env:PSModulePath; $env:PSModulePath = $plModulePath }
 }
 
-$script:PlVersion = '1.32.0'
+$script:PlVersion = '1.33.0'
 $script:PlToolName = 'Palisade'
 # Who holds the copyright and where to find the company and the project, written as the About box of the AIP
 # Linux Control Panel writes them: the About window, -About and the script help say the same.
@@ -7960,6 +7960,41 @@ function ConvertTo-PlOutputLines {
     for ($i = 0; $i -lt $n; $i++) { $parts[$i] }
 }
 
+function Get-PlProtectedTemp {
+    <#
+    .SYNOPSIS
+        Returns the Temp folder for the tools an elevated Palisade starts, the one in its data folder, or '' when it
+        is not elevated or has none (1.33.0).
+    .DESCRIPTION
+        Every program of the user can write to the Temp folder of the user. DISM copies a part of itself, with its
+        DLLs, to a folder there and runs it, so on a release that does, such a program could put a DLL of its own in
+        its place (ATT&CK T1574). Only administrators can write to this one. The variable of Palisade itself stays as
+        it is: a Run entry with %TEMP% in it means the folder of the user.
+    #>
+    $t = [string]$script:Pl.TempDir
+    if (-not $script:Pl.IsAdmin -or -not $t -or -not [System.IO.Directory]::Exists($t)) { return '' }
+    return $t
+}
+
+function Invoke-PlInProtectedTemp {
+    <#
+    .SYNOPSIS
+        Runs a cmdlet of DISM, which works inside this process, with the Temp folder of Get-PlProtectedTemp, and puts
+        the variables back (1.33.0).
+    .PARAMETER Call
+        The call.
+    #>
+    param([scriptblock]$Call)
+    $plTemp = Get-PlProtectedTemp
+    if (-not $plTemp) { return (& $Call) }
+    $plWas = @($env:TEMP, $env:TMP)
+    try {
+        $env:TEMP = $plTemp; $env:TMP = $plTemp
+        return (& $Call)
+    }
+    finally { $env:TEMP = $plWas[0]; $env:TMP = $plWas[1] }
+}
+
 function Start-PlNative {
     <#
     .SYNOPSIS
@@ -7990,6 +8025,11 @@ function Start-PlNative {
     $psi.RedirectStandardError = $true
     $psi.StandardOutputEncoding = [Console]::OutputEncoding
     $psi.StandardErrorEncoding = [Console]::OutputEncoding
+    $temp = Get-PlProtectedTemp
+    if ($temp) {
+        try { foreach ($n in @('TEMP', 'TMP')) { $psi.EnvironmentVariables[$n] = $temp } }
+        catch { Write-PlLog ('{0} uses the Temp folder of the user: {1}' -f [System.IO.Path]::GetFileName($FilePath), $_.Exception.GetBaseException().Message) 'Warn' }
+    }
     $p = [System.Diagnostics.Process]::Start($psi)
     try {
         $out = $p.StandardOutput.ReadToEndAsync()
@@ -8239,6 +8279,115 @@ function New-PlProtectedDirectory {
     else { [void][System.IO.Directory]::CreateDirectory($Path, $acl) }
 }
 
+function Get-PlFileAccess {
+    <#
+    .SYNOPSIS
+        Returns the permissions of a file or folder (the access part only), as .NET gives them (1.33.0).
+    .DESCRIPTION
+        Get-Acl reads the owner and the group as well and takes far longer for a folder with many files.
+    .PARAMETER Path
+        The file or folder.
+    #>
+    param([string]$Path)
+    $part = [System.Security.AccessControl.AccessControlSections]::Access
+    $core = ([string]$PSVersionTable.PSEdition -eq 'Core')
+    if ([System.IO.Directory]::Exists($Path)) {
+        if ($core) { return [System.IO.FileSystemAclExtensions]::GetAccessControl((New-Object System.IO.DirectoryInfo($Path)), $part) }
+        return [System.IO.Directory]::GetAccessControl($Path, $part)
+    }
+    if ($core) { return [System.IO.FileSystemAclExtensions]::GetAccessControl((New-Object System.IO.FileInfo($Path)), $part) }
+    return [System.IO.File]::GetAccessControl($Path, $part)
+}
+
+function Set-PlFileAccess {
+    <#
+    .SYNOPSIS
+        Writes permissions read with Get-PlFileAccess back to a file or folder (1.33.0).
+    .PARAMETER Path
+        The file or folder.
+    .PARAMETER Acl
+        The changed permissions.
+    #>
+    param([string]$Path, $Acl)
+    $core = ([string]$PSVersionTable.PSEdition -eq 'Core')
+    if ([System.IO.Directory]::Exists($Path)) {
+        if ($core) { [System.IO.FileSystemAclExtensions]::SetAccessControl((New-Object System.IO.DirectoryInfo($Path)), $Acl) }
+        else { [System.IO.Directory]::SetAccessControl($Path, $Acl) }
+        return
+    }
+    if ($core) { [System.IO.FileSystemAclExtensions]::SetAccessControl((New-Object System.IO.FileInfo($Path)), $Acl) }
+    else { [System.IO.File]::SetAccessControl($Path, $Acl) }
+}
+
+function Get-PlForeignRules {
+    <#
+    .SYNOPSIS
+        Returns the entries that let somebody other than SYSTEM, Administrators and TrustedInstaller into a file or
+        folder: for each the SID, whether it lets them change something, and whether it is inherited (1.33.0).
+    .PARAMETER Acl
+        Permissions from Get-PlFileAccess.
+    #>
+    param($Acl)
+    $trusted = @(Get-PlTrustedOwnerSids)
+    # WriteData, AppendData, WriteExtendedAttributes, DeleteSubdirectoriesAndFiles, WriteAttributes, Delete,
+    # ChangePermissions, TakeOwnership, and the generic rights GENERIC_ALL and GENERIC_WRITE.
+    $write = 0x2 -bor 0x4 -bor 0x10 -bor 0x40 -bor 0x100 -bor 0x10000 -bor 0x40000 -bor 0x80000 -bor 0x10000000 -bor 0x40000000
+    foreach ($r in @($Acl.GetAccessRules($true, $true, [System.Security.Principal.SecurityIdentifier]))) {
+        if ([string]$r.AccessControlType -ne 'Allow') { continue }
+        $sid = [string]$r.IdentityReference.Value
+        if ($trusted -contains $sid) { continue }
+        [pscustomobject]@{ Sid = $sid; Write = (([int]$r.FileSystemRights -band $write) -ne 0); Inherited = [bool]$r.IsInherited }
+    }
+}
+
+function Repair-PlDataAccess {
+    <#
+    .SYNOPSIS
+        Takes away what lets somebody other than an administrator into the parts of the data folder, and returns the
+        accounts that could change something (1.33.0).
+    .DESCRIPTION
+        File Explorer runs without administrator rights. Opened on this folder it offers "Continue", and that gives
+        the account of the user Full Control of the folder and everything in it, for good, so every program of that
+        user could then change the journal and the files an elevated Palisade reads. The permissions of the data
+        folder are written at each start, but an entry on a folder or file inside it stayed.
+        A folder keeps an entry that only lets somebody read: an administrator can have added it on purpose. A file
+        loses that as well, as Palisade adds one to a report it opens in the browser (Grant-PlFileRead), which is
+        meant for that time only. The files in Quarantine keep theirs: they are put back with them.
+        On a file only the entries of a person's account go, and a link is left alone: a file put here while the
+        folder was open can be a second name of a file of Windows, whose entries for Users have to stay.
+    .PARAMETER Root
+        The data folder.
+    .PARAMETER Before
+        The entries of the data folder itself, read before its permissions were written.
+    #>
+    param([string]$Root, [object[]]$Before = @())
+    $who = New-Object System.Collections.Generic.List[string]
+    foreach ($r in @($Before)) { if ($null -ne $r -and $r.Write -and -not $who.Contains([string]$r.Sid)) { $who.Add([string]$r.Sid) } }
+    $todo = New-Object System.Collections.Generic.List[string]
+    foreach ($sub in @('Reports', 'Logs', 'Temp', 'Quarantine', 'Profiles')) {
+        $dir = Join-Path $Root $sub
+        if (-not [System.IO.Directory]::Exists($dir)) { continue }
+        $todo.Add($dir)
+        if ($sub -ne 'Quarantine') { foreach ($f in [System.IO.Directory]::GetFiles($dir)) { $todo.Add($f) } }
+    }
+    foreach ($f in [System.IO.Directory]::GetFiles($Root)) { $todo.Add($f) }
+    foreach ($p in $todo) {
+        try {
+            if (([int][System.IO.File]::GetAttributes($p) -band [int][System.IO.FileAttributes]::ReparsePoint) -ne 0) { continue }
+            $acl = Get-PlFileAccess -Path $p
+            $own = @(Get-PlForeignRules -Acl $acl | Where-Object { -not $_.Inherited })
+            if ([System.IO.Directory]::Exists($p)) { $own = @($own | Where-Object { $_.Write }) }
+            else { $own = @($own | Where-Object { Test-PlPersonSid -Sid $_.Sid }) }
+            if ($own.Count -eq 0) { continue }
+            foreach ($r in $own) { if ($r.Write -and -not $who.Contains([string]$r.Sid)) { $who.Add([string]$r.Sid) } }
+            foreach ($r in $own) { $acl.PurgeAccessRules((New-Object System.Security.Principal.SecurityIdentifier([string]$r.Sid))) }
+            Set-PlFileAccess -Path $p -Acl $acl
+        }
+        catch { $script:Pl.StartupNotes.Add(('The permissions of {0} could not be checked: {1}' -f $p, $_.Exception.GetBaseException().Message)) }
+    }
+    return $who.ToArray()
+}
+
 function Get-PlDataRoot {
     <#
     .SYNOPSIS
@@ -8273,6 +8422,8 @@ function Initialize-PlDataDir {
         if (-not (Test-Path -LiteralPath $root)) { New-PlProtectedDirectory -Path $root }
         # Read again: between the lines above another program can have put a folder of its own in this place.
         if (Test-PlFolderToMoveAside -Path $root) { throw ('Another program put a folder of its own at {0} while Palisade was creating it. Nothing was read or changed. Start Palisade again.' -f $root) }
+        $foreign = @()
+        try { $foreign = @(Get-PlForeignRules -Acl (Get-PlFileAccess -Path $root)) } catch { $script:Pl.StartupNotes.Add('The permissions of the data folder could not be read before they were written: ' + $_.Exception.GetBaseException().Message) }
         Protect-PlDirectory -Path $root
         # The permissions of the data folder do not reach a folder somebody made inside it before: its owner keeps
         # it, and can change the policy templates and reports an elevated Palisade writes there.
@@ -8286,6 +8437,10 @@ function Initialize-PlDataDir {
         if ((Test-Path -LiteralPath $journal) -and (Test-PlFolderToMoveAside -Path $journal)) {
             Rename-Item -LiteralPath $journal -NewName ('changes.untrusted-' + $stamp + '.jsonl')
             Write-Warning 'Existing change journal was a link or had an untrusted owner and was moved aside.'
+        }
+        $who = @(Repair-PlDataAccess -Root $root -Before $foreign)
+        if ($who.Count -gt 0) {
+            $script:Pl.StartupNotes.Add(('Programs of {0} without administrator rights could change the files in {1} until now: File Explorer gives an account that right when "Continue" is clicked on a folder it may not open. The permissions were put back. If nobody did that, look at the journal before restoring anything from it.' -f ((@($who | ForEach-Object { Get-PlSidAccountName -Sid $_ })) -join ', '), $root))
         }
         # Palisade was called Bulwark before 1.1. Carry an existing journal over once (a byte-for-byte copy,
         # so its hash chain stays valid) so changes made under the old name can still be restored.
@@ -8850,6 +9005,141 @@ function Get-PlShellOwnerSids {
         if ([int]$o.ReturnValue -eq 0 -and $o.Sid) { $out.Add(([string]$o.Sid).ToUpperInvariant()) }
     }
     return $out.ToArray()
+}
+
+function Get-PlDesktopUserSids {
+    <#
+    .SYNOPSIS
+        Returns the SID of the person whose desktop this is: the account Explorer runs as in the session Palisade
+        runs in, or the account of Palisade itself when there is no Explorer (1.33.0).
+    .DESCRIPTION
+        That is the account a browser runs as. It differs from the account of Palisade when another administrator
+        typed a password into the elevation prompt, and with Administrator protection, which elevates to an account
+        of its own. Only accounts of people are returned, never a service account or a group.
+    #>
+    $out = New-Object System.Collections.Generic.List[string]
+    try {
+        $here = [System.Diagnostics.Process]::GetCurrentProcess().SessionId
+        foreach ($p in @(Get-CimInstance -ClassName Win32_Process -Filter "Name = 'explorer.exe'" -OperationTimeoutSec $script:PlCimTimeoutSec -ErrorAction Stop)) {
+            if ([int]$p.SessionId -ne $here) { continue }
+            $o = $null
+            try { $o = Invoke-CimMethod -InputObject $p -MethodName GetOwnerSid -OperationTimeoutSec $script:PlCimTimeoutSec -ErrorAction Stop } catch { continue }
+            if ([int]$o.ReturnValue -eq 0 -and $o.Sid -and -not $out.Contains([string]$o.Sid)) { $out.Add([string]$o.Sid) }
+        }
+    }
+    catch { Write-PlLog ('The user of this desktop could not be read: ' + $_.Exception.Message) 'Warn' }
+    if ($out.Count -eq 0) { $out.Add([string](Get-PlOsInfo).CurrentUserSid) }
+    return @($out | Where-Object { Test-PlPersonSid -Sid $_ })
+}
+
+function Test-PlInDataDir {
+    <#
+    .SYNOPSIS
+        Returns $true for a file or folder inside Palisade's data folder, and for that folder itself (1.33.0).
+    .PARAMETER Path
+        The full path.
+    #>
+    param([string]$Path)
+    if (-not $Path -or -not $script:Pl.DataDir) { return $false }
+    try {
+        $full = [System.IO.Path]::GetFullPath($Path).TrimEnd('\', '/')
+        $root = [System.IO.Path]::GetFullPath([string]$script:Pl.DataDir).TrimEnd('\', '/')
+    }
+    catch { return $false }
+    if ([string]::Equals($full, $root, [StringComparison]::OrdinalIgnoreCase)) { return $true }
+    return $full.StartsWith($root + [System.IO.Path]::DirectorySeparatorChar, [StringComparison]::OrdinalIgnoreCase)
+}
+
+function Grant-PlFileRead {
+    <#
+    .SYNOPSIS
+        Lets the given accounts read one file of the data folder, and nothing else (1.33.0).
+    .DESCRIPTION
+        Only administrators may use the data folder, and a browser does not run as one: Edge and Chrome start
+        themselves again without administrator rights, and a page they may not read is reported as not found. Reading
+        needs an entry on the file alone, as Windows does not check the folders above it for a user who has the
+        right to bypass traverse checking, which everybody has unless a policy took it away. The folder still cannot
+        be listed and the file still cannot be changed. The next start takes the entry away (Repair-PlDataAccess).
+    .PARAMETER Path
+        The file, in the data folder.
+    .PARAMETER Sids
+        The accounts, as SIDs.
+    #>
+    param([string]$Path, [string[]]$Sids)
+    if (-not (Test-PlInDataDir -Path $Path) -or -not [System.IO.File]::Exists($Path)) { throw ('Not a file of the data folder: ' + $Path) }
+    $acl = Get-PlFileAccess -Path $Path
+    foreach ($s in @($Sids)) {
+        if (-not (Test-PlPersonSid -Sid $s)) { continue }
+        $acl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule((New-Object System.Security.Principal.SecurityIdentifier($s)), [System.Security.AccessControl.FileSystemRights]::Read, [System.Security.AccessControl.AccessControlType]::Allow)))
+    }
+    Set-PlFileAccess -Path $Path -Acl $acl
+}
+
+function Get-PlDesktopShell {
+    <#
+    .SYNOPSIS
+        Returns the object through which the Explorer that shows the desktop starts a program, or $null when there is
+        no desktop (1.33.0).
+    .DESCRIPTION
+        What Explorer starts runs as the person at the desktop, without administrator rights, as Raymond Chen
+        describes it: https://devblogs.microsoft.com/oldnewthing/20131118-00/?p=2643. 8 is SWC_DESKTOP, the desktop
+        window, and 1 is SWFO_NEEDDISPATCH, which asks for its object.
+    #>
+    $h = 0
+    $w = (New-Object -ComObject Shell.Application).Windows().FindWindowSW(0, 0, 8, [ref]$h, 1)
+    if ($null -eq $w) { return $null }
+    return $w.Document.Application
+}
+
+function Open-PlOnDesktop {
+    <#
+    .SYNOPSIS
+        Lets the desktop open a file, a program or a Settings page; returns $false when it could not be asked (1.33.0).
+    .DESCRIPTION
+        Two reasons not to open them from here when Palisade is elevated. Which program opens a file or a link is
+        looked up in the registry of the user, which every program of that user can write, and that program would run
+        with administrator rights (ATT&CK T1548.002). And a browser gives those rights up, so it runs as the person at
+        the desktop anyway. There is no way back to opening it elevated: the caller says what was not opened.
+    .PARAMETER File
+        What to open: the full path of a file or program, or an ms-settings: link.
+    .PARAMETER Arguments
+        Arguments for a program.
+    #>
+    param([string]$File, [string]$Arguments = '')
+    try {
+        $shell = Get-PlDesktopShell
+        if ($null -eq $shell) { Write-PlLog ('Not opened, as this session has no desktop: ' + $File) 'Warn'; return $false }
+        if ($Arguments) { [void]$shell.ShellExecute($File, $Arguments) } else { [void]$shell.ShellExecute($File) }
+        return $true
+    }
+    catch { Write-PlLog ('The desktop did not open {0}: {1}' -f $File, $_.Exception.Message) 'Warn'; return $false }
+}
+
+function Start-PlTool {
+    <#
+    .SYNOPSIS
+        Starts a program of Windows with a window, by its full path (1.33.0).
+    .DESCRIPTION
+        Start-Process asks the shell to start it, and the shell looks in the registry of the user first for how a
+        program is started. An elevated Palisade starts the file itself. Without administrator rights the shell is
+        asked, as it is what shows the elevation prompt of a program that needs one.
+    .PARAMETER FilePath
+        Full path of the program.
+    .PARAMETER Arguments
+        Its command line, quoted by the caller.
+    #>
+    param([string]$FilePath, [string]$Arguments = '')
+    if (-not $script:Pl.IsAdmin) {
+        if ($Arguments) { Start-Process -FilePath $FilePath -ArgumentList $Arguments } else { Start-Process -FilePath $FilePath }
+        return
+    }
+    $i = New-Object System.Diagnostics.ProcessStartInfo
+    $i.FileName = $FilePath
+    $i.Arguments = $Arguments
+    $i.UseShellExecute = $false
+    $i.WorkingDirectory = [Environment]::GetFolderPath('System')
+    $p = [System.Diagnostics.Process]::Start($i)
+    if ($null -ne $p) { $p.Dispose() }
 }
 
 function Get-PlOtherUserSids {
@@ -10164,7 +10454,7 @@ function Initialize-PlFeatureCache {
     }
     if (Test-PlDismModuleUsable) {
         try {
-            foreach ($f in @(Get-WindowsOptionalFeature -Online -ErrorAction Stop)) { $t[([string]$f.FeatureName).ToUpperInvariant()] = [string]$f.State }
+            foreach ($f in @(Invoke-PlInProtectedTemp { Get-WindowsOptionalFeature -Online -ErrorAction Stop })) { $t[([string]$f.FeatureName).ToUpperInvariant()] = [string]$f.State }
             $script:Pl.Cache['Features'] = $t
             return
         }
@@ -10235,7 +10525,7 @@ function Initialize-PlCapabilityCache {
         }
     }
     if ($null -eq $list -and (Test-PlDismModuleUsable)) {
-        try { $list = @(Get-WindowsCapability -Online -ErrorAction Stop) }
+        try { $list = @(Invoke-PlInProtectedTemp { Get-WindowsCapability -Online -ErrorAction Stop }) }
         catch {
             if (-not $script:Pl.IsAdmin) { throw }
             Set-PlDismFailed -Message $_.Exception.Message
@@ -10308,8 +10598,8 @@ function Set-PlCapabilityState {
         else { Invoke-PlDismChange -Arguments @('/Remove-Capability', ('/CapabilityName:' + [string]$c.Name)) }
         return
     }
-    if ($add) { Add-WindowsCapability -Online -Name ([string]$c.Name) -ErrorAction Stop | Out-Null }
-    else { Remove-WindowsCapability -Online -Name ([string]$c.Name) -ErrorAction Stop | Out-Null }
+    if ($add) { Invoke-PlInProtectedTemp { Add-WindowsCapability -Online -Name ([string]$c.Name) -ErrorAction Stop } | Out-Null }
+    else { Invoke-PlInProtectedTemp { Remove-WindowsCapability -Online -Name ([string]$c.Name) -ErrorAction Stop } | Out-Null }
 }
 
 function Get-PlFeatureState {
@@ -10332,7 +10622,7 @@ function Get-PlFeatureState {
         if ($t.ContainsKey($k)) { return [pscustomobject]@{ Exists = $true; State = (ConvertTo-PlFeatureState $t[$k]) } }
         return [pscustomobject]@{ Exists = $false; State = $null }
     }
-    try { $f = Get-WindowsOptionalFeature -Online -FeatureName $Name -ErrorAction Stop }
+    try { $f = Invoke-PlInProtectedTemp { Get-WindowsOptionalFeature -Online -FeatureName $Name -ErrorAction Stop } }
     catch {
         if (-not $script:Pl.IsAdmin) { throw }
         # Elevated, the cmdlet fails only when DISM cannot be used (a name it does not know gives nothing):
@@ -10362,9 +10652,9 @@ function Set-PlFeatureState {
         else { Invoke-PlDismChange -Arguments @('/Disable-Feature', ('/FeatureName:' + $Name)) }
         return
     }
-    if ($state -eq 'Enabled') { Enable-WindowsOptionalFeature -Online -FeatureName $Name -All -NoRestart -ErrorAction Stop | Out-Null }
-    elseif ($state -eq 'DisabledWithPayloadRemoved') { Disable-WindowsOptionalFeature -Online -FeatureName $Name -Remove -NoRestart -ErrorAction Stop | Out-Null }
-    else { Disable-WindowsOptionalFeature -Online -FeatureName $Name -NoRestart -ErrorAction Stop | Out-Null }
+    if ($state -eq 'Enabled') { Invoke-PlInProtectedTemp { Enable-WindowsOptionalFeature -Online -FeatureName $Name -All -NoRestart -ErrorAction Stop } | Out-Null }
+    elseif ($state -eq 'DisabledWithPayloadRemoved') { Invoke-PlInProtectedTemp { Disable-WindowsOptionalFeature -Online -FeatureName $Name -Remove -NoRestart -ErrorAction Stop } | Out-Null }
+    else { Invoke-PlInProtectedTemp { Disable-WindowsOptionalFeature -Online -FeatureName $Name -NoRestart -ErrorAction Stop } | Out-Null }
 }
 #endregion
 
@@ -28205,10 +28495,10 @@ $script:PlMainXaml = @'
     <Border DockPanel.Dock="Top" Background="{DynamicResource Pl.Header}" Padding="16,12">
       <DockPanel>
         <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" VerticalAlignment="Center" Margin="0,0,-8,0">
-          <CheckBox x:Name="ChkSkipInv" ToolTip="Scan security settings only and skip the running and persistence inventory. Faster; the Running &amp; persistence tab stays empty." Content="Settings only (skip inventory)" Foreground="{DynamicResource Pl.HeaderFg}" VerticalAlignment="Center" Margin="0,0,12,0"/>
+          <CheckBox x:Name="ChkSkipInv" ToolTip="Scan security settings only and skip the running and persistence inventory. Faster; the Running &amp; persistence tab is not read again and keeps what an earlier scan found." Content="Settings only (skip inventory)" Foreground="{DynamicResource Pl.HeaderFg}" VerticalAlignment="Center" Margin="0,0,12,0"/>
           <Button x:Name="BtnScan" ToolTip="Read every check and list what is running and persisting. Read-only: nothing on this PC is changed." AutomationProperties.Name="Scan" Style="{StaticResource Primary}"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE721;"/><TextBlock Text="Scan" VerticalAlignment="Center"/></StackPanel></Button>
           <Button x:Name="BtnExport" ToolTip="Save a report of the last scan: the full report or the parts you choose, as HTML, Markdown, text, CSV or JSON. Read-only." AutomationProperties.Name="Export report..."><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE74E;"/><TextBlock Text="Export report..." VerticalAlignment="Center"/></StackPanel></Button>
-          <Button x:Name="BtnDataDir" ToolTip="Open the data folder that holds the change journal, reports, snapshots and the log." AutomationProperties.Name="Data folder"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE838;"/><TextBlock Text="Data folder" VerticalAlignment="Center"/></StackPanel></Button>
+          <Button x:Name="BtnDataDir" ToolTip="Show the data folder: the change journal, reports and the log. Run as administrator it opens in a dialog of Palisade, as File Explorer may not read it." AutomationProperties.Name="Data folder"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE838;"/><TextBlock Text="Data folder" VerticalAlignment="Center"/></StackPanel></Button>
           <Button x:Name="BtnElevate" ToolTip="Restart Palisade as administrator. Needed to read some settings and to apply any change." AutomationProperties.Name="Restart as administrator" Visibility="Collapsed"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE7EF;"/><TextBlock Text="Restart as administrator" VerticalAlignment="Center"/></StackPanel></Button>
           <Button x:Name="BtnAbout" ToolTip="Show the version, the build, the SHA-256 of this file, where the data is kept and the everyday command lines." AutomationProperties.Name="About"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE946;"/><TextBlock Text="About" VerticalAlignment="Center"/></StackPanel></Button>
         </StackPanel>
@@ -28253,7 +28543,7 @@ $script:PlMainXaml = @'
               <WrapPanel DockPanel.Dock="Top" Margin="0,-4,0,4">
                 <Button x:Name="BtnProfilePreview" ToolTip="Build the plan for the selected profile and open the review: every change with its before and after values and side effects. Nothing changes until you approve it." AutomationProperties.Name="Preview profile changes..." Style="{StaticResource Primary}"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE8FF;"/><TextBlock Text="Preview changes..." VerticalAlignment="Center"/></StackPanel></Button>
                 <Button x:Name="BtnProfileOpen" ToolTip="Load a profile file (.json, format palisade.profile/1) from anywhere, check it and preview its changes. Profile files can only pick checks Palisade already has." AutomationProperties.Name="Load profile file..."><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE8E5;"/><TextBlock Text="Load profile file..." VerticalAlignment="Center"/></StackPanel></Button>
-                <Button x:Name="BtnProfileFolder" ToolTip="Open the Profiles folder in the data folder. Profile files saved there, or in the profiles folder next to Palisade.ps1, appear in this list." AutomationProperties.Name="Open profiles folder"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE838;"/><TextBlock Text="Profiles folder" VerticalAlignment="Center"/></StackPanel></Button>
+                <Button x:Name="BtnProfileFolder" ToolTip="Show the Profiles folder in the data folder. Profile files saved there, or in the profiles folder next to Palisade.ps1, appear in this list." AutomationProperties.Name="Open profiles folder"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE838;"/><TextBlock Text="Profiles folder" VerticalAlignment="Center"/></StackPanel></Button>
                 <Button x:Name="BtnProfileReload" ToolTip="Read the profile folders again, for example after editing a profile file. Read-only." AutomationProperties.Name="Reload profiles"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE72C;"/><TextBlock Text="Reload" VerticalAlignment="Center"/></StackPanel></Button>
               </WrapPanel>
               <DataGrid x:Name="GridProfiles" RowStyle="{StaticResource TipRow}" SelectionMode="Single" AutomationProperties.Name="Hardening profiles">
@@ -28982,6 +29272,7 @@ catch { Send-PlMessage -Type 'Error' -Data ($PlJob + ' failed: ' + $_.Exception.
     # useLocalScope = $false: the engine functions stay defined in the runspace for the next task.
     [void]$ps.AddScript($boot, $false).AddArgument($script:PlSelfSource).AddArgument((Get-PlSharedState)).AddArgument($script:Ui.Sync).AddArgument($Job).AddArgument($JobArgs)
     $script:Ui.Sync['Cancel'] = $false
+    $script:Ui.Sync['StopApply'] = $false
     $handle = $ps.BeginInvoke()
     $script:Ui.Job = @{ Name = $Job; PS = $ps; Handle = $handle; Runspace = $rs; Started = Get-Date }
     # Only reads can be stopped part-way: a batch of changes stopped half-way would be half-applied.
@@ -29040,6 +29331,7 @@ function Invoke-PlUiTick {
         }
         Update-PlLogView
         if ($null -ne $script:Ui.Job -and $script:Ui.Job.Handle.IsCompleted -and $q.IsEmpty) { Complete-PlJob }
+        if ($script:Ui.CloseWhenDone -and $null -eq $script:Ui.Job) { $script:Ui.Window.Close(); return }
         # A details window is modal: a review opened over it would be owned by a window that cannot take input.
         if (-not $script:Ui.Busy -and -not $script:Ui.ItemOpen) {
             # The same holds for About and Export report: the review waits until they are closed.
@@ -29129,7 +29421,13 @@ function Invoke-PlUiMessage {
             Set-PlInventoryView -Items $merged
             # The scan record takes the new parts only when that scan had an inventory: one that skipped it stays
             # without, so an exported report does not mix in what an earlier scan saw.
-            if ($null -ne $script:Ui.LastScan -and $null -ne $script:Ui.LastScan.Inventory) { $script:Ui.LastScan.Inventory = $merged }
+            if ($null -ne $script:Ui.LastScan -and $null -ne $script:Ui.LastScan.Inventory) {
+                $script:Ui.LastScan.Inventory = $merged
+                # What could not be read goes with its part: a part read well now is no longer named in a report.
+                $errs = Get-PlField $script:Ui.LastScan 'InventoryErrors'
+                $new = Get-PlField $d 'InventoryErrors'
+                if ($null -ne $errs) { foreach ($k in $parts) { if ($null -ne $new -and $new.ContainsKey($k)) { $errs[$k] = $new[$k] } else { [void]$errs.Remove($k) } } }
+            }
         }
         'ScanDone' { Complete-PlScanView -Scan $d }
         'Rechecked' { Update-PlResults -Results @($d) }
@@ -29398,8 +29696,11 @@ function Update-PlOverview {
     foreach ($k in @('Fail', 'Warn', 'Pass', 'NeedsAdmin')) { $cards[$k] = [string]$counts[$k] }
     $bl = Get-PlBaselineCompliance -Results $results
     if ($null -ne $bl -and $null -ne $bl.Percent) { $cards[('MS baseline ({0}/{1})' -f $bl.Pass, $bl.Total)] = ([string]$bl.Percent + '%') }
-    $cards['Flagged items'] = [string]@($inv | Where-Object { $_.SevRank -ge 3 }).Count
-    $cards['Not default Windows'] = [string]@($inv | Where-Object { $_.NonDefault }).Count
+    # A scan of the settings only leaves the list of an earlier scan in the window: its counts say so (1.33.0).
+    $old = ''
+    if ($inv.Count -gt 0 -and $null -ne $script:Ui.LastScan -and $null -eq $script:Ui.LastScan.Inventory) { $old = ' (earlier scan)' }
+    $cards[('Flagged items' + $old)] = [string]@($inv | Where-Object { $_.SevRank -ge 3 }).Count
+    $cards[('Not default Windows' + $old)] = [string]@($inv | Where-Object { $_.NonDefault }).Count
     foreach ($k in $cards.Keys) {
         $b = New-Object System.Windows.Controls.Border
         $b.SetResourceReference([System.Windows.Controls.Border]::BackgroundProperty, 'Pl.Card')
@@ -29815,8 +30116,6 @@ function Set-PlInventoryView {
     $script:Ui.Inventory = @($Items)
     $c = $script:Ui.C
     $sorted = @($Items | Sort-Object -Property @{ Expression = 'SevRank'; Descending = $true }, 'Kind', 'Name')
-    $script:Ui.InvView = [System.Windows.Data.CollectionViewSource]::GetDefaultView($sorted)
-    $script:Ui.InvView.Filter = [Predicate[object]]{ param($o) Test-PlInvFilter -Item $o }
     # The kind and the rows the person was working with stay chosen after a re-check read some parts again.
     $kind = [string]$c.CmbKind.SelectedItem
     $had = (New-PlMap)
@@ -29826,12 +30125,17 @@ function Set-PlInventoryView {
         if (-not $had.ContainsKey($k)) { $had[$k] = New-Object System.Collections.Generic.List[string] }
         $had[$k].Add((Get-PlInvRowTarget -Item $x))
     }
-    $c.GridInv.ItemsSource = $script:Ui.InvView
+    # The kinds first, with no list to filter: each change of them filtered the old list and then the new one, on
+    # the thread of the window, before the list was shown (1.33.0).
+    $script:Ui.InvView = $null
     $kinds = @('All') + @($Items | ForEach-Object { $_.Kind } | Sort-Object -Unique)
     $c.CmbKind.ItemsSource = $kinds
     $at = 0
     for ($i = 1; $i -lt $kinds.Count; $i++) { if ([string]$kinds[$i] -eq $kind) { $at = $i } }
     $c.CmbKind.SelectedIndex = $at
+    $script:Ui.InvView = [System.Windows.Data.CollectionViewSource]::GetDefaultView($sorted)
+    $script:Ui.InvView.Filter = [Predicate[object]]{ param($o) Test-PlInvFilter -Item $o }
+    $c.GridInv.ItemsSource = $script:Ui.InvView
     # A few rows only: each one added reads its details, and a whole list was not picked by hand.
     if ($had.Count -eq 0 -or $had.Count -gt 200) { return }
     try {
@@ -29888,6 +30192,16 @@ function Complete-PlScanView {
     $cnt = Get-PlScanCounts -Results $Scan.Results
     $script:Ui.C.TxtStatus.Text = ('Scan complete: {0} fail, {1} warn, {2} pass. Posture score {3}.' -f $cnt['Fail'], $cnt['Warn'], $cnt['Pass'], $Scan.Score)
     if ($null -eq $Scan.Inventory -and @($script:Ui.Inventory).Count -gt 0) { $script:Ui.C.TxtStatus.Text += ' The inventory was left out: the Running & persistence tab still shows an earlier one.' }
+    # An empty or short list must not look like nothing was found (1.33.0).
+    $errs = Get-PlField $Scan 'InventoryErrors'
+    $names = @()
+    if ($null -ne $errs) { $names = @(foreach ($k in $script:PlReportAreas.Keys) { if ($errs.ContainsKey($k)) { [string]$script:PlReportAreas[$k] } }) }
+    if ($names.Count -gt 0) {
+        $more = ''; if ($names.Count -gt 3) { $more = ' and {0} more' -f ($names.Count - 3) }
+        $script:Ui.C.TxtStatus.Text += (' Not read in full: {0}{1}. The Log tab and the report say why.' -f ((@($names | Select-Object -First 3)) -join ', '), $more)
+    }
+    # What the status bar says when the task is done; the time it took replaced this text before 1.33.0.
+    $script:Ui.QuickNote = [string]$script:Ui.C.TxtStatus.Text
 }
 
 function Update-PlResults {
@@ -29941,6 +30255,7 @@ function Update-PlResults {
     Update-PlToggles
     try { Update-PlProfileList } catch { Write-PlLog ('Profile list failed: ' + $_.Exception.Message) 'Warn' }
     $script:Ui.C.TxtStatus.Text = ('Re-checked {0} check(s).' -f @($Results).Count)
+    if (-not $script:Ui.QuickNote) { $script:Ui.QuickNote = [string]$script:Ui.C.TxtStatus.Text }
 }
 
 function Get-PlUndoText {
@@ -30179,6 +30494,13 @@ function Complete-PlApplyView {
     $msg = ('Applied: {0}   Not effective: {1}   Failed: {2}   Already compliant: {3}' -f $s.Applied, $s.NotEffective, $s.Failed, $s.NoChange)
     $ruled = @($items | Where-Object { [string]$_.Status -eq 'Skipped' -and [string]$_.Message -notlike '*change journal could not be written*' }).Count
     $jskip = [int](Get-PlField $s 'Skipped' 0) - $ruled
+    # Why there is no change report, or a part of it is missing (1.33.0).
+    $noReport = [string](Get-PlField $s 'ReportNote' '')
+    if ($script:Ui.CloseWhenDone) {
+        # The window was closed while this batch ran: it ended after the change it was working on, and nothing is asked now.
+        Write-PlLog ($msg -replace '\s{2,}', ', ')
+        return
+    }
     if ($jskip -gt 0 -or [bool](Get-PlField $s 'JournalFailed' $false)) { $msg += ("`r`n`r`nThe change journal could not be written, so the batch stopped: {0} change(s) were not attempted." -f [Math]::Max(0, $jskip)) }
     if ($ruled -gt 0) { $msg += ("`r`n`r`n{0} ticked change(s) were not applied: the plan ruled them out (see their notes), or the setting changed after the review in a way that would make the change lower protection (the log has the reason for each)." -f $ruled) }
     if ($s.NotEffective -gt 0 -or $s.Failed -gt 0) { $msg += "`r`n`r`nSome changes did not stick. See the Changes tab and the log for the reason (for example Tamper Protection or a domain policy)." }
@@ -30189,23 +30511,27 @@ function Complete-PlApplyView {
     if ($quick -and $clean) {
         # Ending a process, removing an app and the like are journaled too, and cannot be put back from there.
         $oneWay = @($items | Where-Object { [string]$_.Status -eq 'Applied' -and -not [bool](Get-PlField $_ 'Reversible' $true) }).Count
-        $where = 'The Changes tab has the entry and can restore it.'
-        if ($oneWay -gt 0) { $where = 'The Changes tab has the entry; this change cannot be restored from there.' }
+        $has = 'the entry'
+        if ($s.ReportPath) { $has = 'the entry and its report' }
+        $where = ('The Changes tab has {0} and can restore it.' -f $has)
+        if ($oneWay -gt 0) { $where = ('The Changes tab has {0}; this change cannot be restored from there.' -f $has) }
         $note = ('Applied and verified: {0} change(s), {1}. {2}' -f $s.Applied, $quick, $where)
         if ([int]$s.Applied -eq 0 -and $items.Count -gt 1) { $note = ('Nothing was written for {0}: they were already in that state.' -f $quick) }
         elseif ([int]$s.Applied -eq 0) { $note = ('Nothing was written for {0}: it was already in that state.' -f $quick) }
         if ($s.Reboot) { $note += ' Restart Windows to finish.' }
+        if ([int]$s.Applied -gt 0 -and $noReport) { $note += (' ' + $noReport) }
         $script:Ui.QuickNote = $note
         $c.TxtStatus.Text = $note
         # A change made on the Changes tab itself (restore, replay) shows its new batch there.
         if ([int]$c.Tabs.SelectedIndex -eq 4 -and $new.Count -gt 0) { [void](Select-PlGridRows -Grid $c.GridBatches -Rows $new) }
         return
     }
+    if ($noReport) { $msg += ("`r`n`r`n" + $noReport) }
     if ($s.ReportPath) { $msg += "`r`n`r`nOpen the change report now?" }
     $btn = 'OK'
     if ($s.ReportPath) { $btn = 'YesNo' }
     $ans = Show-PlMessage -Text $msg -Title 'Changes applied' -Buttons $btn
-    if ([string]$ans -eq 'Yes') { Start-Process -FilePath $s.ReportPath }
+    if ($s.ReportPath -and [string]$ans -eq 'Yes') { Open-PlDocument -Path $s.ReportPath }
     $c.Tabs.SelectedIndex = 4
     if ($new.Count -gt 0) {
         [void](Select-PlGridRows -Grid $c.GridBatches -Rows $new)
@@ -30478,6 +30804,96 @@ function Get-PlAbsentRoutes {
     return $out
 }
 
+function Open-PlDocument {
+    <#
+    .SYNOPSIS
+        Opens a report or another file Palisade wrote, and says what to do when it could not be opened (1.33.0).
+    .DESCRIPTION
+        An HTML report belongs in the browser, which runs as the person at the desktop without administrator rights.
+        A report in the data folder, which only administrators may read, was therefore written and opened, and the
+        browser said that there was no such file. That person now gets read access to this one file first
+        (Grant-PlFileRead), and the desktop opens it (Open-PlOnDesktop). Text goes to Notepad.
+    .PARAMETER Path
+        Full path of the file.
+    #>
+    param([string]$Path)
+    $name = [System.IO.Path]::GetFileName($Path)
+    if (-not [System.IO.File]::Exists($Path)) { [void](Show-PlMessage -Text ('The file is not there any more: ' + $Path) -Icon 'Warning'); return }
+    $ext = [System.IO.Path]::GetExtension($Path).ToLowerInvariant()
+    if (@('.txt', '.log', '.md', '.csv', '.json', '.jsonl') -contains $ext) {
+        Start-PlTool -FilePath (Get-PlSystemTool 'notepad.exe') -Arguments ('"' + $Path + '"')
+        return
+    }
+    if (@('.html', '.htm') -notcontains $ext) { [void](Show-PlMessage -Text ('Palisade opens its reports, logs, profiles and change files. It does not open {0}.' -f $name) -Icon 'Warning'); return }
+    if (-not $script:Pl.IsAdmin) { Start-Process -FilePath $Path; return }
+    $why = ''
+    if (Test-PlInDataDir -Path $Path) {
+        try {
+            $sids = @(Get-PlDesktopUserSids)
+            if ($sids.Count -eq 0) { $why = 'nobody is signed in at this desktop' }
+            else {
+                Grant-PlFileRead -Path $Path -Sids $sids
+                Write-PlLog ('{0} may read the report {1} until Palisade starts again, so that a browser can show it.' -f ((@($sids | ForEach-Object { Get-PlSidAccountName -Sid $_ })) -join ', '), $name)
+            }
+        }
+        catch { $why = $_.Exception.GetBaseException().Message }
+    }
+    if ($why) {
+        Write-PlLog ('The report {0} could not be made readable for the browser: {1}' -f $name, $why) 'Warn'
+        [void](Show-PlMessage -Text ("The report was written, but your browser may not read it: {0}`r`n`r`nIt is here, and a program run as administrator can open it:`r`n{1}" -f $why, $Path) -Icon 'Warning')
+        return
+    }
+    if (Open-PlOnDesktop -File $Path) {
+        $script:Ui.C.TxtStatus.Text = ('Opened {0} in your browser. It may be behind this window.' -f $name)
+        return
+    }
+    [void](Show-PlMessage -Text ("The report was written, but the browser could not be started from here.`r`n`r`nPaste this into the address bar of your browser:`r`n{0}" -f $Path) -Icon 'Warning')
+}
+
+function Select-PlFileToOpen {
+    <#
+    .SYNOPSIS
+        Shows the Open dialog of Windows on a folder of Palisade; returns the chosen path or ''.
+    .PARAMETER Path
+        The folder.
+    .PARAMETER Title
+        Title of the dialog.
+    #>
+    param([string]$Path, [string]$Title)
+    $dlg = New-Object Microsoft.Win32.OpenFileDialog
+    $dlg.Title = $Title
+    $dlg.InitialDirectory = $Path
+    $dlg.Filter = 'Reports, logs, profiles and change files|*.html;*.txt;*.log;*.md;*.csv;*.json;*.jsonl|All files (*.*)|*.*'
+    if (-not $dlg.ShowDialog()) { return '' }
+    return [string]$dlg.FileName
+}
+
+function Open-PlOwnFolder {
+    <#
+    .SYNOPSIS
+        Shows a folder of Palisade's data: in a dialog of Palisade when only administrators may open it, else in File
+        Explorer (1.33.0).
+    .DESCRIPTION
+        File Explorer runs without administrator rights. On a folder it may not open it offers "Continue", which
+        gives the account of the user Full Control of the folder and everything in it for good, and with it every
+        program of that user: https://learn.microsoft.com/en-us/troubleshoot/windows-server/windows-security/dont-have-permission-access-folder.
+        The journal, the profiles and the files an elevated Palisade works with are in there. So the folder is shown
+        in the Open dialog of this window, which has the rights to read it, and a file chosen there is opened.
+    .PARAMETER Path
+        The folder.
+    .PARAMETER Title
+        Title of the dialog: what is in the folder.
+    #>
+    param([string]$Path, [string]$Title)
+    if (-not $script:Pl.IsAdmin -or -not (Test-PlInDataDir -Path $Path)) {
+        Start-PlTool -FilePath (Join-Path $env:SystemRoot 'explorer.exe') -Arguments ('"' + $Path + '"')
+        return
+    }
+    $script:Ui.C.TxtStatus.Text = ('Only administrators may open {0}, so it is shown here and not in File Explorer.' -f $Path)
+    $f = Select-PlFileToOpen -Path $Path -Title $Title
+    if ($f) { Open-PlDocument -Path $f }
+}
+
 function Get-PlSettingsHandlerRefusal {
     <#
     .SYNOPSIS
@@ -30517,11 +30933,16 @@ function Start-PlRoute {
         $why = ''
         if ($script:Pl.IsAdmin) { $why = Get-PlSettingsHandlerRefusal }
         if ($why) { Write-PlLog $why 'Warn'; [void](Show-PlMessage -Text $why -Icon 'Warning'); return }
-        Start-Process -FilePath $Target
+        if (-not $script:Pl.IsAdmin) { Start-Process -FilePath $Target; return }
+        if (-not (Open-PlOnDesktop -File $Target)) { [void](Show-PlMessage -Text 'The page could not be opened from here. Open Settings from the Start menu; the explanation next to the command says what is changed there.' -Icon 'Warning') }
         return
     }
     if ($Target -cmatch '^control:(Microsoft\.[A-Za-z]+)$') {
-        Start-Process -FilePath (Get-PlSystemTool 'control.exe') -ArgumentList @('/name', [string]$Matches[1])
+        $page = [string]$Matches[1]
+        $exe = Get-PlSystemTool 'control.exe'
+        if (-not $script:Pl.IsAdmin) { Start-Process -FilePath $exe -ArgumentList @('/name', $page); return }
+        # An elevated control.exe looks up how a folder is opened in the registry of the user (T1548.002).
+        if (-not (Open-PlOnDesktop -File $exe -Arguments ('/name ' + $page))) { [void](Show-PlMessage -Text 'The page could not be opened from here. Open Control Panel from the Start menu; the explanation next to the command says what is changed there.' -Icon 'Warning') }
         return
     }
     if ($Target -cmatch '^[a-z0-9]+\.msc$') {
@@ -30530,20 +30951,20 @@ function Start-PlRoute {
             [void](Show-PlMessage -Text ('This edition of Windows does not have {0} (Home edition leaves some consoles out). The explanation next to the command says what is changed there.' -f $Target) -Icon 'Warning')
             return
         }
-        Start-Process -FilePath (Get-PlSystemTool 'mmc.exe') -ArgumentList ('"' + $msc + '"')
+        Start-PlTool -FilePath (Get-PlSystemTool 'mmc.exe') -Arguments ('"' + $msc + '"')
         return
     }
     if ($Target -cmatch '^[a-z0-9]+\.exe$') {
         $exe = Get-PlSystemTool $Target
         if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) { $exe = Join-Path $env:SystemRoot $Target }
         if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) { [void](Show-PlMessage -Text ('{0} was not found in the Windows folders.' -f $Target) -Icon 'Warning'); return }
-        Start-Process -FilePath $exe
+        Start-PlTool -FilePath $exe
         return
     }
     if ($Target -cmatch '^sysdir:([a-z\\]+)$') {
         $dir = Get-PlSystemTool ([string]$Matches[1])
         if (-not (Test-Path -LiteralPath $dir -PathType Container)) { [void](Show-PlMessage -Text ('Not found on disk: ' + $dir) -Icon 'Warning'); return }
-        Start-Process -FilePath (Join-Path $env:SystemRoot 'explorer.exe') -ArgumentList ('"' + $dir + '"')
+        Start-PlTool -FilePath (Join-Path $env:SystemRoot 'explorer.exe') -Arguments ('"' + $dir + '"')
         return
     }
     throw "Unknown route '$Target'."
@@ -30561,8 +30982,8 @@ function Open-PlItemLocation {
     if (-not $Item.Path) { [void](Show-PlMessage ('This item is not a file on disk, so there is no folder to open. Where it is: ' + [string]$Item.Location)); return }
     # Path is the text shown; when it holds hidden characters the path as read is kept in Raw.
     $p = [string](Get-PlField (Get-PlField $Item 'Raw') 'Path' $Item.Path)
-    if (Test-PlOnDisk -Path $p) { Start-Process -FilePath (Join-Path $env:SystemRoot 'explorer.exe') -ArgumentList ('/select,"' + $p + '"') }
-    elseif (Test-PlOnDisk -Path $p -Container) { Start-Process -FilePath (Join-Path $env:SystemRoot 'explorer.exe') -ArgumentList ('"' + $p + '"') }
+    if (Test-PlOnDisk -Path $p) { Start-PlTool -FilePath (Join-Path $env:SystemRoot 'explorer.exe') -Arguments ('/select,"' + $p + '"') }
+    elseif (Test-PlOnDisk -Path $p -Container) { Start-PlTool -FilePath (Join-Path $env:SystemRoot 'explorer.exe') -Arguments ('"' + $p + '"') }
     else { [void](Show-PlMessage ('Not found on disk: ' + [string]$Item.Path)) }
 }
 
@@ -30583,11 +31004,11 @@ function Open-PlBatchReport {
     # with other entries. A view written here before is written again, because its entries may differ too.
     if ([string]$script:Ui.JournalSource -eq [string]$script:Pl.JournalPath) {
         $f = @(Get-ChildItem -LiteralPath $script:Pl.ReportDir -Filter ('changes-*-' + $short + '.html') -ErrorAction SilentlyContinue | Where-Object { $_.Name -match ('^changes-[0-9][0-9-]*-' + $short + '\.html$') } | Select-Object -First 1)
-        if ($f.Count -gt 0) { Start-Process -FilePath $f[0].FullName; return }
+        if ($f.Count -gt 0) { Open-PlDocument -Path $f[0].FullName; return }
     }
     $tmp = Join-Path $script:Pl.ReportDir ('changes-view-' + $short + '.html')
     New-PlChangeReport -Records @($Batch.Records) -Path $tmp -Title 'Palisade change report'
-    Start-Process -FilePath $tmp
+    Open-PlDocument -Path $tmp
 }
 
 function Start-PlInvActionPlan {
@@ -31188,9 +31609,9 @@ function Show-PlReportWindow {
     if ($ch.Open) {
         $open = Get-PlReportToOpen -Paths $written
         $ext = [System.IO.Path]::GetExtension($open)
-        if ($ext -eq '.html') { Start-Process -FilePath $open }
-        elseif ($ext -eq '.txt') { Start-Process -FilePath (Join-Path $env:SystemRoot 'notepad.exe') -ArgumentList ('"' + $open + '"') }
-        elseif ($open) { Start-Process -FilePath (Join-Path $env:SystemRoot 'explorer.exe') -ArgumentList ('/select,"' + $open + '"') }
+        # Data for another program: File Explorer shows the file, unless it is in the folder Explorer may not open.
+        if (@('.html', '.txt', '.md') -contains $ext) { Open-PlDocument -Path $open }
+        elseif ($open -and -not ($script:Pl.IsAdmin -and (Test-PlInDataDir -Path $open))) { Start-PlTool -FilePath (Join-Path $env:SystemRoot 'explorer.exe') -Arguments ('/select,"' + $open + '"') }
     }
 }
 
@@ -31405,7 +31826,7 @@ function Register-PlUiActions {
         if ($null -eq $script:Ui.LastScan) { [void](Show-PlMessage 'Run a scan first.'); return }
         Show-PlReportWindow
     }
-    $A['BtnDataDir'] = { Start-Process -FilePath (Join-Path $env:SystemRoot 'explorer.exe') -ArgumentList ('"' + $script:Pl.DataDir + '"') }
+    $A['BtnDataDir'] = { Open-PlOwnFolder -Path $script:Pl.DataDir -Title 'The data folder of Palisade: choose a file to open' }
     $A['BtnAbout'] = { Show-PlAboutWindow }
     $A['BtnElevate'] = {
         if (Start-PlElevated -Arguments @(Get-PlThemeArguments -Requested $script:PlThemeRequested)) { $script:Ui.Window.Close() }
@@ -31429,7 +31850,7 @@ function Register-PlUiActions {
     $A['BtnProfileFolder'] = {
         $dir = Get-PlUserProfileDir
         if (-not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
-        Start-Process -FilePath (Join-Path $env:SystemRoot 'explorer.exe') -ArgumentList ('"' + $dir + '"')
+        Open-PlOwnFolder -Path $dir -Title 'Your profiles: choose one to read or edit'
     }
     $A['BtnProfileReload'] = {
         Update-PlProfileList
@@ -31485,7 +31906,7 @@ function Register-PlUiActions {
         if (-not (Confirm-PlOverwrite -Paths @(($base + '.html'), ($base + '.csv')) -Chosen $dlg.FileName)) { return }
         Export-PlDriftReport -Rows $rows -Summary $script:Ui.DriftSummary -BasePath $base
         Write-PlLog ('Differences exported: ' + $base + '.html/.csv')
-        Start-Process -FilePath ($base + '.html')
+        Open-PlDocument -Path ($base + '.html')
     }
     $A['BtnHarden'] = {
         $ids = @($script:Ui.C.GridChecks.SelectedItems | ForEach-Object { $_.Id })
@@ -31571,10 +31992,42 @@ function Register-PlUiActions {
         Open-PlBatchReport -Batch $b
     }
     $A['BtnOpenLog'] = {
-        if ($script:Pl.LogPath -and (Test-Path -LiteralPath $script:Pl.LogPath)) { Start-Process -FilePath (Join-Path $env:SystemRoot 'notepad.exe') -ArgumentList ('"' + $script:Pl.LogPath + '"') }
+        if ($script:Pl.LogPath -and (Test-Path -LiteralPath $script:Pl.LogPath)) { Open-PlDocument -Path $script:Pl.LogPath }
         else { [void](Show-PlMessage ('There is no log file to open yet. It is written to: ' + [string]$script:Pl.LogPath)) }
     }
     $script:Ui.Actions = $A
+}
+
+function Confirm-PlWindowClose {
+    <#
+    .SYNOPSIS
+        Says whether the window may close now; asks first when a task is running (1.33.0).
+    .DESCRIPTION
+        A task that applies changes is never cut off. A change is written, read back and then journaled, and a task
+        stopped in between left a change that the journal, and so Restore, knew nothing of. It gets a sign instead
+        (StopApply, see Invoke-PlPlan): it ends after the change it is working on, writes the journal and the report,
+        and the window closes then (Invoke-PlUiTick).
+    #>
+    if (-not $script:Ui.Busy) { return $true }
+    $name = ''
+    if ($null -ne $script:Ui.Job) { $name = [string]$script:Ui.Job.Name }
+    if ($name -ne 'Apply') {
+        $ans = Show-PlMessage -Text 'A task is still running. It changes no setting. Close Palisade anyway?' -Title 'Palisade' -Buttons 'YesNo' -Icon 'Warning' -Default 'No'
+        if ([string]$ans -ne 'Yes') { return $false }
+        $script:Ui.Sync['Cancel'] = $true
+        return $true
+    }
+    $wait = 'Palisade closes when the change it is working on is finished and in the journal...'
+    if ($script:Ui.CloseWhenDone) { $script:Ui.C.TxtStatus.Text = $wait; return $false }
+    $ans = Show-PlMessage -Text "Changes are being applied.`r`n`r`nPalisade can finish the change it is working on, write it to the journal, leave out the rest, and close. Do that?" -Title 'Palisade' -Buttons 'YesNo' -Icon 'Warning' -Default 'No'
+    if ([string]$ans -ne 'Yes') { return $false }
+    # The batch can have ended while the question was open.
+    if ($null -eq $script:Ui.Job) { return $true }
+    $script:Ui.Sync['StopApply'] = $true
+    $script:Ui.CloseWhenDone = $true
+    $script:Ui.PendingJobs.Clear()
+    $script:Ui.C.TxtStatus.Text = $wait
+    return $false
 }
 
 function Connect-PlUiEvents {
@@ -31743,10 +32196,7 @@ function Connect-PlUiEvents {
             if ($tab -is [System.Windows.Controls.TabItem]) { Start-PlEntrance -Element $tab.Content -Ms 140 -Rise 6 }
         })
     $script:Ui.Window.Add_Closing({
-            if ($script:Ui.Busy) {
-                $ans = Show-PlMessage -Text 'A task is still running. If changes are being applied, some may be incomplete (each completed change is already journaled). Close anyway?' -Title 'Palisade' -Buttons 'YesNo' -Icon 'Warning' -Default 'No'
-                if ([string]$ans -ne 'Yes') { $_.Cancel = $true; return }
-            }
+            if (-not (Confirm-PlWindowClose)) { $_.Cancel = $true; return }
             try { $script:Ui.Timer.Stop() } catch { }
             if ($null -ne $script:Ui.Job) { try { $script:Ui.Job.PS.Stop() } catch { } }
             Reset-PlWorkerRunspace
@@ -31779,7 +32229,7 @@ function New-PlMainWindow {
         Inventory = @(); InvKept = @(); InvShown = $false; ScanOpen = $false; InvView = $null; CheckView = $null; ToggleRows = @(); ToggleView = $null; LastScan = $null; Journal = $null; JournalSource = ''; Actions = (New-PlMap); Started = $false; Timer = $null; InTick = $false
         WorkerRs = $null; CheckSearchTimer = $null; InvSearchTimer = $null; LogBuffer = (New-Object System.Text.StringBuilder); LogLines = 0
         Drift = @(); DriftView = $null; DriftSummary = ''; DriftSearchTimer = $null; ExtraProfiles = $null
-        ItemOpen = $false; ItemChoice = $null; ItemText = ''; MenuRow = $null; MenuMouse = $false; AboutOpen = $false; AboutText = ''; QuickNote = ''
+        ItemOpen = $false; ItemChoice = $null; ItemText = ''; MenuRow = $null; MenuMouse = $false; AboutOpen = $false; AboutText = ''; QuickNote = ''; CloseWhenDone = $false
         Ticks = (New-PlOrderedMap)
         ReportOpen = $false; ReportLast = $null; ReportC = $null; ReportBase = ''
     }
@@ -32399,14 +32849,14 @@ function Start-PlElevated {
     #>
     param([string[]]$Arguments = @())
     if (-not $script:PlScriptPath) {
-        Write-Warning 'Start Palisade from its .ps1 file to relaunch elevated.'
+        Write-PlLog 'Start Palisade from its .ps1 file to relaunch elevated.' 'Warn'
         return $false
     }
     $exe = (Get-Process -Id $PID).Path
     $argList = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-STA', '-File', ('"' + $script:PlScriptPath + '"'))
     foreach ($a in @($Arguments)) {
         if ([string]$a -notmatch '^-?[A-Za-z]+$') {
-            Write-Warning ('Not restarting: the argument "{0}" is not a plain word.' -f $a)
+            Write-PlLog ('Not restarting: the argument "{0}" is not a plain word.' -f $a) 'Warn'
             return $false
         }
         $argList += [string]$a
@@ -32416,7 +32866,7 @@ function Start-PlElevated {
         return $true
     }
     catch {
-        Write-Warning ('Elevation was cancelled or failed: ' + $_.Exception.Message)
+        Write-PlLog ('Elevation was cancelled or failed: ' + $_.Exception.Message) 'Warn'
         return $false
     }
 }

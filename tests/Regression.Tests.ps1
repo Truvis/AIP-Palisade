@@ -663,6 +663,21 @@ Describe 'The window around a scan, without a window' {
         $script:Whole.Inventory = $null
         Invoke-PlUiMessage -Message ([pscustomobject]@{ Type = 'ScanDone'; Data = $script:Whole })
         $script:Ui.C.TxtStatus.Text | Should -Match 'still shows an earlier one'
+        $script:Ui.QuickNote | Should -BeExactly $script:Ui.C.TxtStatus.Text -Because 'it is what the status bar says when the task is done (Complete-PlJob)'
+    }
+    It 'names the parts of the inventory that were not read in full, and forgets one that a re-check read well' {
+        $script:Whole.Inventory = @([pscustomobject]@{ Name = 'a'; Collector = 'Tasks' })
+        $script:Whole | Add-Member -NotePropertyName 'InventoryErrors' -NotePropertyValue @{ Tasks = 'x'; Hiding = 'y' } -Force
+        Invoke-PlUiMessage -Message ([pscustomobject]@{ Type = 'ScanDone'; Data = $script:Whole })
+        $script:Ui.C.TxtStatus.Text | Should -Match 'Not read in full: Scheduled tasks, Hiding places\. '
+        Invoke-PlUiMessage -Message ([pscustomobject]@{ Type = 'InventoryPart'; Data = @{ Collectors = @('Tasks', 'Hiding'); Items = @(); InventoryErrors = @{ Hiding = 'z' } } })
+        ($script:Whole.InventoryErrors.Keys -join ',') + '=' + $script:Whole.InventoryErrors['Hiding'] | Should -BeExactly 'Hiding=z'
+        $script:Whole.InventoryErrors = @{ Tasks = 'x'; Hiding = 'y'; Drivers = 'z'; Services = 'v'; Network = 'w' }
+        Invoke-PlUiMessage -Message ([pscustomobject]@{ Type = 'ScanDone'; Data = $script:Whole })
+        $script:Ui.C.TxtStatus.Text | Should -Match 'Services, Drivers, Scheduled tasks and 2 more\.'
+        $script:Whole.InventoryErrors = @{ }
+        Invoke-PlUiMessage -Message ([pscustomobject]@{ Type = 'ScanDone'; Data = $script:Whole })
+        $script:Ui.C.TxtStatus.Text | Should -Not -Match 'Not read in full'
     }
     It 'lists an item that a check reports, also when it is a part of Windows' {
         foreach ($k in @('TxtInvSearch', 'CmbKind', 'ChkNonDefault', 'ChkFlagged')) { $script:Ui.C[$k] = [pscustomobject]@{ Text = ''; SelectedItem = 'All'; IsChecked = ($k -eq 'ChkNonDefault') } }
@@ -687,13 +702,22 @@ Describe 'Files and links the window opens' {
         $null = New-Item -ItemType Directory -Path $script:Pl.ReportDir
         $script:Pl.JournalPath = Join-Path $script:Pl.ReportDir 'journal.jsonl'
         $script:Opened = New-Object System.Collections.Generic.List[string]
-        $script:Ui = @{ JournalSource = $script:Pl.JournalPath }
-        Mock Start-Process { $script:Opened.Add([string]$FilePath) }
+        $script:Did = New-Object System.Collections.Generic.List[string]
+        $script:Pl.DataDir = $script:Pl.ReportDir
+        $script:Ui = @{ JournalSource = $script:Pl.JournalPath; QuickNote = ''; C = @{ TxtStatus = [pscustomobject]@{ Text = '' } } }
+        Mock Start-Process { $script:Opened.Add([string]$FilePath); $script:Did.Add('shell') }
+        Mock Open-PlOnDesktop { $script:Opened.Add([string]$File); $script:Did.Add(('desktop ' + $Arguments).Trim()); return $true }
+        Mock Start-PlTool { $script:Opened.Add([string]$FilePath); $script:Did.Add(('tool ' + $Arguments).Trim()) }
+        Mock Get-PlDesktopUserSids { 'S-1-5-21-1-2-3-1001' }
+        $script:OwnRoot = $env:SystemRoot
+        if (-not $env:SystemRoot) { $env:SystemRoot = $script:Pl.ReportDir }
+        Mock Get-PlSidAccountName { 'PC\ann' }
+        Mock Grant-PlFileRead { $script:Did.Add('read ' + ($Sids -join ',')) }
         Mock New-PlChangeReport { [System.IO.File]::WriteAllText($Path, 'view') }
         Mock Show-PlMessage { 'No' }
         Mock Write-PlLog { return }
     }
-    AfterEach { $script:Ui = $null }
+    AfterEach { $env:SystemRoot = $script:OwnRoot; $script:Ui = $null }
     It 'opens the report of a batch of this PC, and never that report for a loaded change file' {
         $own = Join-Path $script:Pl.ReportDir 'changes-20260102-030405-abcdef12.html'
         [System.IO.File]::WriteAllText($own, 'own')
@@ -708,6 +732,79 @@ Describe 'Files and links the window opens' {
         Remove-Item -LiteralPath $own
         Open-PlBatchReport -Batch $b
         Should -Invoke New-PlChangeReport -Times 2 -Exactly
+    }
+    It 'lets the person at the desktop read a report of the data folder first, and the desktop open it' {
+        $f = Join-Path $script:Pl.ReportDir 'changes-1.html'
+        [System.IO.File]::WriteAllText($f, 'x')
+        Open-PlDocument -Path $f
+        $script:Did -join '; ' | Should -BeExactly 'read S-1-5-21-1-2-3-1001; desktop'
+        $script:Opened -join '; ' | Should -BeExactly $f
+        $script:Ui.C.TxtStatus.Text | Should -Match '^Opened changes-1\.html in your browser'
+        # Without administrator rights the folder is the person's own.
+        $script:Did.Clear(); $script:Pl.IsAdmin = $false
+        Open-PlDocument -Path $f
+        $script:Did -join '; ' | Should -BeExactly 'shell'
+        # A file saved somewhere else keeps its permissions.
+        $script:Did.Clear(); $script:Pl.IsAdmin = $true
+        $script:Pl.DataDir = Join-Path $script:Pl.ReportDir 'elsewhere'
+        Open-PlDocument -Path $f
+        $script:Did -join '; ' | Should -BeExactly 'desktop'
+        Should -Invoke Show-PlMessage -Times 0 -Exactly
+    }
+    It 'says where the report is when it could not be opened, and never opens it with administrator rights instead (T1548.002)' {
+        $f = Join-Path $script:Pl.ReportDir 'changes-2.html'
+        Open-PlDocument -Path $f
+        Should -Invoke Show-PlMessage -Times 1 -Exactly -ParameterFilter { $Text -like '*not there any more*' }
+        [System.IO.File]::WriteAllText($f, 'x')
+        Mock Open-PlOnDesktop { $false }
+        Open-PlDocument -Path $f
+        Should -Invoke Show-PlMessage -Times 1 -Exactly -ParameterFilter { $Text -like ('*could not be started*' + [System.Management.Automation.WildcardPattern]::Escape($f) + '*') }
+        Mock Grant-PlFileRead { throw 'no rights' }
+        Open-PlDocument -Path $f
+        Should -Invoke Show-PlMessage -Times 1 -Exactly -ParameterFilter { $Text -like '*may not read it: no rights*' }
+        Mock Get-PlDesktopUserSids { return }
+        Open-PlDocument -Path $f
+        Should -Invoke Show-PlMessage -Times 1 -Exactly -ParameterFilter { $Text -like '*nobody is signed in*' }
+        Should -Invoke Start-Process -Times 0 -Exactly
+        Should -Invoke Open-PlOnDesktop -Times 1 -Exactly
+    }
+    It 'shows text in Notepad and opens no other kind of file' {
+        Mock Get-PlSystemTool { Join-Path $script:Pl.ReportDir $Name }
+        foreach ($x in @('log', 'txt', 'md', 'csv', 'json', 'jsonl', 'exe', 'hta')) { [System.IO.File]::WriteAllText((Join-Path $script:Pl.ReportDir ('a.' + $x)), 'x') }
+        foreach ($x in @('log', 'txt', 'md', 'csv', 'json', 'jsonl')) { Open-PlDocument -Path (Join-Path $script:Pl.ReportDir ('a.' + $x)) }
+        @($script:Opened | Where-Object { $_ -like '*notepad.exe' }).Count | Should -Be 6
+        foreach ($x in @('exe', 'hta')) { Open-PlDocument -Path (Join-Path $script:Pl.ReportDir ('a.' + $x)) }
+        $script:Opened.Count | Should -Be 6
+        Should -Invoke Show-PlMessage -Times 2 -Exactly -ParameterFilter { $Text -like '*does not open*' }
+    }
+    It 'never shows File Explorer a folder that only administrators may open' {
+        $f = Join-Path $script:Pl.ReportDir 'changes-3.html'
+        [System.IO.File]::WriteAllText($f, 'x')
+        Mock Select-PlFileToOpen { $f }
+        Open-PlOwnFolder -Path $script:Pl.DataDir -Title 't'
+        $script:Opened -join '; ' | Should -BeExactly $f
+        Mock Select-PlFileToOpen { '' }
+        Open-PlOwnFolder -Path (Join-Path $script:Pl.DataDir 'Profiles') -Title 't'
+        $script:Opened.Count | Should -Be 1
+        $script:Pl.IsAdmin = $false
+        Open-PlOwnFolder -Path $script:Pl.DataDir -Title 't'
+        $script:Opened[1] | Should -BeLike '*explorer.exe'
+        # Every place in the window that starts File Explorer, Notepad or a report goes through the functions above.
+        $src = [System.IO.File]::ReadAllText((Join-Path (Split-Path -Parent $PSScriptRoot) 'src/80_gui.ps1'))
+        [regex]::Matches($src, 'Start-Process').Count | Should -Be 3 -Because 'a report, a Settings page and Control Panel are opened by the shell without administrator rights only'
+        [regex]::Matches($src, 'if \(-not \$script:Pl\.IsAdmin\) \{ Start-Process ').Count | Should -Be 3
+    }
+    It 'opens a page of Control Panel from the desktop and a console with its own rights' {
+        Mock Get-PlSystemTool { Join-Path $script:Pl.ReportDir $Name }
+        [System.IO.File]::WriteAllText((Join-Path $script:Pl.ReportDir 'services.msc'), 'x')
+        Start-PlRoute -Target 'control:Microsoft.BitLockerDriveEncryption'
+        $script:Did[0] | Should -BeExactly 'desktop /name Microsoft.BitLockerDriveEncryption'
+        Start-PlRoute -Target 'services.msc'
+        $script:Did[1] | Should -BeLike 'tool "*services.msc"'
+        Mock Open-PlOnDesktop { $false }
+        Start-PlRoute -Target 'control:Microsoft.BitLockerDriveEncryption'
+        Should -Invoke Show-PlMessage -Times 1 -Exactly -ParameterFilter { $Text -like '*Open Control Panel from the Start menu*' }
+        Should -Invoke Start-Process -Times 0 -Exactly
     }
     It 'does not open a Settings page while the account has a handler of its own for it (T1548.002)' {
         $hive = [pscustomobject]@{ Asked = '' }
@@ -746,6 +843,46 @@ Describe 'Files and links the window opens' {
     }
 }
 
+Describe 'Closing the window while a task runs' {
+    BeforeEach {
+        $script:Ui = @{ Busy = $true; Job = @{ Name = 'Apply' }; CloseWhenDone = $false; Sync = @{ Cancel = $false; StopApply = $false }; PendingJobs = (New-Object System.Collections.ArrayList); C = @{ TxtStatus = [pscustomobject]@{ Text = '' } } }
+        [void]$script:Ui.PendingJobs.Add(@{ Job = 'Recheck' })
+        Mock Show-PlMessage { 'Yes' }
+    }
+    AfterEach { $script:Ui = $null }
+    It 'closes at once when nothing runs, and asks nothing' {
+        $script:Ui.Busy = $false
+        Confirm-PlWindowClose | Should -BeTrue
+        Should -Invoke Show-PlMessage -Times 0 -Exactly
+    }
+    It 'never cuts off a batch of changes: the change being made ends and is journaled first' {
+        Confirm-PlWindowClose | Should -BeFalse
+        $script:Ui.Sync['StopApply'] | Should -BeTrue
+        $script:Ui.CloseWhenDone | Should -BeTrue
+        $script:Ui.PendingJobs.Count | Should -Be 0
+        $script:Ui.C.TxtStatus.Text | Should -Match 'closes when the change'
+        # A second click on Close asks nothing and changes nothing.
+        Confirm-PlWindowClose | Should -BeFalse
+        Should -Invoke Show-PlMessage -Times 1 -Exactly
+    }
+    It 'goes on with the batch when the answer is No' {
+        Mock Show-PlMessage { 'No' }
+        Confirm-PlWindowClose | Should -BeFalse
+        $script:Ui.Sync['StopApply'] | Should -BeFalse
+        $script:Ui.CloseWhenDone | Should -BeFalse
+    }
+    It 'closes when the batch ended while the question was open' {
+        Mock Show-PlMessage { $script:Ui.Job = $null; 'Yes' }
+        Confirm-PlWindowClose | Should -BeTrue
+    }
+    It 'stops a task that only reads' {
+        $script:Ui.Job.Name = 'Scan'
+        Confirm-PlWindowClose | Should -BeTrue
+        $script:Ui.Sync['Cancel'] | Should -BeTrue
+        $script:Ui.Sync['StopApply'] | Should -BeFalse
+    }
+}
+
 Describe 'What an inventory row says after a change' {
     It 'tells two firewall rules of one name apart when it selects the rows again' {
         $row = { param($n) [pscustomobject]@{ Kind = 'FirewallRule'; Name = 'App'; Location = 'Profile: Private'; Command = ''; Actions = @([pscustomobject]@{ Target = [pscustomobject]@{ kind = 'FwRule'; name = $n } }) } }
@@ -768,6 +905,32 @@ Describe 'What an inventory row says after a change' {
         finally { $script:Ui = $null }
         ($rows | ForEach-Object { [int]($_.State -like 'Changed: Disabled*') }) -join '' | Should -BeExactly '1010'
         $view.N | Should -Be 1
+    }
+    It 'says why there is no change report, and names the report of a change made from one row' {
+        Initialize-PlState
+        $script:Ui = @{ CloseWhenDone = $false; QuickNote = ''; Inventory = @(); InvView = $null; PendingJobs = (New-Object System.Collections.ArrayList); C = @{ TxtStatus = [pscustomobject]@{ Text = '' }; GridBatches = [pscustomobject]@{ ItemsSource = @() }; Tabs = [pscustomobject]@{ SelectedIndex = 0 } } }
+        Mock Update-PlJournalView { return }
+        Mock Write-PlLog { return }
+        Mock Open-PlDocument { return }
+        Mock Show-PlMessage { 'Yes' }
+        $sum = [pscustomobject]@{ Applied = 1; NotEffective = 0; Failed = 0; NoChange = 0; Skipped = 0; JournalFailed = $false; Reboot = $false; Batch = 'x'; ReportPath = 'C:\r.html'; ReportNote = '' }
+        try {
+            Complete-PlApplyView -Data @{ Summary = $sum; Items = @(); RecheckIds = @(); Quick = 'NET-LLMNR' }
+            $script:Ui.QuickNote | Should -Match 'the entry and its report and can restore it'
+            Complete-PlApplyView -Data @{ Summary = $sum; Items = @(); RecheckIds = @(); Quick = '' }
+            Should -Invoke Open-PlDocument -Times 1 -Exactly -ParameterFilter { $Path -eq 'C:\r.html' }
+            $sum.ReportPath = ''; $sum.ReportNote = 'The disk is full.'
+            Complete-PlApplyView -Data @{ Summary = $sum; Items = @(); RecheckIds = @(); Quick = 'NET-LLMNR' }
+            $script:Ui.QuickNote | Should -Match 'The disk is full\.$'
+            Complete-PlApplyView -Data @{ Summary = $sum; Items = @(); RecheckIds = @(); Quick = '' }
+            Should -Invoke Show-PlMessage -Times 1 -Exactly -ParameterFilter { $Buttons -eq 'OK' -and $Text -like '*The disk is full.*' }
+            Should -Invoke Open-PlDocument -Times 1 -Exactly
+            # The window was closed during the batch: nothing is asked, it closes next.
+            $script:Ui.CloseWhenDone = $true
+            Complete-PlApplyView -Data @{ Summary = $sum; Items = @(); RecheckIds = @(); Quick = '' }
+            Should -Invoke Show-PlMessage -Times 2 -Exactly
+        }
+        finally { $script:Ui = $null }
     }
 }
 

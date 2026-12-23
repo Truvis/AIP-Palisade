@@ -199,15 +199,20 @@ Describe 'Every listed row can be changed, or says who changes it' {
 
     It 'refuses a route that is not one of the fixed forms or names a tool that is not on the list' {
         Mock Start-Process { return }
+        Mock Start-PlTool { return }
+        Mock Open-PlOnDesktop { return $true }
         Mock Write-PlLog { return }
         foreach ($bad in @('cmd.exe', 'powershell.exe', 'calc.exe /c x', 'ms-settings:x y', 'C:\Windows\System32\cmd.exe', 'control:evil', 'control:Microsoft.X /page y', 'http://example.com', '..\..\x.msc', 'evil.msc', 'sysdir:..\..', 'MS-SETTINGS:windowsupdate', 'none', 'tab:inventory', '')) {
             { Start-PlRoute -Target $bad } | Should -Throw -Because ('[' + $bad + '] must not be opened')
         }
-        Should -Invoke Start-Process -Times 0 -Exactly
+        foreach ($c in @('Start-Process', 'Start-PlTool', 'Open-PlOnDesktop')) { Should -Invoke $c -Times 0 -Exactly }
     }
 
     It 'opens every route of the catalog and of the inventory kinds without an error' -Skip:($env:OS -ne 'Windows_NT') {
-        Mock Start-Process { return }
+        $script:Begun = 0
+        Mock Start-Process { $script:Begun++ }
+        Mock Start-PlTool { $script:Begun++ }
+        Mock Open-PlOnDesktop { $script:Begun++; return $true }
         Mock Show-PlMessage { return 'OK' }
         Mock Write-PlLog { return }
         $targets = @(@((Get-PlCatalog).checks) | ForEach-Object { @(Get-PlList (Get-PlField $_ 'routes')) | ForEach-Object { [string]$_.t } }) + @($script:PlKindRoutes.Values | ForEach-Object { [string]$_.t })
@@ -215,7 +220,7 @@ Describe 'Every listed row can be changed, or says who changes it' {
         $open.Count | Should -BeGreaterThan 15
         foreach ($t in $open) { { Start-PlRoute -Target $t } | Should -Not -Throw -Because $t }
         # Each target either started something or said that this edition of Windows lacks it.
-        Should -Invoke Start-Process -Times 1 -Because 'at least the Settings pages open on every edition'
+        $script:Begun | Should -BeGreaterThan 0 -Because 'at least the Settings pages open on every edition'
     }
 }
 
@@ -698,6 +703,9 @@ $script:Seen = New-Object System.Collections.Generic.List[string]
 function Start-PlJob { param([string]$Job, [hashtable]$JobArgs, [string]$Status = '') $script:Seen.Add(('job {0} quick={1}' -f $Job, [string]$JobArgs['Quick'])) }
 function Start-PlRoute { param([string]$Target) $script:Seen.Add('route ' + $Target) }
 function Start-Process { param([string]$FilePath, $ArgumentList) $script:Seen.Add('process ' + $FilePath) }
+function Start-PlTool { param([string]$FilePath, [string]$Arguments = '') $script:Seen.Add('process ' + $FilePath) }
+function Open-PlOnDesktop { param([string]$File, [string]$Arguments = '') $script:Seen.Add('process ' + $File); return $true }
+function Select-PlFileToOpen { param([string]$Path, [string]$Title) $script:Seen.Add('dialog ' + $Path); return '' }
 function Show-PlMessage { param([string]$Text, [string]$Title = 'Palisade', [string]$Buttons = 'OK', [string]$Icon = 'Information', [string]$Default = '') $script:Seen.Add(('message [{0}] {1}' -f $Title, $Text)); return 'OK' }
 function New-PlChangeReport { param([object[]]$Records, [string]$Path, [string]$Title) $script:Seen.Add('report ' + $Path) }
 New-PlMainWindow
@@ -941,6 +949,9 @@ $w.Window.Close()
 $script:Seen = New-Object System.Collections.Generic.List[string]
 function Start-PlJob { param([string]$Job, [hashtable]$JobArgs, [string]$Status = '') $script:Seen.Add('job ' + $Job) }
 function Start-Process { param([string]$FilePath, $ArgumentList) $script:Seen.Add('process ' + $FilePath) }
+function Start-PlTool { param([string]$FilePath, [string]$Arguments = '') $script:Seen.Add('process ' + $FilePath) }
+function Open-PlOnDesktop { param([string]$File, [string]$Arguments = '') $script:Seen.Add('process ' + $File); return $true }
+function Select-PlFileToOpen { param([string]$Path, [string]$Title) $script:Seen.Add('dialog ' + $Path); return '' }
 function Show-PlMessage { param([string]$Text, [string]$Title = 'Palisade', [string]$Buttons = 'OK', [string]$Icon = 'Information', [string]$Default = '') $script:Seen.Add(('message [{0}] {1}' -f $Title, $Text)); return 'OK' }
 function Show-PlAboutWindow { $script:Seen.Add('window About') }
 function Show-PlItemWindow { param([string]$Kind, $Row, [string]$From = 'Checks') $script:Seen.Add('window details') }

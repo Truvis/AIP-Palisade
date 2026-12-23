@@ -69,6 +69,14 @@ DICTS = {'System.Collections.Hashtable', 'System.Collections.Specialized.Ordered
 EXTRA_STATIC = {
     ('System.IO.Directory', 'createdirectory'): 'Directory.CreateDirectory(String, DirectorySecurity), .NET Framework only, called in New-PlProtectedDirectory in Windows PowerShell '
                                                 '5.1 [VERIFIED: https://learn.microsoft.com/en-us/dotnet/api/system.io.directory.createdirectory?view=netframework-4.8.1, 2026-12-22]',
+    ('System.IO.Directory', 'getaccesscontrol'): 'Directory.GetAccessControl(String, AccessControlSections), .NET Framework only, called in Get-PlFileAccess in Windows PowerShell 5.1 '
+        '[VERIFIED: https://learn.microsoft.com/en-us/dotnet/api/system.io.directory.getaccesscontrol?view=netframework-4.8.1, 2026-12-23]',
+    ('System.IO.Directory', 'setaccesscontrol'): 'Directory.SetAccessControl(String, DirectorySecurity), .NET Framework only, called in Set-PlFileAccess in Windows PowerShell 5.1 '
+        '[VERIFIED: https://learn.microsoft.com/en-us/dotnet/api/system.io.directory.setaccesscontrol?view=netframework-4.8.1, 2026-12-23]',
+    ('System.IO.File', 'getaccesscontrol'): 'File.GetAccessControl(String, AccessControlSections), .NET Framework only, called in Get-PlFileAccess in Windows PowerShell 5.1 '
+        '[VERIFIED: https://learn.microsoft.com/en-us/dotnet/api/system.io.file.getaccesscontrol?view=netframework-4.8.1, 2026-12-23]',
+    ('System.IO.File', 'setaccesscontrol'): 'File.SetAccessControl(String, FileSecurity), .NET Framework only, called in Set-PlFileAccess in Windows PowerShell 5.1 '
+        '[VERIFIED: https://learn.microsoft.com/en-us/dotnet/api/system.io.file.setaccesscontrol?view=netframework-4.8.1, 2026-12-23]',
 }
 EXTRA_INSTANCE = {}
 # Methods of libraries that are not in the tables, each called on a value the code has tested for that type first.
@@ -80,6 +88,11 @@ EXTRA_METHODS = {
                  'Invoke-PlSignaturePrefetch and Stop-PlSignatureAhead [VERIFIED by reflection in Windows PowerShell 5.1.19041 and PowerShell 7.7.1, 2026-12-11]',
     'beginclose': 'System.Management.Automation.Runspaces.RunspacePool.BeginClose(AsyncCallback, Object), in Stop-PlSignatureAhead, where the pool is cast to that type '
                   '[VERIFIED by reflection in PowerShell 7.4.6, 2026-12-22; it ran in Windows PowerShell 5.1 in the same function since 1.13.0]',
+    'windows': 'Shell.Windows(), the COM object Shell.Application, in Get-PlDesktopShell [VERIFIED: https://learn.microsoft.com/en-us/windows/win32/shell/shell-windows, 2026-12-23]',
+    'findwindowsw': 'ShellWindows.FindWindowSW(pvarLoc, pvarLocRoot, swClass, phwnd, swfwOptions), in Get-PlDesktopShell '
+                    '[VERIFIED: https://learn.microsoft.com/en-us/windows/win32/api/exdisp/nf-exdisp-ishellwindows-findwindowsw, 2026-12-23]',
+    'shellexecute': 'Shell.ShellExecute(sFile, vArguments, vDirectory, vOperation, vShow), all but the first optional, in Open-PlOnDesktop '
+                    '[VERIFIED: https://learn.microsoft.com/en-us/windows/win32/shell/shell-shellexecute, 2026-12-23]',
 }
 # Members PowerShell adds to every value, or to the kinds named.
 PS_MEMBERS = {'psobject', 'pstypenames', 'psbase', 'psadapted', 'psextended', 'count', 'length', 'where', 'foreach', 'gettype', 'tostring', 'equals', 'gethashcode',
