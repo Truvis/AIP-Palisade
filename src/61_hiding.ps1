@@ -82,22 +82,39 @@ function Read-PlTextHead {
         Returns the start of a text file, at most a given number of characters, or '' when it cannot be read.
     .DESCRIPTION
         Opened for reading with every kind of sharing allowed, so a file another program has open (a browser's
-        settings, a log) is still read.
+        settings, a log) is still read. With -CheckIds, a file that is there and cannot be read, or that is longer
+        than Max, leaves those checks unanswered when they find nothing, and is said when they do (1.33.0): before,
+        it looked like an empty file. Without elevation, a file that Windows keeps from standard users makes them
+        ask for it.
     .PARAMETER Path
         The file.
     .PARAMETER Max
         The most characters returned.
+    .PARAMETER CheckIds
+        The checks the file is read for.
     #>
-    param([string]$Path, [int]$Max = 65536)
+    param([string]$Path, [int]$Max = 65536, [string[]]$CheckIds = @())
     $fs = $null
     try {
         $fs = New-Object System.IO.FileStream($Path, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, ([System.IO.FileShare]::ReadWrite -bor [System.IO.FileShare]::Delete))
         $sr = New-Object System.IO.StreamReader($fs, $true)
         $buf = New-Object char[] $Max
         $got = $sr.ReadBlock($buf, 0, $Max)
+        if ($CheckIds.Count -gt 0 -and $got -eq $Max -and $sr.Read() -ge 0) {
+            Add-PlInvError -CheckIds $CheckIds -Message ('{0} was searched only in its first {1:N0} characters; it is longer.' -f $Path, $Max)
+        }
         return (New-Object string($buf, 0, $got))
     }
-    catch { return '' }
+    catch {
+        $e = $_.Exception
+        if ($e -is [System.Management.Automation.MethodInvocationException] -and $null -ne $e.InnerException) { $e = $e.InnerException }
+        if ($CheckIds.Count -gt 0 -and $e -isnot [System.IO.FileNotFoundException] -and $e -isnot [System.IO.DirectoryNotFoundException]) {
+            $said = ('{0} could not be read, so it was not searched: {1}' -f $Path, $e.Message)
+            if (-not $script:Pl.IsAdmin -and $e -is [System.UnauthorizedAccessException]) { Add-PlInvNeedsAdmin -CheckIds $CheckIds -Message $said }
+            else { Add-PlInvError -CheckIds $CheckIds -Message $said }
+        }
+        return ''
+    }
     finally { if ($null -ne $fs) { $fs.Dispose() } }
 }
 
@@ -153,7 +170,7 @@ function Add-PlTextHits {
     .PARAMETER Item
         The inventory item to score.
     .PARAMETER Text
-        The text; only its first 16,384 characters are matched.
+        The text.
     #>
     param($Item, [string]$Text)
     if (-not $Text) { return 0 }
@@ -713,7 +730,7 @@ function Get-PlSshKeyFiles {
                     $file = $f.Replace('%h', $p.TrimEnd('\')).Replace('%u', (Get-PlLeafName -Path $p.TrimEnd('\')))
                     if ($file -notmatch '^(?:[A-Za-z]:|\\)') { $file = $p.TrimEnd('\') + '\' + $file }
                 }
-                $all.Add(@{ Path = (ConvertTo-PlPlainPath -Path $file.Replace('%%', '%')); Admin = $admin })
+                $all.Add(@{ Path = (ConvertTo-PlPlainPath -Path $file.Replace('%%', '%')); Admin = $admin; Ca = $false })
             }
         }
     }
@@ -1395,7 +1412,9 @@ function Test-PlStoredPayload {
         base64 or hex, a script, or a large encoded block.
     .DESCRIPTION
         Returns @{ Sev; Why } or $null. A program is an MZ header with a PE header where it points; a script is
-        text of 256 characters or more that the command-line rules score at 40 or more.
+        text of 256 characters or more that the command-line rules score at 40 or more within 8,192 characters. The
+        first 262,144 characters are searched (before 1.33.0 the first 8,192, so a value that began with other text
+        was passed over); Get-PlHideRegistry says how many values are longer.
     .PARAMETER Data
         The data of the value, as .NET reads it.
     #>

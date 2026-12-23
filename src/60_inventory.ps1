@@ -367,6 +367,26 @@ function Test-PlNetworkPath {
     return (ConvertTo-PlPlainPath -Path $Path).StartsWith('\\', [StringComparison]::Ordinal)
 }
 
+function Test-PlFolderAway {
+    <#
+    .SYNOPSIS
+        Whether a folder is on another computer; the checks that would have read it then say that it was not opened
+        (1.33.0).
+    .DESCRIPTION
+        A standard user can point a folder of their profile at any server (User Shell Folders), and organisations
+        keep Desktop and Documents on one. Opening it from a scan signs in there with the account of the scan
+        (ATT&CK T1187).
+    .PARAMETER Path
+        The folder.
+    .PARAMETER CheckIds
+        The checks that depend on what is in it.
+    #>
+    param([string]$Path, [string[]]$CheckIds)
+    if (-not (Test-PlNetworkPath -Path $Path)) { return $false }
+    Add-PlInvNote -CheckIds $CheckIds -Message ('{0} is on another computer. Opening it would sign in there with the account of this scan, so what is in it was not checked.' -f $Path)
+    return $true
+}
+
 function Get-PlProgramWithoutExtension {
     <#
     .SYNOPSIS
@@ -987,6 +1007,38 @@ function Get-PlSigKey {
     return $key
 }
 
+function Test-PlFileDenied {
+    <#
+    .SYNOPSIS
+        Whether Windows refuses to say anything about a file, which .NET reports as a file that does not exist
+        (1.33.0, https://learn.microsoft.com/en-us/dotnet/api/system.io.fileinfo.exists).
+    .PARAMETER Path
+        The file.
+    #>
+    param([string]$Path)
+    if ($Path -notmatch '^[A-Za-z]:\\[^:"<>|*?\x00-\x1F]+$') { return $false }
+    try { [void][System.IO.File]::GetAttributes($Path); return $false }
+    catch { return ($_.Exception.InnerException -is [System.UnauthorizedAccessException] -or $_.Exception.InnerException -is [System.Security.SecurityException]) }
+}
+
+function Add-PlDeniedFile {
+    <#
+    .SYNOPSIS
+        Leaves checks unanswered for a file that Windows keeps from this account, when they find nothing (1.33.0).
+    .DESCRIPTION
+        Without elevation they ask for it. Returns $true when the file is such a one.
+    .PARAMETER Path
+        The file, as named by the item.
+    .PARAMETER CheckIds
+        The checks that judge it.
+    #>
+    param([string]$Path, [string[]]$CheckIds)
+    if (-not $Path -or [string](Get-PlField (Get-PlSignatureInfo -Path $Path) 'Status' '') -cne 'Denied') { return $false }
+    if ($script:Pl.IsAdmin) { Add-PlInvError -CheckIds $CheckIds -Message ('Windows keeps {0} from administrators too, so its signature is not known.' -f $Path) }
+    else { Add-PlInvNeedsAdmin -CheckIds $CheckIds -Message ('Windows keeps {0} from standard users, so its signature is not known.' -f $Path) }
+    return $true
+}
+
 function Get-PlSignatureInfo {
     <#
     .SYNOPSIS
@@ -995,7 +1047,8 @@ function Get-PlSignatureInfo {
         Cached per file version (see Get-PlSigKey). Missing files get Origin 'Missing'. A file without a
         signature of its own in an app package that was signed takes the package signature (Status
         PackageSigned, see Get-PlPackageSignatureInfo). A file on another computer is not opened (1.32.0, see
-        Test-PlNetworkPath): Origin 'Unknown', Status NotOpened.
+        Test-PlNetworkPath): Origin 'Unknown', Status NotOpened. A file Windows keeps from this account has
+        Origin 'Unknown', Status Denied (1.33.0); before, it was taken for one that is not there.
     .PARAMETER Path
         File path.
     #>
@@ -1005,6 +1058,7 @@ function Get-PlSignatureInfo {
     $key = Get-PlSigKey -Path $Path
     $cache = $script:Pl.SigCache
     if ($null -eq $key) {
+        if (Test-PlFileDenied -Path $Path) { return [pscustomobject]@{ Origin = 'Unknown'; Signer = ''; Status = 'Denied'; Company = '' } }
         return [pscustomobject]@{ Origin = 'Missing'; Signer = ''; Status = 'Missing'; Company = '' }
     }
     if ($cache.ContainsKey($key)) { $info = $cache[$key] }
@@ -1274,10 +1328,12 @@ function Get-PlOriginReason {
     .PARAMETER Origin
         Signature origin from ConvertTo-PlSignatureInfo.
     .PARAMETER Status
-        Signature status; NotOpened stands for a file that was not opened (Test-PlNetworkPath).
+        Signature status; NotOpened stands for a file that was not opened (Test-PlNetworkPath), Denied for one
+        that Windows keeps from this account (Test-PlFileDenied).
     #>
     param([string]$Origin, [string]$Status = '')
     if ($Status -ceq 'NotOpened') { return 'On another computer or a device; the file was not opened, so its signature is not known' }
+    if ($Status -ceq 'Denied') { return 'Windows keeps the file from this account, so its signature is not known' }
     if ($Status -ceq 'NotMicrosoft') { return 'Signed in the name of Microsoft with a certificate that leads to a root somebody added to this PC, not to one of Microsoft' }
     $m = @{ Unsigned = 'Not digitally signed'; Invalid = 'Signature invalid, tampered or untrusted'; Missing = 'File not found on disk'; Unknown = 'Signature could not be verified'
         Untrusted = 'Signed with a certificate this PC does not trust (made by anyone, revoked or expired)' }
@@ -2663,6 +2719,7 @@ function Get-PlInvAutoruns {
     $shell = $null
     $common = ([string][Environment]::GetFolderPath('CommonStartup')).TrimEnd('\')
     $mine = ([string](Get-PlUserFolder -Name Startup)).TrimEnd('\')
+    [void](Test-PlFolderAway -Path $mine -CheckIds @('PERS-RUNKEYS'))
     foreach ($f in @(Get-PlStartupFolders)) {
         $hive = ''
         if ([string]::Equals([string]$f, $common, [StringComparison]::OrdinalIgnoreCase)) { $hive = 'HKLM' }
@@ -2932,13 +2989,18 @@ function New-PlWatchedItem {
         $payloadOrigin = [string](Get-PlSignatureInfo -Path ([string]$it.Payload)).Origin
         if ($open -contains $payloadClass) { $writable = $true }
     }
+    # A file that Windows keeps from a standard user is judged like one that is not there: in a closed folder it is no
+    # finding, and the check asks for elevation. Elevated it stays unknown, and that is a finding.
+    $origin = [string]$it.Origin
+    if ($kind -ne 'path' -and (Add-PlDeniedFile -Path ([string]$it.Path) -CheckIds @($checkId)) -and -not $script:Pl.IsAdmin) { $origin = 'Missing' }
+    if ($it.Payload -and (Add-PlDeniedFile -Path ([string]$it.Payload) -CheckIds @($checkId)) -and -not $script:Pl.IsAdmin) { $payloadOrigin = 'Missing' }
     $score = [int]$it.Score
     if ([bool](Get-PlField $Entry 'signedAnywhere' $false) -and @('Windows', 'Microsoft', 'ThirdParty', 'ThirdParty-WHQL') -contains [string]$it.Origin) {
         # Software installed for one user registers here from the user's profile. For a validly signed target,
         # where the file lies is a reason on the item and does not count against it in the verdict.
         $score -= (Get-PlPathWeight -Class ([string]$it.PathClass))
     }
-    $v = Get-PlWatchedVerdict -Entry $Entry -Origin ([string]$it.Origin) -Score $score -PathClass ([string]$it.PathClass) -Writable $writable -HasTarget ([bool]$path) -PayloadOrigin $payloadOrigin -PayloadClass $payloadClass
+    $v = Get-PlWatchedVerdict -Entry $Entry -Origin $origin -Score $score -PathClass ([string]$it.PathClass) -Writable $writable -HasTarget ([bool]$path) -PayloadOrigin $payloadOrigin -PayloadClass $payloadClass
     # A row with many entries that ship with Windows lists what is beyond them: content that is not flagged and
     # is a Windows component, names no file at all, or names a file that is not there, is left out.
     if (-not $v.Flag -and [bool](Get-PlField $Entry 'hideStock' $false) -and (-not $path -or @('Windows', 'Missing') -contains [string]$it.Origin)) { return }
@@ -3064,20 +3126,29 @@ function Split-PlWatchedList {
         Returns the elements of a registry value that holds a list, each one once, in their order.
     .DESCRIPTION
         The strings of a multi-string value are elements by themselves; every string is also split at the
-        separator characters of the row. At most 64 elements are returned. The names are written to the output
-        one by one: wrap the call in @( ).
+        separator characters of the row. At most 1,000 elements are returned, and when there are more the check
+        says that the rest was not read (1.33.0; before, what stood behind the first 64 was passed over). The names
+        are written to the output one by one: wrap the call in @( ).
     .PARAMETER Data
         Data of the value.
     .PARAMETER Separators
         The characters that separate elements.
+    .PARAMETER CheckId
+        The check that reads the value.
+    .PARAMETER Where
+        The registry value, for the message.
     #>
-    param($Data, [string]$Separators)
+    param($Data, [string]$Separators, [string]$CheckId = 'PERS-ASEP', [string]$Where = 'A registry value')
     $out = [System.Collections.Generic.List[string]]::new()
     $seen = (New-PlMap)
     foreach ($d in @($Data)) {
         foreach ($part in ([string]$d).Split($Separators.ToCharArray())) {
             $t = $part.Trim()
-            if (-not $t -or $out.Count -ge 64 -or $seen.ContainsKey($t.ToUpperInvariant())) { continue }
+            if (-not $t -or $seen.ContainsKey($t.ToUpperInvariant())) { continue }
+            if ($out.Count -ge 1000) {
+                Add-PlInvError -CheckIds @($CheckId) -Message ('{0} lists more than 1,000 names; the rest was not read.' -f $Where)
+                return $out.ToArray()
+            }
             $seen[$t.ToUpperInvariant()] = $true
             $out.Add($t)
         }
@@ -3216,7 +3287,8 @@ function Get-PlWatchedItems {
                                     Resolved = (Resolve-PlWatchedTarget -Entry $e -Key ([string]$c.Key) -Data $c.Data) })
                             continue
                         }
-                        foreach ($part in @(Split-PlWatchedList -Data $c.Data -Separators $each)) {
+                        $from = [string]$c.Key + ' [' + [string]$c.Name + ']'
+                        foreach ($part in @(Split-PlWatchedList -Data $c.Data -Separators $each -CheckId ([string]$e.check) -Where $from)) {
                             $sfx = [string]$c.Suffix
                             if ($sfx) { $sfx += ': ' }
                             $work.Add(@{ Entry = $e; Key = [string]$c.Key; Name = [string]$c.Name; Type = [string]$c.Type; Data = $part; Suffix = ($sfx + $part); AsDll = $false
@@ -3255,9 +3327,8 @@ function Get-PlNetworkProviderItems {
     $seen = (New-PlMap)
     foreach ($order in @('HKLM\SYSTEM\CurrentControlSet\Control\NetworkProvider\Order', 'HKLM\SYSTEM\CurrentControlSet\Control\NetworkProvider\HwOrder')) {
         $list = [string](Get-PlRegValue -Path $order -Name 'ProviderOrder' -Default '')
-        foreach ($part in @($list.Split(',') | Select-Object -First 64)) {
-            $name = $part.Trim()
-            if (-not $name -or $name.Length -gt 256 -or $seen.ContainsKey($name.ToUpperInvariant())) { continue }
+        foreach ($name in @(Split-PlWatchedList -Data $list -Separators ',' -Where ($order + ' [ProviderOrder]'))) {
+            if ($name.Length -gt 256 -or $seen.ContainsKey($name.ToUpperInvariant())) { continue }
             $seen[$name.ToUpperInvariant()] = $true
             $key = 'HKLM\SYSTEM\CurrentControlSet\Services\' + $name + '\NetworkProvider'
             $st = $null
@@ -3335,6 +3406,42 @@ function Test-PlPlainShellCommand {
     return $false
 }
 
+function Test-PlStarterName {
+    <#
+    .SYNOPSIS
+        Whether the original name in the version resource of an accessibility program is that of a program that
+        starts others: a shell, Task Manager, or one of the LOLBin list (1.33.0; before, eleven names).
+    .DESCRIPTION
+        That any name but the expected one is a finding was left out: Windows gives some of the accessibility
+        programs an original name unlike their file name, and there is no list of them by Microsoft.
+    .PARAMETER OriginalName
+        The original file name.
+    #>
+    param([string]$OriginalName)
+    $rules = Get-PlRules
+    $n = $OriginalName.Trim().ToLowerInvariant() -replace '\.mui$', ''
+    if (-not $n -or (Test-PlExactIn -Text $n -List @($rules.accessibility))) { return $false }
+    return (Test-PlExactIn -Text $n -List (@('taskmgr.exe') + @($rules.lolbins) + @($rules.openers)))
+}
+
+function Test-PlAnswerFilePassword {
+    <#
+    .SYNOPSIS
+        Returns $true when the text of an answer file (unattend.xml, sysprep.inf in XML) holds a password.
+    .DESCRIPTION
+        Pure. A password stands in <Value> under <Password> or <AdministratorPassword>, and as the text of
+        <Password> under <Credentials>, or of <MachinePassword>, for joining a domain (1.33.0,
+        https://learn.microsoft.com/en-us/windows-hardware/customize/desktop/unattend/microsoft-windows-unattendedjoin-identification-credentials-password).
+        Setup writes *SENSITIVE*DATA*DELETED* in the place of a password in the copy it keeps: that is none.
+    .PARAMETER Text
+        The text of the file.
+    #>
+    param([string]$Text)
+    $skip = '(?:\s|<!--.*?-->|<(?:\w+:)?PlainText\b[^>]*>[^<]*</(?:\w+:)?PlainText\s*>)*'
+    $re = '(?is)<(?:\w+:)?(?:Administrator|Machine)?Password\b[^>]*(?<!/)>' + $skip + '(?:<(?:\w+:)?Value\b[^>]*(?<!/)>\s*)?(?:<!\[CDATA\[\s*)?(?!\*SENSITIVE\*DATA\*DELETED\*)[^<\s]'
+    return (Test-PlRegex -Text $Text -Pattern $re)
+}
+
 function Get-PlUserFileStarts {
     <#
     .SYNOPSIS
@@ -3351,7 +3458,7 @@ function Get-PlUserFileStarts {
                 'AppData\Local\Microsoft\Windows Terminal\settings.json')) {
             $f = Join-Path $pd $rel
             if (-not (Test-PlOnDisk -Path $f)) { continue }
-            $txt = Remove-PlJsonComments -Text (Read-PlTextHead -Path $f -Max 1048576)
+            $txt = Remove-PlJsonComments -Text (Read-PlTextHead -Path $f -Max 1048576 -CheckIds @('PERS-ASEP'))
             if ($txt -notmatch '"startOnUserLogin"\s*:\s*true\b') { continue }
             $m = [regex]::Match($txt, '"startupActions"\s*:\s*"((?:[^"\\]|\\.)*)"')
             if (-not $m.Success) {
@@ -3384,7 +3491,7 @@ function Get-PlUserFileStarts {
         $wc = Join-Path $pd '.wslconfig'
         if (-not (Test-PlOnDisk -Path $wc)) { continue }
         $sect = ''
-        foreach ($line in ((Read-PlTextHead -Path $wc -Max 65536) -split "`r?`n")) {
+        foreach ($line in ((Read-PlTextHead -Path $wc -Max 65536 -CheckIds @('PERS-ASEP')) -split "`r?`n")) {
             $l = $line.Trim()
             if ($l -match '^\[([^\]]+)\]') { $sect = $Matches[1].Trim().ToLowerInvariant(); continue }
             if ($sect -ne 'wsl2' -or $l -notmatch '^(?i)(kernel|kernelModules|kernelCommandLine)\s*=\s*(.*)$') { continue }
@@ -3669,7 +3776,7 @@ function Get-PlInvPersistence {
         $orig = ''
         try { $orig = [string](Get-Item -LiteralPath $p).VersionInfo.OriginalFilename } catch { }
         if ($h -and $shellHashes.ContainsKey($h)) { Set-PlInvMinSeverity $it 'Critical' ('File is identical to ' + $shellHashes[$h]); Add-PlFinding $it 'PERS-ACCESSIBILITY' }
-        elseif ($orig -match '^(?i)(?:cmd|powershell|pwsh|explorer|taskmgr|mshta|wscript|cscript|rundll32|regsvr32|conhost)\.exe(?:\.mui)?$') { Set-PlInvMinSeverity $it 'Critical' ('Original file name is ' + $orig); Add-PlFinding $it 'PERS-ACCESSIBILITY' }
+        elseif (Test-PlStarterName -OriginalName $orig) { Set-PlInvMinSeverity $it 'Critical' ('Original file name is ' + $orig); Add-PlFinding $it 'PERS-ACCESSIBILITY' }
         elseif ($it.Origin -ne 'Windows') { Set-PlInvMinSeverity $it 'High' 'Not signed as a Windows component'; Add-PlFinding $it 'PERS-ACCESSIBILITY' }
         $it.Detail = 'SHA256 ' + $h + '; original file name ' + $orig
         Complete-PlInvItem $it
@@ -3910,7 +4017,7 @@ function Get-PlInvPersistence {
         catch { $unread = $_.Exception.Message }
         $it = New-PlInvItem -Kind 'Persistence' -Name ('Answer file ' + [System.IO.Path]::GetFileName($p)) -Path $p -Location (Split-Path $p -Parent)
         $slow = [int]$script:Pl.RegexTimeouts
-        $hasPassword = ((-not $unread) -and (Test-PlRegex -Text $txt -Pattern '(?is)<(?:Password|AdministratorPassword|AutoLogon)\b.*?<Value>\s*[^<\s]'))
+        $hasPassword = ((-not $unread) -and (Test-PlAnswerFilePassword -Text $txt))
         if (-not $unread -and [int]$script:Pl.RegexTimeouts -gt $slow) { $unread = 'its text could not be searched in the time allowed' }
         if ($hasPassword) {
             Set-PlInvMinSeverity $it 'High' 'Answer file contains a password (stored in clear text or base64, not encrypted)'

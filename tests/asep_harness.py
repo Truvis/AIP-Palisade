@@ -102,7 +102,8 @@ class Reg:
         return out
 
     def values(self, path):
-        return [{'Name': n, 'Type': t, 'Data': d} for (n, t, d) in self.keys.get(path.lower(), [])]
+        # A text ends at its first NUL, for Windows and for Get-PlRegValues (1.33.0).
+        return [{'Name': n, 'Type': t, 'Data': d.split('\0')[0] if isinstance(d, str) else d} for (n, t, d) in self.keys.get(path.lower(), [])]
 
     def state(self, path, name):
         for (n, t, d) in self.keys.get(path.lower(), []):
@@ -114,6 +115,8 @@ class Reg:
         st = self.state(path, name)
         if not st['Exists']:
             return default
+        if isinstance(st['Data'], str):
+            st['Data'] = st['Data'].split('\0')[0]
         if st['Type'] == 'ExpandString':
             return expand_env(st['Data'], env)
         return st['Data']
@@ -754,8 +757,8 @@ def packed_path(typ, data):
     return text if re.match(PACKED_RE, text) else ''
 
 
-def split_list(data, separators):
-    """Split-PlWatchedList: the elements of a list value, each once, at most 64."""
+def split_list(data, separators, over=None, limit=1000):
+    """Split-PlWatchedList: the elements of a list value, each once, at most 1,000; more is noted in the list over."""
     out, seen = [], set()
     for d in (data if isinstance(data, list) else [data]):
         parts = [str(d)]
@@ -763,8 +766,12 @@ def split_list(data, separators):
             parts = [x for part in parts for x in part.split(ch)]
         for part in parts:
             t = part.strip()
-            if not t or len(out) >= 64 or t.upper() in seen:
+            if not t or t.upper() in seen:
                 continue
+            if len(out) >= limit:
+                if over is not None:
+                    over.append(True)
+                return out
             seen.add(t.upper())
             out.append(t)
     return out
@@ -830,7 +837,11 @@ def watched_items(reg, sigs, errors, env=None, opts=None):
                         if it is not None:
                             out.append(it)
                         continue
-                    for part in split_list(c['Data'], each):
+                    many = []
+                    parts = split_list(c['Data'], each, many, opts.get('list_limit', 1000))
+                    if many and not opts.get('list_limit'):
+                        errors.setdefault(e['check'], []).append('%s [%s] lists more than 1,000 names; the rest was not read.' % (c['Key'], c['Name']))
+                    for part in parts:
                         sfx = (c['Suffix'] + ': ' if c['Suffix'] else '') + part
                         it = watched_item(e, c['Key'], c['Name'], c['Type'], part, sfx, reg, sigs, env, vf, opts)
                         if it is not None:
@@ -854,9 +865,8 @@ def network_provider_items(reg, sigs, env=None, opts=None):
         return out
     for order in ('HKLM\\SYSTEM\\CurrentControlSet\\Control\\NetworkProvider\\Order', 'HKLM\\SYSTEM\\CurrentControlSet\\Control\\NetworkProvider\\HwOrder'):
         listing = str(reg.value(order, 'ProviderOrder', '', env))
-        for part in listing.split(',')[:64]:
-            name = part.strip()
-            if not name or len(name) > 256 or name.upper() in seen:
+        for name in split_list(listing, ',', None, opts.get('list_limit', 1000)):
+            if len(name) > 256 or name.upper() in seen:
                 continue
             seen.add(name.upper())
             key = 'HKLM\\SYSTEM\\CurrentControlSet\\Services\\' + name + '\\NetworkProvider'
@@ -1229,6 +1239,10 @@ world('network provider: NPPSpy under a look-alike name', 'positive',
       [K(NP_ORDER, S('ProviderOrder', 'RDPNP,LanmanWorkstation,webclient,logincontroll'))] + STOCK_NP[1:] +
       [K(SVC + 'logincontroll\\NetworkProvider', S('Class', 2, 'DWord'), S('Name', 'logincontroll'), S('ProviderPath', '%SystemRoot%\\System32\\NPPSpy.dll', 'ExpandString'))],
       sigs=dict(STOCK_NP_SIGS, **{'nppspy.dll': UNSIGNED}), flag={'Network provider: logincontroll': 'High'}, quiet=STOCK_NP_QUIET, src='T1556.008, S1131')
+world('network provider: NPPSpy behind 70 names without a registration (1.33.0)', 'variation',
+      [K(NP_ORDER, S('ProviderOrder', ','.join(['RDPNP', 'LanmanWorkstation', 'webclient'] + ['pad%d' % i for i in range(70)] + ['logincontroll'])))] + STOCK_NP[1:] +
+      [K(SVC + 'logincontroll\\NetworkProvider', S('ProviderPath', '%SystemRoot%\\System32\\NPPSpy.dll', 'ExpandString'))],
+      sigs=dict(STOCK_NP_SIGS, **{'nppspy.dll': UNSIGNED}), flag={'Network provider: logincontroll': 'High'}, quiet=STOCK_NP_QUIET, of='network provider: NPPSpy under a look-alike name')
 world('network provider: signed, of virtual machine software', 'review',
       [K(NP_ORDER, S('ProviderOrder', 'RDPNP,LanmanWorkstation,webclient,VBoxSF'))] + STOCK_NP[1:] +
       [K(SVC + 'VBoxSF\\NetworkProvider', S('Name', 'VirtualBox Shared Folders'), S('ProviderPath', '%SystemRoot%\\System32\\VBoxMRXNP.dll', 'ExpandString'))],
@@ -1427,6 +1441,15 @@ world('Group Policy extension: a signed product', 'review', [K(WL + '\\GPExtensi
 world('security providers: the stock value', 'negative', [K(CCS + '\\Control\\SecurityProviders', S('SecurityProviders', 'credssp.dll'))], sigs={'credssp.dll': WIN})
 world('security providers: the list of an older Windows, files gone', 'negative',
       [K(CCS + '\\Control\\SecurityProviders', S('SecurityProviders', 'msapsspc.dll, schannel.dll, digest.dll, msnsspc.dll, credssp.dll'))], sigs={'credssp.dll': WIN, 'schannel.dll': WIN})
+world('security providers: a DLL behind 70 names that are not there (1.33.0)', 'variation',
+      [K(CCS + '\\Control\\SecurityProviders', S('SecurityProviders', ', '.join(['pad%d.dll' % i for i in range(70)] + ['credssp.dll', 'evilssp.dll'])))],
+      sigs={'credssp.dll': WIN, 'evilssp.dll': UNSIGNED}, flag={'Security provider: evilssp.dll': 'High'}, src='T1547.005')
+world('security providers: more names than are read (1.33.0)', 'gap',
+      [K(CCS + '\\Control\\SecurityProviders', S('SecurityProviders', ', '.join(['pad%d.dll' % i for i in range(1001)] + ['evilssp.dll'])))],
+      sigs={'evilssp.dll': UNSIGNED}, errors=['PERS-ASEP'], src='T1547.005')
+world('security providers: a DLL in front of a NUL, which regedit shows with the stock one (1.33.0)', 'variation',
+      [K(CCS + '\\Control\\SecurityProviders', S('SecurityProviders', 'evilssp.dll\0, credssp.dll'))],
+      sigs={'credssp.dll': WIN, 'evilssp.dll': UNSIGNED}, flag={'Security provider: evilssp.dll': 'High'}, src='T1547.005')
 world('security providers: a DLL added after the stock one', 'positive', [K(CCS + '\\Control\\SecurityProviders', S('SecurityProviders', 'credssp.dll, evilssp.dll'))],
       sigs={'credssp.dll': WIN, 'evilssp.dll': UNSIGNED}, flag={'Security provider: evilssp.dll': 'High'}, src='Autoruns LSA Providers; Sigma asep currentcontrolset')
 world('LSA extensions: Windows ones', 'negative', [K(CCS + '\\Control\\LsaExtensionConfig\\LsaSrv', S('Extensions', ['lsasrv.dll', 'efslsaext.dll'], 'MultiString'))],
@@ -1878,6 +1901,7 @@ def wrong_variants():
         ('W24 a tree is read one level down only', {'tree_one_level': True}), ('W25 a tree is read without its own key', {'tree_no_root': True}),
         ('W26 the key itself is read beside its deep key', {'no_deep_only': True}), ('W27 the middle key of three levels is not walked', {'no_mid': True}),
         ('W28 every subkey is read, whatever its name', {'no_only_sub': True}), ('W29 the class of one user hides the computer\'s', {'user_class_first': True}),
+        ('W30 a list is read up to its 64th name', {'list_limit': 64}),
     ]
     caught = 0
     for name, opts in variants:

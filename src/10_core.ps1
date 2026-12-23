@@ -802,7 +802,11 @@ function Get-PlLeafName {
 function Test-PlOnDisk {
     <#
     .SYNOPSIS
-        Returns $true when a file (or, with -Container, a folder) exists; $false for a path that cannot exist.
+        Returns $true when a file (or, with -Container, a folder) exists; $false for a path that cannot exist, and
+        for one on another computer.
+    .DESCRIPTION
+        Asking a server whether a file is there signs in to it with the account of the scan (Test-PlNetworkPath), so
+        such a path is not asked for (1.33.0). A caller that has to say so tests for it (Test-PlFolderAway).
     .PARAMETER Path
         The path, as read from the machine.
     .PARAMETER Container
@@ -816,6 +820,7 @@ function Test-PlOnDisk {
         if ($Container) { if ([System.IO.Directory]::Exists($Path)) { return $true } }
         elseif ([System.IO.File]::Exists($Path)) { return $true }
     }
+    if (Test-PlNetworkPath -Path $Path) { return $false }
     $type = 'Leaf'
     if ($Container) { $type = 'Container' }
     try { return [bool](Test-Path -LiteralPath $Path -PathType $type -ErrorAction Stop) } catch { return $false }
@@ -1714,6 +1719,8 @@ function Get-PlUserFolder {
         user come from the User Shell Folders key of their hive, read unexpanded with %USERPROFILE% their profile folder, then
         from the Shell Folders key Explorer keeps for them, then from where Windows puts them by default.
         A folder named with a variable of another account (%HOMEPATH%, %OneDrive%) is taken from Shell Folders.
+        The folder may not exist, and may be on another computer: neither is asked here, because that would open it
+        (DoNotVerify since 1.33.0, https://learn.microsoft.com/en-us/dotnet/api/system.environment.specialfolderoption).
         Kept for the session, per user.
     .PARAMETER Name
         ApplicationData, LocalApplicationData, Desktop, Programs, MyDocuments, Startup or UserProfile.
@@ -1721,7 +1728,7 @@ function Get-PlUserFolder {
     param([ValidateSet('ApplicationData', 'LocalApplicationData', 'Desktop', 'Programs', 'MyDocuments', 'Startup', 'UserProfile')][string]$Name)
     if (Test-PlNoUser) { return '' }
     $sid = [string]$script:Pl.TargetUserSid
-    if (-not $sid) { return ([string][Environment]::GetFolderPath($Name)).TrimEnd('\') }
+    if (-not $sid) { return ([string][Environment]::GetFolderPath($Name, 'DoNotVerify')).TrimEnd('\') }
     if ($null -eq $script:PlUserFolders) { $script:PlUserFolders = (New-PlMap) }
     $ck = $sid + '|' + $Name
     if ($script:PlUserFolders.ContainsKey($ck)) { return $script:PlUserFolders[$ck] }

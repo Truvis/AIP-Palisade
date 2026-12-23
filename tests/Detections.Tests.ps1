@@ -708,3 +708,125 @@ Describe 'The program behind a COM class (1.33.0)' {
         }
     }
 }
+
+Describe 'What the inventory reads to its end, and what it says it could not read (1.33.0)' {
+    BeforeAll {
+        $script:WasAdmin6 = $script:Pl.IsAdmin
+        function script:New-SigOf($Origin, $Status) { [pscustomobject]@{ Origin = $Origin; Signer = ''; Status = $Status; Company = '' } }
+        $script:RowMonitor = [pscustomobject]@{ id = 't'; label = 'Test DLL'; kind = 'dll'; trust = 'signed'; sev = 'High'; act = 'none'; check = 'PERS-ASEP'; why = 'A test DLL'; mode = 'value' }
+    }
+    BeforeEach {
+        Initialize-PlState
+        $script:Pl.IsAdmin = $true
+        $null = Get-PlRules
+        Mock Write-PlLog { return }
+    }
+    AfterAll { Initialize-PlState; $script:Pl.IsAdmin = $script:WasAdmin6 }
+
+    Context 'A file that Windows keeps from this account' {
+        It 'is not taken for one that is missing' {
+            Mock Get-PlSigKey { $null }
+            Mock Test-PlFileDenied { $Path -like '*\Closed\*' }
+            $s = Get-PlSignatureInfo -Path 'C:\Program Files\Closed\a.dll'
+            '{0}|{1}' -f $s.Origin, $s.Status | Should -Be 'Unknown|Denied'
+            Get-PlOriginReason -Origin $s.Origin -Status $s.Status | Should -Match 'keeps the file from this account'
+            $s = Get-PlSignatureInfo -Path 'C:\Program Files\Open\a.dll'
+            '{0}|{1}' -f $s.Origin, $s.Status | Should -Be 'Missing|Missing'
+        }
+        It 'is only asked about by a full path on a drive, and a file that is gone is not kept from anyone' {
+            foreach ($p in @('', 'a.dll', '\\srv\share\a.dll', 'C:\a.txt:s', ('C:\none' + [guid]::NewGuid().ToString('N') + '\a.dll'))) { Test-PlFileDenied -Path $p | Should -BeFalse -Because $p }
+        }
+        It 'is a finding of a startup location for an administrator, and makes a standard user ask for elevation' {
+            Mock Get-PlSignatureInfo { New-SigOf 'Unknown' 'Denied' }
+            $it = New-PlWatchedItem -Entry $script:RowMonitor -Key 'HKLM\SOFTWARE\T' -Name 'Dll' -Type 'String' -Data 'C:\Program Files\Closed\a.dll'
+            $it.FindingText | Should -Be 'PERS-ASEP'
+            @($script:Pl.InvErrors['PERS-ASEP']) -join ' ' | Should -Match 'Closed\\a\.dll from administrators too'
+            Initialize-PlState
+            $script:Pl.IsAdmin = $false
+            $null = Get-PlRules
+            $it = New-PlWatchedItem -Entry $script:RowMonitor -Key 'HKLM\SOFTWARE\T' -Name 'Dll' -Type 'String' -Data 'C:\Program Files\Closed\a.dll'
+            [string]$it.FindingText | Should -Be ''
+            [string]$script:Pl.InvNeedsAdmin['PERS-ASEP'] | Should -Match 'from standard users'
+            $it = New-PlWatchedItem -Entry $script:RowMonitor -Key 'HKLM\SOFTWARE\T' -Name 'Dll' -Type 'String' -Data 'C:\Users\Public\a.dll'
+            $it.FindingText | Should -Be 'PERS-ASEP' -Because 'the folder alone is enough'
+        }
+        It 'leaves a missing one in a closed folder without a word' {
+            Mock Get-PlSignatureInfo { New-SigOf 'Missing' 'Missing' }
+            $script:Pl.IsAdmin = $false
+            $it = New-PlWatchedItem -Entry $script:RowMonitor -Key 'HKLM\SOFTWARE\T' -Name 'Dll' -Type 'String' -Data 'C:\Program Files\Open\a.dll'
+            [string]$it.FindingText | Should -Be ''
+            ($null -eq $script:Pl.InvNeedsAdmin -or $script:Pl.InvNeedsAdmin.Count -eq 0) | Should -BeTrue
+        }
+    }
+
+    Context 'A list in one registry value' {
+        It 'is read past its 64th name' {
+            $n = @(Split-PlWatchedList -Data ((@(1..70 | ForEach-Object { 'pad' + $_ }) + 'evil') -join ',') -Separators ',')
+            $n.Count | Should -Be 71
+            $n[70] | Should -BeExactly 'evil'
+            $script:Pl.InvErrors.Count | Should -Be 0
+        }
+        It 'is said to go on when it is longer than what is read' {
+            $n = @(Split-PlWatchedList -Data ((1..1000) -join ' ') -Separators ' ' -CheckId 'PERS-WINLOGON' -Where 'HKLM\K [V]')
+            $n.Count | Should -Be 1000
+            $script:Pl.InvErrors.Count | Should -Be 0
+            $n = @(Split-PlWatchedList -Data ((1..1001) -join ' ') -Separators ' ' -CheckId 'PERS-WINLOGON' -Where 'HKLM\K [V]')
+            $n.Count | Should -Be 1000
+            @($script:Pl.InvErrors['PERS-WINLOGON']) -join ' ' | Should -Match '^HKLM\\K \[V\] lists more than 1,000 names'
+        }
+        It 'counts a name once, whatever its case' {
+            @(Split-PlWatchedList -Data @('a, B', 'b,A , c') -Separators ',') | Should -Be @('a', 'B', 'c')
+        }
+        It 'finds a network provider behind 70 others' {
+            Mock Get-PlRegValue { (@(1..70 | ForEach-Object { 'pad' + $_ }) + 'logincontroll') -join ',' } -ParameterFilter { $Path -like '*\NetworkProvider\Order' }
+            Mock Get-PlRegValue { '' } -ParameterFilter { $Path -notlike '*\NetworkProvider\Order' }
+            Mock Get-PlRegState { [pscustomobject]@{ Exists = $false; Type = ''; Data = $null } }
+            Mock Get-PlRegState { [pscustomobject]@{ Exists = $true; Type = 'String'; Data = 'C:\Windows\System32\NPPSpy.dll' } } -ParameterFilter { $Path -like '*\logincontroll\NetworkProvider' }
+            Mock Get-PlSignatureInfo { New-SigOf 'Unsigned' 'NotSigned' }
+            $items = @(Get-PlNetworkProviderItems)
+            @($items | ForEach-Object { $_.Name + '=' + $_.FindingText }) | Should -Be @('Network provider: logincontroll=PERS-ASEP')
+        }
+    }
+
+    Context 'A password in an answer file' {
+        It 'is found <Case>' -TestCases @(
+            @{ Case = 'in Value'; Xml = '<AutoLogon><Password><Value>UABhAHMA</Value><PlainText>false</PlainText></Password></AutoLogon>' }
+            @{ Case = 'in Value behind PlainText and a remark'; Xml = "<AdministratorPassword>`r`n <!-- x --> <PlainText>true</PlainText>`r`n <Value>P</Value></AdministratorPassword>" }
+            @{ Case = 'as the text of Password, for joining a domain'; Xml = "<Credentials><Domain>fabrikam.com</Domain>`r`n<Password> MyPassword</Password><Username>u</Username></Credentials>" }
+            @{ Case = 'in MachinePassword'; Xml = '<Identification><JoinDomain>f</JoinDomain><MachinePassword>ComputerPassword</MachinePassword></Identification>' }
+            @{ Case = 'with a prefix, an attribute and CDATA'; Xml = '<u:Password wcm:action="add"><u:Value xml:space="preserve"><![CDATA[p<w]]></u:Value></u:Password>' }
+            @{ Case = 'behind one that Setup took out'; Xml = '<Password>*SENSITIVE*DATA*DELETED*</Password><MachinePassword>x</MachinePassword>' }
+        ) {
+            param($Case, $Xml)
+            Test-PlAnswerFilePassword -Text $Xml | Should -BeTrue
+        }
+        It 'is not seen <Case>' -TestCases @(
+            @{ Case = 'where Setup took it out'; Xml = '<AutoLogon><Password>*SENSITIVE*DATA*DELETED*</Password><Username>a</Username></AutoLogon><Order><Value>1</Value></Order>' }
+            @{ Case = 'where Setup took it out of Value'; Xml = "<AdministratorPassword><Value> *SENSITIVE*DATA*DELETED* </Value></AdministratorPassword>" }
+            @{ Case = 'in empty elements'; Xml = "<Password/><Password></Password><Password>`r`n<Value></Value><PlainText>true</PlainText></Password><MachinePassword />" }
+            @{ Case = 'in names that only begin or end alike'; Xml = '<PasswordExpires>never</PasswordExpires><HidePassword>true</HidePassword>' }
+            @{ Case = 'where there is none'; Xml = '<unattend><component name="Microsoft-Windows-Shell-Setup"><AutoLogon><Enabled>false</Enabled></AutoLogon><X><Value>1</Value></X></component></unattend>' }
+        ) {
+            param($Case, $Xml)
+            Test-PlAnswerFilePassword -Text $Xml | Should -BeFalse
+        }
+        It 'is searched for in little time, also in a text built to take long' {
+            $sw = [System.Diagnostics.Stopwatch]::StartNew()
+            $before = [int]$script:Pl.RegexTimeouts
+            foreach ($t in @(('<Password><!--' * 40000), ('<Password>' + (' ' * 400000)), ('<Password>' + ('<PlainText>a</PlainText>' * 20000)))) { Test-PlAnswerFilePassword -Text $t | Should -BeFalse }
+            ($sw.Elapsed.TotalSeconds -lt 20) | Should -BeTrue
+        }
+    }
+
+    Context 'An accessibility program that is a copy of another one' {
+        It 'is known by its original name <Name>: <Want>' -TestCases @(
+            @{ Name = 'Cmd.Exe.MUI'; Want = $true }, @{ Name = 'PowerShell.EXE.MUI'; Want = $true }, @{ Name = 'Taskmgr.exe'; Want = $true }, @{ Name = 'EXPLORER.EXE.MUI'; Want = $true }
+            @{ Name = 'pwsh.exe'; Want = $true }, @{ Name = 'mmc.exe.mui'; Want = $true }, @{ Name = 'ftp.exe'; Want = $true }, @{ Name = 'wsl.exe'; Want = $true }, @{ Name = 'CONHOST.EXE.MUI'; Want = $true }
+            @{ Name = ''; Want = $false }, @{ Name = 'sethc.exe.mui'; Want = $false }, @{ Name = 'utilman2.exe.mui'; Want = $false }, @{ Name = 'osk.exe'; Want = $false }, @{ Name = 'SR.exe.mui'; Want = $false }
+            @{ Name = 'ATBroker.exe.mui'; Want = $false }, @{ Name = 'DisplaySwitch.exe.mui'; Want = $false }, @{ Name = 'notcmd.exe'; Want = $false }
+        ) {
+            param($Name, $Want)
+            Test-PlStarterName -OriginalName $Name | Should -Be $Want
+        }
+    }
+}
