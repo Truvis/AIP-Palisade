@@ -897,7 +897,7 @@ On the Windows 11 test PC a build took about nine minutes up to 1.31.0, and the 
 `.github/workflows/windows.yml` runs on every pull request that changes more than documents, on every such change of `main`, and by hand (Actions, "Windows", "Run workflow"). It uses two of GitHub's machines, Windows Server 2025 on x64 and Windows 11 Enterprise on ARM64, and on each both Windows PowerShell 5.1 and PowerShell 7:
 
 - the fifteen Pester suites, through `tools/vm_pester.ps1`;
-- a full read-only scan with the version before the change, with the new one, and with the one before again. The run fails when a check that had an answer now ends in an error, and its page shows both scan times and lists every check whose answer changed and every new or missing finding;
+- a full read-only scan with the version before the change, with the new one, and with the one before again. The run fails when a check that had an answer now ends in an error, and its page shows both scan times and how long each part took, and lists every check whose answer changed and every new or missing finding;
 - the same scans and the suites as a standard user, made for the job, while somebody else is signed in: the suites but `tests/Combinations.Tests.ps1`, which asks nothing of Windows;
 - what needs real permissions: the data folder where somebody else left a link, and a Startup folder that is a link to `System32`;
 - who can read a change report: a standard user, who stands for the browser, before it is opened, after, and after the next start;
@@ -964,7 +964,7 @@ The scans only read. `-BitsJob` makes one suspended BITS job for the probes and 
 
 ## Validation status
 
-Every release passes the whole build before it is merged. For 1.32.0 that is: 726 functions with 0 findings from the 21 lint rules and the 25 bug-pattern rules; the two builds with identical syntax trees (711,694 nodes); the XAML of the five windows against the WPF API (10 documents, 3,773 elements, 8,289 attributes, 0 findings); the theme table (54 contrast pairs, 529 measurements, none below its target); every .NET member (4,365 type references, 0 findings); every cmdlet and named parameter (1,082 calls, 759 parameters, 0 findings); the data bindings of 11 lists (112 paths, 0 findings); the documents against the script; and every harness with 0 problems and every wrong variant caught. The combination harness ran 408,000 target and OS combinations and 292,496 round trips with 0 problems.
+Every release passes the whole build before it is merged. For 1.33.0 that is: 780 functions with 0 findings from the 21 lint rules and the 25 bug-pattern rules; the two builds with identical syntax trees (769,457 nodes); the XAML of the five windows against the WPF API (10 documents, 3,777 elements, 8,297 attributes, 0 findings); the theme table (54 contrast pairs, 529 measurements, none below its target); every .NET member (4,740 type references, 0 findings); every cmdlet and named parameter (1,123 calls, 765 parameters, 0 findings); the data bindings of 11 lists (112 paths, 0 findings); the documents against the script; and every harness with 0 problems and every wrong variant caught. The combination harness ran 472,508 target and OS combinations and 335,908 round trips with 0 problems.
 
 Since 1.10.1 most releases have also been tested on Windows before they were merged, on two test PCs:
 
@@ -974,7 +974,7 @@ Since 1.10.1 most releases have also been tested on Windows before they were mer
 | A VM in a workgroup (QEMU with a BIOS, so no Secure Boot, TPM or VBS) | Windows 11 Enterprise 24H2, build 26100 | Windows PowerShell 5.1 and PowerShell 7.7.1 | 1.16.0 |
 | The same VM, upgraded | Windows 11 Enterprise 26H2, build 26300 | Windows PowerShell 5.1, and PowerShell 7.2.24, 7.4.22, 7.5.13, 7.6.11 and 7.7.1 | 1.23.1 to 1.31.0 |
 
-1.32.0 has not been run on the two test PCs yet. It was written on Linux with PowerShell 7.4.6 and is the first release tested on GitHub's Windows machines (Windows Server 2025, and Windows 11 on ARM64; see "Tests on GitHub" below, and `docs/REVIEW.md`).
+1.32.0 and 1.33.0 have not been run on the two test PCs yet. They were written on Linux with PowerShell 7.4.6 and are the first releases tested on GitHub's Windows machines (Windows Server 2025, and Windows 11 on ARM64; see "Tests on GitHub" below, and `docs/REVIEW.md`).
 
 A run on a test PC covers, as the release needs:
 
