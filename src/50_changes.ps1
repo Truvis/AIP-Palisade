@@ -323,7 +323,8 @@ function Get-PlConfiguredNote {
     .DESCRIPTION
         Non-empty when hardening a generated baseline setting would overwrite a value that someone set: the
         value exists and is not the Windows default. It may be stricter than the baseline (for example from
-        CIS or a STIG), and a Group Policy or Intune value is reapplied anyway.
+        CIS or a STIG), and a Group Policy or Intune value is reapplied anyway. The right data stored with another
+        registry type than the setting has is no such choice: Palisade wrote 40 of them so up to 1.32.0.
     .PARAMETER Check
         The catalog check, as parsed from the embedded catalog JSON.
     .PARAMETER Target
@@ -339,6 +340,7 @@ function Get-PlConfiguredNote {
     if (-not [bool](Get-PlField $Before 'Exists' $false)) { return '' }
     $def = Get-PlDefaultEffective $Target
     if ($null -ne $def -and (Test-PlValueEqual (Get-PlField $Before 'Data') $def)) { return '' }
+    if (-not (Test-PlRegTypeFits -Target $Target -State $Before) -and (Test-PlTargetPass -Target $Target -State $Before) -eq 'Warn') { return '' }
     return 'This value was set by an administrator, a script, Group Policy or Intune, and it may be stricter than the baseline value.'
 }
 
@@ -424,11 +426,9 @@ function Get-PlWeakeningNote {
     if ($null -ne $ref) {
         $now = Test-PlTargetPass -Target $ref -State $Before
         $then = Test-PlTargetPass -Target $ref -State (Get-PlStateForEval -Target $ref -Before $Before -Desired $Desired)
+        if ($FromFile) { $typeNote = Get-PlFileTypeNote -Target $ref -Desired $Desired; if ($typeNote) { return $typeNote } }
         if ($now -eq 'Pass' -and $then -ne 'Pass') { return ($CheckId + ' passes now and would not afterwards.') }
-        if ($FromFile) {
-            if ($then -ne 'Pass') { return ($CheckId + ' would not pass after this change.') }
-            return (Get-PlFileTypeNote -Target $ref -Before $Before -Desired $Desired)
-        }
+        if ($FromFile -and $then -ne 'Pass') { return ($CheckId + ' would not pass after this change.') }
         return ''
     }
     $eb = [bool](Get-PlField $Before 'Exists' $false)
@@ -503,23 +503,19 @@ function Get-PlFileTypeNote {
         Returns a warning when a file would write a registry setting with another value type than the setting has.
     .DESCRIPTION
         Windows can ignore a value whose type it does not expect (RegGetValue with a type restriction fails for it),
-        and the check reads the number in it all the same. For a setting whose type the catalog only infers, the type
-        of the value that is there now is the one to compare with, as in Resolve-PlDesiredType.
+        and the check reads the number in it all the same (Test-PlRegTypeFits). A file that names no type is no
+        better.
     .PARAMETER Target
         The catalog target.
-    .PARAMETER Before
-        Current state of the target.
     .PARAMETER Desired
         The state the file asks for.
     #>
-    param($Target, $Before, $Desired)
+    param($Target, $Desired)
     if ([string](Get-PlField $Target 'kind') -ne 'Registry' -or -not [bool](Get-PlField $Desired 'Exists' $true)) { return '' }
-    $want = [pscustomobject]@{ Exists = $true; Type = [string](Get-PlField $Target 'type' 'DWord'); Data = $null }
-    if ([bool](Get-PlField $Target 'inferType' $false)) { $want = Resolve-PlDesiredType -Target $Target -Before $Before -Desired $want }
     $got = [string](Get-PlField $Desired 'Type' '')
-    if ([string]::Equals($got, [string]$want.Type, [StringComparison]::OrdinalIgnoreCase)) { return '' }
+    if ($got -and (Test-PlRegTypeFits -Target $Target -State $Desired)) { return '' }
     if (-not $got) { $got = 'none' }
-    return ('The file writes this setting with the registry type {0}, and its type is {1}, so Windows may ignore the value.' -f $got, [string]$want.Type)
+    return ('The file writes this setting with the registry type {0}, and its type is {1}, so Windows may ignore the value.' -f $got, [string](Get-PlField $Target 'type' 'DWord'))
 }
 
 function Test-PlFwRuleBlocks {
@@ -719,7 +715,7 @@ function New-PlPlan {
             $planned[$tk] = $true
             $before = $null; $err = ''
             try { $before = Get-PlTargetState $t } catch { $err = $_.Exception.Message }
-            # The baseline transcription does not record value types; an existing value's type wins.
+            # The type is that of the catalog. A text value that is expandable now stays so.
             $desired = Resolve-PlDesiredType -Target $t -Before $before -Desired $desired
             # A service that is not installed is left as it is in every mode: Palisade does not install services, so
             # a plan to give it a start type (RA-SSHD at the Windows default without OpenSSH Server) could only fail.

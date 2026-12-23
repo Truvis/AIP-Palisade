@@ -1423,12 +1423,12 @@ Describe 'A file that asks for less protection' {
         $p = Get-FilePlan (New-FileRecord -Target $t -After @{ Exists = $true; Type = 'String'; Data = '0' } -CheckId 'NET-LLMNR')
         $p.Include | Should -BeFalse
         $p.Note | Should -BeLike 'LOWERS PROTECTION, not selected: *registry type String, and its type is DWord*'
-        # A type the catalog only infers is the one of the value that is there.
-        $i = [pscustomobject]@{ kind = 'Registry'; path = 'HKLM\x'; name = 'y'; type = 'DWord'; inferType = $true }
-        $sz = [pscustomobject]@{ Exists = $true; Type = 'String'; Data = '0' }
-        Get-PlFileTypeNote -Target $i -Before $sz -Desired ([pscustomobject]@{ Exists = $true; Type = 'String'; Data = '1' }) | Should -BeExactly ''
-        Get-PlFileTypeNote -Target $i -Before $sz -Desired ([pscustomobject]@{ Exists = $true; Type = 'DWord'; Data = 1 }) | Should -BeLike '*type DWord, and its type is String*'
-        Get-PlFileTypeNote -Target $i -Before ([pscustomobject]@{ Exists = $false }) -Desired ([pscustomobject]@{ Exists = $true; Type = 'DWord'; Data = 1 }) | Should -BeExactly ''
+        # The two text types are read alike, and a file that names no type is no better than one with a wrong type.
+        $i = [pscustomobject]@{ kind = 'Registry'; path = 'HKLM\x'; name = 'y'; type = 'String' }
+        Get-PlFileTypeNote -Target $i -Desired ([pscustomobject]@{ Exists = $true; Type = 'ExpandString'; Data = '1' }) | Should -BeExactly ''
+        Get-PlFileTypeNote -Target $i -Desired ([pscustomobject]@{ Exists = $true; Type = 'DWord'; Data = 1 }) | Should -BeLike '*type DWord, and its type is String*'
+        Get-PlFileTypeNote -Target $i -Desired ([pscustomobject]@{ Exists = $true; Data = 1 }) | Should -BeLike '*type none, and its type is String*'
+        Get-PlFileTypeNote -Target $i -Desired ([pscustomobject]@{ Exists = $false }) | Should -BeExactly ''
         # The original value of this PC goes back with the type it had.
         $own = New-FileRecord -Target $t -After @{ Exists = $true; Type = 'DWord'; Data = 0 } -CheckId 'NET-LLMNR' -Computer (Get-PlOsInfo).ComputerName
         $own.Entry.before = [pscustomobject]@{ Exists = $true; Type = 'String'; Data = '1' }

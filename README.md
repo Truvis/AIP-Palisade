@@ -2,7 +2,7 @@
 
 # Palisade
 
-**Palisade hardens and audits Windows 10 and 11.** It measures a PC with 634 checks drawn from the Microsoft Security Baseline and Microsoft's own guidance, applies the ones you choose after you have seen each change in a review, reads every write back, and keeps a hash-chained journal from which any change can be undone. Its reports show where a PC stands against the baseline and what drifted since it was hardened. It also lists everything that starts on the PC, so a backdoor hiding among ordinary autostarts is found too. It is one PowerShell file: nothing to install, nothing downloaded, nothing sent anywhere.
+**Palisade hardens and audits Windows 10 and 11.** It measures a PC with 638 checks drawn from the Microsoft Security Baseline and Microsoft's own guidance, applies the ones you choose after you have seen each change in a review, reads every write back, and keeps a hash-chained journal from which any change can be undone. Its reports show where a PC stands against the baseline and what drifted since it was hardened. It also lists everything that starts on the PC, so a backdoor hiding among ordinary autostarts is found too. It is one PowerShell file: nothing to install, nothing downloaded, nothing sent anywhere.
 
 ![The Overview after a scan of a Windows 11 PC: the posture score, compliance with the Microsoft Security Baseline, the counts of failing and warning checks, the hardening profiles with how many of each profile's checks do not pass, and the top findings](docs/screens/Palisade-1-overview.png)
 
@@ -12,7 +12,7 @@
 
 ### Hardening
 
-634 checks in 17 categories. Each says what it does, the side effects people may notice and how to undo it. Among them:
+638 checks in 17 categories. Each says what it does, the side effects people may notice and how to undo it. Among them:
 
 - Defender, Tamper Protection and the attack surface reduction rules, and whether another antivirus has taken Defender's place;
 - the firewall;
@@ -41,7 +41,7 @@ How a change is made:
 
 ### Auditing and compliance
 
-- **The Microsoft Security Baseline.** It runs 634 checks: 296 curated checks with risk notes, ATT&CK mapping and Microsoft sources, plus 338 checks generated from the Microsoft Security Baseline for Windows 11 25H2, which bring 437 of that baseline's 443 settings under Palisade (99%). The Overview shows how much of the baseline the PC meets. `docs/COVERAGE.md` sets the checks against the CIS Benchmark and the DISA STIG.
+- **The Microsoft Security Baseline.** It runs 638 checks: 300 curated checks with risk notes, ATT&CK mapping and Microsoft sources, plus 338 checks generated from the Microsoft Security Baseline for Windows 11 25H2, which bring 437 of that baseline's 443 settings under Palisade (99%). The Overview shows how much of the baseline the PC meets. `docs/COVERAGE.md` sets the checks against the CIS Benchmark and the DISA STIG.
 - **Drift.** Drift from a reference snapshot of a known-good build lists every setting that changed since (pictured below). `PERS-DRIFT` catches drift from what Palisade applied: a hardened setting that has since been weakened.
 - **Reports.** The parts you choose, in HTML, Markdown, text, CSV and JSON: the findings, every check by category, the inventory flagged Medium or higher, and the audit policy with the Security log events each subcategory writes. Every recorded change opens a report of its own.
 - **Unattended audits.** Everything the window does has a command-line form. `-NoGui` scans without a window, from a scheduled task or a management tool, and writes the report where you say. `-FailOn High` ends with exit code 4 when a check of that severity fails, for an Intune remediation or any tool that acts on exit codes.
@@ -134,7 +134,7 @@ flowchart TB
   end
   subgraph DATA["Data embedded at build time"]
     direction LR
-    CAT["Check catalog<br/>634 checks"]
+    CAT["Check catalog<br/>638 checks"]
     RUL["Inventory rules<br/>weights, startup-location defaults"]
     PRF["Profiles<br/>nine built in"]
   end
@@ -222,9 +222,9 @@ A check is a JSON record in the catalog, not code. This is the LLMNR check as th
 
 - `rec` is the recommended value, `def` the Windows default (`null`: not set), and `eff` what Windows behaves as when the value is not set. A missing `EnableMulticast` therefore reads as 1, LLMNR on, and fails.
 - `cmp` says how the current value is compared with the recommendation: equal, one of a list, at least, at most, within a range, all bits set, equal ignoring white space, empty, absent, or a named test function.
-- `does`, `effects` and `effBasis` are the text shown in the detail pane, the row tooltip and the review. `effBasis` records whether that text was verified against the cited Microsoft pages (Intel's guide, for `PLAT-AMT`) or inferred; 301 of the 634 notes are verified.
+- `does`, `effects` and `effBasis` are the text shown in the detail pane, the row tooltip and the review. `effBasis` records whether that text was verified against the cited Microsoft pages (Intel's guide, for `PLAT-AMT`) or inferred; 305 of the 638 notes are verified.
 - `toggle` puts the check on the Quick hardening tab, and `profiles` names the catalog tags (`Essential`, `Strict`, `Baseline`) that profiles are built on.
-- `applies` limits a check to some Windows: a first or last build (with `minUbr`, the cumulative update of the first build that brought the setting), editions, a PC joined to a domain (`domainJoined`) or to a domain or Microsoft Entra ID (`joined`), Defender or Windows Firewall in use. `runtimeFn` names a test of whether the protection really runs; with `runtimeDefault` a check whose values are not set passes when the protection runs, as Credential Guard does by default from Windows 11 22H2 on. `vmNote` is added to the detail of a check that fails on a virtual machine, where the fix is a setting of the machine on its host.
+- `applies` limits a check to some Windows: a first or last build (with `minUbr`, the cumulative update of the first build that brought the setting), editions, a PC joined to a domain (`domainJoined`) or to a domain or Microsoft Entra ID (`joined`), Defender or Windows Firewall in use. A registry target can name a policy value that decides instead of it (`policy`, and `local` on the policy value itself), and a function that reads the setting where else Windows keeps it (`unsetFn`). `runtimeFn` names a test of whether the protection really runs; with `runtimeDefault` a check whose values are not set passes when the protection runs, as Credential Guard does by default from Windows 11 22H2 on. `vmNote` is added to the detail of a check that fails on a virtual machine, where the fix is a setting of the machine on its host.
 
 The 338 generated `MSB-*` checks come from a transcription of the Microsoft Security Baseline (`tools/msb_win11_25h2.json`). They pass only when the value is set, the way Microsoft's Policy Analyzer compares baselines, because their transcribed defaults are not trusted to pass. Where a later baseline changed a value, `MSB_ACCEPT` in `tools/catalog_src.py` accepts it and can make it the recommended one: MSB-10232 recommends 1 (prompt for credentials) as the 26H2 baseline does, and MSB-10815 accepts the 26H2 value 10240 (TLS 1.2 and 1.3). A small number of checks are judged by a function instead of a stored value: 29 read the inventory (for example `PERS-ASEP` and `PERS-TASKS`), 23 compare user rights with the baseline, and five read OS support, patch age, a pending restart, the registered antivirus products and Tamper Protection.
 
@@ -562,7 +562,7 @@ What a row offers depends on what it is:
 
 | Row | Commands |
 |---|---|
-| A check Palisade writes (519 of 634) | Set to the recommended value, Set to the Windows default, Switch this protection off (the four checks that have an off value), Check again. A write is offered exactly when it would change something. |
+| A check Palisade writes (523 of 638) | Set to the recommended value, Set to the Windows default, Switch this protection off (the four checks that have an off value), Check again. A write is offered exactly when it would change something. |
 | A check Palisade only reads (90) | Where it is changed: a Windows Settings page, BitLocker in Control Panel, a management console (Services, Local Security Policy, TPM), the list of the items behind an inventory finding, or, for nine checks, a sentence saying who changes it (firmware, Group Policy or MDM, software Palisade does not install, permissions it does not rewrite). |
 | A service, task, autostart entry, firewall rule, persistence point | Its actions (disable, remove, reset; a disabled service or task can be enabled again), the check that reports it, its file location, and the Windows console for everything else. |
 | A process, or a listener with the process behind it | End process, unless it is one Palisade does not end; then the row says why (Windows cannot run without it, it hosts services, it belongs to Microsoft Defender, Palisade runs under it). Also what starts it: the commands of the service that runs in it, or of the scheduled task or startup entry that runs its program. Task Manager for everything else. |
@@ -600,7 +600,7 @@ Message boxes, file dialogs and the elevation prompt are drawn by Windows and ke
 
 The checks fall into 17 categories: Updates & Lifecycle, Microsoft Defender Antivirus, Attack Surface Reduction Rules, Windows Firewall, Network Protocols & Exposure, Remote Access, Credential Protection, Local Accounts & Password Policy, Privilege & UAC, Execution & Content Trust, Logging & Visibility, Platform & Boot Integrity, Data Protection, Security Service Integrity, Persistence & Tampering Indicators, Lockdown (opt-in), and Microsoft Security Baseline, which holds the generated checks.
 
-Every check says what it does and what people may notice once it is applied, written for this tool from Microsoft documentation (and Intel's, for `PLAT-AMT`) and tagged as verified (checked against the pages it cites) or inferred (follows from how the setting works); 301 of the 634 notes are verified. The text appears in the Security settings detail pane (What it does, Side effects you may notice, Before you apply with the undo path, Why it matters, sources), as a tooltip on every row, and in the review before anything changes. Running & persistence actions say what stops working, and restore or replay items what comes back.
+Every check says what it does and what people may notice once it is applied, written for this tool from Microsoft documentation (and Intel's, for `PLAT-AMT`) and tagged as verified (checked against the pages it cites) or inferred (follows from how the setting works); 305 of the 638 notes are verified. The text appears in the Security settings detail pane (What it does, Side effects you may notice, Before you apply with the undo path, Why it matters, sources), as a tooltip on every row, and in the review before anything changes. Running & persistence actions say what stops working, and restore or replay items what comes back.
 
 - **A check that cannot apply** to this PC shows N/A, greyed, with a reason that names what is missing: a newer release of Windows 10 or 11 or a later monthly update (the one that brought the setting, and the build this PC runs), another edition, or something not installed or not in use (Microsoft Office, PowerShell 7, Microsoft Edge, WSL from the Microsoft Store, onboarding to Microsoft Defender for Endpoint, the Xbox services, or a setting the Defender platform of the PC does not have yet). Such a check cannot be hardened, a profile leaves it out, and the score does not count it. `docs/WINDOWS10-APPLICABILITY.md` and `docs/WINDOWS11-APPLICABILITY.md` list, for every release and edition, which checks apply and why the others do not.
 - **A risk that is not installed passes.** A check that switches off something that is a risk in itself (SMB 1.0, Telnet, IIS, the OpenSSH server, PowerShell 2.0, Recall and others) passes when it is not installed, and says "(not installed)".
@@ -682,15 +682,15 @@ A profile is a JSON file that picks checks from the catalog and the mode to appl
 
 | Profile | Built on | Checks | For |
 |---|---|---|---|
-| Essential | Essential | 99 | Low-impact hardening for almost any PC. |
-| Strict | Strict | 151 | Adds settings that can affect legacy apps, remote management, older devices or Office macros. |
+| Essential | Essential | 115 | Low-impact hardening for almost any PC. |
+| Strict | Strict | 190 | Adds settings that can affect legacy apps, remote management, older devices or Office macros. |
 | Microsoft Security Baseline | Baseline | 382 | Microsoft's baseline for managed enterprise devices; shows a caution first. |
-| Home PC | Essential + 7 | 106 | Adds low-impact protection against malicious attachments, scripts and USB drives. |
-| Gaming PC | Essential + 4, minus 1 | 102 | Leaves the vulnerable driver blocklist alone, because some anti-cheat, overclocking and fan-control drivers are on it. |
-| Developer workstation | Strict minus 13 | 138 | Leaves out what gets in the way of building and running your own code. |
-| Small office | Strict minus 12 | 139 | Leaves out what most often breaks remote support, file sharing, macros and old NAS boxes or printers. |
-| Travel laptop | Essential + 8 | 107 | Shields up on public networks, no network switching at the sign-in screen, SMB signing, no NetBIOS, mDNS or WebDAV. |
-| High security | Strict + 4 | 155 | Adds SMB without NTLM, no saved network passwords, shields up on public networks and VBScript removed; shows a caution first. |
+| Home PC | Essential + 7 | 122 | Adds low-impact protection against malicious attachments, scripts and USB drives. |
+| Gaming PC | Essential + 4, minus 1 | 118 | Leaves the vulnerable driver blocklist alone, because some anti-cheat, overclocking and fan-control drivers are on it. |
+| Developer workstation | Strict minus 17 | 173 | Leaves out what gets in the way of building and running your own code. |
+| Small office | Strict minus 13 | 177 | Leaves out what most often breaks remote support, file sharing, macros and old NAS boxes or printers. |
+| Travel laptop | Essential + 8 | 123 | Shields up on public networks, no network switching at the sign-in screen, SMB signing, no NetBIOS, mDNS or WebDAV. |
+| High security | Strict + 4 | 194 | Adds SMB without NTLM, no saved network passwords, shields up on public networks and VBScript removed; shows a caution first. |
 
 The shipped profiles are built into the script and also copied to `dist/profiles/` as editable examples. Palisade lists every `*.json` file in the `profiles` folder next to the script and in `%ProgramData%\Palisade\Profiles` (where "Save as profile" puts new ones); a file identical to a built-in profile is listed once. Invalid files are listed with their errors. `-Profile` accepts a profile id (the file name), its name, or the path of any .json file. It looks for the id first and the name only when no profile has that id, so an id wins over a name. An id that two profiles share, or a name that two share when no profile has it as id (a changed copy of `strict.json` next to the script and the built-in Strict, say), is an error that lists both sources, so a file never stands in for a built-in profile without you choosing it; give the path to pick one.
 
@@ -1078,7 +1078,7 @@ Palisade was called Bulwark before 1.1. On first run it copies an existing `%Pro
 - A valid signature is not proof of safety (signed vulnerable drivers, abused RMM tools), and in Active Setup a program with any valid signature in Program Files is taken for installed software. Third-party software versions are not checked for CVEs: the end-of-support list names products that get no fixes at all, found by the name they register, and is a snapshot of 2026-12-03.
 - Expect false positives on developer workstations, MSP-managed machines (RMM agents) and hosts with TLS-inspection roots. Weights live in `tools/rules_src.py`.
 - Whether a check applies to a Windows release is known for 91 checks: the ASR rules, the Defender, exploit protection and policy settings whose first Windows 10 release Microsoft documents, the baseline settings added since Windows 11 21H2, and eight settings that came with a monthly update (Windows LAPS, administrator account lockout, queue-specific print files, Internet Explorer launch through COM, IPPS-only printers on Windows 11 24H2, disconnecting a locked Remote Desktop session on Windows 11 22H2), judged by the update revision of the PC. For every other registry setting, a release that does not have it reads as "not set", and hardening writes a value nothing reads. `docs/RESEARCH-1.6.md` and `docs/RESEARCH-1.20.md` list what was looked at. Which edition honours a setting is known where Microsoft documents it (Credential Guard, consumer experiences, Remote Desktop host); a policy that Microsoft Edge enforces only on a managed PC (SmartScreen) applies only there.
-- The Microsoft baseline pack is generated from a transcription of Microsoft's baseline (HardeningKitty), not from Microsoft's GPO backup, so registry types are inferred (an existing value keeps its type). A generated setting passes only when its value is set, as Microsoft's Policy Analyzer compares baselines, so a machine without the baseline applied shows low baseline compliance even where the Windows default is already secure. Baseline user rights are assessed but never changed by Palisade. CIS benchmark content is not included because of its licence; `tools/measure_coverage.py` measures the overlap with any list in the same format, including your own licensed CIS lists, and `docs/COVERAGE.md` has the results.
+- The Microsoft baseline pack is generated from a transcription of Microsoft's baseline (HardeningKitty), not from Microsoft's GPO backup, so its registry types were checked against the policy files of Microsoft's baseline package, and hardening writes that type. A generated setting passes only when its value is set, as Microsoft's Policy Analyzer compares baselines, so a machine without the baseline applied shows low baseline compliance even where the Windows default is already secure. Baseline user rights are assessed but never changed by Palisade. CIS benchmark content is not included because of its licence; `tools/measure_coverage.py` measures the overlap with any list in the same format, including your own licensed CIS lists, and `docs/COVERAGE.md` has the results.
 
 ### Windows, language and policy
 

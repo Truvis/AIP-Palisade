@@ -449,7 +449,7 @@ Describe 'Every catalog check through plan, apply, verify, journal, restore and 
         $row.Current | Should -Match ('stored with another type than the ' + $Says + ' this setting is')
         $plan = @(New-PlPlan -CheckIds @($Id) -Mode Recommended | Where-Object { $_.Key -eq (Get-PlTargetKey $t) })
         $plan.Count | Should -Be 1
-        $plan[0].Include = $true
+        $plan[0].Include | Should -BeTrue -Because 'the right data in the wrong type is no choice somebody made'
         $s = Invoke-PlPlan -Items $plan -Label 'type'
         $s.Applied | Should -Be 1
         (Get-PlTargetState $t).Type | Should -Be $Want
