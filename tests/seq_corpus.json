@@ -375,7 +375,7 @@
       {
        "key": "Registry|HKLM\\SOFTWARE\\POLICIES\\MICROSOFT\\WINDOWS NT\\DNSCLIENT|ENABLEMULTICAST",
        "include": true,
-       "cls": "PLAIN"
+       "cls": "LOWERS"
       }
      ],
      "state": {
@@ -472,7 +472,7 @@
       {
        "key": "Registry|HKLM\\SOFTWARE\\POLICIES\\MICROSOFT\\WINDOWS NT\\DNSCLIENT|ENABLEMULTICAST",
        "include": true,
-       "cls": "PLAIN"
+       "cls": "LOWERS"
       }
      ],
      "state": {
@@ -600,22 +600,22 @@
       {
        "key": "Registry|HKLM\\SOFTWARE\\POLICIES\\MICROSOFT\\WINDOWS NT\\DNSCLIENT|ENABLEMULTICAST",
        "include": true,
-       "cls": "PLAIN"
+       "cls": "LOWERS"
       },
       {
        "key": "Registry|HKLM\\SOFTWARE\\MICROSOFT\\WINDOWS\\CURRENTVERSION\\POLICIES\\EXPLORER|NODRIVETYPEAUTORUN",
        "include": true,
-       "cls": "PLAIN"
+       "cls": "LOWERS"
       },
       {
        "key": "Registry|HKLM\\SOFTWARE\\MICROSOFT\\WINDOWS\\CURRENTVERSION\\POLICIES\\EXPLORER|NOAUTORUN",
        "include": true,
-       "cls": "PLAIN"
+       "cls": "LOWERS"
       },
       {
        "key": "Registry|HKLM\\SOFTWARE\\POLICIES\\MICROSOFT\\WINDOWS\\EXPLORER|NOAUTOPLAYFORNONVOLUME",
        "include": true,
-       "cls": "PLAIN"
+       "cls": "LOWERS"
       },
       {
        "key": "Registry|HKLM\\SYSTEM\\CURRENTCONTROLSET\\CONTROL\\TERMINAL SERVER|FDENYTSCONNECTIONS",
@@ -823,7 +823,7 @@
       {
        "key": "Registry|HKLM\\SOFTWARE\\POLICIES\\MICROSOFT\\WINDOWS NT\\DNSCLIENT|ENABLEMULTICAST",
        "include": true,
-       "cls": "PLAIN"
+       "cls": "LOWERS"
       },
       {
        "key": "Registry|HKLM\\SYSTEM\\CURRENTCONTROLSET\\CONTROL\\SECURITYPROVIDERS\\WDIGEST|USELOGONCREDENTIAL",
@@ -833,17 +833,17 @@
       {
        "key": "Registry|HKLM\\SOFTWARE\\MICROSOFT\\WINDOWS\\CURRENTVERSION\\POLICIES\\EXPLORER|NODRIVETYPEAUTORUN",
        "include": true,
-       "cls": "PLAIN"
+       "cls": "LOWERS"
       },
       {
        "key": "Registry|HKLM\\SOFTWARE\\MICROSOFT\\WINDOWS\\CURRENTVERSION\\POLICIES\\EXPLORER|NOAUTORUN",
        "include": true,
-       "cls": "PLAIN"
+       "cls": "LOWERS"
       },
       {
        "key": "Registry|HKLM\\SOFTWARE\\POLICIES\\MICROSOFT\\WINDOWS\\EXPLORER|NOAUTOPLAYFORNONVOLUME",
        "include": true,
-       "cls": "PLAIN"
+       "cls": "LOWERS"
       }
      ],
      "state": {
@@ -1635,7 +1635,7 @@
       {
        "key": "Registry|HKLM\\SOFTWARE\\POLICIES\\MICROSOFT\\WINDOWS NT\\DNSCLIENT|ENABLEMULTICAST",
        "include": true,
-       "cls": "PLAIN"
+       "cls": "LOWERS"
       }
      ],
      "state": {
@@ -1762,7 +1762,7 @@
       {
        "key": "Registry|HKLM\\SOFTWARE\\POLICIES\\MICROSOFT\\WINDOWS NT\\DNSCLIENT|ENABLEMULTICAST",
        "include": true,
-       "cls": "PLAIN"
+       "cls": "LOWERS"
       }
      ],
      "state": {
@@ -4555,12 +4555,12 @@
       {
        "key": "Registry|HKLM\\SOFTWARE\\POLICIES\\MICROSOFT\\WINDOWS NT\\DNSCLIENT|ENABLEMULTICAST",
        "include": true,
-       "cls": "PLAIN"
+       "cls": "LOWERS"
       },
       {
        "key": "Registry|HKLM\\SOFTWARE\\MICROSOFT\\WINDOWS\\CURRENTVERSION\\POLICIES\\EXPLORER|NOAUTORUN",
        "include": true,
-       "cls": "PLAIN"
+       "cls": "LOWERS"
       }
      ],
      "state": {
@@ -4731,7 +4731,7 @@
       {
        "key": "Registry|HKLM\\SOFTWARE\\POLICIES\\MICROSOFT\\WINDOWS NT\\DNSCLIENT|ENABLEMULTICAST",
        "include": true,
-       "cls": "PLAIN"
+       "cls": "LOWERS"
       },
       {
        "key": "Registry|HKLM\\SYSTEM\\CURRENTCONTROLSET\\CONTROL\\SECURITYPROVIDERS\\WDIGEST|USELOGONCREDENTIAL",
@@ -4746,7 +4746,7 @@
       {
        "key": "Registry|HKLM\\SOFTWARE\\MICROSOFT\\WINDOWS\\CURRENTVERSION\\POLICIES\\EXPLORER|NOAUTORUN",
        "include": true,
-       "cls": "PLAIN"
+       "cls": "LOWERS"
       },
       {
        "key": "Registry|HKLM\\SOFTWARE\\POLICIES\\MICROSOFT\\WINDOWS\\EXPLORER|NOAUTOPLAYFORNONVOLUME",
@@ -5633,7 +5633,7 @@
       {
        "key": "Registry|HKLM\\SOFTWARE\\POLICIES\\MICROSOFT\\WINDOWS NT\\DNSCLIENT|ENABLEMULTICAST",
        "include": true,
-       "cls": "PLAIN"
+       "cls": "LOWERS"
       },
       {
        "key": "Registry|HKLM\\SYSTEM\\CURRENTCONTROLSET\\CONTROL\\TERMINAL SERVER|FDENYTSCONNECTIONS",
@@ -5861,7 +5861,7 @@
       {
        "key": "Registry|HKLM\\SOFTWARE\\POLICIES\\MICROSOFT\\WINDOWS NT\\DNSCLIENT|ENABLEMULTICAST",
        "include": true,
-       "cls": "PLAIN"
+       "cls": "LOWERS"
       },
       {
        "key": "Registry|HKLM\\SYSTEM\\CURRENTCONTROLSET\\CONTROL\\SECURITYPROVIDERS\\WDIGEST|USELOGONCREDENTIAL",
@@ -6255,7 +6255,7 @@
       {
        "key": "Registry|HKLM\\SOFTWARE\\POLICIES\\MICROSOFT\\WINDOWS NT\\DNSCLIENT|ENABLEMULTICAST",
        "include": true,
-       "cls": "PLAIN"
+       "cls": "LOWERS"
       }
      ],
      "state": {
@@ -6460,7 +6460,7 @@
       {
        "key": "Registry|HKLM\\SOFTWARE\\POLICIES\\MICROSOFT\\WINDOWS NT\\DNSCLIENT|ENABLEMULTICAST",
        "include": true,
-       "cls": "PLAIN"
+       "cls": "LOWERS"
       }
      ],
      "state": {
@@ -7484,22 +7484,22 @@
       {
        "key": "Registry|HKLM\\SOFTWARE\\POLICIES\\MICROSOFT\\WINDOWS NT\\DNSCLIENT|ENABLEMULTICAST",
        "include": true,
-       "cls": "PLAIN"
+       "cls": "LOWERS"
       },
       {
        "key": "Registry|HKLM\\SOFTWARE\\MICROSOFT\\WINDOWS\\CURRENTVERSION\\POLICIES\\EXPLORER|NODRIVETYPEAUTORUN",
        "include": true,
-       "cls": "PLAIN"
+       "cls": "LOWERS"
       },
       {
        "key": "Registry|HKLM\\SOFTWARE\\MICROSOFT\\WINDOWS\\CURRENTVERSION\\POLICIES\\EXPLORER|NOAUTORUN",
        "include": true,
-       "cls": "PLAIN"
+       "cls": "LOWERS"
       },
       {
        "key": "Registry|HKLM\\SOFTWARE\\POLICIES\\MICROSOFT\\WINDOWS\\EXPLORER|NOAUTOPLAYFORNONVOLUME",
        "include": true,
-       "cls": "PLAIN"
+       "cls": "LOWERS"
       }
      ],
      "state": {
@@ -7674,22 +7674,22 @@
       {
        "key": "Registry|HKLM\\SOFTWARE\\POLICIES\\MICROSOFT\\WINDOWS NT\\DNSCLIENT|ENABLEMULTICAST",
        "include": true,
-       "cls": "PLAIN"
+       "cls": "LOWERS"
       },
       {
        "key": "Registry|HKLM\\SOFTWARE\\MICROSOFT\\WINDOWS\\CURRENTVERSION\\POLICIES\\EXPLORER|NODRIVETYPEAUTORUN",
        "include": true,
-       "cls": "PLAIN"
+       "cls": "LOWERS"
       },
       {
        "key": "Registry|HKLM\\SOFTWARE\\MICROSOFT\\WINDOWS\\CURRENTVERSION\\POLICIES\\EXPLORER|NOAUTORUN",
        "include": true,
-       "cls": "PLAIN"
+       "cls": "LOWERS"
       },
       {
        "key": "Registry|HKLM\\SOFTWARE\\POLICIES\\MICROSOFT\\WINDOWS\\EXPLORER|NOAUTOPLAYFORNONVOLUME",
        "include": true,
-       "cls": "PLAIN"
+       "cls": "LOWERS"
       }
      ],
      "state": {
@@ -7812,17 +7812,17 @@
       {
        "key": "Registry|HKLM\\SOFTWARE\\MICROSOFT\\WINDOWS\\CURRENTVERSION\\POLICIES\\EXPLORER|NODRIVETYPEAUTORUN",
        "include": true,
-       "cls": "PLAIN"
+       "cls": "LOWERS"
       },
       {
        "key": "Registry|HKLM\\SOFTWARE\\MICROSOFT\\WINDOWS\\CURRENTVERSION\\POLICIES\\EXPLORER|NOAUTORUN",
        "include": true,
-       "cls": "PLAIN"
+       "cls": "LOWERS"
       },
       {
        "key": "Registry|HKLM\\SOFTWARE\\POLICIES\\MICROSOFT\\WINDOWS\\EXPLORER|NOAUTOPLAYFORNONVOLUME",
        "include": true,
-       "cls": "PLAIN"
+       "cls": "LOWERS"
       },
       {
        "key": "Registry|HKLM\\SYSTEM\\CURRENTCONTROLSET\\CONTROL\\TERMINAL SERVER|FDENYTSCONNECTIONS",
@@ -7968,17 +7968,17 @@
       {
        "key": "Registry|HKLM\\SOFTWARE\\MICROSOFT\\WINDOWS\\CURRENTVERSION\\POLICIES\\EXPLORER|NODRIVETYPEAUTORUN",
        "include": true,
-       "cls": "PLAIN"
+       "cls": "LOWERS"
       },
       {
        "key": "Registry|HKLM\\SOFTWARE\\MICROSOFT\\WINDOWS\\CURRENTVERSION\\POLICIES\\EXPLORER|NOAUTORUN",
        "include": true,
-       "cls": "PLAIN"
+       "cls": "LOWERS"
       },
       {
        "key": "Registry|HKLM\\SOFTWARE\\POLICIES\\MICROSOFT\\WINDOWS\\EXPLORER|NOAUTOPLAYFORNONVOLUME",
        "include": true,
-       "cls": "PLAIN"
+       "cls": "LOWERS"
       },
       {
        "key": "Registry|HKLM\\SYSTEM\\CURRENTCONTROLSET\\CONTROL\\TERMINAL SERVER|FDENYTSCONNECTIONS",

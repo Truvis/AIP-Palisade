@@ -65,7 +65,7 @@ CAT = json.loads((ROOT / 'gen' / 'catalog.json').read_text(encoding='ascii'))
 # is only tested where a release below that build is in the list.
 BUILDS = [14393, 15063, 16299, 17134, 17763, 18362, 18363, 19041, 19042, 19043, 19044, 19045, 22000, 22621, 22631, 26100, 26200, 26300, 28000]
 # Twice where a monthly update brought settings (minUpdate, minUbr): before it and at a current revision.
-UBRS = {19045: [2006, 6466], 22621: [3000, 6060], 26100: [5000, 9278]}
+UBRS = {19045: [2006, 6466, 7846], 22621: [3000, 6060], 22631: [6060, 7711], 26100: [5000, 9278, 9974]}
 TEST_UBR = 5000  # the update number of the test PC in tests/Combinations.Tests.ps1
 FAMILIES = ['Home', 'Pro', 'Enterprise', 'Education', 'LTSC']
 FW_DEFAULTS = {'Enabled': 'True', 'DefaultInboundAction': 'Block', 'DefaultOutboundAction': 'Allow', 'AllowInboundRules': 'True',
@@ -321,6 +321,15 @@ def flag_list_meets(value, wanted):
     return True
 
 
+def reg_type_fits(t, s):
+    """Test-PlRegTypeFits: REG_SZ and REG_EXPAND_SZ count as one type; a state without a type is not judged."""
+    if t['kind'] != 'Registry' or not f(s, 'Exists', False) or not f(s, 'Type'):
+        return True
+    have, want = f(s, 'Type'), t.get('type') or 'DWord'
+    text = ('String', 'ExpandString')
+    return have == want or (have in text and want in text)
+
+
 def target_pass(t, s, os, fns):
     k = t['kind']
     ex = bool(f(s, 'Exists', False))
@@ -376,7 +385,9 @@ def target_pass(t, s, os, fns):
         passed = (v & r) == r
     elif cmp == 'fn':
         passed = bool(fns[t['fn']](value))
-    return 'Pass' if passed else 'Fail'
+    if not passed:
+        return 'Fail'
+    return 'Pass' if reg_type_fits(t, s) else 'Warn'
 
 
 def desired_state(t, mode, os):

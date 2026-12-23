@@ -77,6 +77,9 @@ jobs:
       - name: The data folder and links, with real permissions
         if: ${{ !cancelled() }}
         run: ${{ matrix.shell }} -NoProfile -ExecutionPolicy Bypass -File tools\ci_windows.ps1 -Part Links -Now "%RUNNER_TEMP%\now" -Work "%RUNNER_TEMP%\links"
+      - name: Who can read a report that is opened
+        if: ${{ !cancelled() }}
+        run: ${{ matrix.shell }} -NoProfile -ExecutionPolicy Bypass -File tools\ci_windows.ps1 -Part Report -Now "%RUNNER_TEMP%\now" -Work "%RUNNER_TEMP%\report"
       - name: Install, upgrade, repair and uninstall
         if: ${{ !cancelled() }}
         run: ${{ matrix.shell }} -NoProfile -ExecutionPolicy Bypass -File tools\ci_windows.ps1 -Part Install -Before "%RUNNER_TEMP%\before" -Now "%RUNNER_TEMP%\now" -Work "%RUNNER_TEMP%\install"

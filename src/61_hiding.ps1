@@ -82,22 +82,39 @@ function Read-PlTextHead {
         Returns the start of a text file, at most a given number of characters, or '' when it cannot be read.
     .DESCRIPTION
         Opened for reading with every kind of sharing allowed, so a file another program has open (a browser's
-        settings, a log) is still read.
+        settings, a log) is still read. With -CheckIds, a file that is there and cannot be read, or that is longer
+        than Max, leaves those checks unanswered when they find nothing, and is said when they do (1.33.0): before,
+        it looked like an empty file. Without elevation, a file that Windows keeps from standard users makes them
+        ask for it.
     .PARAMETER Path
         The file.
     .PARAMETER Max
         The most characters returned.
+    .PARAMETER CheckIds
+        The checks the file is read for.
     #>
-    param([string]$Path, [int]$Max = 65536)
+    param([string]$Path, [int]$Max = 65536, [string[]]$CheckIds = @())
     $fs = $null
     try {
         $fs = New-Object System.IO.FileStream($Path, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, ([System.IO.FileShare]::ReadWrite -bor [System.IO.FileShare]::Delete))
         $sr = New-Object System.IO.StreamReader($fs, $true)
         $buf = New-Object char[] $Max
         $got = $sr.ReadBlock($buf, 0, $Max)
+        if ($CheckIds.Count -gt 0 -and $got -eq $Max -and $sr.Read() -ge 0) {
+            Add-PlInvError -CheckIds $CheckIds -Message ('{0} was searched only in its first {1:N0} characters; it is longer.' -f $Path, $Max)
+        }
         return (New-Object string($buf, 0, $got))
     }
-    catch { return '' }
+    catch {
+        $e = $_.Exception
+        if ($e -is [System.Management.Automation.MethodInvocationException] -and $null -ne $e.InnerException) { $e = $e.InnerException }
+        if ($CheckIds.Count -gt 0 -and $e -isnot [System.IO.FileNotFoundException] -and $e -isnot [System.IO.DirectoryNotFoundException]) {
+            $said = ('{0} could not be read, so it was not searched: {1}' -f $Path, $e.Message)
+            if (-not $script:Pl.IsAdmin -and $e -is [System.UnauthorizedAccessException]) { Add-PlInvNeedsAdmin -CheckIds $CheckIds -Message $said }
+            else { Add-PlInvError -CheckIds $CheckIds -Message $said }
+        }
+        return ''
+    }
     finally { if ($null -ne $fs) { $fs.Dispose() } }
 }
 
@@ -146,23 +163,62 @@ function Get-PlProfileDirs {
     return $out.ToArray()
 }
 
+# The most characters of a script or a registry value that are searched with the command-line rules, and the length of
+# the pieces they are searched in. What stands on the border of two pieces is in both.
+$script:PlTextMax = 1048576
+$script:PlTextPiece = 16384
+$script:PlTextOverlap = 1024
+
+function Get-PlTextPieces {
+    <#
+    .SYNOPSIS
+        Returns a text in pieces that overlap, up to a limit for the whole.
+    .DESCRIPTION
+        The rules are matched piece by piece, because their time grows with the text. Before 1.33.0 only the first
+        piece was looked at, so 16 KB of anything in front of a script hid it.
+    .PARAMETER Text
+        The text.
+    .PARAMETER Size
+        The length of a piece.
+    .PARAMETER Max
+        The most characters of the text that are used.
+    #>
+    param([string]$Text, [int]$Size = $script:PlTextPiece, [int]$Max = $script:PlTextMax)
+    $end = [Math]::Min($Text.Length, $Max)
+    $at = 0
+    while ($at -lt $end) {
+        $n = [Math]::Min($Size, $end - $at)
+        $Text.Substring($at, $n)
+        if ($at + $n -ge $end) { break }
+        $at += $Size - $script:PlTextOverlap
+    }
+}
+
 function Add-PlTextHits {
     <#
     .SYNOPSIS
         Scores the text of a script or value with the command-line rules and returns the points it added.
+    .DESCRIPTION
+        The piece of the text that scores most counts (Get-PlTextPieces), so that a long script of an administrator
+        does not add up to a finding from commands that stand far apart. Of a text longer than the limit
+        ($script:PlTextMax) the start is searched, and the item says so.
     .PARAMETER Item
         The inventory item to score.
     .PARAMETER Text
-        The text; only its first 16,384 characters are matched.
+        The text.
     #>
     param($Item, [string]$Text)
     if (-not $Text) { return 0 }
-    if ($Text.Length -gt 16384) { $Text = $Text.Substring(0, 16384) }
     $sum = 0
-    foreach ($h in @(Get-PlArgHits -Command $Text)) {
-        Add-PlReason $Item ([int]$h.w) ([string]$h.why)
-        $sum += [int]$h.w
+    $best = @()
+    foreach ($piece in @(Get-PlTextPieces -Text $Text)) {
+        $hits = @(Get-PlArgHits -Command $piece)
+        $w = 0
+        foreach ($h in $hits) { $w += [int]$h.w }
+        if ($w -gt $sum) { $sum = $w; $best = $hits }
     }
+    foreach ($h in $best) { Add-PlReason $Item ([int]$h.w) ([string]$h.why) }
+    if ($Text.Length -gt $script:PlTextMax) { $Item.ReasonList.Add(('Only the first {0:N0} characters of the text were searched' -f $script:PlTextMax)) }
     return $sum
 }
 
@@ -282,7 +338,7 @@ function Get-PlHidePsProfiles {
     }
     $docs = [System.Collections.Generic.List[string]]::new()
     $myDocs = Get-PlUserFolder -Name MyDocuments
-    if ($myDocs) { $docs.Add($myDocs) }
+    if ($myDocs -and -not (Test-PlFolderAway -Path $myDocs -CheckIds @('PERS-PSPROFILE'))) { $docs.Add($myDocs) }
     foreach ($p in @(Get-PlProfileDirs)) {
         # 1.24.0: also Documents in each OneDrive folder of the profile, where OneDrive backup moves it (Windows 11
         # setup offers it); the Documents folder of the user whose settings Palisade reads is the one above.
@@ -299,7 +355,7 @@ function Get-PlHidePsProfiles {
     foreach ($d in $docs) { foreach ($sub in @('WindowsPowerShell', 'PowerShell')) { foreach ($n in $names) { $cands.Add(@{ Path = (Join-Path (Join-Path $d $sub) $n); All = $false }) } } }
     foreach ($c in $cands) {
         if (-not (Test-PlOnDisk -Path $c.Path)) { continue }
-        $text = Read-PlTextHead -Path $c.Path
+        $text = Read-PlTextHead -Path $c.Path -Max $script:PlTextMax -CheckIds @('PERS-PSPROFILE')
         $it = New-PlInvItem -Kind 'PS profile' -Name (Split-Path -Leaf $c.Path) -Path $c.Path -Command $text -Location (Split-Path -Parent $c.Path)
         $it.State = 'All users'
         if (-not $c.All) { $it.State = 'One account' }
@@ -342,7 +398,7 @@ function Get-PlHideShortcuts {
     $shell = $null
     $seen = 0
     foreach ($d in $dirs) {
-        if (-not $d -or -not (Test-PlOnDisk -Path $d -Container)) { continue }
+        if (-not $d -or (Test-PlFolderAway -Path $d -CheckIds @('PERS-SHORTCUTS')) -or -not (Test-PlOnDisk -Path $d -Container)) { continue }
         foreach ($f in @(Get-ChildItem -LiteralPath $d -Filter '*.lnk' -File -Recurse -Force -ErrorAction SilentlyContinue)) {
             $seen++
             if ($seen -gt 4000) { Add-PlInvError -CheckIds @('PERS-SHORTCUTS') -Message 'More than 4,000 shortcuts; the rest was not read.'; return }
@@ -479,7 +535,7 @@ function Get-PlHideBrowserExt {
                 if (-not (Test-PlOnDisk -Path $pf)) { continue }
                 $len = (Get-Item -LiteralPath $pf -Force).Length
                 if ($len -gt 33554432) { Write-PlLog ('{0}: larger than 32 MB, not read' -f $pf) 'Warn'; continue }
-                $text = Read-PlTextHead -Path $pf -Max ([int]$len + 16)
+                $text = Read-PlTextHead -Path $pf -Max ([int]$len + 16) -CheckIds @('PERS-BROWSEREXT')
                 if (-not $text) { continue }
                 try { $doc = ConvertFrom-PlJson -Json $text }
                 catch {
@@ -659,21 +715,75 @@ function Get-PlSshdSettings {
     .SYNOPSIS
         Reads the settings of sshd_config that say whose keys sign in and what a sign-in runs (1.32.0).
     .DESCRIPTION
-        Pure. Emits @{ Name; Value; Match } for every AuthorizedKeysFile and ForceCommand line; Match is the condition
+        Pure. Emits @{ Name; Value; Match; File } for every AuthorizedKeysFile and ForceCommand line, and since 1.33.0
+        for TrustedUserCAKeys (whose certificates sign in), AuthorizedPrincipalsFile, Subsystem and Include
+        (https://man.openbsd.org/sshd_config); Match is the condition
         of the Match block the line is in, or ''. AuthorizedKeysCommand is not in the OpenSSH that comes with Windows
-        (OpenSSH Server configuration, Microsoft Learn).
+        (https://learn.microsoft.com/en-us/windows-server/administration/openssh/openssh-server-configuration).
     .PARAMETER Text
         The text of the file.
+    .PARAMETER Match
+        The condition the text starts under: that of the Include line that names the file.
+    .PARAMETER File
+        Where the text is from.
     #>
-    param([string]$Text)
-    $match = ''
+    param([string]$Text, [string]$Match = '', [string]$File = '')
     foreach ($line in @($Text -split '\r\n?|\n')) {
         $m = [regex]::Match($line, '^\s*([A-Za-z]+)(?:\s*=\s*|\s+)(\S.*?)\s*$')
         if (-not $m.Success) { continue }
         $name = $m.Groups[1].Value
-        if ([string]::Equals($name, 'Match', [StringComparison]::OrdinalIgnoreCase)) { $match = $m.Groups[2].Value; continue }
-        foreach ($known in @('AuthorizedKeysFile', 'ForceCommand')) {
-            if ([string]::Equals($name, $known, [StringComparison]::OrdinalIgnoreCase)) { [pscustomobject]@{ Name = $known; Value = $m.Groups[2].Value; Match = $match } }
+        if ([string]::Equals($name, 'Match', [StringComparison]::OrdinalIgnoreCase)) { $Match = $m.Groups[2].Value; continue }
+        foreach ($known in @('AuthorizedKeysFile', 'ForceCommand', 'TrustedUserCAKeys', 'AuthorizedPrincipalsFile', 'Subsystem', 'Include')) {
+            if ([string]::Equals($name, $known, [StringComparison]::OrdinalIgnoreCase)) { [pscustomobject]@{ Name = $known; Value = $m.Groups[2].Value; Match = $Match; File = $File } }
+        }
+    }
+}
+
+function Get-PlSshdConfig {
+    <#
+    .SYNOPSIS
+        Reads sshd_config and the files its Include lines name, as Get-PlSshdSettings returns them (1.33.0).
+    .DESCRIPTION
+        An Include line names one or more files, with wildcards, by a full path or by one below the folder of the
+        configuration; the files are read where the line stands, under the condition of its Match block. An Include
+        of a file on another computer is returned as a setting and the file is not opened (Test-PlNetworkPath).
+        OpenSSH itself refuses more than 16 files inside each other.
+    .PARAMETER Path
+        The configuration file.
+    .PARAMETER ProgramData
+        The ProgramData folder; the configuration of Windows' SSH server is in its folder ssh.
+    .PARAMETER Match
+        The condition the file is read under.
+    .PARAMETER Depth
+        How many Include lines led here.
+    #>
+    param([string]$Path, [string]$ProgramData, [string]$Match = '', [int]$Depth = 0)
+    $root = $ProgramData.TrimEnd('\')
+    foreach ($s in @(Get-PlSshdSettings -Text (Read-PlTextHead -Path $Path -Max 1048576 -CheckIds @('PERS-REMOTE')) -Match $Match -File $Path)) {
+        if ([string]$s.Name -cne 'Include') { $s; continue }
+        foreach ($x in [regex]::Matches([string]$s.Value, '"([^"]+)"|(\S+)')) {
+            $f = [regex]::Replace(($x.Groups[1].Value + $x.Groups[2].Value).Replace('/', '\'), '(?i)__PROGRAMDATA__', $root.Replace('$', '$$'))
+            if ($f -notmatch '^(?:[A-Za-z]:|\\)') { $f = $root + '\ssh\' + $f }
+            $f = ConvertTo-PlPlainPath -Path $f
+            if (Test-PlNetworkPath -Path $f) { $s; continue }
+            $files = @($f)
+            if ($f -match '[*?\[]') {
+                $cut = $f.LastIndexOf('\', [StringComparison]::Ordinal)
+                $dir = $f.Substring(0, $cut)
+                # A set of characters ([ab]) is read as any one character, so a file too many is read rather than one too few.
+                $re = '^(?i)' + [regex]::Escape([regex]::Replace($f.Substring($cut + 1), '\[[^\]]+\]', '?')).Replace('\*', '.*').Replace('\?', '.') + '$'
+                $files = @(Get-ChildItem -LiteralPath $dir -Force -ErrorAction SilentlyContinue | Where-Object { -not $_.PSIsContainer -and (Test-PlRegex -Text ([string]$_.Name) -Pattern $re) } |
+                        Sort-Object -Property Name | ForEach-Object { [string]$_.FullName })
+                if ($dir -match '[*?]' -or $files.Count -gt 256) {
+                    Add-PlInvError -CheckIds @('PERS-REMOTE') -Message ('Not every file that Include {0} names in {1} was read.' -f $f, $Path)
+                    $files = @($files | Select-Object -First 256)
+                }
+            }
+            foreach ($one in $files) {
+                if (-not (Test-PlOnDisk -Path $one)) { continue }
+                if ($Depth -ge 16) { Add-PlInvError -CheckIds @('PERS-REMOTE') -Message ('{0} was not read: more than 16 files of the SSH server include each other.' -f $one); continue }
+                Get-PlSshdConfig -Path $one -ProgramData $ProgramData -Match ([string]$s.Match) -Depth ($Depth + 1)
+            }
         }
     }
 }
@@ -681,8 +791,10 @@ function Get-PlSshdSettings {
 function Get-PlSshKeyFiles {
     <#
     .SYNOPSIS
-        Lists the files whose keys sign in to the SSH server of this PC, as @{ Path; Admin }.
+        Lists the files whose keys sign in to the SSH server of this PC, as @{ Path; Admin; Ca }.
     .DESCRIPTION
+        Ca is set for the files of TrustedUserCAKeys (1.33.0): whoever holds a certificate signed with a key in them
+        signs in.
         The two places of the stock configuration, and every AuthorizedKeysFile of sshd_config (1.32.0): with that
         setting the keys can be in any file, which was not read before. A name without a folder and %h stand for the
         profile of each person. A file on another computer is not opened (Test-PlNetworkPath).
@@ -697,9 +809,16 @@ function Get-PlSshKeyFiles {
     $root = $ProgramData.TrimEnd('\')
     $seen = (New-PlMap)
     $all = [System.Collections.Generic.List[object]]::new()
-    $all.Add(@{ Path = ($root + '\ssh\administrators_authorized_keys'); Admin = $true })
-    foreach ($p in $Profiles) { $all.Add(@{ Path = ($p.TrimEnd('\') + '\.ssh\authorized_keys'); Admin = $false }) }
+    $all.Add(@{ Path = ($root + '\ssh\administrators_authorized_keys'); Admin = $true; Ca = $false })
+    foreach ($p in $Profiles) { $all.Add(@{ Path = ($p.TrimEnd('\') + '\.ssh\authorized_keys'); Admin = $false; Ca = $false }) }
     foreach ($s in @($Settings)) {
+        if ($null -ne $s -and [string]$s.Name -ceq 'TrustedUserCAKeys') {
+            $f = [regex]::Replace(([string]$s.Value).Trim('"').Replace('/', '\'), '(?i)__PROGRAMDATA__', $root.Replace('$', '$$'))
+            if ([string]::Equals($f, 'none', [StringComparison]::OrdinalIgnoreCase)) { continue }
+            if ($f -notmatch '^(?:[A-Za-z]:|\\)') { $f = $root + '\ssh\' + $f }
+            $all.Add(@{ Path = (ConvertTo-PlPlainPath -Path $f); Admin = $true; Ca = $true })
+            continue
+        }
         if ($null -eq $s -or [string]$s.Name -cne 'AuthorizedKeysFile') { continue }
         $admin = ([string]$s.Match -match '(?i)\bgroup\s+"?administrators\b')
         foreach ($x in [regex]::Matches([string]$s.Value, '"([^"]+)"|(\S+)')) {
@@ -713,7 +832,7 @@ function Get-PlSshKeyFiles {
                     $file = $f.Replace('%h', $p.TrimEnd('\')).Replace('%u', (Get-PlLeafName -Path $p.TrimEnd('\')))
                     if ($file -notmatch '^(?:[A-Za-z]:|\\)') { $file = $p.TrimEnd('\') + '\' + $file }
                 }
-                $all.Add(@{ Path = (ConvertTo-PlPlainPath -Path $file.Replace('%%', '%')); Admin = $admin })
+                $all.Add(@{ Path = (ConvertTo-PlPlainPath -Path $file.Replace('%%', '%')); Admin = $admin; Ca = $false })
             }
         }
     }
@@ -731,6 +850,9 @@ function Get-PlHideRemote {
         Lists the doors for signing in from elsewhere that leave no program behind: SSH keys, the shell of the
         SSH server, the DLL of the Remote Desktop service and shadowing without consent (ATT&CK T1098.004,
         T1505.005, T1021.001).
+    .DESCRIPTION
+        The SSH server is judged by the configuration it reads: the file named with -f in the command line of its
+        service, the settings given there with -o, and the files of Include lines (1.33.0).
     #>
     $svc = Get-PlServiceTable
     $sshd = $svc['SSHD']
@@ -738,11 +860,71 @@ function Get-PlHideRemote {
     $pdata = [Environment]::GetFolderPath('CommonApplicationData')
     $conf = $pdata.TrimEnd('\') + '\ssh\sshd_config'
     $settings = @()
-    if (Test-PlOnDisk -Path $conf) { $settings = @(Get-PlSshdSettings -Text (Read-PlTextHead -Path $conf -Max 1048576)) }
+    $line = ''
+    if ($sshOn) { $line = [string](Get-PlField $sshd 'PathName' '') }
+    $other = [regex]::Match($line, '\s-f\s*(?:"([^"]+)"|(\S+))')
+    if ($other.Success) {
+        $file = ConvertTo-PlPlainPath -Path (Expand-PlEnv ($other.Groups[1].Value + $other.Groups[2].Value))
+        if (-not [string]::Equals($file, $conf, [StringComparison]::OrdinalIgnoreCase)) {
+            $it = New-PlInvItem -Kind 'Remote access' -Name 'OpenSSH server with another configuration file' -Path $file -Command $line -Location 'HKLM\SYSTEM\CurrentControlSet\Services\sshd [ImagePath]'
+            $it.State = ('OpenSSH server ' + [string]$sshd.State)
+            Set-PlInvMinSeverity $it 'Medium' ('The SSH server reads its settings from ' + $file + ', not from ' + $conf)
+            Add-PlFinding $it 'PERS-REMOTE'
+            $it.Detail = 'The option -f in the command line of the service sshd. Expected when an administrator moved the configuration; otherwise take the option out and restart the service.'
+            $it.NonDefault = $true
+            [void](Complete-PlInvItem $it)
+            $it
+        }
+        $conf = $file
+    }
+    $given = @(foreach ($o in [regex]::Matches($line, '\s-o\s*(?:"([^"]+)"|(\S+))')) { $o.Groups[1].Value + $o.Groups[2].Value })
+    if ($given.Count -gt 0) { $settings = @(Get-PlSshdSettings -Text ($given -join "`n") -File 'the command line of the service sshd') }
+    if (Test-PlOnDisk -Path $conf) { $settings += @(Get-PlSshdConfig -Path $conf -ProgramData $pdata) }
+    foreach ($s in $settings) {
+        # A file on another computer is not opened; that the server takes its keys or settings from there is said.
+        $far = @(foreach ($x in [regex]::Matches([string]$s.Value, '"([^"]+)"|(\S+)')) { $f = ($x.Groups[1].Value + $x.Groups[2].Value).Replace('/', '\'); if ($f.StartsWith('\', [StringComparison]::Ordinal) -and (Test-PlNetworkPath -Path $f)) { $f } })
+        if ($far.Count -eq 0 -or @('AuthorizedKeysFile', 'TrustedUserCAKeys', 'Include') -cnotcontains [string]$s.Name) { continue }
+        $it = New-PlInvItem -Kind 'Remote access' -Name ('OpenSSH ' + $s.Name + ' on another computer') -Path $far[0] -Command ([string]$s.Value) -Location ([string]$s.File)
+        $it.State = 'No SSH server'
+        if ($sshOn) {
+            $it.State = ('OpenSSH server ' + [string]$sshd.State)
+            Set-PlInvMinSeverity $it 'Medium' 'Whose keys sign in to the SSH server is decided by a file on another computer, which was not opened'
+            Add-PlFinding $it 'PERS-REMOTE'
+        }
+        $it.NonDefault = $true
+        [void](Complete-PlInvItem $it)
+        $it
+    }
+    foreach ($s in $settings) {
+        # A subsystem is a program the client asks for by name. Windows' configuration has sftp; PowerShell remoting
+        # over SSH adds one that starts pwsh.exe with -sshs
+        # (https://learn.microsoft.com/en-us/powershell/scripting/security/remoting/ssh-remoting-in-powershell).
+        if ([string]$s.Name -cne 'Subsystem') { continue }
+        $m = [regex]::Match([string]$s.Value, '^(?:"([^"]+)"|(\S+))\s+(\S.*)$')
+        if (-not $m.Success) { continue }
+        $cmd = $m.Groups[3].Value
+        if ($cmd -match '^(?i)"?(?:internal-sftp|sftp-server(?:\.exe)?)"?(?:\s|$)') { continue }
+        $it = New-PlInvItem -Kind 'Remote access' -Name ('OpenSSH subsystem ' + $m.Groups[1].Value + $m.Groups[2].Value) -Path (Resolve-PlBarePath (Get-PlExecutablePath -Command $cmd)) -Command $cmd -Location ([string]$s.File)
+        Measure-PlInvItem -Item $it -Persistence
+        $it.State = 'No SSH server'
+        $leaf = (Get-PlLeafName -Path ([string]$it.Path)).ToLowerInvariant()
+        $known = (@('Windows', 'Microsoft') -contains [string]$it.Origin -and ($leaf -eq 'sftp-server.exe' -or ($leaf -eq 'pwsh.exe' -and $cmd -match '(?i)\s-sshs\b')))
+        if ($sshOn) {
+            $it.State = ('OpenSSH server ' + [string]$sshd.State)
+            if (-not $known) {
+                Set-PlInvMinSeverity $it 'Medium' 'The SSH server starts this program for a client that asks for this subsystem'
+                Add-PlFinding $it 'PERS-REMOTE'
+            }
+        }
+        $it.Detail = 'The Subsystem line of the configuration of the SSH server. Expected for sftp and for PowerShell remoting over SSH; otherwise remove the line and restart the service sshd.'
+        $it.NonDefault = $true
+        [void](Complete-PlInvItem $it)
+        $it
+    }
     foreach ($s in $settings) {
         if ([string]$s.Name -cne 'ForceCommand' -or [string]$s.Value -match '^(?i)"?(?:internal-sftp\b|none"?$)') { continue }
         $cmd = [string]$s.Value
-        $it = New-PlInvItem -Kind 'Remote access' -Name 'OpenSSH ForceCommand' -Path (Resolve-PlBarePath (Get-PlExecutablePath -Command $cmd)) -Command $cmd -Location $conf
+        $it = New-PlInvItem -Kind 'Remote access' -Name 'OpenSSH ForceCommand' -Path (Resolve-PlBarePath (Get-PlExecutablePath -Command $cmd)) -Command $cmd -Location ([string]$s.File)
         Measure-PlInvItem -Item $it -Persistence
         $it.State = 'No SSH server'
         $who = 'every SSH sign-in'
@@ -759,7 +941,7 @@ function Get-PlHideRemote {
     }
     foreach ($kf in @(Get-PlSshKeyFiles -Settings $settings -Profiles @(Get-PlProfileDirs) -ProgramData $pdata)) {
         if (-not (Test-PlOnDisk -Path $kf.Path)) { continue }
-        $text = Read-PlTextHead -Path $kf.Path -Max 1048576
+        $text = Read-PlTextHead -Path $kf.Path -Max 1048576 -CheckIds @('PERS-REMOTE')
         foreach ($line in @($text -split "`r?`n")) {
             $l = $line.Trim()
             if (-not $l -or $l.StartsWith('#', [StringComparison]::Ordinal)) { continue }
@@ -773,10 +955,16 @@ function Get-PlHideRemote {
             if (-not $label) { $label = $fp }
             $it = New-PlInvItem -Kind 'SSH key' -Name ('{0} {1}' -f $type, $label) -Path $kf.Path -Location $kf.Path
             $it.Detail = ('Fingerprint {0}.' -f $fp)
+            if ($kf.Ca) {
+                $it.Detail = ('Fingerprint {0}. Named by TrustedUserCAKeys in the configuration of the SSH server.' -f $fp)
+                $who = @($settings | Where-Object { [string]$_.Name -ceq 'AuthorizedPrincipalsFile' -and [string]$_.Value -ne 'none' } | ForEach-Object { [string]$_.Value })
+                if ($who.Count -gt 0) { $it.Detail += (' Which certificates an account accepts is in: ' + ($who -join ', ') + '.') }
+            }
             if ($opts) { $it.Detail += (' Options: ' + $opts + '.') }
             if ($sshOn) {
                 $it.State = ('OpenSSH server ' + [string]$sshd.State)
-                if ($kf.Admin) { Set-PlInvMinSeverity $it 'High' 'The key signs in to the SSH server as an administrator, without a password' }
+                if ($kf.Ca) { Set-PlInvMinSeverity $it 'High' 'Whoever holds a certificate signed with this key signs in to the SSH server, without a password' }
+                elseif ($kf.Admin) { Set-PlInvMinSeverity $it 'High' 'The key signs in to the SSH server as an administrator, without a password' }
                 else { Set-PlInvMinSeverity $it 'Medium' 'The key signs in to the SSH server without a password' }
                 Add-PlFinding $it 'PERS-REMOTE'
                 $it.Detail += ' Remove the line from the file if you do not know whose key it is.'
@@ -847,6 +1035,58 @@ function Get-PlHideRemote {
 $script:PlBenignStreams = @('Zone.Identifier', 'SmartScreen', 'encryptable', 'Win32App_1', 'ms-properties', 'OECustomProperty', 'com.dropbox.attrs',
     'com.dropbox.attributes', 'AFP_AfpInfo', 'AFP_Resource', 'favicon', '{4c8cc155-6c1e-11d1-8e41-00c04fb9386d}', 'Afp_AfpInfo')
 
+function Get-PlFileStreams {
+    <#
+    .SYNOPSIS
+        Lists the streams of a file or folder as Windows gives them (Stream, Length).
+    .PARAMETER Path
+        The file or folder.
+    #>
+    param([string]$Path)
+    # 1.24.0: PowerShell 7 throws Access is denied for a file it cannot open, past -ErrorAction (seen without
+    # elevation on Windows 11 26H2), which ended the whole part; such a file is skipped, as Windows PowerShell does.
+    try { Get-Item -LiteralPath $Path -Stream '*' -ErrorAction SilentlyContinue } catch { Write-PlLog ('Streams not read: ' + $Path + ': ' + $_.Exception.Message) }
+}
+
+function Get-PlStreamHead {
+    <#
+    .SYNOPSIS
+        Returns the first 20 lines of a stream, or '' when it cannot be read.
+    .PARAMETER Path
+        The file or folder.
+    .PARAMETER Stream
+        The name of the stream.
+    #>
+    param([string]$Path, [string]$Stream)
+    try { return ((@(Get-Content -LiteralPath $Path -Stream $Stream -TotalCount 20 -ErrorAction Stop)) -join "`n") } catch { return '' }
+}
+
+function Test-PlStreamExpected {
+    <#
+    .SYNOPSIS
+        Whether a stream with a name that Windows or a common program writes holds what it should (1.33.0).
+    .DESCRIPTION
+        The name alone decided before, so a program in a stream called Zone.Identifier was passed over. Up to 512
+        bytes the name is enough: that is the size of the mark of a download, and no room for a program. A longer one
+        must not be a program or a script of the kind malware uses. The lines "name=value" of Zone.Identifier are
+        addresses of the download and are not searched.
+    .PARAMETER Name
+        The name of the stream.
+    .PARAMETER Length
+        Its length in bytes.
+    .PARAMETER Path
+        The file or folder, to read the stream when that is needed.
+    #>
+    param([string]$Name, [long]$Length, [string]$Path)
+    if ($script:PlBenignStreams -notcontains $Name) { return $false }
+    if ($Length -le 512) { return $true }
+    $head = Get-PlStreamHead -Path $Path -Stream $Name
+    if ($head.StartsWith('MZ', [StringComparison]::Ordinal)) { return $false }
+    if ($Name -eq 'Zone.Identifier') { $head = [regex]::Replace($head, '(?m)^[ \t]*(?:\[ZoneTransfer\]|[A-Za-z]{2,40}=.*)$', '') }
+    if ($head.Length -gt $script:PlTextPiece) { $head = $head.Substring(0, $script:PlTextPiece) }
+    return (@(Get-PlArgHits -Command $head.Trim()).Count -eq 0)
+}
+
 function Get-PlHideStreams {
     <#
     .SYNOPSIS
@@ -868,7 +1108,7 @@ function Get-PlHideStreams {
                 $lad, (Get-PlUserFolder -Name UserProfile), (Get-PlUserFolder -Name Desktop)))) {
         if (-not $d) { continue }
         $p = ([string]$d).TrimEnd('\')
-        if (-not (Test-PlOnDisk -Path $p -Container)) { continue }
+        if ((Test-PlFolderAway -Path $p -CheckIds @('PERS-ADS')) -or -not (Test-PlOnDisk -Path $p -Container)) { continue }
         $dup = $false
         foreach ($o in $dirs.ToArray()) { if ([string]::Equals($o, $p, [StringComparison]::OrdinalIgnoreCase)) { $dup = $true } }
         if (-not $dup) { $dirs.Add($p) }
@@ -886,19 +1126,14 @@ function Get-PlHideStreams {
         $entries = @(Get-Item -LiteralPath $d -Force -ErrorAction SilentlyContinue) + $kids
         foreach ($e in $entries) {
             if ($null -eq $e) { continue }
-            # 1.24.0: PowerShell 7 throws Access is denied for a file it cannot open, past -ErrorAction (seen without
-            # elevation on Windows 11 26H2), which ended the whole part; such a file is skipped, as Windows PowerShell does.
-            $sl = @()
-            try { $sl = @(Get-Item -LiteralPath $e.FullName -Stream '*' -ErrorAction SilentlyContinue) } catch { Write-PlLog ('Streams not read: ' + $e.FullName + ': ' + $_.Exception.Message) }
-            foreach ($s in $sl) {
+            foreach ($s in @(Get-PlFileStreams -Path $e.FullName)) {
                 $sn = [string]$s.Stream
-                if ($sn -eq ':$DATA' -or $script:PlBenignStreams -contains $sn) { continue }
+                if ($sn -eq ':$DATA' -or (Test-PlStreamExpected -Name $sn -Length ([long]$s.Length) -Path $e.FullName)) { continue }
                 # The state record of a streamed file (StorageFile.CreateStreamedFileAsync): Windows writes the file
                 # empty in the temporary folder, under the name the program gives it, with this stream of 32 bytes
                 # (docs/REVIEW.md, 1.23.1). Only at that size: 32 bytes leave no room for a program or a script.
                 if ($sn -ceq 'StreamedFileState' -and [long]$s.Length -eq 32) { continue }
-                $head = ''
-                try { $head = ((@(Get-Content -LiteralPath $e.FullName -Stream $sn -TotalCount 20 -ErrorAction Stop)) -join "`n") } catch { }
+                $head = Get-PlStreamHead -Path $e.FullName -Stream $sn
                 $it = New-PlInvItem -Kind 'Stream' -Name ($e.Name + ':' + $sn) -Path $e.FullName -Location $d
                 $it.State = ('{0:N0} bytes' -f [long]$s.Length)
                 if ($head.StartsWith('MZ', [StringComparison]::Ordinal)) { Set-PlInvMinSeverity $it 'High' 'A program is hidden in an alternate data stream' }
@@ -976,7 +1211,7 @@ function Get-PlHideOffice {
         }
     }
     foreach ($fo in $folders) {
-        if (-not (Test-PlOnDisk -Path $fo.Dir -Container)) { continue }
+        if ((Test-PlFolderAway -Path $fo.Dir -CheckIds @('PERS-OFFICE')) -or -not (Test-PlOnDisk -Path $fo.Dir -Container)) { continue }
         foreach ($f in @(Get-ChildItem -LiteralPath $fo.Dir -File -Force -ErrorAction SilentlyContinue)) {
             $it = New-PlInvItem -Kind 'Office' -Name $f.Name -Path $f.FullName -Location $fo.Dir
             if ($f.Extension -match '^(?i)\.(?:wll|xll)$') {
@@ -1045,6 +1280,58 @@ function Get-PlHideOffice {
     }
 }
 
+function Get-PlSafeModeServices {
+    <#
+    .SYNOPSIS
+        Lists the services that also start in Safe Mode and are not services of Windows (ATT&CK T1688).
+    .DESCRIPTION
+        A part of Get-PlHideEarlyBoot (a function of its own since 1.33.0).
+    #>
+    $uw = @((Get-PlRules).userWritableClasses)
+    $sb = 'HKLM\SYSTEM\CurrentControlSet\Control\SafeBoot'
+    foreach ($mode in @('Minimal', 'Network')) {
+        foreach ($sub in @(Get-PlRegSubKeyNames -Path ($sb + '\' + $mode))) {
+            if ($sub.StartsWith('{', [StringComparison]::Ordinal)) { continue }
+            $sk = 'HKLM\SYSTEM\CurrentControlSet\Services\' + $sub
+            $img = [string](Get-PlRegValue -Path $sk -Name 'ImagePath' -Default '')
+            if (-not $img) { continue }
+            # Drivers (type 1, 2 and 8) are judged with the other drivers. By their type: before 1.33.0 the name
+            # decided, and a service whose name ends in .sys was not looked at.
+            if (@('1', '2', '8') -contains [string](Get-PlRegValue -Path $sk -Name 'Type' -Default '')) { continue }
+            $prog = $img
+            $path = Resolve-PlBarePath (Get-PlExecutablePath -Command $prog)
+            # A service that svchost.exe hosts names its program in ServiceDll; svchost.exe itself is always the
+            # signed one of Windows, so the DLL is what is judged. Only svchost.exe reads that value: with any
+            # other program it says nothing (1.33.0, Test-PlServiceHostImage).
+            if (Test-PlServiceHostImage -Path $path) {
+                $dll = [string](Get-PlRegValue -Path ($sk + '\Parameters') -Name 'ServiceDll' -Default '')
+                if (-not $dll) { $dll = [string](Get-PlRegValue -Path $sk -Name 'ServiceDll' -Default '') }
+                if ($dll) { $prog = $dll; $path = Resolve-PlBarePath (Get-PlExecutablePath -Command $dll) }
+            }
+            $it = New-PlInvItem -Kind 'Boot' -Name ('Safe Mode ({0}): {1}' -f $mode, $sub) -Path $path -Command $prog -Location ($sb + '\' + $mode + '\' + $sub)
+            Measure-PlInvItem -Item $it -Persistence
+            # 1.33.0: the signature of Windows or Microsoft is not the end of it. cmd.exe is signed whatever it is told
+            # to run, and so is a copy of it in another folder.
+            $other = [bool](Get-PlField $it 'RunsOther' $false)
+            if ((Test-PlDefaultWindows -Item $it) -or ([string]$it.Origin -eq 'Microsoft' -and -not $other)) { continue }
+            $denied = Add-PlDeniedFile -Path $path -CheckIds @('PERS-EARLYBOOT')
+            if (@('Unsigned', 'Untrusted', 'Invalid', 'Missing') -contains [string]$it.Origin -or $uw -contains [string]$it.PathClass) {
+                Set-PlInvMinSeverity $it 'High' 'A service of a program that is not signed, or in a folder users can write, also starts in Safe Mode, where security tools do not'
+                Add-PlFinding $it 'PERS-EARLYBOOT'
+            }
+            elseif ($other -or [string]$it.Origin -eq 'Windows') {
+                Set-PlInvMinSeverity $it 'High' 'A service that uses a program of Windows to run something else, or a copy of one in another folder, also starts in Safe Mode, where security tools do not'
+                Add-PlFinding $it 'PERS-EARLYBOOT'
+            }
+            elseif ($denied) { $it.Detail = 'Security programs add their own service to Safe Mode. Windows did not let this scan look at the file of this one.' }
+            else { $it.Detail = 'Security programs add their own service to Safe Mode; this one is signed.' }
+            $it.NonDefault = $true
+            [void](Complete-PlInvItem $it)
+            $it
+        }
+    }
+}
+
 function Get-PlHideEarlyBoot {
     <#
     .SYNOPSIS
@@ -1060,7 +1347,7 @@ function Get-PlHideEarlyBoot {
             @{ Name = 'ErrorHandler.cmd'; Why = 'Windows runs this script as SYSTEM when Windows Setup fails' })) {
         $p = Join-Path $win ('Setup\Scripts\' + $s.Name)
         if (-not (Test-PlOnDisk -Path $p)) { continue }
-        $text = Read-PlTextHead -Path $p -Max 16384
+        $text = Read-PlTextHead -Path $p -Max $script:PlTextMax -CheckIds @('PERS-EARLYBOOT')
         $it = New-PlInvItem -Kind 'Boot' -Name $s.Name -Path $p -Command $text -Location (Split-Path -Parent $p)
         [void](Add-PlTextHits -Item $it -Text $text)
         Set-PlInvMinSeverity $it 'Medium' $s.Why
@@ -1075,7 +1362,7 @@ function Get-PlHideEarlyBoot {
     $oem = Join-Path ($win.Substring(0, 3)) 'Recovery\OEM'
     $rcf = Join-Path $oem 'ResetConfig.xml'
     if ($script:Pl.IsAdmin -and (Test-PlOnDisk -Path $rcf)) {
-        $xml = Read-PlTextHead -Path $rcf -Max 65536
+        $xml = Read-PlTextHead -Path $rcf -Max $script:PlTextMax -CheckIds @('PERS-EARLYBOOT')
         foreach ($m in [regex]::Matches($xml, '(?is)<Run\b[^>]*?\bPhase\s*=\s*"([^"]*)"[^>]*>(.*?)</Run>')) {
             $phase = $m.Groups[1].Value.Trim()
             $pm = [regex]::Match($m.Groups[2].Value, '(?is)<Path>\s*(.*?)\s*</Path>')
@@ -1085,7 +1372,7 @@ function Get-PlHideEarlyBoot {
             $text = ''
             if ($rel) {
                 $file = Join-Path $oem $rel
-                if (Test-PlOnDisk -Path $file) { $text = Read-PlTextHead -Path $file -Max 16384 }
+                if (Test-PlOnDisk -Path $file) { $text = Read-PlTextHead -Path $file -Max $script:PlTextMax -CheckIds @('PERS-EARLYBOOT') }
             }
             $it = New-PlInvItem -Kind 'Boot' -Name ('Reset this PC script ({0}): {1}' -f $phase, $rel) -Path $file -Command $text -Location $rcf
             [void](Add-PlTextHits -Item $it -Text $text)
@@ -1101,7 +1388,7 @@ function Get-PlHideEarlyBoot {
     if (Test-PlOnDisk -Path $wp) {
         $it = New-PlInvItem -Kind 'Boot' -Name 'wpbbin.exe (program from the firmware)' -Path $wp -Location $sys
         Measure-PlInvItem -Item $it -Persistence
-        if (@('Unsigned', 'Invalid') -contains [string]$it.Origin) { Set-PlInvMinSeverity $it 'High' 'The firmware hands Windows an unsigned program to run at every start (Windows Platform Binary Table)' }
+        if (@('Unsigned', 'Untrusted', 'Invalid') -contains [string]$it.Origin) { Set-PlInvMinSeverity $it 'High' 'The firmware hands Windows an unsigned program to run at every start (Windows Platform Binary Table)' }
         else { Set-PlInvMinSeverity $it 'Medium' 'The firmware of this PC hands Windows a program to run at every start (Windows Platform Binary Table)' }
         Add-PlFinding $it 'PERS-EARLYBOOT'
         $it.Detail = 'PC makers use this to install their tools even on a clean Windows; it also survives reinstalling Windows. Updating or setting the firmware (a vendor tool option) is how it is switched off.'
@@ -1110,33 +1397,7 @@ function Get-PlHideEarlyBoot {
         $it
     }
     $sb = 'HKLM\SYSTEM\CurrentControlSet\Control\SafeBoot'
-    foreach ($mode in @('Minimal', 'Network')) {
-        foreach ($sub in @(Get-PlRegSubKeyNames -Path ($sb + '\' + $mode))) {
-            if ($sub -match '(?i)\.sys$|^\{') { continue }
-            $sk = 'HKLM\SYSTEM\CurrentControlSet\Services\' + $sub
-            $img = [string](Get-PlRegValue -Path $sk -Name 'ImagePath' -Default '')
-            # A service that svchost.exe hosts names its program in ServiceDll; svchost.exe itself is always the
-            # signed one of Windows, so the DLL is what is judged.
-            $dll = [string](Get-PlRegValue -Path ($sk + '\Parameters') -Name 'ServiceDll' -Default '')
-            if (-not $dll) { $dll = [string](Get-PlRegValue -Path $sk -Name 'ServiceDll' -Default '') }
-            if (-not $img -and -not $dll) { continue }
-            $prog = $img
-            if ($dll) { $prog = $dll }
-            $path = Resolve-PlBarePath (Get-PlExecutablePath -Command $prog)
-            $sig = Get-PlSignatureInfo -Path $path
-            if (@('Windows', 'Microsoft') -contains [string]$sig.Origin) { continue }
-            $it = New-PlInvItem -Kind 'Boot' -Name ('Safe Mode ({0}): {1}' -f $mode, $sub) -Path $path -Command $prog -Location ($sb + '\' + $mode + '\' + $sub)
-            Measure-PlInvItem -Item $it -Persistence
-            if (@('Unsigned', 'Invalid', 'Missing') -contains [string]$it.Origin -or $uw -contains [string]$it.PathClass) {
-                Set-PlInvMinSeverity $it 'High' 'A service of a program that is not signed, or in a folder users can write, also starts in Safe Mode, where security tools do not'
-                Add-PlFinding $it 'PERS-EARLYBOOT'
-            }
-            else { $it.Detail = 'Security programs add their own service to Safe Mode; this one is signed.' }
-            $it.NonDefault = $true
-            [void](Complete-PlInvItem $it)
-            $it
-        }
-    }
+    Get-PlSafeModeServices
     $alt = Read-PlRegState -Path $sb -Name 'AlternateShell'
     if ($alt.Exists -and [string]$alt.Data -notmatch '^(?i)cmd(?:\.exe)?$') {
         $it = New-PlInvItem -Kind 'Boot' -Name 'Safe Mode with Command Prompt shell' -Path (Resolve-PlBarePath (Get-PlExecutablePath -Command ([string]$alt.Data))) -Command ([string]$alt.Data) -Location ($sb + ' [AlternateShell]')
@@ -1246,12 +1507,12 @@ function Get-PlHideEvasion {
         $path = ''
         if ($srv) { $path = Resolve-PlBarePath (Get-PlExecutablePath -Command $srv) }
         $it = New-PlInvItem -Kind 'Defense' -Name ('AMSI provider ' + $clsid) -Path $path -Command $srv -Location ($ap + '\' + $clsid)
-        if ($path) { Measure-PlInvItem -Item $it -Persistence }
+        if ($path) { Measure-PlInvItem -Item $it -Persistence; [void](Add-PlDeniedFile -Path $path -CheckIds @('PERS-EVASION')) }
         if (-not $path) {
             Set-PlInvMinSeverity $it 'Medium' 'An AMSI provider is registered without a DLL'
             Add-PlFinding $it 'PERS-EVASION'
         }
-        elseif (@('Unsigned', 'Invalid', 'Missing') -contains [string]$it.Origin) {
+        elseif (@('Unsigned', 'Untrusted', 'Invalid', 'Missing') -contains [string]$it.Origin) {
             Set-PlInvMinSeverity $it 'High' 'An AMSI provider that is not signed sees every script before it runs, and can let any of them through'
             Add-PlFinding $it 'PERS-EVASION'
         }
@@ -1388,6 +1649,9 @@ function Get-PlHidePipes {
     }
 }
 
+# The most characters of a registry value that are searched for a script: the walk has 30 seconds for all of them.
+$script:PlValueMax = 262144
+
 function Test-PlStoredPayload {
     <#
     .SYNOPSIS
@@ -1395,7 +1659,9 @@ function Test-PlStoredPayload {
         base64 or hex, a script, or a large encoded block.
     .DESCRIPTION
         Returns @{ Sev; Why } or $null. A program is an MZ header with a PE header where it points; a script is
-        text of 256 characters or more that the command-line rules score at 40 or more.
+        text of 256 characters or more that the command-line rules score at 40 or more within 8,192 characters. The
+        first 262,144 characters are searched (before 1.33.0 the first 8,192, so a value that began with other text
+        was passed over); Get-PlHideRegistry says how many values are longer.
     .PARAMETER Data
         The data of the value, as .NET reads it.
     #>
@@ -1414,13 +1680,45 @@ function Test-PlStoredPayload {
     $t = $s.TrimStart()
     if ($t.Length -ge 1024 -and $t -match '^TV[o-r][A-Za-z0-9+/]{200}') { return @{ Sev = 'High'; Why = 'A program is stored in the registry in base64' } }
     if ($t.Length -ge 2048 -and $t -match '^(?:0x)?4[dD]5[aA][0-9A-Fa-f]{400}') { return @{ Sev = 'High'; Why = 'A program is stored in the registry in hexadecimal' } }
-    $probe = $t
-    if ($probe.Length -gt 8192) { $probe = $probe.Substring(0, 8192) }
-    $w = 0
-    foreach ($h in @(Get-PlArgHits -Command $probe)) { $w += [int]$h.w }
-    if ($w -ge 40) { return @{ Sev = 'High'; Why = 'A script of the kind malware uses is stored in the registry' } }
+    foreach ($piece in @(Get-PlTextPieces -Text $t -Size 8192 -Max $script:PlValueMax)) {
+        $w = 0
+        foreach ($h in @(Get-PlArgHits -Command $piece)) { $w += [int]$h.w }
+        if ($w -ge 40) { return @{ Sev = 'High'; Why = 'A script of the kind malware uses is stored in the registry' } }
+    }
     if ($t.Length -ge 65536 -and $t -match '^[A-Za-z0-9+/=\s]{65536}') { return @{ Sev = 'Medium'; Why = 'A large block of base64 text is stored in the registry' } }
     return $null
+}
+
+function New-PlHiddenNameItem {
+    <#
+    .SYNOPSIS
+        Builds the item for a registry key or value whose name regedit cannot show (PERS-REGHIDE).
+    .PARAMETER What
+        Key or Value.
+    .PARAMETER Name
+        The name, as far as this PowerShell can read it.
+    .PARAMETER Parent
+        The key it is in.
+    .PARAMETER Severity
+        High, or Medium when something else could explain it.
+    .PARAMETER Why
+        The reason; the usual one when not given.
+    #>
+    param([string]$What, [string]$Name, [string]$Parent, [string]$Severity = 'High', [string]$Why = '')
+    $label = $Name
+    if (-not $label) { $label = '(no name)' }
+    $at = $Parent + '\' + $label
+    if ($What -eq 'Value') { $at = $Parent + ' [' + $label + ']' }
+    if (-not $Why) { $Why = ('The name of a registry {0} holds a control character, which regedit cannot show' -f $What.ToLowerInvariant()) }
+    $it = New-PlInvItem -Kind 'Registry' -Name ($What + ' ' + $label) -Location $at
+    Set-PlInvMinSeverity $it $Severity $Why
+    Add-PlFinding $it 'PERS-REGHIDE'
+    $it.Detail = 'What it holds cannot be read here, as Windows programs read a name only up to its first NUL. Fileless malware keeps its code or its start command this way. '
+    if ($What -eq 'Key') { $it.Detail += 'RegDelNull of Microsoft Sysinternals finds and deletes such keys.' }
+    else { $it.Detail += 'Regedit cannot delete the value alone; deleting the key it is in removes it with every other value there, so save those first.' }
+    $it.NonDefault = $true
+    [void](Complete-PlInvItem $it)
+    return $it
 }
 
 function Get-PlHideRegistry {
@@ -1430,14 +1728,23 @@ function Get-PlHideRegistry {
         program or a script and names that regedit cannot show (ATT&CK T1027.011, T1112).
     .DESCRIPTION
         HKCU\Software whole; HKLM\SOFTWARE without its Microsoft and Classes keys (whose size would take
-        minutes); the parameters of the services. A name with a control character (a NUL first, as Poweliks
-        did) is hidden from regedit. The walk stops after 30 seconds and says how far it got. A key it cannot
+        minutes); the parameters of the services; since 1.33.0 the Run keys of the computer, and HKCU\Console, where
+        any binary data is flagged: Windows keeps numbers and text there [INFERENCE from the values Windows writes],
+        and ValleyRAT its settings and plug-ins (https://www.malwarebytes.com/blog/scams/2026/02/huorong,
+        https://research.splunk.com/endpoint/ac59298a-8d81-4c02-8c9b-ffdac993891f/).
+        A name with a control character (a NUL first, as Poweliks
+        did) is hidden from regedit. PowerShell 7 reads such a name whole; Windows PowerShell 5.1 reads it up to the
+        NUL, so there it shows as an empty name, as a second one of a name that is there, or as one that Windows
+        lists and cannot open (1.33.0). Neither can read what is behind the name. The walk stops after 30 seconds and says how far it got. A key it cannot
         open is said (1.24.2): without elevation it is noted as unread, which leaves the check unanswered, as
         elevation reads it; elevated, it is a key that administrators may not open, which the check names
         (the Windows 11 test PC has seven, BTHPORT\Parameters\Keys among them). One of the three roots that
         cannot be opened leaves the check unanswered either way, as Windows ships none like that (1.32.0).
     #>
+    $cv = '\Microsoft\Windows\CurrentVersion\'
     $roots = @(
+        @{ Path = 'HKCU\Console'; Skip = @(); Depth = 64; NoBinary = $true }
+        foreach ($sw in @('HKLM\SOFTWARE', 'HKLM\SOFTWARE\WOW6432Node')) { foreach ($run in @('Run', 'RunOnce')) { @{ Path = ($sw + $cv + $run); Skip = @(); Depth = 1 } } }
         @{ Path = 'HKCU\Software'; Skip = @(); Depth = 64 }
         @{ Path = 'HKLM\SOFTWARE'; Skip = @('MICROSOFT', 'CLASSES', 'WOW6432NODE\MICROSOFT', 'WOW6432NODE\CLASSES'); Depth = 64 }
         @{ Path = 'HKLM\SYSTEM\CurrentControlSet\Services'; Skip = @(); Depth = 3 }
@@ -1446,6 +1753,7 @@ function Get-PlHideRegistry {
     $keys = 0
     $ctl = '[\x00-\x1F]'
     $closed = [System.Collections.Generic.List[string]]::new()
+    $long = [System.Collections.Generic.List[string]]::new()
     $payloadKinds = @([Microsoft.Win32.RegistryValueKind]::String, [Microsoft.Win32.RegistryValueKind]::ExpandString, [Microsoft.Win32.RegistryValueKind]::Binary, [Microsoft.Win32.RegistryValueKind]::MultiString)
     foreach ($r in $roots) {
         # A root that denies reading is noted, and the others are walked (1.32.0): before, it ended the walk.
@@ -1453,6 +1761,7 @@ function Get-PlHideRegistry {
         catch { Add-PlRegUnread -Path $r.Path -ErrorRecord $_; continue }
         try {
             if ($null -eq $h.Key) { continue }
+            $noBinary = [bool]$r['NoBinary']
             $stack = [System.Collections.Generic.Stack[object]]::new()
             $stack.Push(@{ Rel = ''; Depth = 0 })
             while ($stack.Count -gt 0) {
@@ -1470,33 +1779,56 @@ function Get-PlHideRegistry {
                         if ($script:Pl.IsAdmin) { $closed.Add($shut) } else { Add-PlRegUnread -Path $shut -ErrorRecord $_ }
                         continue
                     }
-                    if ($null -eq $k) { continue }
+                    if ($null -eq $k) {
+                        # Listed by the key above a moment ago. Gone since, or a name that Windows PowerShell read
+                        # only up to its NUL; a link to a key that is not there looks the same.
+                        $cut = $node.Rel.LastIndexOf('\', [StringComparison]::Ordinal)
+                        $up = $h.Key
+                        if ($cut -ge 0) { $up = $h.Key.OpenSubKey($node.Rel.Substring(0, $cut)) }
+                        if ($null -eq $up) { continue }
+                        $leaf = $node.Rel.Substring($cut + 1)
+                        try { $there = (@($up.GetSubKeyNames()) -contains $leaf) } finally { if ($cut -ge 0) { $up.Close() } }
+                        if (-not $there) { continue }
+                        $above = $r.Path
+                        if ($cut -ge 0) { $above += '\' + $node.Rel.Substring(0, $cut) }
+                        New-PlHiddenNameItem -What 'Key' -Name $leaf -Parent $above -Severity 'Medium' -Why 'Windows lists this registry key and cannot open it by its name: the name goes on after a character that ends it, which hides the key from regedit, or the key is a link to one that is not there'
+                        continue
+                    }
                 }
                 $keys++
                 if (($keys % 500) -eq 0 -and (Test-PlStopRequested)) { if ($node.Rel) { $k.Close() }; return }
                 $full = $r.Path
                 if ($node.Rel) { $full = $r.Path + '\' + $node.Rel }
                 try {
-                    $leaf = $node.Rel
-                    if ($leaf.Contains('\')) { $leaf = $leaf.Substring($leaf.LastIndexOf('\', [StringComparison]::Ordinal) + 1) }
-                    if ($leaf -match $ctl) {
-                        $it = New-PlInvItem -Kind 'Registry' -Name ('Key ' + $leaf) -Location $full
-                        Set-PlInvMinSeverity $it 'High' 'The name of a registry key holds a control character, which regedit cannot show'
-                        Add-PlFinding $it 'PERS-REGHIDE'
-                        $it.NonDefault = $true
-                        [void](Complete-PlInvItem $it)
-                        $it
+                    $names = [string[]]@($k.GetValueNames())
+                    # No key holds a name twice. Windows PowerShell 5.1 reads a name up to its first NUL, so a second one
+                    # that only goes on after the NUL looks like the first (1.33.0). Not a function: a call for each of the
+                    # many thousand keys costs seconds there.
+                    $twice = $null
+                    if ($names.Length -gt 1) {
+                        $set = [System.Collections.Generic.HashSet[string]]::new($names, [StringComparer]::OrdinalIgnoreCase)
+                        if ($set.Count -ne $names.Length) { $set.Clear(); $twice = $set }
                     }
-                    foreach ($vn in @($k.GetValueNames())) {
-                        $kind = $k.GetValueKind($vn)
+                    foreach ($vn in $names) {
+                        # Before its kind is asked for (1.33.0): Windows finds no value of a name with a NUL in it, and
+                        # that error ended the reading of the key.
+                        if ($vn -match $ctl -or ($null -ne $twice -and -not $twice.Add($vn))) { New-PlHiddenNameItem -What 'Value' -Name $vn -Parent $full; continue }
+                        try { $kind = $k.GetValueKind($vn) }
+                        catch {
+                            if (@($k.GetValueNames()) -contains $vn) { New-PlHiddenNameItem -What 'Value' -Name $vn -Parent $full }
+                            continue
+                        }
                         $why = $null
-                        if ($vn -match $ctl) { $why = @{ Sev = 'High'; Why = 'The name of a registry value holds a control character, which regedit cannot show' } }
+                        if ($noBinary -and $kind -eq [Microsoft.Win32.RegistryValueKind]::Binary) {
+                            $why = @{ Sev = 'Medium'; Why = 'Binary data is stored among the settings of the console, where Windows keeps numbers and text; malware (ValleyRAT) keeps its settings and parts of itself there' }
+                        }
                         elseif ($payloadKinds -contains $kind) {
                             # Test-PlStoredPayload finds nothing in a text under 256 characters or binary data under 512
                             # bytes, which is most of what the walk reads: those are not handed to it (1.26.0).
                             $data = $k.GetValue($vn, $null, [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
                             if (($data -is [string] -and $data.Length -ge 256) -or ($data -is [byte[]] -and $data.Length -ge 512) -or $data -is [string[]]) {
                                 $why = Test-PlStoredPayload -Data $data
+                                if ($null -eq $why -and $data -isnot [byte[]] -and (($data -join '').Length -gt $script:PlValueMax)) { $long.Add($full + ' [' + $vn + ']') }
                             }
                         }
                         if ($null -eq $why) { continue }
@@ -1507,13 +1839,21 @@ function Get-PlHideRegistry {
                         Set-PlInvMinSeverity $it $why.Sev $why.Why
                         Add-PlFinding $it 'PERS-REGHIDE'
                         $it.Detail = 'Fileless malware keeps its code in the registry and starts it with a short command elsewhere (a Run value, a task). Look for that command before you remove the value.'
-                        if ($vn -notmatch $ctl) { $it.Actions = @(New-PlRemoveValueAction -Path $full -Name $vn -Type ([string]$kind) -CheckId 'PERS-REGHIDE' -Title ('Remove registry value ' + $label)) }
+                        $it.Actions = @(New-PlRemoveValueAction -Path $full -Name $vn -Type ([string]$kind) -CheckId 'PERS-REGHIDE' -Title ('Remove registry value ' + $label))
                         $it.NonDefault = $true
                         [void](Complete-PlInvItem $it)
                         $it
                     }
                     if ([int]$node.Depth -lt [int]$r.Depth) {
-                        foreach ($sn in @($k.GetSubKeyNames())) {
+                        $names = [string[]]@($k.GetSubKeyNames())
+                        $twice = $null
+                        if ($names.Length -gt 1) {
+                            $set = [System.Collections.Generic.HashSet[string]]::new($names, [StringComparer]::OrdinalIgnoreCase)
+                            if ($set.Count -ne $names.Length) { $set.Clear(); $twice = $set }
+                        }
+                        foreach ($sn in $names) {
+                            # Not walked: opening a name with a NUL opens the key above it, which would be read again.
+                            if (-not $sn -or $sn -match $ctl -or ($null -ne $twice -and -not $twice.Add($sn))) { New-PlHiddenNameItem -What 'Key' -Name $sn -Parent $full; continue }
                             $rel = $sn
                             if ($node.Rel) { $rel = $node.Rel + '\' + $sn }
                             if ($r.Skip -contains $rel.ToUpperInvariant()) { continue }
@@ -1521,11 +1861,22 @@ function Get-PlHideRegistry {
                         }
                     }
                 }
-                catch { Write-PlLog ('Registry walk, {0}: {1}' -f $full, $_.Exception.Message) }
+                catch {
+                    $err = $_
+                    Write-PlLog ('Registry walk, {0}: {1}' -f $full, $err.Exception.Message)
+                    # A key deleted while it was read has nothing more to say; one that is still there was not read
+                    # to its end (1.33.0).
+                    $left = $true
+                    if ($node.Rel) { try { $o = $h.Key.OpenSubKey([string]$node.Rel); $left = ($null -ne $o); if ($left) { $o.Close() } } catch { $left = $true } }
+                    if ($left) { Add-PlRegUnread -Path $full -ErrorRecord $err }
+                }
                 finally { if ($node.Rel) { $k.Close() } }
             }
         }
         finally { Close-PlRegKey -Handle $h }
+    }
+    if ($long.Count -gt 0) {
+        Add-PlInvNote -CheckIds @('PERS-REGHIDE') -Message ('{0} registry value(s) are longer than {1:N0} characters; only that much of each was searched for a script, for example {2}.' -f $long.Count, $script:PlValueMax, (@($long | Select-Object -First 3) -join '; '))
     }
     if ($closed.Count -gt 0) {
         $eg = @($closed | Select-Object -First 3) -join '; '

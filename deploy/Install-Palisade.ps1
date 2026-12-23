@@ -20,7 +20,9 @@
     hands the work to the 64-bit one, so Palisade lands in the 64-bit Program Files either way.
 
     Exit codes: 0 installed; 1 the package lacks a file, a file does not match SHA256SUMS, or the destination
-    is a folder that holds something else (nothing is installed then); 3 not run as an administrator.
+    is a folder that holds something else (nothing is installed then), or the entry in Settings could not be
+    written (the message then says that the files are in place); 3 not run as an administrator. A shortcut that
+    could not be made is a warning: Palisade is installed without it.
 .PARAMETER Destination
     The folder to install to; %ProgramFiles%\Palisade by default. Another folder must be one that only
     administrators can change, because Palisade runs elevated.
@@ -37,6 +39,10 @@ param(
 $ErrorActionPreference = 'Stop'
 # Modules of Windows only: the module folder of a user comes first in this path, and this script runs elevated.
 $env:PSModulePath = $PSHOME + '\Modules;' + [Environment]::GetFolderPath('System') + '\WindowsPowerShell\v1.0\Modules'
+# A user can set these variables too, and this script starts and installs files below them: they are set to what Windows answers.
+$env:SystemRoot = [Environment]::GetFolderPath('Windows')
+$env:windir = $env:SystemRoot
+$env:ProgramFiles = [Environment]::GetFolderPath('ProgramFiles')
 
 function Stop-Install {
     param([int]$Code, [string]$Message)
@@ -147,6 +153,39 @@ function Switch-InstallFolder {
     }
 }
 
+function Get-InstallDate {
+    # Today as Settings > Apps and every other installer write it: yyyyMMdd in the Gregorian calendar. Get-Date
+    # -Format takes the calendar of the user's region, which is another one in Thailand, Saudi Arabia and Iran.
+    return [DateTime]::Now.ToString('yyyyMMdd', [Globalization.CultureInfo]::InvariantCulture)
+}
+
+function Set-StartShortcut {
+    # Makes the Start menu shortcut, or removes it (-Remove). Returns why it could not, or an empty text: the files
+    # and the entry in Settings are in place by then, and Palisade starts without a shortcut too.
+    param([string]$Path, [string]$PowerShell, [string]$Destination, [switch]$Remove)
+    try {
+        if ($Remove) {
+            if (Test-Path -LiteralPath $Path) { Remove-Item -LiteralPath $Path -Force -ErrorAction Stop }
+            return ''
+        }
+        $shell = New-Object -ComObject WScript.Shell
+        $lnk = $shell.CreateShortcut($Path)
+        $lnk.TargetPath = $PowerShell
+        $lnk.Arguments = '-NoProfile -ExecutionPolicy Bypass -File "' + (Join-Path $Destination 'Palisade.ps1') + '"'
+        # Not the installed folder: Windows does not rename or delete the current folder of a running program, so an
+        # open Palisade kept an update and the uninstaller from replacing or removing it.
+        $lnk.WorkingDirectory = [Environment]::GetFolderPath('System')
+        $lnk.IconLocation = (Join-Path $Destination 'Palisade.ico') + ',0'
+        $lnk.Description = 'Palisade: Windows security posture scanner, hardening console and change journal'
+        # The console window starts minimized; the Palisade window is the one to use.
+        $lnk.WindowStyle = 7
+        [void]$lnk.Save()
+        [void][Runtime.InteropServices.Marshal]::ReleaseComObject($shell)
+        return ''
+    }
+    catch { return $_.Exception.Message }
+}
+
 # A 32-bit PowerShell on 64-bit Windows would install under Program Files (x86) and register in the 32-bit
 # view of the registry: start the 64-bit Windows PowerShell with the same parameters instead.
 if ([Environment]::Is64BitOperatingSystem -and -not [Environment]::Is64BitProcess) {
@@ -229,52 +268,42 @@ else {
     try { Switch-InstallFolder -Stage $stage -Destination $Destination -Aside $before }
     catch {
         Remove-Item -LiteralPath $stage -Recurse -Force -ErrorAction SilentlyContinue
-        Stop-Install 1 ($Destination + ' could not be replaced (is a file or a prompt open in it?): ' + $_.Exception.Message + ' Nothing was installed.')
+        Stop-Install 1 ($Destination + ' could not be replaced (is Palisade, a file or a prompt open in it?): ' + $_.Exception.Message + ' Nothing was installed.')
     }
 }
 
-# The Start menu shortcut, for every user. Palisade asks to restart elevated when it is started without.
 $powershell = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
 $installed = Join-Path $Destination 'Palisade.ps1'
-$shortcut = Join-Path ([Environment]::GetFolderPath('CommonPrograms')) 'Palisade.lnk'
-if ($NoShortcut) {
-    if (Test-Path -LiteralPath $shortcut) { Remove-Item -LiteralPath $shortcut -Force }
-}
-else {
-    $shell = New-Object -ComObject WScript.Shell
-    $lnk = $shell.CreateShortcut($shortcut)
-    $lnk.TargetPath = $powershell
-    $lnk.Arguments = '-NoProfile -ExecutionPolicy Bypass -File "' + $installed + '"'
-    $lnk.WorkingDirectory = $Destination
-    $lnk.IconLocation = (Join-Path $Destination 'Palisade.ico') + ',0'
-    $lnk.Description = 'Palisade: Windows security posture scanner, hardening console and change journal'
-    # The console window starts minimized; the Palisade window is the one to use.
-    $lnk.WindowStyle = 7
-    $lnk.Save()
-    [void][Runtime.InteropServices.Marshal]::ReleaseComObject($shell)
-}
 
-# Settings > Apps > Installed apps, with the uninstaller.
+# Settings > Apps > Installed apps, with the uninstaller. Before the shortcut: without this entry nobody could
+# remove what is installed from Settings, and a management tool would not see it.
 $key = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Palisade'
 $uninstall = '"' + $powershell + '" -NoProfile -ExecutionPolicy Bypass -File "' + (Join-Path $Destination 'Uninstall-Palisade.ps1') + '"'
 $bytes = (Get-ChildItem -LiteralPath $Destination -Recurse -File | Measure-Object -Property Length -Sum).Sum
 $size = [int][Math]::Ceiling($bytes / 1024)
-New-Item -Path $key -Force | Out-Null
 $strings = [ordered]@{
     DisplayName          = 'Palisade'
     DisplayVersion       = $version
     Publisher            = 'TRUValue Information Security'
     DisplayIcon          = (Join-Path $Destination 'Palisade.ico')
     InstallLocation      = $Destination
-    InstallDate          = (Get-Date -Format 'yyyyMMdd')
+    InstallDate          = (Get-InstallDate)
     UninstallString      = $uninstall
     QuietUninstallString = $uninstall
     URLInfoAbout         = 'https://github.com/Truvis/AIP-Palisade'
     Contact              = 'truvis.thornton@truv.is'
 }
-foreach ($k in $strings.Keys) { New-ItemProperty -Path $key -Name $k -Value $strings[$k] -PropertyType String -Force | Out-Null }
-foreach ($k in @('NoModify', 'NoRepair')) { New-ItemProperty -Path $key -Name $k -Value 1 -PropertyType DWord -Force | Out-Null }
-New-ItemProperty -Path $key -Name 'EstimatedSize' -Value $size -PropertyType DWord -Force | Out-Null
+try {
+    New-Item -Path $key -Force | Out-Null
+    foreach ($k in $strings.Keys) { New-ItemProperty -Path $key -Name $k -Value $strings[$k] -PropertyType String -Force | Out-Null }
+    foreach ($k in @('NoModify', 'NoRepair')) { New-ItemProperty -Path $key -Name $k -Value 1 -PropertyType DWord -Force | Out-Null }
+    New-ItemProperty -Path $key -Name 'EstimatedSize' -Value $size -PropertyType DWord -Force | Out-Null
+}
+catch { Stop-Install 1 ('Palisade ' + $version + ' is in ' + $Destination + ', but its entry in Settings > Apps could not be written: ' + $_.Exception.Message + ' Run the installer again.') }
+
+# The Start menu shortcut, for every user. Palisade asks to restart elevated when it is started without.
+$shortcut = Join-Path ([Environment]::GetFolderPath('CommonPrograms')) 'Palisade.lnk'
+$noLink = Set-StartShortcut -Path $shortcut -PowerShell $powershell -Destination $Destination -Remove:$NoShortcut
 
 Write-Output ('Palisade ' + $version + ' installed in ' + $Destination)
 $without = ''
@@ -287,7 +316,8 @@ foreach ($f in $signed) {
     Write-Output ('  ' + $f.Name + ' is signed by ' + $who + ': ' + $s.Status + '. Without the signature it matches SHA256SUMS.')
     if ([string]$s.Status -ne 'Valid') { Write-Warning ($f.Name + ': Windows does not trust this signature here (' + $s.Status + '). Where the execution policy is AllSigned, PowerShell will not run the file until the signer is trusted.') }
 }
-if (-not $NoShortcut) { Write-Output '  Start menu: Palisade' }
+if ($noLink) { Write-Warning ('The Start menu shortcut ' + $shortcut + ' could not be made or removed: ' + $noLink + ' Palisade is installed all the same.') }
+elseif (-not $NoShortcut) { Write-Output '  Start menu: Palisade' }
 Write-Output ('  Settings > Apps > Installed apps: Palisade ' + $version)
 Write-Output ('  Start it: powershell.exe -NoProfile -ExecutionPolicy Bypass -File "' + $installed + '"')
 exit 0

@@ -62,6 +62,9 @@ function Invoke-PlScan {
         at its place in the catalog the first of them stopped the scan for most of that. The check of the installed
         updates, which Windows takes a second to list, waits with them. The results are in the order of the catalog
         either way.
+        InventoryErrors of the scan holds what of the inventory could not be read (1.33.0): the name of the
+        collector ($script:PlInvFeeds) and why, as one line of text. It is empty when all of it was read, and when
+        there was no inventory.
     .PARAMETER SkipInventory
         Skip the running and persistence inventory.
     .PARAMETER CheckIds
@@ -118,6 +121,7 @@ function Invoke-PlScan {
     # returns nothing: a part of a scan is not a scan, and the window keeps the last whole one.
     $stopped = $false
     $inv = $null
+    $script:Pl.InvPartErrors = (New-PlMap)
     $some = $PSBoundParameters.ContainsKey('Collectors')
     $runInv = ($firstPost -lt $total)
     if ($some) { $runInv = (@($Collectors | Where-Object { $_ }).Count -gt 0) }
@@ -167,6 +171,7 @@ function Invoke-PlScan {
         IsAdmin   = $script:Pl.IsAdmin
         Results   = $arr
         Inventory = $inv
+        InventoryErrors = $script:Pl.InvPartErrors
         Score     = (Get-PlPostureScore -Results $arr)
     }
     $counts = Get-PlScanCounts -Results $arr

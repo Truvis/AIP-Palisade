@@ -254,13 +254,15 @@ function Test-PlApplies {
         if (-not $os.DomainJoined) { return @{ Applies = $false; Reason = 'Devices joined to a domain or to Microsoft Entra ID only' } }
     }
     if ([bool]$a['defender']) {
-        $av = Get-PlThirdPartyAv
-        if ($av) { return @{ Applies = $false; Reason = "Third-party antivirus is primary ($av); Defender runs passive" } }
-        try {
-            $mode = [string](Get-PlMpStatus).AMRunningMode
+        # What Defender says of itself comes first, as in AV-DEFACTIVE: with the running mode Normal it protects the
+        # PC, and its settings count, whatever else is registered as on (1.33.0).
+        $mode = ''
+        try { $mode = [string](Get-PlMpStatus).AMRunningMode } catch { }
+        if ($mode -ne 'Normal') {
+            $av = Get-PlThirdPartyAv
+            if ($av) { return @{ Applies = $false; Reason = "Third-party antivirus is primary ($av); Defender runs passive" } }
             if ($mode -match '(?i)passive') { return @{ Applies = $false; Reason = "Defender running mode: $mode" } }
         }
-        catch { }
         # A setting that this Defender does not have yet: Defender's platform is updated apart from Windows, and the
         # newer settings (brute-force protection, the network inspection parsers) come with a platform update.
         $gone = @(Get-PlMissingMpPrefs -Check $Check)
@@ -325,16 +327,28 @@ function Get-PlCheckTargets {
         A per-user setting (HKCU) is the setting of the user Palisade reads as HKCU. Since 1.29.0, run elevated, it
         is followed by a copy for each other person signed in (Get-PlOtherUserSids, New-PlUserTargetCopy), so a
         check is judged, and a profile applied, for everyone signed in on the PC.
+        A policy value that decides instead of a local value (field local, 1.33.0) is a target only while it is
+        set: a PC without the policy has nothing there to judge, and Palisade does not add one.
     .PARAMETER Check
         The catalog check, as parsed from the embedded catalog JSON.
     .PARAMETER NoOtherUsers
-        Leave out the copies for other people: for what describes the PC, such as a reference snapshot.
+        Leave out the copies for other people, and keep the policy values that are not set: for what describes the
+        PC, such as a reference snapshot, where a value that appears later has to show.
     #>
     param($Check, [switch]$NoOtherUsers)
     $fn = [string]$Check.targetsFn
     if ($fn) { return @(& $fn) }
     $ts = @(Get-PlList $Check.targets)
     if ($ts.Count -eq 0) { return $ts }
+    if (-not $NoOtherUsers -and @($ts | Where-Object { $null -ne $_.local }).Count -gt 0) {
+        $ts = @(foreach ($t in $ts) {
+                if ($null -ne $t.local) {
+                    # A value that cannot be read stays a target: its row says so.
+                    try { if (-not [bool](Get-PlTargetState $t).Exists) { continue } } catch { }
+                }
+                $t
+            })
+    }
     # A path under HKLM is no setting of a user: most settings are told without a call.
     $users = @(foreach ($t in $ts) { if (-not ([string]$t.path).StartsWith('HKLM\', [StringComparison]::Ordinal) -and (Test-PlUserTarget -Target $t)) { $t } })
     if ($users.Count -eq 0) { return $ts }
@@ -463,6 +477,9 @@ function Set-PlResultStatus {
     $Result.StatusRank = Get-PlStatusRank $Status
 }
 
+# The names of the registry value types in Windows, by the names of .NET that the catalog uses.
+$script:PlRegTypeNames = @{ DWord = 'REG_DWORD'; QWord = 'REG_QWORD'; String = 'REG_SZ'; ExpandString = 'REG_EXPAND_SZ'; MultiString = 'REG_MULTI_SZ'; Binary = 'REG_BINARY' }
+
 function Invoke-PlCheck {
     <#
     .SYNOPSIS
@@ -542,7 +559,14 @@ function Invoke-PlCheck {
                     $offState = Get-PlDesiredState -Target $t -Mode Off
                     if ($null -ne $offState) { $res.CanOff = $true }
                     $row.Status = Test-PlTargetPass -Target $t -State $state
+                    if ($null -ne $tf['policy']) {
+                        $over = Get-PlPolicyOver -Target $t
+                        if ($null -ne $over) { $row.Current = $row.Current + (' (a policy decides instead: ' + (Format-PlState -Target $t -State $over) + ')') }
+                    }
                     if ([string]$row.Status -ne 'Pass' -and [bool](Get-PlField $state 'Exists' $true)) { $unset = $false }
+                    if ([string]$row.Status -ne 'Pass' -and -not (Test-PlRegTypeFits -Target $t -State $state)) {
+                        $row.Current = $row.Current + ' (stored with another type than the ' + $script:PlRegTypeNames[[string](Get-PlField $t 'type' 'DWord')] + ' this setting is, so Windows may not read it)'
+                    }
                     $row.ToRec = ($null -ne $recState -and [string]$row.Status -ne 'Pass')
                     $rr = $tf['recRules']
                     if ($null -ne $rr -and [string]$row.Status -ne 'Pass') {
@@ -606,13 +630,14 @@ function Invoke-PlCheck {
         }
         elseif ($rtFn -and [bool]$cf['runtimeDefault'] -and $null -ne $rows -and $unset -and $res.Status -in @('Warn', 'Fail')) {
             # Windows turns some protections on by default on hardware that qualifies without writing the values
-            # the check reads (Credential Guard on Windows 11 22H2 and later). Not set, and running, is a pass; a
-            # value that is set to something else is not, as it takes effect at the next restart.
+            # the check reads (Credential Guard on Windows 11 22H2 and later); the maker of the PC or a policy that
+            # writes to another key does it as well (memory integrity, LSA protection). Not set, and running, is a
+            # pass; a value that is set to something else is not, as it takes effect at the next restart.
             $rt = & $rtFn -Check $Check
             if ([string](Get-PlField $rt 'Status' '') -eq 'Pass') {
                 Set-PlResultStatus $res 'Pass'
                 $res.Current = 'Not set, and running: on by default'
-                $res.Detail = ($res.Detail + "`r`nRuntime: " + [string](Get-PlField $rt 'Detail' '') + ' The values above are not set: Windows turned it on by default.').Trim()
+                $res.Detail = ($res.Detail + "`r`nRuntime: " + [string](Get-PlField $rt 'Detail' '') + ' What does not pass above is only not set: Windows turned it on by default, or the maker of the PC or a policy did.').Trim()
             }
         }
         if ([bool]$cf['info'] -and ($res.Status -eq 'Pass' -or $res.Status -eq 'Fail')) { Set-PlResultStatus $res 'Info' }
@@ -647,6 +672,39 @@ function New-PlEval {
     if ($Current -and $script:PlHiddenTextRe.IsMatch($Current)) { $Current = ConvertTo-PlVisibleText -Text $Current -KeepLines }
     if ($Detail -and $script:PlHiddenTextRe.IsMatch($Detail)) { $Detail = ConvertTo-PlVisibleText -Text $Detail -KeepLines }
     return @{ Status = $Status; Current = $Current; Detail = $Detail; DefaultState = $DefaultState }
+}
+#endregion
+
+#region ---------------------------------------------------------------- Settings Windows keeps in a second place
+# Named by the field unsetFn of a target (Get-PlEffectiveValue): each returns the value that counts while the policy
+# value of the target is not set, or $null when it does not say.
+
+function Get-PlSmartScreenLocal {
+    <#
+    .SYNOPSIS
+        Returns 0 when "Check apps and files" is off in Windows Security, and $null otherwise.
+    .DESCRIPTION
+        While the policy EnableSmartScreen is not configured, users decide (Microsoft Learn, available SmartScreen
+        settings). Windows Security keeps their choice in SmartScreenEnabled; Off is the only value that switches
+        SmartScreen off (INFERENCE: no Microsoft page names the value).
+    #>
+    $s = Get-PlRegState -Path 'HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer' -Name 'SmartScreenEnabled'
+    if ([bool]$s.Exists -and [string]$s.Data -eq 'Off') { return 0 }
+    return $null
+}
+
+function Get-PlSmbGuestLocal {
+    <#
+    .SYNOPSIS
+        Returns 1 when the SMB client is set to allow insecure guest logons, and $null otherwise.
+    .DESCRIPTION
+        Set-SmbClientConfiguration -EnableInsecureGuestLogons $true turns them on without the policy
+        AllowInsecureGuestAuth. The default of the release and edition (effRules of NET-SMBGUEST) stays the answer
+        when the client does not say that they are on, or cannot be read.
+    #>
+    try { $s = Get-PlSmbState -Side 'Client' -Prop 'EnableInsecureGuestLogons' } catch { return $null }
+    if ([bool](Get-PlField $s 'Exists' $false) -and (ConvertTo-PlBool (Get-PlField $s 'Value'))) { return 1 }
+    return $null
 }
 #endregion
 
@@ -939,6 +997,11 @@ function Test-PlAvProducts {
     <#
     .SYNOPSIS
         Evaluates the antivirus products registered in Security Center.
+    .DESCRIPTION
+        Security Center believes what a product says of itself, and a tool such as defendnot registers a product
+        that does not exist, which makes Windows switch Defender off. A product of another maker that reports itself
+        on is therefore asked for its program (Get-PlAvProgramProblem, 1.33.0): without one of its own the check
+        warns.
     .PARAMETER Check
         The catalog check, as parsed from the embedded catalog JSON.
     .PARAMETER Inventory
@@ -949,6 +1012,7 @@ function Test-PlAvProducts {
     catch { return (New-PlEval 'Info' 'Security Center is not available (server SKU or service stopped)') }
     if ($prods.Count -eq 0) { return (New-PlEval 'Fail' 'No antivirus product is registered with Security Center') }
     $lines = [System.Collections.Generic.List[string]]::new()
+    $doubt = [System.Collections.Generic.List[string]]::new()
     $good = $false; $on = $false
     foreach ($p in $prods) {
         $hex = '{0:X6}' -f [int]$p.productState
@@ -959,11 +1023,43 @@ function Test-PlAvProducts {
         $a = 'off'; if ($isOn) { $a = 'on' }
         $b = 'out of date'; if ($fresh) { $b = 'up to date' }
         $lines.Add(('{0}: {1}, {2} (productState 0x{3})' -f $p.displayName, $a, $b, $hex))
+        if ($isOn -and [string]$p.displayName -notmatch '(?i)windows defender|microsoft defender') {
+            $why = Get-PlAvProgramProblem -Path ([string](Get-PlField $p 'pathToSignedProductExe' ''))
+            if ($why) { $doubt.Add(('{0}: {1}' -f $p.displayName, $why)) }
+        }
     }
     $cur = $lines -join '; '
+    if ($doubt.Count -gt 0) {
+        return (New-PlEval 'Warn' ('Registered as on, without a program of its own: ' + $cur) (($doubt -join "`r`n") + "`r`nMalware registers an antivirus that does not exist so that Windows switches Defender off; what is left of an antivirus that was removed looks the same. Remove or repair the product, and check that Defender is on."))
+    }
     if ($good) { return (New-PlEval 'Pass' $cur) }
     if ($on) { return (New-PlEval 'Warn' $cur 'An AV product is on but reports out-of-date definitions.') }
     return (New-PlEval 'Fail' $cur 'No registered AV product reports real-time protection on.')
+}
+
+function Get-PlAvProgramProblem {
+    <#
+    .SYNOPSIS
+        Says what is wrong with the program a registered antivirus names as its own, or returns ''.
+    .DESCRIPTION
+        INFERENCE: Microsoft does not document pathToSignedProductExe of the WMI class AntiVirusProduct. Products
+        write the full path of a program of theirs there. A program that is not there, is not signed, or is part of
+        Windows is no program of an antivirus maker. A name without a drive path, and a file that cannot be read or
+        verified, is no evidence of anything and is not reported.
+    .PARAMETER Path
+        What the product names.
+    #>
+    param([string]$Path)
+    $x = (Expand-PlEnv $Path).Trim().Trim('"')
+    if ($x -notmatch '^[A-Za-z]:\\') { return '' }
+    $shown = ConvertTo-PlVisibleText -Text $x
+    $sig = Get-PlSignatureInfo -Path $x
+    if ($sig.Origin -eq 'Missing') { return ('its program is not there: ' + $shown) }
+    if ($sig.Origin -eq 'Unsigned') { return ('its program is not signed: ' + $shown) }
+    if ($sig.Origin -eq 'Invalid') { return ('the signature of its program is not valid: ' + $shown) }
+    # In the Windows folder only: Microsoft also signs components of antivirus makers, with a name that starts alike.
+    if ($sig.Origin -eq 'Windows' -and (Get-PlPathClass -Path $x) -in @('System', 'Windows')) { return ('its program is part of Windows: ' + $shown) }
+    return ''
 }
 
 function Test-PlDefenderActive {
@@ -1079,6 +1175,10 @@ function Test-PlDefenderExclusions {
     <#
     .SYNOPSIS
         Evaluates Defender exclusions for broad or suspicious entries.
+    .DESCRIPTION
+        A policy can hide the exclusions from administrators (HideExclusionsFromLocalAdmins, part of the Microsoft
+        baseline as MSB-11059). They still apply, and Get-MpPreference answers "N/A: ..." in their place. A list
+        that was not shown is no empty list, so the check then warns instead of passing (1.33.0).
     .PARAMETER Check
         The catalog check, as parsed from the embedded catalog JSON.
     .PARAMETER Inventory
@@ -1089,6 +1189,7 @@ function Test-PlDefenderExclusions {
     $rules = Get-PlRules
     $found = [System.Collections.Generic.List[string]]::new()
     $high = $false
+    $hidden = $false
     $riskyExt = @('exe', 'dll', 'ps1', 'psm1', 'bat', 'cmd', 'vbs', 'vbe', 'js', 'jse', 'hta', 'scr', 'msi', 'lnk', 'iso', 'img', 'zip', 'rar', '7z', 'wsf', 'sys')
     # 1.21.0: the exclusions of attack surface reduction (all rules, and per rule), the programs allowed through
     # controlled folder access, and the exclusions of brute-force and remote encryption protection.
@@ -1099,7 +1200,8 @@ function Test-PlDefenderExclusions {
         if ($p.PSObject.Properties.Name -notcontains $prop) { continue }
         foreach ($v in @(Get-PlList $p.$prop)) {
             $s = [string]$v
-            if (-not $s -or $s -match '^N/A') { continue }
+            if (-not $s) { continue }
+            if ($s -match '^N/A') { $hidden = $true; continue }
             $sev = 'Review'
             if ($pathProps -contains $prop) {
                 $x = Expand-PlEnv $s
@@ -1118,9 +1220,13 @@ function Test-PlDefenderExclusions {
             $found.Add(('[{0}] {1}: {2}' -f $sev, $prop, $s))
         }
     }
+    if ($hidden) {
+        $found.Add('Defender does not show its exclusions on this PC: a policy hides them from administrators, and exclusions that are set still apply. Look at the policy that sets them (Group Policy, Intune), or ask Defender about one path: MpCmdRun.exe -CheckExclusion -Path <path>.')
+        if (-not $high) { return (New-PlEval 'Warn' 'Not checked: the exclusions are hidden from administrators' ($found -join "`r`n")) }
+    }
     if ($found.Count -eq 0) { return (New-PlEval 'Pass' 'No exclusions' '' 'Default') }
     $st = 'Warn'; if ($high) { $st = 'Fail' }
-    return (New-PlEval $st ('{0} exclusion(s)' -f $found.Count) ($found -join "`r`n") 'Changed')
+    return (New-PlEval $st ('{0} exclusion(s)' -f ($found.Count - [int]$hidden)) ($found -join "`r`n") 'Changed')
 }
 
 function Test-PlThreatActions {
@@ -1940,6 +2046,8 @@ function Test-PlPathAcl {
         signed-in user may make one, so the entry an uninstalled program left behind (C:\OldTool\bin) gives a
         standard user a folder of their own in the search order of privileged programs. Since 1.32.0 such an entry
         fails the check; before, it was counted among the folders checked.
+        A folder on another computer is named and not opened (Test-PlOnDisk, 1.33.0): who may write there is decided on
+        that computer.
     .PARAMETER Check
         The catalog check, as parsed from the embedded catalog JSON.
     .PARAMETER Inventory
@@ -1955,16 +2063,19 @@ function Test-PlPathAcl {
     $bad = [System.Collections.Generic.List[string]]::new()
     $make = [System.Collections.Generic.List[string]]::new()
     $gone = [System.Collections.Generic.List[string]]::new()
+    $away = [System.Collections.Generic.List[string]]::new()
     foreach ($d in $dirs) {
+        if (Test-PlNetworkPath -Path $d) { $away.Add($d + '  (on another computer; it was not opened, so who can write to it is not known)'); continue }
         if (Test-PlOnDisk -Path $d -Container) { if (Test-PlUserWritable -Path $d -Directory) { $bad.Add($d) }; continue }
         $up = Get-PlNearestFolder -Path $d
         # Without -Directory the test counts the right to create folders too, which is what is needed here.
         if ($up -and (Test-PlUserWritable -Path $up)) { $make.Add($d + '  (does not exist; standard users can create it in ' + $up + ')') }
         else { $gone.Add($d + '  (does not exist)') }
     }
-    $lines = @($bad) + @($make) + @($gone)
+    $lines = @($bad) + @($make) + @($away) + @($gone)
     if ($bad.Count -eq 0 -and $make.Count -eq 0) {
-        $cur = '{0} machine PATH folders checked; none user-writable' -f ($dirs.Count - $gone.Count)
+        $cur = '{0} machine PATH folders checked; none user-writable' -f ($dirs.Count - $gone.Count - $away.Count)
+        if ($away.Count -gt 0) { $cur += '; {0} more on another computer, not checked' -f $away.Count }
         if ($gone.Count -gt 0) { $cur += '; {0} more do not exist' -f $gone.Count }
         return (New-PlEval 'Pass' $cur ($lines -join "`r`n"))
     }
@@ -2426,6 +2537,10 @@ function Test-PlSecureBootCerts {
     <#
     .SYNOPSIS
         Evaluates whether Secure Boot trusts Microsoft's 2023 certificates.
+    .DESCRIPTION
+        UEFICA2023Status decides: Windows sets it to Updated once all new keys and the new boot manager are in
+        place. WindowsUEFICA2023Capable is shown and does not decide that: KB5068202 says it is for reference only
+        and not to be used for the status (1.33.0).
     .PARAMETER Check
         The catalog check, as parsed from the embedded catalog JSON.
     .PARAMETER Inventory
@@ -2448,8 +2563,8 @@ function Test-PlSecureBootCerts {
         ('AvailableUpdates: ' + $(if ($null -ne $avail) { '0x{0:X}' -f [long]$avail } else { '(not set)' }))
     ) -join "`r`n"
     if ($null -ne $err -and [long]$err -ne 0) { return (New-PlEval 'Fail' ('Certificate update failed (error {0})' -f $err) $detail) }
-    if ($status -eq 'Updated' -and $capN -eq 2) { return (New-PlEval 'Pass' 'Updated to the 2023 certificates' $detail) }
-    if ($status -eq 'InProgress' -or $capN -eq 1) { return (New-PlEval 'Warn' 'Update in progress (restart(s) pending, or boot manager not yet 2023-signed)' $detail) }
+    if ($status -eq 'Updated') { return (New-PlEval 'Pass' 'Updated to the 2023 certificates' $detail) }
+    if ($status -eq 'InProgress' -or $capN -ge 1) { return (New-PlEval 'Warn' 'Update in progress (restart(s) pending, or boot manager not yet 2023-signed)' $detail) }
     return (New-PlEval 'Fail' 'Still on the 2011 certificate chain (expired June/October 2026)' $detail)
 }
 
@@ -2749,7 +2864,7 @@ function Test-PlJournalDrift {
         if ($w) { $weaker.Add($line + '. Lowers protection.') } else { $other.Add($line + '.') }
     }
     $notes = [System.Collections.Generic.List[string]]::new()
-    if (-not $j.OwnerTrusted) { $notes.Add('The journal file is not owned by Administrators or SYSTEM, so its entries were not compared.') }
+    if (-not $j.OwnerTrusted) { $notes.Add(('The entries of the journal were not compared, because ' + [string](Get-PlField $j 'Doubt' 'the file is not owned by Administrators or SYSTEM') + '.')) }
     elseif (-not $j.ChainOk) { $notes.Add(('The journal fails its integrity check from line {0} on; settings whose latest entry comes after it were not compared.' -f $j.FirstBadLine)) }
     if ($untrusted -gt 0) { $notes.Add(('{0} setting(s) not compared: their latest entry fails the integrity check.' -f $untrusted)) }
     if ($unread -gt 0) { $notes.Add(('{0} setting(s) could not be read now.' -f $unread)) }

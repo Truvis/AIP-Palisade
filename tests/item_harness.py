@@ -482,9 +482,9 @@ RANK = {'Fail': 1, 'Error': 2, 'Warn': 3, 'NeedsAdmin': 4, 'Info': 5, 'Pass': 6,
 
 def resolve_type(t, before, desired):
     """Resolve-PlDesiredType."""
-    if (before is not None and desired is not None and t.get('inferType') and bool(ch.f(before, 'Exists', False))
-            and bool(ch.f(desired, 'Exists', False)) and ch.ps_str(ch.f(before, 'Type')) in ('DWord', 'String', 'ExpandString', 'QWord')):
-        return {'Exists': True, 'Type': ch.ps_str(before['Type']), 'Data': desired['Data']}
+    if (before is not None and desired is not None and t['kind'] == 'Registry' and bool(ch.f(before, 'Exists', False))
+            and bool(ch.f(desired, 'Exists', False)) and before.get('Type') == 'ExpandString' and desired.get('Type') == 'String'):
+        return {'Exists': True, 'Type': 'ExpandString', 'Data': desired['Data']}
     return desired
 
 
@@ -505,6 +505,21 @@ def show(state):
     if state is None:
         return ''
     return json.dumps(state, sort_keys=True, separators=(',', ':'))
+
+
+def judged_targets(check, states):
+    """Get-PlCheckTargets with the states: a policy value that decides instead of a local one (field local) is a
+    target only while it is set."""
+    return [(t, s) for t, s in zip(ch.check_targets(check), states) if not (t.get('local') and not bool(ch.f(s, 'Exists', False)))]
+
+
+def judge(t, state, os, check, states):
+    """Test-PlTargetPass with Get-PlPolicyOver: a policy that is set and right makes the local value pass."""
+    if t.get('policy'):
+        for p, s in judged_targets(check, states):
+            if p.get('local') and (p['path'], p['name']) == (t['policy']['path'], t['policy']['name']) and ch.target_pass(p, s, os, ch.FNS) == 'Pass':
+                return 'Pass'
+    return ch.target_pass(t, state, os, ch.FNS)
 
 
 def build_row(check, os, states, is_admin=True, runtime='Pass'):
@@ -528,7 +543,7 @@ def build_row(check, os, states, is_admin=True, runtime='Pass'):
         changed = unknown = False
         unset = True
         rows = []
-        for t, state in zip(targets, states):
+        for t, state in judged_targets(check, states):
             row = {'Key': ch.label(t), 'Kind': t['kind'], 'Location': ch.label(t), 'Current': show(state), 'Recommended': '', 'Default': '',
                    'Off': '', 'Status': 'Error', 'DefaultState': 'Unknown', 'Readonly': bool(t.get('readonly', False)),
                    'ToRec': False, 'ToDef': False, 'ToOff': False, 'DefStatus': '', 'OffStatus': ''}
@@ -545,7 +560,7 @@ def build_row(check, os, states, is_admin=True, runtime='Pass'):
             off = ch.desired_state(t, 'Off', os)
             if off is not None:
                 res['CanOff'] = True
-            row['Status'] = ch.target_pass(t, state, os, ch.FNS)
+            row['Status'] = judge(t, state, os, check, states)
             if row['Status'] != 'Pass' and bool(ch.f(state, 'Exists', True)):
                 unset = False
             row['ToRec'] = rec is not None and row['Status'] != 'Pass'
@@ -596,7 +611,7 @@ def plan_count(check, os, states, mode):
     if not ch.applies(check, os):
         return 0
     n = 0
-    for t, before in zip(ch.check_targets(check), states):
+    for t, before in judged_targets(check, states):
         if t.get('readonly'):
             continue
         desired = ch.desired_state(t, mode, os)
@@ -607,7 +622,7 @@ def plan_count(check, os, states, mode):
             continue
         if before is not None:
             if mode == 'Recommended':
-                if ch.target_pass(t, before, os, ch.FNS) == 'Pass':
+                if judge(t, before, os, check, states) == 'Pass':
                     continue
             elif ch.state_equal(t, before, desired):
                 continue
@@ -661,6 +676,10 @@ def worlds(check, os):
     out['explicit'] = explicit
     if len(targets) > 1:
         out['mixed'] = [out['rec'][0]] + stock[1:]
+    if any(t.get('local') for t in targets):
+        # A policy that is set and wrong over a local value that is right: Windows follows the policy.
+        out['policy'] = [{'Exists': True, 'KeyExists': True, 'Type': t['type'], 'Data': 1 if t['rec'] == 0 else 0} if t.get('local') else s
+                         for t, s in zip(targets, out['rec'])]
     return out
 
 
@@ -734,7 +753,7 @@ def apply_mode(check, os, states, mode):
     out = []
     for t, before in zip(ch.check_targets(check), states):
         desired = None if t.get('readonly') else ch.desired_state(t, mode, os)
-        if desired is None:
+        if desired is None or (t.get('local') and not bool(ch.f(before, 'Exists', False))):
             out.append(before)
             continue
         desired = resolve_type(t, before, desired)
@@ -743,7 +762,7 @@ def apply_mode(check, os, states, mode):
             continue
         if before is not None:
             if mode == 'Recommended':
-                if ch.target_pass(t, before, os, ch.FNS) == 'Pass':
+                if judge(t, before, os, check, states) == 'Pass':
                     out.append(before)
                     continue
             elif ch.state_equal(t, before, desired):

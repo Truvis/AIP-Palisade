@@ -12,16 +12,20 @@
                ends in an error. The checks and findings that changed are listed.
       Links    the data folder as a link to somebody else's folder, its permissions, and a Startup folder that is a
                link to System32.
+      Report   a report in the data folder, which a standard user, who stands for a browser, may read once it is
+               opened and not before, and the next start, which closes the folder again.
       Install  the version before, this one over it, this one from its installed folder, an upgrade while a file is
-               open, a destination that is a link, and the uninstaller.
+               open, a destination that is a link, a shortcut that cannot be made, a variable of the user that names
+               another Program Files, and the uninstaller: alone, while a file of the install is open, and while a
+               program runs in its folder.
       Suites   every Pester suite but Combinations, which asks nothing of Windows. Only with -StandardUser: the jobs
                of the workflow run them all as an administrator.
 .PARAMETER Part
-    Scan, Links, Install or Suites.
+    Scan, Links, Report, Install or Suites.
 .PARAMETER Now
     The folder tools/make_package.py wrote the package of this version to.
 .PARAMETER Before
-    The same for the version to compare with. Not needed for Links.
+    The same for the version to compare with. Not needed for Links and Report.
 .PARAMETER Work
     A folder for the results; it is made. With -StandardUser it also holds the copies that user runs, so it is one
     outside the folders of the administrator.
@@ -32,7 +36,7 @@
     With -StandardUser, the PowerShell to run the part in, powershell or pwsh.
 #>
 param(
-    [Parameter(Mandatory = $true)][ValidateSet('Scan', 'Links', 'Install', 'Suites')][string]$Part,
+    [Parameter(Mandatory = $true)][ValidateSet('Scan', 'Links', 'Report', 'Install', 'Suites')][string]$Part,
     [string]$Now = '',
     [string]$Before = '',
     [Parameter(Mandatory = $true)][string]$Work,
@@ -121,13 +125,35 @@ function Test-Link {
     return (([int][IO.File]::GetAttributes($Path) -band [int][IO.FileAttributes]::ReparsePoint) -ne 0)
 }
 
+function Read-ScanLog {
+    # The lines of the logs of today, from both places: an elevated scan writes to ProgramData, another one to the profile.
+    foreach ($d in @($env:ProgramData, $env:LOCALAPPDATA)) {
+        if (-not $d) { continue }
+        foreach ($f in @(Get-ChildItem -Path (Join-Path $d 'Palisade\Logs\palisade-*.log') -ErrorAction SilentlyContinue | Sort-Object -Property Name)) { [IO.File]::ReadAllLines($f.FullName) }
+    }
+}
+
+function Get-PartTimes {
+    # How many seconds each part of the inventory took, and each hiding place that took two or more, by its log.
+    param([string[]]$Lines)
+    $times = [ordered]@{}
+    foreach ($l in @($Lines)) {
+        if ($l -match '\] Inventory (\w+): done in ([\d.,]+)s$' -or $l -match '\] Hiding places, ([^:]+): ([\d.,]+)s$') {
+            $times[$Matches[1]] = [double]::Parse($Matches[2].Replace(',', '.'), [Globalization.CultureInfo]::InvariantCulture)
+        }
+    }
+    return $times
+}
+
 function Invoke-Scan {
-    # A full scan with one version; returns its JSON report and how many seconds it took.
+    # A full scan with one version; returns its JSON report, how many seconds it took, and how long its parts took.
     param([string]$Package, [string]$Out)
     New-Item -ItemType Directory -Path $Out -Force | Out-Null
+    $had = @(Read-ScanLog).Count
     $sw = [Diagnostics.Stopwatch]::StartNew()
     $r = Invoke-Script -File (Join-Path $Package 'Palisade.ps1') -Arguments @('-NoGui', '-ReportFormat', 'Html,Markdown,Text,Csv,Json', '-OutputPath', ('"' + $Out + '"'))
     $seconds = [int]$sw.Elapsed.TotalSeconds
+    $parts = Get-PartTimes -Lines @(Read-ScanLog | Select-Object -Skip $had)
     $name = Split-Path -Leaf $Package
     Test-That ('the scan of {0} ends with exit code 0 ({1} s)' -f $name, $seconds) ($r.Code -eq 0) ('exit code ' + $r.Code)
     $have = @(Get-ChildItem -LiteralPath $Out -File | Where-Object { $_.Length -gt 0 } | ForEach-Object { $_.Extension })
@@ -135,7 +161,7 @@ function Invoke-Scan {
     Test-That ($name + ' writes its report in all five formats') ($lack.Count -eq 0) ('missing: ' + ($lack -join ', '))
     $json = @(Get-ChildItem -LiteralPath $Out -File -Filter '*.json')
     if ($json.Count -eq 0) { return $null }
-    return [pscustomobject]@{ Report = (ConvertFrom-Json -InputObject ([IO.File]::ReadAllText($json[0].FullName))); Seconds = $seconds }
+    return [pscustomobject]@{ Report = (ConvertFrom-Json -InputObject ([IO.File]::ReadAllText($json[0].FullName))); Seconds = $seconds; Parts = $parts }
 }
 
 function Compare-Scan {
@@ -175,6 +201,7 @@ function Test-Scan {
     Test-That 'no check that had an answer now ends in an error' ($broke.Count -eq 0) ($broke -join "`n")
     Add-Line ''
     Add-Line ('Scan time: {0} s before, {1} s now. Status: {2}.' -f $again.Seconds, $is.Seconds, (@($is.Report.results | Group-Object -Property Status | Sort-Object -Property Name | ForEach-Object { $_.Name + ' ' + $_.Count }) -join ', '))
+    Add-Line ('Seconds for each part, before and now: ' + (@(foreach ($k in $is.Parts.Keys) { $was = '-'; if ($again.Parts.Contains($k)) { $was = '{0:N1}' -f $again.Parts[$k] }; '{0} {1} and {2:N1}' -f $k, $was, $is.Parts[$k] }) -join '; '))
     foreach ($r in @($is.Report.results | Where-Object { [string]$_.Status -eq 'Error' })) { Add-Line ('- error in {0}: {1}' -f $r.Id, (([string]$r.Detail) -replace '[\r\n]+', ' ')) }
     if ($changed.Count -eq 0) { Add-Line 'Every check and every finding is the same as before the change.' }
     foreach ($c in $changed) { Add-Line ('- changed: ' + ($c.Text -replace '[\r\n]+', ' ')) }
@@ -186,24 +213,31 @@ function Test-Suites {
     Test-That 'the suites pass' ($r.Code -eq 0) ('exit code ' + $r.Code)
 }
 
-function Start-AsStandardUser {
-    # Makes a standard user and runs this part as that user, from copies the user can read.
-    foreach ($x in @(@($Before, 'before'), @($Now, 'now'))) { if ($x[0]) { Copy-Item -LiteralPath $x[0] -Destination (Join-Path $Work $x[1]) -Recurse } }
-    $repo = Join-Path $Work 'repo'
-    Copy-Item -LiteralPath (Split-Path -Parent $PSScriptRoot) -Destination $repo -Recurse
+function New-StandardUser {
+    # Makes a standard user with a password nobody has to know, and returns its name, SID and credential.
     $b = New-Object byte[] 24
     $rng = [Security.Cryptography.RandomNumberGenerator]::Create()
     try { $rng.GetBytes($b) } finally { $rng.Dispose() }
     $password = ConvertTo-SecureString -String ([Convert]::ToBase64String($b) + 'aA1!') -AsPlainText -Force
     $name = 'standard' + (Get-Random -Maximum 100000)
-    New-LocalUser -Name $name -Password $password | Out-Null
+    $u = New-LocalUser -Name $name -Password $password
     Add-LocalGroupMember -SID 'S-1-5-32-545' -Member $name
+    return [pscustomobject]@{ Name = $name; Sid = [string]$u.SID.Value; Credential = (New-Object Management.Automation.PSCredential(($env:COMPUTERNAME + '\' + $name), $password)) }
+}
+
+function Start-AsStandardUser {
+    # Makes a standard user and runs this part as that user, from copies the user can read.
+    foreach ($x in @(@($Before, 'before'), @($Now, 'now'))) { if ($x[0]) { Copy-Item -LiteralPath $x[0] -Destination (Join-Path $Work $x[1]) -Recurse } }
+    $repo = Join-Path $Work 'repo'
+    Copy-Item -LiteralPath (Split-Path -Parent $PSScriptRoot) -Destination $repo -Recurse
+    $user = New-StandardUser
+    $name = $user.Name
     & "$env:SystemRoot\System32\icacls.exe" $Work /grant ($name + ':(OI)(CI)M') /T /Q | Out-Null
     if ($LASTEXITCODE -ne 0) { throw ('icacls ended with ' + $LASTEXITCODE) }
     $list = '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "{0}\tools\ci_windows.ps1" -Part {1} -StandardUser -Work "{2}"' -f $repo, $Part, $Work
     if ($Part -eq 'Scan') { $list += ' -Before "{0}\before" -Now "{0}\now"' -f $Work }
     $out = Join-Path $Work 'user.out.txt'; $err = Join-Path $Work 'user.err.txt'
-    $p = Start-Process -FilePath (Get-Command -Name $UserShell -CommandType Application | Select-Object -First 1).Source -ArgumentList $list -WorkingDirectory $Work -PassThru -LoadUserProfile -RedirectStandardOutput $out -RedirectStandardError $err -Credential (New-Object Management.Automation.PSCredential(($env:COMPUTERNAME + '\' + $name), $password))
+    $p = Start-Process -FilePath (Get-Command -Name $UserShell -CommandType Application | Select-Object -First 1).Source -ArgumentList $list -WorkingDirectory $Work -PassThru -LoadUserProfile -RedirectStandardOutput $out -RedirectStandardError $err -Credential $user.Credential
     $null = $p.Handle
     $p.WaitForExit()
     Write-Host ([IO.File]::ReadAllText($out) + [IO.File]::ReadAllText($err))
@@ -260,6 +294,62 @@ function Test-Links {
     else { Add-Line '- not tested: no alias of a Store app on this machine' }
 }
 
+function Test-Report {
+    # A report in the data folder and the person who has to read it. A browser runs without administrator rights, with
+    # the access of a standard user, so a standard user stands for it here.
+    . (Join-Path (Get-PackageFolder $Now) 'Palisade.ps1') -EngineOnly
+    Initialize-PlState
+    Initialize-PlDataDir
+    $user = New-StandardUser
+    $place = Join-Path $Work 'reader'
+    New-Item -ItemType Directory -Path $place -Force | Out-Null
+    & "$env:SystemRoot\System32\icacls.exe" $place /grant ($user.Name + ':(OI)(CI)M') /Q | Out-Null
+    $child = Join-Path $place 'read.ps1'
+    [IO.File]::WriteAllText($child, @'
+param([string]$File, [string]$Out)
+$can = @()
+try { if ([IO.File]::ReadAllText($File).Contains('REPORT-FOR-THE-READER')) { $can += 'read' } } catch { }
+try { $s = [IO.File]::Open($File, 'Open', 'Write', 'ReadWrite'); $s.Dispose(); $can += 'write' } catch { }
+try { $null = [IO.Directory]::GetFiles([IO.Path]::GetDirectoryName($File)); $can += 'list' } catch { }
+try { [IO.File]::WriteAllText(([IO.Path]::GetDirectoryName($File) + '\new.txt'), 'x'); $can += 'create' } catch { }
+[IO.File]::WriteAllText($Out, ('can: ' + ($can -join ',')))
+'@)
+    $try = {
+        param([string]$File)
+        $out = Join-Path $place ([guid]::NewGuid().ToString('N') + '.txt')
+        $p = Start-Process -FilePath "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -WorkingDirectory $place -Credential $user.Credential -LoadUserProfile -PassThru -ArgumentList ('-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "{0}" "{1}" "{2}"' -f $child, $File, $out)
+        $null = $p.Handle
+        if (-not $p.WaitForExit(60000)) { $p.Kill(); return 'no answer in a minute' }
+        if (Test-Path -LiteralPath $out) { return [IO.File]::ReadAllText($out) }
+        return ('exit code ' + $p.ExitCode)
+    }
+    $report = Join-Path $script:Pl.ReportDir 'changes-20260102-030405-abcdef12.html'
+    $other = Join-Path $script:Pl.ReportDir 'changes-20260102-030406-abcdef13.html'
+    foreach ($f in @($report, $other)) { New-PlChangeReport -Records @() -Path $f -Title 'REPORT-FOR-THE-READER' }
+    $a = & $try $report
+    Test-That 'a report is closed to a program without administrator rights' ($a -ceq 'can: ') $a
+    Grant-PlFileRead -Path $report -Sids @($user.Sid)
+    $a = & $try $report
+    Test-That 'a report that is opened can be read, and not changed, and its folder stays closed' ($a -ceq 'can: read') $a
+    $a = & $try $other
+    Test-That 'the report next to it stays closed' ($a -ceq 'can: ') $a
+
+    # What "Continue" in File Explorer does: Full Control for the account, on the folder and what is in it.
+    $data = [string]$script:Pl.DataDir
+    [IO.File]::WriteAllText([string]$script:Pl.JournalPath, '')
+    foreach ($x in @($data, [string]$script:Pl.ReportDir, $other)) { & "$env:SystemRoot\System32\icacls.exe" $x /grant $(if ($x -eq $other) { $user.Name + ':F' } else { $user.Name + ':(OI)(CI)F' }) /Q | Out-Null }
+    $a = & $try $other
+    Test-That 'the test opens the folder as File Explorer does' ($a -ceq 'can: read,write,list,create') $a
+    Remove-Item -LiteralPath (Join-Path $script:Pl.ReportDir 'new.txt') -Force -ErrorAction SilentlyContinue
+    $script:Pl.StartupNotes.Clear()
+    Initialize-PlDataDir
+    foreach ($f in @($report, $other)) { $a = & $try $f; Test-That ('the next start closes it again: ' + (Split-Path -Leaf $f)) ($a -ceq 'can: ') $a }
+    $w = @(Get-Writer -Path $data)
+    Test-That 'only administrators can change the data folder after that' ($w.Count -eq 0) ($w -join "`n")
+    Test-That 'and the log says who could' (@($script:Pl.StartupNotes | Where-Object { $_ -like ('*' + $user.Name + '*could change the files*') }).Count -eq 1) ($script:Pl.StartupNotes -join "`n")
+    Remove-Item -LiteralPath $report, $other -Force
+}
+
 function Test-Installed {
     # What has to hold after every install: the files of the package, all of them and no other, and who may change them.
     param([string]$When, [string]$Folder, [string]$Package)
@@ -288,6 +378,33 @@ function Test-Install {
     Test-Installed -When 'after the upgrade' -Folder $folder -Package $new
     Test-That 'Settings names this version' ([string](Get-ItemProperty -LiteralPath $key).DisplayVersion -eq $version)
     Test-That 'the shortcut is there' (Test-Path -LiteralPath $link)
+    # The day by the calendar every other installer uses; the test may run over midnight.
+    $day = [string](Get-ItemProperty -LiteralPath $key).InstallDate
+    $days = @(@(0, -1) | ForEach-Object { [DateTime]::Now.AddDays($_).ToString('yyyyMMdd', [Globalization.CultureInfo]::InvariantCulture) })
+    Test-That 'Settings has the day of the install' ($days -contains $day) $day
+    $system = [Environment]::GetFolderPath('System')
+    $powershell = Join-Path $system 'WindowsPowerShell\v1.0\powershell.exe'
+    if (Test-Path -LiteralPath $link) {
+        $lnk = (New-Object -ComObject WScript.Shell).CreateShortcut($link)
+        Test-That 'the shortcut starts the Windows PowerShell of this PC' ($lnk.TargetPath -eq $powershell) $lnk.TargetPath
+        Test-That 'the shortcut does not start in the installed folder' ($lnk.WorkingDirectory -eq $system) $lnk.WorkingDirectory
+    }
+
+    # A variable the user can set does not say where Program Files is.
+    $programs = $env:ProgramFiles; $other = Join-Path $Work 'other'
+    try { $env:ProgramFiles = $other; $r = Invoke-Script -File (Join-Path $new 'Install-Palisade.ps1') -Folder $new }
+    finally { $env:ProgramFiles = $programs }
+    Test-That 'the installer does not take Program Files from a variable' ($r.Code -eq 0 -and -not (Test-Path -LiteralPath $other)) ('exit code ' + $r.Code)
+    Test-Installed -When 'after that install' -Folder $folder -Package $new
+
+    # A folder where the shortcut belongs: it cannot be made, and Palisade is installed and in Settings all the same.
+    if (Test-Path -LiteralPath $link) { Remove-Item -LiteralPath $link -Force }
+    Remove-Item -LiteralPath $key -Recurse -Force
+    New-Item -ItemType Directory -Path $link | Out-Null
+    try { $r = Invoke-Script -File (Join-Path $new 'Install-Palisade.ps1') -Folder $new }
+    finally { Remove-Item -LiteralPath $link -Recurse -Force }
+    Test-That 'an install whose shortcut cannot be made ends with exit code 0 and says so' ($r.Code -eq 0 -and $r.Text -like '*could not be made*') ('exit code ' + $r.Code)
+    Test-That 'and is in Settings' ((Test-Path -LiteralPath $key) -and [string](Get-ItemProperty -LiteralPath $key).DisplayVersion -eq $version)
 
     $r = Invoke-Script -File (Join-Path $folder 'Install-Palisade.ps1') -Folder $folder
     Test-That 'the installer runs from the installed folder' ($r.Code -eq 0) ('exit code ' + $r.Code)
@@ -311,6 +428,26 @@ function Test-Install {
     $r = Invoke-Script -File (Join-Path $folder 'Uninstall-Palisade.ps1')
     Test-That 'the uninstaller ends with exit code 0' ($r.Code -eq 0) ('exit code ' + $r.Code)
     foreach ($p in @($folder, $key, $link)) { Test-That ('the uninstaller removed ' + $p) (-not (Test-Path -LiteralPath $p)) }
+
+    # An uninstall that cannot finish: with a file of it open it can be run again, and with a program in its folder
+    # only the empty folder is left.
+    $r = Invoke-Script -File (Join-Path $new 'Install-Palisade.ps1') -Folder $new
+    Test-That 'it installs again' ($r.Code -eq 0) ('exit code ' + $r.Code)
+    $open = [IO.File]::Open((Join-Path $folder 'Palisade.ico'), 'Open', 'Read', 'Read')
+    try { $r = Invoke-Script -File (Join-Path $folder 'Uninstall-Palisade.ps1') }
+    finally { $open.Dispose() }
+    Test-That 'the uninstaller ends with exit code 1 while a file is open' ($r.Code -eq 1) ('exit code ' + $r.Code)
+    foreach ($p in @((Join-Path $folder 'Uninstall-Palisade.ps1'), $key, $link)) { Test-That ('it kept ' + $p) (Test-Path -LiteralPath $p) }
+    $inside = Start-Process -FilePath $script:Shell -ArgumentList @('-NoProfile', '-NonInteractive', '-Command', '"Start-Sleep -Seconds 600"') -WorkingDirectory $folder -PassThru -WindowStyle Hidden
+    try {
+        $r = Invoke-Script -File (Join-Path $folder 'Uninstall-Palisade.ps1')
+        Test-That 'the uninstaller ends with exit code 0 while a program runs in the folder, and says that it is left' ($r.Code -eq 0 -and $r.Text -like '*Left: the empty folder*') ('exit code ' + $r.Code)
+        Test-That 'no file is left in the folder' (@(Get-ChildItem -LiteralPath $folder -Recurse -File -Force -ErrorAction SilentlyContinue).Count -eq 0)
+        foreach ($p in @($key, $link)) { Test-That ('the uninstaller removed ' + $p + ' while a program runs in the folder') (-not (Test-Path -LiteralPath $p)) }
+    }
+    finally { Stop-Process -Id $inside.Id -Force; $inside.WaitForExit() }
+    $r = Invoke-Script -File (Join-Path $new 'Uninstall-Palisade.ps1') -Folder $new
+    Test-That 'a second run removes the empty folder' ($r.Code -eq 0 -and -not (Test-Path -LiteralPath $folder)) ('exit code ' + $r.Code)
 }
 
 $os = Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
@@ -321,6 +458,7 @@ try {
     elseif ($Part -eq 'Scan') { Test-Scan }
     elseif ($Part -eq 'Suites') { Test-Suites }
     elseif ($Part -eq 'Links') { Test-Links }
+    elseif ($Part -eq 'Report') { Test-Report }
     else { Test-Install }
 }
 catch { Test-That 'the test ran to its end' $false (($_ | Out-String) + $_.ScriptStackTrace) }

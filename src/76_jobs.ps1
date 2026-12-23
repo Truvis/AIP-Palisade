@@ -40,7 +40,9 @@ function Invoke-PlWorkerJob {
                 Send-PlMessage -Type 'Stopped' -Data @{ Job = 'Recheck'; Text = 'Re-check stopped while the inventory was read. Nothing was changed, and every check keeps its earlier answer.' }
                 return
             }
-            Send-PlMessage -Type 'InventoryPart' -Data @{ Collectors = $need; Items = $fresh }
+            # InventoryErrors: what of these parts could not be read this time, as Invoke-PlScan returns it. The
+            # window puts it in the place of what the scan had for them, or its reports would name an old reason.
+            Send-PlMessage -Type 'InventoryPart' -Data @{ Collectors = $need; Items = $fresh; InventoryErrors = (Get-PlField $script:Pl 'InvPartErrors' (New-PlMap)) }
         }
         $res = New-Object System.Collections.Generic.List[object]
         foreach ($c in $checks) {

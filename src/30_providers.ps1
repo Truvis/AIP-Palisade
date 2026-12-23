@@ -227,7 +227,8 @@ function Set-PlAsrState {
         return
     }
     $action = [int](Get-PlField $Desired 'Action')
-    $names = @{ 0 = 'Disabled'; 1 = 'Enabled'; 2 = 'AuditMode'; 6 = 'Warn' }
+    # 5 is the state of a rule that a tool set to "Not configured". Without it that state could not be put back.
+    $names = @{ 0 = 'Disabled'; 1 = 'Enabled'; 2 = 'AuditMode'; 5 = 'NotConfigured'; 6 = 'Warn' }
     if (-not $names.ContainsKey($action)) { throw "Unsupported ASR action value $action." }
     Add-MpPreference -AttackSurfaceReductionRules_Ids $Id -AttackSurfaceReductionRules_Actions $names[$action] -ErrorAction Stop
 }
@@ -794,7 +795,7 @@ function Initialize-PlFeatureCache {
     }
     if (Test-PlDismModuleUsable) {
         try {
-            foreach ($f in @(Get-WindowsOptionalFeature -Online -ErrorAction Stop)) { $t[([string]$f.FeatureName).ToUpperInvariant()] = [string]$f.State }
+            foreach ($f in @(Invoke-PlInProtectedTemp { Get-WindowsOptionalFeature -Online -ErrorAction Stop })) { $t[([string]$f.FeatureName).ToUpperInvariant()] = [string]$f.State }
             $script:Pl.Cache['Features'] = $t
             return
         }
@@ -865,7 +866,7 @@ function Initialize-PlCapabilityCache {
         }
     }
     if ($null -eq $list -and (Test-PlDismModuleUsable)) {
-        try { $list = @(Get-WindowsCapability -Online -ErrorAction Stop) }
+        try { $list = @(Invoke-PlInProtectedTemp { Get-WindowsCapability -Online -ErrorAction Stop }) }
         catch {
             if (-not $script:Pl.IsAdmin) { throw }
             Set-PlDismFailed -Message $_.Exception.Message
@@ -938,8 +939,8 @@ function Set-PlCapabilityState {
         else { Invoke-PlDismChange -Arguments @('/Remove-Capability', ('/CapabilityName:' + [string]$c.Name)) }
         return
     }
-    if ($add) { Add-WindowsCapability -Online -Name ([string]$c.Name) -ErrorAction Stop | Out-Null }
-    else { Remove-WindowsCapability -Online -Name ([string]$c.Name) -ErrorAction Stop | Out-Null }
+    if ($add) { Invoke-PlInProtectedTemp { Add-WindowsCapability -Online -Name ([string]$c.Name) -ErrorAction Stop } | Out-Null }
+    else { Invoke-PlInProtectedTemp { Remove-WindowsCapability -Online -Name ([string]$c.Name) -ErrorAction Stop } | Out-Null }
 }
 
 function Get-PlFeatureState {
@@ -962,7 +963,7 @@ function Get-PlFeatureState {
         if ($t.ContainsKey($k)) { return [pscustomobject]@{ Exists = $true; State = (ConvertTo-PlFeatureState $t[$k]) } }
         return [pscustomobject]@{ Exists = $false; State = $null }
     }
-    try { $f = Get-WindowsOptionalFeature -Online -FeatureName $Name -ErrorAction Stop }
+    try { $f = Invoke-PlInProtectedTemp { Get-WindowsOptionalFeature -Online -FeatureName $Name -ErrorAction Stop } }
     catch {
         if (-not $script:Pl.IsAdmin) { throw }
         # Elevated, the cmdlet fails only when DISM cannot be used (a name it does not know gives nothing):
@@ -992,9 +993,9 @@ function Set-PlFeatureState {
         else { Invoke-PlDismChange -Arguments @('/Disable-Feature', ('/FeatureName:' + $Name)) }
         return
     }
-    if ($state -eq 'Enabled') { Enable-WindowsOptionalFeature -Online -FeatureName $Name -All -NoRestart -ErrorAction Stop | Out-Null }
-    elseif ($state -eq 'DisabledWithPayloadRemoved') { Disable-WindowsOptionalFeature -Online -FeatureName $Name -Remove -NoRestart -ErrorAction Stop | Out-Null }
-    else { Disable-WindowsOptionalFeature -Online -FeatureName $Name -NoRestart -ErrorAction Stop | Out-Null }
+    if ($state -eq 'Enabled') { Invoke-PlInProtectedTemp { Enable-WindowsOptionalFeature -Online -FeatureName $Name -All -NoRestart -ErrorAction Stop } | Out-Null }
+    elseif ($state -eq 'DisabledWithPayloadRemoved') { Invoke-PlInProtectedTemp { Disable-WindowsOptionalFeature -Online -FeatureName $Name -Remove -NoRestart -ErrorAction Stop } | Out-Null }
+    else { Invoke-PlInProtectedTemp { Disable-WindowsOptionalFeature -Online -FeatureName $Name -NoRestart -ErrorAction Stop } | Out-Null }
 }
 #endregion
 
@@ -2904,6 +2905,11 @@ function Get-PlEffectiveValue {
     <#
     .SYNOPSIS
         Returns the value Windows actually applies for a target, given its current state.
+    .DESCRIPTION
+        A registry value that is not set takes its effective value from what the catalog names, in this order: the
+        local value that counts while a policy value is not set (local, see Get-PlPolicyOver), what a function
+        reads where Windows keeps the same setting elsewhere (unsetFn, for example the SmartScreen switch of
+        Windows Security), and the value Windows uses when nothing is set (eff).
     .PARAMETER Target
         The target definition: its kind plus the location fields of that kind.
     .PARAMETER State
@@ -2912,7 +2918,19 @@ function Get-PlEffectiveValue {
     param($Target, $State)
     $kind = [string]$Target.kind
     $exists = [bool]$State.Exists
-    if ($kind -eq 'Registry') { if ($exists) { return $State.Data }; return (Get-PlTargetEff $Target) }
+    if ($kind -eq 'Registry') {
+        if ($exists) { return $State.Data }
+        if ($null -ne $Target.local) {
+            $here = Get-PlTargetState ([pscustomobject]@{ kind = 'Registry'; path = [string]$Target.local.path; name = [string]$Target.local.name })
+            if ([bool]$here.Exists) { return $here.Data }
+        }
+        $fn = [string]$Target.unsetFn
+        if ($fn) {
+            $v = & $fn
+            if ($null -ne $v) { return $v }
+        }
+        return (Get-PlTargetEff $Target)
+    }
     if ($kind -eq 'Service') { if ($exists) { return (Get-PlField $State 'Start') }; return $null }
     if ($kind -eq 'MpAsr') { if ($exists) { return [int](Get-PlField $State 'Action') }; return [int](Get-PlField $Target 'eff' 0) }
     if ($kind -eq 'FwProfile') {
@@ -2957,12 +2975,61 @@ function Test-PlFlagListMeets {
     return $true
 }
 
+function Test-PlRegTypeFits {
+    <#
+    .SYNOPSIS
+        Returns $true when a registry value is stored with the type its setting has, or when that is not known.
+    .DESCRIPTION
+        A program that asks for a REG_DWORD gets an error for a value of another type (RegGetValue with
+        RRF_RT_REG_DWORD, Microsoft Learn), so EnableMulticast as REG_SZ "0" may switch nothing off. REG_SZ and
+        REG_EXPAND_SZ are both read as text and count as one type. A state without a type (a wanted state that
+        names none) is not judged.
+    .PARAMETER Target
+        The target definition: its kind plus the location fields of that kind.
+    .PARAMETER State
+        Current state of the target.
+    #>
+    param($Target, $State)
+    if ([string]$Target.kind -ne 'Registry' -or -not [bool]$State.Exists) { return $true }
+    $have = [string]$State.Type
+    if (-not $have) { return $true }
+    $want = [string]$Target.type
+    if (-not $want) { $want = 'DWord' }
+    if ($have -eq $want) { return $true }
+    return ($have -in @('String', 'ExpandString') -and $want -in @('String', 'ExpandString'))
+}
+
+function Get-PlPolicyOver {
+    <#
+    .SYNOPSIS
+        Returns the state of a policy value that decides instead of a local registry value and meets the
+        recommendation, or $null.
+    .DESCRIPTION
+        For some settings Windows reads a Group Policy value first, and the local value only while that is not set.
+        The catalog names the policy value in the field policy of the local target (1.33.0). A policy that meets
+        the recommendation makes the setting pass, whatever the local value says. One that does not is judged on a
+        target of its own in the same check (Get-PlCheckTargets), so what is wrong is named, and changed, where it
+        is, and no plan holds a row for a local value that is right already.
+    .PARAMETER Target
+        The target definition: its kind plus the location fields of that kind.
+    #>
+    param($Target)
+    if ($null -eq $Target.policy) { return $null }
+    $own = [pscustomobject]@{ kind = 'Registry'; path = [string]$Target.policy.path; name = [string]$Target.policy.name
+        type = $Target.type; rec = $Target.rec; cmp = $Target.cmp; ok = $Target.ok }
+    $state = Get-PlTargetState $own
+    if ([bool]$state.Exists -and (Test-PlTargetPass -Target $own -State $state) -eq 'Pass') { return $state }
+    return $null
+}
+
 function Test-PlTargetPass {
     <#
     .SYNOPSIS
         Decides whether one target passes, fails, warns or is informational in its current state.
     .DESCRIPTION
-        Returns Pass, Fail, Warn or Info for one target given its current state.
+        Returns Pass, Fail, Warn or Info for one target given its current state. A registry value that holds
+        the right data under another type than the setting has gets Warn, not Pass: Windows may not read it
+        (Test-PlRegTypeFits), and hardening writes it with the right type.
     .PARAMETER Target
         The target definition: its kind plus the location fields of that kind.
     .PARAMETER State
@@ -2987,6 +3054,7 @@ function Test-PlTargetPass {
     if ($null -eq $cmp) { $cmp = Get-PlField $Target 'cmp' 'eq' }
     $cmp = [string]$cmp
     if ($cmp -eq 'absent') { if ($exists) { return 'Fail' }; return 'Pass' }
+    if ($null -ne $Target.policy -and $null -ne (Get-PlPolicyOver -Target $Target)) { return 'Pass' }
     # Generated baseline settings must be set; their transcribed defaults are not trusted to pass.
     if ($kind -eq 'Registry' -and -not $exists -and [bool]$Target.requireSet) { return [string](Get-PlField $Target 'absentStatus' 'Fail') }
     $value = Get-PlEffectiveValue -Target $Target -State $State
@@ -3029,8 +3097,9 @@ function Test-PlTargetPass {
         $fn = [string](Get-PlField $Target 'fn')
         $pass = [bool](& $fn -Value $value)
     }
-    if ($pass) { return 'Pass' }
-    return 'Fail'
+    if (-not $pass) { return 'Fail' }
+    if ($exists -and $kind -eq 'Registry' -and -not (Test-PlRegTypeFits -Target $Target -State $State)) { return 'Warn' }
+    return 'Pass'
 }
 
 function Get-PlDesiredState {
@@ -3081,11 +3150,12 @@ function Get-PlDesiredState {
 function Resolve-PlDesiredType {
     <#
     .SYNOPSIS
-        Gives a desired registry state the value type of the value that is already there, for targets whose
-        catalog entry does not record a type.
+        Lets a text value that is stored as REG_EXPAND_SZ keep that type when a REG_SZ is written over it.
     .DESCRIPTION
-        The baseline transcription does not record value types, so an existing value's type wins. A plan and
-        the "would this change anything" flags of a check result both go through here, so they cannot disagree.
+        Both are read as text, so the type alone is no reason to write a value again. Every other value gets the
+        type of the catalog: until 1.32.0 a baseline setting took the type of the value found, so a REG_DWORD
+        setting that was stored as REG_SZ stayed one after hardening. A plan and the "would this change anything"
+        flags of a check result both go through here, so they cannot disagree.
     .PARAMETER Target
         The target definition: its kind plus the location fields of that kind.
     .PARAMETER Before
@@ -3094,9 +3164,9 @@ function Resolve-PlDesiredType {
         The state to apply: Exists plus the fields of the target kind (Data, Start, Enabled and so on).
     #>
     param($Target, $Before, $Desired)
-    if ($null -ne $Before -and $null -ne $Desired -and [bool]$Target.inferType -and [bool]$Before.Exists -and
-        [bool]$Desired.Exists -and [string]$Before.Type -in @('DWord', 'String', 'ExpandString', 'QWord')) {
-        return [pscustomobject]@{ Exists = $true; Type = [string]$Before.Type; Data = $Desired.Data }
+    if ($null -ne $Before -and $null -ne $Desired -and [string]$Target.kind -eq 'Registry' -and [bool]$Before.Exists -and [bool]$Desired.Exists -and
+        [string]$Before.Type -eq 'ExpandString' -and [string]$Desired.Type -eq 'String') {
+        return [pscustomobject]@{ Exists = $true; Type = 'ExpandString'; Data = $Desired.Data }
     }
     return $Desired
 }

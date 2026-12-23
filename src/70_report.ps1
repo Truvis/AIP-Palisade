@@ -319,7 +319,8 @@ function Select-PlReportScan {
     <#
     .SYNOPSIS
         Returns a copy of a scan that holds only the parts of a report: the results of the chosen categories,
-        the inventory items of the chosen areas and the score of those results.
+        the inventory items of the chosen areas, what of those areas could not be read, and the score of those
+        results.
     .DESCRIPTION
         Pure. The scan itself is not changed. The copy carries the scope in Scope.
     .PARAMETER Scan
@@ -339,6 +340,10 @@ function Select-PlReportScan {
             $inv = @(foreach ($i in @($Scan.Inventory)) { if ($null -ne $i -and @($Scope.Areas) -contains [string](Get-PlField $i 'Collector' '')) { $i } })
             Add-Member -InputObject $copy -NotePropertyName 'Inventory' -NotePropertyValue $inv -Force
         }
+        $errs = (New-PlMap)
+        $had = Get-PlField $Scan 'InventoryErrors'
+        if ($null -ne $had) { foreach ($k in @($had.Keys)) { if (@($Scope.Areas) -contains [string]$k) { $errs[$k] = $had[$k] } } }
+        Add-Member -InputObject $copy -NotePropertyName 'InventoryErrors' -NotePropertyValue $errs -Force
     }
     return $copy
 }
@@ -397,7 +402,7 @@ function Get-PlReportFacts {
     <#
     .SYNOPSIS
         Returns the facts every report starts with: computer, Windows, when it was scanned, elevation, version,
-        what the report holds and its score.
+        what the report holds, its score and what of the inventory could not be read.
     .PARAMETER Scan
         The scan, as Select-PlReportScan returns it.
     #>
@@ -412,6 +417,10 @@ function Get-PlReportFacts {
     $score = 'n/a'; if ($null -ne $Scan.Score) { $score = [string]$Scan.Score }
     $rc = Get-PlField $Scan 'Rechecked'
     $rcText = ''; if ($null -ne $rc) { $rcText = '{0:yyyy-MM-dd HH:mm}' -f [datetime]$rc }
+    # In the order of the parts, by the name of the collector.
+    $unread = (New-PlOrderedMap)
+    $errs = Get-PlField $Scan 'InventoryErrors'
+    if ($null -ne $errs) { foreach ($k in $script:PlReportAreas.Keys) { if ($errs.ContainsKey($k)) { $unread[$k] = [string]$errs[$k] } } }
     return [pscustomobject]@{
         Computer   = [string]$os.ComputerName
         Windows    = ('{0} {1} build {2}.{3}' -f $os.Caption, $os.DisplayVersion, $os.Build, $os.Ubr)
@@ -427,7 +436,36 @@ function Get-PlReportFacts {
         Score      = $score
         # A scan of the settings alone has no inventory: "none flagged" would be untrue in its report.
         InvRead    = ($null -ne $Scan.Inventory)
+        Unread     = $unread
+        # The same as lines of text, for the head of the report.
+        UnreadText = @(foreach ($k in $unread.Keys) { '{0}: {1}' -f $script:PlReportAreas[$k], $unread[$k] })
+        # A report of some parts has a section for each, the audit policy too when there is nothing to list in it.
+        AuditAsked = (-not $full -and $areas -contains 'AuditPolicy')
     }
+}
+
+function Get-PlReportAreaNote {
+    <#
+    .SYNOPSIS
+        Returns what a report of some parts says about an area besides its items: that it was not read, or not in
+        full and why, or that nothing was listed; '' when there is nothing to say.
+    .DESCRIPTION
+        Pure. An area that could not be read must not look like an area with nothing in it (1.33.0).
+    .PARAMETER Facts
+        From Get-PlReportFacts.
+    .PARAMETER Area
+        The area: a name of $script:PlReportAreas.
+    .PARAMETER Count
+        How many items of it the report lists.
+    #>
+    param($Facts, [string]$Area, [int]$Count)
+    if (-not $Facts.InvRead) { return 'Not read in this scan.' }
+    if ($Facts.Unread.Contains($Area)) {
+        if ($Count -eq 0) { return ('Could not be read: ' + $Facts.Unread[$Area]) }
+        return ('Not read in full: ' + $Facts.Unread[$Area])
+    }
+    if ($Count -eq 0) { return 'Nothing was listed.' }
+    return ''
 }
 
 # Any character or text that ConvertTo-PlMdText changes.
@@ -495,6 +533,7 @@ function ConvertTo-PlReportMarkdown {
     $L.Add('| Palisade | ' + $f.Version + ' |')
     $L.Add('| Holds | ' + (ConvertTo-PlMdText $f.Scope) + ' |')
     if (-not $f.InvRead) { $L.Add('| Not read | ' + $script:PlInvNotRead + ' |') }
+    foreach ($u in $f.UnreadText) { $L.Add('| Not read in full | ' + (ConvertTo-PlMdText $u) + ' |') }
     $L.Add('')
     $c = Get-PlScanCounts -Results $results
     $L.Add('## Summary'); $L.Add('')
@@ -556,7 +595,9 @@ function ConvertTo-PlReportMarkdown {
             if ($area -eq 'AuditPolicy') { continue }
             $items = @($inv | Where-Object { [string](Get-PlField $_ 'Collector' '') -eq $area } | Sort-Object -Property @{ Expression = 'SevRank'; Descending = $true }, 'Kind', 'Name')
             $L.Add(('## {0} ({1} items)' -f (ConvertTo-PlMdText $script:PlReportAreas[$area]), $items.Count)); $L.Add('')
-            if ($items.Count -eq 0) { $L.Add($(if ($f.InvRead) { 'Nothing was listed.' } else { 'Not read in this scan.' })); $L.Add(''); continue }
+            $note = Get-PlReportAreaNote -Facts $f -Area $area -Count $items.Count
+            if ($note) { $L.Add((ConvertTo-PlMdText $note)); $L.Add('') }
+            if ($items.Count -eq 0) { continue }
             $L.Add('| Severity | Kind | Name | State | Origin | Path or command | Reasons |'); $L.Add('|---|---|---|---|---|---|---|')
             foreach ($i in $items) {
                 $L.Add('| ' + $i.Severity + ' | ' + (ConvertTo-PlMdText $i.Kind) + ' | ' + (ConvertTo-PlMdText $i.Name) + ' | ' + (ConvertTo-PlMdText $i.State) + ' | ' + (ConvertTo-PlMdText $i.Origin) + ' | ' + (ConvertTo-PlMdText (Get-PlReportItemPlace -Item $i)) + ' | ' + (ConvertTo-PlMdText $i.Reasons) + ' |')
@@ -565,8 +606,10 @@ function ConvertTo-PlReportMarkdown {
         }
     }
     $audit = @(Get-PlReportAuditRows -Inventory $inv)
-    if ($audit.Count -gt 0) {
+    if ($audit.Count -gt 0 -or $f.AuditAsked) {
         $L.Add(('## Audit policy ({0} subcategories)' -f $audit.Count)); $L.Add('')
+        $note = Get-PlReportAreaNote -Facts $f -Area 'AuditPolicy' -Count $audit.Count
+        if ($note) { $L.Add((ConvertTo-PlMdText $note)); $L.Add('') }
         foreach ($g in @($audit | Group-Object -Property Category)) {
             $L.Add('### ' + (ConvertTo-PlMdText $g.Name)); $L.Add('')
             $L.Add('| Subcategory | Records | Security log events | Check |'); $L.Add('|---|---|---|---|')
@@ -606,6 +649,7 @@ function ConvertTo-PlReportText {
     $L.Add('Palisade:   ' + $f.Version)
     $L.Add('Holds:      ' + $f.Scope)
     if (-not $f.InvRead) { $L.Add('Not read:   ' + $script:PlInvNotRead) }
+    foreach ($u in $f.UnreadText) { $L.Add('Incomplete: ' + (ConvertTo-PlVisibleText -Text $u)) }
     $L.Add('')
     $c = Get-PlScanCounts -Results $results
     $L.Add('SUMMARY'); $L.Add('-------')
@@ -662,13 +706,16 @@ function ConvertTo-PlReportText {
                 $pc = Get-PlReportItemPlace -Item $i
                 if ($pc) { $L.Add('           ' + (ConvertTo-PlVisibleText -Text $pc)) }
             }
-            if ($items.Count -eq 0) { $L.Add($(if ($f.InvRead) { 'Nothing was listed.' } else { 'Not read in this scan.' })) }
+            $note = Get-PlReportAreaNote -Facts $f -Area $area -Count $items.Count
+            if ($note) { $L.Add((ConvertTo-PlVisibleText -Text $note)) }
             $L.Add('')
         }
     }
     $audit = @(Get-PlReportAuditRows -Inventory $inv)
-    if ($audit.Count -gt 0) {
+    if ($audit.Count -gt 0 -or $f.AuditAsked) {
         $h = ('AUDIT POLICY ({0} SUBCATEGORIES)' -f $audit.Count); $L.Add($h); $L.Add(('-' * $h.Length))
+        $note = Get-PlReportAreaNote -Facts $f -Area 'AuditPolicy' -Count $audit.Count
+        if ($note) { $L.Add((ConvertTo-PlVisibleText -Text $note)); $L.Add('') }
         foreach ($g in @($audit | Group-Object -Property Category)) {
             $L.Add($g.Name)
             foreach ($a in $g.Group) {
@@ -782,6 +829,7 @@ function Export-PlScanReport {
             auditPolicy = @(foreach ($a in $audit) { [ordered]@{ category = $a.Category; subcategory = $a.Subcategory; setting = $a.Setting; guid = $a.Guid; check = $a.Check; events = @(foreach ($e in @($a.Events)) { [ordered]@{ id = [int]$e.Id; type = [string]$e.Type; title = [string]$e.Title } }) } })
             results   = @($results | Select-Object Id, Category, Title, Severity, Status, Current, Recommended, Default, DefaultState, Impact, Reboot, Profiles, Toggle, AttackIds, Risk, Does, SideEffects, EffBasis, EffRefs, Detail, Basis, Refs, Targets)
             inventoryRead = [bool]$facts.InvRead
+            inventoryErrors = $facts.Unread
             inventory = @(@($Scan.Inventory) | Where-Object { $null -ne $_ } | Select-Object Kind, Name, Severity, Score, Origin, Publisher, Company, PathClass, NonDefault, State, User, ProcessId, Path, Command, Payload, Location, Detail, ReasonList, Findings, Collector, Raw)
         }
         [System.IO.File]::WriteAllText($Path, (ConvertTo-PlJson -InputObject $doc), $script:Pl.Utf8NoBom)
@@ -808,6 +856,7 @@ function Export-PlScanReport {
     $flaggedText = 'not read'; if ($facts.InvRead) { $flaggedText = [string]$flagged.Count }
     [void]$sb.Append('<div class="card"><b>' + $flaggedText + '</b>Flagged items (Medium+)</div></div>')
     if (-not $facts.InvRead) { [void]$sb.Append('<p><b>Note:</b> ' + (ConvertTo-PlHtml $script:PlInvNotRead) + '</p>') }
+    foreach ($u in $facts.UnreadText) { [void]$sb.Append('<p><b>Not read in full:</b> ' + (ConvertTo-PlHtml $u) + '</p>') }
     if ($showChecks) { [void]$sb.Append('<p class="muted">Posture score = severity-weighted share of evaluated checks that pass (Warn counts half; Info, N/A and unevaluated checks are excluded). It is a prioritization aid, not a compliance measurement.</p>') }
 
     $fails = @($results | Where-Object { $_.Status -in @('Fail', 'Warn', 'Error') -and [string]$_.Category -ne 'MSB' })
@@ -848,7 +897,9 @@ function Export-PlScanReport {
             if ($area -eq 'AuditPolicy') { continue }
             $items = @(@($Scan.Inventory) | Where-Object { $null -ne $_ -and [string](Get-PlField $_ 'Collector' '') -eq $area } | Sort-Object -Property @{ Expression = 'SevRank'; Descending = $true }, 'Kind', 'Name')
             [void]$sb.Append('<h2>' + (ConvertTo-PlHtml $script:PlReportAreas[$area]) + ' (' + $items.Count + ' items)</h2>')
-            if ($items.Count -eq 0) { [void]$sb.Append('<p class="muted">Nothing was listed.</p>'); continue }
+            $note = Get-PlReportAreaNote -Facts $facts -Area $area -Count $items.Count
+            if ($note) { [void]$sb.Append('<p class="muted">' + (ConvertTo-PlHtml $note) + '</p>') }
+            if ($items.Count -eq 0) { continue }
             [void]$sb.Append('<table><tr><th>Severity</th><th>Kind</th><th>Name</th><th>State</th><th>Origin</th><th>Path / command</th><th>Reasons</th></tr>')
             foreach ($i in $items) {
                 $pc = $i.Path; if ($i.Command) { $pc = $i.Command }
@@ -857,8 +908,11 @@ function Export-PlScanReport {
             [void]$sb.Append('</table>')
         }
     }
-    if ($audit.Count -gt 0) {
-        [void]$sb.Append('<h2>Audit policy (' + $audit.Count + ' subcategories)</h2><p class="muted">What each subcategory records now, and the events it writes to the Security log.</p>')
+    if ($audit.Count -gt 0 -or $facts.AuditAsked) {
+        [void]$sb.Append('<h2>Audit policy (' + $audit.Count + ' subcategories)</h2>')
+        $note = Get-PlReportAreaNote -Facts $facts -Area 'AuditPolicy' -Count $audit.Count
+        if ($note) { [void]$sb.Append('<p class="muted">' + (ConvertTo-PlHtml $note) + '</p>') }
+        if ($audit.Count -gt 0) { [void]$sb.Append('<p class="muted">What each subcategory records now, and the events it writes to the Security log.</p>') }
         foreach ($g in @($audit | Group-Object -Property Category)) {
             [void]$sb.Append('<details open><summary>' + (ConvertTo-PlHtml $g.Name) + '</summary><table><tr><th>Subcategory</th><th>Records</th><th>Security log events</th><th>Check</th></tr>')
             foreach ($a in $g.Group) { [void]$sb.Append('<tr><td>' + (ConvertTo-PlHtml $a.Subcategory) + '</td><td>' + (ConvertTo-PlHtml $a.Setting) + '</td><td>' + (ConvertTo-PlHtml $a.EventIds) + '</td><td>' + (ConvertTo-PlHtml $a.Check) + '</td></tr>') }
@@ -909,7 +963,7 @@ function New-PlChangeReport {
         if ([bool]$e.reboot) { $notes = ($notes + ' Restart required.').Trim() }
         [void]$sb.Append('<tr><td>' + (ConvertTo-PlHtml $t) + '</td><td>' + (ConvertTo-PlHtml $e.action) + '<br><span class="muted">' + (ConvertTo-PlHtml $e.source) + '</span></td><td>' + (ConvertTo-PlHtml $e.checkId) + '<br>' + (ConvertTo-PlHtml $e.title) + '</td><td class="mono">' + (ConvertTo-PlHtml $e.location) + '</td><td class="mono">' + (ConvertTo-PlHtml $e.beforeText) + '</td><td class="mono">' + (ConvertTo-PlHtml $e.afterText) + '</td><td class="mono">' + (ConvertTo-PlHtml $e.verifiedText) + '</td><td>' + (Get-PlPill ([string]$e.result)) + '</td><td>' + (ConvertTo-PlHtml $notes) + '</td></tr>')
     }
-    [void]$sb.Append('</table><p class="muted">Every row is also in the hash-chained journal (%ProgramData%\Palisade\changes.jsonl) and in the .jsonl file saved next to this report. To roll back, open Palisade, go to Changes, select this batch and choose Restore, or load the .jsonl file with "Open change file".</p></main></body></html>')
+    [void]$sb.Append('</table><p class="muted">Every row whose message does not say otherwise is also in the hash-chained journal (%ProgramData%\Palisade\changes.jsonl) and in the .jsonl file saved next to this report. To roll back, open Palisade, go to Changes, select this batch and choose Restore, or load the .jsonl file with "Open change file".</p></main></body></html>')
     [System.IO.File]::WriteAllText($Path, $sb.ToString(), $script:Pl.Utf8NoBom)
 }
 

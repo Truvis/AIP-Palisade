@@ -367,6 +367,26 @@ function Test-PlNetworkPath {
     return (ConvertTo-PlPlainPath -Path $Path).StartsWith('\\', [StringComparison]::Ordinal)
 }
 
+function Test-PlFolderAway {
+    <#
+    .SYNOPSIS
+        Whether a folder is on another computer; the checks that would have read it then say that it was not opened
+        (1.33.0).
+    .DESCRIPTION
+        A standard user can point a folder of their profile at any server (User Shell Folders), and organisations
+        keep Desktop and Documents on one. Opening it from a scan signs in there with the account of the scan
+        (ATT&CK T1187).
+    .PARAMETER Path
+        The folder.
+    .PARAMETER CheckIds
+        The checks that depend on what is in it.
+    #>
+    param([string]$Path, [string[]]$CheckIds)
+    if (-not (Test-PlNetworkPath -Path $Path)) { return $false }
+    Add-PlInvNote -CheckIds $CheckIds -Message ('{0} is on another computer. Opening it would sign in there with the account of this scan, so what is in it was not checked.' -f $Path)
+    return $true
+}
+
 function Get-PlProgramWithoutExtension {
     <#
     .SYNOPSIS
@@ -407,12 +427,15 @@ function Get-PlExecutablePath {
     .DESCRIPTION
         Executable part of a command line or image path: handles quotes, \??\, \SystemRoot\, system32\...
         relative driver paths, environment variables, unquoted paths with spaces, a program named without .exe
-        (Get-PlProgramWithoutExtension) and the other spellings of a path (ConvertTo-PlPlainPath).
+        (Get-PlProgramWithoutExtension) and the other spellings of a path (ConvertTo-PlPlainPath). Windows reads a
+        command line up to its first NUL, and so does this (1.33.0).
     .PARAMETER Command
         Command line or image path.
     #>
     param([string]$Command)
     $c = ([string]$Command)
+    $nul = $c.IndexOf([char]0)
+    if ($nul -ge 0) { $c = $c.Substring(0, $nul) }
     if ($c.Length -gt $script:PlMaxCommandText) { $c = $c.Substring(0, $script:PlMaxCommandText) }
     $c = $c.Trim()
     if (-not $c) { return '' }
@@ -638,13 +661,272 @@ function Test-PlUnquotedPath {
 #endregion
 
 #region ---- Signatures
+function Get-PlCertNamePart {
+    <#
+    .SYNOPSIS
+        Returns the values of one part (CN, O) of the subject or issuer of a certificate, in their order.
+    .DESCRIPTION
+        The name is read part by part from its start, as Windows writes it: parts apart by a comma or a plus sign, and
+        a value that holds one of them in quotes. Looking for O=Microsoft Corporation anywhere in the text (before
+        1.33.0) also found it inside a value, as in OU="O=Microsoft Corporation". '' when there is no such part.
+    .PARAMETER Name
+        The subject or issuer of the certificate as text.
+    .PARAMETER Part
+        The name of the part: CN or O.
+    #>
+    param([string]$Name, [string]$Part)
+    $found = $false
+    foreach ($m in [regex]::Matches([string]$Name, '\G\s*([A-Za-z0-9.]+)=("(?:[^"]|"")*"|[^,+"]*)(?:[,+]|$)')) {
+        if (-not [string]::Equals($m.Groups[1].Value, $Part, [StringComparison]::OrdinalIgnoreCase)) { continue }
+        $found = $true
+        $v = $m.Groups[2].Value.Trim()
+        if ($v.Length -ge 2 -and $v[0] -eq '"') { $v = $v.Substring(1, $v.Length - 2).Replace('""', '"') }
+        $v
+    }
+    if (-not $found) { '' }
+}
+
+function Get-PlSubjectFacts {
+    <#
+    .SYNOPSIS
+        Returns @{ CN; Microsoft }: the name of a signer, and whether the certificate names Microsoft Corporation as
+        its organization. Kept per scan, as a PC has thousands of signed files and few signers.
+    .PARAMETER Subject
+        The subject of the certificate.
+    #>
+    param([string]$Subject)
+    if (-not $Subject) { return @{ CN = ''; Microsoft = $false } }
+    $known = $script:Pl.Cache['SubjectFacts']
+    if ($null -eq $known) { $known = (New-PlMap); $script:Pl.Cache['SubjectFacts'] = $known }
+    if (-not $known.ContainsKey($Subject)) {
+        $known[$Subject] = @{
+            CN        = [string]@(Get-PlCertNamePart -Name $Subject -Part 'CN')[0]
+            Microsoft = (@(Get-PlCertNamePart -Name $Subject -Part 'O') -contains 'Microsoft Corporation')
+        }
+    }
+    return $known[$Subject]
+}
+
+function Test-PlProgramRoot {
+    <#
+    .SYNOPSIS
+        Returns $true for a root certificate that Microsoft has Windows trust: one of its root program, or one that
+        comes with Windows.
+    .DESCRIPTION
+        Windows downloads the list of its trusted roots (a certificate trust list that names each root by its SHA-1
+        thumbprint) and keeps it in EncodedCtl. A root is looked up in it. A PC that never went online has no such
+        list; there, the roots in the store Windows itself fills (AuthRoot) count. So do the roots every Windows comes
+        with (rootCaWindows, rootCaOld). The signature on the list is not verified. Read once per scan.
+    .PARAMETER Cert
+        The root certificate.
+    #>
+    param($Cert)
+    $rules = Get-PlRules
+    $thumb = ([string]$Cert.Thumbprint).ToUpperInvariant()
+    if ($thumb -notmatch '^[0-9A-F]{40}$') { return $false }
+    if (Get-PlField $rules.rootCaWindows $thumb '') { return $true }
+    foreach ($o in @($rules.rootCaOld)) {
+        if ([string]$Cert.SerialNumber -eq [string]$o.serial -and ([datetime]$Cert.NotAfter).ToUniversalTime().Year -eq [int]$o.year -and
+            ([string]$Cert.Subject).IndexOf([string]$o.text, [StringComparison]::Ordinal) -ge 0) { return $true }
+    }
+    $list = $script:Pl.Cache['RootProgram']
+    if ($null -eq $list) {
+        $list = @{ Text = ''; Store = (New-PlMap) }
+        $au = 'HKLM\SOFTWARE\Microsoft\SystemCertificates\AuthRoot'
+        $latin = [System.Text.Encoding]::GetEncoding(28591)
+        try {
+            $s = Get-PlRegState -Path ($au + '\AutoUpdate') -Name 'EncodedCtl'
+            if ($s.Exists -and [string]$s.Type -eq 'Binary') { $list.Text = $latin.GetString([Convert]::FromBase64String([string]$s.Data)) }
+        }
+        catch { Write-PlLog ('The list of trusted roots Windows keeps could not be read: ' + $_.Exception.Message) 'Warn' }
+        if ($list.Text.Length -lt 4096) {
+            $list.Text = ''
+            foreach ($t in @(Get-PlRegSubKeyNames -Path ($au + '\Certificates'))) { $list.Store[([string]$t).ToUpperInvariant()] = $true }
+        }
+        $script:Pl.Cache['RootProgram'] = $list
+    }
+    if (-not $list.Text) { return $list.Store.ContainsKey($thumb) }
+    # In the list each root is an OCTET STRING (04) of 20 bytes (14 in hex) that holds its thumbprint.
+    $want = [System.Text.StringBuilder]::new([string][char]4 + [string][char]20)
+    for ($i = 0; $i -lt 40; $i += 2) { [void]$want.Append([char][Convert]::ToInt32($thumb.Substring($i, 2), 16)) }
+    return ($list.Text.IndexOf($want.ToString(), [StringComparison]::Ordinal) -ge 0)
+}
+
+function Get-PlForeignRoots {
+    <#
+    .SYNOPSIS
+        Returns the root certificates that this account trusts and Microsoft did not have Windows trust
+        (Test-PlProgramRoot), read once per scan.
+    .DESCRIPTION
+        A signature Windows calls valid while its signer only claims to be Microsoft needs such a root. Stock Windows
+        has none, and then no file is looked at twice (Test-PlForeignSigner).
+    #>
+    $known = $script:Pl.Cache['ForeignRoots']
+    if ($null -eq $known) {
+        $list = [System.Collections.Generic.List[object]]::new()
+        $seen = (New-PlMap)
+        foreach ($store in @('Cert:\LocalMachine\Root', 'Cert:\CurrentUser\Root')) {
+            try {
+                foreach ($c in @(Get-ChildItem -LiteralPath $store -ErrorAction Stop)) {
+                    if ($seen.ContainsKey([string]$c.Thumbprint)) { continue }
+                    $seen[[string]$c.Thumbprint] = $true
+                    if (-not (Test-PlProgramRoot -Cert $c)) { $list.Add($c) }
+                }
+            }
+            catch { Write-PlLog ('The root certificates of {0} could not be read, so signers were not compared with them: {1}' -f $store, $_.Exception.Message) }
+        }
+        $known = @{ List = $list.ToArray() }
+        $script:Pl.Cache['ForeignRoots'] = $known
+    }
+    foreach ($c in $known.List) { $c }
+}
+
+function Get-PlEmbeddedCerts {
+    <#
+    .SYNOPSIS
+        Returns the certificates a signed program or DLL carries in its signature; nothing for a file without them.
+    .DESCRIPTION
+        Reads the certificate table of the PE file (its place is in the optional header) and takes the certificates
+        out of the PKCS #7 data of the first entry, the signature Windows verifies. PE Format, Microsoft Learn. At most
+        1 MB is read: a signature is a few kilobytes.
+    .PARAMETER Path
+        The file.
+    #>
+    param([string]$Path)
+    $fs = $null
+    try {
+        $fs = New-Object System.IO.FileStream($Path, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, ([System.IO.FileShare]::ReadWrite -bor [System.IO.FileShare]::Delete))
+        $rd = New-Object System.IO.BinaryReader($fs)
+        if ($fs.Length -lt 512 -or $rd.ReadUInt16() -ne 0x5A4D) { return }
+        $fs.Position = 0x3C
+        $pe = [long]$rd.ReadUInt32()
+        if ($pe + 264 -gt $fs.Length) { return }
+        $fs.Position = $pe
+        if ($rd.ReadUInt32() -ne 0x4550) { return }
+        $fs.Position = $pe + 24
+        $dir = 128
+        if ($rd.ReadUInt16() -eq 0x20B) { $dir = 144 }
+        $fs.Position = $pe + 24 + $dir
+        $at = [long]$rd.ReadUInt32()
+        $size = [long]$rd.ReadUInt32()
+        if ($at -eq 0 -or $size -lt 16 -or $size -gt 1048576 -or $at + $size -gt $fs.Length) { return }
+        $fs.Position = $at
+        $len = [long]$rd.ReadUInt32()
+        [void]$rd.ReadUInt16()
+        # 2 is WIN_CERT_TYPE_PKCS_SIGNED_DATA.
+        if ($rd.ReadUInt16() -ne 2 -or $len -lt 16 -or $len -gt $size) { return }
+        $data = $rd.ReadBytes([int]($len - 8))
+        $all = New-Object System.Security.Cryptography.X509Certificates.X509Certificate2Collection
+        $all.Import([byte[]]$data)
+        foreach ($c in $all) { $c }
+    }
+    catch { Write-PlLog ('The certificates in the signature of {0} could not be read: {1}' -f $Path, $_.Exception.Message) }
+    finally { if ($null -ne $fs) { $fs.Dispose() } }
+}
+
+function Test-PlForeignSigner {
+    <#
+    .SYNOPSIS
+        Returns $true when a signature made in the name of Microsoft leads to a root certificate that somebody added
+        to this PC (ATT&CK T1553.004).
+    .DESCRIPTION
+        Windows calls every signature valid that leads to a trusted root, and the name in a certificate is what its
+        issuer wrote there. Whoever can add a root to this PC can sign a program as CN=Microsoft Windows. Asked only for
+        a signer who claims to be Microsoft, on a PC that trusts a root Microsoft did not have it trust, and once for
+        each certificate.
+        Nothing is downloaded and no revocation is looked up: the chain is built only when all of it, from the signer
+        up to the added root, is in the file and in the root store. $false when that cannot be told, as for a signature
+        in a catalog, whose certificates between the two are not in the file; PERS-ROOTCA names the root in any case.
+    .PARAMETER Path
+        The signed file.
+    .PARAMETER Certificate
+        The certificate of the signer, encoded, in base64. The answer is kept by this text, so that the callers, who
+        ask for thousands of files with few signers, need not decode it again (ConvertFrom-PlSignatureResult).
+    #>
+    param([string]$Path, [string]$Certificate)
+    if (-not $Certificate) { return $false }
+    $known = $script:Pl.Cache['ForeignSigners']
+    if ($null -eq $known) { $known = [System.Collections.Hashtable]::new([System.StringComparer]::Ordinal); $script:Pl.Cache['ForeignSigners'] = $known }
+    if ($known.ContainsKey($Certificate)) { return [bool]$known[$Certificate] }
+    $roots = @(Get-PlForeignRoots)
+    if ($roots.Count -eq 0) { $known[$Certificate] = $false; return $false }
+    $foreign = $false
+    try {
+        $leaf = New-Object System.Security.Cryptography.X509Certificates.X509Certificate2 -ArgumentList @(, [Convert]::FromBase64String($Certificate))
+        $extra = @(Get-PlEmbeddedCerts -Path $Path)
+        $at = $leaf
+        $reached = $false
+        for ($i = 0; $i -lt 8 -and $null -ne $at -and -not $reached; $i++) {
+            $issuer = [Convert]::ToBase64String($at.IssuerName.RawData)
+            $reached = (@($roots | Where-Object { [Convert]::ToBase64String($_.SubjectName.RawData) -ceq $issuer }).Count -gt 0)
+            $at = $extra | Where-Object { [Convert]::ToBase64String($_.SubjectName.RawData) -ceq $issuer } | Select-Object -First 1
+        }
+        if ($reached) {
+            # The names lead there, which a certificate of Microsoft does too when the added root is a copy of
+            # Microsoft's by name. The chain Windows builds goes by the signatures.
+            $chain = New-Object System.Security.Cryptography.X509Certificates.X509Chain
+            try {
+                $policy = $chain.ChainPolicy
+                $policy.RevocationMode = [System.Security.Cryptography.X509Certificates.X509RevocationMode]::NoCheck
+                $policy.VerificationFlags = [System.Security.Cryptography.X509Certificates.X509VerificationFlags]::AllFlags
+                # .NET 5 and later only; Windows PowerShell has no such switch, and needs none with every part at hand.
+                if ($null -ne $policy.PSObject.Properties['DisableCertificateDownloads']) { $policy.DisableCertificateDownloads = $true }
+                foreach ($c in @($extra) + @($roots)) { [void]$policy.ExtraStore.Add($c) }
+                [void]$chain.Build($leaf)
+                $n = $chain.ChainElements.Count
+                if ($n -gt 0) {
+                    $top = [string]$chain.ChainElements[$n - 1].Certificate.Thumbprint
+                    $foreign = (@($roots | ForEach-Object { [string]$_.Thumbprint }) -contains $top)
+                }
+                foreach ($st in @($chain.ChainStatus)) {
+                    if (([int]$st.Status -band [int][System.Security.Cryptography.X509Certificates.X509ChainStatusFlags]::NotSignatureValid) -ne 0) { $foreign = $false }
+                }
+            }
+            finally { $chain.Reset() }
+        }
+        $known[$Certificate] = $foreign
+    }
+    catch { Write-PlLog ('The signer of {0} could not be followed to its root: {1}' -f $Path, $_.Exception.Message) }
+    return $foreign
+}
+
+function ConvertFrom-PlSignatureResult {
+    <#
+    .SYNOPSIS
+        Turns what the signature check of one file gave into its signature information.
+    .DESCRIPTION
+        ConvertTo-PlSignatureInfo, and for a signer who claims to be Microsoft the question whether that is so
+        (Test-PlForeignSigner). A program signed in the name of Microsoft by somebody else is Untrusted, Status
+        NotMicrosoft.
+    .PARAMETER Result
+        Path, Status, Subject, IsOs, Company, Failed and Cert of the file, as $script:PlSigWorker gives them.
+    #>
+    param($Result)
+    $info = ConvertTo-PlSignatureInfo -Status ([string]$Result.Status) -Subject ([string]$Result.Subject) -IsOs ([bool]$Result.IsOs) -Company ([string]$Result.Company) -Failed ([bool]$Result.Failed)
+    $cert = [string](Get-PlField $Result 'Cert' '')
+    if ($cert -and @('Windows', 'Microsoft', 'ThirdParty-WHQL') -contains [string]$info.Origin) {
+        $known = $script:Pl.Cache['ForeignSigners']
+        if ($null -ne $known -and $known.ContainsKey($cert)) { $foreign = [bool]$known[$cert] }
+        else { $foreign = Test-PlForeignSigner -Path ([string]$Result.Path) -Certificate $cert }
+        if ($foreign) {
+            $info.Origin = 'Untrusted'
+            $info.Status = 'NotMicrosoft'
+        }
+    }
+    return $info
+}
+
 function ConvertTo-PlSignatureInfo {
     <#
     .SYNOPSIS
         Classifies an Authenticode result as Windows, Microsoft, third party, unsigned or invalid.
     .DESCRIPTION
         Pure classification of one Authenticode result. Origin: Windows, Microsoft, ThirdParty,
-        ThirdParty-WHQL, Unsigned, Invalid, Unknown.
+        ThirdParty-WHQL, Unsigned, Untrusted, Invalid, Unknown. PowerShell answers UnknownError for every
+        signature Windows does not trust, whatever the reason: a certificate that leads to no trusted root, one
+        that is revoked, or one that ran out before the file had a time stamp. With a signer that is
+        Untrusted (1.33.0; before, it was Unknown, which counts for less than no signature at all, so signing a
+        program with a certificate of one's own making took it off the list of findings).
     .PARAMETER Status
         Authenticode status.
     .PARAMETER Subject
@@ -659,20 +941,21 @@ function ConvertTo-PlSignatureInfo {
     param([string]$Status, [string]$Subject, [bool]$IsOs, [string]$Company, [bool]$Failed)
     $info = [pscustomobject]@{ Origin = 'Unknown'; Signer = ''; Status = $Status; Company = $Company }
     if ($Failed) { $info.Status = 'Error'; return $info }
-    $cn = ''
-    $m = [regex]::Match([string]$Subject, '(?:^|,\s*)CN=("[^"]+"|[^,]+)')
-    if ($m.Success) { $cn = $m.Groups[1].Value.Trim('"') }
+    $facts = Get-PlSubjectFacts -Subject $Subject
+    $cn = [string]$facts.CN
+    $ms = [bool]$facts.Microsoft
     $info.Signer = $cn
     switch ($Status) {
         'Valid' {
-            if ($cn -match '^Microsoft Windows Hardware Compatibility') { $info.Origin = 'ThirdParty-WHQL' }
-            elseif ($IsOs -or $cn -match '^Microsoft Windows\b') { $info.Origin = 'Windows' }
-            elseif ([string]$Subject -match 'O=Microsoft Corporation') { $info.Origin = 'Microsoft' }
+            if ($ms -and $cn -match '^Microsoft Windows Hardware Compatibility') { $info.Origin = 'ThirdParty-WHQL' }
+            elseif ($IsOs -or ($ms -and $cn -match '^Microsoft Windows\b')) { $info.Origin = 'Windows' }
+            elseif ($ms) { $info.Origin = 'Microsoft' }
             else { $info.Origin = 'ThirdParty' }
         }
         'NotSigned' { $info.Origin = 'Unsigned' }
         'HashMismatch' { $info.Origin = 'Invalid' }
         'NotTrusted' { $info.Origin = 'Invalid' }
+        'UnknownError' { if ([string]$Subject) { $info.Origin = 'Untrusted' } }
         default { $info.Origin = 'Unknown' }
     }
     return $info
@@ -687,11 +970,14 @@ $script:PlSigTimeoutSec = 120
 $script:PlSigWorker = @'
 param([string[]]$Paths)
 foreach ($p in $Paths) {
-    $o = [ordered]@{ Path = $p; Status = ''; Subject = ''; IsOs = $false; Company = ''; Failed = $false }
+    $o = [ordered]@{ Path = $p; Status = ''; Subject = ''; IsOs = $false; Company = ''; Failed = $false; Cert = '' }
     try {
         $s = Get-AuthenticodeSignature -LiteralPath $p -ErrorAction Stop
         $o.Status = [string]$s.Status
-        if ($null -ne $s.SignerCertificate) { $o.Subject = [string]$s.SignerCertificate.Subject }
+        if ($null -ne $s.SignerCertificate) {
+            $o.Subject = [string]$s.SignerCertificate.Subject
+            if ($o.Subject -match 'Microsoft') { $o.Cert = [Convert]::ToBase64String($s.SignerCertificate.RawData) }
+        }
         try { $o.IsOs = [bool]$s.IsOSBinary } catch { }
     }
     catch { $o.Failed = $true }
@@ -727,6 +1013,38 @@ function Get-PlSigKey {
     return $key
 }
 
+function Test-PlFileDenied {
+    <#
+    .SYNOPSIS
+        Whether Windows refuses to say anything about a file, which .NET reports as a file that does not exist
+        (1.33.0, https://learn.microsoft.com/en-us/dotnet/api/system.io.fileinfo.exists).
+    .PARAMETER Path
+        The file.
+    #>
+    param([string]$Path)
+    if ($Path -notmatch '^[A-Za-z]:\\[^:"<>|*?\x00-\x1F]+$') { return $false }
+    try { [void][System.IO.File]::GetAttributes($Path); return $false }
+    catch { return ($_.Exception.InnerException -is [System.UnauthorizedAccessException] -or $_.Exception.InnerException -is [System.Security.SecurityException]) }
+}
+
+function Add-PlDeniedFile {
+    <#
+    .SYNOPSIS
+        Leaves checks unanswered for a file that Windows keeps from this account, when they find nothing (1.33.0).
+    .DESCRIPTION
+        Without elevation they ask for it. Returns $true when the file is such a one.
+    .PARAMETER Path
+        The file, as named by the item.
+    .PARAMETER CheckIds
+        The checks that judge it.
+    #>
+    param([string]$Path, [string[]]$CheckIds)
+    if (-not $Path -or [string](Get-PlField (Get-PlSignatureInfo -Path $Path) 'Status' '') -cne 'Denied') { return $false }
+    if ($script:Pl.IsAdmin) { Add-PlInvError -CheckIds $CheckIds -Message ('Windows keeps {0} from administrators too, so its signature is not known.' -f $Path) }
+    else { Add-PlInvNeedsAdmin -CheckIds $CheckIds -Message ('Windows keeps {0} from standard users, so its signature is not known.' -f $Path) }
+    return $true
+}
+
 function Get-PlSignatureInfo {
     <#
     .SYNOPSIS
@@ -735,7 +1053,8 @@ function Get-PlSignatureInfo {
         Cached per file version (see Get-PlSigKey). Missing files get Origin 'Missing'. A file without a
         signature of its own in an app package that was signed takes the package signature (Status
         PackageSigned, see Get-PlPackageSignatureInfo). A file on another computer is not opened (1.32.0, see
-        Test-PlNetworkPath): Origin 'Unknown', Status NotOpened.
+        Test-PlNetworkPath): Origin 'Unknown', Status NotOpened. A file Windows keeps from this account has
+        Origin 'Unknown', Status Denied (1.33.0); before, it was taken for one that is not there.
     .PARAMETER Path
         File path.
     #>
@@ -745,23 +1064,28 @@ function Get-PlSignatureInfo {
     $key = Get-PlSigKey -Path $Path
     $cache = $script:Pl.SigCache
     if ($null -eq $key) {
+        if (Test-PlFileDenied -Path $Path) { return [pscustomobject]@{ Origin = 'Unknown'; Signer = ''; Status = 'Denied'; Company = '' } }
         return [pscustomobject]@{ Origin = 'Missing'; Signer = ''; Status = 'Missing'; Company = '' }
     }
     if ($cache.ContainsKey($key)) { $info = $cache[$key] }
     else {
-        $st = ''; $subject = ''; $isOs = $false; $company = ''; $failed = $false
+        $o = [pscustomobject]@{ Path = $Path; Status = ''; Subject = ''; IsOs = $false; Company = ''; Failed = $false; Cert = '' }
         try {
             $s = Get-AuthenticodeSignature -LiteralPath $Path -ErrorAction Stop
-            $st = [string]$s.Status
-            if ($null -ne $s.SignerCertificate) { $subject = [string]$s.SignerCertificate.Subject }
-            try { $isOs = [bool]$s.IsOSBinary } catch { }
+            $o.Status = [string]$s.Status
+            if ($null -ne $s.SignerCertificate) {
+                $o.Subject = [string]$s.SignerCertificate.Subject
+                if ($o.Subject -match 'Microsoft') { $o.Cert = [Convert]::ToBase64String($s.SignerCertificate.RawData) }
+            }
+            try { $o.IsOs = [bool]$s.IsOSBinary } catch { }
         }
-        catch { $failed = $true }
-        try { $company = [string](Get-Item -LiteralPath $Path -ErrorAction Stop).VersionInfo.CompanyName } catch { }
-        $info = ConvertTo-PlSignatureInfo -Status $st -Subject $subject -IsOs $isOs -Company $company -Failed $failed
+        catch { $o.Failed = $true }
+        try { $o.Company = [string](Get-Item -LiteralPath $Path -ErrorAction Stop).VersionInfo.CompanyName } catch { }
+        $info = ConvertFrom-PlSignatureResult -Result $o
     }
     # Also for an answer the parallel prefetch cached: it knows nothing of packages.
-    if ([string]$info.Origin -eq 'Unsigned') {
+    # The signature of an app package covers its files, those with a signature of no worth too.
+    if (@('Unsigned', 'Untrusted') -contains [string]$info.Origin) {
         $pkg = Get-PlPackageSignatureInfo -Path $Path
         if ($null -ne $pkg) { $pkg.Company = [string]$info.Company; $info = $pkg }
     }
@@ -882,8 +1206,7 @@ function Receive-PlSignatureAhead {
         foreach ($j in $run.Jobs.Values) {
             if (-not $j.Handle.IsCompleted) { $open++ }
             foreach ($o in @($j.Out.ReadAll())) {
-                $i = $o.Info
-                $script:Pl.SigCache[[string]$o.Key] = ConvertTo-PlSignatureInfo -Status ([string]$i.Status) -Subject ([string]$i.Subject) -IsOs ([bool]$i.IsOs) -Company ([string]$i.Company) -Failed ([bool]$i.Failed)
+                $script:Pl.SigCache[[string]$o.Key] = ConvertFrom-PlSignatureResult -Result $o.Info
             }
         }
         if ($open -eq 0 -or $stuck) { Stop-PlSignatureAhead }
@@ -970,7 +1293,7 @@ function Invoke-PlSignaturePrefetch {
         $late = [System.Collections.Generic.List[string]]::new()
         foreach ($j in $jobs) {
             foreach ($o in @($j.Out.ReadAll())) {
-                $cache[$keyOf[[string]$o.Path]] = ConvertTo-PlSignatureInfo -Status ([string]$o.Status) -Subject ([string]$o.Subject) -IsOs ([bool]$o.IsOs) -Company ([string]$o.Company) -Failed ([bool]$o.Failed)
+                $cache[$keyOf[[string]$o.Path]] = ConvertFrom-PlSignatureResult -Result $o
             }
             if ($j.Handle.IsCompleted) { [void]$j.PS.EndInvoke($j.Handle); continue }
             if (Test-PlStopRequested) { continue }
@@ -1011,11 +1334,15 @@ function Get-PlOriginReason {
     .PARAMETER Origin
         Signature origin from ConvertTo-PlSignatureInfo.
     .PARAMETER Status
-        Signature status; NotOpened stands for a file that was not opened (Test-PlNetworkPath).
+        Signature status; NotOpened stands for a file that was not opened (Test-PlNetworkPath), Denied for one
+        that Windows keeps from this account (Test-PlFileDenied).
     #>
     param([string]$Origin, [string]$Status = '')
     if ($Status -ceq 'NotOpened') { return 'On another computer or a device; the file was not opened, so its signature is not known' }
-    $m = @{ Unsigned = 'Not digitally signed'; Invalid = 'Signature invalid, tampered or untrusted'; Missing = 'File not found on disk'; Unknown = 'Signature could not be verified' }
+    if ($Status -ceq 'Denied') { return 'Windows keeps the file from this account, so its signature is not known' }
+    if ($Status -ceq 'NotMicrosoft') { return 'Signed in the name of Microsoft with a certificate that leads to a root somebody added to this PC, not to one of Microsoft' }
+    $m = @{ Unsigned = 'Not digitally signed'; Invalid = 'Signature invalid, tampered or untrusted'; Missing = 'File not found on disk'; Unknown = 'Signature could not be verified'
+        Untrusted = 'Signed with a certificate this PC does not trust (made by anyone, revoked or expired)' }
     if ($m.ContainsKey($Origin)) { return $m[$Origin] }
     return $Origin
 }
@@ -1274,7 +1601,8 @@ function Measure-PlInvItem {
     }
     elseif ($path) {
         $Item.Origin = 'Unknown'; $Item.PathClass = 'Unknown'
-        if ($Persistence -and -not $alias) { Add-PlReason $Item 10 'Program named without a folder; no file of that name in the Windows folders, in PATH or in App Paths' }
+        if ($path -match '^(?i)(?:https?|ftp)://') { Add-PlReason $Item 30 'Loaded from an address on the network, not from a file of this PC' }
+        elseif ($Persistence -and -not $alias) { Add-PlReason $Item 10 'Program named without a folder; no file of that name in the Windows folders, in PATH or in App Paths' }
     }
     $cmd = [string]$Item.Command
     if ($cmd) {
@@ -1298,7 +1626,7 @@ function Measure-PlInvItem {
                     $ps = Get-PlSignatureInfo -Path $payload
                     $w3 = [int](Get-PlField $rules.sigWeights $ps.Origin 0)
                     if ($w3 -gt 0) { Add-PlReason $Item $w3 ('Payload: ' + (Get-PlOriginReason $ps.Origin -Status ([string]$ps.Status))) }
-                    if (@('Unsigned', 'Invalid', 'ThirdParty', 'ThirdParty-WHQL') -contains [string]$ps.Origin) { $own = $false }
+                    if (@('Unsigned', 'Untrusted', 'Invalid', 'ThirdParty', 'ThirdParty-WHQL') -contains [string]$ps.Origin) { $own = $false }
                 }
                 if ($null -ne $ads -and $payload -match '^[A-Za-z]:[^:]+:') { Add-PlReason $Item ([int]$ads.w) ('Payload: ' + [string]$ads.why) }
             }
@@ -2026,18 +2354,18 @@ function Get-PlInvDrivers {
         $vuln = Find-PlVulnDriver -Path $path
         if ($null -eq $vuln -and -not ($running -or $mode -in @('Boot', 'System', 'Auto'))) {
             $sig = Get-PlSignatureInfo -Path $path
-            if ($sig.Origin -notin @('Unsigned', 'Invalid')) { continue }
+            if ($sig.Origin -notin @('Unsigned', 'Untrusted', 'Invalid')) { continue }
         }
         $it = New-PlInvItem -Kind 'Driver' -Name ('{0} ({1})' -f $d.DisplayName, $d.Name) -Path $path -Location ('HKLM\SYSTEM\CurrentControlSet\Services\' + $d.Name)
         $it.State = ('{0} / {1}' -f $mode, $d.State)
         Measure-PlInvItem -Item $it
         $copy = ''
-        if ($it.Origin -in @('Unsigned', 'Invalid') -and -not $running -and $it.PathClass -in @('System', 'Windows')) { $copy = Find-PlDriverStoreCopy -Path $path }
+        if ($it.Origin -in @('Unsigned', 'Untrusted', 'Invalid') -and -not $running -and $it.PathClass -in @('System', 'Windows')) { $copy = Find-PlDriverStoreCopy -Path $path }
         if ($copy) {
             # A leftover of Windows servicing, not loaded: the driver Windows uses is the signed copy in the store.
             Set-PlInvMinSeverity $it 'Low' ('Unused old copy of a Windows driver; the driver store holds a copy Windows signed: ' + $copy)
         }
-        elseif ($it.Origin -in @('Unsigned', 'Invalid')) { Set-PlInvMinSeverity $it 'High' 'Kernel driver without a valid signature'; Add-PlFinding $it 'PERS-DRIVERS' }
+        elseif ($it.Origin -in @('Unsigned', 'Untrusted', 'Invalid')) { Set-PlInvMinSeverity $it 'High' 'Kernel driver without a valid signature'; Add-PlFinding $it 'PERS-DRIVERS' }
         elseif ($it.PathClass -notin @('System', 'Windows', 'ProgramFiles') -and $it.Origin -ne 'Missing') { Set-PlInvMinSeverity $it 'Medium' 'Driver loaded from an unusual location'; Add-PlFinding $it 'PERS-DRIVERS' }
         if ($null -ne $vuln) {
             if ($vuln.Malicious) { Set-PlInvMinSeverity $it 'Critical' ('LOLDrivers lists this driver as malicious (' + $vuln.Name + ')') }
@@ -2084,6 +2412,30 @@ function Get-PlInvDrivers {
     }
 }
 
+function ConvertFrom-PlCodeBase {
+    <#
+    .SYNOPSIS
+        Returns the file a CodeBase value names, or its text when it names no file of this PC or of a share.
+    .DESCRIPTION
+        CodeBase is an address: file:///C:/folder/name.dll, file://server/share/name.dll, or http://host/name.dll,
+        which .NET Framework downloads. A character written as %XX is put back unless a file of the name as it is
+        written exists, because .NET itself writes a percent sign into CodeBase as it is. An address that is no file
+        is returned as it is, so that it is listed and judged and not taken for the .NET runtime (1.33.0).
+    .PARAMETER Text
+        The data of the CodeBase value.
+    #>
+    param([string]$Text)
+    $t = ([string]$Text).Trim()
+    if ($t -notmatch '^(?i)file:([\\/]*)(.+)$') { return $t }
+    $slashes = $Matches[1].Length
+    $rest = $Matches[2].Replace('/', '\')
+    if ($rest -match '^[A-Za-z][:|]\\') { $rest = $rest.Substring(0, 1) + ':' + $rest.Substring(2) }
+    elseif ($slashes -ge 2) { $rest = '\\' + $rest }
+    else { return $t }
+    if ($rest -match '%[0-9A-Fa-f]{2}' -and -not (Test-PlOnDisk -Path $rest)) { $rest = [Uri]::UnescapeDataString($rest) }
+    return $rest
+}
+
 function Get-PlComServerPath {
     <#
     .SYNOPSIS
@@ -2091,18 +2443,26 @@ function Get-PlComServerPath {
     .DESCRIPTION
         The user's registration is read before the computer's, the order in which Windows merges them. For a
         class whose server is the .NET runtime (mscoree.dll), the assembly named by CodeBase is returned when
-        there is one: that file holds the code. An assembly in the global cache has no CodeBase and stays
-        the runtime.
+        there is one: that file holds the code (ConvertFrom-PlCodeBase). An assembly in the global cache has no
+        CodeBase and stays the runtime.
+        With -Machine the computer's registrations are read first (1.33.0): a program above medium integrity does not
+        use the registrations of a user
+        (https://learn.microsoft.com/en-us/archive/blogs/dsnotes/points-to-note-while-registering-and-unregistering-com-components),
+        so what a user registers for the class of a task with administrator rights is not what runs, and must not
+        hide it. A class only the user has registered is still found.
     .PARAMETER ClassId
         COM class id (CLSID) in braces.
     .PARAMETER Wow
         Look among the 32-bit classes first: a class id read from a WOW6432Node key names a 32-bit server.
+    .PARAMETER Machine
+        Look among the classes of the computer first.
     #>
-    param([string]$ClassId, [switch]$Wow)
+    param([string]$ClassId, [switch]$Wow, [switch]$Machine)
     $id = $ClassId.Trim()
     if (-not $id.StartsWith('{', [StringComparison]::Ordinal)) { $id = '{' + $id + '}' }
     $roots = @('HKCU\Software\Classes\CLSID\', 'HKLM\SOFTWARE\Classes\CLSID\')
     if ($Wow) { $roots = @('HKCU\Software\Classes\WOW6432Node\CLSID\', 'HKLM\SOFTWARE\Classes\WOW6432Node\CLSID\') + $roots }
+    if ($Machine) { $roots = @($roots -like 'HKLM\*') + @($roots -like 'HKCU\*') }
     foreach ($root in $roots) {
         foreach ($sub in @('\InprocServer32', '\LocalServer32')) {
             # As written, then expanded for the person whose settings are read: Windows would put the folders of the
@@ -2112,13 +2472,27 @@ function Get-PlComServerPath {
             $exe = Get-PlExecutablePath -Command ([string]$v)
             # A class written in .NET names the runtime as its server; the code is the assembly in CodeBase.
             if ([string]::Equals((Get-PlLeafName -Path $exe), 'mscoree.dll', [StringComparison]::OrdinalIgnoreCase)) {
-                $cb = ([string](Get-PlRegValue -Path ($root + $id + $sub) -Name 'CodeBase' -Default '')).Trim()
-                if ($cb -match '^(?i)file:///?([A-Za-z]:[\\/].{1,1024})$') { return $Matches[1].Replace('/', '\') }
+                $cb = Expand-PlEnv ([string](Get-PlRegValue -Path ($root + $id + $sub) -Name 'CodeBase' -Default '' -Raw))
+                if ($cb.Trim()) { return (ConvertFrom-PlCodeBase -Text $cb) }
             }
             return $exe
         }
     }
     return ''
+}
+
+function Test-PlUserClass {
+    <#
+    .SYNOPSIS
+        Whether the user whose settings Palisade reads has a registration of their own for a COM class, 64-bit or
+        32-bit, whatever it holds (1.33.0).
+    .PARAMETER ClassId
+        COM class id (CLSID), with or without braces.
+    #>
+    param([string]$ClassId)
+    $id = $ClassId
+    if (-not $id.StartsWith('{', [StringComparison]::Ordinal)) { $id = '{' + $id + '}' }
+    return ((Test-PlRegKey -Path ('HKCU\Software\Classes\CLSID\' + $id)) -or (Test-PlRegKey -Path ('HKCU\Software\Classes\WOW6432Node\CLSID\' + $id)))
 }
 
 function Get-PlTaskActionCommand {
@@ -2130,12 +2504,14 @@ function Get-PlTaskActionCommand {
         folder that is not in the Windows folders is looked for in the action's working directory (1.32.0).
     .PARAMETER Action
         One action of a scheduled task.
+    .PARAMETER Machine
+        The task runs with administrator rights: read the computer's registration of a COM class first.
     #>
-    param($Action)
+    param($Action, [switch]$Machine)
     $cls = ''
     try { $cls = [string]$Action.CimClass.CimClassName } catch { }
     if ($cls -eq 'MSFT_TaskComHandlerAction') {
-        return @{ Exe = (Get-PlComServerPath -ClassId ([string]$Action.ClassId)); Cmd = ('COM handler {0} {1}' -f $Action.ClassId, $Action.Data).Trim() }
+        return @{ Exe = (Get-PlComServerPath -ClassId ([string]$Action.ClassId) -Machine:$Machine); Cmd = ('COM handler {0} {1}' -f $Action.ClassId, $Action.Data).Trim() }
     }
     $raw = Expand-PlEnv ([string]$Action.Execute)
     $exe = Resolve-PlBarePath (Get-PlExecutablePath -Command ('"' + $raw.Trim('"') + '"'))
@@ -2249,7 +2625,12 @@ function Get-PlInvTasks {
     #>
     $tasks = @(Get-ScheduledTask -ErrorAction Stop)
     # Resolve every action first and verify the programs' signatures in parallel; the loop reads the cache.
-    $work = @(foreach ($t in $tasks) { [pscustomobject]@{ Task = $t; Acts = @(foreach ($a in @($t.Actions)) { Get-PlTaskActionCommand -Action $a }) } })
+    $work = @(foreach ($t in $tasks) {
+            $principal = [string]$t.Principal.UserId
+            if (-not $principal) { $principal = [string]$t.Principal.GroupId }
+            $privileged = ((Test-PlPrivilegedAccount -Account $principal) -or [string]$t.Principal.RunLevel -eq 'Highest')
+            [pscustomobject]@{ Task = $t; Principal = $principal; Privileged = $privileged; Acts = @(foreach ($a in @($t.Actions)) { Get-PlTaskActionCommand -Action $a -Machine:$privileged }) }
+        })
     Invoke-PlSignaturePrefetch -Paths @(foreach ($w in $work) { foreach ($ac in $w.Acts) { [string]$ac.Exe } })
     $i = 0
     foreach ($w in $work) {
@@ -2257,9 +2638,8 @@ function Get-PlInvTasks {
         $i++
         if (($i % 40) -eq 0) { Send-PlMessage -Type 'Progress' -Data @{ Text = ('Scheduled tasks: {0} of {1}' -f $i, $tasks.Count) } }
         $full = [string]$t.TaskPath + [string]$t.TaskName
-        $principal = [string]$t.Principal.UserId
-        if (-not $principal) { $principal = [string]$t.Principal.GroupId }
-        $privileged = ((Test-PlPrivilegedAccount -Account $principal) -or [string]$t.Principal.RunLevel -eq 'Highest')
+        $principal = $w.Principal
+        $privileged = $w.Privileged
         $enabled = ([string]$t.State -ne 'Disabled')
         $hidden = $false
         try { $hidden = [bool]$t.Settings.Hidden } catch { }
@@ -2271,7 +2651,7 @@ function Get-PlInvTasks {
             $it.Detail = ('Author: {0}; run level: {1}; hidden: {2}' -f $t.Author, $t.Principal.RunLevel, $hidden)
             Measure-PlInvItem -Item $it -Persistence
             $msFolder = ([string]$t.TaskPath -like '\Microsoft\*')
-            if ($msFolder -and $it.Origin -in @('ThirdParty', 'Unsigned', 'Invalid')) { Add-PlReason $it 30 'Task in a Microsoft folder runs a non-Microsoft binary' }
+            if ($msFolder -and $it.Origin -in @('ThirdParty', 'Unsigned', 'Untrusted', 'Invalid')) { Add-PlReason $it 30 'Task in a Microsoft folder runs a non-Microsoft binary' }
             if ($hidden -and -not $msFolder) { Add-PlReason $it 5 'Hidden task' }
             if ($enabled -and $privileged) { Add-PlWritableChecks -Item $it -Exe $exe -CheckId 'PRIV-TASKACL' -What 'Privileged task' }
             $it.NonDefault = (-not $msFolder) -or [bool]$it.RunsOther -or -not ((Test-PlDefaultWindows -Item $it) -or $it.Origin -eq 'Microsoft')
@@ -2359,6 +2739,7 @@ function Get-PlInvAutoruns {
     $shell = $null
     $common = ([string][Environment]::GetFolderPath('CommonStartup')).TrimEnd('\')
     $mine = ([string](Get-PlUserFolder -Name Startup)).TrimEnd('\')
+    [void](Test-PlFolderAway -Path $mine -CheckIds @('PERS-RUNKEYS'))
     foreach ($f in @(Get-PlStartupFolders)) {
         $hive = ''
         if ([string]::Equals([string]$f, $common, [StringComparison]::OrdinalIgnoreCase)) { $hive = 'HKLM' }
@@ -2402,16 +2783,21 @@ function Resolve-PlClassId {
         Returns the COM class id that a class id or ProgID stands for, or '' when it names none.
     .DESCRIPTION
         A .NET profiler is named by class id or by ProgID. A ProgID is looked up for the user first and then for
-        the computer, the order in which Windows merges the two.
+        the computer, the order in which Windows merges the two; with -Machine the other way round, as in
+        Get-PlComServerPath.
     .PARAMETER Text
         Class id, with or without braces, or a ProgID.
+    .PARAMETER Machine
+        Look among the classes of the computer first.
     #>
-    param([string]$Text)
+    param([string]$Text, [switch]$Machine)
     $t = ([string]$Text).Trim().Trim('"')
     $guid = '^\{?[0-9A-Fa-f]{8}(?:-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}\}?$'
     if ($t -match $guid) { return $t }
     if ($t -notmatch '^[A-Za-z0-9_.\-]{1,128}$') { return '' }
-    foreach ($root in @('HKCU\Software\Classes\', 'HKLM\SOFTWARE\Classes\')) {
+    $roots = @('HKCU\Software\Classes\', 'HKLM\SOFTWARE\Classes\')
+    if ($Machine) { [array]::Reverse($roots) }
+    foreach ($root in $roots) {
         $c = ([string](Get-PlRegValue -Path ($root + $t + '\CLSID') -Name '' -Default '')).Trim()
         if ($c -match $guid) { return $c }
     }
@@ -2526,7 +2912,29 @@ function Resolve-PlWatchedTarget {
     elseif ($kind -eq 'path') { $path = $expanded.Trim('"') }
     elseif ($kind -eq 'clsid') {
         $clsid = Resolve-PlClassId -Text $text
-        if ($clsid) { $path = Resolve-PlBarePath (Get-PlComServerPath -ClassId $clsid -Wow:$wow) -Wow:$wow }
+        $all = ''
+        $same = $false
+        if ($Key.StartsWith('HKLM\', [StringComparison]::OrdinalIgnoreCase)) {
+            # A key of the computer is read for every account: this user's programs take the user's registration of
+            # the class, everyone else's the computer's. When the two differ, the one with more against it is judged,
+            # so that a harmless registration of one user does not hide what the computer's runs (1.33.0).
+            $its = Resolve-PlClassId -Text $text -Machine
+            if ($its) { $all = Resolve-PlBarePath (Get-PlComServerPath -ClassId $its -Wow:$wow -Machine) -Wow:$wow }
+            # A class the user has not registered is the computer's for everyone: one lookup is enough.
+            $same = ($its -and [string]::Equals($its, $clsid, [StringComparison]::OrdinalIgnoreCase) -and -not (Test-PlUserClass -ClassId $its))
+        }
+        if ($same) { $path = $all }
+        else {
+            if ($clsid) { $path = Resolve-PlBarePath (Get-PlComServerPath -ClassId $clsid -Wow:$wow) -Wow:$wow }
+            if ($all -and -not [string]::Equals($all, $path, [StringComparison]::OrdinalIgnoreCase)) {
+                $weights = @(foreach ($p in @($path, $all)) {
+                        if (-not $p) { -1 }
+                        elseif ($p.Contains('\')) { $f = Get-PlPathFacts -Path $p; [int]$f.SigWeight + [int]$f.Weight }
+                        else { 100 }
+                    })
+                if ($weights[1] -ge $weights[0]) { $path = $all }
+            }
+        }
     }
     if ($kind -eq 'dll' -and $path -and -not $path.Contains('\') -and $bare -eq 'system' -and (Test-PlPathChars -Path $path) -and
         $Key.StartsWith('HKLM\', [StringComparison]::OrdinalIgnoreCase)) {
@@ -2607,13 +3015,19 @@ function New-PlWatchedItem {
         $payloadOrigin = [string](Get-PlSignatureInfo -Path ([string]$it.Payload)).Origin
         if ($open -contains $payloadClass) { $writable = $true }
     }
+    # A file that Windows keeps from a standard user is judged like one that is not there: in a closed folder it is no
+    # finding, and the check asks for elevation. Elevated it stays unknown, and that is a finding. Only a file whose
+    # signature is unknown can be such a one, so the others are not asked for.
+    $origin = [string]$it.Origin
+    if ($kind -ne 'path' -and $origin -ceq 'Unknown' -and (Add-PlDeniedFile -Path ([string]$it.Path) -CheckIds @($checkId)) -and -not $script:Pl.IsAdmin) { $origin = 'Missing' }
+    if ($it.Payload -and $payloadOrigin -ceq 'Unknown' -and (Add-PlDeniedFile -Path ([string]$it.Payload) -CheckIds @($checkId)) -and -not $script:Pl.IsAdmin) { $payloadOrigin = 'Missing' }
     $score = [int]$it.Score
     if ([bool](Get-PlField $Entry 'signedAnywhere' $false) -and @('Windows', 'Microsoft', 'ThirdParty', 'ThirdParty-WHQL') -contains [string]$it.Origin) {
         # Software installed for one user registers here from the user's profile. For a validly signed target,
         # where the file lies is a reason on the item and does not count against it in the verdict.
         $score -= (Get-PlPathWeight -Class ([string]$it.PathClass))
     }
-    $v = Get-PlWatchedVerdict -Entry $Entry -Origin ([string]$it.Origin) -Score $score -PathClass ([string]$it.PathClass) -Writable $writable -HasTarget ([bool]$path) -PayloadOrigin $payloadOrigin -PayloadClass $payloadClass
+    $v = Get-PlWatchedVerdict -Entry $Entry -Origin $origin -Score $score -PathClass ([string]$it.PathClass) -Writable $writable -HasTarget ([bool]$path) -PayloadOrigin $payloadOrigin -PayloadClass $payloadClass
     # A row with many entries that ship with Windows lists what is beyond them: content that is not flagged and
     # is a Windows component, names no file at all, or names a file that is not there, is left out.
     if (-not $v.Flag -and [bool](Get-PlField $Entry 'hideStock' $false) -and (-not $path -or @('Windows', 'Missing') -contains [string]$it.Origin)) { return }
@@ -2739,20 +3153,29 @@ function Split-PlWatchedList {
         Returns the elements of a registry value that holds a list, each one once, in their order.
     .DESCRIPTION
         The strings of a multi-string value are elements by themselves; every string is also split at the
-        separator characters of the row. At most 64 elements are returned. The names are written to the output
-        one by one: wrap the call in @( ).
+        separator characters of the row. At most 1,000 elements are returned, and when there are more the check
+        says that the rest was not read (1.33.0; before, what stood behind the first 64 was passed over). The names
+        are written to the output one by one: wrap the call in @( ).
     .PARAMETER Data
         Data of the value.
     .PARAMETER Separators
         The characters that separate elements.
+    .PARAMETER CheckId
+        The check that reads the value.
+    .PARAMETER Where
+        The registry value, for the message.
     #>
-    param($Data, [string]$Separators)
+    param($Data, [string]$Separators, [string]$CheckId = 'PERS-ASEP', [string]$Where = 'A registry value')
     $out = [System.Collections.Generic.List[string]]::new()
     $seen = (New-PlMap)
     foreach ($d in @($Data)) {
         foreach ($part in ([string]$d).Split($Separators.ToCharArray())) {
             $t = $part.Trim()
-            if (-not $t -or $out.Count -ge 64 -or $seen.ContainsKey($t.ToUpperInvariant())) { continue }
+            if (-not $t -or $seen.ContainsKey($t.ToUpperInvariant())) { continue }
+            if ($out.Count -ge 1000) {
+                Add-PlInvError -CheckIds @($CheckId) -Message ('{0} lists more than 1,000 names; the rest was not read.' -f $Where)
+                return $out.ToArray()
+            }
             $seen[$t.ToUpperInvariant()] = $true
             $out.Add($t)
         }
@@ -2891,7 +3314,8 @@ function Get-PlWatchedItems {
                                     Resolved = (Resolve-PlWatchedTarget -Entry $e -Key ([string]$c.Key) -Data $c.Data) })
                             continue
                         }
-                        foreach ($part in @(Split-PlWatchedList -Data $c.Data -Separators $each)) {
+                        $from = [string]$c.Key + ' [' + [string]$c.Name + ']'
+                        foreach ($part in @(Split-PlWatchedList -Data $c.Data -Separators $each -CheckId ([string]$e.check) -Where $from)) {
                             $sfx = [string]$c.Suffix
                             if ($sfx) { $sfx += ': ' }
                             $work.Add(@{ Entry = $e; Key = [string]$c.Key; Name = [string]$c.Name; Type = [string]$c.Type; Data = $part; Suffix = ($sfx + $part); AsDll = $false
@@ -2930,9 +3354,8 @@ function Get-PlNetworkProviderItems {
     $seen = (New-PlMap)
     foreach ($order in @('HKLM\SYSTEM\CurrentControlSet\Control\NetworkProvider\Order', 'HKLM\SYSTEM\CurrentControlSet\Control\NetworkProvider\HwOrder')) {
         $list = [string](Get-PlRegValue -Path $order -Name 'ProviderOrder' -Default '')
-        foreach ($part in @($list.Split(',') | Select-Object -First 64)) {
-            $name = $part.Trim()
-            if (-not $name -or $name.Length -gt 256 -or $seen.ContainsKey($name.ToUpperInvariant())) { continue }
+        foreach ($name in @(Split-PlWatchedList -Data $list -Separators ',' -Where ($order + ' [ProviderOrder]'))) {
+            if ($name.Length -gt 256 -or $seen.ContainsKey($name.ToUpperInvariant())) { continue }
             $seen[$name.ToUpperInvariant()] = $true
             $key = 'HKLM\SYSTEM\CurrentControlSet\Services\' + $name + '\NetworkProvider'
             $st = $null
@@ -3010,6 +3433,42 @@ function Test-PlPlainShellCommand {
     return $false
 }
 
+function Test-PlStarterName {
+    <#
+    .SYNOPSIS
+        Whether the original name in the version resource of an accessibility program is that of a program that
+        starts others: a shell, Task Manager, or one of the LOLBin list (1.33.0; before, eleven names).
+    .DESCRIPTION
+        That any name but the expected one is a finding was left out: Windows gives some of the accessibility
+        programs an original name unlike their file name, and there is no list of them by Microsoft.
+    .PARAMETER OriginalName
+        The original file name.
+    #>
+    param([string]$OriginalName)
+    $rules = Get-PlRules
+    $n = $OriginalName.Trim().ToLowerInvariant() -replace '\.mui$', ''
+    if (-not $n -or (Test-PlExactIn -Text $n -List @($rules.accessibility))) { return $false }
+    return (Test-PlExactIn -Text $n -List (@('taskmgr.exe') + @($rules.lolbins) + @($rules.openers)))
+}
+
+function Test-PlAnswerFilePassword {
+    <#
+    .SYNOPSIS
+        Returns $true when the text of an answer file (unattend.xml, sysprep.inf in XML) holds a password.
+    .DESCRIPTION
+        Pure. A password stands in <Value> under <Password> or <AdministratorPassword>, and as the text of
+        <Password> under <Credentials>, or of <MachinePassword>, for joining a domain (1.33.0,
+        https://learn.microsoft.com/en-us/windows-hardware/customize/desktop/unattend/microsoft-windows-unattendedjoin-identification-credentials-password).
+        Setup writes *SENSITIVE*DATA*DELETED* in the place of a password in the copy it keeps: that is none.
+    .PARAMETER Text
+        The text of the file.
+    #>
+    param([string]$Text)
+    $skip = '(?:\s|<!--.*?-->|<(?:\w+:)?PlainText\b[^>]*>[^<]*</(?:\w+:)?PlainText\s*>)*'
+    $re = '(?is)<(?:\w+:)?(?:Administrator|Machine)?Password\b[^>]*(?<!/)>' + $skip + '(?:<(?:\w+:)?Value\b[^>]*(?<!/)>\s*)?(?:<!\[CDATA\[\s*)?(?!\*SENSITIVE\*DATA\*DELETED\*)[^<\s]'
+    return (Test-PlRegex -Text $Text -Pattern $re)
+}
+
 function Get-PlUserFileStarts {
     <#
     .SYNOPSIS
@@ -3026,7 +3485,7 @@ function Get-PlUserFileStarts {
                 'AppData\Local\Microsoft\Windows Terminal\settings.json')) {
             $f = Join-Path $pd $rel
             if (-not (Test-PlOnDisk -Path $f)) { continue }
-            $txt = Remove-PlJsonComments -Text (Read-PlTextHead -Path $f -Max 1048576)
+            $txt = Remove-PlJsonComments -Text (Read-PlTextHead -Path $f -Max 1048576 -CheckIds @('PERS-ASEP'))
             if ($txt -notmatch '"startOnUserLogin"\s*:\s*true\b') { continue }
             $m = [regex]::Match($txt, '"startupActions"\s*:\s*"((?:[^"\\]|\\.)*)"')
             if (-not $m.Success) {
@@ -3059,7 +3518,7 @@ function Get-PlUserFileStarts {
         $wc = Join-Path $pd '.wslconfig'
         if (-not (Test-PlOnDisk -Path $wc)) { continue }
         $sect = ''
-        foreach ($line in ((Read-PlTextHead -Path $wc -Max 65536) -split "`r?`n")) {
+        foreach ($line in ((Read-PlTextHead -Path $wc -Max 65536 -CheckIds @('PERS-ASEP')) -split "`r?`n")) {
             $l = $line.Trim()
             if ($l -match '^\[([^\]]+)\]') { $sect = $Matches[1].Trim().ToLowerInvariant(); continue }
             if ($sect -ne 'wsl2' -or $l -notmatch '^(?i)(kernel|kernelModules|kernelCommandLine)\s*=\s*(.*)$') { continue }
@@ -3344,7 +3803,7 @@ function Get-PlInvPersistence {
         $orig = ''
         try { $orig = [string](Get-Item -LiteralPath $p).VersionInfo.OriginalFilename } catch { }
         if ($h -and $shellHashes.ContainsKey($h)) { Set-PlInvMinSeverity $it 'Critical' ('File is identical to ' + $shellHashes[$h]); Add-PlFinding $it 'PERS-ACCESSIBILITY' }
-        elseif ($orig -match '^(?i)(?:cmd|powershell|pwsh|explorer|taskmgr|mshta|wscript|cscript|rundll32|regsvr32|conhost)\.exe(?:\.mui)?$') { Set-PlInvMinSeverity $it 'Critical' ('Original file name is ' + $orig); Add-PlFinding $it 'PERS-ACCESSIBILITY' }
+        elseif (Test-PlStarterName -OriginalName $orig) { Set-PlInvMinSeverity $it 'Critical' ('Original file name is ' + $orig); Add-PlFinding $it 'PERS-ACCESSIBILITY' }
         elseif ($it.Origin -ne 'Windows') { Set-PlInvMinSeverity $it 'High' 'Not signed as a Windows component'; Add-PlFinding $it 'PERS-ACCESSIBILITY' }
         $it.Detail = 'SHA256 ' + $h + '; original file name ' + $orig
         Complete-PlInvItem $it
@@ -3416,7 +3875,7 @@ function Get-PlInvPersistence {
             if ($sig.Origin -eq 'Windows') { continue }
             $it = New-PlInvItem -Kind 'Persistence' -Name ('Netsh helper ' + $v.Name) -Path $p -Location $nk.K
             Measure-PlInvItem -Item $it
-            if ($it.Origin -in @('Unsigned', 'Invalid', 'Missing')) { Set-PlInvMinSeverity $it 'High' 'Non-Windows netsh helper DLL (loads whenever netsh runs)' }
+            if ($it.Origin -in @('Unsigned', 'Untrusted', 'Invalid', 'Missing')) { Set-PlInvMinSeverity $it 'High' 'Non-Windows netsh helper DLL (loads whenever netsh runs)' }
             else { Set-PlInvMinSeverity $it 'Medium' 'Third-party netsh helper DLL' }
             Add-PlFinding $it 'PERS-NETSH'
             $it.Actions = @(New-PlRemoveValueAction -Path $nk.K -Name ([string]$v.Name) -Type ([string]$v.Type) -CheckId 'PERS-NETSH' -Title ('Remove netsh helper ' + $v.Name))
@@ -3439,7 +3898,7 @@ function Get-PlInvPersistence {
             if ($sig.Origin -eq 'Windows') { continue }
             $it = New-PlInvItem -Kind 'Persistence' -Name ($ps.L + ' ' + $sub) -Path $p -Location ($ps.K + '\' + $sub)
             Measure-PlInvItem -Item $it
-            if ($it.Origin -in @('Unsigned', 'Invalid', 'Missing')) { Set-PlInvMinSeverity $it 'High' ('Unsigned or missing ' + $ps.L.ToLowerInvariant() + ' DLL loaded by the spooler (SYSTEM)') }
+            if ($it.Origin -in @('Unsigned', 'Untrusted', 'Invalid', 'Missing')) { Set-PlInvMinSeverity $it 'High' ('Unsigned or missing ' + $ps.L.ToLowerInvariant() + ' DLL loaded by the spooler (SYSTEM)') }
             else { Set-PlInvMinSeverity $it 'Low' ('Third-party ' + $ps.L.ToLowerInvariant() + ' (common with printer software)') }
             Add-PlFinding $it 'PERS-PRINT'
             $it.NonDefault = $true
@@ -3505,8 +3964,7 @@ function Get-PlInvPersistence {
             $code = Expand-PlEnv ([string](Get-PlRegValue -Path $uk -Name 'CodeBase' -Default '' -Raw))
             if ($code -and [string]::Equals((Get-PlLeafName -Path $p), 'mscoree.dll', [StringComparison]::OrdinalIgnoreCase)) {
                 $v = [string]$v + '; CodeBase ' + $code
-                $file = [regex]::Match($code.Trim(), '^(?i)file:///?([A-Za-z]:[\\/].{1,1024})$')
-                if ($file.Success) { $p = ConvertTo-PlPlainPath -Path $file.Groups[1].Value }
+                $p = ConvertTo-PlPlainPath -Path (ConvertFrom-PlCodeBase -Text $code)
             }
             $it = New-PlInvItem -Kind 'Persistence' -Name ('Per-user COM override ' + $clsid) -Path $p -Command ([string]$v) -Location ($hk + '\' + $clsid + '\' + $srv)
             Measure-PlInvItem -Item $it
@@ -3586,7 +4044,7 @@ function Get-PlInvPersistence {
         catch { $unread = $_.Exception.Message }
         $it = New-PlInvItem -Kind 'Persistence' -Name ('Answer file ' + [System.IO.Path]::GetFileName($p)) -Path $p -Location (Split-Path $p -Parent)
         $slow = [int]$script:Pl.RegexTimeouts
-        $hasPassword = ((-not $unread) -and (Test-PlRegex -Text $txt -Pattern '(?is)<(?:Password|AdministratorPassword|AutoLogon)\b.*?<Value>\s*[^<\s]'))
+        $hasPassword = ((-not $unread) -and (Test-PlAnswerFilePassword -Text $txt))
         if (-not $unread -and [int]$script:Pl.RegexTimeouts -gt $slow) { $unread = 'its text could not be searched in the time allowed' }
         if ($hasPassword) {
             Set-PlInvMinSeverity $it 'High' 'Answer file contains a password (stored in clear text or base64, not encrypted)'
@@ -3602,12 +4060,30 @@ function Get-PlInvPersistence {
         Complete-PlInvItem $it
     }
 
-    # Root certificates used for interception or known to be unsafe. Cert:\CurrentUser is the store of the account
-    # Palisade runs as: since 1.28.0 the store of the console user, when that is another account, is read from
-    # their hive instead (Get-PlRegCertificates), and with nobody at the console no user store is read.
+    # Root certificates used for interception, known to be unsafe, or added to this PC
+    Get-PlRootCertItems
+
+    # Startup locations a stock Windows leaves empty or with one known content, and network providers
+    Get-PlWatchedItems
+    Get-PlNetworkProviderItems
+}
+
+function Get-PlRootCertItems {
+    <#
+    .SYNOPSIS
+        Lists the trusted root certificates that are used for interception, known to be unsafe, or not among those
+        Microsoft has Windows trust (PERS-ROOTCA).
+    .DESCRIPTION
+        Cert:\CurrentUser is the store of the account Palisade runs as: since 1.28.0 the store of the console user,
+        when that is another account, is read from their hive instead (Get-PlRegCertificates), and with nobody at the
+        console no user store is read.
+    #>
+    $rules = Get-PlRules
     $stores = @('Cert:\LocalMachine\Root')
     if ($script:Pl.TargetUserSid) { $stores += 'HKCU\Software\Microsoft\SystemCertificates\Root\Certificates' }
     elseif (-not (Test-PlNoUser)) { $stores += 'Cert:\CurrentUser\Root' }
+    # The store of a user shows the roots of the computer too (Cert:\CurrentUser\Root), and each is listed once.
+    $rootsSeen = (New-PlMap)
     foreach ($store in $stores) {
         # A store that cannot be listed has not been searched: PERS-ROOTCA is then not evaluated.
         $certs = @()
@@ -3620,20 +4096,27 @@ function Get-PlInvPersistence {
             $text = ('{0} {1} {2}' -f $cert.Subject, $cert.Issuer, $cert.FriendlyName)
             $bad = Test-PlRegex -Text $text -Pattern ([string]$rules.rootCaBadRe)
             $insp = Test-PlRegex -Text $text -Pattern ([string]$rules.rootCaInspectRe)
-            if (-not $bad -and -not $insp) { continue }
+            if (-not $bad -and -not $insp -and (Test-PlProgramRoot -Cert $cert)) { continue }
+            if ($rootsSeen.ContainsKey([string]$cert.Thumbprint)) { continue }
+            $rootsSeen[[string]$cert.Thumbprint] = $true
             $it = New-PlInvItem -Kind 'Certificate' -Name ([string]$cert.Subject) -Location $store -Detail ('Thumbprint {0}; expires {1:yyyy-MM-dd}' -f $cert.Thumbprint, $cert.NotAfter)
             $it.Origin = 'Certificate'
             if ($bad) { Set-PlInvMinSeverity $it 'High' 'Trusted root associated with traffic interception or a known-compromised key' }
-            else { Set-PlInvMinSeverity $it 'Low' 'TLS-inspection root (expected only if your organization runs this product)' }
+            elseif ($insp) { Set-PlInvMinSeverity $it 'Low' 'TLS-inspection root (expected only if your organization runs this product)' }
+            else {
+                # 1.33.0: every root Microsoft did not have Windows trust, as the check says (ATT&CK T1553.004).
+                $names = @(foreach ($p in $rules.rootCaWindows.PSObject.Properties) { [string]$p.Value })
+                if ($names -contains [string]@(Get-PlCertNamePart -Name ([string]$cert.Subject) -Part 'CN')[0]) {
+                    Set-PlInvMinSeverity $it 'High' 'This root has the name of a root certificate of Windows and is not that certificate: whoever made it can sign programs that look like Microsoft''s'
+                }
+                else { Set-PlInvMinSeverity $it 'Low' 'This root is not on Microsoft''s list of trusted roots: somebody or some program added it to this PC, and what it signs is trusted here' }
+                $it.Detail += '. Companies, VPN and antivirus programs and developer tools add their own; one you cannot place lets its owner read encrypted connections and sign programs. Remove it in certlm.msc (certmgr.msc for the store of a user), under Trusted Root Certification Authorities.'
+            }
             Add-PlFinding $it 'PERS-ROOTCA'
             $it.NonDefault = $true
             Complete-PlInvItem $it
         }
     }
-
-    # Startup locations a stock Windows leaves empty or with one known content, and network providers
-    Get-PlWatchedItems
-    Get-PlNetworkProviderItems
 }
 
 function ConvertFrom-PlCertBlob {
@@ -3791,7 +4274,7 @@ function Get-PlInvNetwork {
             Measure-PlInvItem -Item $it
             $risk = Get-PlField $rules.listenRisk ([string]$port)
             if ($risk) { Set-PlInvMinSeverity $it 'Medium' ([string]$risk + ' listening on a network interface') }
-            if ($it.Origin -in @('Unsigned', 'Invalid')) { Set-PlInvMinSeverity $it 'High' 'Unsigned program accepting network connections' }
+            if ($it.Origin -in @('Unsigned', 'Untrusted', 'Invalid')) { Set-PlInvMinSeverity $it 'High' 'Unsigned program accepting network connections' }
             if ((@($rules.userWritableClasses) -contains $it.PathClass)) { Set-PlInvMinSeverity $it 'High' 'Program in a user-writable folder accepting network connections' }
             $it.NonDefault = -not (Test-PlDefaultWindows -Item $it)
             if ($null -ne $proc) {
@@ -4002,7 +4485,7 @@ function New-PlStoreAppItem {
         Set-PlInvMinSeverity $it 'Medium' 'The package is not signed'
         Add-PlFinding $it 'EXEC-STOREAPPS'
     }
-    elseif ($kind -eq 'Developer' -and $pub -notmatch '(?i)(?:^|,\s*)O=Microsoft Corporation(?:,|$)') {
+    elseif ($kind -eq 'Developer' -and @(Get-PlCertNamePart -Name $pub -Part 'O') -notcontains 'Microsoft Corporation') {
         Set-PlInvMinSeverity $it 'Low' ('Installed from outside the Microsoft Store (sideloaded); signed by ' + $cn)
         Add-PlFinding $it 'EXEC-STOREAPPS'
     }
@@ -4091,7 +4574,7 @@ function Get-PlPackageSignatureInfo {
         $origin = ''
         switch ([string](Get-PlField $pkg 'SignatureKind' '')) {
             'System' { $origin = 'Windows' }
-            'Store' { if ($publisher -match '(?:^|,\s*)O=Microsoft Corporation(?:,|$)') { $origin = 'Microsoft' } else { $origin = 'ThirdParty' } }
+            'Store' { if (@(Get-PlCertNamePart -Name $publisher -Part 'O') -contains 'Microsoft Corporation') { $origin = 'Microsoft' } else { $origin = 'ThirdParty' } }
             'Enterprise' { $origin = 'ThirdParty' }
             'Developer' { $origin = 'ThirdParty' }
         }
@@ -4642,6 +5125,10 @@ function Get-PlInventory {
     .SYNOPSIS
         Runs every inventory collector; one that fails is logged, keeps the items it had produced, and marks
         the checks it feeds as not evaluated.
+    .DESCRIPTION
+        What could not be read is kept by collector too, in $script:Pl.InvPartErrors (1.33.0): the name of the
+        collector and the reasons as one line of text. The checks have theirs in InvErrors, but a report of a part
+        that feeds no check, or that is asked for alone, had nothing to say it with.
     .PARAMETER Only
         Names of the collectors to run; all when empty.
     #>
@@ -4664,6 +5151,7 @@ function Get-PlInventory {
     $script:Pl.InvErrors = (New-PlMap)
     $script:Pl.InvNotes = (New-PlMap)
     $script:Pl.InvNeedsAdmin = (New-PlMap)
+    $script:Pl.InvPartErrors = (New-PlMap)
     $script:Pl.SlowMatchMs = 0
     $script:Pl.Cache.Remove('FindingIndex')
     # What is known of a file is kept while the inventory runs, and no longer: a re-check reads it anew. By the exact
@@ -4680,6 +5168,10 @@ function Get-PlInventory {
         $sw = [System.Diagnostics.Stopwatch]::StartNew()
         $unread = [int]$script:Pl.RegUnreadCount
         $script:Pl.ReadFor = $null
+        $stop = $null
+        $why = [System.Collections.Generic.List[string]]::new()
+        # The reasons the parts before this one gave: each is a list of texts, or one text.
+        $had = @(@($script:Pl.InvErrors.Values) + @($script:Pl.InvNeedsAdmin.Values) | ForEach-Object { $_ })
         try {
             # Streamed into the list item by item: what a collector produced before it failed is kept.
             & $collectors[$k] | ForEach-Object {
@@ -4689,9 +5181,14 @@ function Get-PlInventory {
                 }
             }
         }
-        catch {
-            Write-PlLog ('Inventory collector {0} failed: {1}' -f $k, $_.Exception.Message) 'Warn'
-            Add-PlInvError -CheckIds @($script:PlInvFeeds[$k]) -Message ('The {0} part of the inventory stopped with an error: {1}' -f $k, $_.Exception.Message)
+        catch { $stop = [string]$_.Exception.Message }
+        foreach ($m in @(@($script:Pl.InvErrors.Values) + @($script:Pl.InvNeedsAdmin.Values) | ForEach-Object { $_ })) {
+            if ($had -cnotcontains [string]$m -and -not $why.Contains([string]$m)) { $why.Add([string]$m) }
+        }
+        if ($null -ne $stop) {
+            Write-PlLog ('Inventory collector {0} failed: {1}' -f $k, $stop) 'Warn'
+            Add-PlInvError -CheckIds @($script:PlInvFeeds[$k]) -Message ('The {0} part of the inventory stopped with an error: {1}' -f $k, $stop)
+            $why.Insert(0, ('It stopped with an error: ' + $stop))
         }
         # A key that denied reading looks empty to the registry helpers (Add-PlRegUnread): what it holds was not
         # listed, so the checks this part feeds are not evaluated, or say that their list may be incomplete.
@@ -4704,7 +5201,7 @@ function Get-PlInventory {
             $judge = ''
             if ($k -eq 'Policies') { $judge = 'Test-PlPolicyKeyJudged' }
             $miss = Get-PlRegUnreadSince -Since $unread -Matters $judge
-            if ($miss) { Write-PlLog ('Inventory {0}: {1}' -f $k, $miss) 'Warn' }
+            if ($miss) { Write-PlLog ('Inventory {0}: {1}' -f $k, $miss) 'Warn'; $why.Add($miss) }
             foreach ($id in @($script:PlInvFeeds[$k])) {
                 if (-not $id) { continue }
                 $mine = Get-PlRegUnreadSince -Since $unread -CheckId $id -Matters $judge
@@ -4720,6 +5217,11 @@ function Get-PlInventory {
                     Add-PlInvNote -CheckIds @($script:PlInvFeeds[$k]) -Message ('The {0} part of the inventory: {1}. No policy this check judges is read from these keys or from keys below them.' -f $k, $aside.TrimEnd('.'))
                 }
             }
+        }
+        if ($why.Count -gt 0) {
+            $said = @($why | Select-Object -First 5 | ForEach-Object { ($_ -replace '\s+', ' ').Trim().TrimEnd('.') + '.' }) -join ' '
+            if ($why.Count -gt 5) { $said += (' And {0} more, which the checks fed by this part name.' -f ($why.Count - 5)) }
+            $script:Pl.InvPartErrors[$k] = $said
         }
         Write-PlLog ('Inventory {0}: done in {1:N1}s' -f $k, $sw.Elapsed.TotalSeconds)
     }

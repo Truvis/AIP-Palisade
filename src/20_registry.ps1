@@ -137,7 +137,9 @@ function ConvertFrom-PlRegData {
         Converts a JSON value back into the .NET object RegistryKey.SetValue expects for a value type.
     .DESCRIPTION
         JSON value -> .NET object for RegistryKey.SetValue. DWORD accepts 0..0xFFFFFFFF and negatives (two's
-        complement).
+        complement). REG_BINARY and REG_NONE are bytes, and go out as one byte array: PowerShell takes an array apart
+        when a function returns it, and SetValue refuses what is left (an array of objects, one byte, or nothing).
+        A type .NET has no name for reads as Unknown; it cannot be written back (Test-PlReversible).
     .PARAMETER Type
         Registry value type name.
     .PARAMETER Data
@@ -156,7 +158,7 @@ function ConvertFrom-PlRegData {
         if ($null -eq $Data) { return , ([string[]]@()) }
         return , ([string[]]@($Data | ForEach-Object { [string]$_ }))
     }
-    if ($Type -eq 'Binary') { return [Convert]::FromBase64String([string]$Data) }
+    if ($Type -eq 'Binary' -or $Type -eq 'None') { return , ([byte[]][Convert]::FromBase64String([string]$Data)) }
     if ($Type -eq 'String' -or $Type -eq 'ExpandString') { return [string]$Data }
     throw "Unsupported registry value type '$Type'."
 }
@@ -298,7 +300,9 @@ function Get-PlRegValue {
     .SYNOPSIS
         Reads one registry value with a default, expanding REG_EXPAND_SZ unless -Raw is given.
     .DESCRIPTION
-        Convenience read with default. Expands REG_EXPAND_SZ unless -Raw.
+        Convenience read with default. Expands REG_EXPAND_SZ unless -Raw. A text ends at its first NUL, as it does
+        for the program that reads the value (1.33.0): what follows was read as part of a path before, and a file of
+        that name does not exist.
     .PARAMETER Path
         Registry key path.
     .PARAMETER Name
@@ -318,6 +322,7 @@ function Get-PlRegValue {
             if ($Raw) { $opt = [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames }
             $v = $key.GetValue($Name, $null, $opt)
             if ($null -eq $v) { return $Default }
+            if ($v -is [string]) { $nul = $v.IndexOf([char]0); if ($nul -ge 0) { return $v.Substring(0, $nul) } }
             return $v
         }
         finally { if ($h.Own) { $key.Close() } }
@@ -379,6 +384,9 @@ function Get-PlRegValues {
         With -Names only those values are read, and a value under another name does not make the key count as not
         fully read (1.32.0): a startup location is one value in a key that can hold twenty others, as the key of a
         service does.
+        A text ends at its first NUL, as in Get-PlRegValue. A value whose name has a NUL in it cannot be read by its
+        name: the key then counts as not fully read, and the values after it are listed (1.33.0). Before, such a
+        name ended the list, or showed the data of the default value under it.
     .PARAMETER Path
         Registry key path.
     .PARAMETER Names
@@ -393,12 +401,26 @@ function Get-PlRegValues {
         try {
             foreach ($n in $key.GetValueNames()) {
                 if (-not $all -and $Names -notcontains $n) { continue }
-                $kind = $key.GetValueKind($n).ToString()
+                # Windows PowerShell 5.1 reads the name up to its NUL, and then finds no value of that name.
+                $kind = $null
+                if ($n.IndexOf([char]0) -lt 0) { try { $kind = $key.GetValueKind($n).ToString() } catch { $kind = $null } }
+                if ($null -eq $kind) {
+                    Add-PlRegUnread -Path $Path -ErrorRecord ([pscustomobject]@{ Exception = [System.IO.IOException]::new('it holds a value that Windows lists and cannot read by its name; a name with a NUL in it is hidden from regedit') })
+                    continue
+                }
                 $raw = $key.GetValue($n, $null, [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
                 # Windows expands the data of a REG_EXPAND_SZ value only.
                 $exp = $raw
                 if ($kind -eq 'ExpandString') { $exp = $key.GetValue($n, $null) }
-                if ($kind -eq 'String' -or $kind -eq 'ExpandString') { $data = [string]$raw }
+                if ($kind -eq 'String' -or $kind -eq 'ExpandString') {
+                    $data = [string]$raw
+                    $nul = $data.IndexOf([char]0)
+                    if ($nul -ge 0) {
+                        $data = $data.Substring(0, $nul)
+                        $exp = $data
+                        if ($kind -eq 'ExpandString') { $exp = [Environment]::ExpandEnvironmentVariables($data) }
+                    }
+                }
                 elseif ($kind -eq 'DWord' -and $raw -is [int]) { $data = $raw }
                 else {
                     try { $data = ConvertTo-PlRegData -Type $kind -Data $raw }
@@ -460,6 +482,9 @@ function Format-PlRegState {
     if ($type -eq 'MultiString') { return ('REG_MULTI_SZ [' + ((@($data) | ForEach-Object { '"' + $_ + '"' }) -join ', ') + ']') }
     if ($type -eq 'Binary') { $len = 0; try { $len = ([Convert]::FromBase64String([string]$data)).Length } catch { }; return ('REG_BINARY ({0} bytes)' -f $len) }
     if ($type -eq 'ExpandString') { return ('REG_EXPAND_SZ "' + $data + '"') }
+    # The bytes of these two are kept as base64. Shown as REG_SZ they looked like a text value.
+    if ($type -eq 'None') { return ('REG_NONE (base64 "' + $data + '")') }
+    if ($type -eq 'Unknown') { return ('unknown registry type (base64 "' + $data + '")') }
     return ('REG_SZ "' + $data + '"')
 }
 #endregion
