@@ -4642,6 +4642,10 @@ function Get-PlInventory {
     .SYNOPSIS
         Runs every inventory collector; one that fails is logged, keeps the items it had produced, and marks
         the checks it feeds as not evaluated.
+    .DESCRIPTION
+        What could not be read is kept by collector too, in $script:Pl.InvPartErrors (1.33.0): the name of the
+        collector and the reasons as one line of text. The checks have theirs in InvErrors, but a report of a part
+        that feeds no check, or that is asked for alone, had nothing to say it with.
     .PARAMETER Only
         Names of the collectors to run; all when empty.
     #>
@@ -4664,6 +4668,7 @@ function Get-PlInventory {
     $script:Pl.InvErrors = (New-PlMap)
     $script:Pl.InvNotes = (New-PlMap)
     $script:Pl.InvNeedsAdmin = (New-PlMap)
+    $script:Pl.InvPartErrors = (New-PlMap)
     $script:Pl.SlowMatchMs = 0
     $script:Pl.Cache.Remove('FindingIndex')
     # What is known of a file is kept while the inventory runs, and no longer: a re-check reads it anew. By the exact
@@ -4680,6 +4685,10 @@ function Get-PlInventory {
         $sw = [System.Diagnostics.Stopwatch]::StartNew()
         $unread = [int]$script:Pl.RegUnreadCount
         $script:Pl.ReadFor = $null
+        $stop = $null
+        $why = [System.Collections.Generic.List[string]]::new()
+        # The reasons the parts before this one gave: each is a list of texts, or one text.
+        $had = @(@($script:Pl.InvErrors.Values) + @($script:Pl.InvNeedsAdmin.Values) | ForEach-Object { $_ })
         try {
             # Streamed into the list item by item: what a collector produced before it failed is kept.
             & $collectors[$k] | ForEach-Object {
@@ -4689,9 +4698,14 @@ function Get-PlInventory {
                 }
             }
         }
-        catch {
-            Write-PlLog ('Inventory collector {0} failed: {1}' -f $k, $_.Exception.Message) 'Warn'
-            Add-PlInvError -CheckIds @($script:PlInvFeeds[$k]) -Message ('The {0} part of the inventory stopped with an error: {1}' -f $k, $_.Exception.Message)
+        catch { $stop = [string]$_.Exception.Message }
+        foreach ($m in @(@($script:Pl.InvErrors.Values) + @($script:Pl.InvNeedsAdmin.Values) | ForEach-Object { $_ })) {
+            if ($had -cnotcontains [string]$m -and -not $why.Contains([string]$m)) { $why.Add([string]$m) }
+        }
+        if ($null -ne $stop) {
+            Write-PlLog ('Inventory collector {0} failed: {1}' -f $k, $stop) 'Warn'
+            Add-PlInvError -CheckIds @($script:PlInvFeeds[$k]) -Message ('The {0} part of the inventory stopped with an error: {1}' -f $k, $stop)
+            $why.Insert(0, ('It stopped with an error: ' + $stop))
         }
         # A key that denied reading looks empty to the registry helpers (Add-PlRegUnread): what it holds was not
         # listed, so the checks this part feeds are not evaluated, or say that their list may be incomplete.
@@ -4704,7 +4718,7 @@ function Get-PlInventory {
             $judge = ''
             if ($k -eq 'Policies') { $judge = 'Test-PlPolicyKeyJudged' }
             $miss = Get-PlRegUnreadSince -Since $unread -Matters $judge
-            if ($miss) { Write-PlLog ('Inventory {0}: {1}' -f $k, $miss) 'Warn' }
+            if ($miss) { Write-PlLog ('Inventory {0}: {1}' -f $k, $miss) 'Warn'; $why.Add($miss) }
             foreach ($id in @($script:PlInvFeeds[$k])) {
                 if (-not $id) { continue }
                 $mine = Get-PlRegUnreadSince -Since $unread -CheckId $id -Matters $judge
@@ -4720,6 +4734,11 @@ function Get-PlInventory {
                     Add-PlInvNote -CheckIds @($script:PlInvFeeds[$k]) -Message ('The {0} part of the inventory: {1}. No policy this check judges is read from these keys or from keys below them.' -f $k, $aside.TrimEnd('.'))
                 }
             }
+        }
+        if ($why.Count -gt 0) {
+            $said = @($why | Select-Object -First 5 | ForEach-Object { ($_ -replace '\s+', ' ').Trim().TrimEnd('.') + '.' }) -join ' '
+            if ($why.Count -gt 5) { $said += (' And {0} more, which the checks fed by this part name.' -f ($why.Count - 5)) }
+            $script:Pl.InvPartErrors[$k] = $said
         }
         Write-PlLog ('Inventory {0}: done in {1:N1}s' -f $k, $sw.Elapsed.TotalSeconds)
     }
