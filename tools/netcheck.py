@@ -78,7 +78,10 @@ EXTRA_STATIC = {
     ('System.IO.File', 'setaccesscontrol'): 'File.SetAccessControl(String, FileSecurity), .NET Framework only, called in Set-PlFileAccess in Windows PowerShell 5.1 '
         '[VERIFIED: https://learn.microsoft.com/en-us/dotnet/api/system.io.file.setaccesscontrol?view=netframework-4.8.1, 2026-12-23]',
 }
-EXTRA_INSTANCE = {}
+EXTRA_INSTANCE = {
+    ('System.IO.FileStream', 'getaccesscontrol'): 'FileStream.GetAccessControl(), .NET Framework only, called in Get-PlStreamSecurity in Windows PowerShell 5.1 '
+        '[VERIFIED: https://learn.microsoft.com/en-us/dotnet/api/system.io.filestream.getaccesscontrol?view=netframework-4.8.1, 2026-12-23]',
+}
 # Methods of libraries that are not in the tables, each called on a value the code has tested for that type first.
 EXTRA_METHODS = {
     'properties': 'Newtonsoft.Json.Linq.JObject.Properties(), called in ConvertFrom-PlJToken after "-is [Newtonsoft.Json.Linq.JObject]" [INFERENCE: Json.NET API]',
