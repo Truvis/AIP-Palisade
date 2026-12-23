@@ -8082,6 +8082,14 @@ function Get-PlRegValue {
     }
     catch { Add-PlRegUnread -Path $Path -ErrorRecord $_; return $Default }
 }
+function Read-PlRegState {
+    param([string]$Path, [string]$Name)
+    try { return (Get-PlRegState -Path $Path -Name $Name) }
+    catch {
+        Add-PlRegUnread -Path $Path -ErrorRecord $_
+        return [pscustomobject]@{ Exists = $false; KeyExists = $true; Type = $null; Data = $null }
+    }
+}
 function Get-PlRegSubKeyNames {
     param([string]$Path)
     try {
@@ -15257,6 +15265,7 @@ function Get-PlInvPersistence {
     $rules = Get-PlRules
     $sys = [Environment]::GetFolderPath('System')
     $nt = 'HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
+    $script:Pl.ReadFor = @('PERS-WINLOGON', 'RA-RMM')
     $wl = $nt + '\Winlogon'
     $shellVal = [string](Get-PlRegValue -Path $wl -Name 'Shell' -Default '')
     if ($shellVal -and $shellVal.Trim() -notmatch '^(?i)explorer(?:\.exe)?$') {
@@ -15283,7 +15292,7 @@ function Get-PlInvPersistence {
         Complete-PlInvItem $it
     }
     $hkcuWl = 'HKCU\Software\Microsoft\Windows NT\CurrentVersion\Winlogon'
-    $us = Get-PlRegState -Path $hkcuWl -Name 'Shell'
+    $us = Read-PlRegState -Path $hkcuWl -Name 'Shell'
     if ($us.Exists) {
         $it = New-PlInvItem -Kind 'Persistence' -Name 'Per-user Winlogon Shell' -Path (Resolve-PlBarePath (Get-PlExecutablePath -Command ([string]$us.Data))) -Command ([string]$us.Data) -Location $hkcuWl
         Measure-PlInvItem -Item $it -Persistence
@@ -15293,6 +15302,7 @@ function Get-PlInvPersistence {
         $it.NonDefault = $true
         Complete-PlInvItem $it
     }
+    $script:Pl.ReadFor = @('PERS-IFEO', 'PERS-ACCESSIBILITY', 'RA-RMM')
     $access = @($rules.accessibility)
     $seenIfeo = (New-PlMap)
     foreach ($base in @($nt, 'HKLM\SOFTWARE\WOW6432Node\Microsoft\Windows NT\CurrentVersion')) {
@@ -15378,9 +15388,10 @@ function Get-PlInvPersistence {
         $it.Detail = 'SHA256 ' + $h + '; original file name ' + $orig
         Complete-PlInvItem $it
     }
+    $script:Pl.ReadFor = @('PERS-APPINIT', 'RA-RMM')
     foreach ($base in @($nt, 'HKLM\SOFTWARE\WOW6432Node\Microsoft\Windows NT\CurrentVersion')) {
         $wk = $base + '\Windows'
-        $ai = Get-PlRegState -Path $wk -Name 'AppInit_DLLs'
+        $ai = Read-PlRegState -Path $wk -Name 'AppInit_DLLs'
         if ($ai.Exists -and ([string]$ai.Data).Trim()) {
             $load = [int](Get-PlRegValue -Path $wk -Name 'LoadAppInit_DLLs' -Default 0)
             $first = (([string]$ai.Data) -split '[,\s]+' | Where-Object { $_ } | Select-Object -First 1)
@@ -15406,6 +15417,7 @@ function Get-PlInvPersistence {
         $it.NonDefault = $true
         Complete-PlInvItem $it
     }
+    $script:Pl.ReadFor = @('PERS-LSA', 'RA-RMM')
     $lsa = 'HKLM\SYSTEM\CurrentControlSet\Control\Lsa'
     $defaults = $rules.lsaDefaults
     foreach ($spec in @(@{ K = $lsa; N = 'Authentication Packages' }, @{ K = $lsa; N = 'Notification Packages' }, @{ K = $lsa; N = 'Security Packages' }, @{ K = ($lsa + '\OSConfig'); N = 'Security Packages' })) {
@@ -15427,6 +15439,7 @@ function Get-PlInvPersistence {
             Complete-PlInvItem $it
         }
     }
+    $script:Pl.ReadFor = @('PERS-NETSH', 'RA-RMM')
     foreach ($nk in @(@{ K = 'HKLM\SOFTWARE\Microsoft\NetSh'; W = $false }, @{ K = 'HKLM\SOFTWARE\WOW6432Node\Microsoft\NetSh'; W = $true })) {
         foreach ($v in @(Get-PlRegValues -Path $nk.K)) {
             $p = Resolve-PlBarePath -Path (Expand-PlEnv ([string]$v.Data)) -Wow:$nk.W
@@ -15442,6 +15455,7 @@ function Get-PlInvPersistence {
             Complete-PlInvItem $it
         }
     }
+    $script:Pl.ReadFor = @('PERS-PRINT', 'RA-RMM')
     $printSpecs = @(
         @{ K = 'HKLM\SYSTEM\CurrentControlSet\Control\Print\Monitors'; N = 'Driver'; D = $sys; L = 'Print monitor' },
         @{ K = 'HKLM\SYSTEM\CurrentControlSet\Control\Print\Environments\Windows x64\Print Processors'; N = 'Driver'; D = (Join-Path $sys 'spool\prtprocs\x64'); L = 'Print processor' }
@@ -15463,6 +15477,7 @@ function Get-PlInvPersistence {
             Complete-PlInvItem $it
         }
     }
+    $script:Pl.ReadFor = @('PERS-TIMEPROV', 'RA-RMM')
     $tp = 'HKLM\SYSTEM\CurrentControlSet\Services\W32Time\TimeProviders'
     foreach ($sub in @(Get-PlRegSubKeyNames -Path $tp)) {
         $dll = [string](Get-PlRegValue -Path ($tp + '\' + $sub) -Name 'DllName' -Default '')
@@ -15477,6 +15492,7 @@ function Get-PlInvPersistence {
         $it.NonDefault = $true
         Complete-PlInvItem $it
     }
+    $script:Pl.ReadFor = @('PERS-BOOTEXEC', 'RA-RMM')
     $smk = 'HKLM\SYSTEM\CurrentControlSet\Control\Session Manager'
     foreach ($vn in @('BootExecute', 'BootExecuteNoPnpSync', 'SetupExecute', 'SetupExecuteNoPnpSync', 'PlatformExecute', 'Execute', 'S0InitialCommand')) {
         foreach ($entry in @(Get-PlList (Get-PlRegValue -Path $smk -Name $vn))) {
@@ -15496,6 +15512,7 @@ function Get-PlInvPersistence {
             Complete-PlInvItem $it
         }
     }
+    $script:Pl.ReadFor = @('PERS-COM', 'RA-RMM')
     $classes = @(foreach ($r in @(@{ U = 'HKCU\Software\Classes\CLSID'; M = 'HKLM\SOFTWARE\Classes\CLSID' }, @{ U = 'HKCU\Software\Classes\WOW6432Node\CLSID'; M = 'HKLM\SOFTWARE\Classes\WOW6432Node\CLSID' })) {
             foreach ($id in @(Get-PlRegSubKeyNames -Path $r.U)) { if ($id -match '^\{[0-9A-Fa-f-]{36}\}$') { [pscustomobject]@{ User = $r.U; Machine = $r.M; Id = $id } } }
         })
@@ -15561,6 +15578,7 @@ function Get-PlInvPersistence {
             }
         }
     }
+    $script:Pl.ReadFor = $null
     foreach ($wns in @('root\subscription', 'root\default')) {
         Get-PlInvWmiSubscriptions -Namespace $wns
     }
@@ -15599,7 +15617,7 @@ function Get-PlInvPersistence {
         $certs = @()
         try {
             if ($store -like 'Cert:*') { $certs = @(Get-ChildItem -LiteralPath $store -ErrorAction Stop) }
-            else { $certs = @(Get-PlRegCertificates -Path $store) }
+            else { $certs = @(Invoke-PlReadFor -CheckIds @('PERS-ROOTCA') -Body { Get-PlRegCertificates -Path $store }) }
         }
         catch { Add-PlInvError -CheckIds @('PERS-ROOTCA') -Message ('The certificate store {0} could not be read: {1}' -f $store, $_.Exception.Message) }
         foreach ($cert in $certs) {
@@ -16937,7 +16955,7 @@ function Get-PlHideRemote {
         $it
     }
     $tk = 'HKLM\SYSTEM\CurrentControlSet\Services\TermService\Parameters'
-    $st = Get-PlRegState -Path $tk -Name 'ServiceDll'
+    $st = Read-PlRegState -Path $tk -Name 'ServiceDll'
     if ($st.Exists) {
         $dll = Expand-PlEnv ([string]$st.Data)
         $want = Join-Path ([Environment]::GetFolderPath('System')) 'termsrv.dll'
@@ -16958,7 +16976,7 @@ function Get-PlHideRemote {
         @{ Key = 'HKLM\SYSTEM\CurrentControlSet\Control\Terminal Server\WinStations\RDP-Tcp'; Policy = $false; Suffix = '' }
     )
     foreach ($sk in $shadowKeys) {
-        $sh = Get-PlRegState -Path $sk.Key -Name 'Shadow'
+        $sh = Read-PlRegState -Path $sk.Key -Name 'Shadow'
         if (-not $sh.Exists -or @(2, 4) -notcontains [int]$sh.Data) { continue }
         $what = 'take over'
         if ([int]$sh.Data -eq 4) { $what = 'watch' }
@@ -17121,7 +17139,7 @@ function Get-PlHideOffice {
                         @{ Name = 'Level'; Bad = 1; Sev = 'High'; Why = ($app + ' runs every macro without asking (macro security level 1)') })) {
                     if ($chk.Name -eq 'Level' -and $app -ne 'Outlook') { continue }
                     if ($chk.Name -eq 'VBAWarnings' -and $app -eq 'Outlook') { continue }
-                    $s = Get-PlRegState -Path $k -Name $chk.Name
+                    $s = Read-PlRegState -Path $k -Name $chk.Name
                     if (-not $s.Exists -or [string]$s.Data -ne [string]$chk.Bad) { continue }
                     $it = New-PlInvItem -Kind 'Office' -Name ('{0} {1} = {2}' -f $app, $chk.Name, $s.Data) -Location ($k + ' [' + $chk.Name + ']')
                     Set-PlInvMinSeverity $it $chk.Sev $chk.Why
@@ -17217,7 +17235,7 @@ function Get-PlHideEarlyBoot {
             $it
         }
     }
-    $alt = Get-PlRegState -Path $sb -Name 'AlternateShell'
+    $alt = Read-PlRegState -Path $sb -Name 'AlternateShell'
     if ($alt.Exists -and [string]$alt.Data -notmatch '^(?i)cmd(?:\.exe)?$') {
         $it = New-PlInvItem -Kind 'Boot' -Name 'Safe Mode with Command Prompt shell' -Path (Resolve-PlBarePath (Get-PlExecutablePath -Command ([string]$alt.Data))) -Command ([string]$alt.Data) -Location ($sb + ' [AlternateShell]')
         Measure-PlInvItem -Item $it -Persistence
@@ -17268,7 +17286,7 @@ function Get-PlCiSystemPolicyIds {
 }
 function Get-PlHideEvasion {
     foreach ($k in @('HKLM\SOFTWARE\Microsoft\.NETFramework', 'HKLM\SOFTWARE\WOW6432Node\Microsoft\.NETFramework')) {
-        $s = Get-PlRegState -Path $k -Name 'ETWEnabled'
+        $s = Read-PlRegState -Path $k -Name 'ETWEnabled'
         if (-not $s.Exists -or [string]$s.Data -ne '0') { continue }
         $it = New-PlInvItem -Kind 'Defense' -Name '.NET event tracing off (ETWEnabled = 0)' -Location ($k + ' [ETWEnabled]')
         Set-PlInvMinSeverity $it 'High' '.NET programs no longer report to Event Tracing for Windows, which security tools read to see .NET malware load'
@@ -17280,7 +17298,7 @@ function Get-PlHideEvasion {
     }
     foreach ($k in @('HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\Environment', 'HKCU\Environment')) {
         foreach ($n in @('COMPlus_ETWEnabled', 'DOTNET_ETWEnabled')) {
-            $s = Get-PlRegState -Path $k -Name $n
+            $s = Read-PlRegState -Path $k -Name $n
             if (-not $s.Exists -or ([string]$s.Data).Trim() -ne '0') { continue }
             $it = New-PlInvItem -Kind 'Defense' -Name ('{0} = 0' -f $n) -Location ($k + ' [' + $n + ']')
             Set-PlInvMinSeverity $it 'High' 'An environment variable stops .NET programs from reporting to Event Tracing for Windows'
@@ -17465,7 +17483,8 @@ function Get-PlHideRegistry {
     $closed = [System.Collections.Generic.List[string]]::new()
     $payloadKinds = @([Microsoft.Win32.RegistryValueKind]::String, [Microsoft.Win32.RegistryValueKind]::ExpandString, [Microsoft.Win32.RegistryValueKind]::Binary, [Microsoft.Win32.RegistryValueKind]::MultiString)
     foreach ($r in $roots) {
-        $h = Open-PlRegKey -Path $r.Path
+        try { $h = Open-PlRegKey -Path $r.Path }
+        catch { Add-PlRegUnread -Path $r.Path -ErrorRecord $_; continue }
         try {
             if ($null -eq $h.Key) { continue }
             $stack = [System.Collections.Generic.Stack[object]]::new()

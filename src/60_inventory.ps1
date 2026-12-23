@@ -3204,7 +3204,12 @@ function Get-PlInvPersistence {
     $sys = [Environment]::GetFolderPath('System')
     $nt = 'HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
 
+    # Since 1.32.0 each section below says which checks its registry reads are for ($script:Pl.ReadFor): a key that
+    # denies reading then leaves only those unanswered, and not the fifteen checks of this part. Get-PlInventory sets
+    # it back, also when this part fails. RA-RMM is among them where a program is rated.
+
     # Winlogon shell / userinit
+    $script:Pl.ReadFor = @('PERS-WINLOGON', 'RA-RMM')
     $wl = $nt + '\Winlogon'
     $shellVal = [string](Get-PlRegValue -Path $wl -Name 'Shell' -Default '')
     if ($shellVal -and $shellVal.Trim() -notmatch '^(?i)explorer(?:\.exe)?$') {
@@ -3231,7 +3236,7 @@ function Get-PlInvPersistence {
         Complete-PlInvItem $it
     }
     $hkcuWl = 'HKCU\Software\Microsoft\Windows NT\CurrentVersion\Winlogon'
-    $us = Get-PlRegState -Path $hkcuWl -Name 'Shell'
+    $us = Read-PlRegState -Path $hkcuWl -Name 'Shell'
     if ($us.Exists) {
         $it = New-PlInvItem -Kind 'Persistence' -Name 'Per-user Winlogon Shell' -Path (Resolve-PlBarePath (Get-PlExecutablePath -Command ([string]$us.Data))) -Command ([string]$us.Data) -Location $hkcuWl
         Measure-PlInvItem -Item $it -Persistence
@@ -3243,6 +3248,7 @@ function Get-PlInvPersistence {
     }
 
     # Image File Execution Options debuggers and SilentProcessExit monitors
+    $script:Pl.ReadFor = @('PERS-IFEO', 'PERS-ACCESSIBILITY', 'RA-RMM')
     $access = @($rules.accessibility)
     $seenIfeo = (New-PlMap)
     foreach ($base in @($nt, 'HKLM\SOFTWARE\WOW6432Node\Microsoft\Windows NT\CurrentVersion')) {
@@ -3339,9 +3345,10 @@ function Get-PlInvPersistence {
     }
 
     # AppInit_DLLs / AppCertDlls
+    $script:Pl.ReadFor = @('PERS-APPINIT', 'RA-RMM')
     foreach ($base in @($nt, 'HKLM\SOFTWARE\WOW6432Node\Microsoft\Windows NT\CurrentVersion')) {
         $wk = $base + '\Windows'
-        $ai = Get-PlRegState -Path $wk -Name 'AppInit_DLLs'
+        $ai = Read-PlRegState -Path $wk -Name 'AppInit_DLLs'
         if ($ai.Exists -and ([string]$ai.Data).Trim()) {
             $load = [int](Get-PlRegValue -Path $wk -Name 'LoadAppInit_DLLs' -Default 0)
             $first = (([string]$ai.Data) -split '[,\s]+' | Where-Object { $_ } | Select-Object -First 1)
@@ -3369,6 +3376,7 @@ function Get-PlInvPersistence {
     }
 
     # LSA packages (SSP / authentication / password filter DLLs)
+    $script:Pl.ReadFor = @('PERS-LSA', 'RA-RMM')
     $lsa = 'HKLM\SYSTEM\CurrentControlSet\Control\Lsa'
     $defaults = $rules.lsaDefaults
     foreach ($spec in @(@{ K = $lsa; N = 'Authentication Packages' }, @{ K = $lsa; N = 'Notification Packages' }, @{ K = $lsa; N = 'Security Packages' }, @{ K = ($lsa + '\OSConfig'); N = 'Security Packages' })) {
@@ -3394,6 +3402,7 @@ function Get-PlInvPersistence {
     }
 
     # Netsh helper DLLs, print monitors/processors, time providers
+    $script:Pl.ReadFor = @('PERS-NETSH', 'RA-RMM')
     foreach ($nk in @(@{ K = 'HKLM\SOFTWARE\Microsoft\NetSh'; W = $false }, @{ K = 'HKLM\SOFTWARE\WOW6432Node\Microsoft\NetSh'; W = $true })) {
         foreach ($v in @(Get-PlRegValues -Path $nk.K)) {
             $p = Resolve-PlBarePath -Path (Expand-PlEnv ([string]$v.Data)) -Wow:$nk.W
@@ -3409,6 +3418,7 @@ function Get-PlInvPersistence {
             Complete-PlInvItem $it
         }
     }
+    $script:Pl.ReadFor = @('PERS-PRINT', 'RA-RMM')
     $printSpecs = @(
         @{ K = 'HKLM\SYSTEM\CurrentControlSet\Control\Print\Monitors'; N = 'Driver'; D = $sys; L = 'Print monitor' },
         @{ K = 'HKLM\SYSTEM\CurrentControlSet\Control\Print\Environments\Windows x64\Print Processors'; N = 'Driver'; D = (Join-Path $sys 'spool\prtprocs\x64'); L = 'Print processor' }
@@ -3430,6 +3440,7 @@ function Get-PlInvPersistence {
             Complete-PlInvItem $it
         }
     }
+    $script:Pl.ReadFor = @('PERS-TIMEPROV', 'RA-RMM')
     $tp = 'HKLM\SYSTEM\CurrentControlSet\Services\W32Time\TimeProviders'
     foreach ($sub in @(Get-PlRegSubKeyNames -Path $tp)) {
         $dll = [string](Get-PlRegValue -Path ($tp + '\' + $sub) -Name 'DllName' -Default '')
@@ -3446,6 +3457,7 @@ function Get-PlInvPersistence {
     }
 
     # Boot execute (native programs run by smss.exe before Windows starts)
+    $script:Pl.ReadFor = @('PERS-BOOTEXEC', 'RA-RMM')
     $smk = 'HKLM\SYSTEM\CurrentControlSet\Control\Session Manager'
     foreach ($vn in @('BootExecute', 'BootExecuteNoPnpSync', 'SetupExecute', 'SetupExecuteNoPnpSync', 'PlatformExecute', 'Execute', 'S0InitialCommand')) {
         foreach ($entry in @(Get-PlList (Get-PlRegValue -Path $smk -Name $vn))) {
@@ -3468,6 +3480,7 @@ function Get-PlInvPersistence {
 
     # COM hijacking: per-user CLSIDs that override a machine-wide registration
     # Both lists of classes: 32-bit programs read the one under WOW6432Node (1.32.0).
+    $script:Pl.ReadFor = @('PERS-COM', 'RA-RMM')
     $classes = @(foreach ($r in @(@{ U = 'HKCU\Software\Classes\CLSID'; M = 'HKLM\SOFTWARE\Classes\CLSID' }, @{ U = 'HKCU\Software\Classes\WOW6432Node\CLSID'; M = 'HKLM\SOFTWARE\Classes\WOW6432Node\CLSID' })) {
             foreach ($id in @(Get-PlRegSubKeyNames -Path $r.U)) { if ($id -match '^\{[0-9A-Fa-f-]{36}\}$') { [pscustomobject]@{ User = $r.U; Machine = $r.M; Id = $id } } }
         })
@@ -3540,6 +3553,8 @@ function Get-PlInvPersistence {
         }
     }
 
+    $script:Pl.ReadFor = $null
+
     # WMI permanent event subscriptions, in the two namespaces where a stock Windows registers the standard
     # command and script consumers. root\default was added in 1.27.0: a subscription there runs as one in
     # root\subscription does, and Autoruns reads both.
@@ -3592,7 +3607,7 @@ function Get-PlInvPersistence {
         $certs = @()
         try {
             if ($store -like 'Cert:*') { $certs = @(Get-ChildItem -LiteralPath $store -ErrorAction Stop) }
-            else { $certs = @(Get-PlRegCertificates -Path $store) }
+            else { $certs = @(Invoke-PlReadFor -CheckIds @('PERS-ROOTCA') -Body { Get-PlRegCertificates -Path $store }) }
         }
         catch { Add-PlInvError -CheckIds @('PERS-ROOTCA') -Message ('The certificate store {0} could not be read: {1}' -f $store, $_.Exception.Message) }
         foreach ($cert in $certs) {

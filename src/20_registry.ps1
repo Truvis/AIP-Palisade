@@ -325,6 +325,28 @@ function Get-PlRegValue {
     catch { Add-PlRegUnread -Path $Path -ErrorRecord $_; return $Default }
 }
 
+function Read-PlRegState {
+    <#
+    .SYNOPSIS
+        Reads one registry value as Get-PlRegState does, and answers a key that denies reading as a missing one, with
+        a note (Add-PlRegUnread).
+    .DESCRIPTION
+        1.32.0. For the parts of the inventory that read many keys: Get-PlRegState throws for a key it may not open,
+        which ended the part and lost what the rest of it would have found. Any program can deny reading a key of its
+        own user, and a standard user meets such keys when somebody else is signed in.
+    .PARAMETER Path
+        Registry key path.
+    .PARAMETER Name
+        Registry value name.
+    #>
+    param([string]$Path, [string]$Name)
+    try { return (Get-PlRegState -Path $Path -Name $Name) }
+    catch {
+        Add-PlRegUnread -Path $Path -ErrorRecord $_
+        return [pscustomobject]@{ Exists = $false; KeyExists = $true; Type = $null; Data = $null }
+    }
+}
+
 function Get-PlRegSubKeyNames {
     <#
     .SYNOPSIS

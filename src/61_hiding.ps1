@@ -804,7 +804,7 @@ function Get-PlHideRemote {
         $it
     }
     $tk = 'HKLM\SYSTEM\CurrentControlSet\Services\TermService\Parameters'
-    $st = Get-PlRegState -Path $tk -Name 'ServiceDll'
+    $st = Read-PlRegState -Path $tk -Name 'ServiceDll'
     if ($st.Exists) {
         $dll = Expand-PlEnv ([string]$st.Data)
         $want = Join-Path ([Environment]::GetFolderPath('System')) 'termsrv.dll'
@@ -827,7 +827,7 @@ function Get-PlHideRemote {
         @{ Key = 'HKLM\SYSTEM\CurrentControlSet\Control\Terminal Server\WinStations\RDP-Tcp'; Policy = $false; Suffix = '' }
     )
     foreach ($sk in $shadowKeys) {
-        $sh = Get-PlRegState -Path $sk.Key -Name 'Shadow'
+        $sh = Read-PlRegState -Path $sk.Key -Name 'Shadow'
         if (-not $sh.Exists -or @(2, 4) -notcontains [int]$sh.Data) { continue }
         $what = 'take over'
         if ([int]$sh.Data -eq 4) { $what = 'watch' }
@@ -1030,7 +1030,7 @@ function Get-PlHideOffice {
                         @{ Name = 'Level'; Bad = 1; Sev = 'High'; Why = ($app + ' runs every macro without asking (macro security level 1)') })) {
                     if ($chk.Name -eq 'Level' -and $app -ne 'Outlook') { continue }
                     if ($chk.Name -eq 'VBAWarnings' -and $app -eq 'Outlook') { continue }
-                    $s = Get-PlRegState -Path $k -Name $chk.Name
+                    $s = Read-PlRegState -Path $k -Name $chk.Name
                     if (-not $s.Exists -or [string]$s.Data -ne [string]$chk.Bad) { continue }
                     $it = New-PlInvItem -Kind 'Office' -Name ('{0} {1} = {2}' -f $app, $chk.Name, $s.Data) -Location ($k + ' [' + $chk.Name + ']')
                     Set-PlInvMinSeverity $it $chk.Sev $chk.Why
@@ -1137,7 +1137,7 @@ function Get-PlHideEarlyBoot {
             $it
         }
     }
-    $alt = Get-PlRegState -Path $sb -Name 'AlternateShell'
+    $alt = Read-PlRegState -Path $sb -Name 'AlternateShell'
     if ($alt.Exists -and [string]$alt.Data -notmatch '^(?i)cmd(?:\.exe)?$') {
         $it = New-PlInvItem -Kind 'Boot' -Name 'Safe Mode with Command Prompt shell' -Path (Resolve-PlBarePath (Get-PlExecutablePath -Command ([string]$alt.Data))) -Command ([string]$alt.Data) -Location ($sb + ' [AlternateShell]')
         Measure-PlInvItem -Item $it -Persistence
@@ -1203,7 +1203,7 @@ function Get-PlHideEvasion {
         switched off, AMSI providers that are not signed, and code integrity policies (ATT&CK T1685).
     #>
     foreach ($k in @('HKLM\SOFTWARE\Microsoft\.NETFramework', 'HKLM\SOFTWARE\WOW6432Node\Microsoft\.NETFramework')) {
-        $s = Get-PlRegState -Path $k -Name 'ETWEnabled'
+        $s = Read-PlRegState -Path $k -Name 'ETWEnabled'
         if (-not $s.Exists -or [string]$s.Data -ne '0') { continue }
         $it = New-PlInvItem -Kind 'Defense' -Name '.NET event tracing off (ETWEnabled = 0)' -Location ($k + ' [ETWEnabled]')
         Set-PlInvMinSeverity $it 'High' '.NET programs no longer report to Event Tracing for Windows, which security tools read to see .NET malware load'
@@ -1215,7 +1215,7 @@ function Get-PlHideEvasion {
     }
     foreach ($k in @('HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\Environment', 'HKCU\Environment')) {
         foreach ($n in @('COMPlus_ETWEnabled', 'DOTNET_ETWEnabled')) {
-            $s = Get-PlRegState -Path $k -Name $n
+            $s = Read-PlRegState -Path $k -Name $n
             if (-not $s.Exists -or ([string]$s.Data).Trim() -ne '0') { continue }
             $it = New-PlInvItem -Kind 'Defense' -Name ('{0} = 0' -f $n) -Location ($k + ' [' + $n + ']')
             Set-PlInvMinSeverity $it 'High' 'An environment variable stops .NET programs from reporting to Event Tracing for Windows'
@@ -1434,7 +1434,8 @@ function Get-PlHideRegistry {
         did) is hidden from regedit. The walk stops after 30 seconds and says how far it got. A key it cannot
         open is said (1.24.2): without elevation it is noted as unread, which leaves the check unanswered, as
         elevation reads it; elevated, it is a key that administrators may not open, which the check names
-        (the Windows 11 test PC has seven, BTHPORT\Parameters\Keys among them).
+        (the Windows 11 test PC has seven, BTHPORT\Parameters\Keys among them). One of the three roots that
+        cannot be opened leaves the check unanswered either way, as Windows ships none like that (1.32.0).
     #>
     $roots = @(
         @{ Path = 'HKCU\Software'; Skip = @(); Depth = 64 }
@@ -1447,7 +1448,9 @@ function Get-PlHideRegistry {
     $closed = [System.Collections.Generic.List[string]]::new()
     $payloadKinds = @([Microsoft.Win32.RegistryValueKind]::String, [Microsoft.Win32.RegistryValueKind]::ExpandString, [Microsoft.Win32.RegistryValueKind]::Binary, [Microsoft.Win32.RegistryValueKind]::MultiString)
     foreach ($r in $roots) {
-        $h = Open-PlRegKey -Path $r.Path
+        # A root that denies reading is noted, and the others are walked (1.32.0): before, it ended the walk.
+        try { $h = Open-PlRegKey -Path $r.Path }
+        catch { Add-PlRegUnread -Path $r.Path -ErrorRecord $_; continue }
         try {
             if ($null -eq $h.Key) { continue }
             $stack = [System.Collections.Generic.Stack[object]]::new()
