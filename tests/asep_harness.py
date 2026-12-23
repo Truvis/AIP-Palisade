@@ -192,7 +192,7 @@ def program_without_extension(text, found):
 
 
 def executable_path(command, env=None):
-    c = command[:MAXCMD].strip()
+    c = command.split('\0')[0][:MAXCMD].strip()
     if not c:
         return ''
     c = expand_env(c, env)
@@ -455,6 +455,7 @@ PROGRAM_CASES = [
     ('system32\\drivers\\a.sys', 'C:\\Windows\\system32\\drivers\\a.sys'),
     ('evil.exe -x', 'evil.exe'), ('evil -x', 'evil'), ('', ''),
     ('https://host/a.exe', 'https://host/a.exe'),
+    ('C:\\Users\\Public\\evil.exe\0 C:\\Windows\\notepad.exe', 'C:\\Users\\Public\\evil.exe'), ('C:\\Users\\Public\\evil\0.txt', 'C:\\Users\\Public\\evil'),
 ]
 PAYLOAD_LINES = [
     ('cmd.exe', 'cmd.exe /c C:\\Users\\Public\\evil.exe&calc', 'C:\\Users\\Public\\evil.exe'),

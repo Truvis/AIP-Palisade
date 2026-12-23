@@ -407,12 +407,15 @@ function Get-PlExecutablePath {
     .DESCRIPTION
         Executable part of a command line or image path: handles quotes, \??\, \SystemRoot\, system32\...
         relative driver paths, environment variables, unquoted paths with spaces, a program named without .exe
-        (Get-PlProgramWithoutExtension) and the other spellings of a path (ConvertTo-PlPlainPath).
+        (Get-PlProgramWithoutExtension) and the other spellings of a path (ConvertTo-PlPlainPath). Windows reads a
+        command line up to its first NUL, and so does this (1.33.0).
     .PARAMETER Command
         Command line or image path.
     #>
     param([string]$Command)
     $c = ([string]$Command)
+    $nul = $c.IndexOf([char]0)
+    if ($nul -ge 0) { $c = $c.Substring(0, $nul) }
     if ($c.Length -gt $script:PlMaxCommandText) { $c = $c.Substring(0, $script:PlMaxCommandText) }
     $c = $c.Trim()
     if (-not $c) { return '' }

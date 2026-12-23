@@ -1423,6 +1423,56 @@ function Test-PlStoredPayload {
     return $null
 }
 
+function Get-PlDoubleNames {
+    <#
+    .SYNOPSIS
+        Returns an empty set to find the names in when a list of registry names holds one twice, or $null.
+    .DESCRIPTION
+        No key holds a name twice. Windows PowerShell 5.1 reads a name up to its first NUL, so a second one that only
+        goes on after the NUL looks like the first (1.33.0).
+    .PARAMETER Names
+        The names of the values or the subkeys of one key.
+    #>
+    param([string[]]$Names)
+    if ($null -eq $Names -or $Names.Length -lt 2) { return $null }
+    $set = [System.Collections.Generic.HashSet[string]]::new($Names, [StringComparer]::OrdinalIgnoreCase)
+    if ($set.Count -eq $Names.Length) { return $null }
+    $set.Clear()
+    return , $set
+}
+
+function New-PlHiddenNameItem {
+    <#
+    .SYNOPSIS
+        Builds the item for a registry key or value whose name regedit cannot show (PERS-REGHIDE).
+    .PARAMETER What
+        Key or Value.
+    .PARAMETER Name
+        The name, as far as this PowerShell can read it.
+    .PARAMETER Parent
+        The key it is in.
+    .PARAMETER Severity
+        High, or Medium when something else could explain it.
+    .PARAMETER Why
+        The reason; the usual one when not given.
+    #>
+    param([string]$What, [string]$Name, [string]$Parent, [string]$Severity = 'High', [string]$Why = '')
+    $label = $Name
+    if (-not $label) { $label = '(no name)' }
+    $at = $Parent + '\' + $label
+    if ($What -eq 'Value') { $at = $Parent + ' [' + $label + ']' }
+    if (-not $Why) { $Why = ('The name of a registry {0} holds a control character, which regedit cannot show' -f $What.ToLowerInvariant()) }
+    $it = New-PlInvItem -Kind 'Registry' -Name ($What + ' ' + $label) -Location $at
+    Set-PlInvMinSeverity $it $Severity $Why
+    Add-PlFinding $it 'PERS-REGHIDE'
+    $it.Detail = 'What it holds cannot be read here, as Windows programs read a name only up to its first NUL. Fileless malware keeps its code or its start command this way. '
+    if ($What -eq 'Key') { $it.Detail += 'RegDelNull of Microsoft Sysinternals finds and deletes such keys.' }
+    else { $it.Detail += 'Regedit cannot delete the value alone; deleting the key it is in removes it with every other value there, so save those first.' }
+    $it.NonDefault = $true
+    [void](Complete-PlInvItem $it)
+    return $it
+}
+
 function Get-PlHideRegistry {
     <#
     .SYNOPSIS
@@ -1430,14 +1480,23 @@ function Get-PlHideRegistry {
         program or a script and names that regedit cannot show (ATT&CK T1027.011, T1112).
     .DESCRIPTION
         HKCU\Software whole; HKLM\SOFTWARE without its Microsoft and Classes keys (whose size would take
-        minutes); the parameters of the services. A name with a control character (a NUL first, as Poweliks
-        did) is hidden from regedit. The walk stops after 30 seconds and says how far it got. A key it cannot
+        minutes); the parameters of the services; since 1.33.0 the Run keys of the computer, and HKCU\Console, where
+        any binary data is flagged: Windows keeps numbers and text there [INFERENCE from the values Windows writes],
+        and ValleyRAT its settings and plug-ins (https://www.malwarebytes.com/blog/scams/2026/02/huorong,
+        https://research.splunk.com/endpoint/ac59298a-8d81-4c02-8c9b-ffdac993891f/).
+        A name with a control character (a NUL first, as Poweliks
+        did) is hidden from regedit. PowerShell 7 reads such a name whole; Windows PowerShell 5.1 reads it up to the
+        NUL, so there it shows as an empty name, as a second one of a name that is there, or as one that Windows
+        lists and cannot open (1.33.0). Neither can read what is behind the name. The walk stops after 30 seconds and says how far it got. A key it cannot
         open is said (1.24.2): without elevation it is noted as unread, which leaves the check unanswered, as
         elevation reads it; elevated, it is a key that administrators may not open, which the check names
         (the Windows 11 test PC has seven, BTHPORT\Parameters\Keys among them). One of the three roots that
         cannot be opened leaves the check unanswered either way, as Windows ships none like that (1.32.0).
     #>
+    $cv = '\Microsoft\Windows\CurrentVersion\'
     $roots = @(
+        @{ Path = 'HKCU\Console'; Skip = @(); Depth = 64; NoBinary = $true }
+        foreach ($sw in @('HKLM\SOFTWARE', 'HKLM\SOFTWARE\WOW6432Node')) { foreach ($run in @('Run', 'RunOnce')) { @{ Path = ($sw + $cv + $run); Skip = @(); Depth = 1 } } }
         @{ Path = 'HKCU\Software'; Skip = @(); Depth = 64 }
         @{ Path = 'HKLM\SOFTWARE'; Skip = @('MICROSOFT', 'CLASSES', 'WOW6432NODE\MICROSOFT', 'WOW6432NODE\CLASSES'); Depth = 64 }
         @{ Path = 'HKLM\SYSTEM\CurrentControlSet\Services'; Skip = @(); Depth = 3 }
@@ -1470,27 +1529,42 @@ function Get-PlHideRegistry {
                         if ($script:Pl.IsAdmin) { $closed.Add($shut) } else { Add-PlRegUnread -Path $shut -ErrorRecord $_ }
                         continue
                     }
-                    if ($null -eq $k) { continue }
+                    if ($null -eq $k) {
+                        # Listed by the key above a moment ago. Gone since, or a name that Windows PowerShell read
+                        # only up to its NUL; a link to a key that is not there looks the same.
+                        $cut = $node.Rel.LastIndexOf('\', [StringComparison]::Ordinal)
+                        $up = $h.Key
+                        if ($cut -ge 0) { $up = $h.Key.OpenSubKey($node.Rel.Substring(0, $cut)) }
+                        if ($null -eq $up) { continue }
+                        $leaf = $node.Rel.Substring($cut + 1)
+                        try { $there = (@($up.GetSubKeyNames()) -contains $leaf) } finally { if ($cut -ge 0) { $up.Close() } }
+                        if (-not $there) { continue }
+                        $above = $r.Path
+                        if ($cut -ge 0) { $above += '\' + $node.Rel.Substring(0, $cut) }
+                        New-PlHiddenNameItem -What 'Key' -Name $leaf -Parent $above -Severity 'Medium' -Why 'Windows lists this registry key and cannot open it by its name: the name goes on after a character that ends it, which hides the key from regedit, or the key is a link to one that is not there'
+                        continue
+                    }
                 }
                 $keys++
                 if (($keys % 500) -eq 0 -and (Test-PlStopRequested)) { if ($node.Rel) { $k.Close() }; return }
                 $full = $r.Path
                 if ($node.Rel) { $full = $r.Path + '\' + $node.Rel }
                 try {
-                    $leaf = $node.Rel
-                    if ($leaf.Contains('\')) { $leaf = $leaf.Substring($leaf.LastIndexOf('\', [StringComparison]::Ordinal) + 1) }
-                    if ($leaf -match $ctl) {
-                        $it = New-PlInvItem -Kind 'Registry' -Name ('Key ' + $leaf) -Location $full
-                        Set-PlInvMinSeverity $it 'High' 'The name of a registry key holds a control character, which regedit cannot show'
-                        Add-PlFinding $it 'PERS-REGHIDE'
-                        $it.NonDefault = $true
-                        [void](Complete-PlInvItem $it)
-                        $it
-                    }
-                    foreach ($vn in @($k.GetValueNames())) {
-                        $kind = $k.GetValueKind($vn)
+                    $names = [string[]]@($k.GetValueNames())
+                    $twice = Get-PlDoubleNames -Names $names
+                    foreach ($vn in $names) {
+                        # Before its kind is asked for (1.33.0): Windows finds no value of a name with a NUL in it, and
+                        # that error ended the reading of the key.
+                        if ($vn -match $ctl -or ($null -ne $twice -and -not $twice.Add($vn))) { New-PlHiddenNameItem -What 'Value' -Name $vn -Parent $full; continue }
+                        try { $kind = $k.GetValueKind($vn) }
+                        catch {
+                            if (@($k.GetValueNames()) -contains $vn) { New-PlHiddenNameItem -What 'Value' -Name $vn -Parent $full }
+                            continue
+                        }
                         $why = $null
-                        if ($vn -match $ctl) { $why = @{ Sev = 'High'; Why = 'The name of a registry value holds a control character, which regedit cannot show' } }
+                        if ($r['NoBinary'] -and $kind -eq [Microsoft.Win32.RegistryValueKind]::Binary) {
+                            $why = @{ Sev = 'Medium'; Why = 'Binary data is stored among the settings of the console, where Windows keeps numbers and text; malware (ValleyRAT) keeps its settings and parts of itself there' }
+                        }
                         elseif ($payloadKinds -contains $kind) {
                             # Test-PlStoredPayload finds nothing in a text under 256 characters or binary data under 512
                             # bytes, which is most of what the walk reads: those are not handed to it (1.26.0).
@@ -1507,13 +1581,17 @@ function Get-PlHideRegistry {
                         Set-PlInvMinSeverity $it $why.Sev $why.Why
                         Add-PlFinding $it 'PERS-REGHIDE'
                         $it.Detail = 'Fileless malware keeps its code in the registry and starts it with a short command elsewhere (a Run value, a task). Look for that command before you remove the value.'
-                        if ($vn -notmatch $ctl) { $it.Actions = @(New-PlRemoveValueAction -Path $full -Name $vn -Type ([string]$kind) -CheckId 'PERS-REGHIDE' -Title ('Remove registry value ' + $label)) }
+                        $it.Actions = @(New-PlRemoveValueAction -Path $full -Name $vn -Type ([string]$kind) -CheckId 'PERS-REGHIDE' -Title ('Remove registry value ' + $label))
                         $it.NonDefault = $true
                         [void](Complete-PlInvItem $it)
                         $it
                     }
                     if ([int]$node.Depth -lt [int]$r.Depth) {
-                        foreach ($sn in @($k.GetSubKeyNames())) {
+                        $names = [string[]]@($k.GetSubKeyNames())
+                        $twice = Get-PlDoubleNames -Names $names
+                        foreach ($sn in $names) {
+                            # Not walked: opening a name with a NUL opens the key above it, which would be read again.
+                            if (-not $sn -or $sn -match $ctl -or ($null -ne $twice -and -not $twice.Add($sn))) { New-PlHiddenNameItem -What 'Key' -Name $sn -Parent $full; continue }
                             $rel = $sn
                             if ($node.Rel) { $rel = $node.Rel + '\' + $sn }
                             if ($r.Skip -contains $rel.ToUpperInvariant()) { continue }
@@ -1521,7 +1599,15 @@ function Get-PlHideRegistry {
                         }
                     }
                 }
-                catch { Write-PlLog ('Registry walk, {0}: {1}' -f $full, $_.Exception.Message) }
+                catch {
+                    $err = $_
+                    Write-PlLog ('Registry walk, {0}: {1}' -f $full, $err.Exception.Message)
+                    # A key deleted while it was read has nothing more to say; one that is still there was not read
+                    # to its end (1.33.0).
+                    $left = $true
+                    if ($node.Rel) { try { $o = $h.Key.OpenSubKey([string]$node.Rel); $left = ($null -ne $o); if ($left) { $o.Close() } } catch { $left = $true } }
+                    if ($left) { Add-PlRegUnread -Path $full -ErrorRecord $err }
+                }
                 finally { if ($node.Rel) { $k.Close() } }
             }
         }

@@ -298,7 +298,9 @@ function Get-PlRegValue {
     .SYNOPSIS
         Reads one registry value with a default, expanding REG_EXPAND_SZ unless -Raw is given.
     .DESCRIPTION
-        Convenience read with default. Expands REG_EXPAND_SZ unless -Raw.
+        Convenience read with default. Expands REG_EXPAND_SZ unless -Raw. A text ends at its first NUL, as it does
+        for the program that reads the value (1.33.0): what follows was read as part of a path before, and a file of
+        that name does not exist.
     .PARAMETER Path
         Registry key path.
     .PARAMETER Name
@@ -318,6 +320,7 @@ function Get-PlRegValue {
             if ($Raw) { $opt = [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames }
             $v = $key.GetValue($Name, $null, $opt)
             if ($null -eq $v) { return $Default }
+            if ($v -is [string]) { $nul = $v.IndexOf([char]0); if ($nul -ge 0) { return $v.Substring(0, $nul) } }
             return $v
         }
         finally { if ($h.Own) { $key.Close() } }
@@ -379,6 +382,9 @@ function Get-PlRegValues {
         With -Names only those values are read, and a value under another name does not make the key count as not
         fully read (1.32.0): a startup location is one value in a key that can hold twenty others, as the key of a
         service does.
+        A text ends at its first NUL, as in Get-PlRegValue. A value whose name has a NUL in it cannot be read by its
+        name: the key then counts as not fully read, and the values after it are listed (1.33.0). Before, such a
+        name ended the list, or showed the data of the default value under it.
     .PARAMETER Path
         Registry key path.
     .PARAMETER Names
@@ -393,12 +399,26 @@ function Get-PlRegValues {
         try {
             foreach ($n in $key.GetValueNames()) {
                 if (-not $all -and $Names -notcontains $n) { continue }
-                $kind = $key.GetValueKind($n).ToString()
+                # Windows PowerShell 5.1 reads the name up to its NUL, and then finds no value of that name.
+                $kind = $null
+                if ($n.IndexOf([char]0) -lt 0) { try { $kind = $key.GetValueKind($n).ToString() } catch { $kind = $null } }
+                if ($null -eq $kind) {
+                    Add-PlRegUnread -Path $Path -ErrorRecord ([pscustomobject]@{ Exception = [System.IO.IOException]::new('it holds a value that Windows lists and cannot read by its name; a name with a NUL in it is hidden from regedit') })
+                    continue
+                }
                 $raw = $key.GetValue($n, $null, [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
                 # Windows expands the data of a REG_EXPAND_SZ value only.
                 $exp = $raw
                 if ($kind -eq 'ExpandString') { $exp = $key.GetValue($n, $null) }
-                if ($kind -eq 'String' -or $kind -eq 'ExpandString') { $data = [string]$raw }
+                if ($kind -eq 'String' -or $kind -eq 'ExpandString') {
+                    $data = [string]$raw
+                    $nul = $data.IndexOf([char]0)
+                    if ($nul -ge 0) {
+                        $data = $data.Substring(0, $nul)
+                        $exp = $data
+                        if ($kind -eq 'ExpandString') { $exp = [Environment]::ExpandEnvironmentVariables($data) }
+                    }
+                }
                 elseif ($kind -eq 'DWord' -and $raw -is [int]) { $data = $raw }
                 else {
                     try { $data = ConvertTo-PlRegData -Type $kind -Data $raw }
