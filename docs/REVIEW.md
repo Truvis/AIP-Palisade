@@ -35,6 +35,7 @@ Asked for: a full review with fixes, for security, features and speed, without b
 - R-314 (false positive). A file in a Startup folder that is switched off under Startup apps is listed as disabled and is no finding.
 - R-315 (coverage). A registry value whose data does not fit its type ended the reading of its key, so one bad value hid every Run entry after it. It is listed as Unknown, and the check says that the key was not fully read.
 - R-316 (coverage). A folder with more than 3,000 entries is searched for data streams newest first, and the log says that it was not searched in full.
+- R-337 (coverage). One registry key that denies reading ended the whole Persistence part of the inventory, which feeds fifteen checks, the registry walk of `PERS-REGHIDE`, or the parts for remote sign-in, Office and defense tampering. The checks were left unanswered and did not pass, but what the rest of the part would have found was not shown. Any program can deny reading a key of its own user, which holds for a scan that user starts elevated too, and a standard user meets such keys when somebody else is signed in. Such a key now leaves only its own checks unanswered (`Read-PlRegState`). Found by a scan as a standard user on GitHub's Windows 11. No report of malware that does this to blind a scanner was found. [SPECULATION]
 
 ### What changed: checks that answered wrongly
 
@@ -55,9 +56,18 @@ Asked for: a full review with fixes, for security, features and speed, without b
 
 ### What changed: speed
 
-- R-328. Settings are compared with fewer function calls, each of which costs about 0.15 ms in Windows PowerShell 5.1. A hosts file of 100,000 lines, comments in browser settings and long text in reports are read in time that grows with their length. A full scan of an ordinary PC takes as long as before (see "Checked"): its time goes elsewhere, and where is not measured yet.
+- R-328. Settings are compared with fewer function calls, each of which costs about 0.15 ms in Windows PowerShell 5.1. A hosts file of 100,000 lines, comments in browser settings and long text in reports are read in time that grows with their length.
 - R-329. The window builds the inventory list once per scan and hands control back every 60 ms.
 - R-330. The build runs the checks and harnesses that do not depend on each other at the same time, up to four. The command-line harness stops testing a wrong variant at the first problem, with the same combinations and the same corpus.
+
+Where a scan spends its time was measured on GitHub's Windows machines, and the largest waits were taken out:
+
+- R-331. The checks that read the list of Windows features run after the inventory. dism.exe takes 4 to 6 seconds for that list on Windows 11, 50 when it is the first call since the start of Windows, and 53 to 62 on Windows Server 2025; the first of these checks used to hold the scan for most of that. The results stay in the order of the catalog.
+- R-332. A file is looked at once per inventory: its size and date, its folder class, its streams and its signature are kept while the inventory runs, and looked up again in the next scan. The registry hives are opened once, and only the values a check asks for are read.
+- R-333. An event log that is switched off and has no file is empty and is not asked for its size. One that is switched on is always asked: Windows creates the file of 220 to 230 such logs when it is.
+- R-334. What every scan waits for starts with it: the Store packages, Quick Assist and `CiTool` in their processes, the installed updates in a second runspace, and the signatures of what processes, services and drivers run in one more thread. The step that needs an answer takes it, waits for the rest of it, or reads it itself as before when it failed. A scan that is stopped ends what is left.
+- R-335. The list of processes leaves out the tools the scan started itself, which now run beside it. They are known by the process Palisade holds open, not by name. Of their children only `conhost.exe` and `DismHost.exe` are left out, and only when signed as part of Windows.
+- R-336. PowerShell 7 loads each Windows module whose folder is on the module path without listing it first: half a second at the start.
 
 ### Decided
 
@@ -65,6 +75,8 @@ Asked for: a full review with fixes, for security, features and speed, without b
 - **Only `ms-settings:` links that the account redefines are refused.** The default apps of the user (UserChoice) are not checked: they are signed by Windows, and refusing them would break normal PCs.
 - **A folder too large for streams is a line in the log, not an unanswered check.** A Temp folder with thousands of files is common.
 - **Not found, on record:** short 8.3 names, paths relative to an earlier `cd`, a `:$DATA` suffix, and mapped drives, which are opened like local ones. No report of an attack through an IFEO filter was found; the entry is read because Windows honours it. [SPECULATION]
+- **The list of dism.exe stays, instead of one call for each feature.** Nine calls took 2.6 to 6.7 seconds, the list 3.7 to 6.1 on Windows 11, where it is now ready before it is needed. `Recall` is also answered differently: the list does not show it, `/Get-FeatureInfo` says "Disabled with Payload Removed". `Win32_OptionalFeature` is quick (0.7 to 2 seconds) but does not know a change that waits for a restart.
+- **The detection patterns are not compiled.** `RegexOptions.Compiled` made a scan slower in Windows PowerShell 5.1 and no faster in PowerShell 7.
 - The culture is still switched to invariant only for Turkish and Azerbaijani; for calendars other than the Gregorian one only the date format changes.
 
 ### Checked
@@ -79,7 +91,7 @@ Asked for: a full review with fixes, for security, features and speed, without b
 
 On Linux:
 
-- `tools/build.py`: exit 0, 634 checks, 725 functions and 0 findings from every check and harness. The two builds have the same syntax tree (710,843 nodes); doccheck 0 findings. It took 5 minutes 16 seconds with the suites running beside it, and 8 minutes 45 seconds before the change on the same machine.
+- `tools/build.py`: exit 0, 634 checks, 726 functions and 0 findings from every check and harness. The two builds have the same syntax tree (711,694 nodes); doccheck 0 findings. It took 5 minutes 16 seconds with the suites running beside it, and 8 minutes 45 seconds before the change on the same machine.
 - `tests/combo_harness.py`: 408,000 combinations, 292,496 round trips, 0 problems.
 - The fifteen Pester suites in PowerShell 7.4.6 on Linux: 6,776 passed, 82 failed, 433 skipped. Each of the 82 also fails on 1.31.0 there, where 83 do: they call cmdlets and folders only Windows has (`Get-CimInstance`, `Get-HotFix`, `Get-NetFirewallProfile`). 289 of the skipped ones replay the startup locations, which needs Windows.
 - New tests: 133 in `tests/Regression.Tests.ps1`, 65 in `tests/Speed.Tests.ps1`, three of them for Windows only, and 38 in `tests/Protection.Tests.ps1`, one of them for Windows only. For the work on speed, 22 wrong versions of the code were each caught by `tests/Speed.Tests.ps1`.

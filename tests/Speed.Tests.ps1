@@ -455,25 +455,30 @@ Describe 'What a scan starts before it needs it' {
         $key = Get-PlSigKey -Path $file
         try {
             $script:PlSigWorker = $key
-            # Processes hands over a file, waits and hands over a second; Drivers hangs after its first.
+            # Processes hands over a file, waits and hands over a second; Services hangs after its first, before Drivers.
             $script:PlSigAheadWorker = 'param($Area, $Seen, $Verify, $TimeoutSec)
 $i = [pscustomobject]@{ Status = ''Valid''; Subject = ''CN=T''; IsOs = $false; Company = ''old''; Failed = $false }
 [pscustomobject]@{ Key = ($Area + ''1''); Info = $i }
 if ($Area -eq ''Processes'') { Start-Sleep -Milliseconds 700; [pscustomobject]@{ Key = $Verify; Info = $i } }
-if ($Area -eq ''Drivers'') { Start-Sleep -Seconds 60; [pscustomobject]@{ Key = ''late''; Info = $i } }'
-            Start-PlScanAhead -Checks @() -Areas @('Processes', 'Drivers', 'Tasks')
-            @($script:Pl.Cache['AheadSig'].Jobs.Keys) -join ',' | Should -BeExactly 'Processes,Drivers'
+if ($Area -eq ''Services'') { Start-Sleep -Seconds 60; [pscustomobject]@{ Key = ''late''; Info = $i } }'
+            Start-PlScanAhead -Checks @() -Areas @('Processes', 'Services', 'Drivers', 'Tasks')
+            @($script:Pl.Cache['AheadSig'].Jobs.Keys) -join ',' | Should -BeExactly 'Processes,Services,Drivers'
+            $script:Pl.Cache['AheadSig'].Pool.GetMaxRunspaces() | Should -Be 1 -Because 'three took the time of the first checks on two processors'
             $script:Pl.SigCache.Count | Should -Be 0
             Invoke-PlSignaturePrefetch -Area 'Processes' -Paths @()
             $script:Pl.SigCache.ContainsKey('Processes1') | Should -BeTrue
             $script:Pl.SigCache[$key].Company | Should -BeExactly 'old'
-            $script:Pl.Cache.ContainsKey('AheadSig') | Should -BeTrue -Because 'the drivers are still verified'
+            $script:Pl.Cache.ContainsKey('AheadSig') | Should -BeTrue -Because 'the services are still verified'
             [System.IO.File]::WriteAllText($file, 'newer')
             $script:Pl.SigCache.ContainsKey((Get-PlSigKey -Path $file)) | Should -BeFalse
             $script:PlSigAheadWaitMs = 600
-            (Measure-Command { Invoke-PlSignaturePrefetch -Area 'Drivers' -Paths @() }).TotalSeconds | Should -BeLessThan 5 -Because 'a file that hangs is not waited for'
-            $script:Pl.SigCache.ContainsKey('Drivers1') | Should -BeTrue
+            (Measure-Command { Invoke-PlSignaturePrefetch -Area 'Services' -Paths @() }).TotalSeconds | Should -BeLessThan 5 -Because 'a file that hangs is not waited for'
+            $script:Pl.SigCache.ContainsKey('Services1') | Should -BeTrue
             $script:Pl.SigCache.ContainsKey('late') | Should -BeFalse
+            $script:Pl.Cache.ContainsKey('AheadSig') | Should -BeFalse -Because 'the drivers wait behind the same file, and are not waited for again'
+            $script:PlSigAheadWaitMs = 30000
+            (Measure-Command { Invoke-PlSignaturePrefetch -Area 'Drivers' -Paths @() }).TotalSeconds | Should -BeLessThan 5
+            $script:Pl.SigCache.ContainsKey('Drivers1') | Should -BeFalse
             (Measure-Command { Stop-PlScanAhead }).TotalSeconds | Should -BeLessThan 5
             $script:Pl.Cache.ContainsKey('AheadSig') | Should -BeFalse
             foreach ($i in 1..201) { $script:Pl.SigCache["k$i"] = [pscustomobject]@{ Status = 'Valid' } }

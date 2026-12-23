@@ -13702,7 +13702,7 @@ function Start-PlSignatureAhead {
     try {
         $seen = [hashtable]::Synchronized((New-PlMap))
         foreach ($k in @($script:Pl.SigCache.Keys)) { $seen[$k] = $true }
-        $run.Pool = [runspacefactory]::CreateRunspacePool(1, $want.Count)
+        $run.Pool = [runspacefactory]::CreateRunspacePool(1, 1)
         $run.Pool.Open()
         foreach ($a in $want) {
             $ps = [powershell]::Create()
@@ -13725,6 +13725,7 @@ function Receive-PlSignatureAhead {
     if ($null -eq $run) { return }
     try {
         $job = $null
+        $stuck = $false
         if ($Area) { $job = $run.Jobs[$Area] }
         if ($null -ne $job) {
             $clock = [System.Diagnostics.Stopwatch]::StartNew()
@@ -13733,6 +13734,7 @@ function Receive-PlSignatureAhead {
                 if ($job.Out.Count -ne $n) { $n = $job.Out.Count; $clock.Restart() }
                 [void]$job.Handle.AsyncWaitHandle.WaitOne(50)
             }
+            $stuck = -not $job.Handle.IsCompleted
         }
         $open = 0
         foreach ($j in $run.Jobs.Values) {
@@ -13742,7 +13744,7 @@ function Receive-PlSignatureAhead {
                 $script:Pl.SigCache[[string]$o.Key] = ConvertTo-PlSignatureInfo -Status ([string]$i.Status) -Subject ([string]$i.Subject) -IsOs ([bool]$i.IsOs) -Company ([string]$i.Company) -Failed ([bool]$i.Failed)
             }
         }
-        if ($open -eq 0) { Stop-PlSignatureAhead }
+        if ($open -eq 0 -or $stuck) { Stop-PlSignatureAhead }
     }
     catch {
         Write-PlLog ('Signatures verified ahead could not be taken over: ' + $_.Exception.Message)

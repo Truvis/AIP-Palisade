@@ -817,7 +817,10 @@ $script:PlSigAheadWaitMs = 5000
 function Start-PlSignatureAhead {
     <#
     .SYNOPSIS
-        Starts verifying what processes, services and drivers run, one thread for each, while the scan goes on.
+        Starts verifying what processes, services and drivers run, while the scan goes on.
+    .DESCRIPTION
+        One thread does the three parts in the order the inventory reads them. With a thread for each the scan took
+        as long on four processors, and longer on two, where they took the time of the first checks (measured).
     .PARAMETER Areas
         The parts of the inventory that will be read; Processes, Services and Drivers have files here.
     #>
@@ -830,7 +833,7 @@ function Start-PlSignatureAhead {
     try {
         $seen = [hashtable]::Synchronized((New-PlMap))
         foreach ($k in @($script:Pl.SigCache.Keys)) { $seen[$k] = $true }
-        $run.Pool = [runspacefactory]::CreateRunspacePool(1, $want.Count)
+        $run.Pool = [runspacefactory]::CreateRunspacePool(1, 1)
         $run.Pool.Open()
         foreach ($a in $want) {
             $ps = [powershell]::Create()
@@ -853,8 +856,9 @@ function Receive-PlSignatureAhead {
     .SYNOPSIS
         Puts what was verified ahead in the signature cache, after waiting for the files of one part.
     .DESCRIPTION
-        A thread that hands over nothing for $script:PlSigAheadWaitMs, as with a file whose verification does not
-        return, is not waited for: the files left are verified by Invoke-PlSignaturePrefetch, with its time limit.
+        When nothing is handed over for $script:PlSigAheadWaitMs, as with a file whose verification does not return,
+        the thread is given up, as the parts after this one wait behind the same file: the files left are verified by
+        Invoke-PlSignaturePrefetch, with its time limit.
     .PARAMETER Area
         The part to wait for; empty to take only what is there.
     #>
@@ -863,6 +867,7 @@ function Receive-PlSignatureAhead {
     if ($null -eq $run) { return }
     try {
         $job = $null
+        $stuck = $false
         if ($Area) { $job = $run.Jobs[$Area] }
         if ($null -ne $job) {
             $clock = [System.Diagnostics.Stopwatch]::StartNew()
@@ -871,6 +876,7 @@ function Receive-PlSignatureAhead {
                 if ($job.Out.Count -ne $n) { $n = $job.Out.Count; $clock.Restart() }
                 [void]$job.Handle.AsyncWaitHandle.WaitOne(50)
             }
+            $stuck = -not $job.Handle.IsCompleted
         }
         $open = 0
         foreach ($j in $run.Jobs.Values) {
@@ -880,7 +886,7 @@ function Receive-PlSignatureAhead {
                 $script:Pl.SigCache[[string]$o.Key] = ConvertTo-PlSignatureInfo -Status ([string]$i.Status) -Subject ([string]$i.Subject) -IsOs ([bool]$i.IsOs) -Company ([string]$i.Company) -Failed ([bool]$i.Failed)
             }
         }
-        if ($open -eq 0) { Stop-PlSignatureAhead }
+        if ($open -eq 0 -or $stuck) { Stop-PlSignatureAhead }
     }
     catch {
         Write-PlLog ('Signatures verified ahead could not be taken over: ' + $_.Exception.Message)
