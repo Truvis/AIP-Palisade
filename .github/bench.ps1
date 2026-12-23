@@ -34,7 +34,7 @@ if ($One) {
     [IO.File]::WriteAllLines(($Out + '.txt'), [string[]]$a)
     return
 }
-if ($Cores) { [Diagnostics.Process]::GetCurrentProcess().ProcessorAffinity = [IntPtr]([Math]::Pow(2, $Cores) - 1) }
+if ($Cores) { [Diagnostics.Process]::GetCurrentProcess().ProcessorAffinity = [IntPtr][int]([Math]::Pow(2, $Cores) - 1) }
 Write-Host ('processors {0}, affinity {1}' -f [Environment]::ProcessorCount, [Diagnostics.Process]::GetCurrentProcess().ProcessorAffinity)
 $all = @{ old = @(); mid = @(); new = @(); var = @() }
 $ans = @{}
