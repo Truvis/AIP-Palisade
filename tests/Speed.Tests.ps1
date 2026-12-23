@@ -588,6 +588,34 @@ if ($Area -eq ''Services'') { Start-Sleep -Seconds 60; [pscustomobject]@{ Key = 
     }
 }
 
+Describe 'A tool whose output has no end (1.33.0)' {
+    BeforeAll {
+        # A shell that ends at once and leaves a program behind that holds its output: for 15 seconds, or for two.
+        $script:Shell = '/bin/sh'; $script:Long = @('-c', 'sleep 15 & echo now'); $script:Short = @('-c', '(sleep 2; echo late) & echo now; exit 3'); $script:Late = '^late$'
+        if ($env:OS -eq 'Windows_NT') {
+            $script:Shell = Join-Path ([Environment]::GetFolderPath('System')) 'cmd.exe'
+            $script:Long = @('/c', 'start /b ping -n 16 127.0.0.1& echo now')
+            $script:Short = @('/c', 'start /b ping -n 3 127.0.0.1& echo now& exit 3')
+            $script:Late = '127\.0\.0\.1'
+        }
+    }
+    It 'is given up after the time limit when a program the tool started keeps the output open' {
+        $sw = [System.Diagnostics.Stopwatch]::StartNew()
+        { Invoke-PlNative -FilePath $script:Shell -Arguments $script:Long -TimeoutSec 1 } | Should -Throw '*ended with exit code 0, but a program it started kept its output open, so what it wrote could not be read within 1 s.'
+        $sw.Elapsed.TotalSeconds | Should -BeLessThan 12 -Because 'the program left behind runs for 15 seconds'
+    }
+    It 'is read to its end when that comes within the limit' {
+        $r = Invoke-PlNative -FilePath $script:Shell -Arguments $script:Short -TimeoutSec 60
+        $r.ExitCode | Should -Be 3
+        @($r.Output | Where-Object { $_.Trim() -eq 'now' }).Count | Should -Be 1
+        @($r.Output | Where-Object { $_ -match $script:Late }).Count | Should -BeGreaterThan 0
+    }
+    It 'is not what a tool that itself runs too long is stopped for' {
+        $slow = @('-c', 'sleep 15'); if ($env:OS -eq 'Windows_NT') { $slow = @('/c', 'ping -n 16 127.0.0.1') }
+        { Invoke-PlNative -FilePath $script:Shell -Arguments $slow -TimeoutSec 1 } | Should -Throw '*did not finish within 1 s and was stopped.'
+    }
+}
+
 Describe 'The Windows modules in PowerShell 7' -Skip:($PSVersionTable.PSEdition -ne 'Core') {
     BeforeEach {
         $script:Before = $env:PSModulePath

@@ -971,22 +971,28 @@ function Wait-PlNative {
         returned as lines: the output first, then the errors. A tool that has not ended TimeoutSec seconds after
         this call is stopped, and the call throws: a check then shows an error and a change fails, instead of a
         scan or an apply that never ends. A stuck WMI provider, a component store locked by servicing or a hung
-        service can hold a tool for ever.
+        service can hold a tool for ever. The limit covers its output too (1.33.0): a program the tool started can
+        outlive it and keep the pipes open, and the output then has no end as long as that program runs.
     .PARAMETER Run
         What Start-PlNative returned.
     .PARAMETER TimeoutSec
-        Seconds to wait for the tool.
+        Seconds to wait for the tool and for the end of its output. A tool that ended late still gets five
+        seconds for the output, which is in the pipes by then.
     #>
     param($Run, [int]$TimeoutSec = 120)
     $p = $Run.Process
+    $clock = [System.Diagnostics.Stopwatch]::StartNew()
     try {
         if (-not $p.WaitForExit($TimeoutSec * 1000)) {
             try { $p.Kill() } catch { }
             [void]$p.WaitForExit(5000)
             throw ('{0} did not finish within {1} s and was stopped.' -f [System.IO.Path]::GetFileName([string]$Run.FilePath), $TimeoutSec)
         }
-        # Without a time limit, this also waits until both pipes have been read to the end.
-        $p.WaitForExit()
+        # The pipes end when every program that holds them has ended, not when the tool has.
+        $left = [int][Math]::Max(5000, ($TimeoutSec * 1000) - $clock.ElapsedMilliseconds)
+        if (-not [System.Threading.Tasks.Task]::WaitAll([System.Threading.Tasks.Task[]]@($Run.Out, $Run.Err), $left)) {
+            throw ('{0} ended with exit code {1}, but a program it started kept its output open, so what it wrote could not be read within {2} s.' -f [System.IO.Path]::GetFileName([string]$Run.FilePath), $p.ExitCode, $TimeoutSec)
+        }
         $lines = @(ConvertTo-PlOutputLines -Text $Run.Out.Result) + @(ConvertTo-PlOutputLines -Text $Run.Err.Result)
         return [pscustomobject]@{ ExitCode = $p.ExitCode; Output = [string[]]$lines }
     }
