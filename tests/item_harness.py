@@ -482,9 +482,9 @@ RANK = {'Fail': 1, 'Error': 2, 'Warn': 3, 'NeedsAdmin': 4, 'Info': 5, 'Pass': 6,
 
 def resolve_type(t, before, desired):
     """Resolve-PlDesiredType."""
-    if (before is not None and desired is not None and t.get('inferType') and bool(ch.f(before, 'Exists', False))
-            and bool(ch.f(desired, 'Exists', False)) and ch.ps_str(ch.f(before, 'Type')) in ('DWord', 'String', 'ExpandString', 'QWord')):
-        return {'Exists': True, 'Type': ch.ps_str(before['Type']), 'Data': desired['Data']}
+    if (before is not None and desired is not None and t['kind'] == 'Registry' and bool(ch.f(before, 'Exists', False))
+            and bool(ch.f(desired, 'Exists', False)) and before.get('Type') == 'ExpandString' and desired.get('Type') == 'String'):
+        return {'Exists': True, 'Type': 'ExpandString', 'Data': desired['Data']}
     return desired
 
 

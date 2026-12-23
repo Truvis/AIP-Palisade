@@ -136,7 +136,8 @@ R_WEVTUTIL = 'https://learn.microsoft.com/en-us/windows-server/administration/wi
 # ---------------------------------------------------------------- helpers
 def reg(path, name, rec, type='DWord', def_=None, eff=None, cmp='eq', ok=None,
         absentStatus=None, sensitive=False, readonly=False, effRules=None, defRules=None,
-        fn=None, noDefault=False, off=Ellipsis, inferType=False, requireSet=False, recRules=None):
+        fn=None, noDefault=False, off=Ellipsis, requireSet=False, recRules=None,
+        policy=None, local=None, unsetFn=None):
     t = {'kind': 'Registry', 'path': path, 'name': name, 'type': type, 'rec': rec,
          'def': def_, 'eff': eff, 'cmp': cmp}
     if ok is not None: t['ok'] = ok
@@ -151,7 +152,6 @@ def reg(path, name, rec, type='DWord', def_=None, eff=None, cmp='eq', ok=None,
     if fn: t['fn'] = fn
     if noDefault: t['noDefault'] = True
     if off is not Ellipsis: t['off'] = off
-    if inferType: t['inferType'] = True
     # requireSet: an absent value fails whatever the default says (baseline semantics: the policy must be set)
     if requireSet: t['requireSet'] = True
     return t
@@ -2003,6 +2003,14 @@ MSB_ACCEPT = {
         {'cmp': 'in', 'ok': [2560, 10240], 'why': 'The 26H2 baseline changes "Turn off encryption support" to TLS 1.2 and TLS 1.3 (10240, 0x2800, per inetres.admx), because TLS 1.1 is obsolete; 25H2 sets TLS 1.1 and 1.2 (2560).', 'ref': R_BASE26POST},
 }
 MSB_ACCEPT_USED = set()
+# Baseline values that are REG_SZ although they look like numbers, as the registry.pol and GptTmpl.inf files of the
+# baseline package say. All other numbers of the baseline are REG_DWORD there. The package does not hold five of them:
+# EnableScriptBlockInvocationLogging (REG_DWORD in PowerShellExecutionPolicy.admx) and the Start value of the four Xbox
+# services (REG_DWORD, as for every service).
+R_SCT = 'https://www.microsoft.com/en-us/download/details.aspx?id=55319'
+MSB_TEXT_RE = re.compile(r'^HKLM\\(?:SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Winlogon\\ScRemoveOption'
+                         r'|SOFTWARE\\Policies\\Microsoft\\Internet Explorer\\Main\\FeatureControl\\FEATURE_.+'
+                         r'|SOFTWARE\\Policies\\Microsoft\\Windows Defender\\Windows Defender Exploit Guard\\ASR\\Rules\\.+)$', re.IGNORECASE)
 # The transcription writes ">=" for these two, which a value that turns the protection off or down satisfies.
 # Only the recommended value passes. Key: HardeningKitty id; value: what the other values mean, and the source.
 R_PUACSP = 'https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-defender#puaprotection'
@@ -2241,6 +2249,10 @@ def build_msb():
             rec = msb_num(rec_raw)
             typ = 'DWord' if rec is not None else 'String'
             if rec is None: rec = rec_raw
+            # The transcription has no value types. Every item with a number was looked up in Microsoft's package
+            # (registry.pol and GptTmpl.inf): these are text there, and Windows reads them as text.
+            if MSB_TEXT_RE.match(path + '\\' + it['RegistryItem']):
+                typ, rec = 'String', str(rec)
             eff = msb_num(def_raw) if def_raw != '' else None
             if eff is None and def_raw not in ('', 'None', 'Not configured'): eff = def_raw
             cmp, ok = {'=': ('eq', None), '>=': ('ge', None), '<=': ('le', None), '=|0': ('in', [rec, 0])}.get(op, ('eq', None))
@@ -2250,10 +2262,11 @@ def build_msb():
                 cmp, ok = acc['cmp'], acc.get('ok')
                 if 'eff' in acc: eff = acc['eff']
                 if 'rec' in acc: rec = acc['rec']
+                if typ == 'String' and ok: ok = [str(x) for x in ok]
             # The transcribed Windows defaults are unverified (one was found wrong), so a generated check
             # passes only when the value is set, as Microsoft's Policy Analyzer compares baselines.
             t = reg(path, it['RegistryItem'], rec, type=typ, eff=eff, cmp=cmp, ok=ok,
-                    absentStatus='Fail', inferType=True, requireSet=True)
+                    absentStatus='Fail', requireSet=True)
         elif method == 'auditpol':
             bits = AUDIT_BITS.get(rec_raw)
             if bits is None:
@@ -2333,8 +2346,11 @@ def build_msb():
         relation = {'>=': ' or higher', '<=': ' or lower'}.get(op, '')
         what = it['RegistryItem'] or it['MethodArgument'] or name
         risk = 'Part of the %s: Microsoft recommends %s = %s%s (%s).' % (MSB['baseline'], what, rv, relation, it['Category'])
-        basis = 'INFERENCE: %s as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value' % MSB['baseline']
+        basis = 'INFERENCE: %s as transcribed in the HardeningKitty finding list (secondary source)' % MSB['baseline']
         refs = [R_MSB, R_MSBLIST]
+        if method == 'Registry':
+            basis += '; registry type as in the policy files of the baseline package'
+            if t['type'] == 'String': refs.append(R_SCT)
         shown_def = def_raw
         if acc:
             relation = {'ge': ' or higher', 'le': ' or lower', 'in': ' (also accepted: %s)' % ', '.join(str(x) for x in (acc.get('ok') or []) if x != t['rec'])}[acc['cmp']]

@@ -321,6 +321,15 @@ def flag_list_meets(value, wanted):
     return True
 
 
+def reg_type_fits(t, s):
+    """Test-PlRegTypeFits: REG_SZ and REG_EXPAND_SZ count as one type; a state without a type is not judged."""
+    if t['kind'] != 'Registry' or not f(s, 'Exists', False) or not f(s, 'Type'):
+        return True
+    have, want = f(s, 'Type'), t.get('type') or 'DWord'
+    text = ('String', 'ExpandString')
+    return have == want or (have in text and want in text)
+
+
 def target_pass(t, s, os, fns):
     k = t['kind']
     ex = bool(f(s, 'Exists', False))
@@ -376,7 +385,9 @@ def target_pass(t, s, os, fns):
         passed = (v & r) == r
     elif cmp == 'fn':
         passed = bool(fns[t['fn']](value))
-    return 'Pass' if passed else 'Fail'
+    if not passed:
+        return 'Fail'
+    return 'Pass' if reg_type_fits(t, s) else 'Warn'
 
 
 def desired_state(t, mode, os):

@@ -431,6 +431,47 @@ Describe 'Every catalog check through plan, apply, verify, journal, restore and 
         Test-PlTargetPass -Target $t -State ([pscustomobject]@{ Exists = $true; KeyExists = $true; Type = 'DWord'; Data = 1 }) | Should -Be 'Pass'
     }
 
+    It 'does not pass a value stored with another registry type, and hardening writes the right one: <Id>' -TestCases @(
+        @{ Id = 'NET-LLMNR'; Name = 'EnableMulticast'; Have = 'String'; Data = '0'; Want = 'DWord'; Says = 'REG_DWORD' }
+        @{ Id = 'MSB-10202'; Name = ''; Have = 'String'; Data = '1'; Want = 'DWord'; Says = 'REG_DWORD' }
+        @{ Id = 'MSB-10978'; Name = ''; Have = 'DWord'; Data = 1; Want = 'String'; Says = 'REG_SZ' }
+        @{ Id = 'MSB-10908'; Name = ''; Have = 'DWord'; Data = 1; Want = 'String'; Says = 'REG_SZ' }
+    ) {
+        param($Id, $Name, $Have, $Data, $Want, $Says)
+        Reset-TestEnv -Name 'regtype'
+        $chk = Get-PlCheckById $Id
+        $t = @(Get-PlCheckTargets -Check $chk | Where-Object { -not $Name -or $_.name -eq $Name })[0]
+        $key = 'Registry|' + $t.path + '|' + $t.name
+        Write-TestState $key ([pscustomobject]@{ Exists = $true; KeyExists = $true; Type = $Have; Data = $Data })
+        Test-PlTargetPass -Target $t -State (Get-PlTargetState $t) | Should -Be 'Warn' -Because 'a program that asks for one type gets an error for another'
+        $row = @((Invoke-PlCheck -Check $chk -Inventory $null).Targets | Where-Object { $_.Key -eq (Get-PlTargetKey $t) })[0]
+        $row.Status | Should -Be 'Warn'
+        $row.Current | Should -Match ('stored with another type than the ' + $Says + ' this setting is')
+        $plan = @(New-PlPlan -CheckIds @($Id) -Mode Recommended | Where-Object { $_.Key -eq (Get-PlTargetKey $t) })
+        $plan.Count | Should -Be 1
+        $plan[0].Include = $true
+        $s = Invoke-PlPlan -Items $plan -Label 'type'
+        $s.Applied | Should -Be 1
+        (Get-PlTargetState $t).Type | Should -Be $Want
+        Test-PlTargetPass -Target $t -State (Get-PlTargetState $t) | Should -Be 'Pass'
+        # Undo puts the value back with the type it had.
+        $undo = @(New-PlPlanFromJournal -Records (Read-PlJournal -Path $script:Pl.JournalPath).Records -Mode Restore)
+        foreach ($i in $undo) { $i.Include = $true }
+        (Invoke-PlPlan -Items $undo -Label 'undo').Failed | Should -Be 0
+        (Get-PlTargetState $t).Type | Should -Be $Have
+    }
+
+    It 'reads REG_SZ and REG_EXPAND_SZ alike, and keeps a wrong value a failure whatever its type' {
+        $text = [pscustomobject]@{ kind = 'Registry'; path = 'HKLM\SOFTWARE\X'; name = 'V'; type = 'String'; rec = '1'; cmp = 'eq' }
+        Test-PlTargetPass -Target $text -State ([pscustomobject]@{ Exists = $true; Type = 'ExpandString'; Data = '1' }) | Should -Be 'Pass'
+        $num = [pscustomobject]@{ kind = 'Registry'; path = 'HKLM\SOFTWARE\X'; name = 'V'; type = 'DWord'; rec = 1; cmp = 'eq' }
+        Test-PlTargetPass -Target $num -State ([pscustomobject]@{ Exists = $true; Type = 'String'; Data = '0' }) | Should -Be 'Fail'
+        Test-PlTargetPass -Target $num -State ([pscustomobject]@{ Exists = $true; Type = 'DWord'; Data = 1 }) | Should -Be 'Pass'
+        # A text value keeps its REG_EXPAND_SZ when a REG_SZ is written over it; nothing else keeps a wrong type.
+        (Resolve-PlDesiredType -Target $text -Before ([pscustomobject]@{ Exists = $true; Type = 'ExpandString'; Data = '0' }) -Desired ([pscustomobject]@{ Exists = $true; Type = 'String'; Data = '1' })).Type | Should -Be 'ExpandString'
+        (Resolve-PlDesiredType -Target $num -Before ([pscustomobject]@{ Exists = $true; Type = 'String'; Data = '0' }) -Desired ([pscustomobject]@{ Exists = $true; Type = 'DWord'; Data = 1 })).Type | Should -Be 'DWord'
+    }
+
     It 'keeps the operator connected: disabling Remote Desktop from an RDP session starts unticked' {
         Reset-TestEnv -Name 'rdp'
         $script:Pl.Os.RemoteDesktop = $true

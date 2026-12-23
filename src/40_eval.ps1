@@ -463,6 +463,9 @@ function Set-PlResultStatus {
     $Result.StatusRank = Get-PlStatusRank $Status
 }
 
+# The names of the registry value types in Windows, by the names of .NET that the catalog uses.
+$script:PlRegTypeNames = @{ DWord = 'REG_DWORD'; QWord = 'REG_QWORD'; String = 'REG_SZ'; ExpandString = 'REG_EXPAND_SZ'; MultiString = 'REG_MULTI_SZ'; Binary = 'REG_BINARY' }
+
 function Invoke-PlCheck {
     <#
     .SYNOPSIS
@@ -543,6 +546,9 @@ function Invoke-PlCheck {
                     if ($null -ne $offState) { $res.CanOff = $true }
                     $row.Status = Test-PlTargetPass -Target $t -State $state
                     if ([string]$row.Status -ne 'Pass' -and [bool](Get-PlField $state 'Exists' $true)) { $unset = $false }
+                    if ([string]$row.Status -ne 'Pass' -and -not (Test-PlRegTypeFits -Target $t -State $state)) {
+                        $row.Current = $row.Current + ' (stored with another type than the ' + $script:PlRegTypeNames[[string](Get-PlField $t 'type' 'DWord')] + ' this setting is, so Windows may not read it)'
+                    }
                     $row.ToRec = ($null -ne $recState -and [string]$row.Status -ne 'Pass')
                     $rr = $tf['recRules']
                     if ($null -ne $rr -and [string]$row.Status -ne 'Pass') {

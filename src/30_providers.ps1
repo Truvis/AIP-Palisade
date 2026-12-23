@@ -2958,12 +2958,61 @@ function Test-PlFlagListMeets {
     return $true
 }
 
+function Test-PlRegTypeFits {
+    <#
+    .SYNOPSIS
+        Returns $true when a registry value is stored with the type its setting has, or when that is not known.
+    .DESCRIPTION
+        A program that asks for a REG_DWORD gets an error for a value of another type (RegGetValue with
+        RRF_RT_REG_DWORD, Microsoft Learn), so EnableMulticast as REG_SZ "0" may switch nothing off. REG_SZ and
+        REG_EXPAND_SZ are both read as text and count as one type. A state without a type (a wanted state that
+        names none) is not judged.
+    .PARAMETER Target
+        The target definition: its kind plus the location fields of that kind.
+    .PARAMETER State
+        Current state of the target.
+    #>
+    param($Target, $State)
+    if ([string]$Target.kind -ne 'Registry' -or -not [bool]$State.Exists) { return $true }
+    $have = [string]$State.Type
+    if (-not $have) { return $true }
+    $want = [string]$Target.type
+    if (-not $want) { $want = 'DWord' }
+    if ($have -eq $want) { return $true }
+    return ($have -in @('String', 'ExpandString') -and $want -in @('String', 'ExpandString'))
+}
+
+function Get-PlPolicyOver {
+    <#
+    .SYNOPSIS
+        Returns the state of a policy value that decides instead of a local registry value and meets the
+        recommendation, or $null.
+    .DESCRIPTION
+        For some settings Windows reads a Group Policy value first, and the local value only while that is not set.
+        The catalog names the policy value in the field policy of the local target (1.33.0). A policy that meets
+        the recommendation makes the setting pass, whatever the local value says. One that does not is judged on a
+        target of its own in the same check (Get-PlCheckTargets), so what is wrong is named, and changed, where it
+        is, and no plan holds a row for a local value that is right already.
+    .PARAMETER Target
+        The target definition: its kind plus the location fields of that kind.
+    #>
+    param($Target)
+    if ($null -eq $Target.policy) { return $null }
+    $own = [pscustomobject]@{ kind = 'Registry'; path = [string]$Target.policy.path; name = [string]$Target.policy.name
+        type = $Target.type; rec = $Target.rec; cmp = $Target.cmp; ok = $Target.ok }
+    $state = Get-PlTargetState $own
+    if ([bool]$state.Exists -and (Test-PlTargetPass -Target $own -State $state) -eq 'Pass') { return $state }
+    return $null
+}
+
 function Test-PlTargetPass {
     <#
     .SYNOPSIS
         Decides whether one target passes, fails, warns or is informational in its current state.
     .DESCRIPTION
-        Returns Pass, Fail, Warn or Info for one target given its current state.
+        Returns Pass, Fail, Warn or Info for one target given its current state. A registry value that holds
+        the right data under another type than the setting has gets Warn, not Pass: Windows may not read it
+        (Test-PlRegTypeFits), and hardening writes it with the right type.
     .PARAMETER Target
         The target definition: its kind plus the location fields of that kind.
     .PARAMETER State
@@ -3030,8 +3079,9 @@ function Test-PlTargetPass {
         $fn = [string](Get-PlField $Target 'fn')
         $pass = [bool](& $fn -Value $value)
     }
-    if ($pass) { return 'Pass' }
-    return 'Fail'
+    if (-not $pass) { return 'Fail' }
+    if ($exists -and $kind -eq 'Registry' -and -not (Test-PlRegTypeFits -Target $Target -State $State)) { return 'Warn' }
+    return 'Pass'
 }
 
 function Get-PlDesiredState {
@@ -3082,11 +3132,12 @@ function Get-PlDesiredState {
 function Resolve-PlDesiredType {
     <#
     .SYNOPSIS
-        Gives a desired registry state the value type of the value that is already there, for targets whose
-        catalog entry does not record a type.
+        Lets a text value that is stored as REG_EXPAND_SZ keep that type when a REG_SZ is written over it.
     .DESCRIPTION
-        The baseline transcription does not record value types, so an existing value's type wins. A plan and
-        the "would this change anything" flags of a check result both go through here, so they cannot disagree.
+        Both are read as text, so the type alone is no reason to write a value again. Every other value gets the
+        type of the catalog: until 1.32.0 a baseline setting took the type of the value found, so a REG_DWORD
+        setting that was stored as REG_SZ stayed one after hardening. A plan and the "would this change anything"
+        flags of a check result both go through here, so they cannot disagree.
     .PARAMETER Target
         The target definition: its kind plus the location fields of that kind.
     .PARAMETER Before
@@ -3095,9 +3146,9 @@ function Resolve-PlDesiredType {
         The state to apply: Exists plus the fields of the target kind (Data, Start, Enabled and so on).
     #>
     param($Target, $Before, $Desired)
-    if ($null -ne $Before -and $null -ne $Desired -and [bool]$Target.inferType -and [bool]$Before.Exists -and
-        [bool]$Desired.Exists -and [string]$Before.Type -in @('DWord', 'String', 'ExpandString', 'QWord')) {
-        return [pscustomobject]@{ Exists = $true; Type = [string]$Before.Type; Data = $Desired.Data }
+    if ($null -ne $Before -and $null -ne $Desired -and [string]$Target.kind -eq 'Registry' -and [bool]$Before.Exists -and [bool]$Desired.Exists -and
+        [string]$Before.Type -eq 'ExpandString' -and [string]$Desired.Type -eq 'String') {
+        return [pscustomobject]@{ Exists = $true; Type = 'ExpandString'; Data = $Desired.Data }
     }
     return $Desired
 }
