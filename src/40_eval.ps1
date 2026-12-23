@@ -325,16 +325,28 @@ function Get-PlCheckTargets {
         A per-user setting (HKCU) is the setting of the user Palisade reads as HKCU. Since 1.29.0, run elevated, it
         is followed by a copy for each other person signed in (Get-PlOtherUserSids, New-PlUserTargetCopy), so a
         check is judged, and a profile applied, for everyone signed in on the PC.
+        A policy value that decides instead of a local value (field local, 1.33.0) is a target only while it is
+        set: a PC without the policy has nothing there to judge, and Palisade does not add one.
     .PARAMETER Check
         The catalog check, as parsed from the embedded catalog JSON.
     .PARAMETER NoOtherUsers
-        Leave out the copies for other people: for what describes the PC, such as a reference snapshot.
+        Leave out the copies for other people, and keep the policy values that are not set: for what describes the
+        PC, such as a reference snapshot, where a value that appears later has to show.
     #>
     param($Check, [switch]$NoOtherUsers)
     $fn = [string]$Check.targetsFn
     if ($fn) { return @(& $fn) }
     $ts = @(Get-PlList $Check.targets)
     if ($ts.Count -eq 0) { return $ts }
+    if (-not $NoOtherUsers -and @($ts | Where-Object { $null -ne $_.local }).Count -gt 0) {
+        $ts = @(foreach ($t in $ts) {
+                if ($null -ne $t.local) {
+                    # A value that cannot be read stays a target: its row says so.
+                    try { if (-not [bool](Get-PlTargetState $t).Exists) { continue } } catch { }
+                }
+                $t
+            })
+    }
     # A path under HKLM is no setting of a user: most settings are told without a call.
     $users = @(foreach ($t in $ts) { if (-not ([string]$t.path).StartsWith('HKLM\', [StringComparison]::Ordinal) -and (Test-PlUserTarget -Target $t)) { $t } })
     if ($users.Count -eq 0) { return $ts }
@@ -545,6 +557,10 @@ function Invoke-PlCheck {
                     $offState = Get-PlDesiredState -Target $t -Mode Off
                     if ($null -ne $offState) { $res.CanOff = $true }
                     $row.Status = Test-PlTargetPass -Target $t -State $state
+                    if ($null -ne $tf['policy']) {
+                        $over = Get-PlPolicyOver -Target $t
+                        if ($null -ne $over) { $row.Current = $row.Current + (' (a policy decides instead: ' + (Format-PlState -Target $t -State $over) + ')') }
+                    }
                     if ([string]$row.Status -ne 'Pass' -and [bool](Get-PlField $state 'Exists' $true)) { $unset = $false }
                     if ([string]$row.Status -ne 'Pass' -and -not (Test-PlRegTypeFits -Target $t -State $state)) {
                         $row.Current = $row.Current + ' (stored with another type than the ' + $script:PlRegTypeNames[[string](Get-PlField $t 'type' 'DWord')] + ' this setting is, so Windows may not read it)'

@@ -461,6 +461,92 @@ Describe 'Every catalog check through plan, apply, verify, journal, restore and 
         (Get-PlTargetState $t).Type | Should -Be $Have
     }
 
+    Context 'a setting with a policy value and a local one: Windows takes the policy when it is set (1.33.0)' {
+        BeforeAll {
+            function Set-TestReg {
+                param($Target, $Value)
+                $s = [pscustomobject]@{ Exists = $false; KeyExists = $true; Type = $null; Data = $null }
+                if ($null -ne $Value) { $s = [pscustomobject]@{ Exists = $true; KeyExists = $true; Type = 'DWord'; Data = $Value } }
+                Write-TestState (Get-PlTargetKey $Target) $s
+            }
+            function Get-TestPair {
+                param([string]$Id)
+                $ts = @((Get-PlCheckById $Id).targets)
+                foreach ($l in $ts) {
+                    if ($null -eq (Get-PlField $l 'policy')) { continue }
+                    $p = @($ts | Where-Object { $null -ne (Get-PlField $_ 'local') -and $_.path -eq $l.policy.path -and $_.name -eq $l.policy.name })[0]
+                    return @{ Local = $l; Policy = $p }
+                }
+            }
+        }
+
+        It '<Id>: a weak policy fails the check whatever the local setting says, one row corrects it, and undo brings it back' -ForEach @(
+            @{ Id = 'RA-RDP' }, @{ Id = 'RA-RDPNLA' }, @{ Id = 'RA-ASSIST' }, @{ Id = 'NET-NBTNS' }) {
+            Reset-TestEnv -Name ($Id + '-policy-weak')
+            $chk = Get-PlCheckById $Id
+            $pair = Get-TestPair -Id $Id
+            $good = [int]$pair.Local.rec
+            Set-TestReg $pair.Local $good
+            Set-TestReg $pair.Policy (1 - $good)
+            (Invoke-PlCheck -Check $chk -Inventory $null).Status | Should -Not -Be 'Pass' -Because 'Windows follows the policy, and the policy is weak'
+            $plan = @(New-PlPlan -CheckIds @($Id) -Mode Recommended | Where-Object { $_.Target.kind -eq 'Registry' })
+            $rows = @($plan | Where-Object { $_.Key -in @((Get-PlTargetKey $pair.Local), (Get-PlTargetKey $pair.Policy)) })
+            $rows.Count | Should -Be 1 -Because 'a row for the local value would change nothing'
+            $rows[0].Key | Should -Be (Get-PlTargetKey $pair.Policy)
+            $sum = Invoke-PlPlan -Items $plan -Label 'policy'
+            $sum.Failed + $sum.NotEffective | Should -Be 0
+            [int](Get-PlTargetState $pair.Policy).Data | Should -Be $good
+            (Invoke-PlCheck -Check $chk -Inventory $null).Status | Should -Be 'Pass'
+            $back = @(New-PlPlanFromJournal -Records (Read-PlJournal -Path $script:Pl.JournalPath).Records -Mode Restore | Where-Object { $_.Key -eq (Get-PlTargetKey $pair.Policy) })
+            $back.Count | Should -Be 1
+            $back[0].Note | Should -Match '^LOWERS PROTECTION: '
+            (Invoke-PlPlan -Items $back -Label 'undo').NotEffective | Should -Be 0
+            [int](Get-PlTargetState $pair.Policy).Data | Should -Be (1 - $good)
+        }
+
+        It '<Id>: a policy that is right passes the check with a weak local setting, and nothing is planned' -ForEach @(
+            @{ Id = 'RA-RDP' }, @{ Id = 'RA-RDPNLA' }, @{ Id = 'RA-ASSIST' }, @{ Id = 'NET-NBTNS' }) {
+            Reset-TestEnv -Name ($Id + '-policy-good')
+            $chk = Get-PlCheckById $Id
+            $pair = Get-TestPair -Id $Id
+            foreach ($t in @($chk.targets)) { Set-TestReg $t ([int]$t.rec) }
+            Set-TestReg $pair.Local (1 - [int]$pair.Local.rec)
+            Set-TestReg $pair.Policy ([int]$pair.Local.rec)
+            $row = Invoke-PlCheck -Check $chk -Inventory $null
+            $row.Status | Should -Be 'Pass'
+            @($row.Targets | Where-Object { $_.Current -match 'a policy decides instead' }).Count | Should -Be 1 -Because 'the local row says why its value is no failure'
+            @(New-PlPlan -CheckIds @($Id) -Mode Recommended).Count | Should -Be 0
+        }
+
+        It '<Id>: without the policy only the local setting is judged and written, and the policy is never added' -ForEach @(
+            @{ Id = 'RA-RDP' }, @{ Id = 'RA-RDPNLA' }, @{ Id = 'RA-ASSIST' }, @{ Id = 'NET-NBTNS' }) {
+            Reset-TestEnv -Name ($Id + '-policy-none')
+            $chk = Get-PlCheckById $Id
+            $pair = Get-TestPair -Id $Id
+            Set-TestReg $pair.Local (1 - [int]$pair.Local.rec)
+            Set-TestReg $pair.Policy $null
+            (Invoke-PlCheck -Check $chk -Inventory $null).Status | Should -Not -Be 'Pass'
+            $plan = @(New-PlPlan -CheckIds @($Id) -Mode Recommended)
+            @($plan | Where-Object { $_.Key -eq (Get-PlTargetKey $pair.Local) }).Count | Should -Be 1
+            @($plan | Where-Object { $_.Key -eq (Get-PlTargetKey $pair.Policy) }).Count | Should -Be 0
+            [void](Invoke-PlPlan -Items $plan -Label 'local')
+            (Invoke-PlCheck -Check $chk -Inventory $null).Status | Should -Be 'Pass'
+            [bool](Get-PlTargetState $pair.Policy).Exists | Should -BeFalse
+        }
+
+        It 'RA-RDP: a weak policy over a weak local setting gets both corrected' {
+            Reset-TestEnv -Name 'rdp-both-weak'
+            $pair = Get-TestPair -Id 'RA-RDP'
+            Set-TestReg $pair.Local 0
+            Set-TestReg $pair.Policy 0
+            $plan = @(New-PlPlan -CheckIds @('RA-RDP') -Mode Recommended)
+            $plan.Count | Should -Be 2
+            foreach ($it in $plan) { $it.Include = $true }
+            [void](Invoke-PlPlan -Items $plan -Label 'both')
+            (Invoke-PlCheck -Check (Get-PlCheckById 'RA-RDP') -Inventory $null).Status | Should -Be 'Pass'
+        }
+    }
+
     It 'reads REG_SZ and REG_EXPAND_SZ alike, and keeps a wrong value a failure whatever its type' {
         $text = [pscustomobject]@{ kind = 'Registry'; path = 'HKLM\SOFTWARE\X'; name = 'V'; type = 'String'; rec = '1'; cmp = 'eq' }
         Test-PlTargetPass -Target $text -State ([pscustomobject]@{ Exists = $true; Type = 'ExpandString'; Data = '1' }) | Should -Be 'Pass'

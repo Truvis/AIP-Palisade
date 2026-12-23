@@ -2905,6 +2905,11 @@ function Get-PlEffectiveValue {
     <#
     .SYNOPSIS
         Returns the value Windows actually applies for a target, given its current state.
+    .DESCRIPTION
+        A registry value that is not set takes its effective value from what the catalog names, in this order: the
+        local value that counts while a policy value is not set (local, see Get-PlPolicyOver), what a function
+        reads where Windows keeps the same setting elsewhere (unsetFn, for example the SmartScreen switch of
+        Windows Security), and the value Windows uses when nothing is set (eff).
     .PARAMETER Target
         The target definition: its kind plus the location fields of that kind.
     .PARAMETER State
@@ -2913,7 +2918,19 @@ function Get-PlEffectiveValue {
     param($Target, $State)
     $kind = [string]$Target.kind
     $exists = [bool]$State.Exists
-    if ($kind -eq 'Registry') { if ($exists) { return $State.Data }; return (Get-PlTargetEff $Target) }
+    if ($kind -eq 'Registry') {
+        if ($exists) { return $State.Data }
+        if ($null -ne $Target.local) {
+            $here = Get-PlTargetState ([pscustomobject]@{ kind = 'Registry'; path = [string]$Target.local.path; name = [string]$Target.local.name })
+            if ([bool]$here.Exists) { return $here.Data }
+        }
+        $fn = [string]$Target.unsetFn
+        if ($fn) {
+            $v = & $fn
+            if ($null -ne $v) { return $v }
+        }
+        return (Get-PlTargetEff $Target)
+    }
     if ($kind -eq 'Service') { if ($exists) { return (Get-PlField $State 'Start') }; return $null }
     if ($kind -eq 'MpAsr') { if ($exists) { return [int](Get-PlField $State 'Action') }; return [int](Get-PlField $Target 'eff' 0) }
     if ($kind -eq 'FwProfile') {
@@ -3037,6 +3054,7 @@ function Test-PlTargetPass {
     if ($null -eq $cmp) { $cmp = Get-PlField $Target 'cmp' 'eq' }
     $cmp = [string]$cmp
     if ($cmp -eq 'absent') { if ($exists) { return 'Fail' }; return 'Pass' }
+    if ($null -ne $Target.policy -and $null -ne (Get-PlPolicyOver -Target $Target)) { return 'Pass' }
     # Generated baseline settings must be set; their transcribed defaults are not trusted to pass.
     if ($kind -eq 'Registry' -and -not $exists -and [bool]$Target.requireSet) { return [string](Get-PlField $Target 'absentStatus' 'Fail') }
     $value = Get-PlEffectiveValue -Target $Target -State $State

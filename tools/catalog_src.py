@@ -77,6 +77,9 @@ R_EDGEPOL = 'https://learn.microsoft.com/en-us/deployedge/microsoft-edge-browser
 NO_EDGE_TEXT = 'Microsoft Edge is not installed on this PC (Windows 10 LTSC 2019 and the earlier LTSB releases come without it).'
 R_DEFCFGCSP = 'https://learn.microsoft.com/en-us/windows/client-management/mdm/defender-csp'
 R_RDSCSP = 'https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-remotedesktopservices'
+R_TSCSP = 'https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-admx-terminalserver'
+R_RACSP = 'https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-remoteassistance'
+R_RDPTROUBLE = 'https://learn.microsoft.com/en-us/troubleshoot/windows-server/remote/rdp-error-general-troubleshooting'
 R_AUDWFP = 'https://learn.microsoft.com/en-us/previous-versions/windows/it-pro/windows-10/security/threat-protection/auditing/audit-filtering-platform-connection'
 R_EXPLOITCUST = 'https://learn.microsoft.com/en-us/defender-endpoint/customize-exploit-protection'
 R_LSPCSP = 'https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-localpoliciessecurityoptions'
@@ -154,6 +157,14 @@ def reg(path, name, rec, type='DWord', def_=None, eff=None, cmp='eq', ok=None,
     if off is not Ellipsis: t['off'] = off
     # requireSet: an absent value fails whatever the default says (baseline semantics: the policy must be set)
     if requireSet: t['requireSet'] = True
+    # A setting Windows reads from a policy value first and from a local value only while the policy is not set has
+    # two targets: the local value names the policy value (policy: path, name), the policy value names the local one
+    # (local). A policy that meets the recommendation makes the local target pass; the policy value is a target only
+    # while it is set, so a wrong one is reported and corrected, and Palisade never adds a policy (validate()).
+    if policy: t['policy'] = {'path': policy[0], 'name': policy[1]}
+    if local: t['local'] = {'path': local[0], 'name': local[1]}
+    # unsetFn: a function that reads the value from where else Windows keeps the setting while this one is not set
+    if unsetFn: t['unsetFn'] = unsetFn
     return t
 
 def svc(name, recStart, recStatus=None, okStart=None, okStatus=None, defStart=None,
@@ -268,6 +279,7 @@ WINFW = {'windowsFirewall': True}
 
 HK_POL_SYS = r'HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System'
 HK_LSA = r'HKLM\SYSTEM\CurrentControlSet\Control\Lsa'
+HK_DNSPOL = r'HKLM\SOFTWARE\Policies\Microsoft\Windows NT\DNSClient'
 HK_DEF_POL = r'HKLM\SOFTWARE\Policies\Microsoft\Windows Defender'
 
 CATEGORIES = [
@@ -566,10 +578,11 @@ chk('NET-LLMNR', 'NET', 'LLMNR (multicast name resolution) disabled', 'High', ['
     basis='INFERENCE: "Turn off multicast name resolution" policy value; Microsoft is ramping LLMNR down', refs=[R_NBNS])
 chk('NET-NBTNS', 'NET', 'NetBIOS name resolution disabled in the DNS client', 'High', ['T1557.001'],
     'NBT-NS broadcast queries are the second protocol Responder poisons. Windows 11 lets the DNS client stop issuing them.',
-    'EnableNetbios = 0', 'Not set: off on public networks, used on others (as 2)', 'Low', 'Legacy name resolution of devices without DNS entries stops working.', E,
-    targets=[reg(r'HKLM\SYSTEM\CurrentControlSet\Services\Dnscache\Parameters', 'EnableNetbios', 0, eff=2)],
+    'EnableNetbios = 0, in the policy where one is set', 'Not set: off on public networks, used on others (as 2)', 'Low', 'Legacy name resolution of devices without DNS entries stops working.', E,
+    targets=[reg(r'HKLM\SYSTEM\CurrentControlSet\Services\Dnscache\Parameters', 'EnableNetbios', 0, eff=2, policy=(HK_DNSPOL, 'EnableNetbios')),
+             reg(HK_DNSPOL, 'EnableNetbios', 0, eff=2, local=(r'HKLM\SYSTEM\CurrentControlSet\Services\Dnscache\Parameters', 'EnableNetbios'))],
     toggle='NetBIOS name resolution off', applies={'minBuild': 22621},
-    basis='VERIFIED: Microsoft Networking blog (0 disabled, 1 allowed, 2 disabled on public networks; introduced in the Windows Insider builds of April 2022); Policy CSP ADMX_DnsClient DNS_Netbios (by default the DNS client disables NetBIOS name resolution on public networks; applicable OS: Windows Insider Preview only, read 2026-12-12); INFERENCE: first build 22621 (Windows 11 22H2), the release those Insider builds became, as neither page names a build', refs=[R_NBNS, R_DNSCLIENTCSP])
+    basis='VERIFIED: Microsoft Networking blog (0 disabled, 1 allowed, 2 disabled on public networks; introduced in the Windows Insider builds of April 2022); Policy CSP ADMX_DnsClient DNS_Netbios (by default the DNS client disables NetBIOS name resolution on public networks, and it uses the local setting only while the policy is not configured; applicable OS: Windows Insider Preview only, read 2026-12-12); the value name of the policy is in DnsClient.admx; INFERENCE: first build 22621 (Windows 11 22H2), the release those Insider builds became, as neither page names a build', refs=[R_NBNS, R_DNSCLIENTCSP])
 chk('NET-NETBT', 'NET', 'NetBIOS over TCP/IP disabled on every interface', 'Medium', ['T1557.001', 'T1046'],
     'NetBT keeps UDP 137/138 and TCP 139 open and answers name queries. Disabling it per interface removes the listener and the poisoning surface.',
     'NetbiosOptions = 2 on every Tcpip_{GUID} interface', '0 (use DHCP setting)', 'Medium',
@@ -741,14 +754,18 @@ HK_TS = r'HKLM\SYSTEM\CurrentControlSet\Control\Terminal Server'
 HK_TSPOL = r'HKLM\SOFTWARE\Policies\Microsoft\Windows NT\Terminal Services'
 chk('RA-RDP', 'RA', 'Remote Desktop disabled', 'High', ['T1021.001', 'T1133'],
     'RDP is a top ransomware initial-access and lateral-movement channel, both brute-forced from the internet and abused with stolen credentials.',
-    'fDenyTSConnections = 1', 'Disabled (1)', 'High', 'Remote Desktop into this machine stops working. RDP sessions in progress are not dropped.', S,
-    targets=[reg(HK_TS, 'fDenyTSConnections', 1, def_=1, eff=1, off=0)], toggle='Remote Desktop off',
-    basis='INFERENCE: Terminal Server fDenyTSConnections')
+    'fDenyTSConnections = 1, in the policy where one is set', 'Disabled (1)', 'High', 'Remote Desktop into this machine stops working. RDP sessions in progress are not dropped.', S,
+    targets=[reg(HK_TS, 'fDenyTSConnections', 1, def_=1, eff=1, off=0, policy=(HK_TSPOL, 'fDenyTSConnections')),
+             reg(HK_TSPOL, 'fDenyTSConnections', 1, eff=1, off=0, local=(HK_TS, 'fDenyTSConnections'))], toggle='Remote Desktop off',
+    basis='VERIFIED: fDenyTSConnections (0 turns Remote Desktop on, 1 off; RDP troubleshooting page), and that Remote Desktop uses the setting of the PC only while the policy "Allow users to connect remotely by using Remote Desktop Services" is not configured (Policy CSP RemoteDesktopServices; the value name of the policy is in TerminalServer.admx)',
+    refs=[R_RDPTROUBLE, R_RDSCSP])
 chk('RA-RDPNLA', 'RA', 'Remote Desktop requires Network Level Authentication', 'High', ['T1021.001', 'T1110'],
     'Without NLA, unauthenticated users reach the full logon screen, which allows pre-auth exploits (BlueKeep class) and username harvesting.',
-    'UserAuthentication = 1', 'Required (1)', 'Low', 'Very old RDP clients cannot connect.', E,
-    targets=[reg(HK_TS + r'\WinStations\RDP-Tcp', 'UserAuthentication', 1, def_=1, eff=1)],
-    basis='INFERENCE: RDP-Tcp UserAuthentication')
+    'UserAuthentication = 1, in the policy where one is set', 'Required (1)', 'Low', 'Very old RDP clients cannot connect.', E,
+    targets=[reg(HK_TS + r'\WinStations\RDP-Tcp', 'UserAuthentication', 1, def_=1, eff=1, policy=(HK_TSPOL, 'UserAuthentication')),
+             reg(HK_TSPOL, 'UserAuthentication', 1, eff=1, local=(HK_TS + r'\WinStations\RDP-Tcp', 'UserAuthentication'))],
+    basis='VERIFIED: Policy CSP ADMX_TerminalServer (UserAuthentication under the Terminal Services policy key; the local setting is enforced only while the policy is not configured); INFERENCE: RDP-Tcp UserAuthentication, the local setting',
+    refs=[R_TSCSP])
 chk('RA-RDPTLS', 'RA', 'Remote Desktop uses TLS and high encryption', 'Low', ['T1557', 'T1021.001'],
     'Forcing the TLS security layer and High encryption prevents downgrade to native RDP encryption.',
     'Policy SecurityLayer = 2, MinEncryptionLevel = 3', 'Negotiate', 'Low', 'Legacy RDP clients may fail.', E,
@@ -762,10 +779,13 @@ chk('RA-RDPPORT', 'RA', 'Remote Desktop listening port (review)', 'Info', ['T102
     basis='INFERENCE: RDP-Tcp PortNumber')
 chk('RA-ASSIST', 'RA', 'Remote Assistance disabled', 'Medium', ['T1219', 'T1021'],
     'Remote Assistance and unsolicited offers give another party interactive control of the session. It is abused in tech-support scams.',
-    'fAllowToGetHelp = 0; fAllowUnsolicited = 0', 'Solicited Remote Assistance allowed', 'Low', 'Remote Assistance invitations stop working (Quick Assist is separate).', E,
-    targets=[reg(r'HKLM\SYSTEM\CurrentControlSet\Control\Remote Assistance', 'fAllowToGetHelp', 0, eff=1),
+    'fAllowToGetHelp = 0, in the policy where one is set; fAllowUnsolicited = 0', 'Solicited Remote Assistance allowed', 'Low', 'Remote Assistance invitations stop working (Quick Assist is separate).', E,
+    targets=[reg(r'HKLM\SYSTEM\CurrentControlSet\Control\Remote Assistance', 'fAllowToGetHelp', 0, eff=1, policy=(HK_TSPOL, 'fAllowToGetHelp')),
+             reg(HK_TSPOL, 'fAllowToGetHelp', 0, eff=1, local=(r'HKLM\SYSTEM\CurrentControlSet\Control\Remote Assistance', 'fAllowToGetHelp')),
              reg(HK_TSPOL, 'fAllowUnsolicited', 0, eff=0)],
-    toggle='Remote Assistance off', basis='INFERENCE: Remote Assistance registry values')
+    toggle='Remote Assistance off',
+    basis='VERIFIED: Policy CSP RemoteAssistance (fAllowToGetHelp and fAllowUnsolicited under the Terminal Services policy key; users decide in System Properties only while the solicited policy is not configured); INFERENCE: fAllowToGetHelp under Control\\Remote Assistance, the local setting',
+    refs=[R_RACSP])
 chk('RA-WINRM', 'RA', 'WinRM (PowerShell remoting) service not running', 'Medium', ['T1021.006'],
     'WinRM gives remote command execution to anyone with valid admin credentials, so it is a standard lateral-movement path.',
     'WinRM disabled and stopped', 'Manual (stopped) on client SKUs', 'High',
@@ -2231,7 +2251,9 @@ def build_msb():
     for c in CHECKS:
         for t in c.get('targets', []) or []:
             k = target_key(t)
-            if k: curated.setdefault(k, c)
+            # The policy half of a setting (local) is judged only while it is set, and the baseline asks that it is
+            # set, so its item stays a check of its own (RA-ASSIST and MSB-10692, NET-NBTNS and MSB-10657).
+            if k and not t.get('local'): curated.setdefault(k, c)
     made = {}
     for it in MSB['items']:
         hid, method, name = ('U' if it['Scope'] == 'user' else '') + it['ID'], it['Method'], it['Name']
@@ -2386,7 +2408,7 @@ def build_msb():
             basis=basis, refs=refs)
     for c in CHECKS:
         if c['cat'] == 'MSB': continue
-        if any(target_key(t) in BASELINE_KEYS for t in (c.get('targets') or []) if target_key(t)):
+        if any(target_key(t) in BASELINE_KEYS for t in (c.get('targets') or []) if target_key(t) and not t.get('local')):
             if 'Baseline' not in c['profiles']: c['profiles'] = c['profiles'] + ['Baseline']
 
 
@@ -2475,6 +2497,9 @@ def check_conditions(where, cond, extra):
     return errs
 
 
+SRC_TEXT = '\n'.join(p.read_text(encoding='utf-8') for p in sorted((pathlib.Path(__file__).resolve().parent.parent / 'src').glob('*.ps1')))
+
+
 def validate():
     errs = []
     ids = set()
@@ -2512,6 +2537,14 @@ def validate():
                 if t['cmp'] in ('in',) and 'ok' not in t: errs.append(cid + ': in without ok')
                 if t['cmp'] == 'range' and len(t.get('ok', [])) != 2: errs.append(cid + ': range needs [min,max]')
                 if t['rec'] is not None and t['type'] == 'DWord' and not isinstance(t['rec'], int): errs.append(cid + ': DWord rec not int')
+                # The two halves of a setting name each other and are judged alike.
+                for mine, other in (('policy', 'local'), ('local', 'policy')):
+                    if mine not in t: continue
+                    twin = [x for x in c['targets'] if x['kind'] == 'Registry' and x.get(other) == {'path': t['path'], 'name': t['name']}
+                            and t[mine] == {'path': x['path'], 'name': x['name']}]
+                    if len(twin) != 1 or any(twin[0].get(k) != t.get(k) for k in ('type', 'rec', 'cmp', 'ok', 'off')) or 'recRules' in t:
+                        errs.append('%s: %s\\%s names a %s value that is no target of the same kind beside it' % (cid, t['path'], t['name'], mine))
+                if t.get('unsetFn') and ('function %s {' % t['unsetFn']) not in SRC_TEXT: errs.append('%s: unsetFn %s is no function' % (cid, t['unsetFn']))
             if k == 'MpAsr' and not re.match(r'^[0-9a-f-]{36}$', t['id']): errs.append(cid + ': bad ASR guid')
             for rk, field in (('effRules', 'eff'), ('defRules', 'def'), ('recRules', 'rec')):
                 for r in t.get(rk, []):

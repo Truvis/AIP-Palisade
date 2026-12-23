@@ -59,10 +59,16 @@ def target_key(t):
     return 'Registry|' + t['path'].upper() + '|' + t['name'].upper()
 
 
+def set_targets(check):
+    """Port of Get-PlCheckTargets: a policy value that decides instead of a local one (field local) is a target only
+    while it is set, and no operation here sets one (tests/Combinations.Tests.ps1 covers it)."""
+    return [t for t in ch.check_targets(check) if not t.get('local')]
+
+
 TARGETS = {}
 for _cid in CHECKS:
-    for _t in ch.check_targets(BY_ID[_cid]):
-        assert _t['kind'] == 'Registry' and _t.get('type', 'DWord') == 'DWord' and not _t.get('readonly') and not _t.get('inferType'), _cid
+    for _t in set_targets(BY_ID[_cid]):
+        assert _t['kind'] == 'Registry' and _t.get('type', 'DWord') == 'DWord' and not _t.get('readonly'), _cid
         TARGETS[target_key(_t)] = (_cid, _t)
 KEYS = sorted(TARGETS)
 
@@ -101,7 +107,7 @@ class Engine:
             chk = BY_ID[cid]
             if not ch.applies(chk, OS):
                 continue
-            for t in ch.check_targets(chk):
+            for t in set_targets(chk):
                 desired = ch.desired_state(t, mode, OS)
                 if desired is None:
                     continue
