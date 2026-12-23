@@ -1945,13 +1945,13 @@ pers('PERS-TIMEPROV', 'Time providers are Microsoft-signed', 'Medium', ['T1547.0
 pers('PERS-BOOTEXEC', 'Session Manager BootExecute is default', 'High', ['T1547'],
      'BootExecute programs run before Win32 starts, ahead of AV.', 'Test-PlBootExecuteFinding')
 pers('PERS-ROOTCA', 'No unexpected trusted root certificates', 'Medium', ['T1553.004'],
-     'A rogue root CA lets an attacker intercept TLS silently and sign code that the machine trusts.', 'Test-PlRootCaFinding')
+     'A rogue root CA lets an attacker intercept TLS silently and sign code that the machine trusts. Every root that is not on Microsoft\'s list of trusted roots is shown; one your organization, an antivirus or an inspection product added is expected.', 'Test-PlRootCaFinding')
 pers('PERS-COM', 'Per-user COM overrides (review)', 'Low', ['T1546.015'],
      'HKCU CLSID InprocServer32 entries override machine COM registrations without admin rights. Common for persistence, but also used by OneDrive/Teams.', 'Test-PlComFinding')
 pers('PERS-POLICY', 'No security-weakening policy values', 'High', ['T1685'],
      'Policy keys are where attackers and debloat scripts switch off Defender, updates, SmartScreen and logging.', 'Test-PlPolicyFinding')
 pers('PERS-UNATTEND', 'No unattend/sysprep files with stored credentials', 'High', ['T1552.001'],
-     'Leftover Unattend.xml/sysprep files often contain local admin passwords (base64, not encrypted).', 'Test-PlUnattendFinding')
+     'Leftover Unattend.xml/sysprep files often contain local admin passwords (in clear text or base64, not encrypted).', 'Test-PlUnattendFinding')
 pers('PERS-LISTENERS', 'Non-Microsoft listeners on all interfaces (review)', 'Medium', ['T1571', 'T1219'],
      'Third-party or unsigned processes listening on 0.0.0.0/:: expose services, and are how backdoors and RATs accept connections.', 'Test-PlListenersFinding')
 
@@ -1992,7 +1992,7 @@ pers('PERS-HIDDENACCT', 'No local account is hidden', 'High', ['T1564.002', 'T10
      basis='VERIFIED: MITRE ATT&CK T1564.002 (the SpecialAccounts\\UserList value) and T1036.010',
      refs=[R_ATT + 'T1564/002/', R_ATT + 'T1036/010/'])
 pers('PERS-REMOTE', 'No unknown doors for signing in from elsewhere', 'High', ['T1098.004', 'T1505.005', 'T1021.001', 'T1021.004'],
-     'An SSH key in an authorized_keys file signs in without a password, a changed DefaultShell or a ForceCommand in sshd_config runs a program at each SSH sign-in, a replaced Remote Desktop service DLL (RDP Wrapper) and shadowing without consent let others into sessions. None of them is a program that a list of startup entries shows.',
+     'An SSH key in an authorized_keys file signs in without a password, so does a certificate of an authority named by TrustedUserCAKeys, a changed DefaultShell or a ForceCommand in sshd_config runs a program at each SSH sign-in, a Subsystem line starts any program for a client that asks for it, a replaced Remote Desktop service DLL (RDP Wrapper) and shadowing without consent let others into sessions. None of them is a program that a list of startup entries shows.',
      'Test-PlInventoryFinding', admin=True,
      basis='VERIFIED: the OpenSSH key files and DefaultShell (Microsoft Learn), MITRE ATT&CK T1098.004 and T1505.005; INFERENCE: the Shadow values 2 and 4 (control or view without the user\'s permission)',
      refs=[R_ATT + 'T1098/004/', R_ATT + 'T1505/005/', 'https://learn.microsoft.com/en-us/windows-server/administration/openssh/openssh-server-configuration'])
@@ -2034,9 +2034,9 @@ pers('PERS-MASQUERADE', 'No process poses as a Windows program', 'High', ['T1036
      basis='VERIFIED: MITRE ATT&CK T1036.005; INFERENCE: the folders and parents of the Windows programs, read on Windows 10 22H2',
      refs=[R_ATT + 'T1036/005/'])
 pers('PERS-REGHIDE', 'No program or script is stored in the registry', 'High', ['T1027.011', 'T1112'],
-     'Fileless malware keeps its code in a registry value (a program, a program in base64, a script) and starts it with a short command elsewhere, and gives values names with a NUL that regedit cannot show. No file on disk holds it.',
+     'Fileless malware keeps its code in a registry value (a program, a program in base64, a script) and starts it with a short command elsewhere, and gives values names with a NUL that regedit cannot show. No file on disk holds it. Binary data among the console settings (HKCU\\Console) is where the remote-access trojan ValleyRAT keeps its settings and plug-ins.',
      'Test-PlInventoryFinding',
-     basis='VERIFIED: MITRE ATT&CK T1027.011 and T1112; INFERENCE: the parts of the registry walked and the markers of a program or a script',
+     basis='VERIFIED: MITRE ATT&CK T1027.011 and T1112; Splunk and Malwarebytes on ValleyRAT; INFERENCE: the parts of the registry walked and the markers of a program or a script',
      refs=[R_ATT + 'T1027/011/', R_ATT + 'T1112/'])
 pers('PERS-VULNDRV', 'No known vulnerable or malicious driver is installed', 'High', ['T1068', 'T1014', 'T1543.003'],
      'An attacker with administrator rights loads a signed driver with a known flaw to reach the kernel and switch off security tools (bring your own vulnerable driver). Programs that tune hardware install such drivers too, and some of them let any user into the kernel.',
