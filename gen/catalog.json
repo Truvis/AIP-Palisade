@@ -14447,7 +14447,7 @@
    "attack": [
     "T1553.004"
    ],
-   "risk": "A rogue root CA lets an attacker intercept TLS silently and sign code that the machine trusts.",
+   "risk": "A rogue root CA lets an attacker intercept TLS silently and sign code that the machine trusts. Every root that is not on Microsoft's list of trusted roots is shown; one your organization, an antivirus or an inspection product added is expected.",
    "recText": "No findings",
    "defText": "n/a",
    "impact": "None",
@@ -14549,7 +14549,7 @@
    "attack": [
     "T1552.001"
    ],
-   "risk": "Leftover Unattend.xml/sysprep files often contain local admin passwords (base64, not encrypted).",
+   "risk": "Leftover Unattend.xml/sysprep files often contain local admin passwords (in clear text or base64, not encrypted).",
    "recText": "No findings",
    "defText": "n/a",
    "impact": "None",
@@ -14836,7 +14836,7 @@
     "T1021.001",
     "T1021.004"
    ],
-   "risk": "An SSH key in an authorized_keys file signs in without a password, a changed DefaultShell or a ForceCommand in sshd_config runs a program at each SSH sign-in, a replaced Remote Desktop service DLL (RDP Wrapper) and shadowing without consent let others into sessions. None of them is a program that a list of startup entries shows.",
+   "risk": "An SSH key in an authorized_keys file signs in without a password, so does a certificate of an authority named by TrustedUserCAKeys, a changed DefaultShell or a ForceCommand in sshd_config runs a program at each SSH sign-in, a Subsystem line starts any program for a client that asks for it, a replaced Remote Desktop service DLL (RDP Wrapper) and shadowing without consent let others into sessions. None of them is a program that a list of startup entries shows.",
    "recText": "No findings",
    "defText": "n/a",
    "impact": "None",
@@ -15136,7 +15136,7 @@
     "T1027.011",
     "T1112"
    ],
-   "risk": "Fileless malware keeps its code in a registry value (a program, a program in base64, a script) and starts it with a short command elsewhere, and gives values names with a NUL that regedit cannot show. No file on disk holds it.",
+   "risk": "Fileless malware keeps its code in a registry value (a program, a program in base64, a script) and starts it with a short command elsewhere, and gives values names with a NUL that regedit cannot show. No file on disk holds it. Binary data among the console settings (HKCU\\Console) is where the remote-access trojan ValleyRAT keeps its settings and plug-ins.",
    "recText": "No findings",
    "defText": "n/a",
    "impact": "None",
@@ -15144,7 +15144,7 @@
    "profiles": [],
    "reboot": false,
    "admin": false,
-   "basis": "VERIFIED: MITRE ATT&CK T1027.011 and T1112; INFERENCE: the parts of the registry walked and the markers of a program or a script",
+   "basis": "VERIFIED: MITRE ATT&CK T1027.011 and T1112; Splunk and Malwarebytes on ValleyRAT; INFERENCE: the parts of the registry walked and the markers of a program or a script",
    "refs": [
     "https://attack.mitre.org/techniques/T1027/011/",
     "https://attack.mitre.org/techniques/T1112/"
