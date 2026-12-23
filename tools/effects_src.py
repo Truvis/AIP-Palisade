@@ -110,7 +110,7 @@ I('UPD-SUPPORT', 'Checks that this Windows release is still inside Microsoft\'s 
   'Read-only. Fixing it means a feature update to a newer release: a long restart, possible driver or app compatibility changes, and some settings that the upgrade resets.')
 I('UPD-RECENT', 'Checks that a cumulative (quality) update was installed recently.',
   'Read-only. Installing the pending update restarts the PC; on rare occasions an update changes a driver or app behavior, and Update history lets you uninstall the latest one.')
-I('UPD-POLICY', 'Removes policy values that switch off or postpone Windows Update (NoAutoUpdate, DisableWindowsUpdateAccess and similar).',
+I('UPD-POLICY', 'Removes policy values that switch off or postpone Windows Update (NoAutoUpdate, DisableWindowsUpdateAccess, AUOptions 1 and similar).',
   'Windows Update returns to its normal schedule, including automatic downloads and restarts outside active hours. On managed devices WSUS, Intune or Group Policy may set the values again at the next refresh.')
 I('UPD-PENDING', 'Detects servicing work that is waiting for a restart (updates, component store, pending file renames).',
   'Read-only. Until the PC restarts some fixes are not active, and further updates may refuse to install.')
@@ -162,7 +162,7 @@ I('AV-TAMPER', 'Reports whether Tamper Protection is on; it stops tools and malw
 I('AV-SIGAGE', 'Checks that Defender\'s security intelligence (definitions) is recent.',
   'Read-only. Updating downloads new definitions in the background and needs no restart.')
 I('AV-EXCL', 'Lists Defender exclusions, and those of attack surface reduction, controlled folder access, brute-force and remote encryption protection, that are broad (whole drives, user-writable folders, common file types) or look suspicious.',
-  'Read-only. Removing an exclusion a vendor asked for (databases, backup agents, build folders) can slow that workload or cause scan conflicts.')
+  'Read-only. Removing an exclusion a vendor asked for (databases, backup agents, build folders) can slow that workload or cause scan conflicts. When a policy hides the exclusions from administrators, the check cannot list them and warns.')
 I('AV-POLICYOFF', 'Removes policy values that switch Defender or its components off (DisableAntiSpyware, DisableRealtimeMonitoring and similar).',
   'Defender protection comes back. If another antivirus is meant to be primary, Defender returns to passive mode by itself; on managed devices the policy may be applied again.')
 I('AV-AMSIPROV', 'Checks that an AMSI provider, which lets antivirus scan scripts in memory, is registered with its DLL on disk.',

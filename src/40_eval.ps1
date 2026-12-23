@@ -254,13 +254,15 @@ function Test-PlApplies {
         if (-not $os.DomainJoined) { return @{ Applies = $false; Reason = 'Devices joined to a domain or to Microsoft Entra ID only' } }
     }
     if ([bool]$a['defender']) {
-        $av = Get-PlThirdPartyAv
-        if ($av) { return @{ Applies = $false; Reason = "Third-party antivirus is primary ($av); Defender runs passive" } }
-        try {
-            $mode = [string](Get-PlMpStatus).AMRunningMode
+        # What Defender says of itself comes first, as in AV-DEFACTIVE: with the running mode Normal it protects the
+        # PC, and its settings count, whatever else is registered as on (1.33.0).
+        $mode = ''
+        try { $mode = [string](Get-PlMpStatus).AMRunningMode } catch { }
+        if ($mode -ne 'Normal') {
+            $av = Get-PlThirdPartyAv
+            if ($av) { return @{ Applies = $false; Reason = "Third-party antivirus is primary ($av); Defender runs passive" } }
             if ($mode -match '(?i)passive') { return @{ Applies = $false; Reason = "Defender running mode: $mode" } }
         }
-        catch { }
         # A setting that this Defender does not have yet: Defender's platform is updated apart from Windows, and the
         # newer settings (brute-force protection, the network inspection parsers) come with a platform update.
         $gone = @(Get-PlMissingMpPrefs -Check $Check)
@@ -628,13 +630,14 @@ function Invoke-PlCheck {
         }
         elseif ($rtFn -and [bool]$cf['runtimeDefault'] -and $null -ne $rows -and $unset -and $res.Status -in @('Warn', 'Fail')) {
             # Windows turns some protections on by default on hardware that qualifies without writing the values
-            # the check reads (Credential Guard on Windows 11 22H2 and later). Not set, and running, is a pass; a
-            # value that is set to something else is not, as it takes effect at the next restart.
+            # the check reads (Credential Guard on Windows 11 22H2 and later); the maker of the PC or a policy that
+            # writes to another key does it as well (memory integrity, LSA protection). Not set, and running, is a
+            # pass; a value that is set to something else is not, as it takes effect at the next restart.
             $rt = & $rtFn -Check $Check
             if ([string](Get-PlField $rt 'Status' '') -eq 'Pass') {
                 Set-PlResultStatus $res 'Pass'
                 $res.Current = 'Not set, and running: on by default'
-                $res.Detail = ($res.Detail + "`r`nRuntime: " + [string](Get-PlField $rt 'Detail' '') + ' The values above are not set: Windows turned it on by default.').Trim()
+                $res.Detail = ($res.Detail + "`r`nRuntime: " + [string](Get-PlField $rt 'Detail' '') + ' What does not pass above is only not set: Windows turned it on by default, or the maker of the PC or a policy did.').Trim()
             }
         }
         if ([bool]$cf['info'] -and ($res.Status -eq 'Pass' -or $res.Status -eq 'Fail')) { Set-PlResultStatus $res 'Info' }
@@ -669,6 +672,39 @@ function New-PlEval {
     if ($Current -and $script:PlHiddenTextRe.IsMatch($Current)) { $Current = ConvertTo-PlVisibleText -Text $Current -KeepLines }
     if ($Detail -and $script:PlHiddenTextRe.IsMatch($Detail)) { $Detail = ConvertTo-PlVisibleText -Text $Detail -KeepLines }
     return @{ Status = $Status; Current = $Current; Detail = $Detail; DefaultState = $DefaultState }
+}
+#endregion
+
+#region ---------------------------------------------------------------- Settings Windows keeps in a second place
+# Named by the field unsetFn of a target (Get-PlEffectiveValue): each returns the value that counts while the policy
+# value of the target is not set, or $null when it does not say.
+
+function Get-PlSmartScreenLocal {
+    <#
+    .SYNOPSIS
+        Returns 0 when "Check apps and files" is off in Windows Security, and $null otherwise.
+    .DESCRIPTION
+        While the policy EnableSmartScreen is not configured, users decide (Microsoft Learn, available SmartScreen
+        settings). Windows Security keeps their choice in SmartScreenEnabled; Off is the only value that switches
+        SmartScreen off (INFERENCE: no Microsoft page names the value).
+    #>
+    $s = Get-PlRegState -Path 'HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer' -Name 'SmartScreenEnabled'
+    if ([bool]$s.Exists -and [string]$s.Data -eq 'Off') { return 0 }
+    return $null
+}
+
+function Get-PlSmbGuestLocal {
+    <#
+    .SYNOPSIS
+        Returns 1 when the SMB client is set to allow insecure guest logons, and $null otherwise.
+    .DESCRIPTION
+        Set-SmbClientConfiguration -EnableInsecureGuestLogons $true turns them on without the policy
+        AllowInsecureGuestAuth. The default of the release and edition (effRules of NET-SMBGUEST) stays the answer
+        when the client does not say that they are on, or cannot be read.
+    #>
+    try { $s = Get-PlSmbState -Side 'Client' -Prop 'EnableInsecureGuestLogons' } catch { return $null }
+    if ([bool](Get-PlField $s 'Exists' $false) -and (ConvertTo-PlBool (Get-PlField $s 'Value'))) { return 1 }
+    return $null
 }
 #endregion
 
@@ -1101,6 +1137,10 @@ function Test-PlDefenderExclusions {
     <#
     .SYNOPSIS
         Evaluates Defender exclusions for broad or suspicious entries.
+    .DESCRIPTION
+        A policy can hide the exclusions from administrators (HideExclusionsFromLocalAdmins, part of the Microsoft
+        baseline as MSB-11059). They still apply, and Get-MpPreference answers "N/A: ..." in their place. A list
+        that was not shown is no empty list, so the check then warns instead of passing (1.33.0).
     .PARAMETER Check
         The catalog check, as parsed from the embedded catalog JSON.
     .PARAMETER Inventory
@@ -1111,6 +1151,7 @@ function Test-PlDefenderExclusions {
     $rules = Get-PlRules
     $found = [System.Collections.Generic.List[string]]::new()
     $high = $false
+    $hidden = $false
     $riskyExt = @('exe', 'dll', 'ps1', 'psm1', 'bat', 'cmd', 'vbs', 'vbe', 'js', 'jse', 'hta', 'scr', 'msi', 'lnk', 'iso', 'img', 'zip', 'rar', '7z', 'wsf', 'sys')
     # 1.21.0: the exclusions of attack surface reduction (all rules, and per rule), the programs allowed through
     # controlled folder access, and the exclusions of brute-force and remote encryption protection.
@@ -1121,7 +1162,8 @@ function Test-PlDefenderExclusions {
         if ($p.PSObject.Properties.Name -notcontains $prop) { continue }
         foreach ($v in @(Get-PlList $p.$prop)) {
             $s = [string]$v
-            if (-not $s -or $s -match '^N/A') { continue }
+            if (-not $s) { continue }
+            if ($s -match '^N/A') { $hidden = $true; continue }
             $sev = 'Review'
             if ($pathProps -contains $prop) {
                 $x = Expand-PlEnv $s
@@ -1140,9 +1182,13 @@ function Test-PlDefenderExclusions {
             $found.Add(('[{0}] {1}: {2}' -f $sev, $prop, $s))
         }
     }
+    if ($hidden) {
+        $found.Add('Defender does not show its exclusions on this PC: a policy hides them from administrators, and exclusions that are set still apply. Look at the policy that sets them (Group Policy, Intune), or ask Defender about one path: MpCmdRun.exe -CheckExclusion -Path <path>.')
+        if (-not $high) { return (New-PlEval 'Warn' 'Not checked: the exclusions are hidden from administrators' ($found -join "`r`n")) }
+    }
     if ($found.Count -eq 0) { return (New-PlEval 'Pass' 'No exclusions' '' 'Default') }
     $st = 'Warn'; if ($high) { $st = 'Fail' }
-    return (New-PlEval $st ('{0} exclusion(s)' -f $found.Count) ($found -join "`r`n") 'Changed')
+    return (New-PlEval $st ('{0} exclusion(s)' -f ($found.Count - [int]$hidden)) ($found -join "`r`n") 'Changed')
 }
 
 function Test-PlThreatActions {
@@ -2448,6 +2494,10 @@ function Test-PlSecureBootCerts {
     <#
     .SYNOPSIS
         Evaluates whether Secure Boot trusts Microsoft's 2023 certificates.
+    .DESCRIPTION
+        UEFICA2023Status decides: Windows sets it to Updated once all new keys and the new boot manager are in
+        place. WindowsUEFICA2023Capable is shown and does not decide that: KB5068202 says it is for reference only
+        and not to be used for the status (1.33.0).
     .PARAMETER Check
         The catalog check, as parsed from the embedded catalog JSON.
     .PARAMETER Inventory
@@ -2470,8 +2520,8 @@ function Test-PlSecureBootCerts {
         ('AvailableUpdates: ' + $(if ($null -ne $avail) { '0x{0:X}' -f [long]$avail } else { '(not set)' }))
     ) -join "`r`n"
     if ($null -ne $err -and [long]$err -ne 0) { return (New-PlEval 'Fail' ('Certificate update failed (error {0})' -f $err) $detail) }
-    if ($status -eq 'Updated' -and $capN -eq 2) { return (New-PlEval 'Pass' 'Updated to the 2023 certificates' $detail) }
-    if ($status -eq 'InProgress' -or $capN -eq 1) { return (New-PlEval 'Warn' 'Update in progress (restart(s) pending, or boot manager not yet 2023-signed)' $detail) }
+    if ($status -eq 'Updated') { return (New-PlEval 'Pass' 'Updated to the 2023 certificates' $detail) }
+    if ($status -eq 'InProgress' -or $capN -ge 1) { return (New-PlEval 'Warn' 'Update in progress (restart(s) pending, or boot manager not yet 2023-signed)' $detail) }
     return (New-PlEval 'Fail' 'Still on the 2011 certificate chain (expired June/October 2026)' $detail)
 }
 
