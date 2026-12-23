@@ -125,13 +125,35 @@ function Test-Link {
     return (([int][IO.File]::GetAttributes($Path) -band [int][IO.FileAttributes]::ReparsePoint) -ne 0)
 }
 
+function Read-ScanLog {
+    # The lines of the logs of today, from both places: an elevated scan writes to ProgramData, another one to the profile.
+    foreach ($d in @($env:ProgramData, $env:LOCALAPPDATA)) {
+        if (-not $d) { continue }
+        foreach ($f in @(Get-ChildItem -Path (Join-Path $d 'Palisade\Logs\palisade-*.log') -ErrorAction SilentlyContinue | Sort-Object -Property Name)) { [IO.File]::ReadAllLines($f.FullName) }
+    }
+}
+
+function Get-PartTimes {
+    # How many seconds each part of the inventory took, and each hiding place that took two or more, by its log.
+    param([string[]]$Lines)
+    $times = [ordered]@{}
+    foreach ($l in @($Lines)) {
+        if ($l -match '\] Inventory (\w+): done in ([\d.,]+)s$' -or $l -match '\] Hiding places, ([^:]+): ([\d.,]+)s$') {
+            $times[$Matches[1]] = [double]::Parse($Matches[2].Replace(',', '.'), [Globalization.CultureInfo]::InvariantCulture)
+        }
+    }
+    return $times
+}
+
 function Invoke-Scan {
-    # A full scan with one version; returns its JSON report and how many seconds it took.
+    # A full scan with one version; returns its JSON report, how many seconds it took, and how long its parts took.
     param([string]$Package, [string]$Out)
     New-Item -ItemType Directory -Path $Out -Force | Out-Null
+    $had = @(Read-ScanLog).Count
     $sw = [Diagnostics.Stopwatch]::StartNew()
     $r = Invoke-Script -File (Join-Path $Package 'Palisade.ps1') -Arguments @('-NoGui', '-ReportFormat', 'Html,Markdown,Text,Csv,Json', '-OutputPath', ('"' + $Out + '"'))
     $seconds = [int]$sw.Elapsed.TotalSeconds
+    $parts = Get-PartTimes -Lines @(Read-ScanLog | Select-Object -Skip $had)
     $name = Split-Path -Leaf $Package
     Test-That ('the scan of {0} ends with exit code 0 ({1} s)' -f $name, $seconds) ($r.Code -eq 0) ('exit code ' + $r.Code)
     $have = @(Get-ChildItem -LiteralPath $Out -File | Where-Object { $_.Length -gt 0 } | ForEach-Object { $_.Extension })
@@ -139,7 +161,7 @@ function Invoke-Scan {
     Test-That ($name + ' writes its report in all five formats') ($lack.Count -eq 0) ('missing: ' + ($lack -join ', '))
     $json = @(Get-ChildItem -LiteralPath $Out -File -Filter '*.json')
     if ($json.Count -eq 0) { return $null }
-    return [pscustomobject]@{ Report = (ConvertFrom-Json -InputObject ([IO.File]::ReadAllText($json[0].FullName))); Seconds = $seconds }
+    return [pscustomobject]@{ Report = (ConvertFrom-Json -InputObject ([IO.File]::ReadAllText($json[0].FullName))); Seconds = $seconds; Parts = $parts }
 }
 
 function Compare-Scan {
@@ -179,6 +201,7 @@ function Test-Scan {
     Test-That 'no check that had an answer now ends in an error' ($broke.Count -eq 0) ($broke -join "`n")
     Add-Line ''
     Add-Line ('Scan time: {0} s before, {1} s now. Status: {2}.' -f $again.Seconds, $is.Seconds, (@($is.Report.results | Group-Object -Property Status | Sort-Object -Property Name | ForEach-Object { $_.Name + ' ' + $_.Count }) -join ', '))
+    Add-Line ('Seconds for each part, before and now: ' + (@(foreach ($k in $is.Parts.Keys) { $was = '-'; if ($again.Parts.Contains($k)) { $was = '{0:N1}' -f $again.Parts[$k] }; '{0} {1} and {2:N1}' -f $k, $was, $is.Parts[$k] }) -join '; '))
     foreach ($r in @($is.Report.results | Where-Object { [string]$_.Status -eq 'Error' })) { Add-Line ('- error in {0}: {1}' -f $r.Id, (([string]$r.Detail) -replace '[\r\n]+', ' ')) }
     if ($changed.Count -eq 0) { Add-Line 'Every check and every finding is the same as before the change.' }
     foreach ($c in $changed) { Add-Line ('- changed: ' + ($c.Text -replace '[\r\n]+', ' ')) }

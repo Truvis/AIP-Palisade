@@ -4119,7 +4119,8 @@ Describe 'The user whose settings Palisade reads and changes, and -FailOn (1.28.
 
     It 'takes the folders of the account Palisade runs as from Windows when that account is the user' {
         Get-PlUserFolder -Name ApplicationData | Should -BeExactly ([Environment]::GetFolderPath('ApplicationData').TrimEnd('\'))
-        Get-PlUserFolder -Name Startup | Should -BeExactly ([Environment]::GetFolderPath('Startup').TrimEnd('\'))
+        # DoNotVerify: where the folder belongs, whether it is there or not. A new account has no Startup folder yet.
+        Get-PlUserFolder -Name Startup | Should -BeExactly ([Environment]::GetFolderPath('Startup', 'DoNotVerify').TrimEnd('\'))
         Expand-PlUserEnv -Text '%APPDATA%\x.exe' | Should -BeExactly '%APPDATA%\x.exe'
         Expand-PlEnv '%APPDATA%\x.exe' | Should -BeExactly ([Environment]::ExpandEnvironmentVariables('%APPDATA%\x.exe'))
     }
