@@ -274,6 +274,8 @@ function Get-PlPlanGuard {
         $path = [string](Get-PlField $Target 'path')
         $name = [string](Get-PlField $Target 'name')
         $data = ConvertTo-PlNumber (Get-PlField $Desired 'Data')
+        # Without the policy value the local one decides (field local of the target).
+        if ($null -ne $Target.local -and -not [bool](Get-PlField $Desired 'Exists' $true)) { $data = ConvertTo-PlNumber (Get-PlEffectiveValue -Target $Target -State $Desired) }
         if ($path -match '(?i)\\Terminal Serv(?:er|ices)$' -and $name -eq 'fDenyTSConnections' -and $data -eq 1) {
             return 'You are connected over Remote Desktop: this disconnects you and blocks reconnecting.'
         }

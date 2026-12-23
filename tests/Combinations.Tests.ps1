@@ -534,6 +534,20 @@ Describe 'Every catalog check through plan, apply, verify, journal, restore and 
             [bool](Get-PlTargetState $pair.Policy).Exists | Should -BeFalse
         }
 
+        It 'RA-RDP: over Remote Desktop, removing the policy that allows it starts unticked when the local setting is off' {
+            Reset-TestEnv -Name 'rdp-default'
+            $script:Pl.Os.RemoteDesktop = $true
+            $pair = Get-TestPair -Id 'RA-RDP'
+            Set-TestReg $pair.Policy 0
+            foreach ($case in @(@{ Local = 1; Include = $false }, @{ Local = 0; Include = $true })) {
+                Set-TestReg $pair.Local $case.Local
+                $row = @(New-PlPlan -CheckIds @('RA-RDP') -Mode Default | Where-Object { $_.Key -eq (Get-PlTargetKey $pair.Policy) })
+                $row.Count | Should -Be 1
+                [bool]$row[0].Include | Should -Be $case.Include -Because ('without the policy the local value {0} decides' -f $case.Local)
+                if (-not $case.Include) { $row[0].Note | Should -Match '^LOCKOUT RISK, not selected: You are connected over Remote Desktop' }
+            }
+        }
+
         It 'RA-RDP: a weak policy over a weak local setting gets both corrected' {
             Reset-TestEnv -Name 'rdp-both-weak'
             $pair = Get-TestPair -Id 'RA-RDP'
