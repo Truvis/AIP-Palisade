@@ -1689,24 +1689,6 @@ function Test-PlStoredPayload {
     return $null
 }
 
-function Get-PlDoubleNames {
-    <#
-    .SYNOPSIS
-        Returns an empty set to find the names in when a list of registry names holds one twice, or $null.
-    .DESCRIPTION
-        No key holds a name twice. Windows PowerShell 5.1 reads a name up to its first NUL, so a second one that only
-        goes on after the NUL looks like the first (1.33.0).
-    .PARAMETER Names
-        The names of the values or the subkeys of one key.
-    #>
-    param([string[]]$Names)
-    if ($null -eq $Names -or $Names.Length -lt 2) { return $null }
-    $set = [System.Collections.Generic.HashSet[string]]::new($Names, [StringComparer]::OrdinalIgnoreCase)
-    if ($set.Count -eq $Names.Length) { return $null }
-    $set.Clear()
-    return , $set
-}
-
 function New-PlHiddenNameItem {
     <#
     .SYNOPSIS
@@ -1779,6 +1761,7 @@ function Get-PlHideRegistry {
         catch { Add-PlRegUnread -Path $r.Path -ErrorRecord $_; continue }
         try {
             if ($null -eq $h.Key) { continue }
+            $noBinary = [bool]$r['NoBinary']
             $stack = [System.Collections.Generic.Stack[object]]::new()
             $stack.Push(@{ Rel = ''; Depth = 0 })
             while ($stack.Count -gt 0) {
@@ -1818,7 +1801,14 @@ function Get-PlHideRegistry {
                 if ($node.Rel) { $full = $r.Path + '\' + $node.Rel }
                 try {
                     $names = [string[]]@($k.GetValueNames())
-                    $twice = Get-PlDoubleNames -Names $names
+                    # No key holds a name twice. Windows PowerShell 5.1 reads a name up to its first NUL, so a second one
+                    # that only goes on after the NUL looks like the first (1.33.0). Not a function: a call for each of the
+                    # many thousand keys costs seconds there.
+                    $twice = $null
+                    if ($names.Length -gt 1) {
+                        $set = [System.Collections.Generic.HashSet[string]]::new($names, [StringComparer]::OrdinalIgnoreCase)
+                        if ($set.Count -ne $names.Length) { $set.Clear(); $twice = $set }
+                    }
                     foreach ($vn in $names) {
                         # Before its kind is asked for (1.33.0): Windows finds no value of a name with a NUL in it, and
                         # that error ended the reading of the key.
@@ -1829,7 +1819,7 @@ function Get-PlHideRegistry {
                             continue
                         }
                         $why = $null
-                        if ($r['NoBinary'] -and $kind -eq [Microsoft.Win32.RegistryValueKind]::Binary) {
+                        if ($noBinary -and $kind -eq [Microsoft.Win32.RegistryValueKind]::Binary) {
                             $why = @{ Sev = 'Medium'; Why = 'Binary data is stored among the settings of the console, where Windows keeps numbers and text; malware (ValleyRAT) keeps its settings and parts of itself there' }
                         }
                         elseif ($payloadKinds -contains $kind) {
@@ -1856,7 +1846,11 @@ function Get-PlHideRegistry {
                     }
                     if ([int]$node.Depth -lt [int]$r.Depth) {
                         $names = [string[]]@($k.GetSubKeyNames())
-                        $twice = Get-PlDoubleNames -Names $names
+                        $twice = $null
+                        if ($names.Length -gt 1) {
+                            $set = [System.Collections.Generic.HashSet[string]]::new($names, [StringComparer]::OrdinalIgnoreCase)
+                            if ($set.Count -ne $names.Length) { $set.Clear(); $twice = $set }
+                        }
                         foreach ($sn in $names) {
                             # Not walked: opening a name with a NUL opens the key above it, which would be read again.
                             if (-not $sn -or $sn -match $ctl -or ($null -ne $twice -and -not $twice.Add($sn))) { New-PlHiddenNameItem -What 'Key' -Name $sn -Parent $full; continue }

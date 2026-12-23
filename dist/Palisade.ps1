@@ -14251,15 +14251,16 @@ function Get-PlEmbeddedCerts {
     finally { if ($null -ne $fs) { $fs.Dispose() } }
 }
 function Test-PlForeignSigner {
-    param([string]$Path, [byte[]]$Certificate)
-    $roots = @(Get-PlForeignRoots)
-    if ($roots.Count -eq 0 -or $null -eq $Certificate -or $Certificate.Length -eq 0) { return $false }
+    param([string]$Path, [string]$Certificate)
+    if (-not $Certificate) { return $false }
     $known = $script:Pl.Cache['ForeignSigners']
-    if ($null -eq $known) { $known = (New-PlMap); $script:Pl.Cache['ForeignSigners'] = $known }
+    if ($null -eq $known) { $known = [System.Collections.Hashtable]::new([System.StringComparer]::Ordinal); $script:Pl.Cache['ForeignSigners'] = $known }
+    if ($known.ContainsKey($Certificate)) { return [bool]$known[$Certificate] }
+    $roots = @(Get-PlForeignRoots)
+    if ($roots.Count -eq 0) { $known[$Certificate] = $false; return $false }
     $foreign = $false
     try {
-        $leaf = New-Object System.Security.Cryptography.X509Certificates.X509Certificate2 -ArgumentList @(, $Certificate)
-        if ($known.ContainsKey([string]$leaf.Thumbprint)) { return [bool]$known[[string]$leaf.Thumbprint] }
+        $leaf = New-Object System.Security.Cryptography.X509Certificates.X509Certificate2 -ArgumentList @(, [Convert]::FromBase64String($Certificate))
         $extra = @(Get-PlEmbeddedCerts -Path $Path)
         $at = $leaf
         $reached = $false
@@ -14288,7 +14289,7 @@ function Test-PlForeignSigner {
             }
             finally { $chain.Reset() }
         }
-        $known[[string]$leaf.Thumbprint] = $foreign
+        $known[$Certificate] = $foreign
     }
     catch { Write-PlLog ('The signer of {0} could not be followed to its root: {1}' -f $Path, $_.Exception.Message) }
     return $foreign
@@ -14297,10 +14298,14 @@ function ConvertFrom-PlSignatureResult {
     param($Result)
     $info = ConvertTo-PlSignatureInfo -Status ([string]$Result.Status) -Subject ([string]$Result.Subject) -IsOs ([bool]$Result.IsOs) -Company ([string]$Result.Company) -Failed ([bool]$Result.Failed)
     $cert = [string](Get-PlField $Result 'Cert' '')
-    if ($cert -and @('Windows', 'Microsoft', 'ThirdParty-WHQL') -contains [string]$info.Origin -and
-        (Test-PlForeignSigner -Path ([string]$Result.Path) -Certificate ([Convert]::FromBase64String($cert)))) {
-        $info.Origin = 'Untrusted'
-        $info.Status = 'NotMicrosoft'
+    if ($cert -and @('Windows', 'Microsoft', 'ThirdParty-WHQL') -contains [string]$info.Origin) {
+        $known = $script:Pl.Cache['ForeignSigners']
+        if ($null -ne $known -and $known.ContainsKey($cert)) { $foreign = [bool]$known[$cert] }
+        else { $foreign = Test-PlForeignSigner -Path ([string]$Result.Path) -Certificate $cert }
+        if ($foreign) {
+            $info.Origin = 'Untrusted'
+            $info.Status = 'NotMicrosoft'
+        }
     }
     return $info
 }
@@ -15289,6 +15294,12 @@ function Get-PlComServerPath {
     }
     return ''
 }
+function Test-PlUserClass {
+    param([string]$ClassId)
+    $id = $ClassId
+    if (-not $id.StartsWith('{', [StringComparison]::Ordinal)) { $id = '{' + $id + '}' }
+    return ((Test-PlRegKey -Path ('HKCU\Software\Classes\CLSID\' + $id)) -or (Test-PlRegKey -Path ('HKCU\Software\Classes\WOW6432Node\CLSID\' + $id)))
+}
 function Get-PlTaskActionCommand {
     param($Action, [switch]$Machine)
     $cls = ''
@@ -15581,11 +15592,16 @@ function Resolve-PlWatchedTarget {
     elseif ($kind -eq 'path') { $path = $expanded.Trim('"') }
     elseif ($kind -eq 'clsid') {
         $clsid = Resolve-PlClassId -Text $text
-        if ($clsid) { $path = Resolve-PlBarePath (Get-PlComServerPath -ClassId $clsid -Wow:$wow) -Wow:$wow }
+        $all = ''
+        $same = $false
         if ($Key.StartsWith('HKLM\', [StringComparison]::OrdinalIgnoreCase)) {
-            $all = ''
-            $clsid = Resolve-PlClassId -Text $text -Machine
-            if ($clsid) { $all = Resolve-PlBarePath (Get-PlComServerPath -ClassId $clsid -Wow:$wow -Machine) -Wow:$wow }
+            $its = Resolve-PlClassId -Text $text -Machine
+            if ($its) { $all = Resolve-PlBarePath (Get-PlComServerPath -ClassId $its -Wow:$wow -Machine) -Wow:$wow }
+            $same = ($its -and [string]::Equals($its, $clsid, [StringComparison]::OrdinalIgnoreCase) -and -not (Test-PlUserClass -ClassId $its))
+        }
+        if ($same) { $path = $all }
+        else {
+            if ($clsid) { $path = Resolve-PlBarePath (Get-PlComServerPath -ClassId $clsid -Wow:$wow) -Wow:$wow }
             if ($all -and -not [string]::Equals($all, $path, [StringComparison]::OrdinalIgnoreCase)) {
                 $weights = @(foreach ($p in @($path, $all)) {
                         if (-not $p) { -1 }
@@ -15640,8 +15656,8 @@ function New-PlWatchedItem {
         if ($open -contains $payloadClass) { $writable = $true }
     }
     $origin = [string]$it.Origin
-    if ($kind -ne 'path' -and (Add-PlDeniedFile -Path ([string]$it.Path) -CheckIds @($checkId)) -and -not $script:Pl.IsAdmin) { $origin = 'Missing' }
-    if ($it.Payload -and (Add-PlDeniedFile -Path ([string]$it.Payload) -CheckIds @($checkId)) -and -not $script:Pl.IsAdmin) { $payloadOrigin = 'Missing' }
+    if ($kind -ne 'path' -and $origin -ceq 'Unknown' -and (Add-PlDeniedFile -Path ([string]$it.Path) -CheckIds @($checkId)) -and -not $script:Pl.IsAdmin) { $origin = 'Missing' }
+    if ($it.Payload -and $payloadOrigin -ceq 'Unknown' -and (Add-PlDeniedFile -Path ([string]$it.Payload) -CheckIds @($checkId)) -and -not $script:Pl.IsAdmin) { $payloadOrigin = 'Missing' }
     $score = [int]$it.Score
     if ([bool](Get-PlField $Entry 'signedAnywhere' $false) -and @('Windows', 'Microsoft', 'ThirdParty', 'ThirdParty-WHQL') -contains [string]$it.Origin) {
         $score -= (Get-PlPathWeight -Class ([string]$it.PathClass))
@@ -18467,14 +18483,6 @@ function Test-PlStoredPayload {
     if ($t.Length -ge 65536 -and $t -match '^[A-Za-z0-9+/=\s]{65536}') { return @{ Sev = 'Medium'; Why = 'A large block of base64 text is stored in the registry' } }
     return $null
 }
-function Get-PlDoubleNames {
-    param([string[]]$Names)
-    if ($null -eq $Names -or $Names.Length -lt 2) { return $null }
-    $set = [System.Collections.Generic.HashSet[string]]::new($Names, [StringComparer]::OrdinalIgnoreCase)
-    if ($set.Count -eq $Names.Length) { return $null }
-    $set.Clear()
-    return , $set
-}
 function New-PlHiddenNameItem {
     param([string]$What, [string]$Name, [string]$Parent, [string]$Severity = 'High', [string]$Why = '')
     $label = $Name
@@ -18512,6 +18520,7 @@ function Get-PlHideRegistry {
         catch { Add-PlRegUnread -Path $r.Path -ErrorRecord $_; continue }
         try {
             if ($null -eq $h.Key) { continue }
+            $noBinary = [bool]$r['NoBinary']
             $stack = [System.Collections.Generic.Stack[object]]::new()
             $stack.Push(@{ Rel = ''; Depth = 0 })
             while ($stack.Count -gt 0) {
@@ -18549,7 +18558,11 @@ function Get-PlHideRegistry {
                 if ($node.Rel) { $full = $r.Path + '\' + $node.Rel }
                 try {
                     $names = [string[]]@($k.GetValueNames())
-                    $twice = Get-PlDoubleNames -Names $names
+                    $twice = $null
+                    if ($names.Length -gt 1) {
+                        $set = [System.Collections.Generic.HashSet[string]]::new($names, [StringComparer]::OrdinalIgnoreCase)
+                        if ($set.Count -ne $names.Length) { $set.Clear(); $twice = $set }
+                    }
                     foreach ($vn in $names) {
                         if ($vn -match $ctl -or ($null -ne $twice -and -not $twice.Add($vn))) { New-PlHiddenNameItem -What 'Value' -Name $vn -Parent $full; continue }
                         try { $kind = $k.GetValueKind($vn) }
@@ -18558,7 +18571,7 @@ function Get-PlHideRegistry {
                             continue
                         }
                         $why = $null
-                        if ($r['NoBinary'] -and $kind -eq [Microsoft.Win32.RegistryValueKind]::Binary) {
+                        if ($noBinary -and $kind -eq [Microsoft.Win32.RegistryValueKind]::Binary) {
                             $why = @{ Sev = 'Medium'; Why = 'Binary data is stored among the settings of the console, where Windows keeps numbers and text; malware (ValleyRAT) keeps its settings and parts of itself there' }
                         }
                         elseif ($payloadKinds -contains $kind) {
@@ -18583,7 +18596,11 @@ function Get-PlHideRegistry {
                     }
                     if ([int]$node.Depth -lt [int]$r.Depth) {
                         $names = [string[]]@($k.GetSubKeyNames())
-                        $twice = Get-PlDoubleNames -Names $names
+                        $twice = $null
+                        if ($names.Length -gt 1) {
+                            $set = [System.Collections.Generic.HashSet[string]]::new($names, [StringComparer]::OrdinalIgnoreCase)
+                            if ($set.Count -ne $names.Length) { $set.Clear(); $twice = $set }
+                        }
                         foreach ($sn in $names) {
                             if (-not $sn -or $sn -match $ctl -or ($null -ne $twice -and -not $twice.Add($sn))) { New-PlHiddenNameItem -What 'Key' -Name $sn -Parent $full; continue }
                             $rel = $sn

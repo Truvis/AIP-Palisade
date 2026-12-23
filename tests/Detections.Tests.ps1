@@ -577,7 +577,7 @@ Describe 'A signature counts for what its certificate proves (1.33.0)' {
         }
         It 'lists a root that is not on Microsoft''s list, once, as a Low finding' {
             Set-TestRoots -Roots @($script:MsRoot, $script:EvilRoot) -Listed @($script:MsRoot)
-            $r = Get-TestRootItems
+            $r = @(Get-TestRootItems)
             $r.Count | Should -Be 1
             $r[0].Name | Should -Be 'CN=Contoso Dev Root'
             $r[0].Severity | Should -Be 'Low'
@@ -586,11 +586,11 @@ Describe 'A signature counts for what its certificate proves (1.33.0)' {
         It 'lists nothing when every root is on the list' {
             $other = New-TestCert 'CN=DigiCert Test Root'
             Set-TestRoots -Roots @($script:MsRoot, $other) -Listed @($script:MsRoot, $other)
-            (Get-TestRootItems).Count | Should -Be 0
+            @(Get-TestRootItems).Count | Should -Be 0
         }
         It 'calls a root with the name of one of Windows'' roots, and another key, High' {
             Set-TestRoots -Roots @($script:MsRoot)
-            $r = Get-TestRootItems
+            $r = @(Get-TestRootItems)
             $r.Count | Should -Be 1
             $r[0].Severity | Should -Be 'High'
             $r[0].Reasons | Should -Match 'has the name of a root certificate of Windows'
@@ -599,7 +599,7 @@ Describe 'A signature counts for what its certificate proves (1.33.0)' {
             $f = New-TestCert 'CN=DO_NOT_TRUST_FiddlerRoot'
             $z = New-TestCert 'CN=Zscaler Root CA'
             Set-TestRoots -Roots @($f, $z) -Listed @($f)
-            $r = Get-TestRootItems
+            $r = @(Get-TestRootItems)
             @($r | Where-Object { $_.Name -like '*Fiddler*' })[0].Severity | Should -Be 'High'
             @($r | Where-Object { $_.Name -like '*Zscaler*' })[0].Severity | Should -Be 'Low'
         }
@@ -639,6 +639,7 @@ Describe 'The program behind a COM class (1.33.0)' {
         $null = Get-PlRules
         $script:Vals = @{}
         Mock Get-PlRegValue { $k = ($Path + '|' + $Name).ToUpperInvariant(); if ($script:Vals.ContainsKey($k)) { return $script:Vals[$k] }; return $Default }
+        Mock Test-PlRegKey { $k = $Path.ToUpperInvariant(); return (@($script:Vals.Keys | Where-Object { ([string]$_).StartsWith($k + '\', [StringComparison]::Ordinal) -or ([string]$_).StartsWith($k + '|', [StringComparison]::Ordinal) }).Count -gt 0) }
         Mock Test-PlOnDisk { $false }
         Mock Get-PlSignatureInfo { $o = 'Unsigned'; if ($Path -like '*\System32\*') { $o = 'Windows' }; [pscustomobject]@{ Origin = $o; Signer = ''; Company = ''; Status = '' } }
     }
@@ -668,6 +669,26 @@ Describe 'The program behind a COM class (1.33.0)' {
                 Set-TestClass 'HKLM' $c.M
                 (Resolve-PlWatchedTarget -Entry $row -Key 'HKLM\SOFTWARE\Test' -Data $script:Cls).Path | Should -BeExactly 'C:\ProgramData\evil.dll'
                 (Resolve-PlWatchedTarget -Entry $row -Key 'HKCU\SOFTWARE\Test' -Data $script:Cls).Path | Should -BeExactly $c.U -Because 'a key of the user is read by the programs of the user'
+            }
+        }
+        It 'looks a class up once when only the computer has it, and gives the file of both ways when the user has one too' {
+            $row = @((Get-PlRules).asep | Where-Object { [string]$_.kind -eq 'clsid' })[0]
+            $file = 'C:\Windows\System32\shell32.dll'
+            Mock Resolve-PlBarePath { $Path }
+            Mock Get-PlExecutablePath { $script:Asked++; $Command }
+            foreach ($wow in @('', 'WOW6432Node\')) {
+                $key = 'HKLM\SOFTWARE\' + $wow + 'Test'
+                # The computer alone, 64-bit or 32-bit; then the user alone; then both with the same file; then nobody.
+                foreach ($c in @(@{ M = $file; U = ''; N = 1 }, @{ M = ''; U = $file; N = 2 }, @{ M = $file; U = $file; N = 2 })) {
+                    $script:Vals = @{}
+                    if ($c.M) { Set-TestClass 'HKLM' $c.M -Wow $wow }
+                    if ($c.U) { Set-TestClass 'HKCU' $c.U -Wow $wow }
+                    $script:Asked = 0
+                    (Resolve-PlWatchedTarget -Entry $row -Key $key -Data $script:Cls).Path | Should -BeExactly $file
+                    $script:Asked | Should -Be $c.N
+                }
+                $script:Vals = @{}
+                (Resolve-PlWatchedTarget -Entry $row -Key $key -Data $script:Cls).Path | Should -BeExactly ''
             }
         }
     }

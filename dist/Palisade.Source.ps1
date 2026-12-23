@@ -19423,17 +19423,19 @@ function Test-PlForeignSigner {
     .PARAMETER Path
         The signed file.
     .PARAMETER Certificate
-        The certificate of the signer, encoded.
+        The certificate of the signer, encoded, in base64. The answer is kept by this text, so that the callers, who
+        ask for thousands of files with few signers, need not decode it again (ConvertFrom-PlSignatureResult).
     #>
-    param([string]$Path, [byte[]]$Certificate)
-    $roots = @(Get-PlForeignRoots)
-    if ($roots.Count -eq 0 -or $null -eq $Certificate -or $Certificate.Length -eq 0) { return $false }
+    param([string]$Path, [string]$Certificate)
+    if (-not $Certificate) { return $false }
     $known = $script:Pl.Cache['ForeignSigners']
-    if ($null -eq $known) { $known = (New-PlMap); $script:Pl.Cache['ForeignSigners'] = $known }
+    if ($null -eq $known) { $known = [System.Collections.Hashtable]::new([System.StringComparer]::Ordinal); $script:Pl.Cache['ForeignSigners'] = $known }
+    if ($known.ContainsKey($Certificate)) { return [bool]$known[$Certificate] }
+    $roots = @(Get-PlForeignRoots)
+    if ($roots.Count -eq 0) { $known[$Certificate] = $false; return $false }
     $foreign = $false
     try {
-        $leaf = New-Object System.Security.Cryptography.X509Certificates.X509Certificate2 -ArgumentList @(, $Certificate)
-        if ($known.ContainsKey([string]$leaf.Thumbprint)) { return [bool]$known[[string]$leaf.Thumbprint] }
+        $leaf = New-Object System.Security.Cryptography.X509Certificates.X509Certificate2 -ArgumentList @(, [Convert]::FromBase64String($Certificate))
         $extra = @(Get-PlEmbeddedCerts -Path $Path)
         $at = $leaf
         $reached = $false
@@ -19465,7 +19467,7 @@ function Test-PlForeignSigner {
             }
             finally { $chain.Reset() }
         }
-        $known[[string]$leaf.Thumbprint] = $foreign
+        $known[$Certificate] = $foreign
     }
     catch { Write-PlLog ('The signer of {0} could not be followed to its root: {1}' -f $Path, $_.Exception.Message) }
     return $foreign
@@ -19485,10 +19487,14 @@ function ConvertFrom-PlSignatureResult {
     param($Result)
     $info = ConvertTo-PlSignatureInfo -Status ([string]$Result.Status) -Subject ([string]$Result.Subject) -IsOs ([bool]$Result.IsOs) -Company ([string]$Result.Company) -Failed ([bool]$Result.Failed)
     $cert = [string](Get-PlField $Result 'Cert' '')
-    if ($cert -and @('Windows', 'Microsoft', 'ThirdParty-WHQL') -contains [string]$info.Origin -and
-        (Test-PlForeignSigner -Path ([string]$Result.Path) -Certificate ([Convert]::FromBase64String($cert)))) {
-        $info.Origin = 'Untrusted'
-        $info.Status = 'NotMicrosoft'
+    if ($cert -and @('Windows', 'Microsoft', 'ThirdParty-WHQL') -contains [string]$info.Origin) {
+        $known = $script:Pl.Cache['ForeignSigners']
+        if ($null -ne $known -and $known.ContainsKey($cert)) { $foreign = [bool]$known[$cert] }
+        else { $foreign = Test-PlForeignSigner -Path ([string]$Result.Path) -Certificate $cert }
+        if ($foreign) {
+            $info.Origin = 'Untrusted'
+            $info.Status = 'NotMicrosoft'
+        }
     }
     return $info
 }
@@ -21058,6 +21064,20 @@ function Get-PlComServerPath {
     return ''
 }
 
+function Test-PlUserClass {
+    <#
+    .SYNOPSIS
+        Whether the user whose settings Palisade reads has a registration of their own for a COM class, 64-bit or
+        32-bit, whatever it holds (1.33.0).
+    .PARAMETER ClassId
+        COM class id (CLSID), with or without braces.
+    #>
+    param([string]$ClassId)
+    $id = $ClassId
+    if (-not $id.StartsWith('{', [StringComparison]::Ordinal)) { $id = '{' + $id + '}' }
+    return ((Test-PlRegKey -Path ('HKCU\Software\Classes\CLSID\' + $id)) -or (Test-PlRegKey -Path ('HKCU\Software\Classes\WOW6432Node\CLSID\' + $id)))
+}
+
 function Get-PlTaskActionCommand {
     <#
     .SYNOPSIS
@@ -21475,14 +21495,20 @@ function Resolve-PlWatchedTarget {
     elseif ($kind -eq 'path') { $path = $expanded.Trim('"') }
     elseif ($kind -eq 'clsid') {
         $clsid = Resolve-PlClassId -Text $text
-        if ($clsid) { $path = Resolve-PlBarePath (Get-PlComServerPath -ClassId $clsid -Wow:$wow) -Wow:$wow }
+        $all = ''
+        $same = $false
         if ($Key.StartsWith('HKLM\', [StringComparison]::OrdinalIgnoreCase)) {
             # A key of the computer is read for every account: this user's programs take the user's registration of
             # the class, everyone else's the computer's. When the two differ, the one with more against it is judged,
             # so that a harmless registration of one user does not hide what the computer's runs (1.33.0).
-            $all = ''
-            $clsid = Resolve-PlClassId -Text $text -Machine
-            if ($clsid) { $all = Resolve-PlBarePath (Get-PlComServerPath -ClassId $clsid -Wow:$wow -Machine) -Wow:$wow }
+            $its = Resolve-PlClassId -Text $text -Machine
+            if ($its) { $all = Resolve-PlBarePath (Get-PlComServerPath -ClassId $its -Wow:$wow -Machine) -Wow:$wow }
+            # A class the user has not registered is the computer's for everyone: one lookup is enough.
+            $same = ($its -and [string]::Equals($its, $clsid, [StringComparison]::OrdinalIgnoreCase) -and -not (Test-PlUserClass -ClassId $its))
+        }
+        if ($same) { $path = $all }
+        else {
+            if ($clsid) { $path = Resolve-PlBarePath (Get-PlComServerPath -ClassId $clsid -Wow:$wow) -Wow:$wow }
             if ($all -and -not [string]::Equals($all, $path, [StringComparison]::OrdinalIgnoreCase)) {
                 $weights = @(foreach ($p in @($path, $all)) {
                         if (-not $p) { -1 }
@@ -21573,10 +21599,11 @@ function New-PlWatchedItem {
         if ($open -contains $payloadClass) { $writable = $true }
     }
     # A file that Windows keeps from a standard user is judged like one that is not there: in a closed folder it is no
-    # finding, and the check asks for elevation. Elevated it stays unknown, and that is a finding.
+    # finding, and the check asks for elevation. Elevated it stays unknown, and that is a finding. Only a file whose
+    # signature is unknown can be such a one, so the others are not asked for.
     $origin = [string]$it.Origin
-    if ($kind -ne 'path' -and (Add-PlDeniedFile -Path ([string]$it.Path) -CheckIds @($checkId)) -and -not $script:Pl.IsAdmin) { $origin = 'Missing' }
-    if ($it.Payload -and (Add-PlDeniedFile -Path ([string]$it.Payload) -CheckIds @($checkId)) -and -not $script:Pl.IsAdmin) { $payloadOrigin = 'Missing' }
+    if ($kind -ne 'path' -and $origin -ceq 'Unknown' -and (Add-PlDeniedFile -Path ([string]$it.Path) -CheckIds @($checkId)) -and -not $script:Pl.IsAdmin) { $origin = 'Missing' }
+    if ($it.Payload -and $payloadOrigin -ceq 'Unknown' -and (Add-PlDeniedFile -Path ([string]$it.Payload) -CheckIds @($checkId)) -and -not $script:Pl.IsAdmin) { $payloadOrigin = 'Missing' }
     $score = [int]$it.Score
     if ([bool](Get-PlField $Entry 'signedAnywhere' $false) -and @('Windows', 'Microsoft', 'ThirdParty', 'ThirdParty-WHQL') -contains [string]$it.Origin) {
         # Software installed for one user registers here from the user's profile. For a validly signed target,
@@ -25482,24 +25509,6 @@ function Test-PlStoredPayload {
     return $null
 }
 
-function Get-PlDoubleNames {
-    <#
-    .SYNOPSIS
-        Returns an empty set to find the names in when a list of registry names holds one twice, or $null.
-    .DESCRIPTION
-        No key holds a name twice. Windows PowerShell 5.1 reads a name up to its first NUL, so a second one that only
-        goes on after the NUL looks like the first (1.33.0).
-    .PARAMETER Names
-        The names of the values or the subkeys of one key.
-    #>
-    param([string[]]$Names)
-    if ($null -eq $Names -or $Names.Length -lt 2) { return $null }
-    $set = [System.Collections.Generic.HashSet[string]]::new($Names, [StringComparer]::OrdinalIgnoreCase)
-    if ($set.Count -eq $Names.Length) { return $null }
-    $set.Clear()
-    return , $set
-}
-
 function New-PlHiddenNameItem {
     <#
     .SYNOPSIS
@@ -25572,6 +25581,7 @@ function Get-PlHideRegistry {
         catch { Add-PlRegUnread -Path $r.Path -ErrorRecord $_; continue }
         try {
             if ($null -eq $h.Key) { continue }
+            $noBinary = [bool]$r['NoBinary']
             $stack = [System.Collections.Generic.Stack[object]]::new()
             $stack.Push(@{ Rel = ''; Depth = 0 })
             while ($stack.Count -gt 0) {
@@ -25611,7 +25621,14 @@ function Get-PlHideRegistry {
                 if ($node.Rel) { $full = $r.Path + '\' + $node.Rel }
                 try {
                     $names = [string[]]@($k.GetValueNames())
-                    $twice = Get-PlDoubleNames -Names $names
+                    # No key holds a name twice. Windows PowerShell 5.1 reads a name up to its first NUL, so a second one
+                    # that only goes on after the NUL looks like the first (1.33.0). Not a function: a call for each of the
+                    # many thousand keys costs seconds there.
+                    $twice = $null
+                    if ($names.Length -gt 1) {
+                        $set = [System.Collections.Generic.HashSet[string]]::new($names, [StringComparer]::OrdinalIgnoreCase)
+                        if ($set.Count -ne $names.Length) { $set.Clear(); $twice = $set }
+                    }
                     foreach ($vn in $names) {
                         # Before its kind is asked for (1.33.0): Windows finds no value of a name with a NUL in it, and
                         # that error ended the reading of the key.
@@ -25622,7 +25639,7 @@ function Get-PlHideRegistry {
                             continue
                         }
                         $why = $null
-                        if ($r['NoBinary'] -and $kind -eq [Microsoft.Win32.RegistryValueKind]::Binary) {
+                        if ($noBinary -and $kind -eq [Microsoft.Win32.RegistryValueKind]::Binary) {
                             $why = @{ Sev = 'Medium'; Why = 'Binary data is stored among the settings of the console, where Windows keeps numbers and text; malware (ValleyRAT) keeps its settings and parts of itself there' }
                         }
                         elseif ($payloadKinds -contains $kind) {
@@ -25649,7 +25666,11 @@ function Get-PlHideRegistry {
                     }
                     if ([int]$node.Depth -lt [int]$r.Depth) {
                         $names = [string[]]@($k.GetSubKeyNames())
-                        $twice = Get-PlDoubleNames -Names $names
+                        $twice = $null
+                        if ($names.Length -gt 1) {
+                            $set = [System.Collections.Generic.HashSet[string]]::new($names, [StringComparer]::OrdinalIgnoreCase)
+                            if ($set.Count -ne $names.Length) { $set.Clear(); $twice = $set }
+                        }
                         foreach ($sn in $names) {
                             # Not walked: opening a name with a NUL opens the key above it, which would be read again.
                             if (-not $sn -or $sn -match $ctl -or ($null -ne $twice -and -not $twice.Add($sn))) { New-PlHiddenNameItem -What 'Key' -Name $sn -Parent $full; continue }
