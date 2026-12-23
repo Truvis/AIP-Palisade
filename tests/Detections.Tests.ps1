@@ -397,3 +397,227 @@ Describe 'A program signed as part of Windows is part of Windows only where Wind
         @($it[0].Findings).Count | Should -Be 0
     }
 }
+
+Describe 'A signature counts for what its certificate proves (1.33.0)' {
+    BeforeAll {
+        function New-TestCert {
+            <# A certificate for tests; signed by -Issuer, or by itself. Made in memory only. #>
+            param([string]$Subject, $Issuer = $null)
+            $rsa = [System.Security.Cryptography.RSA]::Create()
+            $rsa.KeySize = 2048
+            $req = [System.Security.Cryptography.X509Certificates.CertificateRequest]::new($Subject, $rsa, [System.Security.Cryptography.HashAlgorithmName]::SHA256, [System.Security.Cryptography.RSASignaturePadding]::Pkcs1)
+            $isCa = ($Subject -like '*Root*' -or $Subject -like '*PCA*')
+            $req.CertificateExtensions.Add([System.Security.Cryptography.X509Certificates.X509BasicConstraintsExtension]::new($isCa, $false, 0, $true))
+            $from = [DateTimeOffset]::UtcNow.AddDays(-2)
+            if ($null -eq $Issuer) { return $req.CreateSelfSigned($from, $from.AddYears(3)) }
+            $serial = [Guid]::NewGuid().ToByteArray()
+            $c = $req.Create($Issuer, [DateTimeOffset]$Issuer.NotBefore, [DateTimeOffset]$Issuer.NotAfter, $serial)
+            return [System.Security.Cryptography.X509Certificates.RSACertificateExtensions]::CopyWithPrivateKey($c, $rsa)
+        }
+        function New-SignedPe {
+            <# A PE file of 1 KB with a certificate table that holds these certificates (no signature in it). #>
+            param([string]$Path, [object[]]$Certs)
+            $col = New-Object System.Security.Cryptography.X509Certificates.X509Certificate2Collection
+            foreach ($c in $Certs) { [void]$col.Add([System.Security.Cryptography.X509Certificates.X509Certificate2]::new($c.RawData)) }
+            $p7 = $col.Export([System.Security.Cryptography.X509Certificates.X509ContentType]::Pkcs7)
+            $b = New-Object byte[] (1024 + 8 + $p7.Length)
+            $b[0] = 0x4D; $b[1] = 0x5A
+            [BitConverter]::GetBytes([int]0x80).CopyTo($b, 0x3C)
+            $b[0x80] = 0x50; $b[0x81] = 0x45
+            [BitConverter]::GetBytes([uint16]0x20B).CopyTo($b, 0x98)
+            [BitConverter]::GetBytes([int]1024).CopyTo($b, 0x98 + 144)
+            [BitConverter]::GetBytes([int](8 + $p7.Length)).CopyTo($b, 0x98 + 148)
+            [BitConverter]::GetBytes([int](8 + $p7.Length)).CopyTo($b, 1024)
+            [BitConverter]::GetBytes([uint16]0x200).CopyTo($b, 1028)
+            [BitConverter]::GetBytes([uint16]2).CopyTo($b, 1030)
+            $p7.CopyTo($b, 1032)
+            [System.IO.File]::WriteAllBytes($Path, $b)
+        }
+        function Get-TestVerdict {
+            <# What Palisade makes of a file Windows calls validly signed by this certificate. #>
+            param([string]$Path, $Cert, [bool]$IsOs = $false)
+            ConvertFrom-PlSignatureResult -Result ([pscustomobject]@{ Path = $Path; Status = 'Valid'; Subject = [string]$Cert.Subject; IsOs = $IsOs; Company = 'Microsoft Corporation'
+                    Failed = $false; Cert = [Convert]::ToBase64String($Cert.RawData) })
+        }
+        $script:MsName = 'CN=Microsoft Windows, O=Microsoft Corporation, L=Redmond, S=Washington, C=US'
+        $script:MsRoot = New-TestCert 'CN=Microsoft Root Certificate Authority 2010, O=Microsoft Corporation, C=US'
+        $script:EvilRoot = New-TestCert 'CN=Contoso Dev Root'
+        $script:EvilPca = New-TestCert 'CN=Contoso Signing PCA' $script:EvilRoot
+        $script:EvilLeaf = New-TestCert $script:MsName $script:EvilPca
+        $script:PlainLeaf = New-TestCert 'CN=Contoso Ltd, O=Contoso Ltd' $script:EvilPca
+        $script:Direct = New-TestCert $script:MsName $script:EvilRoot
+        $script:GoodPca = New-TestCert 'CN=Microsoft Windows Production PCA 2011, O=Microsoft Corporation, C=US' $script:MsRoot
+        $script:GoodLeaf = New-TestCert $script:MsName $script:GoodPca
+        function Set-TestRoots {
+            <# The root certificates of this PC, and which of them are on Microsoft's list. #>
+            param([object[]]$Roots, [object[]]$Listed = @())
+            $script:TestRoots = $Roots
+            $blob = New-Object System.Collections.Generic.List[byte]
+            $blob.AddRange([byte[]](New-Object byte[] 5000))
+            foreach ($c in $Listed) { $blob.AddRange([byte[]](4, 20)); $blob.AddRange([byte[]]$c.GetCertHash()) }
+            $script:TestCtl = [Convert]::ToBase64String($blob.ToArray())
+            Mock Get-ChildItem { $script:TestRoots } -ParameterFilter { [string]$LiteralPath -like 'Cert:*' }
+            Mock Get-PlRegState { New-TestRegState $script:TestCtl 'Binary' } -ParameterFilter { $Name -eq 'EncodedCtl' }
+        }
+    }
+    BeforeEach { Set-TestOs; $null = Get-PlRules }
+
+    Context 'A certificate this PC does not trust' {
+        It 'gives a file with such a signature the origin Untrusted, and no name of its certificate counts' {
+            (ConvertTo-PlSignatureInfo -Status 'UnknownError' -Subject 'CN=Microsoft Corporation, O=Microsoft Corporation' -IsOs $false -Company 'Microsoft Corporation' -Failed $false).Origin | Should -Be 'Untrusted'
+            (ConvertTo-PlSignatureInfo -Status 'UnknownError' -Subject 'CN=Anything' -IsOs $false -Company '' -Failed $false).Origin | Should -Be 'Untrusted'
+        }
+        It 'leaves a file without a certificate, or one that could not be read, as it was' {
+            (ConvertTo-PlSignatureInfo -Status 'UnknownError' -Subject '' -IsOs $false -Company '' -Failed $false).Origin | Should -Be 'Unknown'
+            (ConvertTo-PlSignatureInfo -Status '' -Subject 'CN=X' -IsOs $false -Company '' -Failed $true).Origin | Should -Be 'Unknown'
+            (ConvertTo-PlSignatureInfo -Status 'HashMismatch' -Subject 'CN=X' -IsOs $false -Company '' -Failed $false).Origin | Should -Be 'Invalid'
+        }
+        It 'weighs like an unsigned file, wherever the file is' {
+            foreach ($p in @('C:\Users\amy\AppData\Roaming\x\agent.exe', 'C:\Program Files\Contoso\agent.exe', 'C:\ProgramData\x\agent.exe')) {
+                Mock Get-PlSignatureInfo { [pscustomobject]@{ Origin = 'Untrusted'; Signer = 'Any'; Company = ''; Status = 'UnknownError' } }
+                $u = New-PlInvItem -Kind 'Autorun' -Name 'x' -Path $p
+                Measure-PlInvItem -Item $u -Persistence
+                Mock Get-PlSignatureInfo { [pscustomobject]@{ Origin = 'Unsigned'; Signer = ''; Company = ''; Status = 'NotSigned' } }
+                $n = New-PlInvItem -Kind 'Autorun' -Name 'x' -Path $p
+                Measure-PlInvItem -Item $n -Persistence
+                $u.Score | Should -Be $n.Score -Because $p
+                $u.Score | Should -BeGreaterThan 14 -Because $p
+                (@($u.ReasonList) -join ' | ') | Should -Match 'certificate this PC does not trust' -Because $p
+            }
+        }
+        It 'counts a payload with such a signature as not part of Windows' {
+            Mock Get-PlSignatureInfo { [pscustomobject]@{ Origin = 'Windows'; Signer = 'Microsoft Windows'; Company = ''; Status = 'Valid' } } -ParameterFilter { $Path -like '*rundll32.exe' }
+            Mock Get-PlSignatureInfo { [pscustomobject]@{ Origin = 'Untrusted'; Signer = 'Any'; Company = ''; Status = 'UnknownError' } } -ParameterFilter { $Path -notlike '*rundll32.exe' }
+            $it = New-PlInvItem -Kind 'Autorun' -Name 'x' -Path 'C:\Windows\System32\rundll32.exe'
+            $it.Command = 'C:\Windows\System32\rundll32.exe C:\Windows\System32\evil.dll,Run'
+            Measure-PlInvItem -Item $it -Persistence
+            $it.RunsOther | Should -BeTrue
+            Test-PlDefaultWindows -Item $it | Should -BeFalse
+        }
+    }
+
+    Context 'The names in a certificate' {
+        It 'takes the organization only from the part of that name' {
+            foreach ($s in @('CN=Evil, OU="O=Microsoft Corporation", O=Evil', 'CN="Evil, O=Microsoft Corporation"', 'CN=X, O=Microsoft Corporation Ltd', 'CN=Microsoft Windows, O=Evil',
+                             'CN=Microsoft Windows Hardware Compatibility Publisher, O=Evil', 'CN="O=Microsoft Corporation"', 'CN=X, DO=Microsoft Corporation')) {
+                (ConvertTo-PlSignatureInfo -Status 'Valid' -Subject $s -IsOs $false -Company '' -Failed $false).Origin | Should -Be 'ThirdParty' -Because $s
+            }
+        }
+        It 'keeps the signers of Windows and of Microsoft' {
+            $want = [ordered]@{
+                'CN=Microsoft Windows, O=Microsoft Corporation, L=Redmond, S=Washington, C=US' = 'Windows'
+                'CN=Microsoft Windows Publisher, O=Microsoft Corporation, L=Redmond, S=Washington, C=US' = 'Windows'
+                'CN=Microsoft Corporation, OU=MOPR, O=Microsoft Corporation, L=Redmond, S=Washington, C=US' = 'Microsoft'
+                'CN=.NET, O=Microsoft Corporation, L=Redmond, S=Washington, C=US' = 'Microsoft'
+                'O=Microsoft Corporation, CN=Microsoft Corporation' = 'Microsoft'
+                'CN=Microsoft Windows Hardware Compatibility Publisher, O=Microsoft Corporation, L=Redmond, S=Washington, C=US' = 'ThirdParty-WHQL'
+                'CN="Contoso, Inc.", O="Contoso, Inc.", C=US' = 'ThirdParty'
+            }
+            foreach ($s in $want.Keys) { (ConvertTo-PlSignatureInfo -Status 'Valid' -Subject $s -IsOs $false -Company '' -Failed $false).Origin | Should -Be $want[$s] -Because $s }
+            (ConvertTo-PlSignatureInfo -Status 'Valid' -Subject 'CN="Contoso, Inc.", O=X' -IsOs $false -Company '' -Failed $false).Signer | Should -BeExactly 'Contoso, Inc.'
+        }
+    }
+
+    Context 'A signer who claims to be Microsoft' {
+        It 'is Untrusted when the certificate leads to a root somebody added to this PC' {
+            Set-TestRoots -Roots @($script:MsRoot, $script:EvilRoot) -Listed @($script:MsRoot)
+            $f = Join-Path $TestDrive 'evil.exe'
+            New-SignedPe -Path $f -Certs @($script:EvilLeaf, $script:EvilPca)
+            $r = Get-TestVerdict -Path $f -Cert $script:EvilLeaf
+            $r.Origin | Should -Be 'Untrusted'
+            Get-PlOriginReason $r.Origin -Status $r.Status | Should -Match 'in the name of Microsoft'
+            $d = Join-Path $TestDrive 'direct.exe'
+            New-SignedPe -Path $d -Certs @($script:Direct)
+            (Get-TestVerdict -Path $d -Cert $script:Direct -IsOs $true).Origin | Should -Be 'Untrusted'
+        }
+        It 'stays Windows when the certificate leads to a root of Microsoft, on a PC with an added root too' {
+            Set-TestRoots -Roots @($script:MsRoot, $script:EvilRoot) -Listed @($script:MsRoot)
+            $f = Join-Path $TestDrive 'good.exe'
+            New-SignedPe -Path $f -Certs @($script:GoodLeaf, $script:GoodPca)
+            (Get-TestVerdict -Path $f -Cert $script:GoodLeaf).Origin | Should -Be 'Windows'
+        }
+        It 'stays Windows when an added root only has the name of Microsoft''s root' {
+            $clone = New-TestCert 'CN=Microsoft Root Certificate Authority 2010, O=Microsoft Corporation, C=US'
+            Set-TestRoots -Roots @($script:MsRoot, $clone) -Listed @($script:MsRoot)
+            $f = Join-Path $TestDrive 'good2.exe'
+            New-SignedPe -Path $f -Certs @($script:GoodLeaf, $script:GoodPca, $script:MsRoot)
+            (Get-TestVerdict -Path $f -Cert $script:GoodLeaf).Origin | Should -Be 'Windows'
+        }
+        It 'stays what its certificate says when the way to the root is not in the file, and says nothing about it' {
+            Set-TestRoots -Roots @($script:MsRoot, $script:EvilRoot) -Listed @($script:MsRoot)
+            $f = Join-Path $TestDrive 'catalog.exe'
+            [System.IO.File]::WriteAllText($f, 'signed in a catalog')
+            (Get-TestVerdict -Path $f -Cert $script:GoodLeaf).Origin | Should -Be 'Windows'
+        }
+        It 'opens no file on a PC whose roots are all on Microsoft''s list' {
+            Set-TestRoots -Roots @($script:MsRoot) -Listed @($script:MsRoot)
+            Mock Get-PlEmbeddedCerts { throw 'opened' }
+            (Get-TestVerdict -Path 'C:\x.exe' -Cert $script:GoodLeaf).Origin | Should -Be 'Windows'
+            Should -Invoke Get-PlEmbeddedCerts -Times 0 -Exactly
+        }
+        It 'follows each certificate once, and does not ask for a signer who claims nothing' {
+            Set-TestRoots -Roots @($script:EvilRoot)
+            $f = Join-Path $TestDrive 'once.exe'
+            New-SignedPe -Path $f -Certs @($script:EvilLeaf, $script:EvilPca)
+            $script:OnceCerts = @($script:EvilLeaf, $script:EvilPca)
+            Mock Get-PlEmbeddedCerts { $script:OnceCerts }
+            1..3 | ForEach-Object { (Get-TestVerdict -Path $f -Cert $script:EvilLeaf).Origin | Should -Be 'Untrusted' }
+            (Get-TestVerdict -Path $f -Cert $script:PlainLeaf).Origin | Should -Be 'ThirdParty'
+            Should -Invoke Get-PlEmbeddedCerts -Times 1 -Exactly
+        }
+        It 'hands the certificate over from the threads that verify files' {
+            [string]$script:PlSigWorker | Should -Match '\bCert\s*='
+            [string]$script:PlSigAheadWorker | Should -Match '\$check -Paths' -Because 'it hands over what the worker gives'
+        }
+    }
+
+    Context 'Root certificates' {
+        BeforeAll {
+            function Get-TestRootItems { @(Get-PlRootCertItems) }
+        }
+        It 'lists a root that is not on Microsoft''s list, once, as a Low finding' {
+            Set-TestRoots -Roots @($script:MsRoot, $script:EvilRoot) -Listed @($script:MsRoot)
+            $r = Get-TestRootItems
+            $r.Count | Should -Be 1
+            $r[0].Name | Should -Be 'CN=Contoso Dev Root'
+            $r[0].Severity | Should -Be 'Low'
+            @($r[0].Findings) | Should -Contain 'PERS-ROOTCA'
+        }
+        It 'lists nothing when every root is on the list' {
+            $other = New-TestCert 'CN=DigiCert Test Root'
+            Set-TestRoots -Roots @($script:MsRoot, $other) -Listed @($script:MsRoot, $other)
+            (Get-TestRootItems).Count | Should -Be 0
+        }
+        It 'calls a root with the name of one of Windows'' roots, and another key, High' {
+            Set-TestRoots -Roots @($script:MsRoot)
+            $r = Get-TestRootItems
+            $r.Count | Should -Be 1
+            $r[0].Severity | Should -Be 'High'
+            $r[0].Reasons | Should -Match 'has the name of a root certificate of Windows'
+        }
+        It 'keeps the roots of interception tools and of TLS inspection, on the list or not' {
+            $f = New-TestCert 'CN=DO_NOT_TRUST_FiddlerRoot'
+            $z = New-TestCert 'CN=Zscaler Root CA'
+            Set-TestRoots -Roots @($f, $z) -Listed @($f)
+            $r = Get-TestRootItems
+            @($r | Where-Object { $_.Name -like '*Fiddler*' })[0].Severity | Should -Be 'High'
+            @($r | Where-Object { $_.Name -like '*Zscaler*' })[0].Severity | Should -Be 'Low'
+        }
+        It 'compares with the store Windows fills itself on a PC without the list' {
+            Set-TestRoots -Roots @($script:MsRoot, $script:EvilRoot)
+            Mock Get-PlRegState { New-TestRegState $null } -ParameterFilter { $Name -eq 'EncodedCtl' }
+            $script:AuthRoot = [string]$script:MsRoot.Thumbprint
+            Mock Get-PlRegSubKeyNames { $script:AuthRoot } -ParameterFilter { $Path -like '*\SystemCertificates\AuthRoot\Certificates' }
+            @(Get-TestRootItems | ForEach-Object { $_.Name }) | Should -Be @('CN=Contoso Dev Root')
+        }
+        It 'knows the roots every Windows comes with, by thumbprint, or by name, serial number and last day' {
+            foreach ($t in @('3B1EFD3A66EA28B16697394703A72CA340A05BD5', '8F43288AD272F3103B6FB1428485EA3014C0BCFE', 'CDD4EEAE6000AC7F40C3802C171E30148030C072')) {
+                Test-PlProgramRoot -Cert ([pscustomobject]@{ Thumbprint = $t; Subject = ''; SerialNumber = ''; NotAfter = [datetime]'2035-06-23' }) | Should -BeTrue -Because $t
+            }
+            $old = @{ Thumbprint = ('7F' * 20); Subject = 'CN=Microsoft Authenticode(tm) Root Authority, O=MSFT, C=US'; SerialNumber = '01'; NotAfter = [datetime]::new(1999, 12, 31, 23, 59, 59, [DateTimeKind]::Utc) }
+            Test-PlProgramRoot -Cert ([pscustomobject]$old) | Should -BeTrue
+            $old.NotAfter = [datetime]::new(2039, 12, 31, 0, 0, 0, [DateTimeKind]::Utc)
+            Test-PlProgramRoot -Cert ([pscustomobject]$old) | Should -BeFalse
+        }
+    }
+}

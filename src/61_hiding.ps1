@@ -1101,7 +1101,7 @@ function Get-PlHideEarlyBoot {
     if (Test-PlOnDisk -Path $wp) {
         $it = New-PlInvItem -Kind 'Boot' -Name 'wpbbin.exe (program from the firmware)' -Path $wp -Location $sys
         Measure-PlInvItem -Item $it -Persistence
-        if (@('Unsigned', 'Invalid') -contains [string]$it.Origin) { Set-PlInvMinSeverity $it 'High' 'The firmware hands Windows an unsigned program to run at every start (Windows Platform Binary Table)' }
+        if (@('Unsigned', 'Untrusted', 'Invalid') -contains [string]$it.Origin) { Set-PlInvMinSeverity $it 'High' 'The firmware hands Windows an unsigned program to run at every start (Windows Platform Binary Table)' }
         else { Set-PlInvMinSeverity $it 'Medium' 'The firmware of this PC hands Windows a program to run at every start (Windows Platform Binary Table)' }
         Add-PlFinding $it 'PERS-EARLYBOOT'
         $it.Detail = 'PC makers use this to install their tools even on a clean Windows; it also survives reinstalling Windows. Updating or setting the firmware (a vendor tool option) is how it is switched off.'
@@ -1127,7 +1127,7 @@ function Get-PlHideEarlyBoot {
             if (@('Windows', 'Microsoft') -contains [string]$sig.Origin) { continue }
             $it = New-PlInvItem -Kind 'Boot' -Name ('Safe Mode ({0}): {1}' -f $mode, $sub) -Path $path -Command $prog -Location ($sb + '\' + $mode + '\' + $sub)
             Measure-PlInvItem -Item $it -Persistence
-            if (@('Unsigned', 'Invalid', 'Missing') -contains [string]$it.Origin -or $uw -contains [string]$it.PathClass) {
+            if (@('Unsigned', 'Untrusted', 'Invalid', 'Missing') -contains [string]$it.Origin -or $uw -contains [string]$it.PathClass) {
                 Set-PlInvMinSeverity $it 'High' 'A service of a program that is not signed, or in a folder users can write, also starts in Safe Mode, where security tools do not'
                 Add-PlFinding $it 'PERS-EARLYBOOT'
             }
@@ -1251,7 +1251,7 @@ function Get-PlHideEvasion {
             Set-PlInvMinSeverity $it 'Medium' 'An AMSI provider is registered without a DLL'
             Add-PlFinding $it 'PERS-EVASION'
         }
-        elseif (@('Unsigned', 'Invalid', 'Missing') -contains [string]$it.Origin) {
+        elseif (@('Unsigned', 'Untrusted', 'Invalid', 'Missing') -contains [string]$it.Origin) {
             Set-PlInvMinSeverity $it 'High' 'An AMSI provider that is not signed sees every script before it runs, and can let any of them through'
             Add-PlFinding $it 'PERS-EVASION'
         }
