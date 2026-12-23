@@ -997,6 +997,11 @@ function Test-PlAvProducts {
     <#
     .SYNOPSIS
         Evaluates the antivirus products registered in Security Center.
+    .DESCRIPTION
+        Security Center believes what a product says of itself, and a tool such as defendnot registers a product
+        that does not exist, which makes Windows switch Defender off. A product of another maker that reports itself
+        on is therefore asked for its program (Get-PlAvProgramProblem, 1.33.0): without one of its own the check
+        warns.
     .PARAMETER Check
         The catalog check, as parsed from the embedded catalog JSON.
     .PARAMETER Inventory
@@ -1007,6 +1012,7 @@ function Test-PlAvProducts {
     catch { return (New-PlEval 'Info' 'Security Center is not available (server SKU or service stopped)') }
     if ($prods.Count -eq 0) { return (New-PlEval 'Fail' 'No antivirus product is registered with Security Center') }
     $lines = [System.Collections.Generic.List[string]]::new()
+    $doubt = [System.Collections.Generic.List[string]]::new()
     $good = $false; $on = $false
     foreach ($p in $prods) {
         $hex = '{0:X6}' -f [int]$p.productState
@@ -1017,11 +1023,43 @@ function Test-PlAvProducts {
         $a = 'off'; if ($isOn) { $a = 'on' }
         $b = 'out of date'; if ($fresh) { $b = 'up to date' }
         $lines.Add(('{0}: {1}, {2} (productState 0x{3})' -f $p.displayName, $a, $b, $hex))
+        if ($isOn -and [string]$p.displayName -notmatch '(?i)windows defender|microsoft defender') {
+            $why = Get-PlAvProgramProblem -Path ([string](Get-PlField $p 'pathToSignedProductExe' ''))
+            if ($why) { $doubt.Add(('{0}: {1}' -f $p.displayName, $why)) }
+        }
     }
     $cur = $lines -join '; '
+    if ($doubt.Count -gt 0) {
+        return (New-PlEval 'Warn' ('Registered as on, without a program of its own: ' + $cur) (($doubt -join "`r`n") + "`r`nMalware registers an antivirus that does not exist so that Windows switches Defender off; what is left of an antivirus that was removed looks the same. Remove or repair the product, and check that Defender is on."))
+    }
     if ($good) { return (New-PlEval 'Pass' $cur) }
     if ($on) { return (New-PlEval 'Warn' $cur 'An AV product is on but reports out-of-date definitions.') }
     return (New-PlEval 'Fail' $cur 'No registered AV product reports real-time protection on.')
+}
+
+function Get-PlAvProgramProblem {
+    <#
+    .SYNOPSIS
+        Says what is wrong with the program a registered antivirus names as its own, or returns ''.
+    .DESCRIPTION
+        INFERENCE: Microsoft does not document pathToSignedProductExe of the WMI class AntiVirusProduct. Products
+        write the full path of a program of theirs there. A program that is not there, is not signed, or is part of
+        Windows is no program of an antivirus maker. A name without a drive path, and a file that cannot be read or
+        verified, is no evidence of anything and is not reported.
+    .PARAMETER Path
+        What the product names.
+    #>
+    param([string]$Path)
+    $x = (Expand-PlEnv $Path).Trim().Trim('"')
+    if ($x -notmatch '^[A-Za-z]:\\') { return '' }
+    $shown = ConvertTo-PlVisibleText -Text $x
+    $sig = Get-PlSignatureInfo -Path $x
+    if ($sig.Origin -eq 'Missing') { return ('its program is not there: ' + $shown) }
+    if ($sig.Origin -eq 'Unsigned') { return ('its program is not signed: ' + $shown) }
+    if ($sig.Origin -eq 'Invalid') { return ('the signature of its program is not valid: ' + $shown) }
+    # In the Windows folder only: Microsoft also signs components of antivirus makers, with a name that starts alike.
+    if ($sig.Origin -eq 'Windows' -and (Get-PlPathClass -Path $x) -in @('System', 'Windows')) { return ('its program is part of Windows: ' + $shown) }
+    return ''
 }
 
 function Test-PlDefenderActive {

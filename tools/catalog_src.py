@@ -47,6 +47,11 @@ R_RC4 = 'https://techcommunity.microsoft.com/blog/askds/what-is-going-on-with-rc
 R_RC4KB = 'https://support.microsoft.com/help/5073381'
 R_WIN11REL = 'https://learn.microsoft.com/en-us/windows/release-health/windows11-release-information'
 R_NTLM1 = 'https://support.microsoft.com/help/5066470'
+R_NTLMSIGN = 'https://support.microsoft.com/en-us/help/5135557'
+R_REFSMOUNT = 'https://support.microsoft.com/servicing/os/windows/docs/2026/10/hardening-changes-for-refs-volumes-on-removable-media'
+R_CADCSP = 'https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-admx-ctrlaltdel'
+R_REGEDITCSP = 'https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-admx-shellcommandpromptregedittools'
+R_ADMX25H2 = 'https://www.microsoft.com/en-us/download/details.aspx?id=108428'
 R_PNP = 'https://support.microsoft.com/help/5005652'
 R_PNP2 = 'https://support.microsoft.com/help/5005010'
 R_MACRO = 'https://learn.microsoft.com/en-us/deployoffice/security/internet-macros-blocked'
@@ -284,6 +289,19 @@ DOMAIN = {'domainJoined': True}
 JOINED = {'joined': True}  # joined to a domain or to Microsoft Entra ID
 WINFW = {'windowsFirewall': True}
 
+# The security updates of October 13 and November 10, 2026 that brought new registry values, per release (Windows 11
+# release information, and the page of each KB).
+_B2026_10 = {'date': '2026-10-13', 'builds': [{'build': 26100, 'ubr': 9711, 'kb': 'KB5127648'}, {'build': 26200, 'ubr': 9711, 'kb': 'KB5127648'},
+             {'build': 26300, 'ubr': 9711, 'kb': 'KB5127648'}, {'build': 28000, 'ubr': 3231, 'kb': 'KB5127646'}]}
+# The updates that brought the ReFS mount setting (KB5130741) and NTLM signing (KB5135557), by the page of each update.
+_REFS_2026_10 = {'date': '2026-10-13', 'builds': [
+    {'build': 14393, 'ubr': 9612, 'kb': 'KB5126868'}, {'build': 17763, 'ubr': 9376, 'kb': 'KB5126651'}, {'build': 19044, 'ubr': 7807, 'kb': 'KB5126657'},
+    {'build': 19045, 'ubr': 7807, 'kb': 'KB5126657'}, {'build': 22631, 'ubr': 7652, 'kb': 'KB5126653'}, {'build': 26100, 'ubr': 9711, 'kb': 'KB5127648'},
+    {'build': 26200, 'ubr': 9711, 'kb': 'KB5127648'}, {'build': 26300, 'ubr': 9711, 'kb': 'KB5127648'}, {'build': 28000, 'ubr': 3231, 'kb': 'KB5127646'}]}
+_NTLM_2026_11 = {'date': '2026-11-10', 'builds': [
+    {'build': 14393, 'ubr': 9688, 'kb': 'KB5131291'}, {'build': 17763, 'ubr': 9487, 'kb': 'KB5131085'}, {'build': 19044, 'ubr': 7846, 'kb': 'KB5131096'},
+    {'build': 19045, 'ubr': 7846, 'kb': 'KB5131096'}, {'build': 22631, 'ubr': 7711, 'kb': 'KB5131087'}, {'build': 26100, 'ubr': 9974, 'kb': 'KB5132061'},
+    {'build': 26200, 'ubr': 9974, 'kb': 'KB5132061'}, {'build': 26300, 'ubr': 9974, 'kb': 'KB5132061'}, {'build': 28000, 'ubr': 3501, 'kb': 'KB5132059'}]}
 HK_POL_SYS = r'HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System'
 HK_LSA = r'HKLM\SYSTEM\CurrentControlSet\Control\Lsa'
 HK_DNSPOL = r'HKLM\SOFTWARE\Policies\Microsoft\Windows NT\DNSClient'
@@ -1317,6 +1335,16 @@ chk('PLAT-SBOPTOUT', 'PLAT', 'Windows is not kept from updating the Secure Boot 
     targets=[reg(r'HKLM\SYSTEM\CurrentControlSet\Control\SecureBoot', 'HighConfidenceOptOut', 0, eff=0, cmp='in', ok=[0])],
     basis='VERIFIED: KB5068202 (HighConfidenceOptOut = 1 opts out of the automatic deployment through updates) and SecureBoot.admx of Windows (key SYSTEM\\CurrentControlSet\\Control\\SecureBoot, enabled 1, disabled 0; the policy is named for the deployment, its value opts out)',
     refs=[R_SBKEYS])
+HK_FSCTL = r'HKLM\SYSTEM\CurrentControlSet\Control\FileSystem'
+HK_KERNELPOL = r'HKLM\SYSTEM\CurrentControlSet\Policies'
+chk('PLAT-REFSREMOVABLE', 'PLAT', 'ReFS volumes on removable disks are not mounted', 'Low', ['T1091'],
+    'Windows reads the file system of a disk in its core as soon as the disk is connected, so a disk with a manipulated file system is a way in. ReFS on a removable disk is no supported configuration, and since the update of October 13, 2026 Windows can refuse to mount it.',
+    'RefsRemovableDeviceMountPolicy = 2 (block)', 'Not set: 1, audit only; Microsoft announced blocking as the default for January 2027', 'Low',
+    'ReFS volumes on USB disks and other external disks can no longer be opened on this PC; copy their data to a supported disk first. NTFS, exFAT and FAT disks are not affected. A restart is needed.', S, reboot=True,
+    targets=[reg(HK_FSCTL, 'RefsRemovableDeviceMountPolicy', 2, eff=None, absentStatus='Info', policy=(HK_KERNELPOL, 'RefsRemovableDeviceMountPolicy')),
+             reg(HK_KERNELPOL, 'RefsRemovableDeviceMountPolicy', 2, eff=None, absentStatus='Info', local=(HK_FSCTL, 'RefsRemovableDeviceMountPolicy'))],
+    applies={'minUpdate': _REFS_2026_10},
+    basis='VERIFIED: KB5130741 (RefsRemovableDeviceMountPolicy, DWORD, 0 off, 1 audit, 2 block; the Group Policy value under HKLM\\SYSTEM\\CurrentControlSet\\Policies wins over the one under Control\\FileSystem; restart needed); the builds from the page of each update of October 13, 2026', refs=[R_REFSMOUNT, R_WIN11REL])
 chk('PLAT-DMA', 'PLAT', 'Kernel DMA Protection blocks incompatible external devices', 'Medium', ['T1200'],
     'Thunderbolt/USB4 and other external PCIe devices can read and write memory directly (DMA). Kernel DMA Protection isolates devices whose drivers support DMA remapping; the enumeration policy decides what happens to devices whose drivers do not.',
     'DeviceEnumerationPolicy = 0 (block all incompatible devices)', '1: incompatible devices start only after sign-in or unlock', 'Medium',
@@ -1583,8 +1611,21 @@ chk('NET-NTLMV1SSO', 'NET', 'NTLMv1 derived credentials blocked for single sign-
     'Even with NTLMv1 removed, credentials derived for NTLMv1 can still be used for single sign-on through MS-CHAPv2 and some legacy protocols, which gives an attacker a crackable hash. BlockNtlmv1SSO = 0 keeps that path open (audit only).',
     'BlockNtlmv1SSO absent or 1', 'Not set: enforced (1) from the October 13, 2026 update where Credential Guard is off', 'Low',
     'Apps that still use NTLMv1 single sign-on, such as MS-CHAPv2 VPNs and Wi-Fi without Credential Guard, ask for credentials or fail.', E,
-    targets=[reg(HK_LSA + r'\MSV1_0', 'BlockNtlmv1SSO', 1, eff=None, cmp='in', ok=[1], absentStatus='Info')], applies={'minBuild': 26100},
-    basis='VERIFIED: KB5066470 (BlockNtlmv1SSO under HKLM\\SYSTEM\\CurrentControlSet\\Control\\Lsa\\MSV1_0; 0 audit, 1 enforce; enforce becomes the default from the October 2026 security update on Windows 11 24H2 and later)', refs=[R_NTLM1])
+    targets=[reg(HK_LSA + r'\MSV1_0', 'BlockNtlmv1SSO', 1, eff=None, cmp='in', ok=[1], absentStatus='Warn', effRules=[{'minUpdate': _B2026_10, 'eff': 1}])], applies={'minBuild': 26100},
+    basis='VERIFIED: KB5066470 (BlockNtlmv1SSO under HKLM\\SYSTEM\\CurrentControlSet\\Control\\Lsa\\MSV1_0; 0 audit, 1 enforce; a PC with the security update of October 13, 2026 or later enforces while the value is not set, one without it audits); the builds of that update from the Windows 11 release information', refs=[R_NTLM1, R_WIN11REL])
+# 1.33.0: NTLM signing (CVE-2026-118737), ReFS on removable disks, and the tools malware takes from the user
+chk('NET-NTLMSIGN', 'NET', 'NTLM connections of this PC offer signing', 'Medium', ['T1557.001'],
+    'Since the update of November 10, 2026 Windows offers real message signing on every NTLM connection it makes, so that a sign-in passed on by an attacker in the middle (NTLM relay) can be refused. ClientAllowUnsignedNtlm = 1 switches that off again; Microsoft describes it for temporary compatibility only.',
+    'ClientAllowUnsignedNtlm absent or 0', 'Not set: signing is offered', 'Low',
+    'Proxies, single sign-on products and older devices whose NTLM does not follow the specification may refuse the sign-in again; they need an update from their maker.', E,
+    targets=[reg(HK_LSA + r'\MSV1_0', 'ClientAllowUnsignedNtlm', None, eff=0, cmp='in', ok=[0])], applies={'minUpdate': _NTLM_2026_11},
+    basis='VERIFIED: KB5135557 (ClientAllowUnsignedNtlm under HKLM\\SYSTEM\\CurrentControlSet\\Control\\Lsa\\MSV1_0, REG_DWORD, 0 default, 1 for temporary compatibility; no restart); the builds from the page of each update of November 10, 2026', refs=[R_NTLMSIGN, R_WIN11REL])
+chk('NET-NTLMSIGNSRV', 'NET', 'Incoming NTLM connections must be signed', 'Medium', ['T1557.001', 'T1021'],
+    'A PC that accepts NTLM sign-ins without signing (file sharing, remote management) can be the target of a relay: an attacker passes on the sign-in of someone else and acts in their name. With ServerRequireNtlmSign = 1 Windows refuses clients that do not sign. Microsoft announced this as the default of servers for May 2027.',
+    'ServerRequireNtlmSign = 1', 'Not set (0): signed and unsigned clients are accepted', 'High',
+    'Clients and devices without NTLM signing can no longer sign in to this PC. Look first at the events 4023 of the log Microsoft-Windows-NTLM/Operational, which show the clients that do not sign.', S,
+    targets=[reg(HK_LSA + r'\MSV1_0', 'ServerRequireNtlmSign', 1, eff=0)], applies={'minUpdate': _NTLM_2026_11},
+    basis='VERIFIED: KB5135557 (ServerRequireNtlmSign under HKLM\\SYSTEM\\CurrentControlSet\\Control\\Lsa\\MSV1_0, REG_DWORD, 0 default, 1 rejects unsigned clients, recommended once auditing confirms readiness; no restart); the builds from the page of each update of November 10, 2026', refs=[R_NTLMSIGN, R_WIN11REL])
 # 1.21.0: Windows 11 group 1 (docs/REVIEW.md, 1.21.0)
 chk('AV-THREATACTIONS', 'AV', 'Defender default threat actions do not let threats through', 'High', ['T1685'],
     'Defender acts on what it finds by severity. Setting a severity, or one threat, to Allow (6), NoAction (9) or None (11) means Defender finds the malware and leaves it running: a quiet way to switch protection off that the Defender status still shows as on.',
@@ -1835,6 +1876,13 @@ chk('CRED-LSADUMP', 'CRED', 'No dump of LSASS set up through crash reporting', '
     eval_='Test-PlLsassDumpConfig', admin=True,
     basis='VERIFIED: Collecting User-Mode Dumps (LocalDumps per program, DumpType 2 = full dump, dumps of system services under the system profile); Deep Instinct LSASS Shtinkering (needs LocalDumps DumpType 2); MITRE ATT&CK T1003.001; INFERENCE: SilentProcessExit ReportingMode 2 (local dump) with GlobalFlag 0x200',
     refs=[R_WERDUMP, 'https://github.com/deepinstinct/Lsass-Shtinkering', R_T1003])
+HK_USRSYS = r'HKCU\Software\Microsoft\Windows\CurrentVersion\Policies\System'
+chk('PERS-USERTOOLS', 'PERS', 'Task Manager and the registry editor are not blocked', 'Medium', ['T1112', 'T1685'],
+    'Malware switches off Task Manager and the registry editor for the user, so that nobody ends its process or removes its start entry. Two policy values of the user do it without administrator rights. On a school PC or a kiosk whoever manages the PC may have set them.',
+    'DisableTaskMgr and DisableRegistryTools absent or 0', 'Not set: both can be started', 'Low',
+    'The user can start Task Manager and the registry editor again. Leave the values where whoever manages this PC blocked them on purpose.', N,
+    targets=[reg(HK_USRSYS, 'DisableTaskMgr', None, eff=0, cmp='in', ok=[0]), reg(HK_USRSYS, 'DisableRegistryTools', None, eff=0, cmp='in', ok=[0])],
+    basis='VERIFIED: Policy CSP ADMX_CtrlAltDel DisableTaskMgr (value and key), ADMX_ShellCommandPromptRegEditTools DisableRegedit (key), and the policy files of Windows 11 25H2 (CtrlAltDel.admx: DisableTaskMgr 1; Shell-CommandPrompt-RegEditTools.admx: DisableRegistryTools 1, or 2 to stop silent use as well)', refs=[R_CADCSP, R_REGEDITCSP, R_ADMX25H2])
 chk('PERS-DRIFT', 'PERS', 'Settings Palisade applied still hold (no drift)', 'Medium', ['T1685', 'T1112'],
     'Palisade writes down every change it makes. When a setting it applied has changed since, something else changed it back: Group Policy or MDM, another tool, an update, a person, or malware lowering a protection.',
     'Every setting is still as Palisade left it', 'n/a', 'None',

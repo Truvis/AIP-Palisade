@@ -65,7 +65,7 @@ CAT = json.loads((ROOT / 'gen' / 'catalog.json').read_text(encoding='ascii'))
 # is only tested where a release below that build is in the list.
 BUILDS = [14393, 15063, 16299, 17134, 17763, 18362, 18363, 19041, 19042, 19043, 19044, 19045, 22000, 22621, 22631, 26100, 26200, 26300, 28000]
 # Twice where a monthly update brought settings (minUpdate, minUbr): before it and at a current revision.
-UBRS = {19045: [2006, 6466], 22621: [3000, 6060], 26100: [5000, 9278]}
+UBRS = {19045: [2006, 6466, 7846], 22621: [3000, 6060], 22631: [6060, 7711], 26100: [5000, 9278, 9974]}
 TEST_UBR = 5000  # the update number of the test PC in tests/Combinations.Tests.ps1
 FAMILIES = ['Home', 'Pro', 'Enterprise', 'Education', 'LTSC']
 FW_DEFAULTS = {'Enabled': 'True', 'DefaultInboundAction': 'Block', 'DefaultOutboundAction': 'Allow', 'AllowInboundRules': 'True',

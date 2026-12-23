@@ -58,6 +58,10 @@ U_DEFCFGCSP = 'https://learn.microsoft.com/en-us/windows/client-management/mdm/d
 U_MPPREF119 = 'https://learn.microsoft.com/en-us/powershell/module/defender/set-mppreference'
 U_RDSCSP = 'https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-remotedesktopservices'
 U_KB5066470 = 'https://support.microsoft.com/help/5066470'
+U_KB5135557 = 'https://support.microsoft.com/en-us/help/5135557'
+U_KB5130741 = 'https://support.microsoft.com/servicing/os/windows/docs/2026/10/hardening-changes-for-refs-volumes-on-removable-media'
+U_CADCSP = 'https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-admx-ctrlaltdel'
+U_REGEDITCSP = 'https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-admx-shellcommandpromptregedittools'
 U_CREDSSPCSP = 'https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-admx-credssp'
 U_KERBCSP = 'https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-kerberos'
 U_WSLPOL = 'https://learn.microsoft.com/en-us/windows/wsl/intune'
@@ -118,7 +122,7 @@ I('UPD-WSUS', 'Checks that a WSUS update source is reached over HTTPS rather tha
   'Read-only. Switching the policy to HTTPS needs a WSUS certificate the PC trusts; otherwise updates stop arriving.')
 
 # ---- Defender Antivirus
-I('AV-PRIMARY', 'Confirms through Windows Security Center that an antivirus is registered, enabled and up to date.',
+I('AV-PRIMARY', 'Confirms through Windows Security Center that an antivirus is registered, enabled and up to date, and that one of another maker has a signed program of its own.',
   'Read-only. When a third-party antivirus is the active product, Defender runs in passive mode and several Defender checks report differently.')
 V('AV-DEFACTIVE', 'Reads which antivirus is on in Windows Security Center and the running mode Defender reports, and warns when Defender is not the active antivirus.',
   'Read-only. With another antivirus active, the Defender checks of Palisade are N/A, and this check says what does not run instead: attack surface reduction rules, network protection, controlled folder access, cloud-delivered protection and PUA protection.',
@@ -537,6 +541,9 @@ I('PLAT-APPCONTROL', 'Reports App Control for Business (WDAC) and AppLocker poli
   'Informational. Enforced application control blocks everything the policy does not allow, so deploy in audit mode first.')
 I('PLAT-SBCERT', 'Checks that Secure Boot trusts Microsoft\'s 2023 certificates, which replace the 2011 ones that expired during 2026.',
   'Read-only. The update comes through Windows Update and firmware; some devices need a firmware update first, and boot media signed only with the old certificate may stop booting later.')
+V('PLAT-REFSREMOVABLE', 'Makes Windows refuse to mount ReFS volumes on USB disks and other external disks (RefsRemovableDeviceMountPolicy = 2).',
+  'An external disk formatted with ReFS can no longer be opened on this PC, so copy its data to a supported disk first. Disks with NTFS, exFAT or FAT work as before. Takes effect after a restart.',
+  U_KB5130741)
 V('PLAT-DMA', 'Sets Kernel DMA Protection to block all external devices whose drivers do not support DMA remapping.',
   'By default such Thunderbolt or USB4 devices start only after sign-in or unlock; with this setting they never start, so older docks, eGPUs and capture devices stop working until the vendor updates the driver.',
   U_DMA)
@@ -649,6 +656,12 @@ V('RA-RDPLOCKDISC', 'Disconnects a remote session signed in with a password when
 V('NET-NTLMV1SSO', 'Blocks single sign-on with credentials derived for NTLMv1 (BlockNtlmv1SSO = 1).',
   'Apps that sign in with NTLMv1 derived credentials, such as MS-CHAPv2 VPN and Wi-Fi connections on PCs without Credential Guard, ask for credentials or fail. From the October 2026 update this is the default when the value is not set.',
   U_KB5066470)
+V('NET-NTLMSIGN', 'Removes the value that stops Windows from offering message signing on its NTLM connections (ClientAllowUnsignedNtlm = 1).',
+  'Windows offers signing again, as it does by default since the update of November 10, 2026. Sign-in through a proxy, a single sign-on product or a device that sends incomplete NTLM messages can fail until its maker fixes it. No restart is needed.',
+  U_KB5135557)
+V('NET-NTLMSIGNSRV', 'Makes this PC refuse incoming NTLM sign-ins that are not signed (ServerRequireNtlmSign = 1).',
+  'Clients and devices that do not offer NTLM signing can no longer reach shares or other services of this PC that use NTLM. The events 4023 in the log Microsoft-Windows-NTLM/Operational show them beforehand. No restart is needed.',
+  U_KB5135557)
 V('NET-IPPS', 'Allows only IPP printers that support IPPS (IPP over TLS) to be installed.',
   'Adding an IPP printer that does not support IPPS fails. The policy page says nothing about printers installed before. A related policy, Configure IPP TLS certificate policy, decides whether certificate errors of an IPPS printer are ignored, which they are by default.',
   U_PRINTERSCSP)
@@ -755,6 +768,9 @@ V('CRED-RESTRICTEDADMIN', 'Checks that this PC does not accept Restricted Admin 
   'https://learn.microsoft.com/en-us/windows/security/identity-protection/remote-credential-guard')
 I('CRED-LSADUMP', 'Looks for crash reporting and silent process exit settings that write a memory dump of lsass.exe.',
   'Read-only. Deleting these keys stops the dumps; dump files already written stay where they are until deleted.')
+V('PERS-USERTOOLS', 'Removes the policy values that keep the user from starting Task Manager and the registry editor (DisableTaskMgr, DisableRegistryTools).',
+  'Both programs start again for this user. On a kiosk or a school PC that is what whoever manages it wanted to prevent, so leave the values there. Where malware set them, look for the program that did it before you rely on this fix.',
+  U_CADCSP, U_REGEDITCSP)
 I('PERS-DRIFT', 'Compares each setting Palisade changed on this PC, as read back after the change, with its state now.',
   'Read-only. Applying a setting again that Group Policy or MDM manages lasts only until their next refresh; change it there instead.')
 I('PRIV-SECLOGON', 'Stops and disables the Secondary Logon service.',

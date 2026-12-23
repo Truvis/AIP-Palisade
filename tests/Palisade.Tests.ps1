@@ -2293,7 +2293,8 @@ Describe 'Reads that fail are said, never taken as safe (1.13.0)' {
         @{ Id = 'EXEC-EDGEPUA'; Value = 1; Status = 'Pass' }
         @{ Id = 'RA-RDPLOCKDISC'; Value = $null; Status = 'NotPass' }
         @{ Id = 'RA-RDPLOCKDISC'; Value = 1; Status = 'Pass' }
-        @{ Id = 'NET-NTLMV1SSO'; Value = $null; Status = 'Info' }
+        # Before the update of October 13, 2026, as the PC of this test: audit only while it is not set (1.33.0).
+        @{ Id = 'NET-NTLMV1SSO'; Value = $null; Status = 'Warn' }
         @{ Id = 'NET-NTLMV1SSO'; Value = 0; Status = 'NotPass' }
         @{ Id = 'NET-NTLMV1SSO'; Value = 1; Status = 'Pass' }
         @{ Id = 'LOG-AUTOLOGGER'; Value = 1; Status = 'Pass' }
@@ -5005,6 +5006,26 @@ Describe 'Checks judge what Windows really does (1.33.0)' {
         @{ Id = 'UPD-POLICY'; Name = 'AUOptions'; Value = 2; Build = 26100; Ubr = 4946; Status = 'Pass' }
         @{ Id = 'UPD-POLICY'; Name = 'AUOptions'; Value = 4; Build = 26100; Ubr = 4946; Status = 'Pass' }
         @{ Id = 'UPD-POLICY'; Name = 'AUOptions'; Value = $null; Build = 26100; Ubr = 4946; Status = 'Pass' }
+        @{ Id = 'NET-NTLMV1SSO'; Name = 'BlockNtlmv1SSO'; Value = $null; Build = 26200; Ubr = 9710; Status = 'Warn' }
+        @{ Id = 'NET-NTLMV1SSO'; Name = 'BlockNtlmv1SSO'; Value = $null; Build = 26200; Ubr = 9711; Status = 'Pass' }
+        @{ Id = 'NET-NTLMV1SSO'; Name = 'BlockNtlmv1SSO'; Value = 0; Build = 26200; Ubr = 9711; Status = 'NotPass' }
+        @{ Id = 'NET-NTLMSIGN'; Name = 'ClientAllowUnsignedNtlm'; Value = $null; Build = 26200; Ubr = 9973; Status = 'N/A' }
+        @{ Id = 'NET-NTLMSIGN'; Name = 'ClientAllowUnsignedNtlm'; Value = $null; Build = 26200; Ubr = 9974; Status = 'Pass' }
+        @{ Id = 'NET-NTLMSIGN'; Name = 'ClientAllowUnsignedNtlm'; Value = 0; Build = 19045; Ubr = 7846; Status = 'Pass' }
+        @{ Id = 'NET-NTLMSIGN'; Name = 'ClientAllowUnsignedNtlm'; Value = 1; Build = 19045; Ubr = 7846; Status = 'NotPass' }
+        @{ Id = 'NET-NTLMSIGNSRV'; Name = 'ServerRequireNtlmSign'; Value = $null; Build = 28000; Ubr = 3501; Status = 'NotPass' }
+        @{ Id = 'NET-NTLMSIGNSRV'; Name = 'ServerRequireNtlmSign'; Value = 1; Build = 28000; Ubr = 3501; Status = 'Pass' }
+        @{ Id = 'NET-NTLMSIGNSRV'; Name = 'ServerRequireNtlmSign'; Value = 1; Build = 28000; Ubr = 3500; Status = 'N/A' }
+        @{ Id = 'PLAT-REFSREMOVABLE'; Name = 'HKLM\SYSTEM\CurrentControlSet\Control\FileSystem|RefsRemovableDeviceMountPolicy'; Value = $null; Build = 26100; Ubr = 9711; Status = 'Info' }
+        @{ Id = 'PLAT-REFSREMOVABLE'; Name = 'HKLM\SYSTEM\CurrentControlSet\Control\FileSystem|RefsRemovableDeviceMountPolicy'; Value = 2; Build = 26100; Ubr = 9711; Status = 'Pass' }
+        @{ Id = 'PLAT-REFSREMOVABLE'; Name = 'HKLM\SYSTEM\CurrentControlSet\Control\FileSystem|RefsRemovableDeviceMountPolicy'; Value = 1; Build = 26100; Ubr = 9711; Status = 'NotPass' }
+        @{ Id = 'PLAT-REFSREMOVABLE'; Name = 'HKLM\SYSTEM\CurrentControlSet\Policies|RefsRemovableDeviceMountPolicy'; Value = 2; Build = 26100; Ubr = 9711; Status = 'Pass' }
+        @{ Id = 'PLAT-REFSREMOVABLE'; Name = 'HKLM\SYSTEM\CurrentControlSet\Policies|RefsRemovableDeviceMountPolicy'; Value = 0; Build = 26100; Ubr = 9711; Status = 'NotPass' }
+        @{ Id = 'PLAT-REFSREMOVABLE'; Name = 'HKLM\SYSTEM\CurrentControlSet\Control\FileSystem|RefsRemovableDeviceMountPolicy'; Value = 2; Build = 22621; Ubr = 6060; Status = 'N/A' }
+        @{ Id = 'PERS-USERTOOLS'; Name = 'DisableTaskMgr'; Value = $null; Build = 26100; Ubr = 4946; Status = 'Pass' }
+        @{ Id = 'PERS-USERTOOLS'; Name = 'DisableTaskMgr'; Value = 0; Build = 26100; Ubr = 4946; Status = 'Pass' }
+        @{ Id = 'PERS-USERTOOLS'; Name = 'DisableTaskMgr'; Value = 1; Build = 26100; Ubr = 4946; Status = 'NotPass' }
+        @{ Id = 'PERS-USERTOOLS'; Name = 'DisableRegistryTools'; Value = 2; Build = 26100; Ubr = 4946; Status = 'NotPass' }
     ) {
         param($Id, $Name, $Value, $Build, $Ubr, $Status)
         Set-TestOs -Build $Build -Ubr $Ubr
@@ -5012,6 +5033,33 @@ Describe 'Checks judge what Windows really does (1.33.0)' {
         $r = Invoke-PlCheck -Check (Get-PlCheckById $Id) -Inventory $null
         if ($Status -eq 'NotPass') { $r.Status | Should -BeIn @('Warn', 'Fail') } else { $r.Status | Should -Be $Status }
         @((Get-PlCheckById $Id).refs) | Should -Not -BeNullOrEmpty
+    }
+
+    It 'AV-PRIMARY does not take a product without a program of its own for an antivirus: <Case>' -TestCases @(
+        @{ Case = 'a signed program of its maker'; File = 'C:\Program Files\Norton\nav.exe'; Origin = 'ThirdParty'; Status = 'Pass'; Match = '' }
+        @{ Case = 'signed by Microsoft for its maker'; File = 'C:\Program Files\Norton\nav.exe'; Origin = 'Microsoft'; Status = 'Pass'; Match = '' }
+        @{ Case = 'signed as Windows, in the folder of its maker'; File = 'C:\Program Files\Norton\nav.exe'; Origin = 'Windows'; Status = 'Pass'; Match = '' }
+        @{ Case = 'the file is not there'; File = '%ProgramFiles%\Gone\av.exe'; Origin = 'Missing'; Status = 'Warn'; Match = 'its program is not there' }
+        @{ Case = 'not signed'; File = 'C:\Users\Public\av.exe'; Origin = 'Unsigned'; Status = 'Warn'; Match = 'its program is not signed' }
+        @{ Case = 'a program of Windows'; File = 'C:\Windows\System32\Taskmgr.exe'; Origin = 'Windows'; Status = 'Warn'; Match = 'its program is part of Windows' }
+        @{ Case = 'could not be verified'; File = 'C:\Program Files\Norton\nav.exe'; Origin = 'Unknown'; Status = 'Pass'; Match = '' }
+        @{ Case = 'names no path'; File = 'nav.exe'; Origin = 'Missing'; Status = 'Pass'; Match = '' }
+    ) {
+        param($Case, $File, $Origin, $Status, $Match)
+        $script:TruthOrigin = $Origin
+        $script:TruthProds = @([pscustomobject]@{ displayName = 'Norton 360'; productState = 0x061000; pathToSignedProductExe = $File },
+            [pscustomobject]@{ displayName = 'Windows Defender'; productState = 0x060100; pathToSignedProductExe = 'windowsdefender://' })
+        Mock Get-CimInstance { $script:TruthProds }
+        Mock Expand-PlEnv { $Text -replace '%ProgramFiles%', 'C:\Program Files' }
+        Mock Get-PlSignatureInfo { [pscustomobject]@{ Origin = $script:TruthOrigin; Signer = ''; Status = ''; Company = '' } }
+        $r = Test-PlAvProducts -Check (Get-PlCheckById 'AV-PRIMARY') -Inventory $null
+        $r.Status | Should -Be $Status
+        if ($Match) { $r.Detail | Should -Match ('Norton 360: ' + $Match) }
+    }
+    It 'AV-PRIMARY does not ask a product that is off, nor Microsoft Defender, for its program' {
+        Mock Get-CimInstance { [pscustomobject]@{ displayName = 'Old AV'; productState = 0x060100; pathToSignedProductExe = 'C:\Gone\av.exe' }; [pscustomobject]@{ displayName = 'Windows Defender'; productState = 0x061100; pathToSignedProductExe = 'windowsdefender://' } }
+        Mock Get-PlSignatureInfo { throw 'not asked' }
+        (Test-PlAvProducts -Check (Get-PlCheckById 'AV-PRIMARY') -Inventory $null).Status | Should -Be 'Pass'
     }
 }
 
