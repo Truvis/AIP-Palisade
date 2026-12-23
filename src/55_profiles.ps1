@@ -419,7 +419,8 @@ function New-PlProfilePlan {
         Groups the resolved checks by mode and plans each group; a setting that two checks share is planned
         once (Recommended first, then Off, then Default). The precedence also holds when the earlier check
         already passes and so plans nothing: a later mode never reverts a setting an earlier one owns. The
-        plan source is "Profile: <name>".
+        plan source is "Profile: <name>". In a profile that is not one of the built-in ones, a row in Off or
+        Default mode that lowers protection starts unticked: a profile file can come from anybody.
     .PARAMETER Profile
         A profile record (Get-PlProfiles, Read-PlProfileFile) or a name, id or path for Find-PlProfile.
     #>
@@ -430,11 +431,12 @@ function New-PlProfilePlan {
     $source = 'Profile: ' + [string]$rec.Name
     $items = New-Object System.Collections.Generic.List[object]
     $owned = (New-PlMap)
+    $foreign = -not [bool](Get-PlField $rec 'BuiltIn' $false)
     foreach ($mode in @('Recommended', 'Off', 'Default')) {
         $ids = @(@(Get-PlList $rec.Checks) | Where-Object { [string]$_.Mode -eq $mode } | ForEach-Object { [string]$_.Id })
         if ($ids.Count -eq 0) { continue }
         $seen = (New-PlMap)
-        foreach ($it in @(New-PlPlan -CheckIds $ids -Mode $mode -Source $source -Considered $seen)) {
+        foreach ($it in @(New-PlPlan -CheckIds $ids -Mode $mode -Source $source -Considered $seen -FromFile:$foreign)) {
             if ($owned.ContainsKey([string]$it.Key)) { continue }
             $items.Add($it)
         }

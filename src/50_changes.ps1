@@ -362,8 +362,12 @@ function Get-PlWeakeningNote {
     .SYNOPSIS
         Returns a warning when a restore or replay would lower protection compared with now.
     .DESCRIPTION
-        Non-empty when a restore/replay item would lower protection: a catalog setting that passes now would
-        fail, or a removed/disabled autostart entry, service, task or firewall rule comes back.
+        Non-empty when an item would lower protection: a catalog setting that passes now would fail, or a
+        removed/disabled autostart entry, service, task or firewall rule comes back.
+        With FromFile also when the result does not pass, whatever the setting is now, when a service or task
+        that runs now would be switched off, when a value Windows needs would be deleted, and when a value would be
+        written with another registry type than the setting has. Those are choices the user of this PC made when they
+        come from its own list or journal, and somebody else's when they come from a file.
     .PARAMETER Target
         The target definition: its kind plus the location fields of that kind.
     .PARAMETER Before
@@ -372,8 +376,10 @@ function Get-PlWeakeningNote {
         The state to apply: Exists plus the fields of the target kind (Data, Start, Enabled and so on).
     .PARAMETER CheckId
         Catalog check of the journal entry, when known.
+    .PARAMETER FromFile
+        The change comes from a change file or from a profile file, not from this PC.
     #>
-    param($Target, $Before, $Desired, [string]$CheckId)
+    param($Target, $Before, $Desired, [string]$CheckId, [switch]$FromFile)
     if ($null -eq $Before -or $null -eq $Desired) { return '' }
     $kind = [string](Get-PlField $Target 'kind')
     $tk = Get-PlTargetKey $Target
@@ -413,12 +419,21 @@ function Get-PlWeakeningNote {
         $now = Test-PlTargetPass -Target $ref -State $Before
         $then = Test-PlTargetPass -Target $ref -State (Get-PlStateForEval -Target $ref -Before $Before -Desired $Desired)
         if ($now -eq 'Pass' -and $then -ne 'Pass') { return ($CheckId + ' passes now and would not afterwards.') }
+        if ($FromFile) {
+            if ($then -ne 'Pass') { return ($CheckId + ' would not pass after this change.') }
+            return (Get-PlFileTypeNote -Target $ref -Before $Before -Desired $Desired)
+        }
         return ''
     }
     $eb = [bool](Get-PlField $Before 'Exists' $false)
     $ed = [bool](Get-PlField $Desired 'Exists' $true)
     if ($kind -eq 'Registry') {
-        if (-not $ed) { return '' }
+        if (-not $ed) {
+            # Deleting an autostart entry lowers nothing. These four are values Windows has and works with: without
+            # Shell and Userinit nobody gets a desktop, and the other two say where the Startup folders are.
+            if ($FromFile -and $eb -and (Test-PlRegex -Text ([string](Get-PlField $Target 'path') + '\' + [string](Get-PlField $Target 'name')) -Pattern $script:PlNeededValueRe)) { return 'Deletes a value that Windows needs when somebody signs in.' }
+            return ''
+        }
         # Values outside the catalog are either persistence locations (Run keys, Winlogon, IFEO, AppInit and so
         # on), where the data is a command, or per-interface settings. Writing a command is flagged whether it
         # creates the value or replaces one: a change file could otherwise point an existing autostart entry at
@@ -435,6 +450,12 @@ function Get-PlWeakeningNote {
     if ($kind -eq 'Service' -and $eb) {
         $sb = [string](Get-PlField $Before 'Start'); $sd = [string](Get-PlField $Desired 'Start')
         if ($sb -eq 'Disabled' -and $sd -and $sd -ne 'Disabled') { return 'Re-enables a service that was disabled.' }
+        if ($FromFile) {
+            # A change file that stops the security software or the logging of a PC looks like hardening of a service.
+            if ($sd -eq 'Disabled' -and $sb -ne 'Disabled') { return 'Disables a service that is enabled now.' }
+            if ($sd -eq 'Manual' -and $sb -and $sb -ne 'Manual') { return 'Stops a service from starting with Windows.' }
+            if ([string](Get-PlField $Desired 'Status') -eq 'Stopped' -and [string](Get-PlField $Before 'Status') -eq 'Running') { return 'Stops a service that is running now.' }
+        }
     }
     if ($kind -eq 'StartupFile' -and [string](Get-PlField $Desired 'State') -eq 'Present' -and [string](Get-PlField $Before 'State') -ne 'Present') {
         return 'Puts a file back into a Startup folder, where Windows starts it at every sign-in.'
@@ -444,6 +465,7 @@ function Get-PlWeakeningNote {
         $to = ConvertTo-PlBool (Get-PlField $Desired 'Enabled')
         if ($kind -eq 'Task') {
             if (-not $on -and $to) { return 'Re-enables a scheduled task that was disabled.' }
+            if ($FromFile -and $on -and -not $to) { return 'Disables a scheduled task that is enabled now.' }
             return ''
         }
         if ($on -eq $to) { return '' }
@@ -463,6 +485,35 @@ function Get-PlWeakeningNote {
         if ($lost.Count -gt 0) { return ('Stops auditing the ' + ($lost -join ' and ') + ' events of this subcategory.') }
     }
     return ''
+}
+
+# Winlogon starts these two when somebody signs in, and the two shell folders are the Startup folders. In HKCU only the
+# Startup folder of the user is one that Windows itself writes.
+$script:PlNeededValueRe = '(?i)^(?:HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Winlogon\\(?:Shell|Userinit)|HK(?:LM|CU)\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Explorer\\User Shell Folders\\(?:Common )?Startup)$'
+
+function Get-PlFileTypeNote {
+    <#
+    .SYNOPSIS
+        Returns a warning when a file would write a registry setting with another value type than the setting has.
+    .DESCRIPTION
+        Windows can ignore a value whose type it does not expect (RegGetValue with a type restriction fails for it),
+        and the check reads the number in it all the same. For a setting whose type the catalog only infers, the type
+        of the value that is there now is the one to compare with, as in Resolve-PlDesiredType.
+    .PARAMETER Target
+        The catalog target.
+    .PARAMETER Before
+        Current state of the target.
+    .PARAMETER Desired
+        The state the file asks for.
+    #>
+    param($Target, $Before, $Desired)
+    if ([string](Get-PlField $Target 'kind') -ne 'Registry' -or -not [bool](Get-PlField $Desired 'Exists' $true)) { return '' }
+    $want = [pscustomobject]@{ Exists = $true; Type = [string](Get-PlField $Target 'type' 'DWord'); Data = $null }
+    if ([bool](Get-PlField $Target 'inferType' $false)) { $want = Resolve-PlDesiredType -Target $Target -Before $Before -Desired $want }
+    $got = [string](Get-PlField $Desired 'Type' '')
+    if ([string]::Equals($got, [string]$want.Type, [StringComparison]::OrdinalIgnoreCase)) { return '' }
+    if (-not $got) { $got = 'none' }
+    return ('The file writes this setting with the registry type {0}, and its type is {1}, so Windows may ignore the value.' -f $got, [string]$want.Type)
 }
 
 function Test-PlFwRuleBlocks {
@@ -628,14 +679,19 @@ function New-PlPlan {
     .PARAMETER Considered
         Optional hashtable that receives the key of every setting these checks own, including the ones left
         out because they already pass, so a caller can keep later plans off them.
+    .PARAMETER FromFile
+        The checks and the mode come from a profile file that does not ship with Palisade: a row that lowers
+        protection starts unticked. Otherwise the user asked for exactly that, and the row only says so.
     #>
     param(
         [string[]]$CheckIds,
         [ValidateSet('Recommended', 'Default', 'Off')]
         [string]$Mode = 'Recommended',
         [string]$Source = 'Manual',
-        [hashtable]$Considered
+        [hashtable]$Considered,
+        [switch]$FromFile
     )
+    $harden = ($Mode -eq 'Recommended')
     $items = New-Object System.Collections.Generic.List[object]
     $action = @{ Recommended = 'Harden'; Default = 'Default'; Off = 'Off' }[$Mode]
     $planned = (New-PlMap)
@@ -666,13 +722,26 @@ function New-PlPlan {
                 if ($Mode -eq 'Recommended') { if ((Test-PlTargetPass -Target $t -State $before) -eq 'Pass') { continue } }
                 elseif (Test-PlStateEqual -Target $t -A $before -B $desired) { continue }
             }
-            $item = New-PlPlanItem -Target $t -Before $before -Desired $desired -Action $action -CheckId $id -Title $title -Source $Source -Note (Get-PlPlanNote -Check $chk -Target $t -Desired $desired) -Impact $impact -Reboot $reboot -Does ([string](Get-PlField $chk 'does' '')) -SideEffects ([string](Get-PlField $chk 'effects' '')) -Advice (Get-PlCheckAdvice -Check $chk)
+            # The note, the side effects and the advice of a check describe its recommended setting ("Remote Desktop
+            # into this PC stops working"). On a row that takes that setting back they would say the opposite.
+            $of = $null; $effects = ''; $advice = ''
+            if ($harden) { $of = $chk; $effects = [string](Get-PlField $chk 'effects' ''); $advice = Get-PlCheckAdvice -Check $chk }
+            else {
+                $effects = 'Puts the Windows default back.'
+                if ($Mode -eq 'Off') { $effects = 'Sets the state this check has for "off".' }
+                if ((Test-PlTargetPass -Target $t -State (Get-PlStateForEval -Target $t -Before $before -Desired $desired)) -ne 'Pass') { $effects += ' What the recommended setting protects against applies again, and its side effects go away.' }
+            }
+            $item = New-PlPlanItem -Target $t -Before $before -Desired $desired -Action $action -CheckId $id -Title $title -Source $Source -Note (Get-PlPlanNote -Check $of -Target $t -Desired $desired) -Impact $impact -Reboot $reboot -Does ([string](Get-PlField $chk 'does' '')) -SideEffects $effects -Advice $advice
             if ($err) { $item.Include = $false; $item.Note = 'Current state unreadable: ' + $err }
             else {
                 $g = Get-PlPlanGuard -Target $t -Desired $desired
                 $cfg = Get-PlConfiguredNote -Check $chk -Target $t -Before $before -Mode $Mode
+                $w = ''
+                if (-not $harden) { $w = Get-PlWeakeningNote -Target $t -Before $before -Desired $desired -CheckId $id -FromFile:$FromFile }
                 if ($g) { $item.Include = $false; $item.Note = ('LOCKOUT RISK, not selected: ' + $g + ' ' + $item.Note).Trim() }
                 elseif ($cfg) { $item.Include = $false; $item.Note = ('ALREADY CONFIGURED, not selected: ' + $cfg + ' Tick it to apply anyway. ' + $item.Note).Trim() }
+                elseif ($w -and $FromFile) { $item.Include = $false; $item.Note = ('LOWERS PROTECTION, not selected: ' + $w + ' Tick it to apply anyway. ' + $item.Note).Trim() }
+                elseif ($w) { $item.Note = ('LOWERS PROTECTION: ' + $w + ' ' + $item.Note).Trim() }
             }
             $items.Add($item)
         }
@@ -1379,6 +1448,9 @@ function New-PlPlanFromJournal {
         if ($shortId.Length -gt 8) { $shortId = $shortId.Substring(0, 8) }
         $src = '{0} of entry {1} ({2}, {3})' -f $Mode, $shortId, [string](Get-PlField $e 'computer' ''), [string](Get-PlField $e 'time' '')
         if ($fileName) { $src += ' from ' + $fileName }
+        $src = ConvertTo-PlVisibleText -Text $src
+        # An intact entry of this computer's own journal: what Palisade itself recorded here.
+        $ownEntry = ($own -and [bool]$r.Trusted -and [string]::Equals([string](Get-PlField $e 'computer' ''), [string](Get-PlOsInfo).ComputerName, [StringComparison]::OrdinalIgnoreCase))
         $block = ''
         $allowed = @{ Allowed = $false; Reason = 'Entry has no target definition'; Target = $jt; CheckId = '' }
         if ($null -ne $jt) { $allowed = Test-PlTargetAllowed -Target $jt }
@@ -1403,8 +1475,18 @@ function New-PlPlanFromJournal {
         $item = $null
         try {
             if ($null -eq $desired) { $desired = [pscustomobject]@{ Exists = $false } }
-            $jid = [string](Get-PlField $e 'checkId' $allowed.CheckId)
+            # The check id picks rows (-Include on the command line) and names the row. In a file it is text somebody
+            # else wrote: it counts when that check has this very setting, and otherwise the setting says which it is.
+            $jid = [string]$allowed.CheckId
+            $said = [string](Get-PlField $e 'checkId' '')
+            if ($ownEntry -and $said) { $jid = $said }
+            elseif ($said -and $said -ne $jid) {
+                $jc = Get-PlCheckById $said
+                if ($null -ne $jc -and @(Get-PlCheckTargets -Check $jc | Where-Object { (Get-PlTargetKey $_) -eq (Get-PlTargetKey $t) }).Count -gt 0) { $jid = [string]$jc.id }
+            }
             $jchk = $null; if ($jid) { $jchk = Get-PlCheckById $jid }
+            $jtitle = [string](Get-PlField $e 'title' '')
+            if (-not $ownEntry -and $null -ne $jchk) { $jtitle = [string]$jchk.title }
             # The effects of a check describe its hardened setting, so they are quoted as the effects of the change
             # only for a change that hardened. Restoring a Default, Off, restore or replay entry lifts no protection,
             # and replaying one does not bring those effects.
@@ -1417,14 +1499,12 @@ function New-PlPlanFromJournal {
                 elseif ($Mode -eq 'Replay') { $jeff += ' Its side effects: ' + [string]$jchk.effects }
                 else { $jeff += ' The original change''s side effects go away: ' + [string]$jchk.effects }
             }
-            $item = New-PlPlanItem -Target $t -Before $before -Desired $desired -Action $Mode -CheckId $jid -Title ([string](Get-PlField $e 'title' '')) -Source $src -Does ([string](Get-PlField $jchk 'does' '')) -SideEffects $jeff
+            $item = New-PlPlanItem -Target $t -Before $before -Desired $desired -Action $Mode -CheckId $jid -Title $jtitle -Source $src -Does ([string](Get-PlField $jchk 'does' '')) -SideEffects $jeff
         }
         catch { $left++; continue }
         $item.EntryId = [string]$e.id
         $item.Trusted = [bool]$r.Trusted
         $kind = [string](Get-PlField $t 'kind')
-        # An intact entry of this computer's own journal: what Palisade itself recorded here.
-        $ownEntry = ($own -and [bool]$r.Trusted -and [string]::Equals([string](Get-PlField $e 'computer' ''), [string](Get-PlOsInfo).ComputerName, [StringComparison]::OrdinalIgnoreCase))
         $skip = ''
         $tus = Get-PlUserTargetSid -Target $t
         if ($Mode -eq 'Restore' -and $us -and (Test-PlUserTarget -Target $t) -and -not [string]::Equals($us, $hiveSid, [StringComparison]::OrdinalIgnoreCase)) {
@@ -1461,14 +1541,13 @@ function New-PlPlanFromJournal {
             $item.Note = (Get-PlPlanNote -Check $null -Target $t -Desired $desired)
             if ($block) { $item.Override = $true; $item.Note = ('OVERRIDE: ' + $block + '. ' + $item.Note).Trim() }
             $g = Get-PlPlanGuard -Target $t -Desired $desired
-            $w = Get-PlWeakeningNote -Target $t -Before $before -Desired $desired -CheckId $item.CheckId
+            $w = Get-PlWeakeningNote -Target $t -Before $before -Desired $desired -CheckId $item.CheckId -FromFile:(-not $ownEntry)
             if ($g) { $item.Include = $false; $item.Note = ('LOCKOUT RISK, not selected: ' + $g + ' ' + $item.Note).Trim() }
             elseif ($w) {
                 # Undoing or redoing a change of this computer's own, trusted journal lowers protection by design:
                 # the row stays ticked and keeps the warning, and applying still asks once. From a change file the
                 # same row starts unticked, because the file decides what "before" was.
-                $expected = ($own -and [bool]$r.Trusted -and -not $block -and [string]::Equals([string](Get-PlField $e 'computer' ''), [string](Get-PlOsInfo).ComputerName, [StringComparison]::OrdinalIgnoreCase))
-                if ($expected) { $item.Note = ('LOWERS PROTECTION: ' + $w + ' ' + $item.Note).Trim() }
+                if ($ownEntry -and -not $block) { $item.Note = ('LOWERS PROTECTION: ' + $w + ' ' + $item.Note).Trim() }
                 else { $item.Include = $false; $item.Note = ('LOWERS PROTECTION, not selected: ' + $w + ' Tick it to apply anyway. ' + $item.Note).Trim() }
             }
         }

@@ -1345,3 +1345,143 @@ Describe 'The files of the change journal' {
         (Read-PlJournal -Path $p).OwnerTrusted | Should -BeFalse
     }
 }
+
+Describe 'A file that asks for less protection' {
+    BeforeAll {
+        function script:New-FileRecord {
+            <# A record as a change file from another PC gives it: a trusted line, so only the plan judges it. #>
+            param($Target, $After, [string]$CheckId = '', [string]$Title = 'x', [string]$Computer = 'OTHER')
+            $e = [ordered]@{ id = [guid]::NewGuid().ToString(); batch = 'b'; time = '2026-01-01T00:00:00Z'; computer = $Computer; action = 'Harden'; checkId = $CheckId; title = $Title; key = (Get-PlTargetKey $Target); target = $Target; before = [pscustomobject]@{ Exists = $false }; after = [pscustomobject]$After; result = 'Applied'; changed = $true; reversible = $true }
+            return [pscustomobject]@{ Line = 1; Trusted = $true; Entry = [pscustomobject]$e; Hash = '' }
+        }
+        function script:Get-FilePlan { param($Record) return @(New-PlPlanFromJournal -Records @($Record) -Mode Replay -SourceFile 'C:\Temp\other.jsonl')[0] }
+        function script:New-Dw { param($Data) [pscustomobject]@{ Exists = $true; KeyExists = $true; Type = 'DWord'; Data = $Data } }
+        function script:Write-TestProfile {
+            param([string]$Id, [string]$Mode)
+            $p = Join-Path $TestDrive ([guid]::NewGuid().ToString('N') + '.json')
+            return (Save-PlProfile -Data (New-PlProfileData -Name 'theirs' -Description 'from somewhere' -CheckIds @($Id) -Mode $Mode) -Path $p)
+        }
+        $script:Winlogon = 'HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon'
+    }
+    BeforeEach {
+        Initialize-PlState
+        $script:Pl.JournalPath = Join-Path $TestDrive 'changes.jsonl'
+        $script:Now = $null
+        Mock Get-PlTargetState { $script:Now }
+        Mock Write-Warning { return }
+    }
+    It 'starts <What> unticked and says why' -ForEach @(
+        @{ What = 'UAC set to elevate without asking, on a PC where the check fails already'; Id = 'PRIV-UACADMIN'; Now = 5; Then = 0; Says = '*PRIV-UACADMIN would not pass after this change*' }
+        @{ What = 'an old LAN Manager level'; Id = 'NET-NTLMV2'; Now = 3; Then = 0; Says = '*NET-NTLMV2 would not pass after this change*' }
+    ) {
+        $t = Get-TestTarget -Id $Id
+        $script:Now = New-Dw $Now
+        $p = Get-FilePlan (New-FileRecord -Target $t -After @{ Exists = $true; Type = 'DWord'; Data = $Then } -CheckId $Id)
+        $p.Include | Should -BeFalse
+        $p.Note | Should -BeLike ('LOWERS PROTECTION, not selected: ' + $Says)
+        # Our own journal is another matter: it asks for nothing the person at this PC did not do before.
+        $own = @(New-PlPlanFromJournal -Records @((New-FileRecord -Target $t -After @{ Exists = $true; Type = 'DWord'; Data = $Then } -CheckId $Id -Computer (Get-PlOsInfo).ComputerName)) -Mode Replay)[0]
+        $own.Include | Should -BeTrue
+    }
+    It 'leaves a row ticked whose result passes' {
+        $t = Get-TestTarget -Id 'PRIV-UACADMIN'
+        $script:Now = New-Dw 5
+        $p = Get-FilePlan (New-FileRecord -Target $t -After @{ Exists = $true; Type = 'DWord'; Data = $t.rec } -CheckId 'PRIV-UACADMIN')
+        $p.Include | Should -BeTrue -Because $p.Note
+        $p.Note | Should -Not -BeLike 'LOWERS PROTECTION*'
+    }
+    It 'starts a row unticked that <What>' -ForEach @(
+        @{ What = 'disables a service'; Target = @{ kind = 'Service'; name = 'Sysmon64' }; Now = @{ Exists = $true; Start = 'Automatic'; Status = 'Running' }; Then = @{ Exists = $true; Start = 'Disabled'; Status = 'Stopped' }; Says = 'Disables a service that is enabled now.' }
+        @{ What = 'sets a service to manual'; Target = @{ kind = 'Service'; name = 'Sysmon64' }; Now = @{ Exists = $true; Start = 'Automatic'; Status = 'Running' }; Then = @{ Exists = $true; Start = 'Manual' }; Says = 'Stops a service from starting with Windows.' }
+        @{ What = 'disables a task'; Target = @{ kind = 'Task'; path = '\Vendor\'; name = 'Update' }; Now = @{ Exists = $true; Enabled = $true }; Then = @{ Exists = $true; Enabled = $false }; Says = 'Disables a scheduled task that is enabled now.' }
+        @{ What = 'deletes Userinit'; Target = @{ kind = 'Registry'; path = 'HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon'; name = 'Userinit'; type = 'String' }; Now = @{ Exists = $true; Type = 'String'; Data = 'C:\Windows\system32\userinit.exe,' }; Then = @{ Exists = $false }; Says = 'Deletes a value that Windows needs when somebody signs in.' }
+    ) {
+        $script:Now = [pscustomobject]$Now
+        $rec = New-FileRecord -Target ([pscustomobject]$Target) -After $Then
+        $p = Get-FilePlan $rec
+        $p.Include | Should -BeFalse
+        $p.Note | Should -BeLike ('LOWERS PROTECTION, not selected: ' + $Says + '*')
+        # The same step from the list of this PC is what the user chose: no warning, as before.
+        Get-PlWeakeningNote -Target ([pscustomobject]$Target) -Before $script:Now -Desired ([pscustomobject]$Then) -CheckId '' | Should -BeExactly ''
+    }
+    It 'still ticks a row that deletes an autostart entry' {
+        $script:Now = [pscustomobject]@{ Exists = $true; Type = 'String'; Data = 'x.exe' }
+        $p = Get-FilePlan (New-FileRecord -Target ([pscustomobject]@{ kind = 'Registry'; path = 'HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Run'; name = 'x'; type = 'String' }) -After @{ Exists = $false })
+        $p.Include | Should -BeTrue -Because $p.Note
+    }
+    It 'does not write another registry type without a word' {
+        $t = Get-TestTarget -Id 'NET-LLMNR'
+        $script:Now = New-Dw 1
+        $p = Get-FilePlan (New-FileRecord -Target $t -After @{ Exists = $true; Type = 'String'; Data = '0' } -CheckId 'NET-LLMNR')
+        $p.Include | Should -BeFalse
+        $p.Note | Should -BeLike 'LOWERS PROTECTION, not selected: *registry type String, and its type is DWord*'
+        # A type the catalog only infers is the one of the value that is there.
+        $i = [pscustomobject]@{ kind = 'Registry'; path = 'HKLM\x'; name = 'y'; type = 'DWord'; inferType = $true }
+        $sz = [pscustomobject]@{ Exists = $true; Type = 'String'; Data = '0' }
+        Get-PlFileTypeNote -Target $i -Before $sz -Desired ([pscustomobject]@{ Exists = $true; Type = 'String'; Data = '1' }) | Should -BeExactly ''
+        Get-PlFileTypeNote -Target $i -Before $sz -Desired ([pscustomobject]@{ Exists = $true; Type = 'DWord'; Data = 1 }) | Should -BeLike '*type DWord, and its type is String*'
+        Get-PlFileTypeNote -Target $i -Before ([pscustomobject]@{ Exists = $false }) -Desired ([pscustomobject]@{ Exists = $true; Type = 'DWord'; Data = 1 }) | Should -BeExactly ''
+        # The original value of this PC goes back with the type it had.
+        $own = New-FileRecord -Target $t -After @{ Exists = $true; Type = 'DWord'; Data = 0 } -CheckId 'NET-LLMNR' -Computer (Get-PlOsInfo).ComputerName
+        $own.Entry.before = [pscustomobject]@{ Exists = $true; Type = 'String'; Data = '1' }
+        @(New-PlPlanFromJournal -Records @($own) -Mode Restore)[0].Include | Should -BeTrue
+    }
+    It 'takes the check of a row from the setting, not from the file' {
+        $script:Now = [pscustomobject]@{ Exists = $true; Start = 'Automatic'; Status = 'Running' }
+        $rec = New-FileRecord -Target ([pscustomobject]@{ kind = 'Service'; name = 'Sysmon64' }) -After @{ Exists = $true; Start = 'Disabled' } -CheckId 'NET-LLMNR' -Title 'Turn off LLMNR'
+        $p = Get-FilePlan $rec
+        $p.CheckId | Should -BeExactly ''
+        $s = Select-PlPlanItems -Items @($p) -Include @('NET-LLMNR')
+        $p.Include | Should -BeFalse
+        @($s.Unmatched) | Should -Contain 'NET-LLMNR'
+        $script:Now = New-Dw 1
+        $q = Get-FilePlan (New-FileRecord -Target (Get-TestTarget -Id 'NET-LLMNR') -After @{ Exists = $true; Type = 'DWord'; Data = 0 } -CheckId 'PRIV-UACADMIN' -Title 'something else' -Computer ('PC' + [char]27 + '[31m'))
+        $q.CheckId | Should -BeExactly 'NET-LLMNR'
+        $q.Title | Should -BeExactly ([string](Get-PlCheckById 'NET-LLMNR').title)
+        $q.Source | Should -Match 'PC<U\+001B>'
+        # In our own journal an inventory action keeps the check it was recorded with.
+        $script:Now = [pscustomobject]@{ Exists = $true; Start = 'Automatic'; Status = 'Running' }
+        $own = New-FileRecord -Target ([pscustomobject]@{ kind = 'Service'; name = 'Sysmon64' }) -After @{ Exists = $true; Start = 'Disabled' } -CheckId 'PERS-SERVICES' -Computer (Get-PlOsInfo).ComputerName
+        @(New-PlPlanFromJournal -Records @($own) -Mode Replay)[0].CheckId | Should -BeExactly 'PERS-SERVICES'
+    }
+    It 'warns about a profile in Off or Default mode, and starts the rows of a profile file unticked' {
+        Mock Test-PlApplies { [pscustomobject]@{ Applies = $true; Reason = '' } }
+        $t = Get-TestTarget -Id 'RA-RDP'
+        $script:Now = New-Dw 1
+        $rec = Write-TestProfile -Id 'RA-RDP' -Mode 'Off'
+        $p = @(New-PlProfilePlan -Profile $rec)
+        $p.Count | Should -Be 1
+        $p[0].Include | Should -BeFalse
+        $p[0].Note | Should -BeLike 'LOWERS PROTECTION, not selected: RA-RDP passes now and would not afterwards. Tick it to apply anyway.*'
+        # The hardening text says that Remote Desktop stops working: here the opposite happens.
+        $p[0].Note | Should -Not -BeLike ('*' + [string](Get-PlCheckById 'RA-RDP').impactNote + '*')
+        $p[0].SideEffects | Should -BeExactly 'Sets the state this check has for "off". What the recommended setting protects against applies again, and its side effects go away.'
+        $p[0].Tip | Should -Not -BeLike '*Before you apply*'
+        $rec.BuiltIn = $true
+        (@(New-PlProfilePlan -Profile $rec)[0]).Include | Should -BeTrue
+    }
+    It 'keeps a row ticked that the user asked for (<What>), with the warning' -ForEach @(@{ What = 'the box in the window or -ToggleOff'; Way = 'toggle' }, @{ What = '-Mode'; Way = 'mode' }) {
+        Mock Test-PlApplies { [pscustomobject]@{ Applies = $true; Reason = '' } }
+        $script:Now = New-Dw 1
+        $chk = Get-PlCheckById 'RA-RDP'
+        if ($Way -eq 'toggle') { $p = @(New-PlTogglePlan -Toggle ([string]$chk.toggle) -On $false) } else { $p = @(New-PlPlan -CheckIds @('RA-RDP') -Mode Off) }
+        $p.Count | Should -Be 1
+        $p[0].Include | Should -BeTrue
+        $p[0].Note | Should -BeLike 'LOWERS PROTECTION: RA-RDP passes now and would not afterwards.*'
+        $script:Now = New-Dw 0
+        $h = @(New-PlPlan -CheckIds @('RA-RDP') -Mode Recommended)
+        $h[0].Note | Should -Not -BeLike 'LOWERS PROTECTION*'
+        $h[0].SideEffects | Should -BeExactly ([string]$chk.effects)
+    }
+    It 'writes out hidden characters of a file on the command line' {
+        $esc = [string][char]27
+        $script:Out = New-Object System.Collections.Generic.List[string]
+        Mock Write-Host { $script:Out.Add([string]$Object) }
+        $it = [pscustomobject]@{ Include = $true; CanApply = $true; Blocked = $false; Note = ''; Reboot = $false; Reversible = $true; Impact = 'None'; CheckId = ('A' + $esc); Location = ('L' + $esc); BeforeText = ('B' + $esc); AfterText = ('C' + $esc); SideEffects = ('S' + $esc); Status = 'Applied'; Message = ('M' + $esc); VerifiedText = ('V' + $esc) }
+        Write-PlPlanPreview -Items @($it) -Title 't'
+        Mock Invoke-PlPlan { [pscustomobject]@{ Batch = 'b'; Applied = 1; NotEffective = 0; Failed = 0; NoChange = 0; Skipped = 0; JournalFailed = $false; Reboot = $false; ReportPath = 'x'; ReportNote = '' } }
+        [void](Invoke-PlCliApply -Items @($it) -Label 't')
+        $script:Out -join "`n" | Should -Not -Match $esc
+        foreach ($c in @('A', 'L', 'B', 'C', 'S', 'M', 'V')) { $script:Out -join "`n" | Should -BeLike ('*' + $c + '<U+001B>*') }
+    }
+}

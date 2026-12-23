@@ -339,18 +339,23 @@ Describe 'R-46: profile mode precedence holds over settings that already pass' {
 Describe 'Performance changes keep behavior (1.3.1)' {
     BeforeAll { Initialize-PlState }
     It 'reads the journal tail from the end with the same answer as reading every line' {
-        $h1 = 'a' * 64; $h2 = 'b' * 64; $z = '0' * 64
+        # The hash of a line has to fit its text: a last line whose hash does not is one that was cut short.
+        $z = '0' * 64
+        $hash = { param($pad) Get-PlSha256Hex -Text ($z + '{"t":"' + $pad + '"}') }
         $line = { param($h, $pad) '{"hash":"' + $h + '","prev":"' + $z + '","entry":{"t":"' + $pad + '"}}' }
+        $h1 = & $hash ''; $h2 = & $hash 'b'; $long = 'x' * 50000; $h3 = & $hash $long
         $cases = @(
             @{ Text = ''; Want = $z }
             @{ Text = " `n`t`r`n"; Want = $z }
             @{ Text = (& $line $h1 ''); Want = $h1 }
             @{ Text = ([char]0xFEFF + (& $line $h1 '') + "`n"); Want = $h1 }
-            @{ Text = ((& $line $h1 '') + "`r`n" + (& $line $h2 '') + "`r`n`r`n  `n"); Want = $h2 }
-            @{ Text = ((& $line $h1 '') + "`n" + (& $line $h2 ('x' * 50000)) + "`n"); Want = $h2 }
+            @{ Text = ((& $line $h1 '') + "`r`n" + (& $line $h2 'b') + "`r`n`r`n  `n"); Want = $h2 }
+            @{ Text = ((& $line $h1 '') + "`n" + (& $line $h3 $long) + "`n"); Want = $h3 }
             @{ Text = ((& $line $h1 '') + "`n" + ' ' * 30000 + "`n"); Want = $h1 }
             @{ Text = ((& $line $h1 '') + "`n" + 'not a journal line'); Want = $null }
-            @{ Text = ('   ' + (& $line $h2 '') + "`n"); Want = $h2 }
+            @{ Text = ('   ' + (& $line $h2 'b') + "`n"); Want = $h2 }
+            @{ Text = ((& $line $h1 '') + "`n" + (& $line $h1 'b') + "`n"); Want = $null }
+            @{ Text = ((& $line $h1 '') + "`n" + (& $line $h2 'b').Substring(0, 150)); Want = $null }
         )
         $i = 0
         foreach ($c in $cases) {

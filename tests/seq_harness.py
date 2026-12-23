@@ -118,8 +118,12 @@ class Engine:
                         continue
                 elif ch.state_equal(t, before, desired):
                     continue
-                items.append({'Key': k, 'Target': t, 'CheckId': cid, 'Action': action, 'Before': before, 'After': desired,
-                              'Include': True, 'CanApply': True, 'Note': '', 'Class': 'PLAIN'})
+                it = {'Key': k, 'Target': t, 'CheckId': cid, 'Action': action, 'Before': before, 'After': desired,
+                      'Include': True, 'CanApply': True, 'Note': '', 'Class': 'PLAIN'}
+                if mode != 'Recommended' and passes(t, before) and not passes(t, desired):
+                    # Asked for by the user, so it stays ticked, and says that it lowers protection.
+                    it.update(Note='LOWERS PROTECTION: ', Class='LOWERS')
+                items.append(it)
         return items
 
     # ---- Invoke-PlPlan
@@ -199,8 +203,9 @@ class Engine:
                 skip = 'Already in this state'
             if skip:
                 it.update(CanApply=False, Include=False, Note=skip, Class='SKIP')
-            elif passes(t, before) and not passes(t, desired):
-                # Get-PlWeakeningNote: a catalog setting that passes now and would not afterwards.
+            elif not passes(t, desired) and (passes(t, before) or not own):
+                # Get-PlWeakeningNote: a catalog setting that passes now and would not afterwards; from a change
+                # file any setting that would not pass afterwards.
                 if own and self.variant != 'own-unticked':
                     it.update(Note='LOWERS PROTECTION: ', Class='LOWERS')
                 else:

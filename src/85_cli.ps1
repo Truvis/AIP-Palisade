@@ -30,7 +30,8 @@ function Write-PlCliError {
         Error text.
     #>
     param([string]$Message)
-    $Host.UI.WriteErrorLine('Palisade: ' + $Message)
+    # An error can quote a name from a profile, a change file or the system.
+    $Host.UI.WriteErrorLine('Palisade: ' + (ConvertTo-PlVisibleText -Text $Message -KeepLines))
 }
 
 function ConvertTo-PlPsLiteral {
@@ -238,12 +239,12 @@ function Write-PlPlanPreview {
         if (-not $it.Reversible) { $flags += 'not reversible' }
         if ([string]$it.Impact -and [string]$it.Impact -ne 'None') { $flags += ('impact ' + [string]$it.Impact) }
         $f = ''; if ($flags.Count) { $f = '  (' + ($flags -join ', ') + ')' }
-        Write-Host ('{0} {1,-22} {2}' -f $box, [string]$it.CheckId, [string]$it.Location)
-        Write-Host ('      {0} -> {1}{2}' -f [string]$it.BeforeText, [string]$it.AfterText, $f)
+        Write-Host (ConvertTo-PlVisibleText -Text ('{0} {1,-22} {2}' -f $box, [string]$it.CheckId, [string]$it.Location))
+        Write-Host (ConvertTo-PlVisibleText -Text ('      {0} -> {1}{2}' -f [string]$it.BeforeText, [string]$it.AfterText, $f) -KeepLines)
         if ($it.Note) { Write-Host ('      Note: ' + (ConvertTo-PlVisibleText -Text ([string]$it.Note))) }
         if ($it.Include -and $it.SideEffects -and -not $shown.ContainsKey([string]$it.CheckId)) {
             $shown[[string]$it.CheckId] = $true
-            Write-Host ('      Side effects: ' + [string]$it.SideEffects)
+            Write-Host ('      Side effects: ' + (ConvertTo-PlVisibleText -Text ([string]$it.SideEffects)))
         }
     }
 }
@@ -397,7 +398,9 @@ function Invoke-PlCliList {
     param([switch]$Profiles, [switch]$Toggles)
     if ($Profiles) {
         foreach ($p in @(Get-PlProfiles)) {
-            [pscustomobject]@{ Id = $p.Id; Name = $p.Name; Checks = $p.CheckCount; Source = $p.Source; Valid = $p.Valid; Description = $p.Description; Errors = (@($p.Errors) -join ' ') }
+            # A profile file can come from somebody else: hidden characters in its texts are written out.
+            $see = { param($x) ConvertTo-PlVisibleText -Text ([string]$x) }
+            [pscustomobject]@{ Id = (& $see $p.Id); Name = (& $see $p.Name); Checks = $p.CheckCount; Source = (& $see $p.Source); Valid = $p.Valid; Description = (& $see $p.Description); Errors = (& $see (@($p.Errors) -join ' ')) }
         }
     }
     if ($Toggles) {
@@ -463,8 +466,8 @@ function New-PlCliPlan {
     if (& $g 'Profile') {
         $rec = Find-PlProfile -Name ([string](& $g 'Profile'))
         if (-not $rec.Valid) { throw ("Profile '{0}' cannot be used: {1}" -f $rec.Name, (@($rec.Errors) -join ' ')) }
-        if ($rec.Caution) { Write-Warning ([string]$rec.Caution) }
-        Write-Host ('Profile {0} ({1}): {2} checks. {3}' -f $rec.Name, $rec.Source, $rec.CheckCount, $rec.Description)
+        if ($rec.Caution) { Write-Warning (ConvertTo-PlVisibleText -Text ([string]$rec.Caution)) }
+        Write-Host (ConvertTo-PlVisibleText -Text ('Profile {0} ({1}): {2} checks. {3}' -f $rec.Name, $rec.Source, $rec.CheckCount, $rec.Description))
         return @{ Items = @(New-PlProfilePlan -Profile $rec); Title = ('Profile: ' + $rec.Name); Label = ($rec.Name + ' profile') }
     }
     if (& $g 'Check') {
@@ -520,8 +523,8 @@ function Invoke-PlCliApply {
     param([object[]]$Items, [string]$Label, [switch]$RestorePoint)
     $sum = Invoke-PlPlan -Items $Items -RestorePoint:$RestorePoint -Label $Label
     foreach ($it in @($Items | Where-Object { $_.Include })) {
-        Write-Host ('  {0,-13} {1,-22} {2}: {3}' -f [string]$it.Status, [string]$it.CheckId, [string]$it.Location, [string]$it.VerifiedText)
-        if ([string]$it.Message) { Write-Host ('                ' + [string]$it.Message) }
+        Write-Host (ConvertTo-PlVisibleText -Text ('  {0,-13} {1,-22} {2}: {3}' -f [string]$it.Status, [string]$it.CheckId, [string]$it.Location, [string]$it.VerifiedText) -KeepLines)
+        if ([string]$it.Message) { Write-Host ('                ' + (ConvertTo-PlVisibleText -Text ([string]$it.Message) -KeepLines)) }
     }
     Write-Host ('Applied {0}, not effective {1}, failed {2}, already set {3}, skipped {4} (batch {5}).' -f $sum.Applied, $sum.NotEffective, $sum.Failed, $sum.NoChange, $sum.Skipped, $sum.Batch)
     if ($sum.ReportPath) { Write-Host ('Change report: ' + $sum.ReportPath) }
