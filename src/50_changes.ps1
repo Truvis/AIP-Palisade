@@ -1173,13 +1173,24 @@ function Test-PlOwnJournal {
     catch { return $false }
 }
 
+function Test-PlEntryWithoutEffect {
+    <#
+    .SYNOPSIS
+        Returns $true for a journal entry of a change that failed and left the setting as it was.
+    .PARAMETER Entry
+        The entry of a journal record.
+    #>
+    param($Entry)
+    return ([string](Get-PlField $Entry 'result' '') -eq 'Failed' -and -not [bool](Get-PlField $Entry 'changed' $false))
+}
+
 function New-PlPlanFromJournal {
     <#
     .SYNOPSIS
         Plans a restore (back to the before values) or a replay (the after values again) of journal entries.
     .DESCRIPTION
-        Restore: return each target to the BEFORE state of the earliest selected entry. Replay: apply the
-        AFTER state of the latest selected entry. Rows that would lower protection keep a warning; they start
+        Restore: return each target to the BEFORE state of the earliest selected entry that changed it. Replay:
+        apply the AFTER state of the latest selected entry. Rows that would lower protection keep a warning; they start
         ticked for trusted entries of this computer's own journal (SourceFile empty or the journal itself) and
         unticked for a change file.
     .PARAMETER Records
@@ -1209,7 +1220,11 @@ function New-PlPlanFromJournal {
         # 1.28.0: a per-user setting is a setting of each user it was changed for, so each keeps its own entry.
         $us = [string](Get-PlField $r.Entry 'userSid' '')
         if ($us) { $k += '|' + $us.ToUpperInvariant() }
-        if ($Mode -eq 'Restore') { if (-not $byKey.Contains($k)) { $byKey[$k] = $r } }
+        if ($Mode -eq 'Restore') {
+            # An attempt that failed and changed nothing has nothing to restore, so it gives way to the first entry
+            # that did change the setting. It stays when there is no other, and its row says why.
+            if (-not $byKey.Contains($k) -or ((Test-PlEntryWithoutEffect -Entry $byKey[$k].Entry) -and -not (Test-PlEntryWithoutEffect -Entry $r.Entry))) { $byKey[$k] = $r }
+        }
         else { $byKey[$k] = $r }
     }
     $fileName = ''
@@ -1271,7 +1286,6 @@ function New-PlPlanFromJournal {
         $item.EntryId = [string]$e.id
         $item.Trusted = [bool]$r.Trusted
         $kind = [string](Get-PlField $t 'kind')
-        $res = [string](Get-PlField $e 'result' '')
         # An intact entry of this computer's own journal: what Palisade itself recorded here.
         $ownEntry = ($own -and [bool]$r.Trusted -and [string]::Equals([string](Get-PlField $e 'computer' ''), [string](Get-PlOsInfo).ComputerName, [StringComparison]::OrdinalIgnoreCase))
         $skip = ''
@@ -1290,7 +1304,7 @@ function New-PlPlanFromJournal {
             $skip = ('A per-user setting of {0}. Run Palisade elevated to change the settings of another person' -f (Get-PlSidAccountName -Sid $tus))
         }
         elseif ($Mode -eq 'Restore' -and -not [bool](Get-PlField $e 'reversible' $true)) { $skip = 'Original change is not reversible' }
-        elseif ($Mode -eq 'Restore' -and $res -eq 'Failed' -and -not [bool](Get-PlField $e 'changed' $false)) { $skip = 'Original change failed; nothing to restore' }
+        elseif ($Mode -eq 'Restore' -and (Test-PlEntryWithoutEffect -Entry $e)) { $skip = 'Original change failed; nothing to restore' }
         elseif ([string](Get-PlField $desired 'Data') -eq '<redacted>') { $skip = 'Value was redacted in the journal' }
         elseif (($kind -in @('Service', 'Task', 'FwRule', 'LocalUser', 'Feature')) -and -not [bool](Get-PlField $desired 'Exists' $true)) { $skip = "Palisade cannot create or delete a $kind" }
         elseif (($script:PlScalarKinds -contains $kind) -and -not [bool](Get-PlField $desired 'Exists' $true)) { $skip = "The recorded state is 'not set', which Palisade cannot write back for a $kind setting; use Default or set it manually" }
@@ -1420,13 +1434,61 @@ function Set-PlApplyOrder {
     $Items[$rst] = $swap
 }
 
+function Write-PlBatchReport {
+    <#
+    .SYNOPSIS
+        Writes the report (HTML), the table (CSV) and the change file (JSONL) of a batch that was just applied.
+    .DESCRIPTION
+        Each file is written on its own, so one that cannot be written does not cost the others. Sets ReportPath,
+        SlicePath and ReportNote of the summary. ReportNote stays empty when all three were written.
+    .PARAMETER Summary
+        The summary object of Invoke-PlPlan, with its Records.
+    .PARAMETER Label
+        Name of the batch, used in the title of the report.
+    #>
+    param($Summary, [string]$Label)
+    if (@($Summary.Records).Count -eq 0) {
+        # Only NoChange and Skipped rows: nothing was written to the PC, and nothing to the journal.
+        $why = 'nothing was changed; the result of each row says why.'
+        if ($Summary.NoChange -gt 0 -and ($Summary.NoChange -eq $Summary.Total)) { $why = 'every selected setting already had the requested value, so nothing had to be changed.' }
+        $Summary.ReportNote = 'There is no change report for this batch: ' + $why
+        return
+    }
+    $lost = New-Object System.Collections.Generic.List[string]
+    if (-not $script:Pl.ReportDir) { $lost.Add('the change report, because this session has no folder for reports') }
+    else {
+        $base = Join-Path $script:Pl.ReportDir ('changes-' + (Get-Date -Format 'yyyyMMdd-HHmmss') + '-' + ([string]$Summary.Batch).Substring(0, 8))
+        try {
+            New-PlChangeReport -Records $Summary.Records -Path ($base + '.html') -Title ($Label + ' - change report')
+            $Summary.ReportPath = $base + '.html'
+        }
+        catch { $lost.Add('the change report ' + $base + '.html (' + $_.Exception.GetBaseException().Message + ')') }
+        try { Export-PlChangeCsv -Records $Summary.Records -Path ($base + '.csv') }
+        catch { $lost.Add('the table ' + $base + '.csv (' + $_.Exception.GetBaseException().Message + ')') }
+        try {
+            Export-PlJournalSlice -Records $Summary.Records -Path ($base + '.jsonl')
+            $Summary.SlicePath = $base + '.jsonl'
+        }
+        catch { $lost.Add('the change file ' + $base + '.jsonl (' + $_.Exception.GetBaseException().Message + ')') }
+    }
+    if ($lost.Count -eq 0) { return }
+    $Summary.ReportNote = 'Palisade could not write ' + ($lost -join ', and ') + '.'
+    if (-not $Summary.JournalFailed) { $Summary.ReportNote += ' The changes themselves are in the change journal.' }
+    # The command line prints the note itself; a warning in the log would show it there a second time.
+    $lvl = 'Info'; if ($null -ne $script:Pl.Sync) { $lvl = 'Warn' }
+    Write-PlLog $Summary.ReportNote $lvl
+}
+
 function Invoke-PlPlan {
     <#
     .SYNOPSIS
         Applies the selected plan items, verifies each by reading it back and journals every attempt.
     .DESCRIPTION
         Applies included plan items, verifies each by reading it back, journals every attempt and writes a
-        per-batch change report. Returns a summary object.
+        per-batch change report. Returns a summary object. Its ReportNote is empty when the report, the table and
+        the change file of the batch were all written, and otherwise says in one sentence why not. The window
+        stops a batch between two changes by setting StopApply in $script:Pl.Sync: what is left is Skipped, and
+        the journal, the report and the summary are written as for any batch.
     .PARAMETER Items
         Plan items; only those with Include set are applied.
     .PARAMETER RestorePoint
@@ -1442,7 +1504,7 @@ function Invoke-PlPlan {
     if (-not $script:Pl.IsAdmin) { throw 'Applying changes requires an elevated Palisade session.' }
     $ticked = @($Items | Where-Object { $_.Include })
     $batch = [guid]::NewGuid().ToString()
-    $summary = [pscustomobject]@{ Batch = $batch; Total = $ticked.Count; Applied = 0; NotEffective = 0; Failed = 0; NoChange = 0; Skipped = 0; JournalFailed = $false; Reboot = $false; ReportPath = ''; SlicePath = ''; Records = @() }
+    $summary = [pscustomobject]@{ Batch = $batch; Total = $ticked.Count; Applied = 0; NotEffective = 0; Failed = 0; NoChange = 0; Skipped = 0; JournalFailed = $false; Reboot = $false; ReportPath = ''; SlicePath = ''; ReportNote = ''; Records = @() }
     # Enforced here, not only in the review window and the command line: an item the plan ruled out (a redacted
     # value, an allowlist or integrity failure without an override) is never applied, however it got ticked.
     $todo = New-Object System.Collections.Generic.List[object]
@@ -1454,7 +1516,10 @@ function Invoke-PlPlan {
         Write-PlLog ('Not applied (ruled out by the plan): {0} | {1}' -f $it.Location, $it.Note) 'Warn'
         Send-PlMessage -Type 'ApplyResult' -Data $it
     }
-    if ($todo.Count -eq 0) { return $summary }
+    if ($todo.Count -eq 0) {
+        $summary.ReportNote = 'There is no change report for this batch: nothing was selected that could be applied, so nothing was changed.'
+        return $summary
+    }
     Set-PlApplyOrder -Items $todo
     try { Test-PlJournalWritable }
     catch { throw ('The change journal cannot be written, so nothing was changed: ' + $_.Exception.Message) }
@@ -1466,14 +1531,37 @@ function Invoke-PlPlan {
     $os = Get-PlOsInfo
     $user = [Environment]::UserDomainName + '\' + [Environment]::UserName
     $records = New-Object System.Collections.Generic.List[object]
+    $featuresWere = $null
     $i = 0
     foreach ($it in $todo) {
+        # Closing the window ends the batch here, between two changes. Stopping the task instead could end it after a
+        # setting was written and before its journal entry was.
+        if ($null -ne $script:Pl.Sync -and $true -eq $script:Pl.Sync['StopApply']) {
+            foreach ($rest in @($todo | Select-Object -Skip $i)) {
+                $rest.Status = 'Skipped'
+                $rest.Message = 'Not applied: Palisade was closed before this change was made.'
+                $summary.Skipped++
+                Send-PlMessage -Type 'ApplyResult' -Data $rest
+            }
+            Write-PlLog ('The batch was stopped before change {0} of {1}, as Palisade was closed.' -f ($i + 1), $todo.Count) 'Warn'
+            break
+        }
         $i++
         Send-PlMessage -Type 'Progress' -Data @{ Done = $i; Total = $todo.Count; Text = ('Applying {0} of {1}: {2}' -f $i, $todo.Count, $it.Location) }
         $t = $it.Target
         $kind = [string]$it.Kind
         $before = $null; $after = $null; $result = 'Failed'; $msg = ''
         try { $before = Get-PlTargetState $t } catch { $msg = 'Could not read current state: ' + $_.Exception.Message }
+        # Windows can switch a feature together with another one. A feature that is in the requested state only since
+        # this batch changed another feature is a change of this batch: without an entry of its own in the journal,
+        # a restore of the batch left it as it was. What it was before the batch is what the entry records.
+        $withOther = $false
+        if ($kind -eq 'Feature' -and $null -ne $before -and $null -ne $featuresWere) {
+            $had = $featuresWere[[string]$it.Key]
+            if ($null -ne $had -and (Test-PlStateEqual -Target $t -A $before -B $it.After) -and -not (Test-PlStateEqual -Target $t -A $had -B $it.After)) {
+                $withOther = $true; $after = $before; $before = $had
+            }
+        }
         # A review can stay open for minutes, and a command-line run waits at its confirmation. The journal gets
         # what is there now (before, and now its text too), and the result says that it differs from the plan.
         $drift = ''
@@ -1501,9 +1589,16 @@ function Invoke-PlPlan {
         if ($null -ne $before -and (Test-PlStateEqual -Target $t -A $before -B $it.After)) {
             $result = 'NoChange'; $after = $before; $msg = 'Already in the requested state'
         }
+        elseif ($withOther) { $result = 'Applied'; $msg = 'Windows made this change together with that of another feature in this batch.' }
         elseif ($null -ne $before) {
+            if ($kind -eq 'Feature' -and $null -eq $featuresWere) {
+                $featuresWere = @{}
+                foreach ($f in $todo) { if ([string]$f.Kind -eq 'Feature') { try { $featuresWere[[string]$f.Key] = Get-PlTargetState $f.Target } catch { } } }
+            }
+            $written = $false
             try {
                 Set-PlTargetState -Target $t -Desired $it.After
+                $written = $true
                 Clear-PlCache -Kind $kind
                 $after = Get-PlTargetState $t
                 if (Test-PlStateEqual -Target $t -A $after -B $it.After) {
@@ -1519,6 +1614,7 @@ function Invoke-PlPlan {
             }
             catch {
                 $result = 'Failed'; $msg = $_.Exception.Message
+                if ($written) { $msg = 'Windows accepted the change, but the setting could not be read back: ' + $msg }
                 $root = $_.Exception.GetBaseException()
                 if ($kind -eq 'Registry' -and ($root -is [System.Security.SecurityException] -or $root -is [System.UnauthorizedAccessException])) {
                     $why = Get-PlRegRefusedHint -Path ([string](Get-PlField $t 'path'))
@@ -1552,7 +1648,9 @@ function Invoke-PlPlan {
             Send-PlMessage -Type 'ApplyResult' -Data $it
             continue
         }
-        $changed = $false
+        # A setting that could not be read back may have been written. It counts as changed, so that a restore offers
+        # it; if it was not written after all, the restore finds it in that state already and does nothing.
+        $changed = ($null -ne $before)
         if ($null -ne $before -and $null -ne $after) { $changed = -not (Test-PlStateEqual -Target $t -A $after -B $before) }
         $entry = [ordered]@{
             v            = 1
@@ -1598,6 +1696,9 @@ function Invoke-PlPlan {
         catch {
             $it.Message = ($it.Message + ' JOURNAL WRITE FAILED: ' + $_.Exception.Message).Trim()
             Write-PlLog ('Journal write failed for ' + $it.Location + ': ' + $_.Exception.Message + ' The batch stops here so that no change goes unrecorded.') 'Error'
+            # The report and the change file are then the only record of this change, so it is in them, and says so.
+            $entry['message'] = ('NOT IN THE CHANGE JOURNAL, only in this report and its change file. ' + $it.Message).Trim()
+            $records.Add([pscustomobject]@{ Line = 0; Trusted = $true; Entry = [pscustomobject]$entry; Hash = '' })
             $journalFailed = $true
             $summary.JournalFailed = $true
         }
@@ -1618,18 +1719,7 @@ function Invoke-PlPlan {
         }
     }
     $summary.Records = $records.ToArray()
-    if ($records.Count -gt 0 -and $script:Pl.ReportDir) {
-        $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
-        $base = Join-Path $script:Pl.ReportDir ('changes-' + $stamp + '-' + $batch.Substring(0, 8))
-        try {
-            New-PlChangeReport -Records $summary.Records -Path ($base + '.html') -Title ($Label + ' - change report')
-            Export-PlChangeCsv -Records $summary.Records -Path ($base + '.csv')
-            Export-PlJournalSlice -Records $summary.Records -Path ($base + '.jsonl')
-            $summary.ReportPath = $base + '.html'
-            $summary.SlicePath = $base + '.jsonl'
-        }
-        catch { Write-PlLog ('Change report failed: ' + $_.Exception.Message) 'Warn' }
-    }
+    Write-PlBatchReport -Summary $summary -Label $Label
     Write-PlLog ('Batch {0}: {1} applied, {2} not effective, {3} failed, {4} already compliant, {5} skipped.' -f $batch.Substring(0, 8), $summary.Applied, $summary.NotEffective, $summary.Failed, $summary.NoChange, $summary.Skipped)
     return $summary
 }

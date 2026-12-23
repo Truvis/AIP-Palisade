@@ -525,6 +525,8 @@ function Invoke-PlCliApply {
     }
     Write-Host ('Applied {0}, not effective {1}, failed {2}, already set {3}, skipped {4} (batch {5}).' -f $sum.Applied, $sum.NotEffective, $sum.Failed, $sum.NoChange, $sum.Skipped, $sum.Batch)
     if ($sum.ReportPath) { Write-Host ('Change report: ' + $sum.ReportPath) }
+    $why = [string](Get-PlField $sum 'ReportNote' '')
+    if ($why) { Write-Host $why }
     if ($sum.Reboot) { Write-Warning 'Restart Windows to finish some of these changes.' }
     if ($sum.JournalFailed) { Write-PlCliError 'The change journal could not be written; the batch stopped at that change.' }
     if ($sum.Failed -gt 0 -or $sum.NotEffective -gt 0 -or $sum.Skipped -gt 0 -or $sum.JournalFailed) { return 2 }

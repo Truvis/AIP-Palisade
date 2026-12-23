@@ -984,3 +984,193 @@ Describe 'Dates under a culture with a calendar of its own' {
         finally { $thread.CurrentCulture = $was }
     }
 }
+
+# The blocks below follow one batch, or one journal, through the change engine. Settings live in $script:World, a
+# table from the target key to its state, which the mocks of the two provider functions read and write.
+Describe 'The report of a batch of changes' {
+    BeforeAll {
+        function script:Reset-ChangeWorld {
+            Initialize-PlState
+            $script:Pl.IsAdmin = $true
+            $dir = Join-Path $TestDrive ([guid]::NewGuid().ToString('N'))
+            [void](New-Item -ItemType Directory -Path $dir)
+            $script:Pl.JournalPath = Join-Path $dir 'changes.jsonl'
+            $script:Pl.ReportDir = $dir
+            $script:World = @{}
+        }
+        function script:New-ChangeItem {
+            <# A planned change of one registry value from 0 to 1. #>
+            param([string]$Name)
+            $t = [pscustomobject]@{ kind = 'Registry'; path = 'HKLM\SOFTWARE\Test'; name = $Name; type = 'DWord' }
+            $script:World[(Get-PlTargetKey $t)] = [pscustomobject]@{ Exists = $true; KeyExists = $true; Type = 'DWord'; Data = 0 }
+            return (New-PlPlanItem -Target $t -Before $script:World[(Get-PlTargetKey $t)] -Desired ([pscustomobject]@{ Exists = $true; Type = 'DWord'; Data = 1 }) -Action 'Harden' -CheckId 'X' -Title $Name)
+        }
+    }
+    BeforeEach {
+        Reset-ChangeWorld
+        Mock Get-PlTargetState { $script:World[(Get-PlTargetKey $Target)] }
+        Mock Set-PlTargetState { $script:World[(Get-PlTargetKey $Target)] = [pscustomobject]@{ Exists = $true; KeyExists = $true; Type = 'DWord'; Data = $Desired.Data } }
+        Mock Write-Warning { return }
+    }
+    It 'writes three files and leaves the note empty' {
+        $s = Invoke-PlPlan -Items @((New-ChangeItem 'a')) -Label 't'
+        $s.ReportNote | Should -BeExactly ''
+        foreach ($f in @($s.ReportPath, $s.SlicePath, [System.IO.Path]::ChangeExtension($s.ReportPath, '.csv'))) { [System.IO.File]::Exists($f) | Should -BeTrue -Because $f }
+    }
+    It 'says why there is none when nothing had to be written, or nothing could be applied' {
+        $a = New-ChangeItem 'a'
+        $script:World[$a.Key] = [pscustomobject]@{ Exists = $true; KeyExists = $true; Type = 'DWord'; Data = 1 }
+        $s = Invoke-PlPlan -Items @($a) -Label 't'
+        $s.ReportPath | Should -BeExactly ''
+        $s.ReportNote | Should -BeLike 'There is no change report for this batch: every selected setting already had the requested value*'
+        $b = New-ChangeItem 'b'
+        $b.CanApply = $false
+        (Invoke-PlPlan -Items @($b) -Label 't').ReportNote | Should -BeLike 'There is no change report for this batch: nothing was selected that could be applied*'
+        $script:World[$a.Key] = [pscustomobject]@{ Exists = $true; KeyExists = $true; Type = 'DWord'; Data = 1 }
+        (Invoke-PlPlan -Items @($a, $b) -Label 't').ReportNote | Should -BeLike '*the result of each row says why.'
+    }
+    It 'writes the other two files when <Lost> cannot be written, and names the one that is missing' -ForEach @(
+        @{ Lost = 'New-PlChangeReport'; Says = '*the change report *.html (disk full)*'; Html = $false; Slice = $true }
+        @{ Lost = 'Export-PlChangeCsv'; Says = '*the table *.csv (disk full)*'; Html = $true; Slice = $true }
+        @{ Lost = 'Export-PlJournalSlice'; Says = '*the change file *.jsonl (disk full)*'; Html = $true; Slice = $false }
+    ) {
+        Mock $Lost { throw 'disk full' }
+        $s = Invoke-PlPlan -Items @((New-ChangeItem 'a')) -Label 't'
+        $s.ReportNote | Should -BeLike $Says
+        $s.ReportNote | Should -BeLike 'Palisade could not write *The changes themselves are in the change journal.'
+        [bool]$s.ReportPath | Should -Be $Html
+        [bool]$s.SlicePath | Should -Be $Slice
+        @(Get-ChildItem -LiteralPath $script:Pl.ReportDir -Filter 'changes-*').Count | Should -Be 2
+        $s.Applied | Should -Be 1
+    }
+    It 'says so in a session without a folder for reports' {
+        $script:Pl.ReportDir = ''
+        (Invoke-PlPlan -Items @((New-ChangeItem 'a')) -Label 't').ReportNote | Should -BeLike 'Palisade could not write the change report, because this session has no folder for reports.*'
+    }
+    It 'keeps a change in the report when its journal entry could not be written, and says that it is not in the journal' {
+        Mock Add-PlJournalEntry { throw 'disk full' }
+        $s = Invoke-PlPlan -Items @((New-ChangeItem 'a'), (New-ChangeItem 'b')) -Label 't'
+        $s.JournalFailed | Should -BeTrue
+        $s.Skipped | Should -Be 1
+        @($s.Records).Count | Should -Be 1
+        $s.ReportPath | Should -Not -BeNullOrEmpty
+        [System.IO.File]::ReadAllText($s.ReportPath) | Should -Match 'NOT IN THE CHANGE JOURNAL.*JOURNAL WRITE FAILED: disk full'
+        @((Read-PlJournal -Path $s.SlicePath).Records).Count | Should -Be 1
+    }
+    It 'stops between two changes when the window closes, and still writes the journal, the report and the summary' {
+        $items = @((New-ChangeItem 'a'), (New-ChangeItem 'b'), (New-ChangeItem 'c'))
+        $script:Pl.Sync = [hashtable]::Synchronized(@{ Queue = (New-Object System.Collections.Queue) })
+        Mock Set-PlTargetState { $script:World[(Get-PlTargetKey $Target)] = [pscustomobject]@{ Exists = $true; KeyExists = $true; Type = 'DWord'; Data = 1 }; $script:Pl.Sync['StopApply'] = $true }
+        $s = Invoke-PlPlan -Items $items -Label 't'
+        $s.Applied | Should -Be 1
+        $s.Skipped | Should -Be 2
+        $s.ReportPath | Should -Not -BeNullOrEmpty
+        ($items | ForEach-Object { $_.Status }) -join ',' | Should -BeExactly 'Applied,Skipped,Skipped'
+        $items[2].Message | Should -BeExactly 'Not applied: Palisade was closed before this change was made.'
+        (Read-PlJournal -Path $script:Pl.JournalPath).Count | Should -Be 1
+        $script:World[$items[1].Key].Data | Should -Be 0
+    }
+    It 'prints the note on the command line' {
+        Mock Invoke-PlPlan { [pscustomobject]@{ Batch = 'b'; Applied = 0; NotEffective = 0; Failed = 0; NoChange = 1; Skipped = 0; JournalFailed = $false; Reboot = $false; ReportPath = ''; ReportNote = 'no report, because' } }
+        Mock Write-Host { return }
+        Invoke-PlCliApply -Items @() -Label 't' | Should -Be 0
+        Should -Invoke Write-Host -ParameterFilter { $Object -eq 'no report, because' } -Times 1 -Exactly
+    }
+}
+
+Describe 'What a restore finds in the journal' {
+    BeforeAll {
+        $script:Llmnr = Get-TestTarget -Id 'NET-LLMNR'
+        function script:Reset-RestoreWorld {
+            Initialize-PlState
+            $script:Pl.IsAdmin = $true
+            $dir = Join-Path $TestDrive ([guid]::NewGuid().ToString('N'))
+            [void](New-Item -ItemType Directory -Path $dir)
+            $script:Pl.JournalPath = Join-Path $dir 'changes.jsonl'
+            $script:Pl.ReportDir = $dir
+            $script:World = @{}
+        }
+        function script:New-DWord { param($Data) [pscustomobject]@{ Exists = $true; KeyExists = $true; Type = 'DWord'; Data = $Data } }
+        function script:New-LlmnrRecord {
+            <# A journal record of one change of NET-LLMNR; values are numbers. #>
+            param([int]$Line, [string]$Time, [string]$Result, [bool]$Changed, $Before, $After)
+            $e = [ordered]@{
+                id = ('{0:d8}-x' -f $Line); batch = ('batch-{0}' -f $Line); time = $Time; computer = (Get-PlOsInfo).ComputerName; action = 'Harden'; checkId = 'NET-LLMNR'
+                key = (Get-PlTargetKey $script:Llmnr); target = $script:Llmnr; before = (New-DWord $Before); after = (New-DWord $After); result = $Result; changed = $Changed; reversible = $true
+            }
+            return [pscustomobject]@{ Line = $Line; Trusted = $true; Entry = [pscustomobject]$e; Hash = '' }
+        }
+        function script:Get-JournalRecords { return @((Read-PlJournal -Path $script:Pl.JournalPath).Records) }
+    }
+    BeforeEach {
+        Reset-RestoreWorld
+        Mock Test-PlTrustedOwner { $true }
+        Mock Write-Warning { return }
+        Mock Get-PlTargetState { $script:World[(Get-PlTargetKey $Target)] }
+        Mock Set-PlTargetState { $script:World[(Get-PlTargetKey $Target)] = $Desired }
+    }
+    It 'passes over a failed attempt that changed nothing and takes the first entry that changed the setting' {
+        $script:World[(Get-PlTargetKey $script:Llmnr)] = New-DWord 0
+        $failed = New-LlmnrRecord 1 '2026-01-01T00:00:01Z' 'Failed' $false 7 0
+        $done = New-LlmnrRecord 2 '2026-01-01T00:00:02Z' 'Applied' $true 1 0
+        $later = New-LlmnrRecord 3 '2026-01-01T00:00:03Z' 'Applied' $true 5 0
+        $p = @(New-PlPlanFromJournal -Records @($failed, $done, $later) -Mode Restore)
+        $p.Count | Should -Be 1
+        $p[0].CanApply | Should -BeTrue -Because $p[0].Note
+        $p[0].After.Data | Should -Be 1
+        $q = @(New-PlPlanFromJournal -Records @($failed) -Mode Restore)
+        $q[0].CanApply | Should -BeFalse
+        $q[0].Note | Should -BeExactly 'Original change failed; nothing to restore'
+    }
+    It 'offers a change that was written and could not be read back' {
+        $k = Get-PlTargetKey $script:Llmnr
+        $script:World[$k] = New-DWord 1
+        $script:Unreadable = $false
+        Mock Get-PlTargetState { if ($script:Unreadable) { throw 'locked' }; $script:World[(Get-PlTargetKey $Target)] }
+        Mock Set-PlTargetState { $script:World[(Get-PlTargetKey $Target)] = $Desired; $script:Unreadable = $true }
+        $s = Invoke-PlPlan -Items @(New-PlPlan -CheckIds @('NET-LLMNR') -Mode Recommended) -Label 't'
+        $s.Failed | Should -Be 1
+        $e = (Get-JournalRecords)[0].Entry
+        $e.changed | Should -BeTrue
+        $e.message | Should -BeLike 'Windows accepted the change, but the setting could not be read back: locked*'
+        $script:Unreadable = $false
+        $r = @(New-PlPlanFromJournal -Records (Get-JournalRecords) -Mode Restore)
+        $r[0].CanApply | Should -BeTrue -Because $r[0].Note
+        $r[0].After.Data | Should -Be 1
+    }
+    It 'records a feature that Windows switched off together with another one, and restores both' {
+        $names = @('MicrosoftWindowsPowerShellV2Root', 'MicrosoftWindowsPowerShellV2')
+        foreach ($n in $names) { $script:World['Feature|' + $n.ToUpperInvariant()] = [pscustomobject]@{ Exists = $true; State = 'Enabled' } }
+        Mock Get-PlTargetState { $script:World['Feature|' + ([string]$Target.name).ToUpperInvariant()] }
+        # As Windows does it: the parent takes its child with it when it goes, and comes back alone (Enable -All enables parents only).
+        Mock Set-PlTargetState {
+            $script:World['Feature|' + ([string]$Target.name).ToUpperInvariant()] = [pscustomobject]@{ Exists = $true; State = $Desired.State }
+            if ($Target.name -eq 'MicrosoftWindowsPowerShellV2Root' -and $Desired.State -ne 'Enabled') { $script:World['Feature|MICROSOFTWINDOWSPOWERSHELLV2'] = [pscustomobject]@{ Exists = $true; State = 'Disabled' } }
+        }
+        Mock Test-PlApplies { [pscustomobject]@{ Applies = $true; Reason = '' } }
+        $plan = @(New-PlPlan -CheckIds @('EXEC-PSV2') -Mode Recommended)
+        $plan.Count | Should -Be 2
+        $s = Invoke-PlPlan -Items $plan -Label 't'
+        $s.Applied | Should -Be 2
+        $s.NoChange | Should -Be 0
+        $e = (Get-JournalRecords)[1].Entry
+        $e.before.State | Should -BeExactly 'Enabled'
+        $e.verified.State | Should -BeExactly 'Disabled'
+        $e.message | Should -BeLike 'Windows made this change together with that of another feature*'
+        $e.message | Should -Not -BeLike '*changed after the plan was made*'
+        [void](Invoke-PlPlan -Items @(New-PlPlanFromJournal -Records (Get-JournalRecords) -Mode Restore) -Label 'back')
+        foreach ($n in $names) { $script:World['Feature|' + $n.ToUpperInvariant()].State | Should -BeExactly 'Enabled' -Because $n }
+    }
+    It 'writes no entry for a feature that somebody else switched off after the plan was made' {
+        $script:World['Feature|TELNETCLIENT'] = [pscustomobject]@{ Exists = $true; State = 'Enabled' }
+        $script:World['Feature|TFTP'] = [pscustomobject]@{ Exists = $true; State = 'Enabled' }
+        $script:World['Feature|SIMPLETCP'] = [pscustomobject]@{ Exists = $true; State = 'Disabled' }
+        $plan = @(New-PlPlan -CheckIds @('NET-LEGACYFEAT') -Mode Recommended)
+        $plan.Count | Should -Be 2
+        $script:World['Feature|TFTP'] = [pscustomobject]@{ Exists = $true; State = 'Disabled' }
+        $s = Invoke-PlPlan -Items $plan -Label 't'
+        $s.Applied | Should -Be 1
+        $s.NoChange | Should -Be 1
+        @(Get-JournalRecords).Count | Should -Be 1
+    }
+}

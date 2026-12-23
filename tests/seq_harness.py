@@ -177,7 +177,10 @@ class Engine:
                 if self.variant == 'restore-latest':
                     by_key[e['key']] = e
                 else:
-                    by_key.setdefault(e['key'], e)
+                    # A failed attempt that changed nothing gives way to the first entry that did change the setting.
+                    idle = lambda x: x['result'] == 'Failed' and not x['changed']  # noqa: E731
+                    if e['key'] not in by_key or (idle(by_key[e['key']]) and not idle(e)):
+                        by_key[e['key']] = e
             else:
                 by_key[e['key']] = e
         items = []
