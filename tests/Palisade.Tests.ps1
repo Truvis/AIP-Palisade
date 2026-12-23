@@ -2045,7 +2045,9 @@ Describe 'Reads that fail are said, never taken as safe (1.13.0)' {
         @{ Path = 'hklm\software\policies\microsoft\windows advanced threat protection\task'; Want = $false }
         @{ Path = 'HKLM\SOFTWARE\Policies\Microsoft\Windows Advanced Threat Protection'; Want = $false }
         @{ Path = 'HKLM\SOFTWARE\Policies\Microsoft\WindowsStore'; Want = $false }
-        @{ Path = 'HKCU\SOFTWARE\Policies\Google\Chrome'; Want = $false }
+        @{ Path = 'HKCU\SOFTWARE\Policies\Mozilla\Firefox'; Want = $false }
+        # App-Bound Encryption of the browser has a rule since 1.33.0.
+        @{ Path = 'HKCU\SOFTWARE\Policies\Google\Chrome'; Want = $true }
     ) {
         param($Path, $Want)
         Test-PlPolicyKeyJudged -Path $Path | Should -Be $Want
