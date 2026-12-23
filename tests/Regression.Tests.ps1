@@ -1559,7 +1559,8 @@ Describe 'States that could be recorded and not written back' {
         $v = ConvertFrom-PlRegData -Type $Type -Data $Data
         , $v | Should -BeOfType ([byte[]])
         $v.Length | Should -Be $Count
-        ConvertTo-PlRegData -Type $Type -Data $v | Should -BeExactly $Data
+        $back = ConvertTo-PlRegData -Type $Type -Data $v
+        $back | Should -BeExactly $Data
     }
     It 'writes a value of type <Type> back to the registry' -Skip:($env:OS -ne 'Windows_NT') -ForEach @(@{ Type = 'Binary'; Data = 'AQID' }, @{ Type = 'Binary'; Data = 'AQ==' }, @{ Type = 'None'; Data = 'AQID' }, @{ Type = 'None'; Data = '' }) {
         $path = 'HKCU\SOFTWARE\Palisade-Test-' + [guid]::NewGuid().ToString('N')

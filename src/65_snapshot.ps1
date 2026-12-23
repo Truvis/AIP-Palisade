@@ -518,7 +518,7 @@ function Test-PlSnapshotClosed {
     .PARAMETER Entry
         The snapshot entry.
     #>
-    param($Closed, $Entry)
+    param([hashtable]$Closed, $Entry)
     if ($Closed.Count -eq 0) { return $false }
     $area = [string](Get-PlField $Entry 'Area' '')
     $id = [string](Get-PlField $Entry 'CheckId' '')
@@ -529,7 +529,7 @@ function Test-PlSnapshotClosed {
     $p = $parts[1]
     while ($p) {
         if ($Closed.ContainsKey(($area + '|' + $p))) { return $true }
-        $i = $p.LastIndexOf('\')
+        $i = $p.LastIndexOf([char]'\')
         if ($i -lt 1) { break }
         $p = $p.Substring(0, $i)
     }
@@ -641,9 +641,10 @@ function Get-PlDriftSummary {
     foreach ($r in @($Rows)) { $by[$r.Change] = 1 + [int]$by[$r.Change] }
     foreach ($side in @(@('now', @($Unread)), @('when the reference was saved', @(Get-PlList (Get-PlField $Reference 'unread'))))) {
         $closed = Get-PlSnapshotClosed -Unread $side[1]
-        if ($closed.Count -eq 0) { continue }
-        $first = @($closed.Keys | Sort-Object)[0]
-        $notes.Add(('{0} single key(s) could not be read {1}, for example {2} ({3}).' -f $closed.Count, $side[0], (ConvertTo-PlVisibleText -Text ([string]$first).Substring(([string]$first).IndexOf('|') + 1)), (ConvertTo-PlVisibleText -Text ([string]$closed[$first]))))
+        $names = @($closed.Keys | Sort-Object)
+        if ($names.Count -eq 0) { continue }
+        $first = [string]$names[0]
+        $notes.Add(('{0} single key(s) could not be read {1}, for example {2} ({3}).' -f $names.Count, $side[0], (ConvertTo-PlVisibleText -Text $first.Substring($first.IndexOf([char]'|') + 1)), (ConvertTo-PlVisibleText -Text ([string]$closed[$first]))))
     }
     if ([int]$by['Not compared'] -gt 0) { $notes.Add(('{0} setting(s) are listed as "Not compared", because one of the two sides could not read them.' -f [int]$by['Not compared'])) }
     $text = ('Compared with {0} ({1}, {2} build {3}, saved {4}): {5} changed, {6} only on this computer, {7} only in the reference.' -f

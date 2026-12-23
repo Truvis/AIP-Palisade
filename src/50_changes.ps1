@@ -1239,7 +1239,7 @@ function Read-PlJournal {
     if (-not $Path) { $Path = Get-PlJournalPath }
     if (-not (Test-Path -LiteralPath $Path)) { return [pscustomobject]@{ Path = $Path; Records = @(); ChainOk = $true; FirstBadLine = 0; Count = 0; OwnerTrusted = $true; Doubt = ''; Exists = $false } }
     $own = Test-PlOwnJournal -Path $Path
-    $about = @{}
+    $about = (New-PlMap)
     $res = Test-PlJournalText -Lines (Read-PlSharedLines -Path $Path -About $about) -File $Path -InOrder:$own
     $doubt = Get-PlJournalDoubt -Path $Path -Security $about['Security'] -Own:$own
     if ($doubt) { foreach ($r in $res.Records) { $r.Trusted = $false; $r.Doubt = $doubt } }
@@ -1812,7 +1812,7 @@ function Invoke-PlPlan {
         elseif ($withOther) { $result = 'Applied'; $msg = 'Windows made this change together with that of another feature in this batch.' }
         elseif ($null -ne $before) {
             if ($kind -eq 'Feature' -and $null -eq $featuresWere) {
-                $featuresWere = @{}
+                $featuresWere = (New-PlMap)
                 foreach ($f in $todo) { if ([string]$f.Kind -eq 'Feature') { try { $featuresWere[[string]$f.Key] = Get-PlTargetState $f.Target } catch { } } }
             }
             $written = $false
