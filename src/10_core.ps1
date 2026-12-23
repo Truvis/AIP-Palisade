@@ -1257,7 +1257,8 @@ function Get-PlForeignRules {
     foreach ($r in @($Acl.GetAccessRules($true, $true, [System.Security.Principal.SecurityIdentifier]))) {
         if ([string]$r.AccessControlType -ne 'Allow') { continue }
         $sid = [string]$r.IdentityReference.Value
-        if ($trusted -contains $sid) { continue }
+        # Domain Admins and Enterprise Admins are administrators: a domain puts them into the Administrators group.
+        if ($trusted -contains $sid -or $sid -match '^S-1-5-21-\d+-\d+-\d+-(?:512|519)$') { continue }
         [pscustomobject]@{ Sid = $sid; Write = (([int]$r.FileSystemRights -band $write) -ne 0); Inherited = [bool]$r.IsInherited }
     }
 }
