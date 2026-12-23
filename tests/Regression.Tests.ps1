@@ -1485,3 +1485,66 @@ Describe 'A file that asks for less protection' {
         foreach ($c in @('A', 'L', 'B', 'C', 'S', 'M', 'V')) { $script:Out -join "`n" | Should -BeLike ('*' + $c + '<U+001B>*') }
     }
 }
+
+Describe 'A comparison with a reference that could not read everything' {
+    BeforeAll {
+        function script:New-SnapEntry { param([string]$Area, [string]$Key, [string]$Value, [string]$CheckId = '') [pscustomobject]@{ Area = $Area; Key = $Key.ToUpperInvariant(); Label = $Key; Value = $Value; CheckId = $CheckId } }
+        function script:New-SnapRef { param([object[]]$Entries, [object[]]$Unread = @()) [pscustomobject]@{ format = 1; computer = 'REF'; created = '2026-01-01'; elevated = $true; os = [pscustomobject]@{ Build = '1'; EditionId = 'Pro'; Caption = 'W'; DisplayVersion = 'x' }; areas = @($script:PlSnapshotAreas); unread = @($Unread); entries = @($Entries) } }
+    }
+    BeforeEach { Initialize-PlState; Mock Write-Warning { return } }
+    It 'lists a setting that one side, or both, could not read as not compared' {
+        $ref = New-SnapRef -Entries @((New-SnapEntry 'Setting' 'a' '(unreadable)'), (New-SnapEntry 'Setting' 'b' '1'), (New-SnapEntry 'EventLog' 'c' 'Enabled'), (New-SnapEntry 'Setting' 'd' '(unreadable)'), (New-SnapEntry 'StartupKey' 'e' 'x.exe'))
+        $cur = @((New-SnapEntry 'Setting' 'a' '1'), (New-SnapEntry 'Setting' 'b' '2'), (New-SnapEntry 'EventLog' 'c' '(unreadable)'), (New-SnapEntry 'Setting' 'd' '(unreadable)'), (New-SnapEntry 'StartupKey' 'e' '(unreadable)'))
+        $rows = @(Compare-PlSnapshot -Reference $ref -Entries $cur -Unread @())
+        (@($rows | Where-Object { $_.Change -eq 'Not compared' } | ForEach-Object { $_.Key } | Sort-Object) -join ' ') | Should -BeExactly 'A C D'
+        # A startup value can hold any text, this one too: that is a difference.
+        (@($rows | Where-Object { $_.Change -eq 'Changed' } | ForEach-Object { $_.Key } | Sort-Object) -join ' ') | Should -BeExactly 'B E'
+        $t = Get-PlDriftSummary -Reference $ref -Rows $rows -Unread @()
+        $t | Should -BeLike '*2 changed, 0 only on this computer, 0 only in the reference.*'
+        $t | Should -BeLike '*3 setting(s) are listed as "Not compared", because one of the two sides could not read them.*'
+    }
+    It 'does not report the values under a key that denies reading as removed or added, and still compares the rest' {
+        $closed = @([ordered]@{ area = 'Policy'; key = 'HKLM\SOFTWARE\Policies\Vendor'; why = 'access denied' })
+        $all = @((New-SnapEntry 'Policy' 'Registry|HKLM\SOFTWARE\Policies\Vendor|v' '1'), (New-SnapEntry 'Policy' 'Registry|HKLM\SOFTWARE\Policies\Vendor\Sub|v' '1'), (New-SnapEntry 'Policy' 'Registry|HKLM\SOFTWARE\Policies\Vendor2|v' '1'))
+        $rows = @(Compare-PlSnapshot -Reference (New-SnapRef -Entries $all) -Entries @() -Unread $closed)
+        @($rows | ForEach-Object { $_.Change }) -join ',' | Should -BeExactly 'Only in reference,Not compared,Not compared'
+        $rows[1].Current | Should -BeExactly '(not read)'
+        $ref = New-SnapRef -Entries @() -Unread $closed
+        $rows = @(Compare-PlSnapshot -Reference $ref -Entries $all -Unread @())
+        @($rows | ForEach-Object { $_.Change }) -join ',' | Should -BeExactly 'Only here,Not compared,Not compared'
+        $t = Get-PlDriftSummary -Reference $ref -Rows $rows -Unread @()
+        $t | Should -Not -BeLike '*NOT COMPARED: Policy*'
+        $t | Should -BeLike '*1 single key(s) could not be read when the reference was saved, for example HKLM\SOFTWARE\Policies\Vendor (access denied).*'
+        # The list survives the file.
+        @((ConvertFrom-PlJson -Json (ConvertTo-PlJson -InputObject $ref)).unread)[0].key | Should -BeExactly 'HKLM\SOFTWARE\Policies\Vendor'
+    }
+    It 'records which policy keys were not read, a key below the last level and a check whose settings cannot be listed' {
+        Mock Get-PlTargetState { [pscustomobject]@{ Exists = $false } }
+        Mock Get-PlCheckTargets { throw 'no adapters' } -ParameterFilter { [string]$Check.id -eq 'NET-LLMNR' }
+        Mock Get-PlCheckTargets { @() }
+        Mock Get-PlRegValues {
+            if ($Path -like '*\Shut') { Add-PlRegUnread -Path $Path -ErrorRecord $null; return }
+            [pscustomobject]@{ Name = 'v'; Type = 'DWord'; Data = 1; Expanded = 1 }
+        }
+        Mock Get-PlRegSubKeyNames {
+            if ($Path -like '*\Shut') { Add-PlRegUnread -Path $Path -ErrorRecord $null; return }
+            if ($Path -eq 'HKLM\SOFTWARE\Policies') { 'Shut' }
+            if ($Path -like 'HKLM\SOFTWARE\Policies*') { 'd' }
+        }
+        foreach ($f in @('Get-PlServiceTable', 'Get-PlAuditTable', 'Get-PlSecPolTable', 'Get-PlMpPreference', 'Get-PlEventLogTable', 'Get-PlStartupItemEntries')) { Mock $f { throw 'not here' } }
+        Mock Get-PlStartupEntries { Add-PlRegUnread -Path 'HKCU\Run' -ErrorRecord $null; [pscustomobject]@{ Entries = @(); Over = @() } }
+        $e = @(Get-PlSnapshotEntries)
+        @($e | Where-Object { $_.Area -eq 'Policy' }).Count | Should -BeGreaterThan 5
+        $u = @(Get-PlSnapshotUnread)
+        $keys = @($u | Where-Object { $_['key'] } | ForEach-Object { [string]$_['area'] + ' ' + [string]$_['key'] })
+        $keys | Should -Contain 'Setting NET-LLMNR'
+        $keys | Should -Contain 'StartupKey HKCU\Run'
+        $keys | Should -Contain 'Policy HKLM\SOFTWARE\Policies\Shut'
+        $keys | Should -Contain ('Policy HKLM\SOFTWARE\Policies' + ('\d' * 9))
+        $keys.Count | Should -Be 4 -Because ($keys -join '; ')
+        @($u | Where-Object { -not $_['key'] } | ForEach-Object { [string]$_['area'] }) | Should -Not -Contain 'Policy'
+        # The settings of that check are in a reference saved where they could be listed.
+        $rows = @(Compare-PlSnapshot -Reference (New-SnapRef -Entries @((New-SnapEntry 'Setting' 'x|y' '1' 'NET-LLMNR'))) -Entries @() -Unread $u)
+        $rows[0].Change | Should -BeExactly 'Not compared'
+    }
+}

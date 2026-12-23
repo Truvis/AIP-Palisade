@@ -27,28 +27,69 @@ function Add-PlSnapshotUnread {
         one of its settings would show as removed, or, when the reference could not read it either, the
         comparison would say "no differences" about something nobody looked at. Compare-PlSnapshot leaves such
         areas out and Get-PlDriftSummary names them.
+        With -Key only that key (or check) of the area was not read. The rest of the area is still compared: one
+        key that denies reading, which any program can make in the keys of its own user, must not end the
+        comparison of a whole area.
     .PARAMETER Area
         Area name as used in snapshot entries (Service, Audit, SecPol, Defender, Firewall, FirewallRule,
         Feature, Task, Policy).
     .PARAMETER Why
         The reason, shown in the comparison summary.
+    .PARAMETER Key
+        The registry key, or for the Setting area the check id, when only that was not read.
     #>
-    param([string]$Area, [string]$Why)
+    param([string]$Area, [string]$Why, [string]$Key = '')
     if ($null -eq $script:Pl.SnapshotUnread) { $script:Pl.SnapshotUnread = (New-PlMap) }
+    if ($Key) {
+        $script:Pl.SnapshotUnread[($Area + '|' + $Key)] = [ordered]@{ area = $Area; key = $Key; why = (ConvertTo-PlVisibleText -Text $Why) }
+        Write-PlLog ('Snapshot: {0} in the {1} area was not read: {2}' -f $Key, $Area, $Why) 'Warn'
+        return
+    }
     $script:Pl.SnapshotUnread[$Area] = (ConvertTo-PlVisibleText -Text $Why)
     Write-PlLog ('Snapshot: the {0} area was not read: {1}' -f $Area, $Why) 'Warn'
+}
+
+function Add-PlSnapshotUnreadKeys {
+    <#
+    .SYNOPSIS
+        Records the registry keys that could not be read since a count, for one area of the snapshot.
+    .DESCRIPTION
+        The helpers that list a key answer a key that denies reading as an empty one, and note it
+        (Add-PlRegUnread). The last 200 notes are kept; when there were more, their number is recorded.
+    .PARAMETER Area
+        Area name as used in snapshot entries.
+    .PARAMETER Since
+        $script:Pl.RegUnreadCount as it was before the area was read.
+    #>
+    param([string]$Area, [int]$Since)
+    $total = [int]$script:Pl.RegUnreadCount - $Since
+    if ($total -le 0) { return }
+    $kept = 0
+    foreach ($e in @($script:Pl.RegUnread | Where-Object { [int]$_.N -gt $Since })) {
+        $kept++
+        $path = [string]$e.Path
+        if ($script:Pl.SnapshotUnread.ContainsKey(($Area + '|' + $path))) { continue }
+        $why = [string]$e.Text
+        if ($why.StartsWith($path + ': ', [StringComparison]::Ordinal)) { $why = $why.Substring($path.Length + 2) }
+        Add-PlSnapshotUnread -Area $Area -Key $path -Why $why
+    }
+    if ($total -gt $kept) { Add-PlSnapshotUnread -Area $Area -Key '(more keys)' -Why ('{0} more reads failed' -f ($total - $kept)) }
 }
 
 function Get-PlSnapshotUnread {
     <#
     .SYNOPSIS
-        Returns the areas the last Get-PlSnapshotEntries call could not read, as area and reason pairs.
+        Returns the areas the last Get-PlSnapshotEntries call could not read, as area and reason pairs. A pair
+        with a "key" is about that key of the area only.
     .DESCRIPTION
         The pairs are written to the output one by one: wrap the call in @( ).
     #>
     $out = New-Object System.Collections.Generic.List[object]
     if ($null -ne $script:Pl.SnapshotUnread) {
-        foreach ($k in @($script:Pl.SnapshotUnread.Keys | Sort-Object)) { $out.Add([ordered]@{ area = [string]$k; why = [string]$script:Pl.SnapshotUnread[$k] }) }
+        foreach ($k in @($script:Pl.SnapshotUnread.Keys | Sort-Object)) {
+            $v = $script:Pl.SnapshotUnread[$k]
+            if ($v -is [string]) { $out.Add([ordered]@{ area = [string]$k; why = $v }) } else { $out.Add($v) }
+        }
     }
     return $out.ToArray()
 }
@@ -222,7 +263,12 @@ function Get-PlSnapshotEntries {
     Send-PlMessage -Type 'Progress' -Data @{ Text = 'Snapshot: catalog settings...' }
     foreach ($c in @((Get-PlCatalog).checks)) {
         $targets = @()
-        try { $targets = @(Get-PlCheckTargets -Check $c -NoOtherUsers) } catch { continue }
+        try { $targets = @(Get-PlCheckTargets -Check $c -NoOtherUsers) }
+        catch {
+            # Without a note, the settings of this check would look removed next to a reference that has them.
+            Add-PlSnapshotUnread -Area 'Setting' -Key ([string]$c.id) -Why $_.Exception.Message
+            continue
+        }
         foreach ($t in $targets) {
             $kind = [string](Get-PlField $t 'kind')
             $v = '(unreadable)'
@@ -235,7 +281,7 @@ function Get-PlSnapshotEntries {
                 # -Plain: the text 1.10.0 recorded, so a reference saved with it still compares equal.
                 else { $v = Format-PlState -Target $t -State $s -Plain }
             }
-            catch { }
+            catch { Write-PlLog ('Snapshot: {0} could not be read: {1}' -f (Get-PlTargetLabel $t), $_.Exception.Message) }
             & $add 'Setting' (Get-PlTargetKey $t) $v (Get-PlTargetLabel $t) ([string]$c.id)
         }
     }
@@ -250,7 +296,8 @@ function Get-PlSnapshotEntries {
     $roots = @('HKLM\SOFTWARE\Policies', 'HKCU\SOFTWARE\Policies',
         'HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies', 'HKCU\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies')
     foreach ($r in $roots) { $queue.Enqueue(@($r, 0)) }
-    $keysSeen = 0
+    $keysSeen = 0; $deep = 0
+    $was = [int]$script:Pl.RegUnreadCount
     while ($queue.Count -gt 0 -and $keysSeen -lt $script:PlMaxPolicyKeys) {
         $cur = $queue.Dequeue()
         $path = [string]$cur[0]; $depth = [int]$cur[1]
@@ -261,8 +308,13 @@ function Get-PlSnapshotEntries {
             # snapshot is a file that gets copied to other computers and attached to tickets.
             & $add 'Policy' ('Registry|' + $path + '|' + [string]$v.Name) (Format-PlRegState -State $state -Sensitive:(Test-PlSecretName -Name ([string]$v.Name) -Type ([string]$v.Type))) ($path + '\' + [string]$v.Name) ''
         }
-        if ($depth -lt 8) { foreach ($s in @(Get-PlRegSubKeyNames -Path $path)) { $queue.Enqueue(@(($path + '\' + $s), ($depth + 1))) } }
+        foreach ($s in @(Get-PlRegSubKeyNames -Path $path)) {
+            if ($depth -lt 8) { $queue.Enqueue(@(($path + '\' + $s), ($depth + 1))); continue }
+            $deep++
+            if ($deep -le 20) { Add-PlSnapshotUnread -Area 'Policy' -Key ($path + '\' + $s) -Why 'deeper than the levels that are read' }
+        }
     }
+    Add-PlSnapshotUnreadKeys -Area 'Policy' -Since $was
     if ($queue.Count -gt 0) { Add-PlSnapshotUnread -Area 'Policy' -Why ('more than {0:N0} policy keys; the rest was not read' -f $script:PlMaxPolicyKeys) }
 
     Send-PlMessage -Type 'Progress' -Data @{ Text = 'Snapshot: services, audit and security policy...' }
@@ -337,7 +389,9 @@ function Get-PlSnapshotEntries {
 
     Send-PlMessage -Type 'Progress' -Data @{ Text = 'Snapshot: startup and load locations...' }
     try {
+        $was = [int]$script:Pl.RegUnreadCount
         $sk = Get-PlStartupEntries
+        Add-PlSnapshotUnreadKeys -Area 'StartupKey' -Since $was
         foreach ($en in $sk.Entries) { & $add 'StartupKey' ([string]$en.Key) ([string]$en.Value) ([string]$en.Label) '' }
         if ($sk.Over.Count -gt 0) { Add-PlSnapshotUnread -Area 'StartupKey' -Why ('more entries than are read under ' + (@($sk.Over) -join ', ')) }
     }
@@ -382,7 +436,10 @@ function Save-PlSnapshot {
     param([string]$Path)
     $snap = New-PlSnapshot
     [System.IO.File]::WriteAllText($Path, (ConvertTo-PlJson -InputObject $snap), $script:Pl.Utf8NoBom)
-    return [pscustomobject]@{ Path = $Path; Count = @($snap.entries).Count; Elevated = $snap.elevated; Unread = @($snap.unread | ForEach-Object { [string]$_.area }) }
+    $areas = @($snap.unread | Where-Object { -not (Get-PlField $_ 'key') } | ForEach-Object { [string]$_.area })
+    $keys = @($snap.unread | Where-Object { Get-PlField $_ 'key' }).Count
+    if ($keys -gt 0) { $areas += ('{0} single key(s)' -f $keys) }
+    return [pscustomobject]@{ Path = $Path; Count = @($snap.entries).Count; Elevated = $snap.elevated; Unread = $areas }
 }
 
 function Read-PlSnapshot {
@@ -419,11 +476,11 @@ function Get-PlSnapshotSkip {
     $skip = (New-PlMap)
     foreach ($u in @(Get-PlList (Get-PlField $Reference 'unread'))) {
         $a = [string](Get-PlField $u 'area' '')
-        if ($a) { $skip[$a] = ('not read when the reference was saved: ' + [string](Get-PlField $u 'why' '')) }
+        if ($a -and -not (Get-PlField $u 'key')) { $skip[$a] = ('not read when the reference was saved: ' + [string](Get-PlField $u 'why' '')) }
     }
     foreach ($u in @($Unread)) {
         $a = [string](Get-PlField $u 'area' '')
-        if (-not $a) { continue }
+        if (-not $a -or (Get-PlField $u 'key')) { continue }
         $now = ('not read now: ' + [string](Get-PlField $u 'why' ''))
         if ($skip.ContainsKey($a)) { $skip[$a] = ($skip[$a] + '; ' + $now) } else { $skip[$a] = $now }
     }
@@ -436,13 +493,58 @@ function Get-PlSnapshotSkip {
     return $skip
 }
 
+function Get-PlSnapshotClosed {
+    <#
+    .SYNOPSIS
+        Returns the single keys of a list of unread areas as a table: area and key, with the reason.
+    .PARAMETER Unread
+        The "unread" list of a reference, or the output of Get-PlSnapshotUnread.
+    #>
+    param([object[]]$Unread)
+    $map = (New-PlMap)
+    foreach ($u in @($Unread)) {
+        $k = [string](Get-PlField $u 'key' '')
+        if ($k) { $map[([string](Get-PlField $u 'area' '') + '|' + $k)] = [string](Get-PlField $u 'why' '') }
+    }
+    return $map
+}
+
+function Test-PlSnapshotClosed {
+    <#
+    .SYNOPSIS
+        Returns $true when an entry belongs to a key, or to a check, that the other side could not read.
+    .PARAMETER Closed
+        Table from Get-PlSnapshotClosed.
+    .PARAMETER Entry
+        The snapshot entry.
+    #>
+    param($Closed, $Entry)
+    if ($Closed.Count -eq 0) { return $false }
+    $area = [string](Get-PlField $Entry 'Area' '')
+    $id = [string](Get-PlField $Entry 'CheckId' '')
+    if ($id -and $Closed.ContainsKey(($area + '|' + $id))) { return $true }
+    # Kind|key path|value name: the key itself, then every key above it.
+    $parts = ([string](Get-PlField $Entry 'Key' '')).Split('|')
+    if ($parts.Count -lt 2) { return $false }
+    $p = $parts[1]
+    while ($p) {
+        if ($Closed.ContainsKey(($area + '|' + $p))) { return $true }
+        $i = $p.LastIndexOf('\')
+        if ($i -lt 1) { break }
+        $p = $p.Substring(0, $i)
+    }
+    return $false
+}
+
 function Compare-PlSnapshot {
     <#
     .SYNOPSIS
         Lists every setting that differs from a reference, exists only here, or exists only in the
         reference.
     .DESCRIPTION
-        Rows for every setting whose value differs, exists only here, or exists only in the reference.
+        Rows for every setting whose value differs, exists only here, or exists only in the reference. A setting
+        that one of the two sides could not read has the change "Not compared": it is no difference, and it is not
+        known to be equal either.
     .PARAMETER Reference
         The reference snapshot.
     .PARAMETER Entries
@@ -453,6 +555,10 @@ function Compare-PlSnapshot {
     #>
     param($Reference, [object[]]$Entries, [object[]]$Unread)
     $skip = Get-PlSnapshotSkip -Reference $Reference -Unread $Unread
+    $closedRef = Get-PlSnapshotClosed -Unread @(Get-PlList (Get-PlField $Reference 'unread'))
+    $closedNow = Get-PlSnapshotClosed -Unread $Unread
+    # The areas that write this text for a setting they could not read. In any other area it is data.
+    $blind = { param($Entry) ([string]$Entry.Value -eq '(unreadable)' -and @('Setting', 'EventLog') -contains [string]$Entry.Area) }
     $ref = (New-PlMap)
     foreach ($e in @(Get-PlList (Get-PlField $Reference 'entries'))) {
         if ($null -eq $e -or $skip.ContainsKey([string](Get-PlField $e 'Area' ''))) { continue }
@@ -466,17 +572,28 @@ function Compare-PlSnapshot {
         if ($ref.ContainsKey($k)) {
             $r = $ref[$k]
             $ref.Remove($k)
-            if (-not [string]::Equals([string]$r.Value, [string]$e.Value, [StringComparison]::Ordinal)) {
-                $rows.Add([pscustomobject]@{ Change = 'Changed'; Area = $e.Area; Setting = $e.Label; Reference = [string]$r.Value; Current = [string]$e.Value; CheckId = $e.CheckId; Key = $k })
+            $same = [string]::Equals([string]$r.Value, [string]$e.Value, [StringComparison]::Ordinal)
+            $change = 'Changed'
+            if ([string]$e.Value -eq '(unreadable)' -or [string]$r.Value -eq '(unreadable)') {
+                if ((& $blind $e) -or (& $blind $r)) { $change = 'Not compared'; $same = $false }
+            }
+            if (-not $same) {
+                $rows.Add([pscustomobject]@{ Change = $change; Area = $e.Area; Setting = $e.Label; Reference = [string]$r.Value; Current = [string]$e.Value; CheckId = $e.CheckId; Key = $k })
             }
         }
         else {
-            $rows.Add([pscustomobject]@{ Change = 'Only here'; Area = $e.Area; Setting = $e.Label; Reference = '(not present)'; Current = [string]$e.Value; CheckId = $e.CheckId; Key = $k })
+            $change = 'Only here'; $other = '(not present)'
+            if (Test-PlSnapshotClosed -Closed $closedRef -Entry $e) { $change = 'Not compared'; $other = '(not read)' }
+            elseif (& $blind $e) { $change = 'Not compared' }
+            $rows.Add([pscustomobject]@{ Change = $change; Area = $e.Area; Setting = $e.Label; Reference = $other; Current = [string]$e.Value; CheckId = $e.CheckId; Key = $k })
         }
     }
     foreach ($k in @($ref.Keys)) {
         $r = $ref[$k]
-        $rows.Add([pscustomobject]@{ Change = 'Only in reference'; Area = [string]$r.Area; Setting = [string]$r.Label; Reference = [string]$r.Value; Current = '(not present)'; CheckId = [string]$r.CheckId; Key = $k })
+        $change = 'Only in reference'; $other = '(not present)'
+        if (Test-PlSnapshotClosed -Closed $closedNow -Entry $r) { $change = 'Not compared'; $other = '(not read)' }
+        elseif (& $blind $r) { $change = 'Not compared' }
+        $rows.Add([pscustomobject]@{ Change = $change; Area = [string]$r.Area; Setting = [string]$r.Label; Reference = [string]$r.Value; Current = $other; CheckId = [string]$r.CheckId; Key = $k })
     }
     # Rows are for reading: a reference snapshot is a file somebody else may have written, and its labels and
     # values go to a grid and a report. Key stays as it is; it is what the comparison matched on.
@@ -487,7 +604,7 @@ function Compare-PlSnapshot {
         $row.Current = ConvertTo-PlVisibleText -Text ([string]$row.Current) -KeepLines
         $row.CheckId = ConvertTo-PlVisibleText -Text ([string]$row.CheckId)
     }
-    $order = @{ 'Changed' = 0; 'Only here' = 1; 'Only in reference' = 2 }
+    $order = @{ 'Changed' = 0; 'Only here' = 1; 'Only in reference' = 2; 'Not compared' = 3 }
     return @($rows | Sort-Object -Property @{ Expression = { $order[$_.Change] } }, 'Area', 'Setting')
 }
 
@@ -522,6 +639,13 @@ function Get-PlDriftSummary {
     }
     $by = (New-PlMap)
     foreach ($r in @($Rows)) { $by[$r.Change] = 1 + [int]$by[$r.Change] }
+    foreach ($side in @(@('now', @($Unread)), @('when the reference was saved', @(Get-PlList (Get-PlField $Reference 'unread'))))) {
+        $closed = Get-PlSnapshotClosed -Unread $side[1]
+        if ($closed.Count -eq 0) { continue }
+        $first = @($closed.Keys | Sort-Object)[0]
+        $notes.Add(('{0} single key(s) could not be read {1}, for example {2} ({3}).' -f $closed.Count, $side[0], (ConvertTo-PlVisibleText -Text ([string]$first).Substring(([string]$first).IndexOf('|') + 1)), (ConvertTo-PlVisibleText -Text ([string]$closed[$first]))))
+    }
+    if ([int]$by['Not compared'] -gt 0) { $notes.Add(('{0} setting(s) are listed as "Not compared", because one of the two sides could not read them.' -f [int]$by['Not compared'])) }
     $text = ('Compared with {0} ({1}, {2} build {3}, saved {4}): {5} changed, {6} only on this computer, {7} only in the reference.' -f
         $who, $said['Caption'], $said['DisplayVersion'], $said['Build'], $when,
         [int]$by['Changed'], [int]$by['Only here'], [int]$by['Only in reference'])
