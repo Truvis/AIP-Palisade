@@ -872,7 +872,7 @@ function Get-PlJournalTailFromStream {
     <#
     .SYNOPSIS
         Returns the hash of the last journal line of an open journal stream: the zero hash for an empty journal,
-        $null when the last line is not a journal line.
+        $null when the last line is not a whole journal line whose hash fits its text.
     .DESCRIPTION
         Reads backwards from the end instead of the whole file: every append needs only the last line, and a
         full read made a batch of n changes cost n reads of a journal that only grows. The window grows until
@@ -902,8 +902,10 @@ function Get-PlJournalTailFromStream {
         $nl = $text.LastIndexOf([char]10)
         if ($text.Length -gt 0 -and ($nl -ge 0 -or $start -eq 0)) {
             $last = $text.Substring($nl + 1).Trim()
-            $m = [regex]::Match($last, '^\{"hash":"([0-9a-f]{64})"')
-            if ($m.Success) { return $m.Groups[1].Value }
+            # A line cut short (the PC lost power while it was written) still starts with its hash. An entry that
+            # continued from it would be read as untrusted, and so would every entry after it.
+            $m = [regex]::Match($last, $script:PlJournalLineRe)
+            if ($m.Success -and (Get-PlSha256Hex -Text ($m.Groups[2].Value + $m.Groups[3].Value)) -eq $m.Groups[1].Value) { return $m.Groups[1].Value }
             return $null
         }
         if ($start -eq 0) { return $script:PlZeroHash }
@@ -949,8 +951,11 @@ function Read-PlSharedLines {
         while the worker appended a change made that append fail. This read shares the file for writing.
     .PARAMETER Path
         File to read (UTF-8, with or without a byte order mark).
+    .PARAMETER About
+        Optional hashtable that receives, as Security, the owner and the permissions of the file. They are read
+        through the handle the lines come from: a second look by path could find another file there.
     #>
-    param([string]$Path)
+    param([string]$Path, [hashtable]$About)
     $share = [System.IO.FileShare]::ReadWrite -bor [System.IO.FileShare]::Delete
     $fs = [System.IO.File]::Open($Path, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, $share)
     try {
@@ -963,9 +968,94 @@ function Read-PlSharedLines {
             if ($null -eq $line) { break }
             $list.Add($line)
         }
+        if ($null -ne $About) { $About['Security'] = Get-PlStreamSecurity -Stream $fs }
         return , $list.ToArray()
     }
     finally { $fs.Dispose() }
+}
+
+function Get-PlStreamSecurity {
+    <#
+    .SYNOPSIS
+        Returns the owner and the permissions of the file behind an open stream, or $null when they cannot be read.
+    .PARAMETER Stream
+        The open file.
+    #>
+    param([System.IO.FileStream]$Stream)
+    if (-not $script:Pl.IsWindows) { return $null }
+    try {
+        if ([string]$PSVersionTable.PSEdition -eq 'Core') { return [System.IO.FileSystemAclExtensions]::GetAccessControl($Stream) }
+        return $Stream.GetAccessControl()
+    }
+    catch {
+        Write-PlLog ('The permissions of {0} could not be read: {1}' -f $Stream.Name, $_.Exception.GetBaseException().Message)
+        return $null
+    }
+}
+
+# What lets an account change the content of a file, or give itself that right: WriteData, AppendData,
+# ChangePermissions, TakeOwnership, GENERIC_ALL, GENERIC_WRITE (the rights Test-PlUserWritable looks for).
+$script:PlFileWriteMask = 0x2 -bor 0x4 -bor 0x40000 -bor 0x80000 -bor 0x10000000 -bor 0x40000000
+
+function Get-PlForeignWriter {
+    <#
+    .SYNOPSIS
+        Names the first account that may change a file and is neither an administrator nor Windows; '' when there
+        is none.
+    .DESCRIPTION
+        Accepts Administrators, SYSTEM and TrustedInstaller, the rights of the owner (the caller checks who that
+        is), and Domain Admins and Enterprise Admins, which a domain puts into the Administrators group. Everyone
+        else counts, the account that runs Palisade too: what runs as that person without elevation has the
+        rights of that account and could change the file.
+    .PARAMETER Security
+        Permissions as Get-PlStreamSecurity returns them.
+    .PARAMETER OwnRules
+        Look only at the permissions set on the file itself, not at those it takes over from its folder.
+    #>
+    param($Security, [switch]$OwnRules)
+    $ok = Get-PlTrustedOwnerSids
+    foreach ($r in @($Security.GetAccessRules($true, (-not $OwnRules), [System.Security.Principal.SecurityIdentifier]))) {
+        if ($null -eq $r -or [string]$r.AccessControlType -ne 'Allow') { continue }
+        if (([int]$r.FileSystemRights -band $script:PlFileWriteMask) -eq 0) { continue }
+        # A rule that only files below would take over does not apply to the file itself.
+        if (([int]$r.PropagationFlags -band [int][System.Security.AccessControl.PropagationFlags]::InheritOnly) -ne 0) { continue }
+        $sid = [string]$r.IdentityReference.Value
+        if ($ok -contains $sid -or $sid -eq 'S-1-3-4' -or $sid -match '^S-1-5-21-\d+-\d+-\d+-(?:512|519)$') { continue }
+        return (Get-PlSidAccountName -Sid $sid)
+    }
+    return ''
+}
+
+function Get-PlJournalDoubt {
+    <#
+    .SYNOPSIS
+        Says why the entries of a journal or change file cannot be trusted because of who owns the file or may
+        change it; '' when only administrators and Windows can.
+    .DESCRIPTION
+        The hash chain has no key, so whoever can write the file can write a chain that fits. The owner alone does
+        not tell: a change file an elevated Palisade saves on the desktop belongs to Administrators, and every
+        program of that user can change it.
+        The journal itself lies in the data folder, whose permissions Palisade sets at every start. For it, only
+        permissions set on the file count on top of the owner, and permissions that cannot be read are no doubt.
+    .PARAMETER Path
+        The file.
+    .PARAMETER Security
+        Its owner and permissions, read through the handle its lines came from; $null when they cannot be read.
+    .PARAMETER Own
+        The file is this computer's own journal.
+    #>
+    param([string]$Path, $Security, [switch]$Own)
+    $owner = 'the file is not owned by Administrators, SYSTEM or TrustedInstaller'
+    try {
+        if ($Own) { if (-not (Test-PlTrustedOwner -Path $Path)) { return $owner } }
+        elseif ($null -eq $Security) { return 'the owner and the permissions of the file cannot be read' }
+        elseif ((Get-PlTrustedOwnerSids) -notcontains [string]$Security.GetOwner([System.Security.Principal.SecurityIdentifier]).Value) { return $owner }
+        if ($null -eq $Security) { return '' }
+        $who = Get-PlForeignWriter -Security $Security -OwnRules:$Own
+        if ($who) { return ('{0} can change the file, not only administrators' -f $who) }
+        return ''
+    }
+    catch { return ('the permissions of the file cannot be read (' + $_.Exception.GetBaseException().Message + ')') }
 }
 
 function Add-PlJournalEntry {
@@ -990,12 +1080,14 @@ function Add-PlJournalEntry {
     try {
         $prev = Get-PlJournalTailFromStream -Stream $fs
         if ($null -eq $prev) {
-            # The last line is not a journal line. Keep the file as evidence and start a new chain.
+            # The last line is not a whole journal line. Keep the file as evidence and start a new chain.
             $fs.Dispose()
             $fs = $null
             $aside = $Path + '.corrupt-' + (Get-Date -Format 'yyyyMMdd-HHmmss')
-            Move-Item -LiteralPath $Path -Destination $aside -Force
-            Write-PlLog ('Change journal tail was malformed; moved to ' + $aside + ' and started a new journal.') 'Warn'
+            # Never over a file kept earlier: two Palisade processes can come here in the same second.
+            if (Test-Path -LiteralPath $aside) { $aside += '-' + [guid]::NewGuid().ToString('N').Substring(0, 8) }
+            Move-Item -LiteralPath $Path -Destination $aside
+            Write-PlLog ('Change journal tail was malformed; moved to ' + $aside + ' and started a new journal. "Open change file" on the Changes tab, or -JournalPath, still reads the entries in it.') 'Warn'
             $fs = Open-PlJournalStream -Path $Path -TimeoutSeconds $TimeoutSeconds
             $prev = $script:PlZeroHash
         }
@@ -1020,12 +1112,17 @@ function Test-PlJournalText {
     .SYNOPSIS
         Verifies the hash chain of journal lines and returns each record with its trust status.
     .DESCRIPTION
-        Pure: verifies a sequence of journal lines. Returns records @{ Line; Trusted; Entry; Hash } plus
-        chain status.
+        Pure: verifies a sequence of journal lines. Returns records @{ Line; Trusted; Entry; Hash; File; Seq;
+        Doubt } plus chain status. Seq orders the records of a journal, which only grows at its end; it is 0 for a
+        change file, whose lines can stand in any order.
     .PARAMETER Lines
         Text lines to parse.
+    .PARAMETER File
+        Path of the file the lines came from, kept in each record.
+    .PARAMETER InOrder
+        The lines stand in the order they were written, as in the journal.
     #>
-    param([string[]]$Lines)
+    param([string[]]$Lines, [string]$File = '', [switch]$InOrder)
     $records = New-Object System.Collections.Generic.List[object]
     $prev = $script:PlZeroHash
     $broken = $false
@@ -1049,7 +1146,8 @@ function Test-PlJournalText {
         try { $e = ConvertFrom-PlJson -Json $ej } catch { if (-not $broken) { $broken = $true; $firstBad = $n }; continue }
         # An entry exported from an untrusted record stays untrusted, whatever its new chain and file owner say.
         $marked = [bool][string](Get-PlField $e 'untrustedSource' '')
-        $records.Add([pscustomobject]@{ Line = $n; Trusted = ((-not $broken) -and -not $marked); Entry = $e; Hash = $h })
+        $seq = 0; if ($InOrder) { $seq = $n }
+        $records.Add([pscustomobject]@{ Line = $n; Trusted = ((-not $broken) -and -not $marked); Entry = $e; Hash = $h; File = $File; Seq = $seq; Doubt = '' })
     }
     return [pscustomobject]@{ Records = $records.ToArray(); ChainOk = (-not $broken); FirstBadLine = $firstBad; Count = $records.Count }
 }
@@ -1058,16 +1156,21 @@ function Read-PlJournal {
     <#
     .SYNOPSIS
         Reads and verifies the change journal (or a change file).
+    .DESCRIPTION
+        OwnerTrusted is $false, and no record is trusted, when somebody else than an administrator or Windows owns
+        the file or may change it; Doubt then says who (Get-PlJournalDoubt).
     .PARAMETER Path
         Journal or change file path; the default journal when empty.
     #>
     param([string]$Path)
     if (-not $Path) { $Path = Get-PlJournalPath }
-    if (-not (Test-Path -LiteralPath $Path)) { return [pscustomobject]@{ Path = $Path; Records = @(); ChainOk = $true; FirstBadLine = 0; Count = 0; OwnerTrusted = $true; Exists = $false } }
-    $res = Test-PlJournalText -Lines (Read-PlSharedLines -Path $Path)
-    $owner = Test-PlTrustedOwner -Path $Path
-    if (-not $owner) { foreach ($r in $res.Records) { $r.Trusted = $false } }
-    return [pscustomobject]@{ Path = $Path; Records = $res.Records; ChainOk = $res.ChainOk; FirstBadLine = $res.FirstBadLine; Count = $res.Count; OwnerTrusted = $owner; Exists = $true }
+    if (-not (Test-Path -LiteralPath $Path)) { return [pscustomobject]@{ Path = $Path; Records = @(); ChainOk = $true; FirstBadLine = 0; Count = 0; OwnerTrusted = $true; Doubt = ''; Exists = $false } }
+    $own = Test-PlOwnJournal -Path $Path
+    $about = @{}
+    $res = Test-PlJournalText -Lines (Read-PlSharedLines -Path $Path -About $about) -File $Path -InOrder:$own
+    $doubt = Get-PlJournalDoubt -Path $Path -Security $about['Security'] -Own:$own
+    if ($doubt) { foreach ($r in $res.Records) { $r.Trusted = $false; $r.Doubt = $doubt } }
+    return [pscustomobject]@{ Path = $Path; Records = $res.Records; ChainOk = $res.ChainOk; FirstBadLine = $res.FirstBadLine; Count = $res.Count; OwnerTrusted = (-not $doubt); Doubt = $doubt; Exists = $true }
 }
 
 function Export-PlJournalSlice {
@@ -1075,14 +1178,24 @@ function Export-PlJournalSlice {
     .SYNOPSIS
         Writes selected entries to a new, independently chained change file for replay elsewhere.
     .DESCRIPTION
-        Writes selected entries to a new, independently chained JSONL file (portable for replay elsewhere).
+        Writes selected entries to a new, independently chained JSONL file (portable for replay elsewhere). It is
+        written to a temporary file next to the target, which takes its place when it is complete. The journal of
+        this computer and the file the entries were read from are refused as the target: the export would leave
+        only the selected entries there, in a chain that looks intact.
     .PARAMETER Records
         Journal records as returned by Read-PlJournal.
     .PARAMETER Path
         Path of the change file to create.
     #>
     param([object[]]$Records, [string]$Path)
-    if (Test-Path -LiteralPath $Path) { Remove-Item -LiteralPath $Path -Force }
+    if (-not $Path) { throw 'No file to export to.' }
+    $Path = [System.IO.Path]::GetFullPath($Path)
+    if (Test-PlOwnJournal -Path $Path) { throw ('{0} is the change journal of this PC. Choose another file: the export would replace the whole journal with the selected entries.' -f $Path) }
+    $sources = (New-PlMap)
+    foreach ($r in @($Records)) { $f = [string](Get-PlField $r 'File' ''); if ($f) { $sources[$f] = $true } }
+    foreach ($f in @($sources.Keys)) {
+        if ([string]::Equals([System.IO.Path]::GetFullPath($f), $Path, [StringComparison]::OrdinalIgnoreCase)) { throw ('{0} is the file these entries were read from. Choose another file: the export would replace it with the selected entries.' -f $Path) }
+    }
     $prev = $script:PlZeroHash
     $sb = New-Object System.Text.StringBuilder
     foreach ($r in @($Records)) {
@@ -1099,7 +1212,24 @@ function Export-PlJournalSlice {
         [void]$sb.Append('{"hash":"' + $hash + '","prev":"' + $prev + '","entry":' + $json + "}`n")
         $prev = $hash
     }
-    [System.IO.File]::WriteAllText($Path, $sb.ToString(), $script:Pl.Utf8NoBom)
+    $temp = $Path + '.' + [guid]::NewGuid().ToString('N') + '.tmp'
+    $guards = New-Object System.Collections.Generic.List[object]
+    try {
+        [System.IO.File]::WriteAllText($temp, $sb.ToString(), $script:Pl.Utf8NoBom)
+        if (Test-Path -LiteralPath $Path) {
+            # Another spelling of the same file (a junction, a short name, a share) passes the comparison above.
+            # Windows does not delete a file that is open without FileShare.Delete, whatever path names it.
+            foreach ($f in (@($sources.Keys) + @([string]$script:Pl.JournalPath))) {
+                if ($f -and [System.IO.File]::Exists($f)) { $guards.Add([System.IO.File]::Open($f, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::ReadWrite)) }
+            }
+            Remove-Item -LiteralPath $Path -Force -ErrorAction Stop
+        }
+        [System.IO.File]::Move($temp, $Path)
+    }
+    finally {
+        foreach ($g in $guards) { $g.Dispose() }
+        if ([System.IO.File]::Exists($temp)) { try { [System.IO.File]::Delete($temp) } catch { } }
+    }
 }
 
 function Get-PlJournalBatches {
@@ -1139,6 +1269,7 @@ function Get-PlJournalBatches {
         $worst = 'Applied'
         if ($failed -gt 0) { $worst = 'Failed' } elseif ($notEffective -gt 0) { $worst = 'NotEffective' }
         [pscustomobject]@{
+            Seq          = [int](Get-PlField $g.Group[0] 'Seq' 0)
             # Shown text: a change file is written by somebody else. Records keeps the entries as they are.
             Batch        = (ConvertTo-PlVisibleText -Text ([string]$g.Name))
             Time         = (ConvertTo-PlVisibleText -Text ([string]$first.time))
@@ -1155,7 +1286,8 @@ function Get-PlJournalBatches {
             Records      = $g.Group
         }
     }
-    return @($out | Sort-Object -Property Time -Descending)
+    # Newest first: by the place in the journal, and by time for a change file (New-PlPlanFromJournal says why).
+    return @($out | Sort-Object -Property Seq, Time -Descending)
 }
 
 function Test-PlOwnJournal {
@@ -1212,7 +1344,10 @@ function New-PlPlanFromJournal {
         [switch]$AllowUntrusted,
         [string]$SourceFile = ''
     )
-    $ordered = @($Records | Sort-Object -Property @{ Expression = { [string]$_.Entry.time } }, 'Line')
+    # The journal only grows at its end, so its lines are in order whatever the clock said when they were written: a
+    # clock set back made a later entry the "earliest", and a restore then wrote back the wrong value. The lines of a
+    # change file can stand in the order somebody selected them, so there the time decides (Seq is 0).
+    $ordered = @($Records | Sort-Object -Property 'Seq', @{ Expression = { [string]$_.Entry.time } }, 'Line')
     $byKey = (New-PlOrderedMap)
     foreach ($r in $ordered) {
         $k = [string]$r.Entry.key
@@ -1259,6 +1394,8 @@ function New-PlPlanFromJournal {
         if (-not $allowed.Allowed) { $block = 'Blocked: ' + $allowed.Reason }
         elseif (-not $r.Trusted) {
             $block = 'Journal integrity check failed at or before this line'
+            $doubt = [string](Get-PlField $r 'Doubt' '')
+            if ($doubt) { $block = 'Journal integrity cannot be relied on: ' + $doubt }
             if ([string](Get-PlField $e 'untrustedSource' '')) { $block = 'Journal integrity check failed before this entry was exported' }
         }
         $before = $null

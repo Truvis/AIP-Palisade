@@ -427,7 +427,7 @@ function Invoke-PlCliJournal {
     }
     $integrity = 'intact'
     if (-not $j.ChainOk) { $integrity = ('HASH CHAIN BROKEN at line {0}: entries from that line on are untrusted' -f $j.FirstBadLine) }
-    if (-not $j.OwnerTrusted) { $integrity = (@(@($integrity) | Where-Object { $_ -ne 'intact' }) + 'file owner is not Administrators or SYSTEM: entries are untrusted') -join '; ' }
+    if (-not $j.OwnerTrusted) { $integrity += ('; its entries are untrusted, because ' + [string](Get-PlField $j 'Doubt' 'the file is not owned by Administrators or SYSTEM')) }
     $marked = @($j.Records | Where-Object { [string](Get-PlField $_.Entry 'untrustedSource' '') }).Count
     if ($marked) { $integrity += ('; {0} entries were exported from untrusted entries and stay untrusted' -f $marked) }
     Write-Host ('{0}: {1} entries, chain {2}.' -f $j.Path, $j.Count, $integrity)

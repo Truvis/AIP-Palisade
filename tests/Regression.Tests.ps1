@@ -1174,3 +1174,174 @@ Describe 'What a restore finds in the journal' {
         @(Get-JournalRecords).Count | Should -Be 1
     }
 }
+
+Describe 'The files of the change journal' {
+    BeforeAll {
+        function script:Get-JLine {
+            <# One journal line for a small entry, chained to $Prev. #>
+            param([string]$Prev, [int]$N, [string]$Time)
+            $json = ConvertTo-PlJson -InputObject ([ordered]@{ id = ('{0:d8}-x' -f $N); batch = ('batch-{0}' -f $N); time = $Time; computer = 'PC'; key = 'K'; result = 'Applied' }) -Compress
+            $h = Get-PlSha256Hex -Text ($Prev + $json)
+            return [pscustomobject]@{ Hash = $h; Text = ('{"hash":"' + $h + '","prev":"' + $Prev + '","entry":' + $json + '}') }
+        }
+        function script:Write-JFile {
+            <# A journal of $Count entries, or of one entry for each time given. #>
+            param([string]$Path, [int]$Count = 3, [string[]]$Times)
+            if (-not $Times) { $Times = @(1..$Count | ForEach-Object { '2026-01-01T00:00:{0:d2}Z' -f $_ }) }
+            $prev = '0' * 64; $n = 0
+            $lines = foreach ($t in $Times) { $n++; $l = Get-JLine -Prev $prev -N $n -Time $t; $prev = $l.Hash; $l.Text }
+            [System.IO.File]::WriteAllText($Path, ((@($lines) -join "`n") + "`n"))
+        }
+        function script:New-FakeAcl {
+            <# Stands for a FileSecurity, which exists on Windows only: an owner and rules 'SID|rights|inherited|propagation'. #>
+            param([string]$Owner, [string[]]$Rules)
+            $o = [pscustomobject]@{ Owner = $Owner; Rules = $Rules }
+            $o | Add-Member -MemberType ScriptMethod -Name GetOwner -Value { param($Type) [pscustomobject]@{ Value = $this.Owner } }
+            $o | Add-Member -MemberType ScriptMethod -Name GetAccessRules -Value {
+                param($Explicit, $Inherited, $Type)
+                foreach ($r in $this.Rules) {
+                    $p = $r.Split('|')
+                    if ($p[2] -eq 'inherited' -and -not $Inherited) { continue }
+                    [pscustomobject]@{ AccessControlType = $(if ($p[1] -like '!*') { 'Deny' } else { 'Allow' }); FileSystemRights = [int]($p[1].TrimStart('!')); PropagationFlags = [int]$p[3]; IdentityReference = [pscustomobject]@{ Value = $p[0] } }
+                }
+            }
+            return $o
+        }
+        $script:Full = 2032127; $script:Read = 1179785
+    }
+    BeforeEach {
+        Initialize-PlState
+        $script:Dir = Join-Path $TestDrive ([guid]::NewGuid().ToString('N'))
+        [void](New-Item -ItemType Directory -Path $script:Dir)
+        $script:Pl.JournalPath = Join-Path $script:Dir 'changes.jsonl'
+        Mock Write-Warning { return }
+    }
+    It 'refuses to export over the journal or over the file the entries came from, and leaves both as they are' {
+        Write-JFile -Path $script:Pl.JournalPath -Count 5
+        $other = Join-Path $script:Dir 'other.jsonl'
+        Write-JFile -Path $other -Count 4
+        $own = (Read-PlJournal -Path $script:Pl.JournalPath).Records
+        $file = (Read-PlJournal -Path $other).Records
+        { Export-PlJournalSlice -Records @($own[0]) -Path $script:Pl.JournalPath } | Should -Throw '*is the change journal of this PC*'
+        { Export-PlJournalSlice -Records @($file[0]) -Path $script:Pl.JournalPath } | Should -Throw '*is the change journal of this PC*'
+        { Export-PlJournalSlice -Records @($file[0]) -Path (Join-Path $script:Dir 'OTHER.jsonl') } | Should -Throw '*is the file these entries were read from*'
+        (Read-PlJournal -Path $script:Pl.JournalPath).Count | Should -Be 5
+        (Read-PlJournal -Path $other).Count | Should -Be 4
+        { Invoke-PlCliJournal -ExportPath $script:Pl.JournalPath -Batch 'last' 6>$null } | Should -Throw '*is the change journal of this PC*'
+        @(Get-ChildItem -LiteralPath $script:Dir).Count | Should -Be 2
+    }
+    It 'refuses it through another path to the same folder' -Skip:($env:OS -ne 'Windows_NT') {
+        Write-JFile -Path $script:Pl.JournalPath -Count 5
+        $link = Join-Path $TestDrive ([guid]::NewGuid().ToString('N'))
+        [void](New-Item -ItemType Junction -Path $link -Target $script:Dir)
+        $own = (Read-PlJournal -Path $script:Pl.JournalPath).Records
+        { Export-PlJournalSlice -Records @($own[0]) -Path (Join-Path $link 'changes.jsonl') } | Should -Throw
+        (Read-PlJournal -Path $script:Pl.JournalPath).Count | Should -Be 5
+        @(Get-ChildItem -LiteralPath $script:Dir -Filter '*.tmp').Count | Should -Be 0
+    }
+    It 'replaces another file only when the export is complete, and leaves no temporary file' {
+        Write-JFile -Path $script:Pl.JournalPath -Count 3
+        $out = Join-Path $script:Dir 'out.jsonl'
+        [System.IO.File]::WriteAllText($out, 'was here')
+        $own = (Read-PlJournal -Path $script:Pl.JournalPath).Records
+        Mock ConvertTo-PlJson { throw 'cannot serialize' }
+        { Export-PlJournalSlice -Records $own -Path $out } | Should -Throw '*cannot serialize*'
+        [System.IO.File]::ReadAllText($out) | Should -BeExactly 'was here'
+        Mock ConvertTo-PlJson { ConvertTo-Json -InputObject $InputObject -Depth 12 -Compress }
+        Export-PlJournalSlice -Records $own -Path $out
+        (Read-PlJournal -Path $out).Count | Should -Be 3
+        @(Get-ChildItem -LiteralPath $script:Dir -Filter '*.tmp').Count | Should -Be 0
+    }
+    It 'starts a new journal after a last line that is <What>, and keeps the old file' -ForEach @(
+        @{ What = 'cut short'; Edit = { param($t) $t.Substring(0, $t.Length - 20) } }
+        @{ What = 'whole but edited'; Edit = { param($t) $t.Replace('batch-3', 'batch-9') } }
+    ) {
+        Write-JFile -Path $script:Pl.JournalPath -Count 3
+        [System.IO.File]::WriteAllText($script:Pl.JournalPath, (& $Edit ([System.IO.File]::ReadAllText($script:Pl.JournalPath).TrimEnd())))
+        [void](Add-PlJournalEntry -Entry ([ordered]@{ id = 'new'; time = '2026-01-02T00:00:00Z' }))
+        $now = Read-PlJournal -Path $script:Pl.JournalPath
+        $now.ChainOk | Should -BeTrue
+        $now.Count | Should -Be 1
+        $kept = @(Get-ChildItem -LiteralPath $script:Dir -Filter 'changes.jsonl.corrupt-*')
+        $kept.Count | Should -Be 1
+        @((Read-PlJournal -Path $kept[0].FullName).Records | Where-Object { [string]$_.Entry.id -like '0000000[12]-x' }).Count | Should -Be 2
+    }
+    It 'never overwrites a journal that was moved aside in the same second' {
+        Mock Get-Date { '20260101-000000' }
+        foreach ($i in 1..3) {
+            [System.IO.File]::WriteAllText($script:Pl.JournalPath, ('broken ' + $i))
+            [void](Add-PlJournalEntry -Entry ([ordered]@{ id = 'new' }))
+        }
+        $kept = @(Get-ChildItem -LiteralPath $script:Dir -Filter 'changes.jsonl.corrupt-*' | ForEach-Object { [System.IO.File]::ReadAllText($_.FullName) } | Sort-Object)
+        $kept -join ',' | Should -BeExactly 'broken 1,broken 2,broken 3'
+    }
+    It 'takes the order of the journal, not of the clock, and the time in a change file' {
+        Mock Test-PlTrustedOwner { $true }
+        # The clock was set back before the second and the third change.
+        $times = @('2026-05-01T00:00:00Z', '2026-01-01T00:00:00Z', '2026-01-02T00:00:00Z')
+        Write-JFile -Path $script:Pl.JournalPath -Times $times
+        $r = @((Read-PlJournal -Path $script:Pl.JournalPath).Records)
+        (@(Get-PlJournalBatches -Records $r) | ForEach-Object { $_.Batch }) -join ',' | Should -BeExactly 'batch-3,batch-2,batch-1'
+        (@(Select-PlJournalRecords -Records $r -Batch 'last'))[0].Entry.batch | Should -BeExactly 'batch-3'
+        $t = Get-TestTarget -Id 'NET-LLMNR'
+        $n = 0
+        foreach ($x in $r) {
+            $n++
+            $x.Entry.key = Get-PlTargetKey $t
+            $x.Entry | Add-Member -NotePropertyMembers @{ target = $t; before = [pscustomobject]@{ Exists = $true; Type = 'DWord'; Data = (10 + $n) }; after = [pscustomobject]@{ Exists = $true; Type = 'DWord'; Data = (20 + $n) } } -Force
+        }
+        Mock Get-PlTargetState { [pscustomobject]@{ Exists = $true; KeyExists = $true; Type = 'DWord'; Data = 99 } }
+        @(New-PlPlanFromJournal -Records @($r[2], $r[0], $r[1]) -Mode Restore)[0].After.Data | Should -Be 11
+        @(New-PlPlanFromJournal -Records @($r[2], $r[0], $r[1]) -Mode Replay)[0].After.Data | Should -Be 23
+        foreach ($x in $r) { $x.Seq = 0 }
+        @(New-PlPlanFromJournal -Records $r -Mode Restore)[0].After.Data | Should -Be 12 -Because 'a change file can hold its lines in the order somebody selected them'
+    }
+    It 'reads a change file as <Want> when <What>' -ForEach @(
+        @{ What = 'only administrators can write it'; Owner = 'S-1-5-32-544'; Rules = @('S-1-5-18|2032127|inherited|0', 'S-1-5-32-544|2032127|inherited|0', 'S-1-5-32-545|1179785|inherited|0'); Want = 'trusted' }
+        @{ What = 'its user can write it too'; Owner = 'S-1-5-32-544'; Rules = @('S-1-5-18|2032127|inherited|0', 'S-1-5-21-1-2-3-1001|2032127|inherited|0'); Want = 'untrusted' }
+        @{ What = 'everyone may add to it'; Owner = 'S-1-5-18'; Rules = @('S-1-1-0|4|own|0'); Want = 'untrusted' }
+        @{ What = 'users may change its permissions'; Owner = 'S-1-5-18'; Rules = @('S-1-5-11|262144|own|0'); Want = 'untrusted' }
+        @{ What = 'domain administrators can write it'; Owner = 'S-1-5-32-544'; Rules = @('S-1-5-21-1-2-3-512|2032127|own|0', 'S-1-5-21-1-2-3-519|2032127|own|0', 'S-1-3-4|2032127|own|0'); Want = 'trusted' }
+        @{ What = 'the write rule is a denial or is for files below only'; Owner = 'S-1-5-32-544'; Rules = @('S-1-1-0|!2|own|0', 'S-1-5-32-545|2032127|own|2'); Want = 'trusted' }
+        @{ What = 'a user owns it'; Owner = 'S-1-5-21-1-2-3-1001'; Rules = @('S-1-5-18|2032127|own|0'); Want = 'untrusted' }
+        @{ What = 'its permissions cannot be read'; Owner = ''; Rules = $null; Want = 'untrusted' }
+    ) {
+        $p = Join-Path $script:Dir 'from-elsewhere.jsonl'
+        Write-JFile -Path $p -Count 2
+        $script:Acl = $null; if ($Owner) { $script:Acl = New-FakeAcl -Owner $Owner -Rules $Rules }
+        Mock Get-PlStreamSecurity { $script:Acl }
+        $j = Read-PlJournal -Path $p
+        $j.OwnerTrusted | Should -Be ($Want -eq 'trusted') -Because $j.Doubt
+        @($j.Records | Where-Object { $_.Trusted }).Count | Should -Be $(if ($Want -eq 'trusted') { 2 } else { 0 })
+        [bool]$j.Doubt | Should -Be ($Want -ne 'trusted')
+    }
+    It 'trusts the journal in the data folder unless somebody else may write to that file itself' {
+        Write-JFile -Path $script:Pl.JournalPath -Count 2
+        Mock Test-PlTrustedOwner { $true }
+        $script:Acl = New-FakeAcl -Owner 'S-1-5-32-544' -Rules @('S-1-5-18|2032127|inherited|0', 'S-1-5-32-544|2032127|inherited|0')
+        Mock Get-PlStreamSecurity { $script:Acl }
+        (Read-PlJournal -Path $script:Pl.JournalPath).OwnerTrusted | Should -BeTrue
+        $script:Acl = $null
+        (Read-PlJournal -Path $script:Pl.JournalPath).OwnerTrusted | Should -BeTrue
+        $script:Acl = New-FakeAcl -Owner 'S-1-5-32-544' -Rules @('S-1-5-32-545|2|own|0')
+        $j = Read-PlJournal -Path $script:Pl.JournalPath
+        $j.OwnerTrusted | Should -BeFalse
+        $j.Doubt | Should -BeLike '* can change the file, not only administrators'
+    }
+    It 'reads the permissions of a real file through its open handle' -Skip:($env:OS -ne 'Windows_NT') {
+        $p = Join-Path $script:Dir 'real.jsonl'
+        Write-JFile -Path $p -Count 1
+        $about = @{}
+        [void](Read-PlSharedLines -Path $p -About $about)
+        $about['Security'] | Should -Not -BeNullOrEmpty
+        $sid = [System.Security.Principal.SecurityIdentifier]
+        [string]$about['Security'].GetOwner($sid).Value | Should -BeExactly (Get-PlOwnerSid -Path $p)
+        # Everyone may write: the file is not trusted, whoever owns it.
+        $acl = Get-Acl -LiteralPath $p
+        $acl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule((New-Object System.Security.Principal.SecurityIdentifier('S-1-1-0')), 'Modify', 'Allow')))
+        Set-Acl -LiteralPath $p -AclObject $acl
+        [void](Read-PlSharedLines -Path $p -About $about)
+        Get-PlForeignWriter -Security $about['Security'] -OwnRules | Should -Not -BeNullOrEmpty
+        (Read-PlJournal -Path $p).OwnerTrusted | Should -BeFalse
+    }
+}
