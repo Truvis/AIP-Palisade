@@ -1105,6 +1105,13 @@ Describe 'The configuration the SSH server really reads (1.33.0)' {
         Get-SshSaid $items | Should -Be 'ssh-ed25519 ops=High'
         $items[0].Reasons | Should -Match 'administrator'
     }
+    It 'reads the files an Include line names with wildcards: <Pattern>' -TestCases @(@{ Pattern = '*.conf' }, @{ Pattern = '1?-[mk]ore.con*' }) {
+        param($Pattern)
+        Set-TestSsh @{ '*\ssh\sshd_config' = ('Include sshd_config.d/' + $Pattern); '*\sshd_config.d\10-more.conf' = 'AuthorizedKeysFile C:/ops/keys'; '*\old.conf.bak' = 'ForceCommand C:\Users\Public\e.exe'; 'C:\ops\keys' = $script:SshKeyLine } 'C:\Windows\System32\OpenSSH\sshd.exe'
+        Mock Get-ChildItem { foreach ($n in @('10-more.conf', 'old.conf.bak')) { [pscustomobject]@{ Name = $n; FullName = ('C:\ProgramData\ssh\sshd_config.d\' + $n); PSIsContainer = $false } } } -ParameterFilter { $LiteralPath -like '*\sshd_config.d' }
+        Get-SshSaid @(Get-PlHideRemote) | Should -Be 'ssh-ed25519 ops=Medium'
+        $script:Pl.InvErrors.Count | Should -Be 0
+    }
     It 'ends the reading of files that include each other, and says so' {
         Set-TestSsh @{ '*\ssh\sshd_config' = 'Include C:/ops/loop.conf'; '*\loop.conf' = "Include C:/ops/loop.conf`nAuthorizedKeysFile C:/ops/keys" } 'C:\Windows\System32\OpenSSH\sshd.exe'
         @(Get-PlHideRemote).Count | Should -Be 0

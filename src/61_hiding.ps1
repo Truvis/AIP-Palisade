@@ -769,8 +769,15 @@ function Get-PlSshdConfig {
             $files = @($f)
             if ($f -match '[*?\[]') {
                 $cut = $f.LastIndexOf('\', [StringComparison]::Ordinal)
-                $files = @(Get-ChildItem -LiteralPath $f.Substring(0, $cut) -Force -ErrorAction SilentlyContinue | Where-Object { -not $_.PSIsContainer -and $_.Name -like $f.Substring($cut + 1) } |
-                        Sort-Object -Property Name | Select-Object -First 256 | ForEach-Object { [string]$_.FullName })
+                $dir = $f.Substring(0, $cut)
+                # A set of characters ([ab]) is read as any one character, so a file too many is read rather than one too few.
+                $re = '^(?i)' + [regex]::Escape([regex]::Replace($f.Substring($cut + 1), '\[[^\]]+\]', '?')).Replace('\*', '.*').Replace('\?', '.') + '$'
+                $files = @(Get-ChildItem -LiteralPath $dir -Force -ErrorAction SilentlyContinue | Where-Object { -not $_.PSIsContainer -and (Test-PlRegex -Text ([string]$_.Name) -Pattern $re) } |
+                        Sort-Object -Property Name | ForEach-Object { [string]$_.FullName })
+                if ($dir -match '[*?]' -or $files.Count -gt 256) {
+                    Add-PlInvError -CheckIds @('PERS-REMOTE') -Message ('Not every file that Include {0} names in {1} was read.' -f $f, $Path)
+                    $files = @($files | Select-Object -First 256)
+                }
             }
             foreach ($one in $files) {
                 if (-not (Test-PlOnDisk -Path $one)) { continue }
