@@ -2999,6 +2999,7 @@ $script:PlRulesJson = @'
  ],
  "sigWeights": {
   "Unsigned": 25,
+  "Untrusted": 25,
   "Invalid": 50,
   "Missing": 10,
   "ThirdParty": 0,
@@ -6157,6 +6158,31 @@ $script:PlRulesJson = @'
  "hostsVendorRe": "(?i)(?:microsoft|windowsupdate|windows\\.com|msftncsi|msftconnecttest|defender|smartscreen|crowdstrike|sentinelone|sophos|eset|kaspersky|mcafee|symantec|norton|avast|\\bavg\\b|malwarebytes|bitdefender|trendmicro|webroot|cylance|carbonblack|virustotal|huntress|blackberry)",
  "rootCaBadRe": "(?i)(?:superfish|edellroot|komodia|privdog|do_not_trust|fiddler|mitmproxy|portswigger|burp|charles proxy|sennheiser)",
  "rootCaInspectRe": "(?i)(?:zscaler|netskope|palo alto|fortinet|fortigate|cisco umbrella|blue coat|forcepoint|websense|iboss|menlo security|lightspeed|securly|goguardian|sophos ssl|cato networks)",
+ "rootCaWindows": {
+  "CDD4EEAE6000AC7F40C3802C171E30148030C072": "Microsoft Root Certificate Authority",
+  "A43489159A520F0D93D032CCAF37E7FE20A8B419": "Microsoft Root Authority",
+  "3B1EFD3A66EA28B16697394703A72CA340A05BD5": "Microsoft Root Certificate Authority 2010",
+  "8F43288AD272F3103B6FB1428485EA3014C0BCFE": "Microsoft Root Certificate Authority 2011",
+  "0119E81BE9A14CD8E22F40AC118C687ECBA3F4D8": "Microsoft Time Stamp Root Certificate Authority 2014",
+  "06F1AA330B927B753A40E68CDF22E34BCBEF3352": "Microsoft ECC Product Root Certificate Authority 2018",
+  "31F9FC8BA3805986B721EA7295C65B3A44534274": "Microsoft ECC TS Root Certificate Authority 2018",
+  "F40042E2E5F7E8EF8189FED15519AECE42C3BFA2": "Microsoft Identity Verification Root Certificate Authority 2020",
+  "92B46C76E13054E104F230517E6E504D43AB10B5": "Symantec Enterprise Mobile Root for Microsoft",
+  "BE36A4562FB2EE05DBB3D32323ADF445084ED656": "Thawte Timestamping CA",
+  "18F7C1FCC3090203FD5BAA2F861A754976C8DD25": "NO LIABILITY ACCEPTED, (c)97 VeriSign, Inc."
+ },
+ "rootCaOld": [
+  {
+   "text": "Microsoft Authenticode(tm) Root Authority",
+   "serial": "01",
+   "year": 1999
+  },
+  {
+   "text": "Copyright (c) 1997 Microsoft Corp.",
+   "serial": "01",
+   "year": 1999
+  }
+ ],
  "accessibility": [
   "sethc.exe",
   "utilman.exe",
@@ -7450,13 +7476,17 @@ function Start-PlNative {
 function Wait-PlNative {
     param($Run, [int]$TimeoutSec = 120)
     $p = $Run.Process
+    $clock = [System.Diagnostics.Stopwatch]::StartNew()
     try {
         if (-not $p.WaitForExit($TimeoutSec * 1000)) {
             try { $p.Kill() } catch { }
             [void]$p.WaitForExit(5000)
             throw ('{0} did not finish within {1} s and was stopped.' -f [System.IO.Path]::GetFileName([string]$Run.FilePath), $TimeoutSec)
         }
-        $p.WaitForExit()
+        $left = [int][Math]::Max(5000, ($TimeoutSec * 1000) - $clock.ElapsedMilliseconds)
+        if (-not [System.Threading.Tasks.Task]::WaitAll([System.Threading.Tasks.Task[]]@($Run.Out, $Run.Err), $left)) {
+            throw ('{0} ended with exit code {1}, but a program it started kept its output open, so what it wrote could not be read within {2} s.' -f [System.IO.Path]::GetFileName([string]$Run.FilePath), $p.ExitCode, $TimeoutSec)
+        }
         $lines = @(ConvertTo-PlOutputLines -Text $Run.Out.Result) + @(ConvertTo-PlOutputLines -Text $Run.Err.Result)
         return [pscustomobject]@{ ExitCode = $p.ExitCode; Output = [string[]]$lines }
     }
@@ -7575,7 +7605,7 @@ function Get-PlForeignRules {
     foreach ($r in @($Acl.GetAccessRules($true, $true, [System.Security.Principal.SecurityIdentifier]))) {
         if ([string]$r.AccessControlType -ne 'Allow') { continue }
         $sid = [string]$r.IdentityReference.Value
-        if ($trusted -contains $sid) { continue }
+        if ($trusted -contains $sid -or $sid -match '^S-1-5-21-\d+-\d+-\d+-(?:512|519)$') { continue }
         [pscustomobject]@{ Sid = $sid; Write = (([int]$r.FileSystemRights -band $write) -ne 0); Inherited = [bool]$r.IsInherited }
     }
 }
@@ -8144,7 +8174,7 @@ function ConvertFrom-PlRegData {
         if ($null -eq $Data) { return , ([string[]]@()) }
         return , ([string[]]@($Data | ForEach-Object { [string]$_ }))
     }
-    if ($Type -eq 'Binary') { return [Convert]::FromBase64String([string]$Data) }
+    if ($Type -eq 'Binary' -or $Type -eq 'None') { return , ([byte[]][Convert]::FromBase64String([string]$Data)) }
     if ($Type -eq 'String' -or $Type -eq 'ExpandString') { return [string]$Data }
     throw "Unsupported registry value type '$Type'."
 }
@@ -8230,6 +8260,7 @@ function Get-PlRegValue {
             if ($Raw) { $opt = [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames }
             $v = $key.GetValue($Name, $null, $opt)
             if ($null -eq $v) { return $Default }
+            if ($v -is [string]) { $nul = $v.IndexOf([char]0); if ($nul -ge 0) { return $v.Substring(0, $nul) } }
             return $v
         }
         finally { if ($h.Own) { $key.Close() } }
@@ -8265,11 +8296,24 @@ function Get-PlRegValues {
         try {
             foreach ($n in $key.GetValueNames()) {
                 if (-not $all -and $Names -notcontains $n) { continue }
-                $kind = $key.GetValueKind($n).ToString()
+                $kind = $null
+                if ($n.IndexOf([char]0) -lt 0) { try { $kind = $key.GetValueKind($n).ToString() } catch { $kind = $null } }
+                if ($null -eq $kind) {
+                    Add-PlRegUnread -Path $Path -ErrorRecord ([pscustomobject]@{ Exception = [System.IO.IOException]::new('it holds a value that Windows lists and cannot read by its name; a name with a NUL in it is hidden from regedit') })
+                    continue
+                }
                 $raw = $key.GetValue($n, $null, [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
                 $exp = $raw
                 if ($kind -eq 'ExpandString') { $exp = $key.GetValue($n, $null) }
-                if ($kind -eq 'String' -or $kind -eq 'ExpandString') { $data = [string]$raw }
+                if ($kind -eq 'String' -or $kind -eq 'ExpandString') {
+                    $data = [string]$raw
+                    $nul = $data.IndexOf([char]0)
+                    if ($nul -ge 0) {
+                        $data = $data.Substring(0, $nul)
+                        $exp = $data
+                        if ($kind -eq 'ExpandString') { $exp = [Environment]::ExpandEnvironmentVariables($data) }
+                    }
+                }
                 elseif ($kind -eq 'DWord' -and $raw -is [int]) { $data = $raw }
                 else {
                     try { $data = ConvertTo-PlRegData -Type $kind -Data $raw }
@@ -8312,6 +8356,8 @@ function Format-PlRegState {
     if ($type -eq 'MultiString') { return ('REG_MULTI_SZ [' + ((@($data) | ForEach-Object { '"' + $_ + '"' }) -join ', ') + ']') }
     if ($type -eq 'Binary') { $len = 0; try { $len = ([Convert]::FromBase64String([string]$data)).Length } catch { }; return ('REG_BINARY ({0} bytes)' -f $len) }
     if ($type -eq 'ExpandString') { return ('REG_EXPAND_SZ "' + $data + '"') }
+    if ($type -eq 'None') { return ('REG_NONE (base64 "' + $data + '")') }
+    if ($type -eq 'Unknown') { return ('unknown registry type (base64 "' + $data + '")') }
     return ('REG_SZ "' + $data + '"')
 }
 function Clear-PlCache {
@@ -8435,7 +8481,7 @@ function Set-PlAsrState {
         return
     }
     $action = [int](Get-PlField $Desired 'Action')
-    $names = @{ 0 = 'Disabled'; 1 = 'Enabled'; 2 = 'AuditMode'; 6 = 'Warn' }
+    $names = @{ 0 = 'Disabled'; 1 = 'Enabled'; 2 = 'AuditMode'; 5 = 'NotConfigured'; 6 = 'Warn' }
     if (-not $names.ContainsKey($action)) { throw "Unsupported ASR action value $action." }
     Add-MpPreference -AttackSurfaceReductionRules_Ids $Id -AttackSurfaceReductionRules_Actions $names[$action] -ErrorAction Stop
 }
@@ -12129,8 +12175,9 @@ function Test-PlTargetAllowed {
     return @{ Allowed = $false; Reason = "$kind targets must match a catalog setting"; Target = $Target; CheckId = '' }
 }
 function Test-PlReversible {
-    param($Target, $Desired)
+    param($Target, $Desired, $Before)
     $kind = [string](Get-PlField $Target 'kind')
+    if ($kind -eq 'Registry' -and [string](Get-PlField $Before 'Type') -eq 'Unknown') { return $false }
     if ($script:PlOnceKinds -contains $kind) { return $false }
     if (-not [bool](Get-PlField $Target 'reversible' $true)) { return $false }
     if ([bool](Get-PlField $Target 'sensitive' $false)) { return $false }
@@ -12230,7 +12277,7 @@ function Get-PlStateForEval {
     return $Desired
 }
 function Get-PlWeakeningNote {
-    param($Target, $Before, $Desired, [string]$CheckId)
+    param($Target, $Before, $Desired, [string]$CheckId, [switch]$FromFile)
     if ($null -eq $Before -or $null -eq $Desired) { return '' }
     $kind = [string](Get-PlField $Target 'kind')
     $tk = Get-PlTargetKey $Target
@@ -12266,12 +12313,19 @@ function Get-PlWeakeningNote {
         $now = Test-PlTargetPass -Target $ref -State $Before
         $then = Test-PlTargetPass -Target $ref -State (Get-PlStateForEval -Target $ref -Before $Before -Desired $Desired)
         if ($now -eq 'Pass' -and $then -ne 'Pass') { return ($CheckId + ' passes now and would not afterwards.') }
+        if ($FromFile) {
+            if ($then -ne 'Pass') { return ($CheckId + ' would not pass after this change.') }
+            return (Get-PlFileTypeNote -Target $ref -Before $Before -Desired $Desired)
+        }
         return ''
     }
     $eb = [bool](Get-PlField $Before 'Exists' $false)
     $ed = [bool](Get-PlField $Desired 'Exists' $true)
     if ($kind -eq 'Registry') {
-        if (-not $ed) { return '' }
+        if (-not $ed) {
+            if ($FromFile -and $eb -and (Test-PlRegex -Text ([string](Get-PlField $Target 'path') + '\' + [string](Get-PlField $Target 'name')) -Pattern $script:PlNeededValueRe)) { return 'Deletes a value that Windows needs when somebody signs in.' }
+            return ''
+        }
         $persist = Test-PlInvAllowed -Path ([string](Get-PlField $Target 'path')) -Name ([string](Get-PlField $Target 'name'))
         if ($persist) {
             if (-not $eb) { return 'Re-creates an autostart or persistence entry that was removed.' }
@@ -12284,6 +12338,11 @@ function Get-PlWeakeningNote {
     if ($kind -eq 'Service' -and $eb) {
         $sb = [string](Get-PlField $Before 'Start'); $sd = [string](Get-PlField $Desired 'Start')
         if ($sb -eq 'Disabled' -and $sd -and $sd -ne 'Disabled') { return 'Re-enables a service that was disabled.' }
+        if ($FromFile) {
+            if ($sd -eq 'Disabled' -and $sb -ne 'Disabled') { return 'Disables a service that is enabled now.' }
+            if ($sd -eq 'Manual' -and $sb -and $sb -ne 'Manual') { return 'Stops a service from starting with Windows.' }
+            if ([string](Get-PlField $Desired 'Status') -eq 'Stopped' -and [string](Get-PlField $Before 'Status') -eq 'Running') { return 'Stops a service that is running now.' }
+        }
     }
     if ($kind -eq 'StartupFile' -and [string](Get-PlField $Desired 'State') -eq 'Present' -and [string](Get-PlField $Before 'State') -ne 'Present') {
         return 'Puts a file back into a Startup folder, where Windows starts it at every sign-in.'
@@ -12293,6 +12352,7 @@ function Get-PlWeakeningNote {
         $to = ConvertTo-PlBool (Get-PlField $Desired 'Enabled')
         if ($kind -eq 'Task') {
             if (-not $on -and $to) { return 'Re-enables a scheduled task that was disabled.' }
+            if ($FromFile -and $on -and -not $to) { return 'Disables a scheduled task that is enabled now.' }
             return ''
         }
         if ($on -eq $to) { return '' }
@@ -12309,6 +12369,17 @@ function Get-PlWeakeningNote {
         if ($lost.Count -gt 0) { return ('Stops auditing the ' + ($lost -join ' and ') + ' events of this subcategory.') }
     }
     return ''
+}
+$script:PlNeededValueRe = '(?i)^(?:HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Winlogon\\(?:Shell|Userinit)|HK(?:LM|CU)\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Explorer\\User Shell Folders\\(?:Common )?Startup)$'
+function Get-PlFileTypeNote {
+    param($Target, $Before, $Desired)
+    if ([string](Get-PlField $Target 'kind') -ne 'Registry' -or -not [bool](Get-PlField $Desired 'Exists' $true)) { return '' }
+    $want = [pscustomobject]@{ Exists = $true; Type = [string](Get-PlField $Target 'type' 'DWord'); Data = $null }
+    if ([bool](Get-PlField $Target 'inferType' $false)) { $want = Resolve-PlDesiredType -Target $Target -Before $Before -Desired $want }
+    $got = [string](Get-PlField $Desired 'Type' '')
+    if ([string]::Equals($got, [string]$want.Type, [StringComparison]::OrdinalIgnoreCase)) { return '' }
+    if (-not $got) { $got = 'none' }
+    return ('The file writes this setting with the registry type {0}, and its type is {1}, so Windows may ignore the value.' -f $got, [string]$want.Type)
 }
 function Test-PlFwRuleBlocks {
     param([string]$Name)
@@ -12348,7 +12419,7 @@ function New-PlPlanItem {
         AfterText    = (Format-PlState -Target $Target -State $Desired)
         Impact       = $Impact
         Reboot       = $Reboot
-        Reversible   = (Test-PlReversible -Target $Target -Desired $Desired)
+        Reversible   = (Test-PlReversible -Target $Target -Desired $Desired -Before $Before)
         Sensitive    = [bool](Get-PlField $Target 'sensitive' $false)
         Source       = $Source
         Note         = $Note
@@ -12388,8 +12459,10 @@ function New-PlPlan {
         [ValidateSet('Recommended', 'Default', 'Off')]
         [string]$Mode = 'Recommended',
         [string]$Source = 'Manual',
-        [hashtable]$Considered
+        [hashtable]$Considered,
+        [switch]$FromFile
     )
+    $harden = ($Mode -eq 'Recommended')
     $items = New-Object System.Collections.Generic.List[object]
     $action = @{ Recommended = 'Harden'; Default = 'Default'; Off = 'Off' }[$Mode]
     $planned = (New-PlMap)
@@ -12416,13 +12489,24 @@ function New-PlPlan {
                 if ($Mode -eq 'Recommended') { if ((Test-PlTargetPass -Target $t -State $before) -eq 'Pass') { continue } }
                 elseif (Test-PlStateEqual -Target $t -A $before -B $desired) { continue }
             }
-            $item = New-PlPlanItem -Target $t -Before $before -Desired $desired -Action $action -CheckId $id -Title $title -Source $Source -Note (Get-PlPlanNote -Check $chk -Target $t -Desired $desired) -Impact $impact -Reboot $reboot -Does ([string](Get-PlField $chk 'does' '')) -SideEffects ([string](Get-PlField $chk 'effects' '')) -Advice (Get-PlCheckAdvice -Check $chk)
+            $of = $null; $effects = ''; $advice = ''
+            if ($harden) { $of = $chk; $effects = [string](Get-PlField $chk 'effects' ''); $advice = Get-PlCheckAdvice -Check $chk }
+            else {
+                $effects = 'Puts the Windows default back.'
+                if ($Mode -eq 'Off') { $effects = 'Sets the state this check has for "off".' }
+                if ((Test-PlTargetPass -Target $t -State (Get-PlStateForEval -Target $t -Before $before -Desired $desired)) -ne 'Pass') { $effects += ' What the recommended setting protects against applies again, and its side effects go away.' }
+            }
+            $item = New-PlPlanItem -Target $t -Before $before -Desired $desired -Action $action -CheckId $id -Title $title -Source $Source -Note (Get-PlPlanNote -Check $of -Target $t -Desired $desired) -Impact $impact -Reboot $reboot -Does ([string](Get-PlField $chk 'does' '')) -SideEffects $effects -Advice $advice
             if ($err) { $item.Include = $false; $item.Note = 'Current state unreadable: ' + $err }
             else {
                 $g = Get-PlPlanGuard -Target $t -Desired $desired
                 $cfg = Get-PlConfiguredNote -Check $chk -Target $t -Before $before -Mode $Mode
+                $w = ''
+                if (-not $harden) { $w = Get-PlWeakeningNote -Target $t -Before $before -Desired $desired -CheckId $id -FromFile:$FromFile }
                 if ($g) { $item.Include = $false; $item.Note = ('LOCKOUT RISK, not selected: ' + $g + ' ' + $item.Note).Trim() }
                 elseif ($cfg) { $item.Include = $false; $item.Note = ('ALREADY CONFIGURED, not selected: ' + $cfg + ' Tick it to apply anyway. ' + $item.Note).Trim() }
+                elseif ($w -and $FromFile) { $item.Include = $false; $item.Note = ('LOWERS PROTECTION, not selected: ' + $w + ' Tick it to apply anyway. ' + $item.Note).Trim() }
+                elseif ($w) { $item.Note = ('LOWERS PROTECTION: ' + $w + ' ' + $item.Note).Trim() }
             }
             $items.Add($item)
         }
@@ -12563,8 +12647,8 @@ function Get-PlJournalTailFromStream {
         $nl = $text.LastIndexOf([char]10)
         if ($text.Length -gt 0 -and ($nl -ge 0 -or $start -eq 0)) {
             $last = $text.Substring($nl + 1).Trim()
-            $m = [regex]::Match($last, '^\{"hash":"([0-9a-f]{64})"')
-            if ($m.Success) { return $m.Groups[1].Value }
+            $m = [regex]::Match($last, $script:PlJournalLineRe)
+            if ($m.Success -and (Get-PlSha256Hex -Text ($m.Groups[2].Value + $m.Groups[3].Value)) -eq $m.Groups[1].Value) { return $m.Groups[1].Value }
             return $null
         }
         if ($start -eq 0) { return $script:PlZeroHash }
@@ -12585,7 +12669,7 @@ function Open-PlJournalStream {
 }
 $script:PlMaxJournalBytes = 268435456
 function Read-PlSharedLines {
-    param([string]$Path)
+    param([string]$Path, [hashtable]$About)
     $share = [System.IO.FileShare]::ReadWrite -bor [System.IO.FileShare]::Delete
     $fs = [System.IO.File]::Open($Path, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, $share)
     try {
@@ -12597,9 +12681,50 @@ function Read-PlSharedLines {
             if ($null -eq $line) { break }
             $list.Add($line)
         }
+        if ($null -ne $About) { $About['Security'] = Get-PlStreamSecurity -Stream $fs }
         return , $list.ToArray()
     }
     finally { $fs.Dispose() }
+}
+function Get-PlStreamSecurity {
+    param([System.IO.FileStream]$Stream)
+    if (-not $script:Pl.IsWindows) { return $null }
+    try {
+        if ([string]$PSVersionTable.PSEdition -eq 'Core') { return [System.IO.FileSystemAclExtensions]::GetAccessControl($Stream) }
+        return $Stream.GetAccessControl()
+    }
+    catch {
+        Write-PlLog ('The permissions of {0} could not be read: {1}' -f $Stream.Name, $_.Exception.GetBaseException().Message)
+        return $null
+    }
+}
+$script:PlFileWriteMask = 0x2 -bor 0x4 -bor 0x40000 -bor 0x80000 -bor 0x10000000 -bor 0x40000000
+function Get-PlForeignWriter {
+    param($Security, [switch]$OwnRules)
+    $ok = Get-PlTrustedOwnerSids
+    foreach ($r in @($Security.GetAccessRules($true, (-not $OwnRules), [System.Security.Principal.SecurityIdentifier]))) {
+        if ($null -eq $r -or [string]$r.AccessControlType -ne 'Allow') { continue }
+        if (([int]$r.FileSystemRights -band $script:PlFileWriteMask) -eq 0) { continue }
+        if (([int]$r.PropagationFlags -band [int][System.Security.AccessControl.PropagationFlags]::InheritOnly) -ne 0) { continue }
+        $sid = [string]$r.IdentityReference.Value
+        if ($ok -contains $sid -or $sid -eq 'S-1-3-4' -or $sid -match '^S-1-5-21-\d+-\d+-\d+-(?:512|519)$') { continue }
+        return (Get-PlSidAccountName -Sid $sid)
+    }
+    return ''
+}
+function Get-PlJournalDoubt {
+    param([string]$Path, $Security, [switch]$Own)
+    $owner = 'the file is not owned by Administrators, SYSTEM or TrustedInstaller'
+    try {
+        if ($Own) { if (-not (Test-PlTrustedOwner -Path $Path)) { return $owner } }
+        elseif ($null -eq $Security) { return 'the owner and the permissions of the file cannot be read' }
+        elseif ((Get-PlTrustedOwnerSids) -notcontains [string]$Security.GetOwner([System.Security.Principal.SecurityIdentifier]).Value) { return $owner }
+        if ($null -eq $Security) { return '' }
+        $who = Get-PlForeignWriter -Security $Security -OwnRules:$Own
+        if ($who) { return ('{0} can change the file, not only administrators' -f $who) }
+        return ''
+    }
+    catch { return ('the permissions of the file cannot be read (' + $_.Exception.GetBaseException().Message + ')') }
 }
 function Add-PlJournalEntry {
     param([System.Collections.IDictionary]$Entry, [string]$Path, [int]$TimeoutSeconds = 15)
@@ -12612,8 +12737,9 @@ function Add-PlJournalEntry {
             $fs.Dispose()
             $fs = $null
             $aside = $Path + '.corrupt-' + (Get-Date -Format 'yyyyMMdd-HHmmss')
-            Move-Item -LiteralPath $Path -Destination $aside -Force
-            Write-PlLog ('Change journal tail was malformed; moved to ' + $aside + ' and started a new journal.') 'Warn'
+            if (Test-Path -LiteralPath $aside) { $aside += '-' + [guid]::NewGuid().ToString('N').Substring(0, 8) }
+            Move-Item -LiteralPath $Path -Destination $aside
+            Write-PlLog ('Change journal tail was malformed; moved to ' + $aside + ' and started a new journal. "Open change file" on the Changes tab, or -JournalPath, still reads the entries in it.') 'Warn'
             $fs = Open-PlJournalStream -Path $Path -TimeoutSeconds $TimeoutSeconds
             $prev = $script:PlZeroHash
         }
@@ -12632,7 +12758,7 @@ function Add-PlJournalEntry {
     finally { if ($null -ne $fs) { $fs.Dispose() } }
 }
 function Test-PlJournalText {
-    param([string[]]$Lines)
+    param([string[]]$Lines, [string]$File = '', [switch]$InOrder)
     $records = New-Object System.Collections.Generic.List[object]
     $prev = $script:PlZeroHash
     $broken = $false
@@ -12655,22 +12781,32 @@ function Test-PlJournalText {
         $e = $null
         try { $e = ConvertFrom-PlJson -Json $ej } catch { if (-not $broken) { $broken = $true; $firstBad = $n }; continue }
         $marked = [bool][string](Get-PlField $e 'untrustedSource' '')
-        $records.Add([pscustomobject]@{ Line = $n; Trusted = ((-not $broken) -and -not $marked); Entry = $e; Hash = $h })
+        $seq = 0; if ($InOrder) { $seq = $n }
+        $records.Add([pscustomobject]@{ Line = $n; Trusted = ((-not $broken) -and -not $marked); Entry = $e; Hash = $h; File = $File; Seq = $seq; Doubt = '' })
     }
     return [pscustomobject]@{ Records = $records.ToArray(); ChainOk = (-not $broken); FirstBadLine = $firstBad; Count = $records.Count }
 }
 function Read-PlJournal {
     param([string]$Path)
     if (-not $Path) { $Path = Get-PlJournalPath }
-    if (-not (Test-Path -LiteralPath $Path)) { return [pscustomobject]@{ Path = $Path; Records = @(); ChainOk = $true; FirstBadLine = 0; Count = 0; OwnerTrusted = $true; Exists = $false } }
-    $res = Test-PlJournalText -Lines (Read-PlSharedLines -Path $Path)
-    $owner = Test-PlTrustedOwner -Path $Path
-    if (-not $owner) { foreach ($r in $res.Records) { $r.Trusted = $false } }
-    return [pscustomobject]@{ Path = $Path; Records = $res.Records; ChainOk = $res.ChainOk; FirstBadLine = $res.FirstBadLine; Count = $res.Count; OwnerTrusted = $owner; Exists = $true }
+    if (-not (Test-Path -LiteralPath $Path)) { return [pscustomobject]@{ Path = $Path; Records = @(); ChainOk = $true; FirstBadLine = 0; Count = 0; OwnerTrusted = $true; Doubt = ''; Exists = $false } }
+    $own = Test-PlOwnJournal -Path $Path
+    $about = (New-PlMap)
+    $res = Test-PlJournalText -Lines (Read-PlSharedLines -Path $Path -About $about) -File $Path -InOrder:$own
+    $doubt = Get-PlJournalDoubt -Path $Path -Security $about['Security'] -Own:$own
+    if ($doubt) { foreach ($r in $res.Records) { $r.Trusted = $false; $r.Doubt = $doubt } }
+    return [pscustomobject]@{ Path = $Path; Records = $res.Records; ChainOk = $res.ChainOk; FirstBadLine = $res.FirstBadLine; Count = $res.Count; OwnerTrusted = (-not $doubt); Doubt = $doubt; Exists = $true }
 }
 function Export-PlJournalSlice {
     param([object[]]$Records, [string]$Path)
-    if (Test-Path -LiteralPath $Path) { Remove-Item -LiteralPath $Path -Force }
+    if (-not $Path) { throw 'No file to export to.' }
+    $Path = [System.IO.Path]::GetFullPath($Path)
+    if (Test-PlOwnJournal -Path $Path) { throw ('{0} is the change journal of this PC. Choose another file: the export would replace the whole journal with the selected entries.' -f $Path) }
+    $sources = (New-PlMap)
+    foreach ($r in @($Records)) { $f = [string](Get-PlField $r 'File' ''); if ($f) { $sources[$f] = $true } }
+    foreach ($f in @($sources.Keys)) {
+        if ([string]::Equals([System.IO.Path]::GetFullPath($f), $Path, [StringComparison]::OrdinalIgnoreCase)) { throw ('{0} is the file these entries were read from. Choose another file: the export would replace it with the selected entries.' -f $Path) }
+    }
     $prev = $script:PlZeroHash
     $sb = New-Object System.Text.StringBuilder
     foreach ($r in @($Records)) {
@@ -12684,7 +12820,22 @@ function Export-PlJournalSlice {
         [void]$sb.Append('{"hash":"' + $hash + '","prev":"' + $prev + '","entry":' + $json + "}`n")
         $prev = $hash
     }
-    [System.IO.File]::WriteAllText($Path, $sb.ToString(), $script:Pl.Utf8NoBom)
+    $temp = $Path + '.' + [guid]::NewGuid().ToString('N') + '.tmp'
+    $guards = New-Object System.Collections.Generic.List[object]
+    try {
+        [System.IO.File]::WriteAllText($temp, $sb.ToString(), $script:Pl.Utf8NoBom)
+        if (Test-Path -LiteralPath $Path) {
+            foreach ($f in (@($sources.Keys) + @([string]$script:Pl.JournalPath))) {
+                if ($f -and [System.IO.File]::Exists($f)) { $guards.Add([System.IO.File]::Open($f, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::ReadWrite)) }
+            }
+            Remove-Item -LiteralPath $Path -Force -ErrorAction Stop
+        }
+        [System.IO.File]::Move($temp, $Path)
+    }
+    finally {
+        foreach ($g in $guards) { $g.Dispose() }
+        if ([System.IO.File]::Exists($temp)) { try { [System.IO.File]::Delete($temp) } catch { } }
+    }
 }
 function Get-PlJournalBatches {
     param([object[]]$Records)
@@ -12711,6 +12862,7 @@ function Get-PlJournalBatches {
         $worst = 'Applied'
         if ($failed -gt 0) { $worst = 'Failed' } elseif ($notEffective -gt 0) { $worst = 'NotEffective' }
         [pscustomobject]@{
+            Seq          = [int](Get-PlField $g.Group[0] 'Seq' 0)
             Batch        = (ConvertTo-PlVisibleText -Text ([string]$g.Name))
             Time         = (ConvertTo-PlVisibleText -Text ([string]$first.time))
             Computer     = (ConvertTo-PlVisibleText -Text ([string]$first.computer))
@@ -12726,7 +12878,7 @@ function Get-PlJournalBatches {
             Records      = $g.Group
         }
     }
-    return @($out | Sort-Object -Property Time -Descending)
+    return @($out | Sort-Object -Property Seq, Time -Descending)
 }
 function Test-PlOwnJournal {
     param([string]$Path)
@@ -12736,6 +12888,10 @@ function Test-PlOwnJournal {
     try { return [string]::Equals([System.IO.Path]::GetFullPath($Path), [System.IO.Path]::GetFullPath($mine), [StringComparison]::OrdinalIgnoreCase) }
     catch { return $false }
 }
+function Test-PlEntryWithoutEffect {
+    param($Entry)
+    return ([string](Get-PlField $Entry 'result' '') -eq 'Failed' -and -not [bool](Get-PlField $Entry 'changed' $false))
+}
 function New-PlPlanFromJournal {
     param(
         [object[]]$Records,
@@ -12744,14 +12900,16 @@ function New-PlPlanFromJournal {
         [switch]$AllowUntrusted,
         [string]$SourceFile = ''
     )
-    $ordered = @($Records | Sort-Object -Property @{ Expression = { [string]$_.Entry.time } }, 'Line')
+    $ordered = @($Records | Sort-Object -Property 'Seq', @{ Expression = { [string]$_.Entry.time } }, 'Line')
     $byKey = (New-PlOrderedMap)
     foreach ($r in $ordered) {
         $k = [string]$r.Entry.key
         if (-not $k) { continue }
         $us = [string](Get-PlField $r.Entry 'userSid' '')
         if ($us) { $k += '|' + $us.ToUpperInvariant() }
-        if ($Mode -eq 'Restore') { if (-not $byKey.Contains($k)) { $byKey[$k] = $r } }
+        if ($Mode -eq 'Restore') {
+            if (-not $byKey.Contains($k) -or ((Test-PlEntryWithoutEffect -Entry $byKey[$k].Entry) -and -not (Test-PlEntryWithoutEffect -Entry $r.Entry))) { $byKey[$k] = $r }
+        }
         else { $byKey[$k] = $r }
     }
     $fileName = ''
@@ -12771,6 +12929,8 @@ function New-PlPlanFromJournal {
         if ($shortId.Length -gt 8) { $shortId = $shortId.Substring(0, 8) }
         $src = '{0} of entry {1} ({2}, {3})' -f $Mode, $shortId, [string](Get-PlField $e 'computer' ''), [string](Get-PlField $e 'time' '')
         if ($fileName) { $src += ' from ' + $fileName }
+        $src = ConvertTo-PlVisibleText -Text $src
+        $ownEntry = ($own -and [bool]$r.Trusted -and [string]::Equals([string](Get-PlField $e 'computer' ''), [string](Get-PlOsInfo).ComputerName, [StringComparison]::OrdinalIgnoreCase))
         $block = ''
         $allowed = @{ Allowed = $false; Reason = 'Entry has no target definition'; Target = $jt; CheckId = '' }
         if ($null -ne $jt) { $allowed = Test-PlTargetAllowed -Target $jt }
@@ -12784,6 +12944,8 @@ function New-PlPlanFromJournal {
         if (-not $allowed.Allowed) { $block = 'Blocked: ' + $allowed.Reason }
         elseif (-not $r.Trusted) {
             $block = 'Journal integrity check failed at or before this line'
+            $doubt = [string](Get-PlField $r 'Doubt' '')
+            if ($doubt) { $block = 'Journal integrity cannot be relied on: ' + $doubt }
             if ([string](Get-PlField $e 'untrustedSource' '')) { $block = 'Journal integrity check failed before this entry was exported' }
         }
         $before = $null
@@ -12791,8 +12953,16 @@ function New-PlPlanFromJournal {
         $item = $null
         try {
             if ($null -eq $desired) { $desired = [pscustomobject]@{ Exists = $false } }
-            $jid = [string](Get-PlField $e 'checkId' $allowed.CheckId)
+            $jid = [string]$allowed.CheckId
+            $said = [string](Get-PlField $e 'checkId' '')
+            if ($ownEntry -and $said) { $jid = $said }
+            elseif ($said -and $said -ne $jid) {
+                $jc = Get-PlCheckById $said
+                if ($null -ne $jc -and @(Get-PlCheckTargets -Check $jc | Where-Object { (Get-PlTargetKey $_) -eq (Get-PlTargetKey $t) }).Count -gt 0) { $jid = [string]$jc.id }
+            }
             $jchk = $null; if ($jid) { $jchk = Get-PlCheckById $jid }
+            $jtitle = [string](Get-PlField $e 'title' '')
+            if (-not $ownEntry -and $null -ne $jchk) { $jtitle = [string]$jchk.title }
             $protective = ([string](Get-PlField $e 'action' '') -notin @('Default', 'Off', 'Restore', 'Replay'))
             $jeff = 'Writes back the value recorded before the change, so whatever that change protected against applies again.'
             if (-not $protective) { $jeff = 'Writes back the value recorded before the change, which undoes it.' }
@@ -12802,14 +12972,12 @@ function New-PlPlanFromJournal {
                 elseif ($Mode -eq 'Replay') { $jeff += ' Its side effects: ' + [string]$jchk.effects }
                 else { $jeff += ' The original change''s side effects go away: ' + [string]$jchk.effects }
             }
-            $item = New-PlPlanItem -Target $t -Before $before -Desired $desired -Action $Mode -CheckId $jid -Title ([string](Get-PlField $e 'title' '')) -Source $src -Does ([string](Get-PlField $jchk 'does' '')) -SideEffects $jeff
+            $item = New-PlPlanItem -Target $t -Before $before -Desired $desired -Action $Mode -CheckId $jid -Title $jtitle -Source $src -Does ([string](Get-PlField $jchk 'does' '')) -SideEffects $jeff
         }
         catch { $left++; continue }
         $item.EntryId = [string]$e.id
         $item.Trusted = [bool]$r.Trusted
         $kind = [string](Get-PlField $t 'kind')
-        $res = [string](Get-PlField $e 'result' '')
-        $ownEntry = ($own -and [bool]$r.Trusted -and [string]::Equals([string](Get-PlField $e 'computer' ''), [string](Get-PlOsInfo).ComputerName, [StringComparison]::OrdinalIgnoreCase))
         $skip = ''
         $tus = Get-PlUserTargetSid -Target $t
         if ($Mode -eq 'Restore' -and $us -and (Test-PlUserTarget -Target $t) -and -not [string]::Equals($us, $hiveSid, [StringComparison]::OrdinalIgnoreCase)) {
@@ -12824,7 +12992,7 @@ function New-PlPlanFromJournal {
             $skip = ('A per-user setting of {0}. Run Palisade elevated to change the settings of another person' -f (Get-PlSidAccountName -Sid $tus))
         }
         elseif ($Mode -eq 'Restore' -and -not [bool](Get-PlField $e 'reversible' $true)) { $skip = 'Original change is not reversible' }
-        elseif ($Mode -eq 'Restore' -and $res -eq 'Failed' -and -not [bool](Get-PlField $e 'changed' $false)) { $skip = 'Original change failed; nothing to restore' }
+        elseif ($Mode -eq 'Restore' -and (Test-PlEntryWithoutEffect -Entry $e)) { $skip = 'Original change failed; nothing to restore' }
         elseif ([string](Get-PlField $desired 'Data') -eq '<redacted>') { $skip = 'Value was redacted in the journal' }
         elseif (($kind -in @('Service', 'Task', 'FwRule', 'LocalUser', 'Feature')) -and -not [bool](Get-PlField $desired 'Exists' $true)) { $skip = "Palisade cannot create or delete a $kind" }
         elseif (($script:PlScalarKinds -contains $kind) -and -not [bool](Get-PlField $desired 'Exists' $true)) { $skip = "The recorded state is 'not set', which Palisade cannot write back for a $kind setting; use Default or set it manually" }
@@ -12842,11 +13010,10 @@ function New-PlPlanFromJournal {
             $item.Note = (Get-PlPlanNote -Check $null -Target $t -Desired $desired)
             if ($block) { $item.Override = $true; $item.Note = ('OVERRIDE: ' + $block + '. ' + $item.Note).Trim() }
             $g = Get-PlPlanGuard -Target $t -Desired $desired
-            $w = Get-PlWeakeningNote -Target $t -Before $before -Desired $desired -CheckId $item.CheckId
+            $w = Get-PlWeakeningNote -Target $t -Before $before -Desired $desired -CheckId $item.CheckId -FromFile:(-not $ownEntry)
             if ($g) { $item.Include = $false; $item.Note = ('LOCKOUT RISK, not selected: ' + $g + ' ' + $item.Note).Trim() }
             elseif ($w) {
-                $expected = ($own -and [bool]$r.Trusted -and -not $block -and [string]::Equals([string](Get-PlField $e 'computer' ''), [string](Get-PlOsInfo).ComputerName, [StringComparison]::OrdinalIgnoreCase))
-                if ($expected) { $item.Note = ('LOWERS PROTECTION: ' + $w + ' ' + $item.Note).Trim() }
+                if ($ownEntry -and -not $block) { $item.Note = ('LOWERS PROTECTION: ' + $w + ' ' + $item.Note).Trim() }
                 else { $item.Include = $false; $item.Note = ('LOWERS PROTECTION, not selected: ' + $w + ' Tick it to apply anyway. ' + $item.Note).Trim() }
             }
         }
@@ -12905,6 +13072,37 @@ function Set-PlApplyOrder {
     $Items[$dur] = $Items[$rst]
     $Items[$rst] = $swap
 }
+function Write-PlBatchReport {
+    param($Summary, [string]$Label)
+    if (@($Summary.Records).Count -eq 0) {
+        $why = 'nothing was changed; the result of each row says why.'
+        if ($Summary.NoChange -gt 0 -and ($Summary.NoChange -eq $Summary.Total)) { $why = 'every selected setting already had the requested value, so nothing had to be changed.' }
+        $Summary.ReportNote = 'There is no change report for this batch: ' + $why
+        return
+    }
+    $lost = New-Object System.Collections.Generic.List[string]
+    if (-not $script:Pl.ReportDir) { $lost.Add('the change report, because this session has no folder for reports') }
+    else {
+        $base = Join-Path $script:Pl.ReportDir ('changes-' + (Get-Date -Format 'yyyyMMdd-HHmmss') + '-' + ([string]$Summary.Batch).Substring(0, 8))
+        try {
+            New-PlChangeReport -Records $Summary.Records -Path ($base + '.html') -Title ($Label + ' - change report')
+            $Summary.ReportPath = $base + '.html'
+        }
+        catch { $lost.Add('the change report ' + $base + '.html (' + $_.Exception.GetBaseException().Message + ')') }
+        try { Export-PlChangeCsv -Records $Summary.Records -Path ($base + '.csv') }
+        catch { $lost.Add('the table ' + $base + '.csv (' + $_.Exception.GetBaseException().Message + ')') }
+        try {
+            Export-PlJournalSlice -Records $Summary.Records -Path ($base + '.jsonl')
+            $Summary.SlicePath = $base + '.jsonl'
+        }
+        catch { $lost.Add('the change file ' + $base + '.jsonl (' + $_.Exception.GetBaseException().Message + ')') }
+    }
+    if ($lost.Count -eq 0) { return }
+    $Summary.ReportNote = 'Palisade could not write ' + ($lost -join ', and ') + '.'
+    if (-not $Summary.JournalFailed) { $Summary.ReportNote += ' The changes themselves are in the change journal.' }
+    $lvl = 'Info'; if ($null -ne $script:Pl.Sync) { $lvl = 'Warn' }
+    Write-PlLog $Summary.ReportNote $lvl
+}
 function Invoke-PlPlan {
     param(
         [object[]]$Items,
@@ -12914,7 +13112,7 @@ function Invoke-PlPlan {
     if (-not $script:Pl.IsAdmin) { throw 'Applying changes requires an elevated Palisade session.' }
     $ticked = @($Items | Where-Object { $_.Include })
     $batch = [guid]::NewGuid().ToString()
-    $summary = [pscustomobject]@{ Batch = $batch; Total = $ticked.Count; Applied = 0; NotEffective = 0; Failed = 0; NoChange = 0; Skipped = 0; JournalFailed = $false; Reboot = $false; ReportPath = ''; SlicePath = ''; Records = @() }
+    $summary = [pscustomobject]@{ Batch = $batch; Total = $ticked.Count; Applied = 0; NotEffective = 0; Failed = 0; NoChange = 0; Skipped = 0; JournalFailed = $false; Reboot = $false; ReportPath = ''; SlicePath = ''; ReportNote = ''; Records = @() }
     $todo = New-Object System.Collections.Generic.List[object]
     foreach ($it in $ticked) {
         if (Test-PlItemApplicable $it) { $todo.Add($it); continue }
@@ -12924,7 +13122,10 @@ function Invoke-PlPlan {
         Write-PlLog ('Not applied (ruled out by the plan): {0} | {1}' -f $it.Location, $it.Note) 'Warn'
         Send-PlMessage -Type 'ApplyResult' -Data $it
     }
-    if ($todo.Count -eq 0) { return $summary }
+    if ($todo.Count -eq 0) {
+        $summary.ReportNote = 'There is no change report for this batch: nothing was selected that could be applied, so nothing was changed.'
+        return $summary
+    }
     Set-PlApplyOrder -Items $todo
     try { Test-PlJournalWritable }
     catch { throw ('The change journal cannot be written, so nothing was changed: ' + $_.Exception.Message) }
@@ -12936,14 +13137,32 @@ function Invoke-PlPlan {
     $os = Get-PlOsInfo
     $user = [Environment]::UserDomainName + '\' + [Environment]::UserName
     $records = New-Object System.Collections.Generic.List[object]
+    $featuresWere = $null
     $i = 0
     foreach ($it in $todo) {
+        if ($null -ne $script:Pl.Sync -and $true -eq $script:Pl.Sync['StopApply']) {
+            foreach ($rest in @($todo | Select-Object -Skip $i)) {
+                $rest.Status = 'Skipped'
+                $rest.Message = 'Not applied: Palisade was closed before this change was made.'
+                $summary.Skipped++
+                Send-PlMessage -Type 'ApplyResult' -Data $rest
+            }
+            Write-PlLog ('The batch was stopped before change {0} of {1}, as Palisade was closed.' -f ($i + 1), $todo.Count) 'Warn'
+            break
+        }
         $i++
         Send-PlMessage -Type 'Progress' -Data @{ Done = $i; Total = $todo.Count; Text = ('Applying {0} of {1}: {2}' -f $i, $todo.Count, $it.Location) }
         $t = $it.Target
         $kind = [string]$it.Kind
         $before = $null; $after = $null; $result = 'Failed'; $msg = ''
         try { $before = Get-PlTargetState $t } catch { $msg = 'Could not read current state: ' + $_.Exception.Message }
+        $withOther = $false
+        if ($kind -eq 'Feature' -and $null -ne $before -and $null -ne $featuresWere) {
+            $had = $featuresWere[[string]$it.Key]
+            if ($null -ne $had -and (Test-PlStateEqual -Target $t -A $before -B $it.After) -and -not (Test-PlStateEqual -Target $t -A $had -B $it.After)) {
+                $withOther = $true; $after = $before; $before = $had
+            }
+        }
         $drift = ''
         if ($null -ne $before -and ($null -eq $it.Before -or -not (Test-PlStateEqual -Target $t -A $before -B $it.Before))) {
             $was = [string]$it.BeforeText
@@ -12967,9 +13186,16 @@ function Invoke-PlPlan {
         if ($null -ne $before -and (Test-PlStateEqual -Target $t -A $before -B $it.After)) {
             $result = 'NoChange'; $after = $before; $msg = 'Already in the requested state'
         }
+        elseif ($withOther) { $result = 'Applied'; $msg = 'Windows made this change together with that of another feature in this batch.' }
         elseif ($null -ne $before) {
+            if ($kind -eq 'Feature' -and $null -eq $featuresWere) {
+                $featuresWere = (New-PlMap)
+                foreach ($f in $todo) { if ([string]$f.Kind -eq 'Feature') { try { $featuresWere[[string]$f.Key] = Get-PlTargetState $f.Target } catch { } } }
+            }
+            $written = $false
             try {
                 Set-PlTargetState -Target $t -Desired $it.After
+                $written = $true
                 Clear-PlCache -Kind $kind
                 $after = Get-PlTargetState $t
                 if (Test-PlStateEqual -Target $t -A $after -B $it.After) {
@@ -12983,6 +13209,7 @@ function Invoke-PlPlan {
             }
             catch {
                 $result = 'Failed'; $msg = $_.Exception.Message
+                if ($written) { $msg = 'Windows accepted the change, but the setting could not be read back: ' + $msg }
                 $root = $_.Exception.GetBaseException()
                 if ($kind -eq 'Registry' -and ($root -is [System.Security.SecurityException] -or $root -is [System.UnauthorizedAccessException])) {
                     $why = Get-PlRegRefusedHint -Path ([string](Get-PlField $t 'path'))
@@ -13012,7 +13239,7 @@ function Invoke-PlPlan {
             Send-PlMessage -Type 'ApplyResult' -Data $it
             continue
         }
-        $changed = $false
+        $changed = ($null -ne $before)
         if ($null -ne $before -and $null -ne $after) { $changed = -not (Test-PlStateEqual -Target $t -A $after -B $before) }
         $entry = [ordered]@{
             v            = 1
@@ -13056,6 +13283,8 @@ function Invoke-PlPlan {
         catch {
             $it.Message = ($it.Message + ' JOURNAL WRITE FAILED: ' + $_.Exception.Message).Trim()
             Write-PlLog ('Journal write failed for ' + $it.Location + ': ' + $_.Exception.Message + ' The batch stops here so that no change goes unrecorded.') 'Error'
+            $entry['message'] = ('NOT IN THE CHANGE JOURNAL, only in this report and its change file. ' + $it.Message).Trim()
+            $records.Add([pscustomobject]@{ Line = 0; Trusted = $true; Entry = [pscustomobject]$entry; Hash = '' })
             $journalFailed = $true
             $summary.JournalFailed = $true
         }
@@ -13076,18 +13305,7 @@ function Invoke-PlPlan {
         }
     }
     $summary.Records = $records.ToArray()
-    if ($records.Count -gt 0 -and $script:Pl.ReportDir) {
-        $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
-        $base = Join-Path $script:Pl.ReportDir ('changes-' + $stamp + '-' + $batch.Substring(0, 8))
-        try {
-            New-PlChangeReport -Records $summary.Records -Path ($base + '.html') -Title ($Label + ' - change report')
-            Export-PlChangeCsv -Records $summary.Records -Path ($base + '.csv')
-            Export-PlJournalSlice -Records $summary.Records -Path ($base + '.jsonl')
-            $summary.ReportPath = $base + '.html'
-            $summary.SlicePath = $base + '.jsonl'
-        }
-        catch { Write-PlLog ('Change report failed: ' + $_.Exception.Message) 'Warn' }
-    }
+    Write-PlBatchReport -Summary $summary -Label $Label
     Write-PlLog ('Batch {0}: {1} applied, {2} not effective, {3} failed, {4} already compliant, {5} skipped.' -f $batch.Substring(0, 8), $summary.Applied, $summary.NotEffective, $summary.Failed, $summary.NoChange, $summary.Skipped)
     return $summary
 }
@@ -13340,11 +13558,12 @@ function New-PlProfilePlan {
     $source = 'Profile: ' + [string]$rec.Name
     $items = New-Object System.Collections.Generic.List[object]
     $owned = (New-PlMap)
+    $foreign = -not [bool](Get-PlField $rec 'BuiltIn' $false)
     foreach ($mode in @('Recommended', 'Off', 'Default')) {
         $ids = @(@(Get-PlList $rec.Checks) | Where-Object { [string]$_.Mode -eq $mode } | ForEach-Object { [string]$_.Id })
         if ($ids.Count -eq 0) { continue }
         $seen = (New-PlMap)
-        foreach ($it in @(New-PlPlan -CheckIds $ids -Mode $mode -Source $source -Considered $seen)) {
+        foreach ($it in @(New-PlPlan -CheckIds $ids -Mode $mode -Source $source -Considered $seen -FromFile:$foreign)) {
             if ($owned.ContainsKey([string]$it.Key)) { continue }
             $items.Add($it)
         }
@@ -13586,6 +13805,8 @@ function Get-PlProgramWithoutExtension {
 function Get-PlExecutablePath {
     param([string]$Command)
     $c = ([string]$Command)
+    $nul = $c.IndexOf([char]0)
+    if ($nul -ge 0) { $c = $c.Substring(0, $nul) }
     if ($c.Length -gt $script:PlMaxCommandText) { $c = $c.Substring(0, $script:PlMaxCommandText) }
     $c = $c.Trim()
     if (-not $c) { return '' }
@@ -13727,24 +13948,186 @@ function Test-PlUnquotedPath {
     $exe = Get-PlExecutablePath -Command $p
     return ($exe.Contains(' ') -and $exe -match '^[A-Za-z]:\\')
 }
+function Get-PlCertNamePart {
+    param([string]$Name, [string]$Part)
+    $found = $false
+    foreach ($m in [regex]::Matches([string]$Name, '\G\s*([A-Za-z0-9.]+)=("(?:[^"]|"")*"|[^,+"]*)(?:[,+]|$)')) {
+        if (-not [string]::Equals($m.Groups[1].Value, $Part, [StringComparison]::OrdinalIgnoreCase)) { continue }
+        $found = $true
+        $v = $m.Groups[2].Value.Trim()
+        if ($v.Length -ge 2 -and $v[0] -eq '"') { $v = $v.Substring(1, $v.Length - 2).Replace('""', '"') }
+        $v
+    }
+    if (-not $found) { '' }
+}
+function Get-PlSubjectFacts {
+    param([string]$Subject)
+    if (-not $Subject) { return @{ CN = ''; Microsoft = $false } }
+    $known = $script:Pl.Cache['SubjectFacts']
+    if ($null -eq $known) { $known = (New-PlMap); $script:Pl.Cache['SubjectFacts'] = $known }
+    if (-not $known.ContainsKey($Subject)) {
+        $known[$Subject] = @{
+            CN        = [string]@(Get-PlCertNamePart -Name $Subject -Part 'CN')[0]
+            Microsoft = (@(Get-PlCertNamePart -Name $Subject -Part 'O') -contains 'Microsoft Corporation')
+        }
+    }
+    return $known[$Subject]
+}
+function Test-PlProgramRoot {
+    param($Cert)
+    $rules = Get-PlRules
+    $thumb = ([string]$Cert.Thumbprint).ToUpperInvariant()
+    if ($thumb -notmatch '^[0-9A-F]{40}$') { return $false }
+    if (Get-PlField $rules.rootCaWindows $thumb '') { return $true }
+    foreach ($o in @($rules.rootCaOld)) {
+        if ([string]$Cert.SerialNumber -eq [string]$o.serial -and ([datetime]$Cert.NotAfter).ToUniversalTime().Year -eq [int]$o.year -and
+            ([string]$Cert.Subject).IndexOf([string]$o.text, [StringComparison]::Ordinal) -ge 0) { return $true }
+    }
+    $list = $script:Pl.Cache['RootProgram']
+    if ($null -eq $list) {
+        $list = @{ Text = ''; Store = (New-PlMap) }
+        $au = 'HKLM\SOFTWARE\Microsoft\SystemCertificates\AuthRoot'
+        $latin = [System.Text.Encoding]::GetEncoding(28591)
+        try {
+            $s = Get-PlRegState -Path ($au + '\AutoUpdate') -Name 'EncodedCtl'
+            if ($s.Exists -and [string]$s.Type -eq 'Binary') { $list.Text = $latin.GetString([Convert]::FromBase64String([string]$s.Data)) }
+        }
+        catch { Write-PlLog ('The list of trusted roots Windows keeps could not be read: ' + $_.Exception.Message) 'Warn' }
+        if ($list.Text.Length -lt 4096) {
+            $list.Text = ''
+            foreach ($t in @(Get-PlRegSubKeyNames -Path ($au + '\Certificates'))) { $list.Store[([string]$t).ToUpperInvariant()] = $true }
+        }
+        $script:Pl.Cache['RootProgram'] = $list
+    }
+    if (-not $list.Text) { return $list.Store.ContainsKey($thumb) }
+    $want = [System.Text.StringBuilder]::new([string][char]4 + [string][char]20)
+    for ($i = 0; $i -lt 40; $i += 2) { [void]$want.Append([char][Convert]::ToInt32($thumb.Substring($i, 2), 16)) }
+    return ($list.Text.IndexOf($want.ToString(), [StringComparison]::Ordinal) -ge 0)
+}
+function Get-PlForeignRoots {
+    $known = $script:Pl.Cache['ForeignRoots']
+    if ($null -eq $known) {
+        $list = [System.Collections.Generic.List[object]]::new()
+        $seen = (New-PlMap)
+        foreach ($store in @('Cert:\LocalMachine\Root', 'Cert:\CurrentUser\Root')) {
+            try {
+                foreach ($c in @(Get-ChildItem -LiteralPath $store -ErrorAction Stop)) {
+                    if ($seen.ContainsKey([string]$c.Thumbprint)) { continue }
+                    $seen[[string]$c.Thumbprint] = $true
+                    if (-not (Test-PlProgramRoot -Cert $c)) { $list.Add($c) }
+                }
+            }
+            catch { Write-PlLog ('The root certificates of {0} could not be read, so signers were not compared with them: {1}' -f $store, $_.Exception.Message) }
+        }
+        $known = @{ List = $list.ToArray() }
+        $script:Pl.Cache['ForeignRoots'] = $known
+    }
+    foreach ($c in $known.List) { $c }
+}
+function Get-PlEmbeddedCerts {
+    param([string]$Path)
+    $fs = $null
+    try {
+        $fs = New-Object System.IO.FileStream($Path, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, ([System.IO.FileShare]::ReadWrite -bor [System.IO.FileShare]::Delete))
+        $rd = New-Object System.IO.BinaryReader($fs)
+        if ($fs.Length -lt 512 -or $rd.ReadUInt16() -ne 0x5A4D) { return }
+        $fs.Position = 0x3C
+        $pe = [long]$rd.ReadUInt32()
+        if ($pe + 264 -gt $fs.Length) { return }
+        $fs.Position = $pe
+        if ($rd.ReadUInt32() -ne 0x4550) { return }
+        $fs.Position = $pe + 24
+        $dir = 128
+        if ($rd.ReadUInt16() -eq 0x20B) { $dir = 144 }
+        $fs.Position = $pe + 24 + $dir
+        $at = [long]$rd.ReadUInt32()
+        $size = [long]$rd.ReadUInt32()
+        if ($at -eq 0 -or $size -lt 16 -or $size -gt 1048576 -or $at + $size -gt $fs.Length) { return }
+        $fs.Position = $at
+        $len = [long]$rd.ReadUInt32()
+        [void]$rd.ReadUInt16()
+        if ($rd.ReadUInt16() -ne 2 -or $len -lt 16 -or $len -gt $size) { return }
+        $data = $rd.ReadBytes([int]($len - 8))
+        $all = New-Object System.Security.Cryptography.X509Certificates.X509Certificate2Collection
+        $all.Import([byte[]]$data)
+        foreach ($c in $all) { $c }
+    }
+    catch { Write-PlLog ('The certificates in the signature of {0} could not be read: {1}' -f $Path, $_.Exception.Message) }
+    finally { if ($null -ne $fs) { $fs.Dispose() } }
+}
+function Test-PlForeignSigner {
+    param([string]$Path, [byte[]]$Certificate)
+    $roots = @(Get-PlForeignRoots)
+    if ($roots.Count -eq 0 -or $null -eq $Certificate -or $Certificate.Length -eq 0) { return $false }
+    $known = $script:Pl.Cache['ForeignSigners']
+    if ($null -eq $known) { $known = (New-PlMap); $script:Pl.Cache['ForeignSigners'] = $known }
+    $foreign = $false
+    try {
+        $leaf = New-Object System.Security.Cryptography.X509Certificates.X509Certificate2 -ArgumentList @(, $Certificate)
+        if ($known.ContainsKey([string]$leaf.Thumbprint)) { return [bool]$known[[string]$leaf.Thumbprint] }
+        $extra = @(Get-PlEmbeddedCerts -Path $Path)
+        $at = $leaf
+        $reached = $false
+        for ($i = 0; $i -lt 8 -and $null -ne $at -and -not $reached; $i++) {
+            $issuer = [Convert]::ToBase64String($at.IssuerName.RawData)
+            $reached = (@($roots | Where-Object { [Convert]::ToBase64String($_.SubjectName.RawData) -ceq $issuer }).Count -gt 0)
+            $at = $extra | Where-Object { [Convert]::ToBase64String($_.SubjectName.RawData) -ceq $issuer } | Select-Object -First 1
+        }
+        if ($reached) {
+            $chain = New-Object System.Security.Cryptography.X509Certificates.X509Chain
+            try {
+                $policy = $chain.ChainPolicy
+                $policy.RevocationMode = [System.Security.Cryptography.X509Certificates.X509RevocationMode]::NoCheck
+                $policy.VerificationFlags = [System.Security.Cryptography.X509Certificates.X509VerificationFlags]::AllFlags
+                if ($null -ne $policy.PSObject.Properties['DisableCertificateDownloads']) { $policy.DisableCertificateDownloads = $true }
+                foreach ($c in @($extra) + @($roots)) { [void]$policy.ExtraStore.Add($c) }
+                [void]$chain.Build($leaf)
+                $n = $chain.ChainElements.Count
+                if ($n -gt 0) {
+                    $top = [string]$chain.ChainElements[$n - 1].Certificate.Thumbprint
+                    $foreign = (@($roots | ForEach-Object { [string]$_.Thumbprint }) -contains $top)
+                }
+                foreach ($st in @($chain.ChainStatus)) {
+                    if (([int]$st.Status -band [int][System.Security.Cryptography.X509Certificates.X509ChainStatusFlags]::NotSignatureValid) -ne 0) { $foreign = $false }
+                }
+            }
+            finally { $chain.Reset() }
+        }
+        $known[[string]$leaf.Thumbprint] = $foreign
+    }
+    catch { Write-PlLog ('The signer of {0} could not be followed to its root: {1}' -f $Path, $_.Exception.Message) }
+    return $foreign
+}
+function ConvertFrom-PlSignatureResult {
+    param($Result)
+    $info = ConvertTo-PlSignatureInfo -Status ([string]$Result.Status) -Subject ([string]$Result.Subject) -IsOs ([bool]$Result.IsOs) -Company ([string]$Result.Company) -Failed ([bool]$Result.Failed)
+    $cert = [string](Get-PlField $Result 'Cert' '')
+    if ($cert -and @('Windows', 'Microsoft', 'ThirdParty-WHQL') -contains [string]$info.Origin -and
+        (Test-PlForeignSigner -Path ([string]$Result.Path) -Certificate ([Convert]::FromBase64String($cert)))) {
+        $info.Origin = 'Untrusted'
+        $info.Status = 'NotMicrosoft'
+    }
+    return $info
+}
 function ConvertTo-PlSignatureInfo {
     param([string]$Status, [string]$Subject, [bool]$IsOs, [string]$Company, [bool]$Failed)
     $info = [pscustomobject]@{ Origin = 'Unknown'; Signer = ''; Status = $Status; Company = $Company }
     if ($Failed) { $info.Status = 'Error'; return $info }
-    $cn = ''
-    $m = [regex]::Match([string]$Subject, '(?:^|,\s*)CN=("[^"]+"|[^,]+)')
-    if ($m.Success) { $cn = $m.Groups[1].Value.Trim('"') }
+    $facts = Get-PlSubjectFacts -Subject $Subject
+    $cn = [string]$facts.CN
+    $ms = [bool]$facts.Microsoft
     $info.Signer = $cn
     switch ($Status) {
         'Valid' {
-            if ($cn -match '^Microsoft Windows Hardware Compatibility') { $info.Origin = 'ThirdParty-WHQL' }
-            elseif ($IsOs -or $cn -match '^Microsoft Windows\b') { $info.Origin = 'Windows' }
-            elseif ([string]$Subject -match 'O=Microsoft Corporation') { $info.Origin = 'Microsoft' }
+            if ($ms -and $cn -match '^Microsoft Windows Hardware Compatibility') { $info.Origin = 'ThirdParty-WHQL' }
+            elseif ($IsOs -or ($ms -and $cn -match '^Microsoft Windows\b')) { $info.Origin = 'Windows' }
+            elseif ($ms) { $info.Origin = 'Microsoft' }
             else { $info.Origin = 'ThirdParty' }
         }
         'NotSigned' { $info.Origin = 'Unsigned' }
         'HashMismatch' { $info.Origin = 'Invalid' }
         'NotTrusted' { $info.Origin = 'Invalid' }
+        'UnknownError' { if ([string]$Subject) { $info.Origin = 'Untrusted' } }
         default { $info.Origin = 'Unknown' }
     }
     return $info
@@ -13753,11 +14136,14 @@ $script:PlSigTimeoutSec = 120
 $script:PlSigWorker = @'
 param([string[]]$Paths)
 foreach ($p in $Paths) {
-    $o = [ordered]@{ Path = $p; Status = ''; Subject = ''; IsOs = $false; Company = ''; Failed = $false }
+    $o = [ordered]@{ Path = $p; Status = ''; Subject = ''; IsOs = $false; Company = ''; Failed = $false; Cert = '' }
     try {
         $s = Get-AuthenticodeSignature -LiteralPath $p -ErrorAction Stop
         $o.Status = [string]$s.Status
-        if ($null -ne $s.SignerCertificate) { $o.Subject = [string]$s.SignerCertificate.Subject }
+        if ($null -ne $s.SignerCertificate) {
+            $o.Subject = [string]$s.SignerCertificate.Subject
+            if ($o.Subject -match 'Microsoft') { $o.Cert = [Convert]::ToBase64String($s.SignerCertificate.RawData) }
+        }
         try { $o.IsOs = [bool]$s.IsOSBinary } catch { }
     }
     catch { $o.Failed = $true }
@@ -13791,18 +14177,21 @@ function Get-PlSignatureInfo {
     }
     if ($cache.ContainsKey($key)) { $info = $cache[$key] }
     else {
-        $st = ''; $subject = ''; $isOs = $false; $company = ''; $failed = $false
+        $o = [pscustomobject]@{ Path = $Path; Status = ''; Subject = ''; IsOs = $false; Company = ''; Failed = $false; Cert = '' }
         try {
             $s = Get-AuthenticodeSignature -LiteralPath $Path -ErrorAction Stop
-            $st = [string]$s.Status
-            if ($null -ne $s.SignerCertificate) { $subject = [string]$s.SignerCertificate.Subject }
-            try { $isOs = [bool]$s.IsOSBinary } catch { }
+            $o.Status = [string]$s.Status
+            if ($null -ne $s.SignerCertificate) {
+                $o.Subject = [string]$s.SignerCertificate.Subject
+                if ($o.Subject -match 'Microsoft') { $o.Cert = [Convert]::ToBase64String($s.SignerCertificate.RawData) }
+            }
+            try { $o.IsOs = [bool]$s.IsOSBinary } catch { }
         }
-        catch { $failed = $true }
-        try { $company = [string](Get-Item -LiteralPath $Path -ErrorAction Stop).VersionInfo.CompanyName } catch { }
-        $info = ConvertTo-PlSignatureInfo -Status $st -Subject $subject -IsOs $isOs -Company $company -Failed $failed
+        catch { $o.Failed = $true }
+        try { $o.Company = [string](Get-Item -LiteralPath $Path -ErrorAction Stop).VersionInfo.CompanyName } catch { }
+        $info = ConvertFrom-PlSignatureResult -Result $o
     }
-    if ([string]$info.Origin -eq 'Unsigned') {
+    if (@('Unsigned', 'Untrusted') -contains [string]$info.Origin) {
         $pkg = Get-PlPackageSignatureInfo -Path $Path
         if ($null -ne $pkg) { $pkg.Company = [string]$info.Company; $info = $pkg }
     }
@@ -13894,8 +14283,7 @@ function Receive-PlSignatureAhead {
         foreach ($j in $run.Jobs.Values) {
             if (-not $j.Handle.IsCompleted) { $open++ }
             foreach ($o in @($j.Out.ReadAll())) {
-                $i = $o.Info
-                $script:Pl.SigCache[[string]$o.Key] = ConvertTo-PlSignatureInfo -Status ([string]$i.Status) -Subject ([string]$i.Subject) -IsOs ([bool]$i.IsOs) -Company ([string]$i.Company) -Failed ([bool]$i.Failed)
+                $script:Pl.SigCache[[string]$o.Key] = ConvertFrom-PlSignatureResult -Result $o.Info
             }
         }
         if ($open -eq 0 -or $stuck) { Stop-PlSignatureAhead }
@@ -13959,7 +14347,7 @@ function Invoke-PlSignaturePrefetch {
         $late = [System.Collections.Generic.List[string]]::new()
         foreach ($j in $jobs) {
             foreach ($o in @($j.Out.ReadAll())) {
-                $cache[$keyOf[[string]$o.Path]] = ConvertTo-PlSignatureInfo -Status ([string]$o.Status) -Subject ([string]$o.Subject) -IsOs ([bool]$o.IsOs) -Company ([string]$o.Company) -Failed ([bool]$o.Failed)
+                $cache[$keyOf[[string]$o.Path]] = ConvertFrom-PlSignatureResult -Result $o
             }
             if ($j.Handle.IsCompleted) { [void]$j.PS.EndInvoke($j.Handle); continue }
             if (Test-PlStopRequested) { continue }
@@ -13993,7 +14381,9 @@ function Invoke-PlSignaturePrefetch {
 function Get-PlOriginReason {
     param([string]$Origin, [string]$Status = '')
     if ($Status -ceq 'NotOpened') { return 'On another computer or a device; the file was not opened, so its signature is not known' }
-    $m = @{ Unsigned = 'Not digitally signed'; Invalid = 'Signature invalid, tampered or untrusted'; Missing = 'File not found on disk'; Unknown = 'Signature could not be verified' }
+    if ($Status -ceq 'NotMicrosoft') { return 'Signed in the name of Microsoft with a certificate that leads to a root somebody added to this PC, not to one of Microsoft' }
+    $m = @{ Unsigned = 'Not digitally signed'; Invalid = 'Signature invalid, tampered or untrusted'; Missing = 'File not found on disk'; Unknown = 'Signature could not be verified'
+        Untrusted = 'Signed with a certificate this PC does not trust (made by anyone, revoked or expired)' }
     if ($m.ContainsKey($Origin)) { return $m[$Origin] }
     return $Origin
 }
@@ -14133,7 +14523,8 @@ function Measure-PlInvItem {
     }
     elseif ($path) {
         $Item.Origin = 'Unknown'; $Item.PathClass = 'Unknown'
-        if ($Persistence -and -not $alias) { Add-PlReason $Item 10 'Program named without a folder; no file of that name in the Windows folders, in PATH or in App Paths' }
+        if ($path -match '^(?i)(?:https?|ftp)://') { Add-PlReason $Item 30 'Loaded from an address on the network, not from a file of this PC' }
+        elseif ($Persistence -and -not $alias) { Add-PlReason $Item 10 'Program named without a folder; no file of that name in the Windows folders, in PATH or in App Paths' }
     }
     $cmd = [string]$Item.Command
     if ($cmd) {
@@ -14157,7 +14548,7 @@ function Measure-PlInvItem {
                     $ps = Get-PlSignatureInfo -Path $payload
                     $w3 = [int](Get-PlField $rules.sigWeights $ps.Origin 0)
                     if ($w3 -gt 0) { Add-PlReason $Item $w3 ('Payload: ' + (Get-PlOriginReason $ps.Origin -Status ([string]$ps.Status))) }
-                    if (@('Unsigned', 'Invalid', 'ThirdParty', 'ThirdParty-WHQL') -contains [string]$ps.Origin) { $own = $false }
+                    if (@('Unsigned', 'Untrusted', 'Invalid', 'ThirdParty', 'ThirdParty-WHQL') -contains [string]$ps.Origin) { $own = $false }
                 }
                 if ($null -ne $ads -and $payload -match '^[A-Za-z]:[^:]+:') { Add-PlReason $Item ([int]$ads.w) ('Payload: ' + [string]$ads.why) }
             }
@@ -14602,17 +14993,17 @@ function Get-PlInvDrivers {
         $vuln = Find-PlVulnDriver -Path $path
         if ($null -eq $vuln -and -not ($running -or $mode -in @('Boot', 'System', 'Auto'))) {
             $sig = Get-PlSignatureInfo -Path $path
-            if ($sig.Origin -notin @('Unsigned', 'Invalid')) { continue }
+            if ($sig.Origin -notin @('Unsigned', 'Untrusted', 'Invalid')) { continue }
         }
         $it = New-PlInvItem -Kind 'Driver' -Name ('{0} ({1})' -f $d.DisplayName, $d.Name) -Path $path -Location ('HKLM\SYSTEM\CurrentControlSet\Services\' + $d.Name)
         $it.State = ('{0} / {1}' -f $mode, $d.State)
         Measure-PlInvItem -Item $it
         $copy = ''
-        if ($it.Origin -in @('Unsigned', 'Invalid') -and -not $running -and $it.PathClass -in @('System', 'Windows')) { $copy = Find-PlDriverStoreCopy -Path $path }
+        if ($it.Origin -in @('Unsigned', 'Untrusted', 'Invalid') -and -not $running -and $it.PathClass -in @('System', 'Windows')) { $copy = Find-PlDriverStoreCopy -Path $path }
         if ($copy) {
             Set-PlInvMinSeverity $it 'Low' ('Unused old copy of a Windows driver; the driver store holds a copy Windows signed: ' + $copy)
         }
-        elseif ($it.Origin -in @('Unsigned', 'Invalid')) { Set-PlInvMinSeverity $it 'High' 'Kernel driver without a valid signature'; Add-PlFinding $it 'PERS-DRIVERS' }
+        elseif ($it.Origin -in @('Unsigned', 'Untrusted', 'Invalid')) { Set-PlInvMinSeverity $it 'High' 'Kernel driver without a valid signature'; Add-PlFinding $it 'PERS-DRIVERS' }
         elseif ($it.PathClass -notin @('System', 'Windows', 'ProgramFiles') -and $it.Origin -ne 'Missing') { Set-PlInvMinSeverity $it 'Medium' 'Driver loaded from an unusual location'; Add-PlFinding $it 'PERS-DRIVERS' }
         if ($null -ne $vuln) {
             if ($vuln.Malicious) { Set-PlInvMinSeverity $it 'Critical' ('LOLDrivers lists this driver as malicious (' + $vuln.Name + ')') }
@@ -14655,20 +15046,33 @@ function Get-PlInvDrivers {
         }
     }
 }
+function ConvertFrom-PlCodeBase {
+    param([string]$Text)
+    $t = ([string]$Text).Trim()
+    if ($t -notmatch '^(?i)file:([\\/]*)(.+)$') { return $t }
+    $slashes = $Matches[1].Length
+    $rest = $Matches[2].Replace('/', '\')
+    if ($rest -match '^[A-Za-z][:|]\\') { $rest = $rest.Substring(0, 1) + ':' + $rest.Substring(2) }
+    elseif ($slashes -ge 2) { $rest = '\\' + $rest }
+    else { return $t }
+    if ($rest -match '%[0-9A-Fa-f]{2}' -and -not (Test-PlOnDisk -Path $rest)) { $rest = [Uri]::UnescapeDataString($rest) }
+    return $rest
+}
 function Get-PlComServerPath {
-    param([string]$ClassId, [switch]$Wow)
+    param([string]$ClassId, [switch]$Wow, [switch]$Machine)
     $id = $ClassId.Trim()
     if (-not $id.StartsWith('{', [StringComparison]::Ordinal)) { $id = '{' + $id + '}' }
     $roots = @('HKCU\Software\Classes\CLSID\', 'HKLM\SOFTWARE\Classes\CLSID\')
     if ($Wow) { $roots = @('HKCU\Software\Classes\WOW6432Node\CLSID\', 'HKLM\SOFTWARE\Classes\WOW6432Node\CLSID\') + $roots }
+    if ($Machine) { $roots = @($roots -like 'HKLM\*') + @($roots -like 'HKCU\*') }
     foreach ($root in $roots) {
         foreach ($sub in @('\InprocServer32', '\LocalServer32')) {
             $v = Expand-PlEnv ([string](Get-PlRegValue -Path ($root + $id + $sub) -Name '' -Raw))
             if (-not $v) { continue }
             $exe = Get-PlExecutablePath -Command ([string]$v)
             if ([string]::Equals((Get-PlLeafName -Path $exe), 'mscoree.dll', [StringComparison]::OrdinalIgnoreCase)) {
-                $cb = ([string](Get-PlRegValue -Path ($root + $id + $sub) -Name 'CodeBase' -Default '')).Trim()
-                if ($cb -match '^(?i)file:///?([A-Za-z]:[\\/].{1,1024})$') { return $Matches[1].Replace('/', '\') }
+                $cb = Expand-PlEnv ([string](Get-PlRegValue -Path ($root + $id + $sub) -Name 'CodeBase' -Default '' -Raw))
+                if ($cb.Trim()) { return (ConvertFrom-PlCodeBase -Text $cb) }
             }
             return $exe
         }
@@ -14676,11 +15080,11 @@ function Get-PlComServerPath {
     return ''
 }
 function Get-PlTaskActionCommand {
-    param($Action)
+    param($Action, [switch]$Machine)
     $cls = ''
     try { $cls = [string]$Action.CimClass.CimClassName } catch { }
     if ($cls -eq 'MSFT_TaskComHandlerAction') {
-        return @{ Exe = (Get-PlComServerPath -ClassId ([string]$Action.ClassId)); Cmd = ('COM handler {0} {1}' -f $Action.ClassId, $Action.Data).Trim() }
+        return @{ Exe = (Get-PlComServerPath -ClassId ([string]$Action.ClassId) -Machine:$Machine); Cmd = ('COM handler {0} {1}' -f $Action.ClassId, $Action.Data).Trim() }
     }
     $raw = Expand-PlEnv ([string]$Action.Execute)
     $exe = Resolve-PlBarePath (Get-PlExecutablePath -Command ('"' + $raw.Trim('"') + '"'))
@@ -14763,7 +15167,12 @@ function Get-PlHiddenTaskItems {
 }
 function Get-PlInvTasks {
     $tasks = @(Get-ScheduledTask -ErrorAction Stop)
-    $work = @(foreach ($t in $tasks) { [pscustomobject]@{ Task = $t; Acts = @(foreach ($a in @($t.Actions)) { Get-PlTaskActionCommand -Action $a }) } })
+    $work = @(foreach ($t in $tasks) {
+            $principal = [string]$t.Principal.UserId
+            if (-not $principal) { $principal = [string]$t.Principal.GroupId }
+            $privileged = ((Test-PlPrivilegedAccount -Account $principal) -or [string]$t.Principal.RunLevel -eq 'Highest')
+            [pscustomobject]@{ Task = $t; Principal = $principal; Privileged = $privileged; Acts = @(foreach ($a in @($t.Actions)) { Get-PlTaskActionCommand -Action $a -Machine:$privileged }) }
+        })
     Invoke-PlSignaturePrefetch -Paths @(foreach ($w in $work) { foreach ($ac in $w.Acts) { [string]$ac.Exe } })
     $i = 0
     foreach ($w in $work) {
@@ -14771,9 +15180,8 @@ function Get-PlInvTasks {
         $i++
         if (($i % 40) -eq 0) { Send-PlMessage -Type 'Progress' -Data @{ Text = ('Scheduled tasks: {0} of {1}' -f $i, $tasks.Count) } }
         $full = [string]$t.TaskPath + [string]$t.TaskName
-        $principal = [string]$t.Principal.UserId
-        if (-not $principal) { $principal = [string]$t.Principal.GroupId }
-        $privileged = ((Test-PlPrivilegedAccount -Account $principal) -or [string]$t.Principal.RunLevel -eq 'Highest')
+        $principal = $w.Principal
+        $privileged = $w.Privileged
         $enabled = ([string]$t.State -ne 'Disabled')
         $hidden = $false
         try { $hidden = [bool]$t.Settings.Hidden } catch { }
@@ -14785,7 +15193,7 @@ function Get-PlInvTasks {
             $it.Detail = ('Author: {0}; run level: {1}; hidden: {2}' -f $t.Author, $t.Principal.RunLevel, $hidden)
             Measure-PlInvItem -Item $it -Persistence
             $msFolder = ([string]$t.TaskPath -like '\Microsoft\*')
-            if ($msFolder -and $it.Origin -in @('ThirdParty', 'Unsigned', 'Invalid')) { Add-PlReason $it 30 'Task in a Microsoft folder runs a non-Microsoft binary' }
+            if ($msFolder -and $it.Origin -in @('ThirdParty', 'Unsigned', 'Untrusted', 'Invalid')) { Add-PlReason $it 30 'Task in a Microsoft folder runs a non-Microsoft binary' }
             if ($hidden -and -not $msFolder) { Add-PlReason $it 5 'Hidden task' }
             if ($enabled -and $privileged) { Add-PlWritableChecks -Item $it -Exe $exe -CheckId 'PRIV-TASKACL' -What 'Privileged task' }
             $it.NonDefault = (-not $msFolder) -or [bool]$it.RunsOther -or -not ((Test-PlDefaultWindows -Item $it) -or $it.Origin -eq 'Microsoft')
@@ -14893,12 +15301,14 @@ function Get-PlInvAutoruns {
     }
 }
 function Resolve-PlClassId {
-    param([string]$Text)
+    param([string]$Text, [switch]$Machine)
     $t = ([string]$Text).Trim().Trim('"')
     $guid = '^\{?[0-9A-Fa-f]{8}(?:-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}\}?$'
     if ($t -match $guid) { return $t }
     if ($t -notmatch '^[A-Za-z0-9_.\-]{1,128}$') { return '' }
-    foreach ($root in @('HKCU\Software\Classes\', 'HKLM\SOFTWARE\Classes\')) {
+    $roots = @('HKCU\Software\Classes\', 'HKLM\SOFTWARE\Classes\')
+    if ($Machine) { [array]::Reverse($roots) }
+    foreach ($root in $roots) {
         $c = ([string](Get-PlRegValue -Path ($root + $t + '\CLSID') -Name '' -Default '')).Trim()
         if ($c -match $guid) { return $c }
     }
@@ -14961,6 +15371,19 @@ function Resolve-PlWatchedTarget {
     elseif ($kind -eq 'clsid') {
         $clsid = Resolve-PlClassId -Text $text
         if ($clsid) { $path = Resolve-PlBarePath (Get-PlComServerPath -ClassId $clsid -Wow:$wow) -Wow:$wow }
+        if ($Key.StartsWith('HKLM\', [StringComparison]::OrdinalIgnoreCase)) {
+            $all = ''
+            $clsid = Resolve-PlClassId -Text $text -Machine
+            if ($clsid) { $all = Resolve-PlBarePath (Get-PlComServerPath -ClassId $clsid -Wow:$wow -Machine) -Wow:$wow }
+            if ($all -and -not [string]::Equals($all, $path, [StringComparison]::OrdinalIgnoreCase)) {
+                $weights = @(foreach ($p in @($path, $all)) {
+                        if (-not $p) { -1 }
+                        elseif ($p.Contains('\')) { $f = Get-PlPathFacts -Path $p; [int]$f.SigWeight + [int]$f.Weight }
+                        else { 100 }
+                    })
+                if ($weights[1] -ge $weights[0]) { $path = $all }
+            }
+        }
     }
     if ($kind -eq 'dll' -and $path -and -not $path.Contains('\') -and $bare -eq 'system' -and (Test-PlPathChars -Path $path) -and
         $Key.StartsWith('HKLM\', [StringComparison]::OrdinalIgnoreCase)) {
@@ -15603,7 +16026,7 @@ function Get-PlInvPersistence {
             if ($sig.Origin -eq 'Windows') { continue }
             $it = New-PlInvItem -Kind 'Persistence' -Name ('Netsh helper ' + $v.Name) -Path $p -Location $nk.K
             Measure-PlInvItem -Item $it
-            if ($it.Origin -in @('Unsigned', 'Invalid', 'Missing')) { Set-PlInvMinSeverity $it 'High' 'Non-Windows netsh helper DLL (loads whenever netsh runs)' }
+            if ($it.Origin -in @('Unsigned', 'Untrusted', 'Invalid', 'Missing')) { Set-PlInvMinSeverity $it 'High' 'Non-Windows netsh helper DLL (loads whenever netsh runs)' }
             else { Set-PlInvMinSeverity $it 'Medium' 'Third-party netsh helper DLL' }
             Add-PlFinding $it 'PERS-NETSH'
             $it.Actions = @(New-PlRemoveValueAction -Path $nk.K -Name ([string]$v.Name) -Type ([string]$v.Type) -CheckId 'PERS-NETSH' -Title ('Remove netsh helper ' + $v.Name))
@@ -15626,7 +16049,7 @@ function Get-PlInvPersistence {
             if ($sig.Origin -eq 'Windows') { continue }
             $it = New-PlInvItem -Kind 'Persistence' -Name ($ps.L + ' ' + $sub) -Path $p -Location ($ps.K + '\' + $sub)
             Measure-PlInvItem -Item $it
-            if ($it.Origin -in @('Unsigned', 'Invalid', 'Missing')) { Set-PlInvMinSeverity $it 'High' ('Unsigned or missing ' + $ps.L.ToLowerInvariant() + ' DLL loaded by the spooler (SYSTEM)') }
+            if ($it.Origin -in @('Unsigned', 'Untrusted', 'Invalid', 'Missing')) { Set-PlInvMinSeverity $it 'High' ('Unsigned or missing ' + $ps.L.ToLowerInvariant() + ' DLL loaded by the spooler (SYSTEM)') }
             else { Set-PlInvMinSeverity $it 'Low' ('Third-party ' + $ps.L.ToLowerInvariant() + ' (common with printer software)') }
             Add-PlFinding $it 'PERS-PRINT'
             $it.NonDefault = $true
@@ -15685,8 +16108,7 @@ function Get-PlInvPersistence {
             $code = Expand-PlEnv ([string](Get-PlRegValue -Path $uk -Name 'CodeBase' -Default '' -Raw))
             if ($code -and [string]::Equals((Get-PlLeafName -Path $p), 'mscoree.dll', [StringComparison]::OrdinalIgnoreCase)) {
                 $v = [string]$v + '; CodeBase ' + $code
-                $file = [regex]::Match($code.Trim(), '^(?i)file:///?([A-Za-z]:[\\/].{1,1024})$')
-                if ($file.Success) { $p = ConvertTo-PlPlainPath -Path $file.Groups[1].Value }
+                $p = ConvertTo-PlPlainPath -Path (ConvertFrom-PlCodeBase -Text $code)
             }
             $it = New-PlInvItem -Kind 'Persistence' -Name ('Per-user COM override ' + $clsid) -Path $p -Command ([string]$v) -Location ($hk + '\' + $clsid + '\' + $srv)
             Measure-PlInvItem -Item $it
@@ -15766,9 +16188,16 @@ function Get-PlInvPersistence {
         $it.NonDefault = $true
         Complete-PlInvItem $it
     }
+    Get-PlRootCertItems
+    Get-PlWatchedItems
+    Get-PlNetworkProviderItems
+}
+function Get-PlRootCertItems {
+    $rules = Get-PlRules
     $stores = @('Cert:\LocalMachine\Root')
     if ($script:Pl.TargetUserSid) { $stores += 'HKCU\Software\Microsoft\SystemCertificates\Root\Certificates' }
     elseif (-not (Test-PlNoUser)) { $stores += 'Cert:\CurrentUser\Root' }
+    $rootsSeen = (New-PlMap)
     foreach ($store in $stores) {
         $certs = @()
         try {
@@ -15780,18 +16209,26 @@ function Get-PlInvPersistence {
             $text = ('{0} {1} {2}' -f $cert.Subject, $cert.Issuer, $cert.FriendlyName)
             $bad = Test-PlRegex -Text $text -Pattern ([string]$rules.rootCaBadRe)
             $insp = Test-PlRegex -Text $text -Pattern ([string]$rules.rootCaInspectRe)
-            if (-not $bad -and -not $insp) { continue }
+            if (-not $bad -and -not $insp -and (Test-PlProgramRoot -Cert $cert)) { continue }
+            if ($rootsSeen.ContainsKey([string]$cert.Thumbprint)) { continue }
+            $rootsSeen[[string]$cert.Thumbprint] = $true
             $it = New-PlInvItem -Kind 'Certificate' -Name ([string]$cert.Subject) -Location $store -Detail ('Thumbprint {0}; expires {1:yyyy-MM-dd}' -f $cert.Thumbprint, $cert.NotAfter)
             $it.Origin = 'Certificate'
             if ($bad) { Set-PlInvMinSeverity $it 'High' 'Trusted root associated with traffic interception or a known-compromised key' }
-            else { Set-PlInvMinSeverity $it 'Low' 'TLS-inspection root (expected only if your organization runs this product)' }
+            elseif ($insp) { Set-PlInvMinSeverity $it 'Low' 'TLS-inspection root (expected only if your organization runs this product)' }
+            else {
+                $names = @(foreach ($p in $rules.rootCaWindows.PSObject.Properties) { [string]$p.Value })
+                if ($names -contains [string]@(Get-PlCertNamePart -Name ([string]$cert.Subject) -Part 'CN')[0]) {
+                    Set-PlInvMinSeverity $it 'High' 'This root has the name of a root certificate of Windows and is not that certificate: whoever made it can sign programs that look like Microsoft''s'
+                }
+                else { Set-PlInvMinSeverity $it 'Low' 'This root is not on Microsoft''s list of trusted roots: somebody or some program added it to this PC, and what it signs is trusted here' }
+                $it.Detail += '. Companies, VPN and antivirus programs and developer tools add their own; one you cannot place lets its owner read encrypted connections and sign programs. Remove it in certlm.msc (certmgr.msc for the store of a user), under Trusted Root Certification Authorities.'
+            }
             Add-PlFinding $it 'PERS-ROOTCA'
             $it.NonDefault = $true
             Complete-PlInvItem $it
         }
     }
-    Get-PlWatchedItems
-    Get-PlNetworkProviderItems
 }
 function ConvertFrom-PlCertBlob {
     param([byte[]]$Blob)
@@ -15892,7 +16329,7 @@ function Get-PlInvNetwork {
             Measure-PlInvItem -Item $it
             $risk = Get-PlField $rules.listenRisk ([string]$port)
             if ($risk) { Set-PlInvMinSeverity $it 'Medium' ([string]$risk + ' listening on a network interface') }
-            if ($it.Origin -in @('Unsigned', 'Invalid')) { Set-PlInvMinSeverity $it 'High' 'Unsigned program accepting network connections' }
+            if ($it.Origin -in @('Unsigned', 'Untrusted', 'Invalid')) { Set-PlInvMinSeverity $it 'High' 'Unsigned program accepting network connections' }
             if ((@($rules.userWritableClasses) -contains $it.PathClass)) { Set-PlInvMinSeverity $it 'High' 'Program in a user-writable folder accepting network connections' }
             $it.NonDefault = -not (Test-PlDefaultWindows -Item $it)
             if ($null -ne $proc) {
@@ -16050,7 +16487,7 @@ function New-PlStoreAppItem {
         Set-PlInvMinSeverity $it 'Medium' 'The package is not signed'
         Add-PlFinding $it 'EXEC-STOREAPPS'
     }
-    elseif ($kind -eq 'Developer' -and $pub -notmatch '(?i)(?:^|,\s*)O=Microsoft Corporation(?:,|$)') {
+    elseif ($kind -eq 'Developer' -and @(Get-PlCertNamePart -Name $pub -Part 'O') -notcontains 'Microsoft Corporation') {
         Set-PlInvMinSeverity $it 'Low' ('Installed from outside the Microsoft Store (sideloaded); signed by ' + $cn)
         Add-PlFinding $it 'EXEC-STOREAPPS'
     }
@@ -16111,7 +16548,7 @@ function Get-PlPackageSignatureInfo {
         $origin = ''
         switch ([string](Get-PlField $pkg 'SignatureKind' '')) {
             'System' { $origin = 'Windows' }
-            'Store' { if ($publisher -match '(?:^|,\s*)O=Microsoft Corporation(?:,|$)') { $origin = 'Microsoft' } else { $origin = 'ThirdParty' } }
+            'Store' { if (@(Get-PlCertNamePart -Name $publisher -Part 'O') -contains 'Microsoft Corporation') { $origin = 'Microsoft' } else { $origin = 'ThirdParty' } }
             'Enterprise' { $origin = 'ThirdParty' }
             'Developer' { $origin = 'ThirdParty' }
         }
@@ -16483,6 +16920,7 @@ function Get-PlInventory {
     $script:Pl.InvErrors = (New-PlMap)
     $script:Pl.InvNotes = (New-PlMap)
     $script:Pl.InvNeedsAdmin = (New-PlMap)
+    $script:Pl.InvPartErrors = (New-PlMap)
     $script:Pl.SlowMatchMs = 0
     $script:Pl.Cache.Remove('FindingIndex')
     $script:Pl.Cache['InvSigKeys'] = [System.Collections.Hashtable]::new([System.StringComparer]::Ordinal)
@@ -16497,6 +16935,9 @@ function Get-PlInventory {
         $sw = [System.Diagnostics.Stopwatch]::StartNew()
         $unread = [int]$script:Pl.RegUnreadCount
         $script:Pl.ReadFor = $null
+        $stop = $null
+        $why = [System.Collections.Generic.List[string]]::new()
+        $had = @(@($script:Pl.InvErrors.Values) + @($script:Pl.InvNeedsAdmin.Values) | ForEach-Object { $_ })
         try {
             & $collectors[$k] | ForEach-Object {
                 if ($null -ne $_ -and $null -ne $_.PSObject.Properties['Collector']) {
@@ -16505,16 +16946,21 @@ function Get-PlInventory {
                 }
             }
         }
-        catch {
-            Write-PlLog ('Inventory collector {0} failed: {1}' -f $k, $_.Exception.Message) 'Warn'
-            Add-PlInvError -CheckIds @($script:PlInvFeeds[$k]) -Message ('The {0} part of the inventory stopped with an error: {1}' -f $k, $_.Exception.Message)
+        catch { $stop = [string]$_.Exception.Message }
+        foreach ($m in @(@($script:Pl.InvErrors.Values) + @($script:Pl.InvNeedsAdmin.Values) | ForEach-Object { $_ })) {
+            if ($had -cnotcontains [string]$m -and -not $why.Contains([string]$m)) { $why.Add([string]$m) }
+        }
+        if ($null -ne $stop) {
+            Write-PlLog ('Inventory collector {0} failed: {1}' -f $k, $stop) 'Warn'
+            Add-PlInvError -CheckIds @($script:PlInvFeeds[$k]) -Message ('The {0} part of the inventory stopped with an error: {1}' -f $k, $stop)
+            $why.Insert(0, ('It stopped with an error: ' + $stop))
         }
         $script:Pl.ReadFor = $null
         if ([int]$script:Pl.RegUnreadCount -gt $unread) {
             $judge = ''
             if ($k -eq 'Policies') { $judge = 'Test-PlPolicyKeyJudged' }
             $miss = Get-PlRegUnreadSince -Since $unread -Matters $judge
-            if ($miss) { Write-PlLog ('Inventory {0}: {1}' -f $k, $miss) 'Warn' }
+            if ($miss) { Write-PlLog ('Inventory {0}: {1}' -f $k, $miss) 'Warn'; $why.Add($miss) }
             foreach ($id in @($script:PlInvFeeds[$k])) {
                 if (-not $id) { continue }
                 $mine = Get-PlRegUnreadSince -Since $unread -CheckId $id -Matters $judge
@@ -16530,6 +16976,11 @@ function Get-PlInventory {
                     Add-PlInvNote -CheckIds @($script:PlInvFeeds[$k]) -Message ('The {0} part of the inventory: {1}. No policy this check judges is read from these keys or from keys below them.' -f $k, $aside.TrimEnd('.'))
                 }
             }
+        }
+        if ($why.Count -gt 0) {
+            $said = @($why | Select-Object -First 5 | ForEach-Object { ($_ -replace '\s+', ' ').Trim().TrimEnd('.') + '.' }) -join ' '
+            if ($why.Count -gt 5) { $said += (' And {0} more, which the checks fed by this part name.' -f ($why.Count - 5)) }
+            $script:Pl.InvPartErrors[$k] = $said
         }
         Write-PlLog ('Inventory {0}: done in {1:N1}s' -f $k, $sw.Elapsed.TotalSeconds)
     }
@@ -17357,7 +17808,7 @@ function Get-PlHideEarlyBoot {
     if (Test-PlOnDisk -Path $wp) {
         $it = New-PlInvItem -Kind 'Boot' -Name 'wpbbin.exe (program from the firmware)' -Path $wp -Location $sys
         Measure-PlInvItem -Item $it -Persistence
-        if (@('Unsigned', 'Invalid') -contains [string]$it.Origin) { Set-PlInvMinSeverity $it 'High' 'The firmware hands Windows an unsigned program to run at every start (Windows Platform Binary Table)' }
+        if (@('Unsigned', 'Untrusted', 'Invalid') -contains [string]$it.Origin) { Set-PlInvMinSeverity $it 'High' 'The firmware hands Windows an unsigned program to run at every start (Windows Platform Binary Table)' }
         else { Set-PlInvMinSeverity $it 'Medium' 'The firmware of this PC hands Windows a program to run at every start (Windows Platform Binary Table)' }
         Add-PlFinding $it 'PERS-EARLYBOOT'
         $it.Detail = 'PC makers use this to install their tools even on a clean Windows; it also survives reinstalling Windows. Updating or setting the firmware (a vendor tool option) is how it is switched off.'
@@ -17381,7 +17832,7 @@ function Get-PlHideEarlyBoot {
             if (@('Windows', 'Microsoft') -contains [string]$sig.Origin) { continue }
             $it = New-PlInvItem -Kind 'Boot' -Name ('Safe Mode ({0}): {1}' -f $mode, $sub) -Path $path -Command $prog -Location ($sb + '\' + $mode + '\' + $sub)
             Measure-PlInvItem -Item $it -Persistence
-            if (@('Unsigned', 'Invalid', 'Missing') -contains [string]$it.Origin -or $uw -contains [string]$it.PathClass) {
+            if (@('Unsigned', 'Untrusted', 'Invalid', 'Missing') -contains [string]$it.Origin -or $uw -contains [string]$it.PathClass) {
                 Set-PlInvMinSeverity $it 'High' 'A service of a program that is not signed, or in a folder users can write, also starts in Safe Mode, where security tools do not'
                 Add-PlFinding $it 'PERS-EARLYBOOT'
             }
@@ -17490,7 +17941,7 @@ function Get-PlHideEvasion {
             Set-PlInvMinSeverity $it 'Medium' 'An AMSI provider is registered without a DLL'
             Add-PlFinding $it 'PERS-EVASION'
         }
-        elseif (@('Unsigned', 'Invalid', 'Missing') -contains [string]$it.Origin) {
+        elseif (@('Unsigned', 'Untrusted', 'Invalid', 'Missing') -contains [string]$it.Origin) {
             Set-PlInvMinSeverity $it 'High' 'An AMSI provider that is not signed sees every script before it runs, and can let any of them through'
             Add-PlFinding $it 'PERS-EVASION'
         }
@@ -17627,8 +18078,36 @@ function Test-PlStoredPayload {
     if ($t.Length -ge 65536 -and $t -match '^[A-Za-z0-9+/=\s]{65536}') { return @{ Sev = 'Medium'; Why = 'A large block of base64 text is stored in the registry' } }
     return $null
 }
+function Get-PlDoubleNames {
+    param([string[]]$Names)
+    if ($null -eq $Names -or $Names.Length -lt 2) { return $null }
+    $set = [System.Collections.Generic.HashSet[string]]::new($Names, [StringComparer]::OrdinalIgnoreCase)
+    if ($set.Count -eq $Names.Length) { return $null }
+    $set.Clear()
+    return , $set
+}
+function New-PlHiddenNameItem {
+    param([string]$What, [string]$Name, [string]$Parent, [string]$Severity = 'High', [string]$Why = '')
+    $label = $Name
+    if (-not $label) { $label = '(no name)' }
+    $at = $Parent + '\' + $label
+    if ($What -eq 'Value') { $at = $Parent + ' [' + $label + ']' }
+    if (-not $Why) { $Why = ('The name of a registry {0} holds a control character, which regedit cannot show' -f $What.ToLowerInvariant()) }
+    $it = New-PlInvItem -Kind 'Registry' -Name ($What + ' ' + $label) -Location $at
+    Set-PlInvMinSeverity $it $Severity $Why
+    Add-PlFinding $it 'PERS-REGHIDE'
+    $it.Detail = 'What it holds cannot be read here, as Windows programs read a name only up to its first NUL. Fileless malware keeps its code or its start command this way. '
+    if ($What -eq 'Key') { $it.Detail += 'RegDelNull of Microsoft Sysinternals finds and deletes such keys.' }
+    else { $it.Detail += 'Regedit cannot delete the value alone; deleting the key it is in removes it with every other value there, so save those first.' }
+    $it.NonDefault = $true
+    [void](Complete-PlInvItem $it)
+    return $it
+}
 function Get-PlHideRegistry {
+    $cv = '\Microsoft\Windows\CurrentVersion\'
     $roots = @(
+        @{ Path = 'HKCU\Console'; Skip = @(); Depth = 64; NoBinary = $true }
+        foreach ($sw in @('HKLM\SOFTWARE', 'HKLM\SOFTWARE\WOW6432Node')) { foreach ($run in @('Run', 'RunOnce')) { @{ Path = ($sw + $cv + $run); Skip = @(); Depth = 1 } } }
         @{ Path = 'HKCU\Software'; Skip = @(); Depth = 64 }
         @{ Path = 'HKLM\SOFTWARE'; Skip = @('MICROSOFT', 'CLASSES', 'WOW6432NODE\MICROSOFT', 'WOW6432NODE\CLASSES'); Depth = 64 }
         @{ Path = 'HKLM\SYSTEM\CurrentControlSet\Services'; Skip = @(); Depth = 3 }
@@ -17660,27 +18139,38 @@ function Get-PlHideRegistry {
                         if ($script:Pl.IsAdmin) { $closed.Add($shut) } else { Add-PlRegUnread -Path $shut -ErrorRecord $_ }
                         continue
                     }
-                    if ($null -eq $k) { continue }
+                    if ($null -eq $k) {
+                        $cut = $node.Rel.LastIndexOf('\', [StringComparison]::Ordinal)
+                        $up = $h.Key
+                        if ($cut -ge 0) { $up = $h.Key.OpenSubKey($node.Rel.Substring(0, $cut)) }
+                        if ($null -eq $up) { continue }
+                        $leaf = $node.Rel.Substring($cut + 1)
+                        try { $there = (@($up.GetSubKeyNames()) -contains $leaf) } finally { if ($cut -ge 0) { $up.Close() } }
+                        if (-not $there) { continue }
+                        $above = $r.Path
+                        if ($cut -ge 0) { $above += '\' + $node.Rel.Substring(0, $cut) }
+                        New-PlHiddenNameItem -What 'Key' -Name $leaf -Parent $above -Severity 'Medium' -Why 'Windows lists this registry key and cannot open it by its name: the name goes on after a character that ends it, which hides the key from regedit, or the key is a link to one that is not there'
+                        continue
+                    }
                 }
                 $keys++
                 if (($keys % 500) -eq 0 -and (Test-PlStopRequested)) { if ($node.Rel) { $k.Close() }; return }
                 $full = $r.Path
                 if ($node.Rel) { $full = $r.Path + '\' + $node.Rel }
                 try {
-                    $leaf = $node.Rel
-                    if ($leaf.Contains('\')) { $leaf = $leaf.Substring($leaf.LastIndexOf('\', [StringComparison]::Ordinal) + 1) }
-                    if ($leaf -match $ctl) {
-                        $it = New-PlInvItem -Kind 'Registry' -Name ('Key ' + $leaf) -Location $full
-                        Set-PlInvMinSeverity $it 'High' 'The name of a registry key holds a control character, which regedit cannot show'
-                        Add-PlFinding $it 'PERS-REGHIDE'
-                        $it.NonDefault = $true
-                        [void](Complete-PlInvItem $it)
-                        $it
-                    }
-                    foreach ($vn in @($k.GetValueNames())) {
-                        $kind = $k.GetValueKind($vn)
+                    $names = [string[]]@($k.GetValueNames())
+                    $twice = Get-PlDoubleNames -Names $names
+                    foreach ($vn in $names) {
+                        if ($vn -match $ctl -or ($null -ne $twice -and -not $twice.Add($vn))) { New-PlHiddenNameItem -What 'Value' -Name $vn -Parent $full; continue }
+                        try { $kind = $k.GetValueKind($vn) }
+                        catch {
+                            if (@($k.GetValueNames()) -contains $vn) { New-PlHiddenNameItem -What 'Value' -Name $vn -Parent $full }
+                            continue
+                        }
                         $why = $null
-                        if ($vn -match $ctl) { $why = @{ Sev = 'High'; Why = 'The name of a registry value holds a control character, which regedit cannot show' } }
+                        if ($r['NoBinary'] -and $kind -eq [Microsoft.Win32.RegistryValueKind]::Binary) {
+                            $why = @{ Sev = 'Medium'; Why = 'Binary data is stored among the settings of the console, where Windows keeps numbers and text; malware (ValleyRAT) keeps its settings and parts of itself there' }
+                        }
                         elseif ($payloadKinds -contains $kind) {
                             $data = $k.GetValue($vn, $null, [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
                             if (($data -is [string] -and $data.Length -ge 256) -or ($data -is [byte[]] -and $data.Length -ge 512) -or $data -is [string[]]) {
@@ -17695,13 +18185,16 @@ function Get-PlHideRegistry {
                         Set-PlInvMinSeverity $it $why.Sev $why.Why
                         Add-PlFinding $it 'PERS-REGHIDE'
                         $it.Detail = 'Fileless malware keeps its code in the registry and starts it with a short command elsewhere (a Run value, a task). Look for that command before you remove the value.'
-                        if ($vn -notmatch $ctl) { $it.Actions = @(New-PlRemoveValueAction -Path $full -Name $vn -Type ([string]$kind) -CheckId 'PERS-REGHIDE' -Title ('Remove registry value ' + $label)) }
+                        $it.Actions = @(New-PlRemoveValueAction -Path $full -Name $vn -Type ([string]$kind) -CheckId 'PERS-REGHIDE' -Title ('Remove registry value ' + $label))
                         $it.NonDefault = $true
                         [void](Complete-PlInvItem $it)
                         $it
                     }
                     if ([int]$node.Depth -lt [int]$r.Depth) {
-                        foreach ($sn in @($k.GetSubKeyNames())) {
+                        $names = [string[]]@($k.GetSubKeyNames())
+                        $twice = Get-PlDoubleNames -Names $names
+                        foreach ($sn in $names) {
+                            if (-not $sn -or $sn -match $ctl -or ($null -ne $twice -and -not $twice.Add($sn))) { New-PlHiddenNameItem -What 'Key' -Name $sn -Parent $full; continue }
                             $rel = $sn
                             if ($node.Rel) { $rel = $node.Rel + '\' + $sn }
                             if ($r.Skip -contains $rel.ToUpperInvariant()) { continue }
@@ -17709,7 +18202,13 @@ function Get-PlHideRegistry {
                         }
                     }
                 }
-                catch { Write-PlLog ('Registry walk, {0}: {1}' -f $full, $_.Exception.Message) }
+                catch {
+                    $err = $_
+                    Write-PlLog ('Registry walk, {0}: {1}' -f $full, $err.Exception.Message)
+                    $left = $true
+                    if ($node.Rel) { try { $o = $h.Key.OpenSubKey([string]$node.Rel); $left = ($null -ne $o); if ($left) { $o.Close() } } catch { $left = $true } }
+                    if ($left) { Add-PlRegUnread -Path $full -ErrorRecord $err }
+                }
                 finally { if ($node.Rel) { $k.Close() } }
             }
         }
@@ -17982,15 +18481,38 @@ $script:PlSnapshotMirrorRe = '(?i)^REGISTRY\|HKLM\\SOFTWARE\\WOW6432NODE\\(?:MIC
 $script:PlMaxSnapshotBytes = 67108864
 $script:PlMaxPolicyKeys = 5000
 function Add-PlSnapshotUnread {
-    param([string]$Area, [string]$Why)
+    param([string]$Area, [string]$Why, [string]$Key = '')
     if ($null -eq $script:Pl.SnapshotUnread) { $script:Pl.SnapshotUnread = (New-PlMap) }
+    if ($Key) {
+        $script:Pl.SnapshotUnread[($Area + '|' + $Key)] = [ordered]@{ area = $Area; key = $Key; why = (ConvertTo-PlVisibleText -Text $Why) }
+        Write-PlLog ('Snapshot: {0} in the {1} area was not read: {2}' -f $Key, $Area, $Why) 'Warn'
+        return
+    }
     $script:Pl.SnapshotUnread[$Area] = (ConvertTo-PlVisibleText -Text $Why)
     Write-PlLog ('Snapshot: the {0} area was not read: {1}' -f $Area, $Why) 'Warn'
+}
+function Add-PlSnapshotUnreadKeys {
+    param([string]$Area, [int]$Since)
+    $total = [int]$script:Pl.RegUnreadCount - $Since
+    if ($total -le 0) { return }
+    $kept = 0
+    foreach ($e in @($script:Pl.RegUnread | Where-Object { [int]$_.N -gt $Since })) {
+        $kept++
+        $path = [string]$e.Path
+        if ($script:Pl.SnapshotUnread.ContainsKey(($Area + '|' + $path))) { continue }
+        $why = [string]$e.Text
+        if ($why.StartsWith($path + ': ', [StringComparison]::Ordinal)) { $why = $why.Substring($path.Length + 2) }
+        Add-PlSnapshotUnread -Area $Area -Key $path -Why $why
+    }
+    if ($total -gt $kept) { Add-PlSnapshotUnread -Area $Area -Key '(more keys)' -Why ('{0} more reads failed' -f ($total - $kept)) }
 }
 function Get-PlSnapshotUnread {
     $out = New-Object System.Collections.Generic.List[object]
     if ($null -ne $script:Pl.SnapshotUnread) {
-        foreach ($k in @($script:Pl.SnapshotUnread.Keys | Sort-Object)) { $out.Add([ordered]@{ area = [string]$k; why = [string]$script:Pl.SnapshotUnread[$k] }) }
+        foreach ($k in @($script:Pl.SnapshotUnread.Keys | Sort-Object)) {
+            $v = $script:Pl.SnapshotUnread[$k]
+            if ($v -is [string]) { $out.Add([ordered]@{ area = [string]$k; why = $v }) } else { $out.Add($v) }
+        }
     }
     return $out.ToArray()
 }
@@ -18109,7 +18631,11 @@ function Get-PlSnapshotEntries {
     Send-PlMessage -Type 'Progress' -Data @{ Text = 'Snapshot: catalog settings...' }
     foreach ($c in @((Get-PlCatalog).checks)) {
         $targets = @()
-        try { $targets = @(Get-PlCheckTargets -Check $c -NoOtherUsers) } catch { continue }
+        try { $targets = @(Get-PlCheckTargets -Check $c -NoOtherUsers) }
+        catch {
+            Add-PlSnapshotUnread -Area 'Setting' -Key ([string]$c.id) -Why $_.Exception.Message
+            continue
+        }
         foreach ($t in $targets) {
             $kind = [string](Get-PlField $t 'kind')
             $v = '(unreadable)'
@@ -18121,7 +18647,7 @@ function Get-PlSnapshotEntries {
                 }
                 else { $v = Format-PlState -Target $t -State $s -Plain }
             }
-            catch { }
+            catch { Write-PlLog ('Snapshot: {0} could not be read: {1}' -f (Get-PlTargetLabel $t), $_.Exception.Message) }
             & $add 'Setting' (Get-PlTargetKey $t) $v (Get-PlTargetLabel $t) ([string]$c.id)
         }
     }
@@ -18130,7 +18656,8 @@ function Get-PlSnapshotEntries {
     $roots = @('HKLM\SOFTWARE\Policies', 'HKCU\SOFTWARE\Policies',
         'HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies', 'HKCU\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies')
     foreach ($r in $roots) { $queue.Enqueue(@($r, 0)) }
-    $keysSeen = 0
+    $keysSeen = 0; $deep = 0
+    $was = [int]$script:Pl.RegUnreadCount
     while ($queue.Count -gt 0 -and $keysSeen -lt $script:PlMaxPolicyKeys) {
         $cur = $queue.Dequeue()
         $path = [string]$cur[0]; $depth = [int]$cur[1]
@@ -18139,8 +18666,13 @@ function Get-PlSnapshotEntries {
             $state = [pscustomobject]@{ Exists = $true; Type = [string]$v.Type; Data = $v.Data }
             & $add 'Policy' ('Registry|' + $path + '|' + [string]$v.Name) (Format-PlRegState -State $state -Sensitive:(Test-PlSecretName -Name ([string]$v.Name) -Type ([string]$v.Type))) ($path + '\' + [string]$v.Name) ''
         }
-        if ($depth -lt 8) { foreach ($s in @(Get-PlRegSubKeyNames -Path $path)) { $queue.Enqueue(@(($path + '\' + $s), ($depth + 1))) } }
+        foreach ($s in @(Get-PlRegSubKeyNames -Path $path)) {
+            if ($depth -lt 8) { $queue.Enqueue(@(($path + '\' + $s), ($depth + 1))); continue }
+            $deep++
+            if ($deep -le 20) { Add-PlSnapshotUnread -Area 'Policy' -Key ($path + '\' + $s) -Why 'deeper than the levels that are read' }
+        }
     }
+    Add-PlSnapshotUnreadKeys -Area 'Policy' -Since $was
     if ($queue.Count -gt 0) { Add-PlSnapshotUnread -Area 'Policy' -Why ('more than {0:N0} policy keys; the rest was not read' -f $script:PlMaxPolicyKeys) }
     Send-PlMessage -Type 'Progress' -Data @{ Text = 'Snapshot: services, audit and security policy...' }
     try { foreach ($s in @((Get-PlServiceTable).Values)) { & $add 'Service' ('Service|' + [string]$s.Name) (ConvertTo-PlStartType -Service $s) ('Service ' + [string]$s.Name + ' start type') '' } } catch { Add-PlSnapshotUnread -Area 'Service' -Why $_.Exception.Message }
@@ -18209,7 +18741,9 @@ function Get-PlSnapshotEntries {
     catch { Add-PlSnapshotUnread -Area 'EventLog' -Why $_.Exception.Message }
     Send-PlMessage -Type 'Progress' -Data @{ Text = 'Snapshot: startup and load locations...' }
     try {
+        $was = [int]$script:Pl.RegUnreadCount
         $sk = Get-PlStartupEntries
+        Add-PlSnapshotUnreadKeys -Area 'StartupKey' -Since $was
         foreach ($en in $sk.Entries) { & $add 'StartupKey' ([string]$en.Key) ([string]$en.Value) ([string]$en.Label) '' }
         if ($sk.Over.Count -gt 0) { Add-PlSnapshotUnread -Area 'StartupKey' -Why ('more entries than are read under ' + (@($sk.Over) -join ', ')) }
     }
@@ -18242,7 +18776,10 @@ function Save-PlSnapshot {
     param([string]$Path)
     $snap = New-PlSnapshot
     [System.IO.File]::WriteAllText($Path, (ConvertTo-PlJson -InputObject $snap), $script:Pl.Utf8NoBom)
-    return [pscustomobject]@{ Path = $Path; Count = @($snap.entries).Count; Elevated = $snap.elevated; Unread = @($snap.unread | ForEach-Object { [string]$_.area }) }
+    $areas = @($snap.unread | Where-Object { -not (Get-PlField $_ 'key') } | ForEach-Object { [string]$_.area })
+    $keys = @($snap.unread | Where-Object { Get-PlField $_ 'key' }).Count
+    if ($keys -gt 0) { $areas += ('{0} single key(s)' -f $keys) }
+    return [pscustomobject]@{ Path = $Path; Count = @($snap.entries).Count; Elevated = $snap.elevated; Unread = $areas }
 }
 function Read-PlSnapshot {
     param([string]$Path)
@@ -18259,11 +18796,11 @@ function Get-PlSnapshotSkip {
     $skip = (New-PlMap)
     foreach ($u in @(Get-PlList (Get-PlField $Reference 'unread'))) {
         $a = [string](Get-PlField $u 'area' '')
-        if ($a) { $skip[$a] = ('not read when the reference was saved: ' + [string](Get-PlField $u 'why' '')) }
+        if ($a -and -not (Get-PlField $u 'key')) { $skip[$a] = ('not read when the reference was saved: ' + [string](Get-PlField $u 'why' '')) }
     }
     foreach ($u in @($Unread)) {
         $a = [string](Get-PlField $u 'area' '')
-        if (-not $a) { continue }
+        if (-not $a -or (Get-PlField $u 'key')) { continue }
         $now = ('not read now: ' + [string](Get-PlField $u 'why' ''))
         if ($skip.ContainsKey($a)) { $skip[$a] = ($skip[$a] + '; ' + $now) } else { $skip[$a] = $now }
     }
@@ -18274,9 +18811,38 @@ function Get-PlSnapshotSkip {
     }
     return $skip
 }
+function Get-PlSnapshotClosed {
+    param([object[]]$Unread)
+    $map = (New-PlMap)
+    foreach ($u in @($Unread)) {
+        $k = [string](Get-PlField $u 'key' '')
+        if ($k) { $map[([string](Get-PlField $u 'area' '') + '|' + $k)] = [string](Get-PlField $u 'why' '') }
+    }
+    return $map
+}
+function Test-PlSnapshotClosed {
+    param([hashtable]$Closed, $Entry)
+    if ($Closed.Count -eq 0) { return $false }
+    $area = [string](Get-PlField $Entry 'Area' '')
+    $id = [string](Get-PlField $Entry 'CheckId' '')
+    if ($id -and $Closed.ContainsKey(($area + '|' + $id))) { return $true }
+    $parts = ([string](Get-PlField $Entry 'Key' '')).Split('|')
+    if ($parts.Count -lt 2) { return $false }
+    $p = $parts[1]
+    while ($p) {
+        if ($Closed.ContainsKey(($area + '|' + $p))) { return $true }
+        $i = $p.LastIndexOf([char]'\')
+        if ($i -lt 1) { break }
+        $p = $p.Substring(0, $i)
+    }
+    return $false
+}
 function Compare-PlSnapshot {
     param($Reference, [object[]]$Entries, [object[]]$Unread)
     $skip = Get-PlSnapshotSkip -Reference $Reference -Unread $Unread
+    $closedRef = Get-PlSnapshotClosed -Unread @(Get-PlList (Get-PlField $Reference 'unread'))
+    $closedNow = Get-PlSnapshotClosed -Unread $Unread
+    $blind = { param($Entry) ([string]$Entry.Value -eq '(unreadable)' -and @('Setting', 'EventLog') -contains [string]$Entry.Area) }
     $ref = (New-PlMap)
     foreach ($e in @(Get-PlList (Get-PlField $Reference 'entries'))) {
         if ($null -eq $e -or $skip.ContainsKey([string](Get-PlField $e 'Area' ''))) { continue }
@@ -18290,17 +18856,28 @@ function Compare-PlSnapshot {
         if ($ref.ContainsKey($k)) {
             $r = $ref[$k]
             $ref.Remove($k)
-            if (-not [string]::Equals([string]$r.Value, [string]$e.Value, [StringComparison]::Ordinal)) {
-                $rows.Add([pscustomobject]@{ Change = 'Changed'; Area = $e.Area; Setting = $e.Label; Reference = [string]$r.Value; Current = [string]$e.Value; CheckId = $e.CheckId; Key = $k })
+            $same = [string]::Equals([string]$r.Value, [string]$e.Value, [StringComparison]::Ordinal)
+            $change = 'Changed'
+            if ([string]$e.Value -eq '(unreadable)' -or [string]$r.Value -eq '(unreadable)') {
+                if ((& $blind $e) -or (& $blind $r)) { $change = 'Not compared'; $same = $false }
+            }
+            if (-not $same) {
+                $rows.Add([pscustomobject]@{ Change = $change; Area = $e.Area; Setting = $e.Label; Reference = [string]$r.Value; Current = [string]$e.Value; CheckId = $e.CheckId; Key = $k })
             }
         }
         else {
-            $rows.Add([pscustomobject]@{ Change = 'Only here'; Area = $e.Area; Setting = $e.Label; Reference = '(not present)'; Current = [string]$e.Value; CheckId = $e.CheckId; Key = $k })
+            $change = 'Only here'; $other = '(not present)'
+            if (Test-PlSnapshotClosed -Closed $closedRef -Entry $e) { $change = 'Not compared'; $other = '(not read)' }
+            elseif (& $blind $e) { $change = 'Not compared' }
+            $rows.Add([pscustomobject]@{ Change = $change; Area = $e.Area; Setting = $e.Label; Reference = $other; Current = [string]$e.Value; CheckId = $e.CheckId; Key = $k })
         }
     }
     foreach ($k in @($ref.Keys)) {
         $r = $ref[$k]
-        $rows.Add([pscustomobject]@{ Change = 'Only in reference'; Area = [string]$r.Area; Setting = [string]$r.Label; Reference = [string]$r.Value; Current = '(not present)'; CheckId = [string]$r.CheckId; Key = $k })
+        $change = 'Only in reference'; $other = '(not present)'
+        if (Test-PlSnapshotClosed -Closed $closedNow -Entry $r) { $change = 'Not compared'; $other = '(not read)' }
+        elseif (& $blind $r) { $change = 'Not compared' }
+        $rows.Add([pscustomobject]@{ Change = $change; Area = [string]$r.Area; Setting = [string]$r.Label; Reference = [string]$r.Value; Current = $other; CheckId = [string]$r.CheckId; Key = $k })
     }
     foreach ($row in $rows) {
         $row.Area = ConvertTo-PlVisibleText -Text ([string]$row.Area)
@@ -18309,7 +18886,7 @@ function Compare-PlSnapshot {
         $row.Current = ConvertTo-PlVisibleText -Text ([string]$row.Current) -KeepLines
         $row.CheckId = ConvertTo-PlVisibleText -Text ([string]$row.CheckId)
     }
-    $order = @{ 'Changed' = 0; 'Only here' = 1; 'Only in reference' = 2 }
+    $order = @{ 'Changed' = 0; 'Only here' = 1; 'Only in reference' = 2; 'Not compared' = 3 }
     return @($rows | Sort-Object -Property @{ Expression = { $order[$_.Change] } }, 'Area', 'Setting')
 }
 function Get-PlDriftSummary {
@@ -18331,6 +18908,14 @@ function Get-PlDriftSummary {
     }
     $by = (New-PlMap)
     foreach ($r in @($Rows)) { $by[$r.Change] = 1 + [int]$by[$r.Change] }
+    foreach ($side in @(@('now', @($Unread)), @('when the reference was saved', @(Get-PlList (Get-PlField $Reference 'unread'))))) {
+        $closed = Get-PlSnapshotClosed -Unread $side[1]
+        $names = @($closed.Keys | Sort-Object)
+        if ($names.Count -eq 0) { continue }
+        $first = [string]$names[0]
+        $notes.Add(('{0} single key(s) could not be read {1}, for example {2} ({3}).' -f $names.Count, $side[0], (ConvertTo-PlVisibleText -Text $first.Substring($first.IndexOf([char]'|') + 1)), (ConvertTo-PlVisibleText -Text ([string]$closed[$first]))))
+    }
+    if ([int]$by['Not compared'] -gt 0) { $notes.Add(('{0} setting(s) are listed as "Not compared", because one of the two sides could not read them.' -f [int]$by['Not compared'])) }
     $text = ('Compared with {0} ({1}, {2} build {3}, saved {4}): {5} changed, {6} only on this computer, {7} only in the reference.' -f
         $who, $said['Caption'], $said['DisplayVersion'], $said['Build'], $when,
         [int]$by['Changed'], [int]$by['Only here'], [int]$by['Only in reference'])
@@ -18568,6 +19153,10 @@ function Select-PlReportScan {
             $inv = @(foreach ($i in @($Scan.Inventory)) { if ($null -ne $i -and @($Scope.Areas) -contains [string](Get-PlField $i 'Collector' '')) { $i } })
             Add-Member -InputObject $copy -NotePropertyName 'Inventory' -NotePropertyValue $inv -Force
         }
+        $errs = (New-PlMap)
+        $had = Get-PlField $Scan 'InventoryErrors'
+        if ($null -ne $had) { foreach ($k in @($had.Keys)) { if (@($Scope.Areas) -contains [string]$k) { $errs[$k] = $had[$k] } } }
+        Add-Member -InputObject $copy -NotePropertyName 'InventoryErrors' -NotePropertyValue $errs -Force
     }
     return $copy
 }
@@ -18613,6 +19202,9 @@ function Get-PlReportFacts {
     $score = 'n/a'; if ($null -ne $Scan.Score) { $score = [string]$Scan.Score }
     $rc = Get-PlField $Scan 'Rechecked'
     $rcText = ''; if ($null -ne $rc) { $rcText = '{0:yyyy-MM-dd HH:mm}' -f [datetime]$rc }
+    $unread = (New-PlOrderedMap)
+    $errs = Get-PlField $Scan 'InventoryErrors'
+    if ($null -ne $errs) { foreach ($k in $script:PlReportAreas.Keys) { if ($errs.ContainsKey($k)) { $unread[$k] = [string]$errs[$k] } } }
     return [pscustomobject]@{
         Computer   = [string]$os.ComputerName
         Windows    = ('{0} {1} build {2}.{3}' -f $os.Caption, $os.DisplayVersion, $os.Build, $os.Ubr)
@@ -18627,7 +19219,20 @@ function Get-PlReportFacts {
         ScoreName  = $scoreName
         Score      = $score
         InvRead    = ($null -ne $Scan.Inventory)
+        Unread     = $unread
+        UnreadText = @(foreach ($k in $unread.Keys) { '{0}: {1}' -f $script:PlReportAreas[$k], $unread[$k] })
+        AuditAsked = (-not $full -and $areas -contains 'AuditPolicy')
     }
+}
+function Get-PlReportAreaNote {
+    param($Facts, [string]$Area, [int]$Count)
+    if (-not $Facts.InvRead) { return 'Not read in this scan.' }
+    if ($Facts.Unread.Contains($Area)) {
+        if ($Count -eq 0) { return ('Could not be read: ' + $Facts.Unread[$Area]) }
+        return ('Not read in full: ' + $Facts.Unread[$Area])
+    }
+    if ($Count -eq 0) { return 'Nothing was listed.' }
+    return ''
 }
 $script:PlMdSpecialRe = [regex]::new(('[&<>\\`*_\[\]|#!~\r\n]|://|(?i:www)\.|' + $script:PlHiddenTextRe.ToString()), [System.Text.RegularExpressions.RegexOptions]::CultureInvariant)
 function ConvertTo-PlMdText {
@@ -18662,6 +19267,7 @@ function ConvertTo-PlReportMarkdown {
     $L.Add('| Palisade | ' + $f.Version + ' |')
     $L.Add('| Holds | ' + (ConvertTo-PlMdText $f.Scope) + ' |')
     if (-not $f.InvRead) { $L.Add('| Not read | ' + $script:PlInvNotRead + ' |') }
+    foreach ($u in $f.UnreadText) { $L.Add('| Not read in full | ' + (ConvertTo-PlMdText $u) + ' |') }
     $L.Add('')
     $c = Get-PlScanCounts -Results $results
     $L.Add('## Summary'); $L.Add('')
@@ -18723,7 +19329,9 @@ function ConvertTo-PlReportMarkdown {
             if ($area -eq 'AuditPolicy') { continue }
             $items = @($inv | Where-Object { [string](Get-PlField $_ 'Collector' '') -eq $area } | Sort-Object -Property @{ Expression = 'SevRank'; Descending = $true }, 'Kind', 'Name')
             $L.Add(('## {0} ({1} items)' -f (ConvertTo-PlMdText $script:PlReportAreas[$area]), $items.Count)); $L.Add('')
-            if ($items.Count -eq 0) { $L.Add($(if ($f.InvRead) { 'Nothing was listed.' } else { 'Not read in this scan.' })); $L.Add(''); continue }
+            $note = Get-PlReportAreaNote -Facts $f -Area $area -Count $items.Count
+            if ($note) { $L.Add((ConvertTo-PlMdText $note)); $L.Add('') }
+            if ($items.Count -eq 0) { continue }
             $L.Add('| Severity | Kind | Name | State | Origin | Path or command | Reasons |'); $L.Add('|---|---|---|---|---|---|---|')
             foreach ($i in $items) {
                 $L.Add('| ' + $i.Severity + ' | ' + (ConvertTo-PlMdText $i.Kind) + ' | ' + (ConvertTo-PlMdText $i.Name) + ' | ' + (ConvertTo-PlMdText $i.State) + ' | ' + (ConvertTo-PlMdText $i.Origin) + ' | ' + (ConvertTo-PlMdText (Get-PlReportItemPlace -Item $i)) + ' | ' + (ConvertTo-PlMdText $i.Reasons) + ' |')
@@ -18732,8 +19340,10 @@ function ConvertTo-PlReportMarkdown {
         }
     }
     $audit = @(Get-PlReportAuditRows -Inventory $inv)
-    if ($audit.Count -gt 0) {
+    if ($audit.Count -gt 0 -or $f.AuditAsked) {
         $L.Add(('## Audit policy ({0} subcategories)' -f $audit.Count)); $L.Add('')
+        $note = Get-PlReportAreaNote -Facts $f -Area 'AuditPolicy' -Count $audit.Count
+        if ($note) { $L.Add((ConvertTo-PlMdText $note)); $L.Add('') }
         foreach ($g in @($audit | Group-Object -Property Category)) {
             $L.Add('### ' + (ConvertTo-PlMdText $g.Name)); $L.Add('')
             $L.Add('| Subcategory | Records | Security log events | Check |'); $L.Add('|---|---|---|---|')
@@ -18760,6 +19370,7 @@ function ConvertTo-PlReportText {
     $L.Add('Palisade:   ' + $f.Version)
     $L.Add('Holds:      ' + $f.Scope)
     if (-not $f.InvRead) { $L.Add('Not read:   ' + $script:PlInvNotRead) }
+    foreach ($u in $f.UnreadText) { $L.Add('Incomplete: ' + (ConvertTo-PlVisibleText -Text $u)) }
     $L.Add('')
     $c = Get-PlScanCounts -Results $results
     $L.Add('SUMMARY'); $L.Add('-------')
@@ -18816,13 +19427,16 @@ function ConvertTo-PlReportText {
                 $pc = Get-PlReportItemPlace -Item $i
                 if ($pc) { $L.Add('           ' + (ConvertTo-PlVisibleText -Text $pc)) }
             }
-            if ($items.Count -eq 0) { $L.Add($(if ($f.InvRead) { 'Nothing was listed.' } else { 'Not read in this scan.' })) }
+            $note = Get-PlReportAreaNote -Facts $f -Area $area -Count $items.Count
+            if ($note) { $L.Add((ConvertTo-PlVisibleText -Text $note)) }
             $L.Add('')
         }
     }
     $audit = @(Get-PlReportAuditRows -Inventory $inv)
-    if ($audit.Count -gt 0) {
+    if ($audit.Count -gt 0 -or $f.AuditAsked) {
         $h = ('AUDIT POLICY ({0} SUBCATEGORIES)' -f $audit.Count); $L.Add($h); $L.Add(('-' * $h.Length))
+        $note = Get-PlReportAreaNote -Facts $f -Area 'AuditPolicy' -Count $audit.Count
+        if ($note) { $L.Add((ConvertTo-PlVisibleText -Text $note)); $L.Add('') }
         foreach ($g in @($audit | Group-Object -Property Category)) {
             $L.Add($g.Name)
             foreach ($a in $g.Group) {
@@ -18905,6 +19519,7 @@ function Export-PlScanReport {
             auditPolicy = @(foreach ($a in $audit) { [ordered]@{ category = $a.Category; subcategory = $a.Subcategory; setting = $a.Setting; guid = $a.Guid; check = $a.Check; events = @(foreach ($e in @($a.Events)) { [ordered]@{ id = [int]$e.Id; type = [string]$e.Type; title = [string]$e.Title } }) } })
             results   = @($results | Select-Object Id, Category, Title, Severity, Status, Current, Recommended, Default, DefaultState, Impact, Reboot, Profiles, Toggle, AttackIds, Risk, Does, SideEffects, EffBasis, EffRefs, Detail, Basis, Refs, Targets)
             inventoryRead = [bool]$facts.InvRead
+            inventoryErrors = $facts.Unread
             inventory = @(@($Scan.Inventory) | Where-Object { $null -ne $_ } | Select-Object Kind, Name, Severity, Score, Origin, Publisher, Company, PathClass, NonDefault, State, User, ProcessId, Path, Command, Payload, Location, Detail, ReasonList, Findings, Collector, Raw)
         }
         [System.IO.File]::WriteAllText($Path, (ConvertTo-PlJson -InputObject $doc), $script:Pl.Utf8NoBom)
@@ -18931,6 +19546,7 @@ function Export-PlScanReport {
     $flaggedText = 'not read'; if ($facts.InvRead) { $flaggedText = [string]$flagged.Count }
     [void]$sb.Append('<div class="card"><b>' + $flaggedText + '</b>Flagged items (Medium+)</div></div>')
     if (-not $facts.InvRead) { [void]$sb.Append('<p><b>Note:</b> ' + (ConvertTo-PlHtml $script:PlInvNotRead) + '</p>') }
+    foreach ($u in $facts.UnreadText) { [void]$sb.Append('<p><b>Not read in full:</b> ' + (ConvertTo-PlHtml $u) + '</p>') }
     if ($showChecks) { [void]$sb.Append('<p class="muted">Posture score = severity-weighted share of evaluated checks that pass (Warn counts half; Info, N/A and unevaluated checks are excluded). It is a prioritization aid, not a compliance measurement.</p>') }
     $fails = @($results | Where-Object { $_.Status -in @('Fail', 'Warn', 'Error') -and [string]$_.Category -ne 'MSB' })
     if ($showChecks) { [void]$sb.Append('<h2>Findings to act on (' + $fails.Count + ')</h2><table><tr><th>Status</th><th>Severity</th><th>Check</th><th>Current</th><th>Recommended</th><th>Why it matters</th><th>ATT&amp;CK</th></tr>') }
@@ -18966,7 +19582,9 @@ function Export-PlScanReport {
             if ($area -eq 'AuditPolicy') { continue }
             $items = @(@($Scan.Inventory) | Where-Object { $null -ne $_ -and [string](Get-PlField $_ 'Collector' '') -eq $area } | Sort-Object -Property @{ Expression = 'SevRank'; Descending = $true }, 'Kind', 'Name')
             [void]$sb.Append('<h2>' + (ConvertTo-PlHtml $script:PlReportAreas[$area]) + ' (' + $items.Count + ' items)</h2>')
-            if ($items.Count -eq 0) { [void]$sb.Append('<p class="muted">Nothing was listed.</p>'); continue }
+            $note = Get-PlReportAreaNote -Facts $facts -Area $area -Count $items.Count
+            if ($note) { [void]$sb.Append('<p class="muted">' + (ConvertTo-PlHtml $note) + '</p>') }
+            if ($items.Count -eq 0) { continue }
             [void]$sb.Append('<table><tr><th>Severity</th><th>Kind</th><th>Name</th><th>State</th><th>Origin</th><th>Path / command</th><th>Reasons</th></tr>')
             foreach ($i in $items) {
                 $pc = $i.Path; if ($i.Command) { $pc = $i.Command }
@@ -18975,8 +19593,11 @@ function Export-PlScanReport {
             [void]$sb.Append('</table>')
         }
     }
-    if ($audit.Count -gt 0) {
-        [void]$sb.Append('<h2>Audit policy (' + $audit.Count + ' subcategories)</h2><p class="muted">What each subcategory records now, and the events it writes to the Security log.</p>')
+    if ($audit.Count -gt 0 -or $facts.AuditAsked) {
+        [void]$sb.Append('<h2>Audit policy (' + $audit.Count + ' subcategories)</h2>')
+        $note = Get-PlReportAreaNote -Facts $facts -Area 'AuditPolicy' -Count $audit.Count
+        if ($note) { [void]$sb.Append('<p class="muted">' + (ConvertTo-PlHtml $note) + '</p>') }
+        if ($audit.Count -gt 0) { [void]$sb.Append('<p class="muted">What each subcategory records now, and the events it writes to the Security log.</p>') }
         foreach ($g in @($audit | Group-Object -Property Category)) {
             [void]$sb.Append('<details open><summary>' + (ConvertTo-PlHtml $g.Name) + '</summary><table><tr><th>Subcategory</th><th>Records</th><th>Security log events</th><th>Check</th></tr>')
             foreach ($a in $g.Group) { [void]$sb.Append('<tr><td>' + (ConvertTo-PlHtml $a.Subcategory) + '</td><td>' + (ConvertTo-PlHtml $a.Setting) + '</td><td>' + (ConvertTo-PlHtml $a.EventIds) + '</td><td>' + (ConvertTo-PlHtml $a.Check) + '</td></tr>') }
@@ -19337,6 +19958,7 @@ function Invoke-PlScan {
     if ($others.Count -gt 0) { Write-PlLog ('Per-user settings are also judged for the people signed in in other sessions: ' + (@($others | ForEach-Object { Get-PlSidAccountName -Sid $_ }) -join ', ')) }
     $stopped = $false
     $inv = $null
+    $script:Pl.InvPartErrors = (New-PlMap)
     $some = $PSBoundParameters.ContainsKey('Collectors')
     $runInv = ($firstPost -lt $total)
     if ($some) { $runInv = (@($Collectors | Where-Object { $_ }).Count -gt 0) }
@@ -19386,6 +20008,7 @@ function Invoke-PlScan {
         IsAdmin   = $script:Pl.IsAdmin
         Results   = $arr
         Inventory = $inv
+        InventoryErrors = $script:Pl.InvPartErrors
         Score     = (Get-PlPostureScore -Results $arr)
     }
     $counts = Get-PlScanCounts -Results $arr
@@ -19483,7 +20106,7 @@ function Invoke-PlWorkerJob {
                 Send-PlMessage -Type 'Stopped' -Data @{ Job = 'Recheck'; Text = 'Re-check stopped while the inventory was read. Nothing was changed, and every check keeps its earlier answer.' }
                 return
             }
-            Send-PlMessage -Type 'InventoryPart' -Data @{ Collectors = $need; Items = $fresh }
+            Send-PlMessage -Type 'InventoryPart' -Data @{ Collectors = $need; Items = $fresh; InventoryErrors = (Get-PlField $script:Pl 'InvPartErrors' (New-PlMap)) }
         }
         $res = New-Object System.Collections.Generic.List[object]
         foreach ($c in $checks) {
@@ -23679,7 +24302,7 @@ function Start-PlGui {
 }
 function Write-PlCliError {
     param([string]$Message)
-    $Host.UI.WriteErrorLine('Palisade: ' + $Message)
+    $Host.UI.WriteErrorLine('Palisade: ' + (ConvertTo-PlVisibleText -Text $Message -KeepLines))
 }
 function ConvertTo-PlPsLiteral {
     param($Value)
@@ -23788,12 +24411,12 @@ function Write-PlPlanPreview {
         if (-not $it.Reversible) { $flags += 'not reversible' }
         if ([string]$it.Impact -and [string]$it.Impact -ne 'None') { $flags += ('impact ' + [string]$it.Impact) }
         $f = ''; if ($flags.Count) { $f = '  (' + ($flags -join ', ') + ')' }
-        Write-Host ('{0} {1,-22} {2}' -f $box, [string]$it.CheckId, [string]$it.Location)
-        Write-Host ('      {0} -> {1}{2}' -f [string]$it.BeforeText, [string]$it.AfterText, $f)
+        Write-Host (ConvertTo-PlVisibleText -Text ('{0} {1,-22} {2}' -f $box, [string]$it.CheckId, [string]$it.Location))
+        Write-Host (ConvertTo-PlVisibleText -Text ('      {0} -> {1}{2}' -f [string]$it.BeforeText, [string]$it.AfterText, $f) -KeepLines)
         if ($it.Note) { Write-Host ('      Note: ' + (ConvertTo-PlVisibleText -Text ([string]$it.Note))) }
         if ($it.Include -and $it.SideEffects -and -not $shown.ContainsKey([string]$it.CheckId)) {
             $shown[[string]$it.CheckId] = $true
-            Write-Host ('      Side effects: ' + [string]$it.SideEffects)
+            Write-Host ('      Side effects: ' + (ConvertTo-PlVisibleText -Text ([string]$it.SideEffects)))
         }
     }
 }
@@ -23891,7 +24514,8 @@ function Invoke-PlCliList {
     param([switch]$Profiles, [switch]$Toggles)
     if ($Profiles) {
         foreach ($p in @(Get-PlProfiles)) {
-            [pscustomobject]@{ Id = $p.Id; Name = $p.Name; Checks = $p.CheckCount; Source = $p.Source; Valid = $p.Valid; Description = $p.Description; Errors = (@($p.Errors) -join ' ') }
+            $see = { param($x) ConvertTo-PlVisibleText -Text ([string]$x) }
+            [pscustomobject]@{ Id = (& $see $p.Id); Name = (& $see $p.Name); Checks = $p.CheckCount; Source = (& $see $p.Source); Valid = $p.Valid; Description = (& $see $p.Description); Errors = (& $see (@($p.Errors) -join ' ')) }
         }
     }
     if ($Toggles) {
@@ -23910,7 +24534,7 @@ function Invoke-PlCliJournal {
     }
     $integrity = 'intact'
     if (-not $j.ChainOk) { $integrity = ('HASH CHAIN BROKEN at line {0}: entries from that line on are untrusted' -f $j.FirstBadLine) }
-    if (-not $j.OwnerTrusted) { $integrity = (@(@($integrity) | Where-Object { $_ -ne 'intact' }) + 'file owner is not Administrators or SYSTEM: entries are untrusted') -join '; ' }
+    if (-not $j.OwnerTrusted) { $integrity += ('; its entries are untrusted, because ' + [string](Get-PlField $j 'Doubt' 'the file is not owned by Administrators or SYSTEM')) }
     $marked = @($j.Records | Where-Object { [string](Get-PlField $_.Entry 'untrustedSource' '') }).Count
     if ($marked) { $integrity += ('; {0} entries were exported from untrusted entries and stay untrusted' -f $marked) }
     Write-Host ('{0}: {1} entries, chain {2}.' -f $j.Path, $j.Count, $integrity)
@@ -23938,8 +24562,8 @@ function New-PlCliPlan {
     if (& $g 'Profile') {
         $rec = Find-PlProfile -Name ([string](& $g 'Profile'))
         if (-not $rec.Valid) { throw ("Profile '{0}' cannot be used: {1}" -f $rec.Name, (@($rec.Errors) -join ' ')) }
-        if ($rec.Caution) { Write-Warning ([string]$rec.Caution) }
-        Write-Host ('Profile {0} ({1}): {2} checks. {3}' -f $rec.Name, $rec.Source, $rec.CheckCount, $rec.Description)
+        if ($rec.Caution) { Write-Warning (ConvertTo-PlVisibleText -Text ([string]$rec.Caution)) }
+        Write-Host (ConvertTo-PlVisibleText -Text ('Profile {0} ({1}): {2} checks. {3}' -f $rec.Name, $rec.Source, $rec.CheckCount, $rec.Description))
         return @{ Items = @(New-PlProfilePlan -Profile $rec); Title = ('Profile: ' + $rec.Name); Label = ($rec.Name + ' profile') }
     }
     if (& $g 'Check') {
@@ -23983,11 +24607,13 @@ function Invoke-PlCliApply {
     param([object[]]$Items, [string]$Label, [switch]$RestorePoint)
     $sum = Invoke-PlPlan -Items $Items -RestorePoint:$RestorePoint -Label $Label
     foreach ($it in @($Items | Where-Object { $_.Include })) {
-        Write-Host ('  {0,-13} {1,-22} {2}: {3}' -f [string]$it.Status, [string]$it.CheckId, [string]$it.Location, [string]$it.VerifiedText)
-        if ([string]$it.Message) { Write-Host ('                ' + [string]$it.Message) }
+        Write-Host (ConvertTo-PlVisibleText -Text ('  {0,-13} {1,-22} {2}: {3}' -f [string]$it.Status, [string]$it.CheckId, [string]$it.Location, [string]$it.VerifiedText) -KeepLines)
+        if ([string]$it.Message) { Write-Host ('                ' + (ConvertTo-PlVisibleText -Text ([string]$it.Message) -KeepLines)) }
     }
     Write-Host ('Applied {0}, not effective {1}, failed {2}, already set {3}, skipped {4} (batch {5}).' -f $sum.Applied, $sum.NotEffective, $sum.Failed, $sum.NoChange, $sum.Skipped, $sum.Batch)
     if ($sum.ReportPath) { Write-Host ('Change report: ' + $sum.ReportPath) }
+    $why = [string](Get-PlField $sum 'ReportNote' '')
+    if ($why) { Write-Host $why }
     if ($sum.Reboot) { Write-Warning 'Restart Windows to finish some of these changes.' }
     if ($sum.JournalFailed) { Write-PlCliError 'The change journal could not be written; the batch stopped at that change.' }
     if ($sum.Failed -gt 0 -or $sum.NotEffective -gt 0 -or $sum.Skipped -gt 0 -or $sum.JournalFailed) { return 2 }
