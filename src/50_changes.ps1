@@ -1244,7 +1244,7 @@ function Test-PlJournalText {
     $utf8 = [System.Text.Encoding]::UTF8
     # Of each line that is not empty: its number, whether its hash holds, that hash, and the text of its entry
     # ($null when it is not a journal line).
-    $rows = New-Object System.Collections.Generic.List[object[]]
+    $rows = New-Object System.Collections.Generic.List[object]
     try {
         foreach ($raw in $Lines) {
             $n++
