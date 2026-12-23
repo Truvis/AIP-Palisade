@@ -110,6 +110,7 @@ $script:PlMainXaml = @'
         <DataTrigger Binding="{Binding Change}" Value="Changed"><Setter Property="Foreground" Value="{DynamicResource Pl.Warn}"/></DataTrigger>
         <DataTrigger Binding="{Binding Change}" Value="Only here"><Setter Property="Foreground" Value="{DynamicResource Pl.Info}"/></DataTrigger>
         <DataTrigger Binding="{Binding Change}" Value="Only in reference"><Setter Property="Foreground" Value="{DynamicResource Pl.Muted}"/></DataTrigger>
+        <DataTrigger Binding="{Binding Change}" Value="Not compared"><Setter Property="Foreground" Value="{DynamicResource Pl.Muted}"/></DataTrigger>
       </Style.Triggers>
     </Style>
     <Style x:Key="ResultRow" TargetType="DataGridRow">
@@ -2043,7 +2044,7 @@ function Update-PlJournalView {
     else {
         $integrity = 'hash chain intact'
         if (-not $j.ChainOk) { $integrity = ('HASH CHAIN BROKEN at line {0}: entries from that line on are untrusted' -f $j.FirstBadLine) }
-        if (-not $j.OwnerTrusted) { $integrity += '; file owner is not Administrators/SYSTEM, so all entries are untrusted' }
+        if (-not $j.OwnerTrusted) { $integrity += ('; its entries are untrusted, because ' + [string]$j.Doubt) }
         $c.TxtJournal.Text = ('{0}: {1} | {2} entries | {3}' -f $src, $Path, $j.Count, $integrity)
     }
     $c.GridBatches.ItemsSource = @(Get-PlJournalBatches -Records @($j.Records))
@@ -2612,6 +2613,7 @@ function Open-PlItemLocation {
     if (-not $Item.Path) { [void](Show-PlMessage ('This item is not a file on disk, so there is no folder to open. Where it is: ' + [string]$Item.Location)); return }
     # Path is the text shown; when it holds hidden characters the path as read is kept in Raw.
     $p = [string](Get-PlField (Get-PlField $Item 'Raw') 'Path' $Item.Path)
+    if (Test-PlNetworkPath -Path $p) { [void](Show-PlMessage ('This file is on another computer. Opening its folder signs in there with your account, so Palisade does not open it. Where it is: ' + [string]$Item.Path)); return }
     if (Test-PlOnDisk -Path $p) { Start-PlTool -FilePath (Join-Path $env:SystemRoot 'explorer.exe') -Arguments ('/select,"' + $p + '"') }
     elseif (Test-PlOnDisk -Path $p -Container) { Start-PlTool -FilePath (Join-Path $env:SystemRoot 'explorer.exe') -Arguments ('"' + $p + '"') }
     else { [void](Show-PlMessage ('Not found on disk: ' + [string]$Item.Path)) }

@@ -181,8 +181,9 @@ Describe 'Machine PATH folders that do not exist' {
         $script:PathNow = @('C:\Windows\System32', 'C:\Program Files\Gone\bin', 'X:\tools', '\\server\share\bin')
         $r = Test-PlPathAcl -Check $null -Inventory $null
         $r.Status | Should -Be 'Pass'
-        $r.Current | Should -BeExactly '1 machine PATH folders checked; none user-writable; 3 more do not exist'
+        $r.Current | Should -BeExactly '1 machine PATH folders checked; none user-writable; 1 more on another computer, not checked; 2 more do not exist'
         ($r.Detail -split "`r`n").Count | Should -Be 3
+        $r.Detail | Should -BeLike '*\\server\share\bin  (on another computer; it was not opened*' -Because 'it may well exist'
     }
     It 'reads as before when every folder is there' {
         $script:PathNow = @('C:\Windows\System32', 'C:\Windows')
@@ -776,6 +777,13 @@ Describe 'Files and links the window opens' {
         foreach ($x in @('exe', 'hta')) { Open-PlDocument -Path (Join-Path $script:Pl.ReportDir ('a.' + $x)) }
         $script:Opened.Count | Should -Be 6
         Should -Invoke Show-PlMessage -Times 2 -Exactly -ParameterFilter { $Text -like '*does not open*' }
+    }
+    It 'says that a file is on another computer, and neither opens its folder nor calls it missing' {
+        Mock Start-PlTool { return }
+        Mock Test-PlOnDisk { throw 'asked for it' }
+        Open-PlItemLocation -Item ([pscustomobject]@{ Path = '\\server\share\tool.exe'; Location = 'Run' })
+        Should -Invoke Start-PlTool -Times 0 -Exactly
+        Should -Invoke Show-PlMessage -Times 1 -Exactly -ParameterFilter { $Text -like '*on another computer*\\server\share\tool.exe' }
     }
     It 'never shows File Explorer a folder that only administrators may open' {
         $f = Join-Path $script:Pl.ReportDir 'changes-3.html'

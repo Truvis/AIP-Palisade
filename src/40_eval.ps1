@@ -2046,6 +2046,8 @@ function Test-PlPathAcl {
         signed-in user may make one, so the entry an uninstalled program left behind (C:\OldTool\bin) gives a
         standard user a folder of their own in the search order of privileged programs. Since 1.32.0 such an entry
         fails the check; before, it was counted among the folders checked.
+        A folder on another computer is named and not opened (Test-PlOnDisk, 1.33.0): who may write there is decided on
+        that computer.
     .PARAMETER Check
         The catalog check, as parsed from the embedded catalog JSON.
     .PARAMETER Inventory
@@ -2061,16 +2063,19 @@ function Test-PlPathAcl {
     $bad = [System.Collections.Generic.List[string]]::new()
     $make = [System.Collections.Generic.List[string]]::new()
     $gone = [System.Collections.Generic.List[string]]::new()
+    $away = [System.Collections.Generic.List[string]]::new()
     foreach ($d in $dirs) {
+        if (Test-PlNetworkPath -Path $d) { $away.Add($d + '  (on another computer; it was not opened, so who can write to it is not known)'); continue }
         if (Test-PlOnDisk -Path $d -Container) { if (Test-PlUserWritable -Path $d -Directory) { $bad.Add($d) }; continue }
         $up = Get-PlNearestFolder -Path $d
         # Without -Directory the test counts the right to create folders too, which is what is needed here.
         if ($up -and (Test-PlUserWritable -Path $up)) { $make.Add($d + '  (does not exist; standard users can create it in ' + $up + ')') }
         else { $gone.Add($d + '  (does not exist)') }
     }
-    $lines = @($bad) + @($make) + @($gone)
+    $lines = @($bad) + @($make) + @($away) + @($gone)
     if ($bad.Count -eq 0 -and $make.Count -eq 0) {
-        $cur = '{0} machine PATH folders checked; none user-writable' -f ($dirs.Count - $gone.Count)
+        $cur = '{0} machine PATH folders checked; none user-writable' -f ($dirs.Count - $gone.Count - $away.Count)
+        if ($away.Count -gt 0) { $cur += '; {0} more on another computer, not checked' -f $away.Count }
         if ($gone.Count -gt 0) { $cur += '; {0} more do not exist' -f $gone.Count }
         return (New-PlEval 'Pass' $cur ($lines -join "`r`n"))
     }
@@ -2859,7 +2864,7 @@ function Test-PlJournalDrift {
         if ($w) { $weaker.Add($line + '. Lowers protection.') } else { $other.Add($line + '.') }
     }
     $notes = [System.Collections.Generic.List[string]]::new()
-    if (-not $j.OwnerTrusted) { $notes.Add('The journal file is not owned by Administrators or SYSTEM, so its entries were not compared.') }
+    if (-not $j.OwnerTrusted) { $notes.Add(('The entries of the journal were not compared, because ' + [string]$j.Doubt + '.')) }
     elseif (-not $j.ChainOk) { $notes.Add(('The journal fails its integrity check from line {0} on; settings whose latest entry comes after it were not compared.' -f $j.FirstBadLine)) }
     if ($untrusted -gt 0) { $notes.Add(('{0} setting(s) not compared: their latest entry fails the integrity check.' -f $untrusted)) }
     if ($unread -gt 0) { $notes.Add(('{0} setting(s) could not be read now.' -f $unread)) }
