@@ -4695,7 +4695,9 @@ Describe 'The per-user settings of every person signed in (1.29.0)' -Tag 'Window
     It 'reads the account of every Explorer on this PC, this one included' {
         $me = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value.ToUpperInvariant()
         $o = @(Get-PlShellOwnerSids)
-        if (@(Get-Process -Name explorer -ErrorAction SilentlyContinue | Where-Object { $_.SessionId -eq (Get-Process -Id $PID).SessionId }).Count -eq 0) { Set-ItResult -Skipped -Because 'no Explorer runs in this session'; return }
+        # Started as another account than the one signed in, this account has no Explorer: it may not open that one.
+        $mine = @(Get-Process -Name explorer -ErrorAction SilentlyContinue | Where-Object { $_.SessionId -eq (Get-Process -Id $PID).SessionId } | Where-Object { try { [int64]$_.Handle -ne 0 } catch { $false } })
+        if ($mine.Count -eq 0) { Set-ItResult -Skipped -Because 'no Explorer of this account runs in this session'; return }
         $o | Should -Contain $me
     }
 }

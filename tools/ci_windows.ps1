@@ -14,22 +14,43 @@
                link to System32.
       Install  the version before, this one over it, this one from its installed folder, an upgrade while a file is
                open, a destination that is a link, and the uninstaller.
+      Suites   every Pester suite but Combinations, which asks nothing of Windows. Only with -StandardUser: the jobs
+               of the workflow run them all as an administrator.
 .PARAMETER Part
-    Scan, Links or Install.
+    Scan, Links, Install or Suites.
 .PARAMETER Now
     The folder tools/make_package.py wrote the package of this version to.
 .PARAMETER Before
     The same for the version to compare with. Not needed for Links.
 .PARAMETER Work
-    A folder for the results; it is made.
+    A folder for the results; it is made. With -StandardUser it also holds the copies that user runs, so it is one
+    outside the folders of the administrator.
+.PARAMETER StandardUser
+    Run the part, Scan or Suites, as a standard user made for it. Somebody else is signed in at the console then, so
+    the scan meets keys and files this user may not read.
+.PARAMETER UserShell
+    With -StandardUser, the PowerShell to run the part in, powershell or pwsh.
 #>
 param(
-    [Parameter(Mandatory = $true)][ValidateSet('Scan', 'Links', 'Install')][string]$Part,
-    [Parameter(Mandatory = $true)][string]$Now,
+    [Parameter(Mandatory = $true)][ValidateSet('Scan', 'Links', 'Install', 'Suites')][string]$Part,
+    [string]$Now = '',
     [string]$Before = '',
-    [Parameter(Mandatory = $true)][string]$Work
+    [Parameter(Mandatory = $true)][string]$Work,
+    [switch]$StandardUser,
+    [ValidateSet('powershell', 'pwsh')][string]$UserShell = 'powershell'
 )
 $ErrorActionPreference = 'Stop'
+if ($StandardUser -ne ($Part -eq 'Suites') -and $Part -ne 'Scan') { throw '-Part Suites goes with -StandardUser, and -StandardUser with Scan or Suites.' }
+# Started by this script as the standard user: the variables of the administrator who started it may have come along.
+$script:IsAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+if ($StandardUser -and -not $script:IsAdmin) {
+    $own = [Environment]::GetFolderPath('UserProfile')
+    $env:USERPROFILE = $own; $env:HOMEPATH = $own.Substring(2); $env:USERNAME = [Environment]::UserName
+    $env:APPDATA = [Environment]::GetFolderPath('ApplicationData'); $env:LOCALAPPDATA = [Environment]::GetFolderPath('LocalApplicationData')
+    $env:TEMP = Join-Path $env:LOCALAPPDATA 'Temp'; $env:TMP = $env:TEMP
+    New-Item -ItemType Directory -Path $env:TEMP -Force | Out-Null
+    $env:GITHUB_ACTIONS = 'true'; $env:GITHUB_STEP_SUMMARY = Join-Path $Work 'summary.txt'
+}
 if ($env:GITHUB_ACTIONS -ne 'true') { throw 'This script installs and removes Palisade and changes folders of Windows. It runs only on GitHub Actions.' }
 
 $script:Failed = 0
@@ -142,7 +163,8 @@ function Test-Scan {
     $checks = @((ConvertFrom-Json -InputObject ([IO.File]::ReadAllText((Join-Path (Split-Path -Parent $PSScriptRoot) 'gen/catalog.json')))).checks).Count
     Test-That ('the report answers all {0} checks' -f $checks) (@($is.Report.results).Count -eq $checks) ('it has ' + @($is.Report.results).Count)
     Test-That ('the inventory was read, {0} items' -f @($is.Report.inventory).Count) (@($is.Report.inventory).Count -gt 50)
-    Test-That 'the scan ran elevated' ([bool]$is.Report.elevated)
+    if ($StandardUser) { Test-That 'the scan ran without elevation' (-not [bool]$is.Report.elevated) }
+    else { Test-That 'the scan ran elevated' ([bool]$is.Report.elevated) }
     # What changed against both scans of the version before; what those two disagree about is the machine's doing.
     $noise = @(Compare-Scan -Was $first.Report -Is $again.Report | ForEach-Object { $_.Key })
     $all = @(Compare-Scan -Was $again.Report -Is $is.Report)
@@ -157,6 +179,37 @@ function Test-Scan {
     if ($changed.Count -eq 0) { Add-Line 'Every check and every finding is the same as before the change.' }
     foreach ($c in $changed) { Add-Line ('- changed: ' + ($c.Text -replace '[\r\n]+', ' ')) }
     if ($noise.Count) { Add-Line ('Left out, because two scans of the version before disagree too: ' + ($noise -join '; ')) }
+}
+
+function Test-Suites {
+    $r = Invoke-Script -File (Join-Path $PSScriptRoot 'vm_pester.ps1') -Arguments @('-Repo', ('"' + (Split-Path -Parent $PSScriptRoot) + '"'), '-Out', ('"' + (Join-Path $Work 'pester.txt') + '"'), '-Except', 'Combinations')
+    Test-That 'the suites pass' ($r.Code -eq 0) ('exit code ' + $r.Code)
+}
+
+function Start-AsStandardUser {
+    # Makes a standard user and runs this part as that user, from copies the user can read.
+    foreach ($x in @(@($Before, 'before'), @($Now, 'now'))) { if ($x[0]) { Copy-Item -LiteralPath $x[0] -Destination (Join-Path $Work $x[1]) -Recurse } }
+    $repo = Join-Path $Work 'repo'
+    Copy-Item -LiteralPath (Split-Path -Parent $PSScriptRoot) -Destination $repo -Recurse
+    $b = New-Object byte[] 24
+    $rng = [Security.Cryptography.RandomNumberGenerator]::Create()
+    try { $rng.GetBytes($b) } finally { $rng.Dispose() }
+    $password = ConvertTo-SecureString -String ([Convert]::ToBase64String($b) + 'aA1!') -AsPlainText -Force
+    $name = 'standard' + (Get-Random -Maximum 100000)
+    New-LocalUser -Name $name -Password $password | Out-Null
+    Add-LocalGroupMember -SID 'S-1-5-32-545' -Member $name
+    & "$env:SystemRoot\System32\icacls.exe" $Work /grant ($name + ':(OI)(CI)M') /T /Q | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw ('icacls ended with ' + $LASTEXITCODE) }
+    $list = '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "{0}\tools\ci_windows.ps1" -Part {1} -StandardUser -Work "{2}"' -f $repo, $Part, $Work
+    if ($Part -eq 'Scan') { $list += ' -Before "{0}\before" -Now "{0}\now"' -f $Work }
+    $out = Join-Path $Work 'user.out.txt'; $err = Join-Path $Work 'user.err.txt'
+    $p = Start-Process -FilePath (Get-Command -Name $UserShell -CommandType Application | Select-Object -First 1).Source -ArgumentList $list -WorkingDirectory $Work -PassThru -LoadUserProfile -RedirectStandardOutput $out -RedirectStandardError $err -Credential (New-Object Management.Automation.PSCredential(($env:COMPUTERNAME + '\' + $name), $password))
+    $null = $p.Handle
+    $p.WaitForExit()
+    Write-Host ([IO.File]::ReadAllText($out) + [IO.File]::ReadAllText($err))
+    $said = Join-Path $Work 'summary.txt'
+    if (Test-Path -LiteralPath $said) { $script:Lines.Add([IO.File]::ReadAllText($said)) }
+    Test-That ('the part ends well as the standard user ' + $name) ($p.ExitCode -eq 0) ('exit code ' + $p.ExitCode)
 }
 
 function Test-Links {
@@ -261,10 +314,12 @@ function Test-Install {
 }
 
 $os = Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
-Add-Line ('### {0}: PowerShell {1}, {2} build {3}.{4}, {5}' -f $Part, $PSVersionTable.PSVersion, $os.EditionID, $os.CurrentBuildNumber, $os.UBR, $env:PROCESSOR_ARCHITECTURE)
+Add-Line ('### {0}: PowerShell {1}, {2} build {3}.{4}, {5}, {6}' -f $Part, $PSVersionTable.PSVersion, $os.EditionID, $os.CurrentBuildNumber, $os.UBR, $env:PROCESSOR_ARCHITECTURE, @('standard user', 'administrator')[[int]$script:IsAdmin])
 Add-Line ''
 try {
-    if ($Part -eq 'Scan') { Test-Scan }
+    if ($StandardUser -and $script:IsAdmin) { Start-AsStandardUser }
+    elseif ($Part -eq 'Scan') { Test-Scan }
+    elseif ($Part -eq 'Suites') { Test-Suites }
     elseif ($Part -eq 'Links') { Test-Links }
     else { Test-Install }
 }

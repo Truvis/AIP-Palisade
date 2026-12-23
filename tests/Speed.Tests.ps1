@@ -646,7 +646,10 @@ Describe 'The files verified ahead' -Tag 'Windows' -Skip:($env:OS -ne 'Windows_N
         $sys = @(Get-CimInstance -ClassName Win32_SystemDriver | ForEach-Object { Get-PlExecutablePath -Command ([string]$_.PathName) } | Where-Object { $_ -and (Get-PlSigKey -Path $_) } | Select-Object -Unique)
         $known = @($sys | Where-Object { $script:Pl.SigCache.ContainsKey((Get-PlSigKey -Path $_)) })
         ($known.Count / $sys.Count) | Should -BeGreaterThan 0.95
-        foreach ($p in @($known | Select-Object -First 5) + @(Join-Path $env:SystemRoot 'System32\svchost.exe')) {
+        # A standard user is not told the program of another account's process, but of this one.
+        $me = [string](Get-Process -Id $PID).Path
+        $script:Pl.SigCache.ContainsKey((Get-PlSigKey -Path $me)) | Should -BeTrue
+        foreach ($p in @($known | Select-Object -First 5) + @($me)) {
             $k = Get-PlSigKey -Path $p
             $ahead = $script:Pl.SigCache[$k] | ConvertTo-Json
             $script:Pl.SigCache.Remove($k)
