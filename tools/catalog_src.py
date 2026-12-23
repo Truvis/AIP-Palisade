@@ -955,8 +955,8 @@ chk('PRIV-SVCACL', 'PRIV', 'Service executables not writable by standard users',
     'Read-only. Fix the file ACL or reinstall the vendor software.', N, eval_='Test-PlInventoryFinding', stage='Post', admin=True,
     basis='INFERENCE: NTFS ACL inspection in the inventory engine')
 chk('PRIV-PATHACL', 'PRIV', 'System PATH directories not writable by standard users', 'High', ['T1574.007', 'T1574.001'],
-    'A user-writable directory in the machine PATH lets an attacker plant DLLs or executables that privileged processes load by name.',
-    'No machine PATH entry is writable by Users/Authenticated Users/Everyone', 'Default PATH entries are protected', 'None',
+    'A user-writable directory in the machine PATH lets an attacker plant DLLs or executables that privileged processes load by name. An entry whose folder does not exist is as good when standard users can create it, as they can under C:\\.',
+    'No machine PATH entry is writable by Users/Authenticated Users/Everyone, or missing where they can create it', 'Default PATH entries are protected', 'None',
     'Read-only. Remove the entry or fix the folder ACL.', N, eval_='Test-PlPathAcl', basis='INFERENCE: NTFS ACL inspection')
 chk('PRIV-TASKACL', 'PRIV', 'Privileged scheduled tasks do not run user-writable files', 'High', ['T1053.005', 'T1574.010'],
     'A SYSTEM or highest-privilege task whose executable or script lives in a user-writable path is a privilege escalation waiting to happen.',
@@ -1914,7 +1914,7 @@ pers('PERS-HIDDENACCT', 'No local account is hidden', 'High', ['T1564.002', 'T10
      basis='VERIFIED: MITRE ATT&CK T1564.002 (the SpecialAccounts\\UserList value) and T1036.010',
      refs=[R_ATT + 'T1564/002/', R_ATT + 'T1036/010/'])
 pers('PERS-REMOTE', 'No unknown doors for signing in from elsewhere', 'High', ['T1098.004', 'T1505.005', 'T1021.001', 'T1021.004'],
-     'An SSH key in an authorized_keys file signs in without a password, a changed DefaultShell runs a program at each SSH sign-in, a replaced Remote Desktop service DLL (RDP Wrapper) and shadowing without consent let others into sessions. None of them is a program that a list of startup entries shows.',
+     'An SSH key in an authorized_keys file signs in without a password, a changed DefaultShell or a ForceCommand in sshd_config runs a program at each SSH sign-in, a replaced Remote Desktop service DLL (RDP Wrapper) and shadowing without consent let others into sessions. None of them is a program that a list of startup entries shows.',
      'Test-PlInventoryFinding', admin=True,
      basis='VERIFIED: the OpenSSH key files and DefaultShell (Microsoft Learn), MITRE ATT&CK T1098.004 and T1505.005; INFERENCE: the Shadow values 2 and 4 (control or view without the user\'s permission)',
      refs=[R_ATT + 'T1098/004/', R_ATT + 'T1505/005/', 'https://learn.microsoft.com/en-us/windows-server/administration/openssh/openssh-server-configuration'])
@@ -2003,6 +2003,14 @@ MSB_ACCEPT = {
         {'cmp': 'in', 'ok': [2560, 10240], 'why': 'The 26H2 baseline changes "Turn off encryption support" to TLS 1.2 and TLS 1.3 (10240, 0x2800, per inetres.admx), because TLS 1.1 is obsolete; 25H2 sets TLS 1.1 and 1.2 (2560).', 'ref': R_BASE26POST},
 }
 MSB_ACCEPT_USED = set()
+# The transcription writes ">=" for these two, which a value that turns the protection off or down satisfies.
+# Only the recommended value passes. Key: HardeningKitty id; value: what the other values mean, and the source.
+R_PUACSP = 'https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-defender#puaprotection'
+MSB_EXACT = {
+    '10998': ('Only 0 passes: the value turns the feature off, so 1 disables block at first sight, although the transcription accepts any value from 0 up.', R_MPPREF),
+    '10972': ('Only 1 passes: 2 is audit mode, which records potentially unwanted apps and lets them run, although the transcription accepts any value from 1 up.', R_PUACSP),
+}
+MSB_EXACT_USED = set()
 # Values a baseline item accepts on some releases only (recRules on the generated target). The Windows 10 22H2
 # baseline sends safe samples (1); the Windows 11 25H2 baseline sends all samples (3), which Windows 10 also offers.
 MSB_REC_RULES = {
@@ -2220,6 +2228,10 @@ def build_msb():
     for it in MSB['items']:
         hid, method, name = ('U' if it['Scope'] == 'user' else '') + it['ID'], it['Method'], it['Name']
         rec_raw, def_raw, op = it['RecommendedValue'], it['DefaultValue'], it['Operator']
+        exact = MSB_EXACT.get(hid)
+        if exact:
+            MSB_EXACT_USED.add(hid)
+            op = '='
         t = None
         acc = None
         if method == 'Registry':
@@ -2336,6 +2348,10 @@ def build_msb():
                 basis += '; stricter values accepted per Microsoft documentation'
             refs.append(acc['ref'])
             if 'eff' in acc: shown_def = str(acc['eff'])
+        if exact:
+            risk += ' ' + exact[0]
+            basis += '; comparison corrected per Microsoft documentation'
+            refs.append(exact[1])
         if first:
             basis += '; first Windows build ' + first[1]
             refs.append(first[2])
@@ -2370,6 +2386,8 @@ if MSB_CONDITIONS_USED != set(MSB_CONDITIONS):
     sys.exit('MSB_CONDITIONS names baseline items that are not generated checks: %r' % sorted(set(MSB_CONDITIONS) - MSB_CONDITIONS_USED))
 if MSB_REC_RULES_USED != set(MSB_REC_RULES):
     sys.exit('MSB_REC_RULES names baseline items that are not generated checks: %r' % sorted(set(MSB_REC_RULES) - MSB_REC_RULES_USED))
+if MSB_EXACT_USED != set(MSB_EXACT):
+    sys.exit('MSB_EXACT names baseline items that are not generated checks: %r' % sorted(set(MSB_EXACT) - MSB_EXACT_USED))
 if MSB_ACCEPT_USED != set(MSB_ACCEPT):
     sys.exit('MSB_ACCEPT names settings that are not in the baseline: %r' % sorted(set(MSB_ACCEPT) - MSB_ACCEPT_USED))
 

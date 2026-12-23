@@ -66,15 +66,20 @@ EXTRA_TYPES = {
 # Values whose members no table describes: PowerShell's own objects, and COM objects.
 PS_ROOTS = {'host', 'executioncontext', 'pscmdlet', 'myinvocation', 'psboundparameters', 'error', 'psversiontable', 'input', 'args', 'matches', 'this'}
 DICTS = {'System.Collections.Hashtable', 'System.Collections.Specialized.OrderedDictionary', 'System.Collections.Generic.Dictionary', 'System.Collections.IDictionary'}
-EXTRA_STATIC = {}
+EXTRA_STATIC = {
+    ('System.IO.Directory', 'createdirectory'): 'Directory.CreateDirectory(String, DirectorySecurity), .NET Framework only, called in New-PlProtectedDirectory in Windows PowerShell '
+                                                '5.1 [VERIFIED: https://learn.microsoft.com/en-us/dotnet/api/system.io.directory.createdirectory?view=netframework-4.8.1, 2026-12-22]',
+}
 EXTRA_INSTANCE = {}
 # Methods of libraries that are not in the tables, each called on a value the code has tested for that type first.
 EXTRA_METHODS = {
     'properties': 'Newtonsoft.Json.Linq.JObject.Properties(), called in ConvertFrom-PlJToken after "-is [Newtonsoft.Json.Linq.JObject]" [INFERENCE: Json.NET API]',
     'readall': 'System.Management.Automation.PSDataCollection[psobject].ReadAll(), on the output buffer of a pooled signature check in '
-               'Invoke-PlSignaturePrefetch [VERIFIED by reflection in Windows PowerShell 5.1.19041 and PowerShell 7.7.1, 2026-12-11]',
+               'Invoke-PlSignaturePrefetch and Receive-PlSignatureAhead [VERIFIED by reflection in Windows PowerShell 5.1.19041 and PowerShell 7.7.1, 2026-12-11]',
     'beginstop': 'System.Management.Automation.PowerShell.BeginStop(AsyncCallback, Object), on a signature check that ran out of time in '
-                 'Invoke-PlSignaturePrefetch [VERIFIED by reflection in Windows PowerShell 5.1.19041 and PowerShell 7.7.1, 2026-12-11]',
+                 'Invoke-PlSignaturePrefetch and Stop-PlSignatureAhead [VERIFIED by reflection in Windows PowerShell 5.1.19041 and PowerShell 7.7.1, 2026-12-11]',
+    'beginclose': 'System.Management.Automation.Runspaces.RunspacePool.BeginClose(AsyncCallback, Object), in Stop-PlSignatureAhead, where the pool is cast to that type '
+                  '[VERIFIED by reflection in PowerShell 7.4.6, 2026-12-22; it ran in Windows PowerShell 5.1 in the same function since 1.13.0]',
 }
 # Members PowerShell adds to every value, or to the kinds named.
 PS_MEMBERS = {'psobject', 'pstypenames', 'psbase', 'psadapted', 'psextended', 'count', 'length', 'where', 'foreach', 'gettype', 'tostring', 'equals', 'gethashcode',

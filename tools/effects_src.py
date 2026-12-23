@@ -430,7 +430,7 @@ I('PRIV-UNQUOTED', 'Finds services whose program path contains spaces but no quo
   'Read-only. Adding quotes is safe for the service, but a mistyped path stops it from starting.')
 I('PRIV-SVCACL', 'Finds service programs, and the DLLs the service host runs for services, that standard users can modify.',
   'Read-only. Tightening the file permissions can break the vendor\'s own updater; reinstalling the software is the clean fix.')
-I('PRIV-PATHACL', 'Finds folders on the system PATH that standard users can write to.',
+I('PRIV-PATHACL', 'Finds folders on the system PATH that standard users can write to, or that do not exist and standard users can create.',
   'Read-only. Removing the PATH entry breaks tools found through it, and changing folder permissions can break the installer that owns it.')
 I('PRIV-TASKACL', 'Finds scheduled tasks that run as SYSTEM or an administrator from files users can modify.',
   'Read-only. Fixing the permissions can break the vendor\'s updater; disabling the task stops whatever it maintains.')
@@ -831,7 +831,7 @@ I('PERS-PORTPROXY', 'Lists the port forwarding rules of netsh interface portprox
   'Removing a rule stops the forwarding once the IP Helper service restarts: a tool that relies on it (WSL port forwarding scripts, some lab setups) no longer reaches its target.')
 I('PERS-HIDDENACCT', 'Lists local accounts hidden from the sign-in screen or with a name ending in $.',
   'Removing the hiding value shows the account on the sign-in screen again; it changes nothing else about the account.')
-I('PERS-REMOTE', 'Lists SSH keys that sign in without a password, the shell of the SSH server, the DLL of the Remote Desktop service and shadowing without consent.',
+I('PERS-REMOTE', 'Lists SSH keys that sign in without a password, the shell and the ForceCommand of the SSH server, the DLL of the Remote Desktop service and shadowing without consent.',
   'Putting the Remote Desktop DLL back to termsrv.dll ends RDP Wrapper\'s several sessions at once after the service restarts; asking before shadowing makes helpdesk tools wait for the user\'s yes.')
 I('PERS-ADS', 'Lists alternate data streams and hidden program files in the folders where malware drops its files.',
   'Read-only. A few programs keep data of their own in streams (sync clients, older security tools); removing theirs makes them build it again.')

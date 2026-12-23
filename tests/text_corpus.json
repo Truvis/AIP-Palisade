@@ -2367,7 +2367,7 @@
   },
   {
    "cmd": "powershell -c \"& 'C:\\x y\\z.ps1'\"",
-   "expect": ""
+   "expect": "C:\\x y\\z.ps1"
   },
   {
    "cmd": "cmd /c echo no payload here",

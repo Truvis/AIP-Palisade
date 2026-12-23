@@ -9,19 +9,23 @@ import base64, json, pathlib, re, sys
 
 PS_CTX = r'(?i)\b(?:powershell|pwsh)(?:_ise)?(?:\.exe)?\b'
 
+# Between the name of a program and its arguments stands .exe or not, and a closing quote or not (1.32.0): Windows
+# records most command lines as "C:\Windows\System32\certutil.exe" -urlcache ..., and before 1.32.0 that quote kept
+# most of these rules from matching. 'stock' marks the two that Windows' own tasks fit (UninstallSMB1ClientTask runs
+# a script of Windows with a hidden window and a bypass), see Measure-PlInvItem.
 ARG_RULES = [
     {'id': 'enc', 'w': 40, 'ctx': PS_CTX, 'why': 'Encoded PowerShell command',
      're': r'(?i)(?:^|\s)[-/]e(?:c|n|nc|nco|ncod|ncode|ncoded|ncodedc|ncodedco|ncodedcom|ncodedcomm|ncodedcomma|ncodedcomman|ncodedcommand)?\s+["\']?[a-z0-9+/]{16,}={0,2}'},
-    {'id': 'hidden', 'w': 15, 'ctx': PS_CTX, 'why': 'Hidden PowerShell window',
+    {'id': 'hidden', 'w': 15, 'stock': True, 'ctx': PS_CTX, 'why': 'Hidden PowerShell window',
      're': r'(?i)(?:^|\s)[-/]w(?:i|in|ind|indo|indow|indows|indowst|indowsty|indowstyl|indowstyle)?\s+["\']?(?:h|hi|hid|hidd|hidde|hidden|1)\b'},
-    {'id': 'bypass', 'w': 10, 'ctx': PS_CTX, 'why': 'Execution policy bypass',
+    {'id': 'bypass', 'w': 10, 'stock': True, 'ctx': PS_CTX, 'why': 'Execution policy bypass',
      're': r'(?i)(?:^|\s)[-/](?:ep|ex|exe|exec|execu|execut|executi|executio|execution|executionp|executionpo|executionpol|executionpoli|executionpolic|executionpolicy)\s+["\']?(?:bypass|unrestricted)\b'},
     {'id': 'cradle', 'w': 30, 'why': 'Download cradle',
-     're': r'(?i)(?:downloadstring|downloadfile|downloaddata|net\.webclient|invoke-webrequest|invoke-restmethod|start-bitstransfer|\biwr\s|\birm\s|bitsadmin(?:\.exe)?\s+/transfer|certutil(?:\.exe)?\s.*-urlcache|certutil(?:\.exe)?\s.*-verifyctl|curl(?:\.exe)?\s.*https?://|wget(?:\.exe)?\s.*https?://)'},
+     're': r'(?i)(?:downloadstring|downloadfile|downloaddata|net\.webclient|invoke-webrequest|invoke-restmethod|start-bitstransfer|\biwr\s|\birm\s|bitsadmin(?:\.exe)?["\']?\s+/transfer|certutil(?:\.exe)?["\']?\s.*[-/](?:urlcache|verifyctl)|curl(?:\.exe)?["\']?\s.*https?://|wget(?:\.exe)?["\']?\s.*https?://)'},
     {'id': 'iex', 'w': 25, 'why': 'Invoke-Expression of dynamic content',
      're': r'(?i)(?:\biex\b|invoke-expression)'},
     {'id': 'proxyexec', 'w': 40, 'why': 'Signed-binary proxy execution (mshta / regsvr32 / rundll32)',
-     're': r'(?i)(?:\bmshta(?:\.exe)?\s+["\']?(?:https?|ftp|javascript|vbscript):|\bregsvr32(?:\.exe)?\s.*/i:\s*["\']?(?:https?|ftp)|scrobj\.dll|\brundll32(?:\.exe)?\s.*javascript:|mshtml(?:\.dll)?\s*,\s*runhtmlapplication)'},
+     're': r'(?i)(?:\bmshta(?:\.exe)?["\']?\s+["\']?(?:https?|ftp|javascript|vbscript):|\bregsvr32(?:\.exe)?["\']?\s.*/i:\s*["\']?(?:https?|ftp)|scrobj\.dll|\brundll32(?:\.exe)?["\']?\s.*javascript:|mshtml(?:\.dll)?\s*,\s*runhtmlapplication)'},
     {'id': 'b64', 'w': 20, 'why': 'Base64 decoding in command',
      're': r'(?i)frombase64string'},
     {'id': 'memload', 'w': 15, 'why': 'In-memory assembly load or decompression',
@@ -29,33 +33,33 @@ ARG_RULES = [
     {'id': 'deftamper', 'w': 35, 'why': 'Changes Microsoft Defender settings',
      're': r'(?i)(?:set|add)-mppreference\s.*-(?:exclusion|disable)'},
     {'id': 'recovery', 'w': 45, 'why': 'Recovery inhibition (shadow copy / backup deletion)',
-     're': r'(?i)(?:vssadmin(?:\.exe)?\s+(?:delete\s+shadows|resize\s+shadowstorage)|wbadmin(?:\.exe)?\s+delete|bcdedit(?:\.exe)?\s.*(?:recoveryenabled\s+no|bootstatuspolicy\s+ignoreallfailures)|wmic(?:\.exe)?\s+shadowcopy\s+delete|win32_shadowcopy)'},
+     're': r'(?i)(?:vssadmin(?:\.exe)?["\']?\s+(?:delete\s+shadows|resize\s+shadowstorage)|wbadmin(?:\.exe)?["\']?\s+delete|bcdedit(?:\.exe)?["\']?\s.*(?:recoveryenabled\s+no|bootstatuspolicy\s+ignoreallfailures)|wmic(?:\.exe)?["\']?\s+shadowcopy\s+delete|win32_shadowcopy)'},
     {'id': 'envsub', 'w': 20, 'why': 'Environment-variable substring obfuscation',
      're': r'%\w+:~-?\d+(?:,-?\d+)?%'},
     {'id': 'longb64', 'w': 10, 'why': 'Long base64 blob in arguments',
      're': r'(?i)[a-z0-9+/]{150,}={0,2}'},
     {'id': 'headless', 'w': 25, 'why': 'conhost --headless (windowless child process)',
-     're': r'(?i)\bconhost(?:\.exe)?\s+-{1,2}headless'},
+     're': r'(?i)\bconhost(?:\.exe)?["\']?\s+-{1,2}headless'},
     {'id': 'wmicexec', 'w': 25, 'why': 'WMIC process creation',
-     're': r'(?i)\bwmic(?:\.exe)?\s.*process\s+call\s+create'},
+     're': r'(?i)\bwmic(?:\.exe)?["\']?\s.*process\s+call\s+create'},
     {'id': 'tunnel', 'w': 30, 'why': 'Tunneling / reverse port-forward tool',
-     're': r'(?i)(?:\bngrok\b|\bcloudflared\b|\bchisel\b|\bfrpc\b|\bplink(?:\.exe)?\s.*\s-r\s|\bssh(?:\.exe)?\s.*\s-r\s|\bcode(?:\.exe)?\s+tunnel\b)'},
+     're': r'(?i)(?:\bngrok\b|\bcloudflared\b|\bchisel\b|\bfrpc\b|\bplink(?:\.exe)?["\']?\s.*\s-r\s|\bssh(?:\.exe)?["\']?\s.*\s-r\s|\bcode(?:\.exe)?["\']?\s+tunnel\b)'},
     {'id': 'userscript', 'w': 25, 'why': 'Script host runs a script from a user-writable folder',
      're': r'(?i)\b(?:wscript|cscript|mshta|powershell|pwsh)(?:\.exe)?["\']?\s.*\\(?:users\\[^\\]+\\appdata|users\\public|programdata|windows\\temp|appdata\\(?:local|roaming))\\[^"\']*?\.(?:vbs|vbe|js|jse|wsf|wsh|hta|ps1|bat|cmd)\b'},
     {'id': 'schtask', 'w': 15, 'why': 'Creates a scheduled task',
-     're': r'(?i)\bschtasks(?:\.exe)?\s+/create'},
+     're': r'(?i)\bschtasks(?:\.exe)?["\']?\s+/create'},
     {'id': 'runkey', 'w': 20, 'why': 'Writes a Run key',
-     're': r'(?i)\breg(?:\.exe)?\s+add\s.*\\currentversion\\run'},
+     're': r'(?i)\breg(?:\.exe)?["\']?\s+add\s.*\\currentversion\\run'},
     {'id': 'netuser', 'w': 30, 'why': 'Creates an account or adds one to Administrators',
-     're': r'(?i)\bnet1?(?:\.exe)?\s+(?:user\s+\S+\s+\S+\s+/add|localgroup\s+administrators\s+\S+\s+/add)'},
+     're': r'(?i)\bnet1?(?:\.exe)?["\']?\s+(?:user\s+\S+\s+\S+\s+/add|localgroup\s+administrators\s+\S+\s+/add)'},
     {'id': 'rawip', 'w': 15, 'why': 'URL pointing at a raw IP address',
      're': r'(?i)https?://\d{1,3}(?:\.\d{1,3}){3}'},
     {'id': 'ordinal', 'w': 15, 'why': 'rundll32 export called by ordinal',
-     're': r'(?i)\brundll32(?:\.exe)?\s.*,\s*#\d+'},
+     're': r'(?i)\brundll32(?:\.exe)?["\']?\s.*,\s*#\d+'},
     {'id': 'msiurl', 'w': 30, 'why': 'msiexec installs a package from a URL',
-     're': r'(?i)\bmsiexec(?:\.exe)?\s.*(?:/i|/package)\s+["\']?https?://'},
+     're': r'(?i)\bmsiexec(?:\.exe)?["\']?\s.*[-/](?:i|package|a|p|update)\s*["\']?https?://'},
     {'id': 'certdecode', 'w': 25, 'why': 'certutil decode',
-     're': r'(?i)\bcertutil(?:\.exe)?\s.*-decode'},
+     're': r'(?i)\bcertutil(?:\.exe)?["\']?\s.*[-/]decode'},
     {'id': 'charcode', 'w': 15, 'why': 'Char-code string building',
      're': r'(?i)\[char\]\s*\d+\s*\+\s*\[char\]'},
 ]
@@ -106,6 +110,14 @@ LOLBINS = ['powershell.exe', 'pwsh.exe', 'powershell_ise.exe', 'cmd.exe', 'wscri
            'ieexec.exe', 'presentationhost.exe', 'esentutl.exe', 'expand.exe', 'extrac32.exe', 'finger.exe',
            'ftp.exe', 'msdt.exe', 'bash.exe', 'wsl.exe', 'mavinject.exe', 'syncappvpublishingserver.exe',
            'control.exe', 'infdefaultinstall.exe', 'msconfig.exe', 'xwizard.exe']
+
+# Programs that open what they are given (1.32.0): the file is rated, and they add no weight of their own, since
+# Windows starts both itself all the time.
+OPENERS = ['explorer.exe', 'mmc.exe']
+
+# A program or a payload inside an alternate data stream of another file (ATT&CK T1564.004): Explorer and dir do not
+# show the stream, and nothing installs a program that way.
+ADS = {'w': 35, 'why': 'Runs from an alternate data stream, which Explorer does not show'}
 
 RMM = [
     ('AnyDesk', 'rmm', r'(?i)anydesk'),
@@ -193,7 +205,7 @@ LSA_DEFAULTS = {
 ENV_NAMES_RE = r'COR_PROFILER|CORECLR_PROFILER|DOTNET_PROFILER|COR_PROFILER_PATH(?:_32|_64)?|(?:CORECLR|DOTNET)_PROFILER_PATH(?:_32|_64|_ARM32|_ARM64)?|APPDOMAIN_MANAGER_ASM|DOTNET_STARTUP_HOOKS'
 INV_ALLOW = [
     {'pathRe': r'(?i)^HK(?:LM|CU)\\SOFTWARE\\(?:WOW6432Node\\)?Microsoft\\Windows\\CurrentVersion\\(?:Run|RunOnce|RunOnceEx|Policies\\Explorer\\Run)$', 'nameRe': r'(?i)^.*$'},
-    {'pathRe': r'(?i)^HKLM\\SOFTWARE\\(?:WOW6432Node\\)?Microsoft\\Windows NT\\CurrentVersion\\Image File Execution Options\\[^\\]+$', 'nameRe': r'(?i)^debugger$'},
+    {'pathRe': r'(?i)^HKLM\\SOFTWARE\\(?:WOW6432Node\\)?Microsoft\\Windows NT\\CurrentVersion\\Image File Execution Options\\[^\\]+(?:\\[^\\]+)?$', 'nameRe': r'(?i)^debugger$'},
     {'pathRe': r'(?i)^HKLM\\SOFTWARE\\(?:WOW6432Node\\)?Microsoft\\Windows NT\\CurrentVersion\\SilentProcessExit\\[^\\]+$', 'nameRe': r'(?i)^(?:monitorprocess|reportingmode)$'},
     {'pathRe': r'(?i)^HK(?:LM|CU)\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Winlogon$', 'nameRe': r'(?i)^(?:shell|userinit)$'},
     {'pathRe': r'(?i)^HKLM\\SOFTWARE\\(?:WOW6432Node\\)?Microsoft\\Windows NT\\CurrentVersion\\Windows$', 'nameRe': r'(?i)^(?:appinit_dlls|loadappinit_dlls)$'},
@@ -1030,7 +1042,7 @@ RULES = {
     'schema': 1,
     'vulnDrivers': VULN_DRIVERS, 'pipes': PIPES,
     'argRules': ARG_RULES, 'countRules': COUNT_RULES, 'pathRules': PATH_RULES, 'bidi': BIDI,
-    'userWritableClasses': USER_WRITABLE_CLASSES, 'sigWeights': SIG_WEIGHTS, 'windowsPlaces': WINDOWS_PLACES, 'lolbins': LOLBINS,
+    'userWritableClasses': USER_WRITABLE_CLASSES, 'sigWeights': SIG_WEIGHTS, 'windowsPlaces': WINDOWS_PLACES, 'lolbins': LOLBINS, 'openers': OPENERS, 'ads': ADS,
     'rmm': [{'name': n, 'cat': c, 're': r} for n, c, r in RMM],
     'policyWeak': POLICY_WEAK, 'wmiBenign': WMI_BENIGN, 'lsaDefaults': LSA_DEFAULTS, 'invAllow': INV_ALLOW,
     'asep': ASEP, 'asepExtra': ASEP_EXTRA,

@@ -109,7 +109,14 @@ function Remove-PlJsonComments {
         JSON with comments, as Windows Terminal and Visual Studio Code write their settings.
     #>
     param([string]$Text)
-    return [regex]::Replace($Text, '("(?:[^"\\]|\\.)*")|//[^\n]*|/\*[\s\S]*?\*/', '$1')
+    # A string or a comment that is never closed runs to the end of the text: with no match there, the search began
+    # again at every quote after it, and a settings file of 1 MB built that way held the scan for hours (1.32.0).
+    $re = '("(?:[^"\\]|\\[\s\S])*(?:"|\\?\z))|//[^\n]*|/\*[\s\S]*?(?:\*/|\z)'
+    try { return [regex]::Replace($Text, $re, '$1', [System.Text.RegularExpressions.RegexOptions]::None, [TimeSpan]::FromSeconds(5)) }
+    catch {
+        if ($_.Exception.GetBaseException() -isnot [System.Text.RegularExpressions.RegexMatchTimeoutException]) { throw }
+        return $Text
+    }
 }
 
 function Get-PlProfileDirs {
@@ -122,7 +129,7 @@ function Get-PlProfileDirs {
         elevated: without that their files cannot be opened. Folders of service accounts are left out. Local and
         domain accounts (S-1-5-21-) and Microsoft Entra ID accounts (S-1-12-1-, on an Entra joined PC) are kept.
     #>
-    $out = New-Object System.Collections.Generic.List[string]
+    $out = [System.Collections.Generic.List[string]]::new()
     $own = Get-PlUserFolder -Name UserProfile
     if ($own) { $out.Add($own.TrimEnd('\')) }
     if (-not $script:Pl.IsAdmin) { return $out.ToArray() }
@@ -266,14 +273,14 @@ function Get-PlHidePsProfiles {
     #>
     $win = [Environment]::GetFolderPath('Windows')
     $names = @('profile.ps1', 'Microsoft.PowerShell_profile.ps1', 'Microsoft.PowerShellISE_profile.ps1', 'Microsoft.VSCode_profile.ps1')
-    $machine = New-Object System.Collections.Generic.List[string]
+    $machine = [System.Collections.Generic.List[string]]::new()
     $machine.Add((Join-Path $win 'System32\WindowsPowerShell\v1.0'))
     $machine.Add((Join-Path $win 'SysWOW64\WindowsPowerShell\v1.0'))
     $pf = Join-Path ([Environment]::GetFolderPath('ProgramFiles')) 'PowerShell'
     if (Test-PlOnDisk -Path $pf -Container) {
         foreach ($d in @(Get-ChildItem -LiteralPath $pf -Directory -Force -ErrorAction SilentlyContinue)) { $machine.Add($d.FullName) }
     }
-    $docs = New-Object System.Collections.Generic.List[string]
+    $docs = [System.Collections.Generic.List[string]]::new()
     $myDocs = Get-PlUserFolder -Name MyDocuments
     if ($myDocs) { $docs.Add($myDocs) }
     foreach ($p in @(Get-PlProfileDirs)) {
@@ -287,7 +294,7 @@ function Get-PlHidePsProfiles {
             if (-not $dup) { $docs.Add($d) }
         }
     }
-    $cands = New-Object System.Collections.Generic.List[object]
+    $cands = [System.Collections.Generic.List[object]]::new()
     foreach ($m in $machine) { foreach ($n in $names) { $cands.Add(@{ Path = (Join-Path $m $n); All = $true }) } }
     foreach ($d in $docs) { foreach ($sub in @('WindowsPowerShell', 'PowerShell')) { foreach ($n in $names) { $cands.Add(@{ Path = (Join-Path (Join-Path $d $sub) $n); All = $false }) } } }
     foreach ($c in $cands) {
@@ -338,7 +345,7 @@ function Get-PlHideShortcuts {
         if (-not $d -or -not (Test-PlOnDisk -Path $d -Container)) { continue }
         foreach ($f in @(Get-ChildItem -LiteralPath $d -Filter '*.lnk' -File -Recurse -Force -ErrorAction SilentlyContinue)) {
             $seen++
-            if ($seen -gt 4000) { Write-PlLog 'Shortcuts: more than 4,000 shortcuts; the rest were not read' 'Warn'; return }
+            if ($seen -gt 4000) { Add-PlInvError -CheckIds @('PERS-SHORTCUTS') -Message 'More than 4,000 shortcuts; the rest was not read.'; return }
             try {
                 if ($null -eq $shell) { $shell = New-Object -ComObject WScript.Shell }
                 $lnk = $shell.CreateShortcut($f.FullName)
@@ -483,13 +490,15 @@ function Get-PlHideBrowserExt {
                 if ($null -eq $settings) { continue }
                 foreach ($pr in @($settings.PSObject.Properties)) {
                     $loc = Get-PlField $pr.Value 'location' $null
-                    if ($null -eq $loc -or @(4, 8) -notcontains [int]$loc) { continue }
+                    # Not a number in a damaged record: no cast, which ended the whole part (1.32.0).
+                    $loc = $loc -as [int]
+                    if ($null -eq $loc -or @(4, 8) -notcontains $loc) { continue }
                     if ($seenIds.ContainsKey($pr.Name)) { continue }
                     $seenIds[$pr.Name] = $true
                     $epath = [string](Get-PlField $pr.Value 'path' '')
                     $ename = [string](Get-PlField (Get-PlField $pr.Value 'manifest' $null) 'name' '')
                     $how = 'from a folder'
-                    if ([int]$loc -eq 8) { $how = 'from the command line' }
+                    if ($loc -eq 8) { $how = 'from the command line' }
                     $it = New-PlInvItem -Kind 'Extension' -Name (('{0} extension {1} {2}' -f $b.Name, $ename, $pr.Name) -replace '\s+', ' ') -Path $epath -Location $pf
                     Set-PlInvMinSeverity $it 'High' ('Loaded unpacked ' + $how + ' in developer mode, not installed from a store')
                     Add-PlFinding $it 'PERS-BROWSEREXT'
@@ -645,6 +654,77 @@ function Get-PlSshKeyFingerprint {
     finally { $sha.Dispose() }
 }
 
+function Get-PlSshdSettings {
+    <#
+    .SYNOPSIS
+        Reads the settings of sshd_config that say whose keys sign in and what a sign-in runs (1.32.0).
+    .DESCRIPTION
+        Pure. Emits @{ Name; Value; Match } for every AuthorizedKeysFile and ForceCommand line; Match is the condition
+        of the Match block the line is in, or ''. AuthorizedKeysCommand is not in the OpenSSH that comes with Windows
+        (OpenSSH Server configuration, Microsoft Learn).
+    .PARAMETER Text
+        The text of the file.
+    #>
+    param([string]$Text)
+    $match = ''
+    foreach ($line in @($Text -split '\r\n?|\n')) {
+        $m = [regex]::Match($line, '^\s*([A-Za-z]+)(?:\s*=\s*|\s+)(\S.*?)\s*$')
+        if (-not $m.Success) { continue }
+        $name = $m.Groups[1].Value
+        if ([string]::Equals($name, 'Match', [StringComparison]::OrdinalIgnoreCase)) { $match = $m.Groups[2].Value; continue }
+        foreach ($known in @('AuthorizedKeysFile', 'ForceCommand')) {
+            if ([string]::Equals($name, $known, [StringComparison]::OrdinalIgnoreCase)) { [pscustomobject]@{ Name = $known; Value = $m.Groups[2].Value; Match = $match } }
+        }
+    }
+}
+
+function Get-PlSshKeyFiles {
+    <#
+    .SYNOPSIS
+        Lists the files whose keys sign in to the SSH server of this PC, as @{ Path; Admin }.
+    .DESCRIPTION
+        The two places of the stock configuration, and every AuthorizedKeysFile of sshd_config (1.32.0): with that
+        setting the keys can be in any file, which was not read before. A name without a folder and %h stand for the
+        profile of each person. A file on another computer is not opened (Test-PlNetworkPath).
+    .PARAMETER Settings
+        What Get-PlSshdSettings returned.
+    .PARAMETER Profiles
+        The profile folders.
+    .PARAMETER ProgramData
+        The ProgramData folder.
+    #>
+    param($Settings, [string[]]$Profiles, [string]$ProgramData)
+    $root = $ProgramData.TrimEnd('\')
+    $seen = (New-PlMap)
+    $all = [System.Collections.Generic.List[object]]::new()
+    $all.Add(@{ Path = ($root + '\ssh\administrators_authorized_keys'); Admin = $true })
+    foreach ($p in $Profiles) { $all.Add(@{ Path = ($p.TrimEnd('\') + '\.ssh\authorized_keys'); Admin = $false }) }
+    foreach ($s in @($Settings)) {
+        if ($null -eq $s -or [string]$s.Name -cne 'AuthorizedKeysFile') { continue }
+        $admin = ([string]$s.Match -match '(?i)\bgroup\s+"?administrators\b')
+        foreach ($x in [regex]::Matches([string]$s.Value, '"([^"]+)"|(\S+)')) {
+            $f = ($x.Groups[1].Value + $x.Groups[2].Value).Replace('/', '\')
+            if ([string]::Equals($f, 'none', [StringComparison]::OrdinalIgnoreCase)) { continue }
+            $f = [regex]::Replace($f, '(?i)__PROGRAMDATA__', $root.Replace('$', '$$'))
+            $own = ($f -notmatch '^(?:[A-Za-z]:|\\)' -or $f.Contains('%h') -or $f.Contains('%u'))
+            foreach ($p in @(if ($own) { $Profiles } else { '' })) {
+                $file = $f
+                if ($own) {
+                    $file = $f.Replace('%h', $p.TrimEnd('\')).Replace('%u', (Get-PlLeafName -Path $p.TrimEnd('\')))
+                    if ($file -notmatch '^(?:[A-Za-z]:|\\)') { $file = $p.TrimEnd('\') + '\' + $file }
+                }
+                $all.Add(@{ Path = (ConvertTo-PlPlainPath -Path $file.Replace('%%', '%')); Admin = $admin })
+            }
+        }
+    }
+    foreach ($k in $all) {
+        $key = ([string]$k.Path).ToUpperInvariant()
+        if ($seen.ContainsKey($key) -or (Test-PlNetworkPath -Path $k.Path)) { continue }
+        $seen[$key] = $true
+        $k
+    }
+}
+
 function Get-PlHideRemote {
     <#
     .SYNOPSIS
@@ -655,10 +735,29 @@ function Get-PlHideRemote {
     $svc = Get-PlServiceTable
     $sshd = $svc['SSHD']
     $sshOn = ($null -ne $sshd)
-    $keyFiles = New-Object System.Collections.Generic.List[object]
-    $keyFiles.Add(@{ Path = (Join-Path ([Environment]::GetFolderPath('CommonApplicationData')) 'ssh\administrators_authorized_keys'); Admin = $true })
-    foreach ($p in @(Get-PlProfileDirs)) { $keyFiles.Add(@{ Path = (Join-Path $p '.ssh\authorized_keys'); Admin = $false }) }
-    foreach ($kf in $keyFiles) {
+    $pdata = [Environment]::GetFolderPath('CommonApplicationData')
+    $conf = $pdata.TrimEnd('\') + '\ssh\sshd_config'
+    $settings = @()
+    if (Test-PlOnDisk -Path $conf) { $settings = @(Get-PlSshdSettings -Text (Read-PlTextHead -Path $conf -Max 1048576)) }
+    foreach ($s in $settings) {
+        if ([string]$s.Name -cne 'ForceCommand' -or [string]$s.Value -match '^(?i)"?(?:internal-sftp\b|none"?$)') { continue }
+        $cmd = [string]$s.Value
+        $it = New-PlInvItem -Kind 'Remote access' -Name 'OpenSSH ForceCommand' -Path (Resolve-PlBarePath (Get-PlExecutablePath -Command $cmd)) -Command $cmd -Location $conf
+        Measure-PlInvItem -Item $it -Persistence
+        $it.State = 'No SSH server'
+        $who = 'every SSH sign-in'
+        if ($s.Match) { $who = 'the SSH sign-ins of "Match ' + $s.Match + '"' }
+        if ($sshOn) {
+            $it.State = ('OpenSSH server ' + [string]$sshd.State)
+            Set-PlInvMinSeverity $it 'Medium' ('This command runs at ' + $who)
+            Add-PlFinding $it 'PERS-REMOTE'
+        }
+        $it.Detail = 'The ForceCommand line of sshd_config. Expected when an administrator set it to limit what an account can do; otherwise remove the line and restart the service sshd.'
+        $it.NonDefault = $true
+        [void](Complete-PlInvItem $it)
+        $it
+    }
+    foreach ($kf in @(Get-PlSshKeyFiles -Settings $settings -Profiles @(Get-PlProfileDirs) -ProgramData $pdata)) {
         if (-not (Test-PlOnDisk -Path $kf.Path)) { continue }
         $text = Read-PlTextHead -Path $kf.Path -Max 1048576
         foreach ($line in @($text -split "`r?`n")) {
@@ -705,7 +804,7 @@ function Get-PlHideRemote {
         $it
     }
     $tk = 'HKLM\SYSTEM\CurrentControlSet\Services\TermService\Parameters'
-    $st = Get-PlRegState -Path $tk -Name 'ServiceDll'
+    $st = Read-PlRegState -Path $tk -Name 'ServiceDll'
     if ($st.Exists) {
         $dll = Expand-PlEnv ([string]$st.Data)
         $want = Join-Path ([Environment]::GetFolderPath('System')) 'termsrv.dll'
@@ -728,7 +827,7 @@ function Get-PlHideRemote {
         @{ Key = 'HKLM\SYSTEM\CurrentControlSet\Control\Terminal Server\WinStations\RDP-Tcp'; Policy = $false; Suffix = '' }
     )
     foreach ($sk in $shadowKeys) {
-        $sh = Get-PlRegState -Path $sk.Key -Name 'Shadow'
+        $sh = Read-PlRegState -Path $sk.Key -Name 'Shadow'
         if (-not $sh.Exists -or @(2, 4) -notcontains [int]$sh.Data) { continue }
         $what = 'take over'
         if ([int]$sh.Data -eq 4) { $what = 'watch' }
@@ -760,7 +859,7 @@ function Get-PlHideStreams {
         is Medium, and High in a Startup folder.
     #>
     $startup = @(Get-PlStartupFolders)
-    $dirs = New-Object System.Collections.Generic.List[string]
+    $dirs = [System.Collections.Generic.List[string]]::new()
     $lad = Get-PlUserFolder -Name LocalApplicationData
     $userTemp = ''
     if ($lad) { $userTemp = Join-Path $lad 'Temp' }
@@ -778,7 +877,13 @@ function Get-PlHideStreams {
     foreach ($d in $dirs) {
         $inStartup = $false
         foreach ($s in $startup) { if ([string]::Equals($s, $d, [StringComparison]::OrdinalIgnoreCase)) { $inStartup = $true } }
-        $entries = @(Get-Item -LiteralPath $d -Force -ErrorAction SilentlyContinue) + @(Get-ChildItem -LiteralPath $d -Force -ErrorAction SilentlyContinue | Select-Object -First 3000)
+        $kids = @(Get-ChildItem -LiteralPath $d -Force -ErrorAction SilentlyContinue)
+        if ($kids.Count -gt 3000) {
+            # A temporary folder can hold tens of thousands of files, and each is opened: the newest are looked at.
+            Write-PlLog ('{0} holds {1:N0} entries; the 3,000 changed last were searched for hidden streams and programs.' -f $d, $kids.Count) 'Warn'
+            $kids = @($kids | Sort-Object -Property LastWriteTimeUtc -Descending | Select-Object -First 3000)
+        }
+        $entries = @(Get-Item -LiteralPath $d -Force -ErrorAction SilentlyContinue) + $kids
         foreach ($e in $entries) {
             if ($null -eq $e) { continue }
             # 1.24.0: PowerShell 7 throws Access is denied for a file it cannot open, past -ErrorAction (seen without
@@ -858,7 +963,7 @@ function Get-PlHideOffice {
         locations part (PERS-ASEP).
     #>
     $appdata = Get-PlUserFolder -Name ApplicationData
-    $folders = New-Object System.Collections.Generic.List[object]
+    $folders = [System.Collections.Generic.List[object]]::new()
     if ($appdata) {
         $folders.Add(@{ Dir = (Join-Path $appdata 'Microsoft\Word\STARTUP'); What = 'Word loads every template and add-in in this folder when it starts' })
         $folders.Add(@{ Dir = (Join-Path $appdata 'Microsoft\Excel\XLSTART'); What = 'Excel opens every workbook and add-in in this folder when it starts' })
@@ -925,7 +1030,7 @@ function Get-PlHideOffice {
                         @{ Name = 'Level'; Bad = 1; Sev = 'High'; Why = ($app + ' runs every macro without asking (macro security level 1)') })) {
                     if ($chk.Name -eq 'Level' -and $app -ne 'Outlook') { continue }
                     if ($chk.Name -eq 'VBAWarnings' -and $app -eq 'Outlook') { continue }
-                    $s = Get-PlRegState -Path $k -Name $chk.Name
+                    $s = Read-PlRegState -Path $k -Name $chk.Name
                     if (-not $s.Exists -or [string]$s.Data -ne [string]$chk.Bad) { continue }
                     $it = New-PlInvItem -Kind 'Office' -Name ('{0} {1} = {2}' -f $app, $chk.Name, $s.Data) -Location ($k + ' [' + $chk.Name + ']')
                     Set-PlInvMinSeverity $it $chk.Sev $chk.Why
@@ -1032,7 +1137,7 @@ function Get-PlHideEarlyBoot {
             $it
         }
     }
-    $alt = Get-PlRegState -Path $sb -Name 'AlternateShell'
+    $alt = Read-PlRegState -Path $sb -Name 'AlternateShell'
     if ($alt.Exists -and [string]$alt.Data -notmatch '^(?i)cmd(?:\.exe)?$') {
         $it = New-PlInvItem -Kind 'Boot' -Name 'Safe Mode with Command Prompt shell' -Path (Resolve-PlBarePath (Get-PlExecutablePath -Command ([string]$alt.Data))) -Command ([string]$alt.Data) -Location ($sb + ' [AlternateShell]')
         Measure-PlInvItem -Item $it -Persistence
@@ -1098,7 +1203,7 @@ function Get-PlHideEvasion {
         switched off, AMSI providers that are not signed, and code integrity policies (ATT&CK T1685).
     #>
     foreach ($k in @('HKLM\SOFTWARE\Microsoft\.NETFramework', 'HKLM\SOFTWARE\WOW6432Node\Microsoft\.NETFramework')) {
-        $s = Get-PlRegState -Path $k -Name 'ETWEnabled'
+        $s = Read-PlRegState -Path $k -Name 'ETWEnabled'
         if (-not $s.Exists -or [string]$s.Data -ne '0') { continue }
         $it = New-PlInvItem -Kind 'Defense' -Name '.NET event tracing off (ETWEnabled = 0)' -Location ($k + ' [ETWEnabled]')
         Set-PlInvMinSeverity $it 'High' '.NET programs no longer report to Event Tracing for Windows, which security tools read to see .NET malware load'
@@ -1110,7 +1215,7 @@ function Get-PlHideEvasion {
     }
     foreach ($k in @('HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\Environment', 'HKCU\Environment')) {
         foreach ($n in @('COMPlus_ETWEnabled', 'DOTNET_ETWEnabled')) {
-            $s = Get-PlRegState -Path $k -Name $n
+            $s = Read-PlRegState -Path $k -Name $n
             if (-not $s.Exists -or ([string]$s.Data).Trim() -ne '0') { continue }
             $it = New-PlInvItem -Kind 'Defense' -Name ('{0} = 0' -f $n) -Location ($k + ' [' + $n + ']')
             Set-PlInvMinSeverity $it 'High' 'An environment variable stops .NET programs from reporting to Event Tracing for Windows'
@@ -1329,7 +1434,8 @@ function Get-PlHideRegistry {
         did) is hidden from regedit. The walk stops after 30 seconds and says how far it got. A key it cannot
         open is said (1.24.2): without elevation it is noted as unread, which leaves the check unanswered, as
         elevation reads it; elevated, it is a key that administrators may not open, which the check names
-        (the Windows 11 test PC has seven, BTHPORT\Parameters\Keys among them).
+        (the Windows 11 test PC has seven, BTHPORT\Parameters\Keys among them). One of the three roots that
+        cannot be opened leaves the check unanswered either way, as Windows ships none like that (1.32.0).
     #>
     $roots = @(
         @{ Path = 'HKCU\Software'; Skip = @(); Depth = 64 }
@@ -1339,13 +1445,15 @@ function Get-PlHideRegistry {
     $sw = [System.Diagnostics.Stopwatch]::StartNew()
     $keys = 0
     $ctl = '[\x00-\x1F]'
-    $closed = New-Object System.Collections.Generic.List[string]
+    $closed = [System.Collections.Generic.List[string]]::new()
     $payloadKinds = @([Microsoft.Win32.RegistryValueKind]::String, [Microsoft.Win32.RegistryValueKind]::ExpandString, [Microsoft.Win32.RegistryValueKind]::Binary, [Microsoft.Win32.RegistryValueKind]::MultiString)
     foreach ($r in $roots) {
-        $h = Open-PlRegKey -Path $r.Path
+        # A root that denies reading is noted, and the others are walked (1.32.0): before, it ended the walk.
+        try { $h = Open-PlRegKey -Path $r.Path }
+        catch { Add-PlRegUnread -Path $r.Path -ErrorRecord $_; continue }
         try {
             if ($null -eq $h.Key) { continue }
-            $stack = New-Object System.Collections.Generic.Stack[object]
+            $stack = [System.Collections.Generic.Stack[object]]::new()
             $stack.Push(@{ Rel = ''; Depth = 0 })
             while ($stack.Count -gt 0) {
                 if ($sw.Elapsed.TotalSeconds -ge 30) {
@@ -1584,7 +1692,7 @@ function Get-PlPeHashes {
     #>
     param([string]$Path)
     $out = @{ Sha256 = ''; Auth = '' }
-    $len = (New-Object System.IO.FileInfo($Path)).Length
+    $len = [System.IO.FileInfo]::new($Path).Length
     if ($len -gt 268435456) { return $out }
     $b = [System.IO.File]::ReadAllBytes($Path)
     $sha = [System.Security.Cryptography.SHA256]::Create()

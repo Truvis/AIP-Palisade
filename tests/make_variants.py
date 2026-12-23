@@ -8,6 +8,8 @@ mirror (tests/test_rules.py) and the PowerShell engine (tests/Palisade.Tests.ps1
   dash    flag dashes replaced by an en dash     normalised back to '-'
   spaces  single spaces replaced by space+tab    whitespace runs collapse
   quotes  "" inserted into the program name      empty quotes are removed
+  inquotes  the program name in quotes         a quote may close the name (1.32.0): most command lines Windows
+                                                records are written so
   carets  ^ between the program name's letters   removed, and 3+ carets add the 'caret' finding
 
 A variant of a case that fires rules must still fire all of them (more is allowed: obfuscation can add
@@ -39,6 +41,14 @@ def quotes(cmd):
     return cmd[:a] + tok[:i] + '""' + tok[i:] + cmd[b:]
 
 
+def inquotes(cmd):
+    span = first_token_span(cmd)
+    if not span or '"' in cmd[span[0]:span[1]]:
+        return None
+    a, b = span
+    return cmd[:a] + '"' + cmd[a:b] + '"' + cmd[b:]
+
+
 def carets(cmd):
     span = first_token_span(cmd)
     if not span:
@@ -65,7 +75,8 @@ def build(commands):
         cands = [('upper', cmd.upper(), exp),
                  ('dash', re.sub(r'(^|\s)-(?=\w)', lambda m: m.group(1) + '–', cmd), exp),
                  ('spaces', cmd.replace(' ', ' \t'), exp),
-                 ('quotes', quotes(cmd), exp)]
+                 ('quotes', quotes(cmd), exp),
+                 ('inquotes', inquotes(cmd), exp)]
         cv = carets(cmd)
         if cv is not None:
             cands.append(('carets', cv, sorted(set(exp) | {'caret'})))

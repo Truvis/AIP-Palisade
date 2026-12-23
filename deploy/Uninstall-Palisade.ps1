@@ -27,6 +27,16 @@ param(
     [switch]$NoElevate
 )
 $ErrorActionPreference = 'Stop'
+# Modules of Windows only: the module folder of a user comes first in this path, and this script runs elevated.
+$env:PSModulePath = $PSHOME + '\Modules;' + [Environment]::GetFolderPath('System') + '\WindowsPowerShell\v1.0\Modules'
+
+function Remove-Tree {
+    # Deletes a folder. A junction or a symbolic link is deleted itself, never what it points at: any user can put
+    # one under %ProgramData%.
+    param([string]$Path)
+    if (([int][IO.File]::GetAttributes($Path) -band [int][IO.FileAttributes]::ReparsePoint) -ne 0) { [IO.Directory]::Delete($Path, $false) }
+    else { Remove-Item -LiteralPath $Path -Recurse -Force }
+}
 
 function Stop-Uninstall {
     param([int]$Code, [string]$Message)
@@ -74,7 +84,7 @@ if (Test-Path -LiteralPath $location -PathType Container) {
     if (-not $ours -or $tooHigh) { Stop-Uninstall 1 ($location + ' is not a folder that Install-Palisade.ps1 made. Nothing was removed.') }
     # This script may run from that folder: leave it before removing it.
     Set-Location -LiteralPath $env:SystemRoot
-    Remove-Item -LiteralPath $location -Recurse -Force
+    Remove-Tree -Path $location
     $removed.Add($location)
 }
 $shortcut = Join-Path ([Environment]::GetFolderPath('CommonPrograms')) 'Palisade.lnk'
@@ -86,9 +96,9 @@ if (Test-Path -LiteralPath $key) {
     Remove-Item -LiteralPath $key -Recurse -Force
     $removed.Add('the entry in Settings > Apps')
 }
-$data = Join-Path $env:ProgramData 'Palisade'
+$data = Join-Path ([Environment]::GetFolderPath('CommonApplicationData')) 'Palisade'
 if ($RemoveData -and (Test-Path -LiteralPath $data)) {
-    Remove-Item -LiteralPath $data -Recurse -Force
+    Remove-Tree -Path $data
     $removed.Add($data + ', the journal included')
 }
 

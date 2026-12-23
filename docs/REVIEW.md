@@ -4,6 +4,101 @@ Scope: every feature of Palisade 1.0 (then called Bulwark) and every combination
 
 Tags follow the project convention: [VERIFIED: source], [INFERENCE: basis], [ASSUMPTION: basis], [SPECULATION].
 
+## 1.32.0: a review of the whole script: security, faults, speed
+
+Asked for: a full review with fixes, for security, features and speed, without breaking anything.
+
+### What changed: how Palisade protects itself
+
+- R-302 (security). An elevated Palisade loaded PowerShell modules by name, and the first folder PowerShell looks in is the Documents of the user. A module named `Defender` or `NetSecurity` put there needs no administrator rights, and would have run elevated in place of the one of Windows. [VERIFIED: https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/about/about_psmodulepath] The path now holds only the module folders of Windows, of the PowerShell that runs, and of Program Files (`Get-PlProtectedModulePath`), and `SystemRoot`, `windir` and `ProgramData` are set to what Windows answers, as a user can set them too. The installer and the uninstaller do the same.
+- R-303 (security). `%ProgramData%` lets every user create folders. A junction named `Palisade` there passed the owner test, as the owner read is that of the folder it points at.
+  - A data folder, a folder of Palisade inside it, or a journal that is a link, or that belongs to somebody else, is moved aside with a warning.
+  - The data folder is created with its permissions in one step. Before, it had those of `%ProgramData%` for a moment.
+- R-304 (security). The change review said nothing when an entry of a change file switched off an event log, auditing, or a firewall rule that blocks, and such an entry started ticked. It now starts unticked and says why (ATT&CK T1685.001). Switching a rule that blocks back on no longer counts as weakening.
+- R-305 (security). The Startup folder of a person belongs to that person, who can replace a folder on its path with a junction. Moving a file out of it or back would have followed the junction with administrator rights. Such a move is refused, unless the link is in a place that only administrators can change, as with `C:\Users` moved to another drive. Who made the link does not decide: Windows answers with the owner of the folder it points at. A person who moved their own AppData with a junction has to move such a file by hand.
+- R-306 (security, installer). An upgrade deleted the earlier install first, so a failed copy left none; run from the installed folder, it deleted its own source. The files are now copied next to the destination, checked, and put in its place, and the earlier install is moved back when that fails. A folder that an antivirus holds open for a moment is tried again for some seconds. A destination that is a link is refused. The uninstaller deletes a link, not what it points at.
+- R-307 (security, window). An elevated window opened `ms-settings:` links through a class that the user's own registry can redefine (ATT&CK T1548.002). It refuses while the account has such a class of its own, and says so. Reports in text format open in Notepad by its full path.
+
+### What changed: what the scan finds
+
+- R-308 (ATT&CK T1187). A Run value, a shortcut or a task can name a file as `\\server\share\x.exe`. Reading its signature from an elevated scan signs in to that server with the administrator's account. The inventory now rates such an entry by its text and does not open the file.
+- R-309 (detection). The program and the payload of a command line are read more as Windows reads them. [VERIFIED: https://learn.microsoft.com/en-us/windows/win32/api/processthreadsapi/nf-processthreadsapi-createprocessw] Missed before:
+  - a program name in quotes: the rules for `powershell.exe` or `certutil.exe` asked for the bare name;
+  - a name without `.exe`: `cmd /c C:\x.exe` was read as a file named "cmd /c C:\x.exe";
+  - a path with `/`, `..`, `\\?\` or `\??\`, which had the folder class of another path;
+  - a harmless file named first, which hid the one in the risky folder;
+  - a program or a payload in an alternate data stream (ATT&CK T1564.004).
+- R-310 (detection). A program of Windows that only starts something else, in the Microsoft folder of the task list or as a service, was rated High and still was no finding of `PERS-SERVICES` or `PERS-TASKS`, as its signature is that of Windows.
+- R-311 (detection). A Run value with only a file name is looked for in PATH and in App Paths. [VERIFIED: https://learn.microsoft.com/en-us/windows/win32/shell/app-registration] `AppData\Local\Microsoft\WindowsApps` is on every user's PATH and writable by the user; such an entry had no signature, no folder and a score of 0. The alias of a Store app in that folder, such as `winget.exe`, is told from a program put there and is not scored.
+- R-312 (detection). Read for the first time: IFEO entries under `UseFilter` (ATT&CK T1546.012), per-user .NET classes whose `CodeBase`, `Assembly` or `Class` differs from the machine's, 32-bit COM classes (T1546.015), and `AuthorizedKeysFile` and `ForceCommand` in `sshd_config` (T1098.004). [VERIFIED: https://learn.microsoft.com/en-us/windows-server/administration/openssh/openssh-server-configuration]
+- R-313 (detection). Firewall rules whose group name is that of a Windows component were taken for rules of Windows, whatever program they allow. Now the program has to be one of Windows too.
+- R-314 (false positive). A file in a Startup folder that is switched off under Startup apps is listed as disabled and is no finding.
+- R-315 (coverage). A registry value whose data does not fit its type ended the reading of its key, so one bad value hid every Run entry after it. It is listed as Unknown, and the check says that the key was not fully read.
+- R-316 (coverage). A folder with more than 3,000 entries is searched for data streams newest first, and the log says that it was not searched in full.
+- R-337 (coverage). One registry key that denies reading ended the whole Persistence part of the inventory, which feeds fifteen checks, the registry walk of `PERS-REGHIDE`, or the parts for remote sign-in, Office and defense tampering. The checks were left unanswered and did not pass, but what the rest of the part would have found was not shown. Any program can deny reading a key of its own user, which holds for a scan that user starts elevated too, and a standard user meets such keys when somebody else is signed in. Such a key now leaves only its own checks unanswered (`Read-PlRegState`). Found by a scan as a standard user on GitHub's Windows 11. No report of malware that does this to blind a scanner was found. [SPECULATION]
+
+### What changed: checks that answered wrongly
+
+- R-317. For kernel debugging, the check of the boot options read BCD element 26000010, which is `detecthal`. Kernel debugging is 260000a0. [VERIFIED: https://learn.microsoft.com/en-us/previous-versions/windows/desktop/bcd/bcdosloaderelementtypes]
+- R-318. Two values of the Microsoft baseline were compared as "at least", from the transcription, where only one value is safe. `MSB-10998` (block at first sight) passed with the feature off, and `MSB-10972` (PUA protection) passed in audit mode. [VERIFIED: https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-defender#puaprotection, and Set-MpPreference]
+- R-319. Stricter settings failed: a hardened UNC path with `RequirePrivacy=1` added, and a lockout duration of 0, which holds until an administrator unlocks the account. The recommended value would have loosened both.
+- R-320 (`PRIV-PATHACL`). A folder on the machine PATH that does not exist counted as checked. Where standard users can create it, the check now fails.
+- R-321 (`AV-DEFACTIVE`). A Defender platform that reports no running mode, with real-time protection on, is active.
+- R-322 (`NET-HOSTS`). The detail shows entries for security vendors and Microsoft first: a block list pushed them past the 30 lines shown.
+
+### What changed: window and reports
+
+- R-323. The Status and Severity columns sort by rank, not by letter. The Kind filter and the selection stay after a re-check. A scan that is stopped or fails puts back what the lists showed. A review that is waiting no longer opens behind About or Export report.
+- R-324. An export asks before it replaces a file next to the one chosen: a CSV export writes up to three.
+- R-325. An item with a finding is listed also with "Not default Windows only" ticked.
+- R-326. A report without the inventory says that it was not read; before, it read as if nothing had been found. The JSON has `inventoryRead`. Addresses found on the PC are not links in the Markdown.
+- R-327. Under Thai, Persian and Saudi Arabic settings, file names and reports gave the year as 2569, 1405 or 1448. They are now in the Gregorian calendar.
+
+### What changed: speed
+
+- R-328. Settings are compared with fewer function calls, each of which costs about 0.15 ms in Windows PowerShell 5.1. A hosts file of 100,000 lines, comments in browser settings and long text in reports are read in time that grows with their length.
+- R-329. The window builds the inventory list once per scan and hands control back every 60 ms.
+- R-330. The build runs the checks and harnesses that do not depend on each other at the same time, up to four. The command-line harness stops testing a wrong variant at the first problem, with the same combinations and the same corpus.
+
+Where a scan spends its time was measured on GitHub's Windows machines, and the largest waits were taken out:
+
+- R-331. The checks that read the list of Windows features run after the inventory. dism.exe takes 4 to 6 seconds for that list on Windows 11, 50 when it is the first call since the start of Windows, and 53 to 62 on Windows Server 2025; the first of these checks used to hold the scan for most of that. The results stay in the order of the catalog.
+- R-332. A file is looked at once per inventory: its size and date, its folder class, its streams and its signature are kept while the inventory runs, and looked up again in the next scan. The registry hives are opened once, and only the values a check asks for are read.
+- R-333. An event log that is switched off and has no file is empty and is not asked for its size. One that is switched on is always asked: Windows creates the file of 220 to 230 such logs when it is.
+- R-334. What every scan waits for starts with it: the Store packages, Quick Assist and `CiTool` in their processes, the installed updates in a second runspace, and the signatures of what processes, services and drivers run in one more thread. The step that needs an answer takes it, waits for the rest of it, or reads it itself as before when it failed. A scan that is stopped ends what is left.
+- R-335. The list of processes leaves out the tools the scan started itself, which now run beside it. They are known by the process Palisade holds open, not by name. Of their children only `conhost.exe` and `DismHost.exe` are left out, and only when signed as part of Windows.
+- R-336. PowerShell 7 loads each Windows module whose folder is on the module path without listing it first: half a second at the start.
+
+### Decided
+
+- **An independent reading of the finished change** found five faults in it, all fixed before release, each with a test. The worst: without elevation, one key that denies reading (R-268) left 14 checks unanswered instead of two.
+- **Only `ms-settings:` links that the account redefines are refused.** The default apps of the user (UserChoice) are not checked: they are signed by Windows, and refusing them would break normal PCs.
+- **A folder too large for streams is a line in the log, not an unanswered check.** A Temp folder with thousands of files is common.
+- **Not found, on record:** short 8.3 names, paths relative to an earlier `cd`, a `:$DATA` suffix, and mapped drives, which are opened like local ones. No report of an attack through an IFEO filter was found; the entry is read because Windows honours it. [SPECULATION]
+- **The list of dism.exe stays, instead of one call for each feature.** Nine calls took 2.6 to 6.7 seconds, the list 3.7 to 6.1 on Windows 11, where it is now ready before it is needed. `Recall` is also answered differently: the list does not show it, `/Get-FeatureInfo` says "Disabled with Payload Removed". `Win32_OptionalFeature` is quick (0.7 to 2 seconds) but does not know a change that waits for a restart.
+- **The detection patterns are not compiled.** `RegexOptions.Compiled` made a scan slower in Windows PowerShell 5.1 and no faster in PowerShell 7.
+- The culture is still switched to invariant only for Turkish and Azerbaijani; for calendars other than the Gregorian one only the date format changes.
+
+### Checked
+
+**On GitHub's Windows machines, not yet on the two test PCs.** This release was written on Linux with PowerShell 7.4.6. `.github/workflows/windows.yml`, added with it, runs it on Windows Server 2025 (build 26100, x64) and Windows 11 Enterprise (build 26200, ARM64), each in Windows PowerShell 5.1 and PowerShell 7.6.11, elevated and as a standard user while somebody else is signed in. What is left for the test PCs before a merge: Windows 10, Windows 11 on x64, a standard user at the console, and the window as a person uses it.
+
+- A full scan of 1.31.0 and one of 1.32.0, in all four combinations: the same status for each of the 634 checks and the same findings.
+- The same two scans as a standard user: before R-337 the same answers, with 23 checks unanswered on Windows 11. After it 13 are, and 8 on Windows Server. The 10 and 11 answered again belong to the Persistence part, which lists 9 and 13 findings that 1.31.0 did not show there. Such a scan takes from 3 seconds less to 13 seconds more than one of 1.31.0, which gave up on these parts (seven comparisons of single scans).
+- The data folder where somebody else left a link, a Startup folder that is a link to `System32`, and the installer (over 1.31.0, from the installed folder, with a file open, to a link, and the uninstaller), in all four: as described above.
+- The time of a full scan, 1.31.0 against 1.32.0, in turn on the same machine, the median of three with the files already in the cache. On Windows 11: 37.7 and 26.9 seconds in Windows PowerShell 5.1, and 36.8 and 28.0 in PowerShell 7. On Windows Server 2025, where `dism.exe` alone takes nearly a minute: 112.1 and 68.4, and 78.9 and 65.6. Only times of one job are compared: these machines differ by a factor of two from one run to the next. These scans verified files in three threads; with one, as released, they take as long or up to a second less.
+- The same held to two of the four processors of Windows 11: 38.3 and 28.4 seconds in Windows PowerShell 5.1, and 39.8 and 33.1 in PowerShell 7. With three threads 29.4 and 33.7. On Windows Server 2025 in Windows PowerShell 5.1: 119.1 and 70.3, with three threads 71.6.
+- The same with the reports in every format, one run each, as the workflow measures it: 96 and 65 seconds on Windows 11 and 129 and 75 on Windows Server in Windows PowerShell 5.1, 44 and 35 and 81 and 64 in PowerShell 7.
+- The fifteen Pester suites, on both: 7,300 passed, 0 failed, 2 skipped in PowerShell 7.6.11, and 7,296 passed, 0 failed, 6 skipped in Windows PowerShell 5.1. Those skipped are for the other PowerShell or need a run without elevation. As a standard user, all but `tests/Combinations.Tests.ps1`: 4,663 passed, 0 failed, 4 skipped in PowerShell 7.6.11, and 4,659, 0 and 8 in Windows PowerShell 5.1.
+
+On Linux:
+
+- `tools/build.py`: exit 0, 634 checks, 726 functions and 0 findings from every check and harness. The two builds have the same syntax tree (711,694 nodes); doccheck 0 findings. It took 5 minutes 16 seconds with the suites running beside it, and 8 minutes 45 seconds before the change on the same machine.
+- `tests/combo_harness.py`: 408,000 combinations, 292,496 round trips, 0 problems.
+- The fifteen Pester suites in PowerShell 7.4.6 on Linux: 6,782 passed, 82 failed, 438 skipped. Each of the 82 also fails on 1.31.0 there, where 83 do: they call cmdlets and folders only Windows has (`Get-CimInstance`, `Get-HotFix`, `Get-NetFirewallProfile`). 289 of the skipped ones replay the startup locations, which needs Windows.
+- New tests: 133 in `tests/Regression.Tests.ps1`, 65 in `tests/Speed.Tests.ps1`, three of them for Windows only, 38 in `tests/Protection.Tests.ps1`, one of them for Windows only, and 11 for R-337 in `tests/Hiding.Tests.ps1`, five of them for Windows only. For the work on speed, 22 wrong versions of the code were each caught by `tests/Speed.Tests.ps1`.
+- PSScriptAnalyzer 1.24.0: no kind of warning that 1.31.0 does not have.
+
 ## 1.31.0: a password required on every local account, and another antivirus in place of Defender
 
 Asked for: two follow-ups to the same security risk register as 1.30.0. On the PC it describes, another antivirus had replaced Microsoft Defender, and the register noted that nothing did behavior-based blocking any more; a scan showed every Defender check as N/A and said no more. And `ACCT-PWREQ` failed on the Windows 11 test PC with no way to fix it from Palisade.

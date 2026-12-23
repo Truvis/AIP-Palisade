@@ -195,25 +195,44 @@ def run_mode(given):
     return mode, ignored, err, uses
 
 
+# The parameters that select each mode; those of Change depend on what else is given (check_run_mode).
+MODE_SELECTOR = {'About': {'About'}, 'ListChecks': {'ListChecks'}, 'List': {'ListProfiles', 'ListToggles'}, 'Snapshot': {'Snapshot', 'CompareTo'},
+                 'Journal': {'Journal', 'ExportJournal'}, 'SaveProfile': {'SaveProfile'}, 'Inventory': {'ListInventory'},
+                 'Change': set(), 'Headless': {'NoGui'}, 'Gui': set()}
+
+
+class Tag:
+    """The parameters of one case as text, made only when a problem is written: most of the millions have none."""
+
+    def __init__(self, given):
+        self.given = given
+
+    def __str__(self):
+        return ','.join(sorted(self.given))
+
+    def __add__(self, more):
+        return str(self) + more
+
+
 def check_run_mode(P, port, given):
     mode, ignored, err, uses = port(given)
-    used = {g for g in given if g in uses}
-    tag = ','.join(sorted(given))
-    if used & set(ignored) or used | set(ignored) != set(given):
+    used = given.intersection(uses)
+    left = set(ignored)
+    tag = Tag(given)
+    if not used.isdisjoint(left) or used | left != given:
         P.add('C1', tag + ': given parameters not partitioned into used and ignored')
     srcs = [s for s in CHANGE_SOURCES if s in given]
     if 'Check' in given and 'NoGui' not in given and 'SaveProfile' not in given:
         srcs.append('Check')
-    selector = {'About': {'About'}, 'ListChecks': {'ListChecks'}, 'List': {'ListProfiles', 'ListToggles'}, 'Snapshot': {'Snapshot', 'CompareTo'},
-                'Journal': {'Journal', 'ExportJournal'}, 'SaveProfile': {'SaveProfile'}, 'Inventory': {'ListInventory'},
-                'Change': set(srcs), 'Headless': {'NoGui'}, 'Gui': set()}
-    if mode not in selector:
+    if mode not in MODE_SELECTOR:
         P.add('C2', tag + ': unknown mode ' + str(mode))
         return mode, err
-    if mode != 'Gui' and not (selector[mode] & given):
+    if mode != 'Gui' and not (srcs if mode == 'Change' else MODE_SELECTOR[mode] & given):
         P.add('C2', '%s: mode %s chosen without its selector' % (tag, mode))
-    for higher in PRECEDENCE[:PRECEDENCE.index(mode)]:
-        if selector[higher] & given:
+    for higher in PRECEDENCE:
+        if higher == mode:
+            break
+        if srcs if higher == 'Change' else not given.isdisjoint(MODE_SELECTOR[higher]):
             P.add('C2', '%s: mode %s chosen although %s outranks it' % (tag, mode, higher))
     want_err = (mode == 'Change' and len(srcs) > 1) or (mode == 'SaveProfile' and 'Check' not in given)
     if bool(err) != want_err:
@@ -1039,11 +1058,15 @@ def check_profiles(P, catalog, cases, validate=None, resolve=None):
 PARTS = ('run', 'given', 'main', 'tick', 'journal', 'specs', 'caps', 'profiles', 'tail')
 
 
-def suite(P, port, catalog, profile_cases, full=True, parts=PARTS):
+def suite(P, port, catalog, profile_cases, full=True, parts=PARTS, first=False):
+    """Runs the parts over a set of ports. first: for a mutant, whose first problem says that it is caught; the
+    millions of parameter sets after it would say the same again."""
     stats = {}
     if 'run' in parts:
         combos, modes = 0, {}
         for mask in range(1 << len(SELECTORS)):
+            if first and P.items:
+                break
             base = {SELECTORS[i] for i in range(len(SELECTORS)) if mask >> i & 1}
             for extra in ([None] + MODIFIERS) if full else [None, 'Apply', 'Include', 'Mode', 'Batch', 'OutputPath', 'Theme']:
                 given = set(base)
@@ -1420,7 +1443,9 @@ def main():
     ok = not P.items
 
     L = Problems()
-    suite(L, LEGACY, catalog, cases[:2000], full=False)
+    # The two share the port of the run mode, which has just been over every parameter set.
+    same = {'run'} if LEGACY['run_mode'] is FIXED['run_mode'] else set()
+    suite(L, LEGACY, catalog, cases[:2000], full=False, parts=[p for p in PARTS if p not in same])
     got = set(L.classes())
     want = set(LEGACY_EXPECT)
     if got != want:
@@ -1433,7 +1458,7 @@ def main():
     for name, port in mutants().items():
         M = Problems()
         touched = {PART_OF[k] for k in port if port[k] is not FIXED.get(k)}
-        suite(M, port, catalog, cases[:1500], full=False, parts=touched)
+        suite(M, port, catalog, cases[:1500], full=False, parts=touched, first=True)
         if M.items:
             killed += 1
         else:

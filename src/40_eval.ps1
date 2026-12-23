@@ -68,7 +68,11 @@ function Test-PlRuleUnion {
         $script:Pl.Cache[$key] = $u
     }
     if (-not $u) { return $false }
-    try { return (Get-PlRegex -Pattern $u).IsMatch($Text) }
+    try {
+        $re = $script:Pl.RegexCache[$u]
+        if ($null -eq $re) { $re = Get-PlRegex -Pattern $u }
+        return $re.IsMatch($Text)
+    }
     catch { return $true }
 }
 
@@ -327,18 +331,19 @@ function Get-PlCheckTargets {
         Leave out the copies for other people: for what describes the PC, such as a reference snapshot.
     #>
     param($Check, [switch]$NoOtherUsers)
-    $fn = [string](Get-PlField $Check 'targetsFn')
+    $fn = [string]$Check.targetsFn
     if ($fn) { return @(& $fn) }
-    $ts = @(Get-PlList (Get-PlField $Check 'targets'))
+    $ts = @(Get-PlList $Check.targets)
     if ($ts.Count -eq 0) { return $ts }
-    $users = @(Get-PlList (Get-PlField $Check 'targets') | Where-Object { Test-PlUserTarget -Target $_ })
+    # A path under HKLM is no setting of a user: most settings are told without a call.
+    $users = @(foreach ($t in $ts) { if (-not ([string]$t.path).StartsWith('HKLM\', [StringComparison]::Ordinal) -and (Test-PlUserTarget -Target $t)) { $t } })
     if ($users.Count -eq 0) { return $ts }
     $others = @()
     if (-not $NoOtherUsers) { $others = @(Get-PlOtherUserSids) }
     # 1.28.0: run as a service account with nobody at the console, HKCU is that account's hive; its per-user
     # settings are neither judged nor changed (Test-PlNoUser).
     $noUser = Test-PlNoUser
-    $out = New-Object System.Collections.Generic.List[object]
+    $out = [System.Collections.Generic.List[object]]::new()
     foreach ($t in $ts) { if (-not $noUser -or -not (Test-PlUserTarget -Target $t)) { $out.Add($t) } }
     foreach ($sid in $others) { foreach ($t in $users) { $out.Add((New-PlUserTargetCopy -Target $t -Sid $sid)) } }
     return $out.ToArray()
@@ -358,7 +363,7 @@ function Join-PlTip {
         The catalog advice to read before applying (impactNote); left out when it repeats the side effects.
     #>
     param([string]$Does, [string]$SideEffects, [string]$Advice = '')
-    $parts = New-Object System.Collections.Generic.List[string]
+    $parts = [System.Collections.Generic.List[string]]::new()
     if ($Does) { $parts.Add('What it does: ' + $Does) }
     if ($SideEffects) { $parts.Add('Side effects: ' + $SideEffects) }
     if ($Advice -and $Advice -ne $SideEffects) { $parts.Add('Before you apply: ' + $Advice) }
@@ -398,8 +403,11 @@ function New-PlResult {
     $f = $Fields
     if ($null -eq $f) { $f = Get-PlFieldMap $Check }
     $cat = [string]$f['cat']
-    $attack = @(Get-PlList $f['attack'])
-    $profiles = @(Get-PlList $f['profiles'])
+    # Lists as Get-PlList gives them, without a call for each of the four.
+    $attack = @(); if ($null -ne $f['attack']) { $attack = @($f['attack']) }
+    $profiles = @(); if ($null -ne $f['profiles']) { $profiles = @($f['profiles']) }
+    $effRefs = @(); if ($null -ne $f['effRefs']) { $effRefs = @($f['effRefs']) }
+    $refs = @(); if ($null -ne $f['refs']) { $refs = @($f['refs']) }
     $advice = ''
     if (-not [bool]$f['quietNote']) { $advice = [string]$f['impactNote'] }
     return [pscustomobject]@{
@@ -420,7 +428,7 @@ function New-PlResult {
         Does         = [string]$f['does']
         SideEffects  = [string]$f['effects']
         EffBasis     = [string]$f['effBasis']
-        EffRefs      = @(Get-PlList $f['effRefs'])
+        EffRefs      = $effRefs
         Advice       = $advice
         Tip          = (Join-PlTip -Does ([string]$f['does']) -SideEffects ([string]$f['effects']) -Advice $advice)
         Reboot       = [bool]$f['reboot']
@@ -431,7 +439,7 @@ function New-PlResult {
         Risk         = [string]$f['risk']
         Detail       = ''
         Basis        = [string]$f['basis']
-        Refs         = @(Get-PlList $f['refs'])
+        Refs         = $refs
         Targets      = @()
         CanHarden    = $false
         CanDefault   = $false
@@ -501,12 +509,12 @@ function Invoke-PlCheck {
         else {
             $targets = @(Get-PlCheckTargets -Check $Check)
             if ($targets.Count -eq 0) { Set-PlResultStatus $res 'N/A'; $res.Current = 'No applicable targets on this system'; return $res }
-            $rows = New-Object System.Collections.Generic.List[object]
+            $rows = [System.Collections.Generic.List[object]]::new()
             $worst = 'Pass'
             $changed = $false; $unknown = $false
             $passCount = 0
             # Why a target fails on this release when its rule for the release says so (recRules why).
-            $relNotes = New-Object System.Collections.Generic.List[string]
+            $relNotes = [System.Collections.Generic.List[string]]::new()
             # Whether every setting that does not pass is simply not set (runtimeDefault below).
             $unset = $true
             foreach ($t in $targets) {
@@ -576,7 +584,7 @@ function Invoke-PlCheck {
                 if ($row.DefaultState -eq 'Changed') { $changed = $true }
                 if ($row.DefaultState -eq 'Unknown') { $unknown = $true }
                 if ($row.Status -eq 'Pass') { $passCount++ }
-                if ((Get-PlStatusRank $row.Status) -lt (Get-PlStatusRank $worst)) { $worst = $row.Status }
+                if ([string]$row.Status -ne $worst -and (Get-PlStatusRank $row.Status) -lt (Get-PlStatusRank $worst)) { $worst = $row.Status }
                 $rows.Add($row)
             }
             $res.Targets = $rows.ToArray()
@@ -584,7 +592,8 @@ function Invoke-PlCheck {
             if ($rows.Count -eq 1) { $res.Current = $rows[0].Current }
             else { $res.Current = ('{0} of {1} settings compliant' -f $passCount, $rows.Count) }
             if ($changed) { $res.DefaultState = 'Changed' } elseif ($unknown) { $res.DefaultState = 'Unknown' } else { $res.DefaultState = 'Default' }
-            $res.Detail = (($rows | ForEach-Object { '[{0}] {1}: {2}' -f $_.Status, $_.Location, $_.Current }) -join "`r`n")
+            $lines = foreach ($x in $rows) { '[{0}] {1}: {2}' -f $x.Status, $x.Location, $x.Current }
+            $res.Detail = ($lines -join "`r`n")
             if ($relNotes.Count -gt 0) { $res.Detail = $res.Detail + "`r`n" + ($relNotes -join "`r`n") }
         }
         $rtFn = [string]$cf['runtimeFn']
@@ -743,7 +752,7 @@ function Get-PlEsuEvidence {
     #>
     param($Release, [switch]$Ltsc)
     $os = Get-PlOsInfo
-    $notes = New-Object System.Collections.Generic.List[string]
+    $notes = [System.Collections.Generic.List[string]]::new()
     $res = @{ Updates = $false; Enrolled = $false; Eligible = $false; End = $null; Notes = $notes }
     $inv = [Globalization.CultureInfo]::InvariantCulture
     $col = 'EsuAfterUbr'
@@ -759,7 +768,7 @@ function Get-PlEsuEvidence {
         else { $notes.Add(('Revision {0}.{1} is older than {0}.{2}, the last update for devices without ESU; no ESU update is installed.' -f $os.Build, $os.Ubr, $after)) }
     }
     $years = @(([string]$Release['EsuYears']).Split(',') | Where-Object { $_ })
-    $ends = New-Object System.Collections.Generic.List[datetime]
+    $ends = [System.Collections.Generic.List[datetime]]::new()
     try {
         # Filtered on the Windows application and an installed key: the unfiltered class takes seconds to list.
         $lic = @(Get-CimInstance -ClassName SoftwareLicensingProduct -Filter "ApplicationID = '55c92734-d682-4d71-983e-d6ec3f16059f' AND PartialProductKey IS NOT NULL" -OperationTimeoutSec $script:PlCimTimeoutSec -ErrorAction Stop)
@@ -838,6 +847,39 @@ function Get-PlLastCumulativeUpdate {
     return $best
 }
 
+function Start-PlHotFixAhead {
+    <#
+    .SYNOPSIS
+        Starts reading the installed updates in a second runspace, for Get-PlHotFixes later in the scan: Windows
+        takes a second to list them.
+    #>
+    $ps = $null
+    try {
+        $ps = [powershell]::Create()
+        [void]$ps.AddScript('Get-HotFix -ErrorAction Stop | ForEach-Object { [pscustomobject]@{ HotFixID = $_.HotFixID; InstalledOn = $_.InstalledOn; Description = $_.Description } }')
+        $script:Pl.Cache['AheadHotFix'] = @{ PS = $ps; Handle = $ps.BeginInvoke() }
+    }
+    catch { if ($null -ne $ps) { $ps.Dispose() } }
+}
+
+function Get-PlHotFixes {
+    <#
+    .SYNOPSIS
+        Returns the installed updates of Get-HotFix: HotFixID, InstalledOn and Description.
+    .DESCRIPTION
+        From the read that the scan started (Start-PlHotFixAhead) when there is one, else, or when that failed,
+        from Get-HotFix here, whose error the caller handles.
+    #>
+    $run = $script:Pl.Cache['AheadHotFix']
+    if ($null -ne $run) {
+        $script:Pl.Cache.Remove('AheadHotFix')
+        try { return @($run.PS.EndInvoke($run.Handle)) }
+        catch { Write-PlLog ('The updates could not be read ahead, so they are read again: ' + $_.Exception.Message) }
+        finally { $run.PS.Dispose() }
+    }
+    return @(Get-HotFix -ErrorAction Stop)
+}
+
 function Test-PlPatchRecency {
     <#
     .SYNOPSIS
@@ -851,7 +893,7 @@ function Test-PlPatchRecency {
     $lcu = $null
     try { $lcu = Get-PlLastCumulativeUpdate } catch { $lcu = $null }
     $hf = @()
-    try { $hf = @(Get-HotFix -ErrorAction Stop | Where-Object { $null -ne $_.InstalledOn } | Sort-Object -Property InstalledOn -Descending) }
+    try { $hf = @(Get-PlHotFixes | Where-Object { $null -ne $_.InstalledOn } | Sort-Object -Property InstalledOn -Descending) }
     catch { if ($null -eq $lcu) { throw } }
     $lines = @($hf | Select-Object -First 8 | ForEach-Object { '{0}  {1:yyyy-MM-dd}  {2}' -f $_.HotFixID, [datetime]$_.InstalledOn, $_.Description })
     if ($null -ne $lcu) {
@@ -885,7 +927,7 @@ function Test-PlPendingReboot {
         The inventory collected by this scan, or $null when the scan skipped it.
     #>
     param($Check, $Inventory)
-    $why = New-Object System.Collections.Generic.List[string]
+    $why = [System.Collections.Generic.List[string]]::new()
     if (Test-PlRegKey 'HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\RebootPending') { $why.Add('Component servicing') }
     if (Test-PlRegKey 'HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\RebootRequired') { $why.Add('Windows Update') }
     if ($null -ne (Get-PlRegValue -Path 'HKLM\SYSTEM\CurrentControlSet\Control\Session Manager' -Name 'PendingFileRenameOperations')) { $why.Add('Pending file rename operations') }
@@ -906,7 +948,7 @@ function Test-PlAvProducts {
     try { $prods = @(Get-CimInstance -Namespace 'root/SecurityCenter2' -ClassName 'AntiVirusProduct' -OperationTimeoutSec $script:PlCimTimeoutSec -ErrorAction Stop) }
     catch { return (New-PlEval 'Info' 'Security Center is not available (server SKU or service stopped)') }
     if ($prods.Count -eq 0) { return (New-PlEval 'Fail' 'No antivirus product is registered with Security Center') }
-    $lines = New-Object System.Collections.Generic.List[string]
+    $lines = [System.Collections.Generic.List[string]]::new()
     $good = $false; $on = $false
     foreach ($p in $prods) {
         $hex = '{0:X6}' -f [int]$p.productState
@@ -942,17 +984,24 @@ function Test-PlDefenderActive {
     param($Check, $Inventory)
     try { $prods = @(Get-CimInstance -Namespace 'root/SecurityCenter2' -ClassName 'AntiVirusProduct' -OperationTimeoutSec $script:PlCimTimeoutSec -ErrorAction Stop) }
     catch { return (New-PlEval 'Info' 'Security Center is not available (server SKU or service stopped), so the active antivirus cannot be read') }
-    $others = New-Object System.Collections.Generic.List[string]
+    $others = [System.Collections.Generic.List[string]]::new()
     foreach ($p in $prods) {
         $dn = [string]$p.displayName
         if ($dn -match '(?i)windows defender|microsoft defender') { continue }
         $hex = '{0:X6}' -f [int]$p.productState
         if ($hex.Substring(2, 2) -eq '10' -or $hex.Substring(2, 2) -eq '11') { $others.Add((ConvertTo-PlVisibleText -Text $dn)) }
     }
-    $mode = ''; $modeErr = ''
-    try { $mode = [string](Get-PlMpStatus).AMRunningMode } catch { $modeErr = $_.Exception.Message }
-    if ($mode -eq 'Normal') {
+    $mode = ''; $modeErr = ''; $runs = $false
+    try {
+        $st = Get-PlMpStatus
+        $mode = [string]$st.AMRunningMode
+        # A Defender platform that does not report a running mode still says whether it protects now (1.32.0).
+        $runs = (-not $mode -and $true -eq $st.AntivirusEnabled -and $true -eq $st.RealTimeProtectionEnabled)
+    }
+    catch { $modeErr = $_.Exception.Message }
+    if ($mode -eq 'Normal' -or $runs) {
         $cur = 'Microsoft Defender Antivirus is active (running mode Normal)'
+        if ($runs) { $cur = 'Microsoft Defender Antivirus is active (it reports real-time protection on, and no running mode)' }
         if ($others.Count -gt 0) { $cur += '; also registered as on: ' + ($others -join ', ') }
         return (New-PlEval 'Pass' $cur)
     }
@@ -1038,7 +1087,7 @@ function Test-PlDefenderExclusions {
     param($Check, $Inventory)
     $p = Get-PlMpPreference
     $rules = Get-PlRules
-    $found = New-Object System.Collections.Generic.List[string]
+    $found = [System.Collections.Generic.List[string]]::new()
     $high = $false
     $riskyExt = @('exe', 'dll', 'ps1', 'psm1', 'bat', 'cmd', 'vbs', 'vbe', 'js', 'jse', 'hta', 'scr', 'msi', 'lnk', 'iso', 'img', 'zip', 'rar', '7z', 'wsf', 'sys')
     # 1.21.0: the exclusions of attack surface reduction (all rules, and per rule), the programs allowed through
@@ -1091,7 +1140,7 @@ function Test-PlThreatActions {
     $p = Get-PlMpPreference
     $names = @{ 1 = 'Clean'; 2 = 'Quarantine'; 3 = 'Remove'; 6 = 'Allow'; 8 = 'UserDefined'; 9 = 'NoAction'; 10 = 'Block'; 11 = 'None' }
     $through = @(6, 9, 11)
-    $lines = New-Object System.Collections.Generic.List[string]
+    $lines = [System.Collections.Generic.List[string]]::new()
     $fail = 0
     $review = 0
     foreach ($sev in @('Low', 'Moderate', 'High', 'Severe', 'Unknown')) {
@@ -1140,7 +1189,7 @@ function Test-PlSecurityServices {
     $conf = @(Get-PlList $dg.SecurityServicesConfigured | ForEach-Object { [int]$_ } | Where-Object { $names.ContainsKey($_) } | Sort-Object -Unique)
     $run = @(Get-PlList $dg.SecurityServicesRunning | ForEach-Object { [int]$_ })
     if ($conf.Count -eq 0) { return (New-PlEval 'Pass' 'None configured' '' 'Default') }
-    $lines = New-Object System.Collections.Generic.List[string]
+    $lines = [System.Collections.Generic.List[string]]::new()
     $off = 0
     foreach ($c in $conf) {
         if ($run -contains $c) { $lines.Add(('Running: {0}' -f $names[$c])) }
@@ -1166,7 +1215,7 @@ function Test-PlAmsiProviders {
     param($Check, $Inventory)
     $subs = @(Get-PlRegSubKeyNames -Path 'HKLM\SOFTWARE\Microsoft\AMSI\Providers')
     if ($subs.Count -eq 0) { return (New-PlEval 'Fail' 'No AMSI providers registered' 'Scripts and macros run without being scanned. A broken antivirus install or tampering removes the provider; reinstalling or repairing the antivirus registers it again.') }
-    $lines = New-Object System.Collections.Generic.List[string]
+    $lines = [System.Collections.Generic.List[string]]::new()
     $there = 0
     foreach ($c in $subs) {
         $n = [string](Get-PlRegValue -Path ('HKLM\SOFTWARE\Classes\CLSID\' + $c) -Name '' -Default '')
@@ -1199,7 +1248,8 @@ function ConvertFrom-PlHosts {
         if (-not $line) { continue }
         $parts = @($line -split '\s+')
         if ($parts.Count -lt 2) { continue }
-        [pscustomobject]@{ Address = $parts[0]; Names = @($parts | Select-Object -Skip 1); Line = $raw.Trim() }
+        # A slice, not Select-Object: a block list has 100,000 lines, and a pipeline for each took seconds.
+        [pscustomobject]@{ Address = $parts[0]; Names = @($parts[1..($parts.Count - 1)]); Line = $raw.Trim() }
     }
 }
 
@@ -1208,11 +1258,11 @@ function Get-PlHostsEntries {
     .SYNOPSIS
         Reads the active entries of the hosts file.
     #>
-    $path = Join-Path $env:SystemRoot 'System32\drivers\etc\hosts'
+    $path = Get-PlSystemTool 'drivers\etc\hosts'
     if (-not (Test-Path -LiteralPath $path)) { return }
     $entries = @(ConvertFrom-PlHosts -Lines @(Get-Content -LiteralPath $path -ErrorAction Stop))
     foreach ($e in $entries) {
-        $isLocal = (($e.Address -eq '127.0.0.1' -or $e.Address -eq '::1') -and (@($e.Names) -join ' ') -match '^(?i:localhost)$')
+        $isLocal = (($e.Address -eq '127.0.0.1' -or $e.Address -eq '::1') -and $e.Names.Count -eq 1 -and $e.Names[0] -eq 'localhost')
         if (-not $isLocal) { $e }
     }
 }
@@ -1221,6 +1271,9 @@ function Test-PlHostsFile {
     <#
     .SYNOPSIS
         Evaluates hosts file entries against the redirect rules.
+    .DESCRIPTION
+        The entries that redirect a security or Microsoft name come first in the detail, which shows 30 lines: a
+        block list of thousands of names would push the one line that matters off the end (1.32.0).
     .PARAMETER Check
         The catalog check, as parsed from the embedded catalog JSON.
     .PARAMETER Inventory
@@ -1230,8 +1283,26 @@ function Test-PlHostsFile {
     $rules = Get-PlRules
     $entries = @(Get-PlHostsEntries)
     if ($entries.Count -eq 0) { return (New-PlEval 'Pass' 'No active entries' '' 'Default') }
-    $vendor = @($entries | Where-Object { Test-PlRegex -Text (@($_.Names) -join ' ') -Pattern $rules.hostsVendorRe })
-    $detail = ($entries | Select-Object -First 30 | ForEach-Object { $_.Line }) -join "`r`n"
+    # The pattern is built once, not looked up per line. A name that runs into the match timeout is reported with the
+    # matches: ordinary names never do.
+    $re = Get-PlRegex -Pattern ([string]$rules.hostsVendorRe)
+    $vendor = [System.Collections.Generic.List[object]]::new()
+    $rest = [System.Collections.Generic.List[object]]::new()
+    foreach ($e in $entries) {
+        $hit = $false
+        try { $hit = $re.IsMatch($e.Names -join ' ') }
+        catch {
+            if ($_.Exception.GetBaseException() -isnot [System.Text.RegularExpressions.RegexMatchTimeoutException]) { throw }
+            $script:Pl.RegexTimeouts = 1 + [int]$script:Pl.RegexTimeouts
+            $hit = $true
+        }
+        if ($hit) { $vendor.Add($e) } else { $rest.Add($e) }
+    }
+    $show = [System.Collections.Generic.List[string]]::new()
+    foreach ($e in $vendor) { if ($show.Count -lt 30) { $show.Add([string]$e.Line) } }
+    foreach ($e in $rest) { if ($show.Count -ge 30) { break }; $show.Add([string]$e.Line) }
+    if ($entries.Count -gt $show.Count) { $show.Add(('... and {0:N0} more' -f ($entries.Count - $show.Count))) }
+    $detail = $show -join "`r`n"
     if ($vendor.Count -gt 0) { return (New-PlEval 'Fail' ('{0} entries; {1} redirect security/Microsoft domains' -f $entries.Count, $vendor.Count) $detail 'Changed') }
     return (New-PlEval 'Warn' ('{0} active entries (review)' -f $entries.Count) $detail 'Changed')
 }
@@ -1247,7 +1318,7 @@ function Test-PlProxy {
     #>
     param($Check, $Inventory)
     $is = 'HKCU\Software\Microsoft\Windows\CurrentVersion\Internet Settings'
-    $lines = New-Object System.Collections.Generic.List[string]
+    $lines = [System.Collections.Generic.List[string]]::new()
     $en = [int](Get-PlRegValue -Path $is -Name 'ProxyEnable' -Default 0)
     $srv = [string](Get-PlRegValue -Path $is -Name 'ProxyServer' -Default '')
     $pac = [string](Get-PlRegValue -Path $is -Name 'AutoConfigURL' -Default '')
@@ -1392,14 +1463,14 @@ function Get-PlAmtListeners {
         the endpoints cannot be read.
     #>
     return (Get-PlCachedValue -Key 'AmtListeners' -Fetch {
-            $found = New-Object System.Collections.Generic.List[object]
+            $found = [System.Collections.Generic.List[object]]::new()
             foreach ($ep in @(Get-NetTCPConnection -State Listen -ErrorAction Stop)) {
                 if ($script:PlAmtPorts -contains [int]$ep.LocalPort) { $found.Add([pscustomobject]@{ Proto = 'TCP'; Port = [int]$ep.LocalPort; ProcId = [int]$ep.OwningProcess; Address = [string]$ep.LocalAddress }) }
             }
             foreach ($ep in @(Get-NetUDPEndpoint -ErrorAction Stop)) {
                 if ($script:PlAmtPorts -contains [int]$ep.LocalPort) { $found.Add([pscustomobject]@{ Proto = 'UDP'; Port = [int]$ep.LocalPort; ProcId = [int]$ep.OwningProcess; Address = [string]$ep.LocalAddress }) }
             }
-            $lines = New-Object System.Collections.Generic.List[string]
+            $lines = [System.Collections.Generic.List[string]]::new()
             foreach ($g in @($found | Group-Object -Property Port, Proto, ProcId | Sort-Object -Property { [int]$_.Group[0].Port }, { [string]$_.Group[0].Proto })) {
                 $first = $g.Group[0]
                 $addrs = @($g.Group | ForEach-Object { [string]$_.Address } | Select-Object -Unique)
@@ -1618,7 +1689,7 @@ function Test-PlUserRights {
     $rules = Get-PlRules
     $pr = (Get-PlSecPolTable)['Privilege Rights']
     if ($null -eq $pr) { $pr = (New-PlMap) }
-    $findings = New-Object System.Collections.Generic.List[string]
+    $findings = [System.Collections.Generic.List[string]]::new()
     $critical = $false
     foreach ($prop in $rules.privExpected.PSObject.Properties) {
         $priv = $prop.Name
@@ -1748,7 +1819,7 @@ function Get-PlPwReqTargets {
         profile can set the flag on each account with a journal entry of its own, and a restore can clear it
         again. The account name is carried for the label only: the RID is what is matched and written.
     #>
-    $out = New-Object System.Collections.Generic.List[object]
+    $out = [System.Collections.Generic.List[object]]::new()
     foreach ($u in @(Get-PlLocalUserTable)) {
         if ([bool]$u.Disabled) { continue }
         $rid = 0
@@ -1863,7 +1934,12 @@ function Test-PlUserWritableCore {
 function Test-PlPathAcl {
     <#
     .SYNOPSIS
-        Evaluates whether folders on the system PATH are writable by standard users.
+        Evaluates whether folders on the system PATH are writable by standard users, or could be made by them.
+    .DESCRIPTION
+        An entry whose folder does not exist is searched as soon as somebody makes the folder. Under C:\ every
+        signed-in user may make one, so the entry an uninstalled program left behind (C:\OldTool\bin) gives a
+        standard user a folder of their own in the search order of privileged programs. Since 1.32.0 such an entry
+        fails the check; before, it was counted among the folders checked.
     .PARAMETER Check
         The catalog check, as parsed from the embedded catalog JSON.
     .PARAMETER Inventory
@@ -1876,9 +1952,46 @@ function Test-PlPathAcl {
     # Distinct by character, not by the rules of a language: a folder whose name differs from another only in a
     # character without weight is a folder of its own, and has to be looked at too.
     $dirs = Get-PlUniqueStrings @($raw -split ';' | ForEach-Object { $entry = ([string]$_).Trim().Trim('"').Trim(); (Expand-PlEnv $entry).TrimEnd('\') } | Where-Object { $_ })
-    $bad = @($dirs | Where-Object { (Test-PlOnDisk -Path $_ -Container) -and (Test-PlUserWritable -Path $_ -Directory) })
-    if ($bad.Count -eq 0) { return (New-PlEval 'Pass' ('{0} machine PATH folders checked; none user-writable' -f $dirs.Count)) }
-    return (New-PlEval 'Fail' ('{0} user-writable folder(s) in the machine PATH' -f $bad.Count) ($bad -join "`r`n") 'Changed')
+    $bad = [System.Collections.Generic.List[string]]::new()
+    $make = [System.Collections.Generic.List[string]]::new()
+    $gone = [System.Collections.Generic.List[string]]::new()
+    foreach ($d in $dirs) {
+        if (Test-PlOnDisk -Path $d -Container) { if (Test-PlUserWritable -Path $d -Directory) { $bad.Add($d) }; continue }
+        $up = Get-PlNearestFolder -Path $d
+        # Without -Directory the test counts the right to create folders too, which is what is needed here.
+        if ($up -and (Test-PlUserWritable -Path $up)) { $make.Add($d + '  (does not exist; standard users can create it in ' + $up + ')') }
+        else { $gone.Add($d + '  (does not exist)') }
+    }
+    $lines = @($bad) + @($make) + @($gone)
+    if ($bad.Count -eq 0 -and $make.Count -eq 0) {
+        $cur = '{0} machine PATH folders checked; none user-writable' -f ($dirs.Count - $gone.Count)
+        if ($gone.Count -gt 0) { $cur += '; {0} more do not exist' -f $gone.Count }
+        return (New-PlEval 'Pass' $cur ($lines -join "`r`n"))
+    }
+    $what = [System.Collections.Generic.List[string]]::new()
+    if ($bad.Count -gt 0) { $what.Add('{0} user-writable folder(s) in the machine PATH' -f $bad.Count) }
+    if ($make.Count -gt 0) { $what.Add('{0} missing PATH folder(s) that standard users can create' -f $make.Count) }
+    return (New-PlEval 'Fail' ($what -join '; ') ($lines -join "`r`n") 'Changed')
+}
+
+function Get-PlNearestFolder {
+    <#
+    .SYNOPSIS
+        Returns the closest folder above a path that exists, or an empty text when there is none on a local drive.
+    .PARAMETER Path
+        Full path of a folder that does not exist.
+    #>
+    param([string]$Path)
+    if (-not (Test-PlPathChars -Path $Path) -or $Path -notmatch '^[A-Za-z]:\\') { return '' }
+    $at = $Path.TrimEnd('\')
+    while ($true) {
+        $cut = $at.LastIndexOf('\', [StringComparison]::Ordinal)
+        if ($cut -lt 2) { return '' }
+        $at = $at.Substring(0, $cut)
+        if ($at.Length -eq 2) { $at += '\' }
+        if (Test-PlOnDisk -Path $at -Container) { return $at }
+        if ($at.Length -le 3) { return '' }
+    }
 }
 
 function Test-PlSysmon {
@@ -2040,7 +2153,8 @@ function Get-PlBcdElements {
         in Element: one byte, 0 or 1, for an option that is on or off, eight bytes for a number. bcdedit prints
         the same options by name, with Yes and No in the language of Windows; the numbers are the same in every
         language. The entry is the one bcdedit /enum {current} /v names by its GUID. Options the entry does not
-        set are left out of the table, as bcdedit leaves them out.
+        set are left out of the table, as bcdedit leaves them out. Kernel debugging is 260000a0
+        (KernelDebuggerEnabled); 26000010 is detecthal, which weakens nothing (read as debug before 1.32.0).
     .PARAMETER Lines
         What bcdedit /enum {current} /v wrote.
     #>
@@ -2049,7 +2163,7 @@ function Get-PlBcdElements {
     if (-not $m.Success) { return $null }
     $base = 'HKLM\BCD00000000\Objects\' + $m.Value + '\Elements'
     if (-not (Test-PlRegKey -Path $base)) { return $null }
-    $ids = [ordered]@{ '16000049' = 'testsigning'; '16000048' = 'nointegritychecks'; '26000010' = 'debug'; '16000010' = 'bootdebug'; '16000009' = 'recoveryenabled'; '250000e0' = 'bootstatuspolicy' }
+    $ids = [ordered]@{ '16000049' = 'testsigning'; '16000048' = 'nointegritychecks'; '260000a0' = 'debug'; '16000010' = 'bootdebug'; '16000009' = 'recoveryenabled'; '250000e0' = 'bootstatuspolicy' }
     $out = (New-PlMap)
     foreach ($id in $ids.Keys) {
         $v = Get-PlRegValue -Path ($base + '\' + $id) -Name 'Element'
@@ -2080,7 +2194,7 @@ function Test-PlBcd {
     param($Check, $Inventory)
     $r = Invoke-PlNative -FilePath (Get-PlSystemTool 'bcdedit.exe') -Arguments @('/enum', '{current}', '/v')
     if ($r.ExitCode -ne 0) { return (New-PlEval 'Error' ('bcdedit failed: ' + ($r.Output -join ' '))) }
-    $bad = New-Object System.Collections.Generic.List[string]
+    $bad = [System.Collections.Generic.List[string]]::new()
     $el = Get-PlBcdElements -Lines $r.Output
     if ($null -ne $el) {
         $how = 'Read by number from the boot store (HKLM\BCD00000000), the same in every language of Windows.'
@@ -2177,8 +2291,8 @@ function Test-PlAppControl {
         The inventory collected by this scan, or $null when the scan skipped it.
     #>
     param($Check, $Inventory)
-    $lines = New-Object System.Collections.Generic.List[string]
-    $more = New-Object System.Collections.Generic.List[string]
+    $lines = [System.Collections.Generic.List[string]]::new()
+    $more = [System.Collections.Generic.List[string]]::new()
     $ci = Get-PlSystemTool 'CiTool.exe'
     if (Test-Path -LiteralPath $ci) {
         $r = Invoke-PlNative -FilePath $ci -Arguments @('--list-policies', '--json')
@@ -2218,7 +2332,7 @@ function Test-PlAppControl {
         }
         catch { $lines.Add('App Control: Win32_DeviceGuard could not be read') }
         $ciDir = Join-Path ([Environment]::GetFolderPath('System')) 'CodeIntegrity'
-        $files = New-Object System.Collections.Generic.List[string]
+        $files = [System.Collections.Generic.List[string]]::new()
         if (Test-Path -LiteralPath (Join-Path $ciDir 'SiPolicy.p7b')) { $files.Add('SiPolicy.p7b') }
         $cip = @(Get-ChildItem -LiteralPath (Join-Path $ciDir 'CiPolicies\Active') -Filter '*.cip' -ErrorAction SilentlyContinue)
         if ($cip.Count -gt 0) { $files.Add(('{0} file(s) in CiPolicies\Active' -f $cip.Count)) }
@@ -2290,7 +2404,7 @@ function Test-PlBitLockerPin {
     }
     if ($v.Count -eq 0 -or [int]$v[0].ProtectionStatus -ne 1) { return (New-PlEval 'N/A' ('BitLocker protection is off on ' + $drive + ' (see DATA-BITLOCKER)')) }
     $names = @{ 1 = 'TPM'; 4 = 'TPM And PIN'; 5 = 'TPM And Startup Key'; 6 = 'TPM And PIN And Startup Key' }
-    $found = New-Object System.Collections.Generic.List[string]
+    $found = [System.Collections.Generic.List[string]]::new()
     $pin = $false
     foreach ($type in @(1, 4, 5, 6)) {
         $r = Invoke-CimMethod -InputObject $v[0] -MethodName 'GetKeyProtectors' -Arguments @{ KeyProtectorType = [uint32]$type } -OperationTimeoutSec $script:PlCimTimeoutSec -ErrorAction Stop
@@ -2356,7 +2470,7 @@ function Test-PlSpecExec {
     if ($null -eq $ov) { return (New-PlEval 'Pass' 'Not overridden (Windows default mitigations)' $detail 'Default') }
     $o = [long](ConvertTo-PlUInt32Long $ov)
     $m = [long]3; if ($null -ne $mask) { $m = [long](ConvertTo-PlUInt32Long $mask) }
-    $off = New-Object System.Collections.Generic.List[string]
+    $off = [System.Collections.Generic.List[string]]::new()
     if (($o -band $m -band 1) -ne 0) { $off.Add('CVE-2017-5715 (Spectre v2)') }
     if (($o -band $m -band 2) -ne 0) { $off.Add('CVE-2017-5754 (Meltdown)') }
     if ($off.Count -gt 0) { return (New-PlEval 'Fail' ('Disabled by registry override: ' + ($off -join ', ')) $detail 'Changed') }
@@ -2477,9 +2591,9 @@ function Test-PlLsassDumpConfig {
         The inventory collected by this scan, or $null when the scan skipped it.
     #>
     param($Check, $Inventory)
-    $fail = New-Object System.Collections.Generic.List[string]
-    $warn = New-Object System.Collections.Generic.List[string]
-    $folders = New-Object System.Collections.Generic.List[string]
+    $fail = [System.Collections.Generic.List[string]]::new()
+    $warn = [System.Collections.Generic.List[string]]::new()
+    $folders = [System.Collections.Generic.List[string]]::new()
     # Dumps of system services go to the system profile (Collecting User-Mode Dumps).
     $folders.Add((Join-Path $env:SystemRoot 'System32\config\systemprofile\AppData\Local\CrashDumps'))
     $wer = 'HKLM\SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps'
@@ -2594,8 +2708,8 @@ function Test-PlJournalDrift {
     }
     $held = 0; $notChecked = 0; $unread = 0; $untrusted = 0; $otherUser = 0; $quiet = 0
     $idx = Get-PlCatalogTargetIndex
-    $weaker = New-Object System.Collections.Generic.List[string]
-    $other = New-Object System.Collections.Generic.List[string]
+    $weaker = [System.Collections.Generic.List[string]]::new()
+    $other = [System.Collections.Generic.List[string]]::new()
     foreach ($k in @($byKey.Keys)) {
         $r = $byKey[$k]
         $e = $r.Entry
@@ -2634,7 +2748,7 @@ function Test-PlJournalDrift {
         $line = '{0} ({1}): Palisade left {2} on {3}, now {4}' -f $label, [string](Get-PlField $e 'location' ''), (Format-PlState -Target $t -State $want), $when, (Format-PlState -Target $t -State $now)
         if ($w) { $weaker.Add($line + '. Lowers protection.') } else { $other.Add($line + '.') }
     }
-    $notes = New-Object System.Collections.Generic.List[string]
+    $notes = [System.Collections.Generic.List[string]]::new()
     if (-not $j.OwnerTrusted) { $notes.Add('The journal file is not owned by Administrators or SYSTEM, so its entries were not compared.') }
     elseif (-not $j.ChainOk) { $notes.Add(('The journal fails its integrity check from line {0} on; settings whose latest entry comes after it were not compared.' -f $j.FirstBadLine)) }
     if ($untrusted -gt 0) { $notes.Add(('{0} setting(s) not compared: their latest entry fails the integrity check.' -f $untrusted)) }
@@ -2645,7 +2759,7 @@ function Test-PlJournalDrift {
     if ($elsewhere -gt 0) { $notes.Add(('{0} journal entries of other computers (or of this one under another name) left out.' -f $elsewhere)) }
     $lines = @($weaker) + @($other)
     $max = 40
-    $parts = New-Object System.Collections.Generic.List[string]
+    $parts = [System.Collections.Generic.List[string]]::new()
     if ($lines.Count -gt 0) { $parts.Add((@($lines | Select-Object -First $max) -join "`r`n")) }
     if ($lines.Count -gt $max) { $parts.Add(('... and {0} more.' -f ($lines.Count - $max))) }
     if ($notes.Count -gt 0) { $parts.Add(($notes -join "`r`n")) }
@@ -2671,7 +2785,7 @@ function Test-PlHiveAcl {
     $low = @{ 'S-1-5-32-545' = 'BUILTIN\Users'; 'S-1-5-11' = 'Authenticated Users'; 'S-1-1-0' = 'Everyone'; 'S-1-5-4' = 'INTERACTIVE' }
     # FILE_READ_DATA, GENERIC_ALL, GENERIC_READ (as unsigned values)
     $readMask = [long]1 -bor [long]268435456 -bor [long]2147483648
-    $hits = New-Object System.Collections.Generic.List[string]
+    $hits = [System.Collections.Generic.List[string]]::new()
     $cfg = Join-Path ([Environment]::GetFolderPath('System')) 'config'
     foreach ($h in @('SAM', 'SYSTEM', 'SECURITY')) {
         $f = Join-Path $cfg $h
@@ -2744,7 +2858,7 @@ function Get-PlFindingIndex {
         if ($null -eq $i) { continue }
         foreach ($f in @($i.Findings)) {
             $k = [string]$f
-            if (-not $map.ContainsKey($k)) { $map[$k] = New-Object System.Collections.Generic.List[object] }
+            if (-not $map.ContainsKey($k)) { $map[$k] = [System.Collections.Generic.List[object]]::new() }
             $map[$k].Add($i)
         }
     }

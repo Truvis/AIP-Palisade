@@ -243,7 +243,7 @@
      "Location": "HKCU\\Environment [UserInitMprLogonScript]",
      "Command": "powershell.exe -nop -w hidden -enc SQBFAFgAIAAoAE4AZQB3AC0ATwBiAGoAZQBjAHQAIABOAGUAdAAuAFcAZQBiAEMAbABpAGUAbgB0ACkA",
      "State": "",
-     "Score": 80,
+     "Score": 90,
      "Severity": "High",
      "FindingText": "PERS-ASEP",
      "ActionText": "Remove value",
@@ -1752,7 +1752,7 @@
      "Location": "HKLM\\SOFTWARE\\Microsoft\\Active Setup\\Installed Components\\{A1B2C3D4-0000-4000-8000-00000000BEEF} [StubPath]",
      "Command": "U",
      "State": "",
-     "Score": 0,
+     "Score": 10,
      "Severity": "Medium",
      "FindingText": "PERS-ASEP",
      "ActionText": "Remove value",
@@ -2148,7 +2148,7 @@
      "ActionText": "Remove value",
      "Origin": "Windows",
      "PathClass": "System",
-     "NonDefault": false,
+     "NonDefault": true,
      "Action": {
       "Path": "HKLM\\SOFTWARE\\Microsoft\\Active Setup\\Installed Components\\{A1B2C3D4-0000-4000-8000-00000000BEEF}",
       "Name": "StubPath",
@@ -2407,7 +2407,7 @@
      "ActionText": "Remove value",
      "Origin": "Windows",
      "PathClass": "System",
-     "NonDefault": false,
+     "NonDefault": true,
      "Action": {
       "Path": "HKLM\\SOFTWARE\\Microsoft\\Active Setup\\Installed Components\\{A1B2C3D4-0000-4000-8000-00000000BEEF}",
       "Name": "StubPath",
@@ -2937,7 +2937,7 @@
      "ActionText": "Remove value",
      "Origin": "Windows",
      "PathClass": "System",
-     "NonDefault": false,
+     "NonDefault": true,
      "Action": {
       "Path": "HKLM\\SOFTWARE\\Microsoft\\Active Setup\\Installed Components\\{A1B2C3D4-0000-4000-8000-00000000BEEF}",
       "Name": "StubPath",
@@ -3072,7 +3072,7 @@
      "ActionText": "Remove value",
      "Origin": "Windows",
      "PathClass": "System",
-     "NonDefault": false,
+     "NonDefault": true,
      "Action": {
       "Path": "HKLM\\SOFTWARE\\Microsoft\\Active Setup\\Installed Components\\{B2C3D4E5-0000-4000-8000-00000000F00D}",
       "Name": "StubPath",
@@ -6490,7 +6490,7 @@
      "ActionText": "Remove value",
      "Origin": "Windows",
      "PathClass": "System",
-     "NonDefault": false,
+     "NonDefault": true,
      "Action": {
       "Path": "HKCU\\Control Panel\\Desktop",
       "Name": "SCRNSAVE.EXE",
@@ -7113,7 +7113,7 @@
      "Location": "HKCU\\Software\\Microsoft\\Office test\\Special\\Perf [(default)]",
      "Command": "btecache.dll",
      "State": "",
-     "Score": 0,
+     "Score": 10,
      "Severity": "High",
      "FindingText": "PERS-ASEP",
      "ActionText": "Remove value",
@@ -9058,7 +9058,7 @@
      "ActionText": "Remove value",
      "Origin": "Windows",
      "PathClass": "System",
-     "NonDefault": false,
+     "NonDefault": true,
      "Action": {
       "Path": "HKCU\\Software\\Classes\\batfile\\shell\\open\\command",
       "Name": "",
@@ -14082,7 +14082,7 @@
      "ActionText": "",
      "Origin": "Windows",
      "PathClass": "System",
-     "NonDefault": false,
+     "NonDefault": true,
      "Action": null
     }
    ]
@@ -16244,7 +16244,7 @@
      "ActionText": "",
      "Origin": "Windows",
      "PathClass": "System",
-     "NonDefault": false,
+     "NonDefault": true,
      "Action": null
     }
    ]
@@ -17573,7 +17573,7 @@
      "ActionText": "Remove value",
      "Origin": "Windows",
      "PathClass": "System",
-     "NonDefault": false,
+     "NonDefault": true,
      "Action": {
       "Path": "HKCU\\Software\\Classes\\ms-settings\\shell\\open\\command",
       "Name": "",
@@ -17691,7 +17691,7 @@
      "Location": "HKCU\\Software\\Classes\\mscfile\\shell\\open\\command [(default)]",
      "Command": "powershell.exe -nop -w hidden -enc SQBFAFgAIAAoAE4AZQB3AC0ATwBiAGoAZQBjAHQAIABOAGUAdAAuAFcAZQBiAEMAbABpAGUAbgB0ACkA",
      "State": "",
-     "Score": 80,
+     "Score": 90,
      "Severity": "High",
      "FindingText": "PERS-ASEP",
      "ActionText": "Remove value",
@@ -24626,7 +24626,7 @@
      "Location": "HKLM\\SYSTEM\\CurrentControlSet\\Services\\Spooler [FailureCommand]",
      "Command": "customScript.cmd",
      "State": "",
-     "Score": 0,
+     "Score": 10,
      "Severity": "High",
      "FindingText": "PERS-ASEP",
      "ActionText": "",
@@ -27735,7 +27735,7 @@
      "Location": "HKCU\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Drivers32 [msacm.y]",
      "Command": "evil.acm",
      "State": "",
-     "Score": 0,
+     "Score": 10,
      "Severity": "Low",
      "FindingText": "PERS-ASEP",
      "ActionText": "",
@@ -30700,7 +30700,7 @@
      "ActionText": "",
      "Origin": "Windows",
      "PathClass": "System",
-     "NonDefault": false,
+     "NonDefault": true,
      "Action": null
     }
    ]
@@ -30944,12 +30944,12 @@
      "Location": "HKCU\\Software\\Classes\\AppX0b9ewq5xk9t9kzqzv8m1hd0prq09f1ct\\Shell\\open\\command [(default)]",
      "Command": "\"C:\\Program Files\\WindowsApps\\..\\..\\Users\\Public\\x.exe\"",
      "State": "",
-     "Score": 10,
+     "Score": 35,
      "Severity": "High",
      "FindingText": "PERS-ASEP",
      "ActionText": "",
      "Origin": "Missing",
-     "PathClass": "ProgramFiles",
+     "PathClass": "UserPublic",
      "NonDefault": true,
      "Action": null
     }
@@ -32224,7 +32224,7 @@
      "Location": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Accessibility\\ATs\\Contoso_Tint [StartExe]",
      "Command": "screentint",
      "State": "",
-     "Score": 0,
+     "Score": 10,
      "Severity": "High",
      "FindingText": "PERS-ASEP",
      "ActionText": "",
@@ -33917,6 +33917,241 @@
    "tasks": [],
    "errors": [],
    "items": []
+  }
+ ],
+ "programs": [
+  {
+   "cmd": "C:/Users/Public/evil.exe -x",
+   "expect": "C:\\Users\\Public\\evil.exe"
+  },
+  {
+   "cmd": "\"C:/Users/Public/evil.exe\" -x",
+   "expect": "C:\\Users\\Public\\evil.exe"
+  },
+  {
+   "cmd": "\\\\?\\C:\\Users\\Public\\evil.exe",
+   "expect": "C:\\Users\\Public\\evil.exe"
+  },
+  {
+   "cmd": "\"\\\\.\\C:\\Users\\Public\\evil.exe\" /s",
+   "expect": "C:\\Users\\Public\\evil.exe"
+  },
+  {
+   "cmd": "C:\\Windows\\System32\\..\\..\\Users\\Public\\evil.exe",
+   "expect": "C:\\Users\\Public\\evil.exe"
+  },
+  {
+   "cmd": "C:\\Windows\\.\\Temp\\\\evil.exe",
+   "expect": "C:\\Windows\\Temp\\evil.exe"
+  },
+  {
+   "cmd": "\\??\\UNC\\srv\\share\\evil.exe",
+   "expect": "\\\\srv\\share\\evil.exe"
+  },
+  {
+   "cmd": "//srv/share/evil.exe",
+   "expect": "\\\\srv\\share\\evil.exe"
+  },
+  {
+   "cmd": "cmd /c C:\\Users\\Public\\evil.exe",
+   "expect": "cmd"
+  },
+  {
+   "cmd": "rundll32 C:\\Users\\Public\\evil.dll,Run",
+   "expect": "rundll32"
+  },
+  {
+   "cmd": "mshta evil.hta",
+   "expect": "mshta"
+  },
+  {
+   "cmd": "C:\\Windows\\System32\\cmd /c C:\\Users\\Public\\evil.exe",
+   "expect": "C:\\Windows\\System32\\cmd.exe"
+  },
+  {
+   "cmd": "\"C:\\Windows\\System32\\cmd\" /c C:\\Users\\Public\\evil.exe",
+   "expect": "C:\\Windows\\System32\\cmd.exe"
+  },
+  {
+   "cmd": "C:\\Windows\\System32\\cmd /c echo",
+   "expect": "C:\\Windows\\System32\\cmd.exe"
+  },
+  {
+   "cmd": "C:\\Program Files\\My App\\run.exe -k \"C:\\x\\y.cfg\"",
+   "expect": "C:\\Program Files\\My App\\run.exe"
+  },
+  {
+   "cmd": "C:\\Program Files\\Foo - Bar\\a.exe",
+   "expect": "C:\\Program Files\\Foo - Bar\\a.exe"
+  },
+  {
+   "cmd": "\"C:\\Program Files\\App\\a.exe\" /x",
+   "expect": "C:\\Program Files\\App\\a.exe"
+  },
+  {
+   "cmd": "%SystemRoot%\\system32\\svchost.exe -k netsvcs",
+   "expect": "C:\\Windows\\system32\\svchost.exe"
+  },
+  {
+   "cmd": "\\SystemRoot\\System32\\drivers\\a.sys",
+   "expect": "C:\\Windows\\System32\\drivers\\a.sys"
+  },
+  {
+   "cmd": "system32\\drivers\\a.sys",
+   "expect": "C:\\Windows\\system32\\drivers\\a.sys"
+  },
+  {
+   "cmd": "evil.exe -x",
+   "expect": "evil.exe"
+  },
+  {
+   "cmd": "evil -x",
+   "expect": "evil"
+  },
+  {
+   "cmd": "",
+   "expect": ""
+  },
+  {
+   "cmd": "https://host/a.exe",
+   "expect": "https://host/a.exe"
+  }
+ ],
+ "payloads": [
+  {
+   "program": "cmd.exe",
+   "cmd": "cmd.exe /c C:\\Users\\Public\\evil.exe&calc",
+   "expect": "C:\\Users\\Public\\evil.exe"
+  },
+  {
+   "program": "cmd.exe",
+   "cmd": "cmd.exe /c (C:\\Users\\Public\\evil.exe)",
+   "expect": "C:\\Users\\Public\\evil.exe"
+  },
+  {
+   "program": "cmd.exe",
+   "cmd": "cmd.exe /c C:\\Users\\Public\\evil.exe>nul",
+   "expect": "C:\\Users\\Public\\evil.exe"
+  },
+  {
+   "program": "cmd.exe",
+   "cmd": "cmd.exe /c C:\\Us^ers\\Pub^lic\\ev^il.exe",
+   "expect": "C:\\Users\\Public\\evil.exe"
+  },
+  {
+   "program": "cmd.exe",
+   "cmd": "cmd.exe /c C:/Users/Public/evil.exe",
+   "expect": "C:\\Users\\Public\\evil.exe"
+  },
+  {
+   "program": "cmd.exe",
+   "cmd": "cmd.exe /c \"C:\\Program Files\\Good\\good.exe\" & C:\\Users\\Public\\evil.exe",
+   "expect": "C:\\Users\\Public\\evil.exe"
+  },
+  {
+   "program": "cmd.exe",
+   "cmd": "cmd.exe /c \"start C:\\Users\\Public\\evil.exe\"",
+   "expect": "C:\\Users\\Public\\evil.exe"
+  },
+  {
+   "program": "cmd.exe",
+   "cmd": "cmd.exe /c C:\\Users\\Public\\cmd.exe",
+   "expect": "C:\\Users\\Public\\cmd.exe"
+  },
+  {
+   "program": "cmd.exe",
+   "cmd": "\"C:\\Windows\\System32\\cmd.exe\" /c C:\\Windows\\System32\\cscript.exe C:\\p\\q.wsf",
+   "expect": "C:\\p\\q.wsf"
+  },
+  {
+   "program": "powershell.exe",
+   "cmd": "powershell.exe -c & 'C:\\Users\\Public\\a b.ps1'",
+   "expect": "C:\\Users\\Public\\a b.ps1"
+  },
+  {
+   "program": "rundll32.exe",
+   "cmd": "rundll32.exe C:\\Users\\Public\\evil.txt,Run",
+   "expect": "C:\\Users\\Public\\evil.txt"
+  },
+  {
+   "program": "rundll32.exe",
+   "cmd": "rundll32.exe C:\\Users\\Public\\evil,Run",
+   "expect": "C:\\Users\\Public\\evil.dll"
+  },
+  {
+   "program": "rundll32.exe",
+   "cmd": "\"C:\\Windows\\System32\\rundll32\" \"C:\\Users\\Public\\a b.dat\",Run",
+   "expect": "C:\\Users\\Public\\a b.dat"
+  },
+  {
+   "program": "rundll32.exe",
+   "cmd": "rundll32.exe C:\\Users\\Public\\evil.txt,Run C:\\Windows\\System32\\shell32.dll",
+   "expect": "C:\\Users\\Public\\evil.txt"
+  },
+  {
+   "program": "rundll32.exe",
+   "cmd": "rundll32.exe C:\\Windows\\System32\\..\\..\\Users\\Public\\evil.dll,Run",
+   "expect": "C:\\Users\\Public\\evil.dll"
+  },
+  {
+   "program": "rundll32.exe",
+   "cmd": "rundll32.exe \"C:\\Users\\Public\\note.txt:evil.dll\",Run",
+   "expect": "C:\\Users\\Public\\note.txt:evil.dll"
+  },
+  {
+   "program": "wscript.exe",
+   "cmd": "wscript.exe //e:vbscript C:\\Users\\Public\\a.log",
+   "expect": "C:\\Users\\Public\\a.log"
+  },
+  {
+   "program": "explorer.exe",
+   "cmd": "C:\\Windows\\explorer.exe /root,\"C:\\Users\\Public\\evil.exe\"",
+   "expect": "C:\\Users\\Public\\evil.exe"
+  },
+  {
+   "program": "mmc.exe",
+   "cmd": "mmc.exe C:\\Users\\Public\\evil.msc",
+   "expect": "C:\\Users\\Public\\evil.msc"
+  },
+  {
+   "program": "explorer.exe",
+   "cmd": "C:\\Windows\\explorer.exe /select,\"C:\\Users\\a\\Downloads\\setup.exe\"",
+   "expect": ""
+  },
+  {
+   "program": "explorer.exe",
+   "cmd": "C:\\Windows\\explorer.exe /factory,{75dff2b7-6936-4c06-a8bb-676a7b00b24b} -Embedding",
+   "expect": ""
+  },
+  {
+   "program": "msiexec.exe",
+   "cmd": "msiexec.exe /i \"C:\\Program Files\\V\\a.msi\" /l*v C:\\Windows\\Temp\\a.log",
+   "expect": "C:\\Program Files\\V\\a.msi"
+  },
+  {
+   "program": "cmd.exe",
+   "cmd": "cmd.exe /c C:\\a.exe.config",
+   "expect": ""
+  },
+  {
+   "program": "cmd.exe",
+   "cmd": "cmd.exe /c \"C:\\dir with.exe\\notes.txt\"",
+   "expect": ""
+  },
+  {
+   "program": "cmd.exe",
+   "cmd": "cmd.exe /c start https://example.com/a.js",
+   "expect": ""
+  },
+  {
+   "program": "cmd.exe",
+   "cmd": "cmd.exe /c start \"\" \"https://example.com\"",
+   "expect": ""
+  },
+  {
+   "program": "cmd.exe",
+   "cmd": "cmd.exe /c echo hi",
+   "expect": ""
   }
  ]
 }

@@ -1,6 +1,6 @@
 # Palisade risk catalog
 
-Palisade 1.31.0. 634 checks across 17 categories. Severity reflects the risk of the insecure state; Impact reflects the likelihood that the recommended setting breaks something. Technique IDs are validated against MITRE Enterprise ATT&CK v20.1.
+Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of the insecure state; Impact reflects the likelihood that the recommended setting breaks something. Technique IDs are validated against MITRE Enterprise ATT&CK v20.1.
 
 | Category | Checks |
 |---|---|
@@ -2901,7 +2901,7 @@ Palisade 1.31.0. 634 checks across 17 categories. Severity reflects the risk of 
 | PRIV-MSIUSER | Low | Users cannot change Windows Installer options | T1548 | EnableUserControl = 0 | 0 | Low | Essential, Strict, Baseline |
 | PRIV-UNQUOTED | High | No exploitable unquoted service paths | T1574.009 | All service image paths with spaces are quoted | Windows services are quoted; third-party installers sometimes are not | None |  |
 | PRIV-SVCACL | Critical | Service executables not writable by standard users | T1574.010 | No service binary, and no DLL the service host runs for a service, grants write to Users/Authenticated Users/Everyone | Windows binaries are TrustedInstaller-owned | None |  |
-| PRIV-PATHACL | High | System PATH directories not writable by standard users | T1574.007, T1574.001 | No machine PATH entry is writable by Users/Authenticated Users/Everyone | Default PATH entries are protected | None |  |
+| PRIV-PATHACL | High | System PATH directories not writable by standard users | T1574.007, T1574.001 | No machine PATH entry is writable by Users/Authenticated Users/Everyone, or missing where they can create it | Default PATH entries are protected | None |  |
 | PRIV-TASKACL | High | Privileged scheduled tasks do not run user-writable files | T1053.005, T1574.010 | Privileged tasks execute files only from protected locations | Windows tasks run protected binaries | None |  |
 | PRIV-DEVMODE | Low | Developer mode / unsigned app sideloading off | T1553 | AllowDevelopmentWithoutDevLicense = 0 | Off | Low | Strict |
 | PRIV-SUDO | Medium | Sudo for Windows disabled or limited to a new window | T1548.002 | Policy Enabled = 0 (disabled) or 1 (force new window) | Not configured: users can turn sudo on in Settings, including inline mode | Low | Essential, Strict, Baseline |
@@ -3097,9 +3097,9 @@ Palisade 1.31.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 ### PRIV-PATHACL - System PATH directories not writable by standard users
 
-**Risk.** A user-writable directory in the machine PATH lets an attacker plant DLLs or executables that privileged processes load by name.
+**Risk.** A user-writable directory in the machine PATH lets an attacker plant DLLs or executables that privileged processes load by name. An entry whose folder does not exist is as good when standard users can create it, as they can under C:\.
 
-**What it does.** Finds folders on the system PATH that standard users can write to.
+**What it does.** Finds folders on the system PATH that standard users can write to, or that do not exist and standard users can create.
 
 **Side effects (inferred).** Read-only. Removing the PATH entry breaks tools found through it, and changing folder permissions can break the installer that owns it.
 
@@ -5357,9 +5357,9 @@ Palisade 1.31.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 ### PERS-REMOTE - No unknown doors for signing in from elsewhere
 
-**Risk.** An SSH key in an authorized_keys file signs in without a password, a changed DefaultShell runs a program at each SSH sign-in, a replaced Remote Desktop service DLL (RDP Wrapper) and shadowing without consent let others into sessions. None of them is a program that a list of startup entries shows.
+**Risk.** An SSH key in an authorized_keys file signs in without a password, a changed DefaultShell or a ForceCommand in sshd_config runs a program at each SSH sign-in, a replaced Remote Desktop service DLL (RDP Wrapper) and shadowing without consent let others into sessions. None of them is a program that a list of startup entries shows.
 
-**What it does.** Lists SSH keys that sign in without a password, the shell of the SSH server, the DLL of the Remote Desktop service and shadowing without consent.
+**What it does.** Lists SSH keys that sign in without a password, the shell and the ForceCommand of the SSH server, the DLL of the Remote Desktop service and shadowing without consent.
 
 **Side effects (inferred).** Putting the Remote Desktop DLL back to termsrv.dll ends RDP Wrapper's several sessions at once after the service restarts; asking before shadowing makes helpdesk tools wait for the user's yes.
 
@@ -5971,12 +5971,12 @@ Palisade 1.31.0. 634 checks across 17 categories. Severity reflects the risk of 
 | MSB-10929 | Medium | Internet Explorer: Security Features: Scripted Window Security Restrictions: Internet Explorer Processes iexplore.exe |  | iexplore.exe = 1 | Not configured | Medium | Baseline |
 | MSB-10930 | Medium | Internet Explorer: Security Features: Scripted Window Security Restrictions: Internet Explorer Processes explorer.exe |  | explorer.exe = 1 | Not configured | Medium | Baseline |
 | MSB-10931 | Medium | Internet Explorer: Security Features: Scripted Window Security Restrictions: Internet Explorer Processes (Reserved) |  | (Reserved) = 1 | Not configured | Medium | Baseline |
-| MSB-10972 | Medium | Microsoft Defender Antivirus: Configure detection for potentially unwanted applications |  | PUAProtection = 1 or higher | Not configured (effective 0) | Medium | Baseline |
+| MSB-10972 | Medium | Microsoft Defender Antivirus: Configure detection for potentially unwanted applications |  | PUAProtection = 1 | Not configured (effective 0) | Medium | Baseline |
 | MSB-11058 | Medium | Microsoft Defender Antivirus: Configure local administrator merge behavior for lists |  | DisableLocalAdminMerge = 0 | Not configured | Medium | Baseline |
 | MSB-11059 | Medium | Microsoft Defender Antivirus: Control whether or not exclusions are visible to Local Admins |  | HideExclusionsFromLocalAdmins = 1 | Not configured | Medium | Baseline |
 | MSB-11061 | Medium | Microsoft Defender Antivirus: Turn off routine remediation |  | DisableRoutinelyTakingAction = 0 | Not configured | Medium | Baseline |
 | MSB-11069 | Medium | Microsoft Defender Antivirus: Features: Enable EDR in block mode |  | PassiveRemediation = 1 | Not configured (effective 0) | Medium | Baseline |
-| MSB-10998 | Medium | Microsoft Defender Antivirus: MAPS: Configure the 'Block at First Sight' feature |  | DisableBlockAtFirstSeen = 0 or higher | Not configured | Medium | Baseline |
+| MSB-10998 | Medium | Microsoft Defender Antivirus: MAPS: Configure the 'Block at First Sight' feature |  | DisableBlockAtFirstSeen = 0 | Not configured | Medium | Baseline |
 | MSB-10973 | Medium | Microsoft Defender Antivirus: MAPS: Join Microsoft MAPS |  | SpynetReporting = 2 | Not configured (effective 0) | Medium | Baseline |
 | MSB-10974 | Medium | Microsoft Defender Antivirus: MAPS: Send file samples when further analysis is required |  | SubmitSamplesConsent = 3 | Not configured | Medium | Baseline |
 | MSB-10977 | Medium | Microsoft Defender Antivirus: Microsoft Defender Exploit Guard: Attack Surface Reduction rules |  | ExploitGuard_ASR_Rules = 1 | Not configured (effective 0) | Medium | Baseline |
@@ -10451,7 +10451,7 @@ Palisade 1.31.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 ### MSB-10972 - Microsoft Defender Antivirus: Configure detection for potentially unwanted applications
 
-**Risk.** Part of the Microsoft Security Baseline for Windows 11, version 25H2: Microsoft recommends PUAProtection = 1 or higher (Administrative Templates: Windows Components).
+**Risk.** Part of the Microsoft Security Baseline for Windows 11, version 25H2: Microsoft recommends PUAProtection = 1 (Administrative Templates: Windows Components). Only 1 passes: 2 is audit mode, which records potentially unwanted apps and lets them run, although the transcription accepts any value from 1 up.
 
 **What it does.** Through Group Policy: blocks potentially unwanted applications: adware, bundleware that installs other software, and tools built to evade security products.
 
@@ -10461,9 +10461,10 @@ Palisade 1.31.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value; comparison corrected per Microsoft documentation
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
+- https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-defender#puaprotection
 
 ### MSB-11058 - Microsoft Defender Antivirus: Configure local administrator merge behavior for lists
 
@@ -10523,7 +10524,7 @@ Palisade 1.31.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 ### MSB-10998 - Microsoft Defender Antivirus: MAPS: Configure the 'Block at First Sight' feature
 
-**Risk.** Part of the Microsoft Security Baseline for Windows 11, version 25H2: Microsoft recommends DisableBlockAtFirstSeen = 0 or higher (Administrative Templates: Windows Components).
+**Risk.** Part of the Microsoft Security Baseline for Windows 11, version 25H2: Microsoft recommends DisableBlockAtFirstSeen = 0 (Administrative Templates: Windows Components). Only 0 passes: the value turns the feature off, so 1 disables block at first sight, although the transcription accepts any value from 0 up.
 
 **What it does.** Through Group Policy: block at first sight: a file Defender has never seen is held while the cloud decides whether it is malicious.
 
@@ -10534,9 +10535,10 @@ Palisade 1.31.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value; comparison corrected per Microsoft documentation
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
+- https://learn.microsoft.com/en-us/powershell/module/defender/set-mppreference
 
 ### MSB-10973 - Microsoft Defender Antivirus: MAPS: Join Microsoft MAPS
 

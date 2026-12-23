@@ -280,7 +280,7 @@
     Show the version, the build, the SHA-256 of the file and where the journal and the reports are kept.
 
 .NOTES
-    Version : 1.31.0
+    Version : 1.32.0
     Copyright (c) 2026 TRUValue Information Security
     License : MIT License
     Website : https://truv.is
@@ -379,6 +379,54 @@ $plRefusal = Get-PlLanguageModeRefusal -Mode $plMode -Lockdown $plLockdown -Engi
 if ($plRefusal) { throw $plRefusal }
 if ($plMode -ne 'FullLanguage' -and -not $EngineOnly) { Write-Warning ('An application control policy in audit mode would not allow this file: PowerShell says {0}, but restricts nothing yet. Once the policy is enforced, Palisade will not run here until the policy allows the file.' -f $plMode) }
 
+function Get-PlProtectedModulePath {
+    <#
+    .SYNOPSIS
+        Returns a module path that names only the module folders an ordinary user cannot write to.
+    .DESCRIPTION
+        PowerShell loads a module by name from the first folder of PSModulePath that has one, and the first folder is
+        by default in the Documents of the user. A module named Defender or NetSecurity put there, which needs no
+        administrator rights, would run inside an elevated Palisade in place of the one of Windows, and could answer
+        a scan as it likes (ATT&CK T1574). PSModulePath itself can also be set per user, to any folder. So this is a
+        list of folders and not a test of each: the shared module folders under Program Files, the one of Windows
+        PowerShell in System32, and the one next to the PowerShell that runs. Palisade uses no other module.
+        Pure, and made of .NET calls alone: a cmdlet used here would be looked up through the path it replaces.
+    .PARAMETER Path
+        The module path as the process has it. The folders that stay keep their order.
+    .PARAMETER ShellHome
+        $PSHOME of the PowerShell that runs.
+    .PARAMETER ProgramFiles
+        The Program Files folder.
+    .PARAMETER SystemFolder
+        The System32 folder.
+    #>
+    param([string]$Path, [string]$ShellHome, [string]$ProgramFiles, [string]$SystemFolder)
+    $own = $ShellHome.TrimEnd('\') + '\Modules'
+    $windows = $SystemFolder.TrimEnd('\') + '\WindowsPowerShell\v1.0\Modules'
+    $allowed = @($own, $windows)
+    if ($ProgramFiles) { $allowed += @(($ProgramFiles.TrimEnd('\') + '\WindowsPowerShell\Modules'), ($ProgramFiles.TrimEnd('\') + '\PowerShell\Modules')) }
+    $keep = [System.Collections.Generic.List[string]]::new()
+    foreach ($dir in (@(([string]$Path).Split(';')) + @($own, $windows))) {
+        $d = $dir.Trim().TrimEnd('\')
+        if (-not $d) { continue }
+        $known = $false
+        foreach ($a in $allowed) { if ([string]::Equals($a, $d, [StringComparison]::OrdinalIgnoreCase)) { $known = $true } }
+        foreach ($k in $keep) { if ([string]::Equals($k, $d, [StringComparison]::OrdinalIgnoreCase)) { $known = $false } }
+        if ($known) { $keep.Add($d) }
+    }
+    return [string]::Join(';', $keep.ToArray())
+}
+# Before any module loads, and not for the engine alone: the window's background tasks run in this process and see
+# the same path, and a test session that loads the engine keeps its own. The three folder variables can be set per
+# user too, and Palisade starts programs and keeps its data below them, so they are set to what Windows answers.
+if (-not $EngineOnly -and [Environment]::OSVersion.Platform -eq [PlatformID]::Win32NT) {
+    $plWindows = [Environment]::GetFolderPath('Windows')
+    $plData = [Environment]::GetFolderPath('CommonApplicationData')
+    if ($plWindows) { $env:SystemRoot = $plWindows; $env:windir = $plWindows }
+    if ($plData) { $env:ProgramData = $plData }
+    $env:PSModulePath = Get-PlProtectedModulePath -Path $env:PSModulePath -ShellHome $PSHOME -ProgramFiles ([Environment]::GetFolderPath('ProgramFiles')) -SystemFolder ([Environment]::GetFolderPath('System'))
+}
+
 function Get-PlDesktopModulePath {
     <#
     .SYNOPSIS
@@ -425,7 +473,7 @@ if ($PSVersionTable.PSEdition -ne 'Core' -and $env:PSModulePath) {
     if ($plModulePath -ne $env:PSModulePath) { $script:PlModulePathWas = $env:PSModulePath; $env:PSModulePath = $plModulePath }
 }
 
-$script:PlVersion = '1.31.0'
+$script:PlVersion = '1.32.0'
 $script:PlToolName = 'Palisade'
 # Who holds the copyright and where to find the company and the project, written as the About box of the AIP
 # Linux Control Panel writes them: the About window, -About and the script help say the same.

@@ -253,7 +253,7 @@ class Analyzer:
         return out
 
     SAFE_RHS = re.compile(r'^(@\(|@\{|\[ordered\]@\{|\[pscustomobject\]@\{|New-Object\s+(-TypeName\s+)?[\'"]?System\.Collections|'
-                          r'\[System\.Collections[^\]]*\]::new|\[[\w.]+\[\]\]|\(?\s*New-Object\s+[\'"]?System\.Collections|'
+                          r'\[System\.Collections[\w.]*(?:\[[\w.,\s\[\]]*\])?\]::new\(|\[[\w.]+\[\]\]|\(?\s*New-Object\s+[\'"]?System\.Collections|'
                           r'\$\w+\.ToArray\(\)|[\'"]|\d|\[string\]|\[int\]|\[long\]|\[bool\]|\$null$|\$true$|\$false$)', re.I)
 
     def b3_count(self):
@@ -538,7 +538,9 @@ class Analyzer:
             if not returns_handle and re.search(r'(\.|::)(OpenSubKey|OpenBaseKey|CreateSubKey|OpenRemoteBaseKey)\(', body) and not re.search(r'\.(Dispose|Close)\(\)', body):
                 self.add('B14', fn, '%s opens registry keys but never closes or disposes them' % name)
             opens = sum(1 for x in walk(fn) if x.type == 'command_name' and txt(self.src, x).lower() == 'open-plregkey')
-            if opens and not name.lower().startswith('open-') and (len(re.findall(r'finally\s*\{\s*Close-PlRegKey', body)) < opens):
+            # Close-PlRegKey, or what it does written out: the readers called most save the call (20_registry.ps1).
+            closes = len(re.findall(r'finally\s*\{\s*(?:Close-PlRegKey|if\s*\((\$\w+)\.Own(?:\s+-and\s+\$null\s+-ne\s+\$\w+)?\)\s*\{\s*\$\w+\.Close\(\)\s*\})', body))
+            if opens and not name.lower().startswith('open-') and closes < opens:
                 self.add('B14', fn, '%s calls Open-PlRegKey %d time(s) without a matching Close-PlRegKey in a finally block' % (name, opens))
 
     FILE_CMDS = {'get-childitem', 'gci', 'dir', 'ls', 'get-item', 'gi', 'test-path', 'remove-item', 'ri', 'rm', 'del', 'copy-item',
@@ -615,7 +617,7 @@ class Analyzer:
             if rets and all(r.startswith(',') for r in rets):
                 out.add(name.lower())
             # A dictionary is one object that has a Count of its own (New-PlMap, New-PlOrderedMap).
-            if rets and all(re.match(r'^\(New-Object\s+System\.Collections\.(?:Hashtable|Specialized\.OrderedDictionary)\b', r) for r in rets):
+            if rets and all(re.match(r'^(?:\(New-Object\s+System\.Collections\.(?:Hashtable|Specialized\.OrderedDictionary)\b|\[System\.Collections\.(?:Hashtable|Specialized\.OrderedDictionary)\]::new\()', r) for r in rets):
                 out.add(name.lower())
         return out
 

@@ -113,6 +113,7 @@ function Test-PlValueEqual {
     param($A, $B)
     if ($null -eq $A -and $null -eq $B) { return $true }
     if ($null -eq $A -or $null -eq $B) { return $false }
+    if ($A -is [int] -and $B -is [int]) { return ($A -eq $B) }
     if ($A -is [bool] -or $B -is [bool]) { return ((ConvertTo-PlBool $A) -eq (ConvertTo-PlBool $B)) }
     if (($A -is [array]) -or ($B -is [array])) {
         return [string]::Equals((@($A) -join "`n"), (@($B) -join "`n"), [StringComparison]::OrdinalIgnoreCase)
@@ -540,7 +541,8 @@ function Get-PlFwRuleState {
     param([string]$Name)
     $r = Get-PlExactFwRule -Name $Name
     if ($null -eq $r) { return [pscustomobject]@{ Exists = $false; Enabled = $null } }
-    return [pscustomobject]@{ Exists = $true; Enabled = ([string]$r.Enabled -eq 'True') }
+    # As text or as the number behind it (1 is True), which the compatibility layer of PowerShell 7 hands over.
+    return [pscustomobject]@{ Exists = $true; Enabled = ((ConvertTo-PlFwText -Rule -Prop 'Enabled' -Value $r.Enabled) -eq 'True') }
 }
 
 function Get-PlExactFwRule {
@@ -1267,15 +1269,22 @@ function Get-PlEventLogTable {
         a Windows 10 22H2 PC. A log whose settings cannot be read is still returned, with the reason in Error
         and Enabled $null, so the list never silently drops one. Records, FileBytes and LastWrite stay $null
         for a log that has no file yet. Rows are written to the output one by one: wrap the call in @( ).
+        Most logs are switched off and have no file. The files in the folder of the logs are listed once, and how full
+        such a log is is not asked: the answer was an error for each, more than half the time of this part (1.32.0). A
+        log that is switched on is always asked, for the service then makes the file it lacks and says 0 records.
+        When the folder cannot be listed, every log is asked.
     #>
     $session = [System.Diagnostics.Eventing.Reader.EventLogSession]::GlobalSession
+    $dir = (Join-Path ([Environment]::GetFolderPath('System')) 'winevt\Logs') + '\'
+    $files = [System.Collections.Hashtable]::new([System.StringComparer]::OrdinalIgnoreCase)
+    try { foreach ($x in [System.IO.Directory]::GetFiles($dir)) { $files[$x] = $true } } catch { $files.Clear() }
     foreach ($n in @($session.GetLogNames())) {
         $row = [pscustomobject]@{
             Name = [string]$n; Enabled = $null; Type = ''; Classic = $false; Mode = ''; MaxBytes = $null
             Records = $null; FileBytes = $null; LastWrite = $null; File = ''; Provider = ''; Error = ''
         }
         try {
-            $c = New-Object System.Diagnostics.Eventing.Reader.EventLogConfiguration -ArgumentList ([string]$n), $session
+            $c = [System.Diagnostics.Eventing.Reader.EventLogConfiguration]::new([string]$n, $session)
             try {
                 $row.Enabled = [bool]$c.IsEnabled
                 $row.Type = [string]$c.LogType          # Administrative, Operational, Analytical or Debug
@@ -1289,6 +1298,10 @@ function Get-PlEventLogTable {
         }
         catch { $row.Error = $_.Exception.Message }
         # How full the log is. A log that has never been written has no file, which is not an error.
+        if ($false -eq $row.Enabled -and $files.Count -gt 0 -and $row.File) {
+            $x = [Environment]::ExpandEnvironmentVariables($row.File)
+            if ($x.StartsWith($dir, [StringComparison]::OrdinalIgnoreCase) -and -not $files.ContainsKey($x)) { $row; continue }
+        }
         try {
             $i = $session.GetLogInformation([string]$n, [System.Diagnostics.Eventing.Reader.PathType]::LogName)
             $row.Records = $i.RecordCount
@@ -1363,11 +1376,27 @@ function Invoke-PlWinPS {
         Windows PowerShell child process is used; the package name is validated first.
     .PARAMETER Command
         PowerShell command text.
+    .PARAMETER Ahead
+        Only start it, for the call without -Ahead that comes later in the scan (Start-PlAhead).
     #>
-    param([string]$Command)
-    $exe = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+    param([string]$Command, [switch]$Ahead)
+    $exe = Get-PlSystemTool 'WindowsPowerShell\v1.0\powershell.exe'
+    $line = @('-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', $Command)
+    if ($Ahead) { Start-PlAhead -FilePath $exe -Arguments $line; return }
     # Listing the packages of every user, or removing one, can take minutes on a PC with many profiles.
-    return (Invoke-PlNative -FilePath $exe -Arguments @('-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', $Command) -TimeoutSec 900)
+    return (Invoke-PlNative -FilePath $exe -Arguments $line -TimeoutSec 900)
+}
+
+function Get-PlAppxStateCommand {
+    <#
+    .SYNOPSIS
+        Returns the Windows PowerShell command that says whether an app package is installed for any user.
+    .PARAMETER Name
+        App package name, letters, digits, dots and hyphens only.
+    #>
+    param([string]$Name)
+    if ($Name -notmatch '^[A-Za-z0-9.\-]+$') { throw "Invalid package name '$Name'." }
+    return ("`$ErrorActionPreference='Stop'; Get-AppxPackage -AllUsers -Name '" + $Name + "' | Select-Object -First 1 -ExpandProperty PackageFullName")
 }
 
 function Get-PlAppxState {
@@ -1382,7 +1411,7 @@ function Get-PlAppxState {
     $key = 'Appx:' + $Name
     if (-not $script:Pl.Cache.ContainsKey($key)) {
         if (-not $script:Pl.IsAdmin) { throw 'Listing app packages for all users requires elevation.' }
-        $r = Invoke-PlWinPS -Command ("`$ErrorActionPreference='Stop'; Get-AppxPackage -AllUsers -Name '" + $Name + "' | Select-Object -First 1 -ExpandProperty PackageFullName")
+        $r = Invoke-PlWinPS -Command (Get-PlAppxStateCommand -Name $Name)
         if ($r.ExitCode -ne 0) { throw ('Get-AppxPackage failed ({0}): {1}' -f $r.ExitCode, (($r.Output | Where-Object { $_ }) -join ' ')) }
         $rx = '^' + [regex]::Escape($Name) + '_'
         $present = (@($r.Output | Where-Object { $_ -match $rx }).Count -gt 0)
@@ -1573,7 +1602,7 @@ function Get-PlSelfProcessIds {
     $c = $script:Pl.Cache
     $mine = ($StartId -le 0)
     if ($mine -and $c.ContainsKey('SelfChain')) { return $c['SelfChain'] }
-    $ids = New-Object System.Collections.Generic.List[int]
+    $ids = [System.Collections.Generic.List[int]]::new()
     $id = [int]$PID
     if (-not $mine) { $id = $StartId }
     $first = $id
@@ -1801,7 +1830,7 @@ function Get-PlShareState {
     if ($found.Count -eq 0) { return [pscustomobject]@{ Exists = $true; State = 'Absent' } }
     if ($found.Count -gt 1) { throw "More than one share is called '$Name' (one per cluster scope). Remove it in Failover Cluster Manager." }
     $s = $found[0]
-    $acc = New-Object System.Collections.Generic.List[string]
+    $acc = [System.Collections.Generic.List[string]]::new()
     try { foreach ($a in @(Get-PlShareAccessList -Share $s)) { $acc.Add(('{0}: {1} {2}' -f $a.AccountName, $a.AccessControlType, $a.AccessRight)) } } catch { }
     return [pscustomobject]@{
         Exists = $true; State = 'Shared'; Path = [string](Get-PlField $s 'Path' ''); Description = [string](Get-PlField $s 'Description' '')
@@ -2025,7 +2054,7 @@ function Select-PlWmiBindings {
         Name of the consumer.
     #>
     param($Parts, [string]$Class, [string]$Name)
-    $out = New-Object System.Collections.Generic.List[object]
+    $out = [System.Collections.Generic.List[object]]::new()
     foreach ($b in @($Parts.Bindings)) {
         $r = Get-PlWmiRef -Ref (Get-PlField $b 'Consumer')
         if (-not [string]::Equals([string]$r.Name, $Name, [StringComparison]::OrdinalIgnoreCase)) { continue }
@@ -2056,9 +2085,9 @@ function Get-PlWmiSubState {
     if ($mine.Count -gt 1) { throw "Windows lists more than one $Class called '$Name'." }
     $c = $mine[0]
     $bound = @(Select-PlWmiBindings -Parts $parts -Class $Class -Name $Name)
-    $bindings = New-Object System.Collections.Generic.List[object]
-    $filters = New-Object System.Collections.Generic.List[object]
-    $seen = New-Object System.Collections.Generic.List[string]
+    $bindings = [System.Collections.Generic.List[object]]::new()
+    $filters = [System.Collections.Generic.List[object]]::new()
+    $seen = [System.Collections.Generic.List[string]]::new()
     foreach ($b in $bound) {
         $bindings.Add((ConvertTo-PlCimRecord -Instance $b))
         $fn = [string](Get-PlWmiRef -Ref (Get-PlField $b 'Filter')).Name
@@ -2110,7 +2139,7 @@ function Remove-PlWmiBindingObject {
     if (-not $f.Name -or -not $c.Name) { throw 'This binding does not name its event filter and consumer.' }
     Add-Type -AssemblyName System.Management
     $cls = New-Object System.Management.ManagementClass('\\.\' + (Get-PlCimObjectNamespace -Instance $Binding) + ':__FilterToConsumerBinding')
-    $hits = New-Object System.Collections.Generic.List[object]
+    $hits = [System.Collections.Generic.List[object]]::new()
     foreach ($o in $cls.GetInstances()) {
         $of = Get-PlWmiRef -Ref ([string]$o['Filter'])
         $oc = Get-PlWmiRef -Ref ([string]$o['Consumer'])
@@ -2157,7 +2186,7 @@ function Set-PlWmiSubState {
         throw 'Palisade does not remove this subscription. Windows installs it itself.'
     }
     $drop = @(Select-PlWmiBindings -Parts $parts -Class $Class -Name $Name)
-    $freed = New-Object System.Collections.Generic.List[string]
+    $freed = [System.Collections.Generic.List[string]]::new()
     foreach ($b in $drop) {
         $fn = [string](Get-PlWmiRef -Ref (Get-PlField $b 'Filter')).Name
         if ($fn -and -not $freed.Contains($fn.ToUpperInvariant())) { $freed.Add($fn.ToUpperInvariant()) }
@@ -2165,7 +2194,7 @@ function Set-PlWmiSubState {
     foreach ($b in $drop) { Remove-PlCimObject -Instance $b }
     Remove-PlCimObject -Instance $mine[0]
     # A filter stays when the binding of another consumer still points to it.
-    $used = New-Object System.Collections.Generic.List[string]
+    $used = [System.Collections.Generic.List[string]]::new()
     foreach ($b in @($parts.Bindings)) {
         $r = Get-PlWmiRef -Ref (Get-PlField $b 'Consumer')
         if ([string]::Equals([string]$r.Name, $Name, [StringComparison]::OrdinalIgnoreCase) -and [string]::Equals([string]$r.Class, $Class, [StringComparison]::OrdinalIgnoreCase)) { continue }
@@ -2189,8 +2218,8 @@ function Get-PlStartupFolders {
         folder of one user was read; a file in the folder of someone else was missed until that person was the
         one at the console.
     #>
-    $out = New-Object System.Collections.Generic.List[string]
-    $cands = New-Object System.Collections.Generic.List[string]
+    $out = [System.Collections.Generic.List[string]]::new()
+    $cands = [System.Collections.Generic.List[string]]::new()
     $cands.Add([string][Environment]::GetFolderPath('CommonStartup'))
     $cands.Add([string](Get-PlUserFolder -Name Startup))
     foreach ($pd in @(Get-PlProfileDirs)) { $cands.Add((Join-Path $pd 'AppData\Roaming\Microsoft\Windows\Start Menu\Programs\Startup')) }
@@ -2308,8 +2337,59 @@ function Get-PlStartupFileRefusal {
     $leaf = $Path.Substring($cut + 1)
     if (-not $leaf -or $leaf -match '[:*?]' -or $leaf -match '[. ]$') { return 'Windows cannot address a file of this name in the normal way, so Palisade leaves it alone. Remove it by hand.' }
     if ([string]::Equals($leaf, 'desktop.ini', [StringComparison]::OrdinalIgnoreCase)) { return 'desktop.ini only describes the folder; Windows does not start it.' }
-    foreach ($f in @(Get-PlStartupFolders)) { if ([string]::Equals([string]$f, $dir, [StringComparison]::OrdinalIgnoreCase)) { return '' } }
+    foreach ($f in @(Get-PlStartupFolders)) { if ([string]::Equals([string]$f, $dir, [StringComparison]::OrdinalIgnoreCase)) { return (Get-PlFolderLinkRefusal -Folder $dir) } }
     return 'The file is not directly inside a Startup folder of this PC or of a person with a profile on it.'
+}
+
+function Test-PlAdminPlace {
+    <#
+    .SYNOPSIS
+        Whether only administrators can put a folder, or a link in its place, at a path (1.32.0).
+    .DESCRIPTION
+        $false for a profile folder and everything in it: its owner may be SYSTEM, and the person it belongs to can
+        change it all the same. Elsewhere the folder above has to belong to Windows or an administrator, and
+        standard users may not write in it. Throws when the permissions of that folder cannot be read.
+    .PARAMETER Path
+        Full path, on a local drive.
+    #>
+    param([string]$Path)
+    foreach ($pd in @(Get-PlProfileDirs)) {
+        $p = ([string]$pd).TrimEnd('\')
+        if ($p -and ($Path.TrimEnd('\') + '\').StartsWith($p + '\', [StringComparison]::OrdinalIgnoreCase)) { return $false }
+    }
+    $cut = $Path.TrimEnd('\').LastIndexOf('\', [StringComparison]::Ordinal)
+    if ($cut -lt 2) { return $false }
+    $up = $Path.Substring(0, $cut)
+    if ($up.Length -eq 2) { $up += '\' }
+    return ((Test-PlTrustedOwner -Path $up) -and -not (Test-PlUserWritable -Path $up -Directory))
+}
+
+function Get-PlFolderLinkRefusal {
+    <#
+    .SYNOPSIS
+        Returns the reason Palisade does not move a file into or out of a folder that is reached through a link, or
+        an empty text when no such link is in the way.
+    .DESCRIPTION
+        The folders on the way to a person's Startup folder belong to that person, who can replace any of them with
+        a junction to a folder only administrators may write to. An elevated move would follow it: putting a file
+        back from quarantine would place that person's file there (1.32.0). Who made a link cannot be read here, as
+        Windows answers with the owner of the folder it points at, so where it is decides: a link in a place that
+        only administrators can change is followed as always, for example C:\Users moved to another drive.
+    .PARAMETER Folder
+        Full path of the folder, on a local drive.
+    #>
+    param([string]$Folder)
+    $at = ([string]$Folder).TrimEnd('\')
+    while ($at.Length -gt 3) {
+        $bad = $false
+        try { $bad = ((Test-PlLinkedFolder -Path $at) -and -not (Test-PlAdminPlace -Path $at)) }
+        catch { return ('Palisade could not tell whether {0} is a link to another folder, so it leaves the file alone.' -f $at) }
+        if ($bad) { return ('{0} is a link to another folder, in a place where not only administrators can put one, so Palisade does not move files through it. Move the file by hand.' -f $at) }
+        $cut = $at.LastIndexOf('\', [StringComparison]::Ordinal)
+        if ($cut -lt 3) { break }
+        $at = $at.Substring(0, $cut)
+    }
+    return ''
 }
 
 function Get-PlStartupFileState {
@@ -2363,6 +2443,9 @@ function Set-PlStartupFileState {
                 $tag = [guid]::NewGuid().ToString('N').Substring(0, 8)
                 $dest = Join-Path $dir ($hash + '-' + $tag + '.quarantine')
             }
+            # Looked at again while the file is open: Windows does not rename a folder that holds an open file.
+            $why = Get-PlStartupFileRefusal -Path $Path
+            if ($why) { throw $why }
             [System.IO.File]::Move($Path, $dest)
         }
         finally { $fs.Dispose() }
@@ -2381,6 +2464,9 @@ function Set-PlStartupFileState {
         }
     }
     if (-not $src) { throw 'The file is not in quarantine any more, or its content has changed since it was moved there.' }
+    # Looked at again right before the move: hashing the quarantined files above takes time.
+    $why = Get-PlStartupFileRefusal -Path $Path
+    if ($why) { throw $why }
     [System.IO.File]::Move($src, $Path)
 }
 #endregion
@@ -2394,9 +2480,10 @@ function Get-PlTargetKey {
         The target definition: its kind plus the location fields of that kind.
     #>
     param($Target)
-    $kind = [string](Get-PlField $Target 'kind')
+    $kind = [string]$Target.kind
+    # Without the block below: most settings are registry values, and every scan and plan comes here for each.
+    if ($kind -eq 'Registry') { return ('Registry|' + ([string]$Target.path).ToUpperInvariant() + '|' + ([string]$Target.name).ToUpperInvariant()) }
     $f = { param($n) ([string](Get-PlField $Target $n)).ToUpperInvariant() }
-    if ($kind -eq 'Registry') { return ('Registry|' + (& $f 'path') + '|' + (& $f 'name')) }
     if ($kind -eq 'Service') { return ('Service|' + (& $f 'name')) }
     if ($kind -eq 'MpPref') { return ('MpPref|' + (& $f 'name')) }
     if ($kind -eq 'MpAsr') { return ('MpAsr|' + (& $f 'id')) }
@@ -2455,16 +2542,18 @@ function Get-PlTargetLabelText {
         The target definition: its kind plus the location fields of that kind.
     #>
     param($Target)
-    $kind = [string](Get-PlField $Target 'kind')
-    $g = { param($n) [string](Get-PlField $Target $n) }
+    $kind = [string]$Target.kind
     if ($kind -eq 'Registry') {
-        $n = & $g 'name'
+        $path = [string]$Target.path
+        $n = [string]$Target.name
         if ($n -eq '') { $n = '(Default)' }
         # 1.29.0: the setting of a person signed in in another session names them.
-        $us = Get-PlUserTargetSid -Target $Target
-        if ($us) { return ((& $g 'path') + '\' + $n + ' (settings of ' + (Get-PlSidAccountName -Sid $us) + ')') }
-        return ((& $g 'path') + '\' + $n)
+        $us = ''
+        if (-not $path.StartsWith('HKLM\', [StringComparison]::Ordinal)) { $us = Get-PlUserTargetSid -Target $Target }
+        if ($us) { return ($path + '\' + $n + ' (settings of ' + (Get-PlSidAccountName -Sid $us) + ')') }
+        return ($path + '\' + $n)
     }
+    $g = { param($n) [string](Get-PlField $Target $n) }
     if ($kind -eq 'Service') { return ('Service ' + (& $g 'name')) }
     if ($kind -eq 'MpPref') { return ('Defender ' + (& $g 'name')) }
     if ($kind -eq 'MpAsr') { return ('ASR rule ' + (& $g 'id')) }
@@ -2510,11 +2599,13 @@ function Get-PlTargetState {
         The target definition: its kind plus the location fields of that kind.
     #>
     param($Target)
-    $kind = [string](Get-PlField $Target 'kind')
+    # Read straight from the object where a missing field and an empty one mean the same: a scan comes here once
+    # per setting, and in Windows PowerShell 5.1 each function call costs about 0.15 ms (1.32.0).
+    $kind = [string]$Target.kind
     $g = { param($n) Get-PlField $Target $n }
     if ($kind -eq 'Registry') {
-        $s = Get-PlRegState -Path (& $g 'path') -Name ([string](& $g 'name'))
-        if ([bool](Get-PlField $Target 'sensitive' $false) -and $s.Exists) { $s.Data = '<redacted>' }
+        $s = Get-PlRegState -Path ([string]$Target.path) -Name ([string]$Target.name)
+        if ([bool]$Target.sensitive -and $s.Exists) { $s.Data = '<redacted>' }
         return $s
     }
     if ($kind -eq 'Service') { return (Get-PlServiceState -Name (& $g 'name')) }
@@ -2593,11 +2684,13 @@ function Format-PlState {
     #>
     param($Target, $State, [switch]$Plain)
     if ($null -eq $State) { return '(unknown)' }
-    $kind = [string](Get-PlField $Target 'kind')
-    $exists = [bool](Get-PlField $State 'Exists' $true)
+    $kind = [string]$Target.kind
+    $exists = $State.Exists
+    if ($null -eq $exists) { $exists = Get-PlField $State 'Exists' $true }
+    $exists = [bool]$exists
     # Registry data is the one state text that holds whatever was written there: hidden characters are shown.
     if ($kind -eq 'Registry') {
-        $rt = [string](Format-PlRegState -State $State -Sensitive:([bool](Get-PlField $Target 'sensitive' $false)))
+        $rt = [string](Format-PlRegState -State $State -Sensitive:([bool]$Target.sensitive))
         if ($script:PlHiddenTextRe.IsMatch($rt)) { return (ConvertTo-PlVisibleText -Text $rt -KeepLines) }
         return $rt
     }
@@ -2732,12 +2825,12 @@ function Get-PlTargetRec {
         The target definition: its kind plus the location fields of that kind.
     #>
     param($Target)
-    $rules = Get-PlField $Target 'recRules'
+    $rules = $Target.recRules
     if ($null -ne $rules) {
         $r = Select-PlRule -Rules $rules
         if ($null -ne $r) { return (Get-PlField $r 'rec') }
     }
-    return (Get-PlField $Target 'rec')
+    return $Target.rec
 }
 
 function Get-PlTargetOk {
@@ -2748,12 +2841,14 @@ function Get-PlTargetOk {
         The target definition: its kind plus the location fields of that kind.
     #>
     param($Target)
-    $rules = Get-PlField $Target 'recRules'
+    $rules = $Target.recRules
     if ($null -ne $rules) {
         $r = Select-PlRule -Rules $rules
         if ($null -ne $r) { return @(Get-PlList (Get-PlField $r 'ok')) }
     }
-    return @(Get-PlList (Get-PlField $Target 'ok'))
+    $ok = $Target.ok
+    if ($null -eq $ok) { return @() }
+    return @($ok)
 }
 
 function Get-PlTargetDefault {
@@ -2764,9 +2859,11 @@ function Get-PlTargetDefault {
         The target definition: its kind plus the location fields of that kind.
     #>
     param($Target)
-    $rules = Get-PlField $Target 'defRules'
+    $rules = $Target.defRules
     if ($null -ne $rules) { return (Select-PlRuleValue -Rules $rules -Field 'def' -Fallback (Get-PlField $Target 'def')) }
-    return (Get-PlField $Target 'def')
+    $def = $Target.def
+    if ($null -eq $def) { return $null }
+    return $def
 }
 
 function Get-PlTargetEff {
@@ -2777,9 +2874,11 @@ function Get-PlTargetEff {
         The target definition: its kind plus the location fields of that kind.
     #>
     param($Target)
-    $rules = Get-PlField $Target 'effRules'
+    $rules = $Target.effRules
     if ($null -ne $rules) { return (Select-PlRuleValue -Rules $rules -Field 'eff' -Fallback (Get-PlField $Target 'eff')) }
-    return (Get-PlField $Target 'eff')
+    $eff = $Target.eff
+    if ($null -eq $eff) { return $null }
+    return $eff
 }
 
 function Get-PlDefaultEffective {
@@ -2792,7 +2891,7 @@ function Get-PlDefaultEffective {
         The target definition: its kind plus the location fields of that kind.
     #>
     param($Target)
-    $kind = [string](Get-PlField $Target 'kind')
+    $kind = [string]$Target.kind
     $def = Get-PlTargetDefault $Target
     if ($kind -eq 'Registry') { if ($null -eq $def) { return (Get-PlTargetEff $Target) }; return $def }
     if ($kind -eq 'Service') { if ($null -eq $def) { return $null }; return (Get-PlField $def 'start') }
@@ -2811,9 +2910,9 @@ function Get-PlEffectiveValue {
         Current state of the target.
     #>
     param($Target, $State)
-    $kind = [string](Get-PlField $Target 'kind')
-    $exists = [bool](Get-PlField $State 'Exists' $false)
-    if ($kind -eq 'Registry') { if ($exists) { return (Get-PlField $State 'Data') }; return (Get-PlTargetEff $Target) }
+    $kind = [string]$Target.kind
+    $exists = [bool]$State.Exists
+    if ($kind -eq 'Registry') { if ($exists) { return $State.Data }; return (Get-PlTargetEff $Target) }
     if ($kind -eq 'Service') { if ($exists) { return (Get-PlField $State 'Start') }; return $null }
     if ($kind -eq 'MpAsr') { if ($exists) { return [int](Get-PlField $State 'Action') }; return [int](Get-PlField $Target 'eff' 0) }
     if ($kind -eq 'FwProfile') {
@@ -2825,6 +2924,37 @@ function Get-PlEffectiveValue {
     if ($kind -eq 'LocalUser' -and [string](Get-PlField $Target 'prop') -eq 'PasswordRequired') { if ($exists) { return (Get-PlField $State 'PasswordRequired') }; return $null }
     if ($kind -eq 'LocalUser' -or $kind -eq 'Task' -or $kind -eq 'FwRule') { if ($exists) { return (Get-PlField $State 'Enabled') }; return $null }
     return (Get-PlField $State 'Value')
+}
+
+function Test-PlFlagListMeets {
+    <#
+    .SYNOPSIS
+        Returns $true when a list of name=value flags holds every flag that is wanted, in any order.
+    .DESCRIPTION
+        Hardened UNC paths are such a list: "RequireMutualAuthentication=1, RequireIntegrity=1". Each flag asks for
+        something of its own, so one more (RequirePrivacy=1, encryption) makes the entry stricter, not wrong. Before
+        1.32.0 the text was compared whole: the stricter entry failed, and the recommended value took the third
+        flag away. A name that is given twice counts only when all its values are the wanted one. $false when what
+        is wanted is not such a list.
+    .PARAMETER Value
+        The value found.
+    .PARAMETER Wanted
+        The flags it has to hold.
+    #>
+    param([string]$Value, [string]$Wanted)
+    $have = (New-PlMap)
+    foreach ($part in $Value.Split(',')) {
+        $f = $part.Split('=')
+        if ($f.Count -ne 2) { if ($part.Trim()) { return $false }; continue }
+        $k = $f[0].Trim(); $v = $f[1].Trim()
+        if ($have.ContainsKey($k) -and [string]$have[$k] -ne $v) { return $false }
+        $have[$k] = $v
+    }
+    foreach ($part in $Wanted.Split(',')) {
+        if ($part -notmatch '^\s*([A-Za-z]+)\s*=\s*([0-9]+)\s*$') { return $false }
+        if (-not $have.ContainsKey($Matches[1]) -or [string]$have[$Matches[1]] -ne $Matches[2]) { return $false }
+    }
+    return $true
 }
 
 function Test-PlTargetPass {
@@ -2839,10 +2969,10 @@ function Test-PlTargetPass {
         Current state of the target.
     #>
     param($Target, $State)
-    $kind = [string](Get-PlField $Target 'kind')
-    $exists = [bool](Get-PlField $State 'Exists' $false)
+    $kind = [string]$Target.kind
+    $exists = [bool]$State.Exists
     if ($kind -eq 'Service' -or $kind -eq 'Feature') {
-        if (-not $exists) { if ([bool](Get-PlField $Target 'absentOk' $false)) { return 'Pass' }; return 'Fail' }
+        if (-not $exists) { if ([bool]$Target.absentOk) { return 'Pass' }; return 'Fail' }
         $okList = @(Get-PlTargetOk $Target)
         if ($kind -eq 'Feature') {
             if ($okList -contains [string](Get-PlField $State 'State')) { return 'Pass' }
@@ -2853,10 +2983,12 @@ function Test-PlTargetPass {
         if ($okStatus.Count -gt 0 -and $okStatus -notcontains [string](Get-PlField $State 'Status')) { return 'Fail' }
         return 'Pass'
     }
-    $cmp = [string](Get-PlField $Target 'cmp' 'eq')
+    $cmp = $Target.cmp
+    if ($null -eq $cmp) { $cmp = Get-PlField $Target 'cmp' 'eq' }
+    $cmp = [string]$cmp
     if ($cmp -eq 'absent') { if ($exists) { return 'Fail' }; return 'Pass' }
     # Generated baseline settings must be set; their transcribed defaults are not trusted to pass.
-    if ($kind -eq 'Registry' -and -not $exists -and [bool](Get-PlField $Target 'requireSet' $false)) { return [string](Get-PlField $Target 'absentStatus' 'Fail') }
+    if ($kind -eq 'Registry' -and -not $exists -and [bool]$Target.requireSet) { return [string](Get-PlField $Target 'absentStatus' 'Fail') }
     $value = Get-PlEffectiveValue -Target $Target -State $State
     if ($cmp -eq 'empty') {
         if ($null -eq $value) { return 'Pass' }
@@ -2873,11 +3005,17 @@ function Test-PlTargetPass {
         $a = ([string]$value -replace '\s', '')
         $b = ([string]$rec -replace '\s', '')
         $pass = [string]::Equals($a, $b, [StringComparison]::OrdinalIgnoreCase)
+        if (-not $pass) { $pass = Test-PlFlagListMeets -Value $a -Wanted $b }
     }
     elseif ($cmp -eq 'ge' -or $cmp -eq 'le' -or $cmp -eq 'range') {
         $n = ConvertTo-PlNumber $value
         if ($null -ne $n) {
-            if ($cmp -eq 'ge') { $limit = $rec; if ($ok.Count -gt 0) { $limit = $ok[0] }; $pass = ($n -ge (ConvertTo-PlNumber $limit)) }
+            if ($cmp -eq 'ge') {
+                $limit = $rec; if ($ok.Count -gt 0) { $limit = $ok[0] }
+                # 0 and -1 keep an account locked until an administrator unlocks it, the longest duration there is.
+                if ($kind -eq 'SecPol' -and [string](Get-PlField $Target 'key') -eq 'LockoutDuration') { $n = Get-PlLockoutMinutes -Value $value }
+                $pass = ($n -ge (ConvertTo-PlNumber $limit))
+            }
             elseif ($cmp -eq 'le') { $limit = $rec; if ($ok.Count -gt 0) { $limit = $ok[0] }; $pass = ($n -le (ConvertTo-PlNumber $limit)) }
             else { $pass = ($n -ge (ConvertTo-PlNumber $ok[0]) -and $n -le (ConvertTo-PlNumber $ok[1])) }
         }
@@ -2907,21 +3045,23 @@ function Get-PlDesiredState {
         Recommended, Default or Off.
     #>
     param($Target, [ValidateSet('Recommended', 'Default', 'Off')][string]$Mode)
-    $kind = [string](Get-PlField $Target 'kind')
-    if ([bool](Get-PlField $Target 'readonly' $false)) { return $null }
+    $kind = [string]$Target.kind
+    if ([bool]$Target.readonly) { return $null }
     if ($Mode -eq 'Recommended') { $val = Get-PlTargetRec $Target }
     elseif ($Mode -eq 'Off') {
         if ($null -eq $Target.PSObject.Properties['off'] -and -not ($Target -is [System.Collections.IDictionary] -and $Target.Contains('off'))) { return $null }
         $val = Get-PlField $Target 'off'
     }
     else {
-        if ([bool](Get-PlField $Target 'noDefault' $false)) { return $null }
+        if ([bool]$Target.noDefault) { return $null }
         $val = Get-PlTargetDefault $Target
         if ($null -eq $val -and $kind -notin @('Registry', 'MpAsr')) { return $null }
     }
     if ($kind -eq 'Registry') {
         if ($null -eq $val) { return [pscustomobject]@{ Exists = $false; Type = $null; Data = $null } }
-        return [pscustomobject]@{ Exists = $true; Type = [string](Get-PlField $Target 'type' 'DWord'); Data = $val }
+        $type = $Target.type
+        if ($null -eq $type) { $type = Get-PlField $Target 'type' 'DWord' }
+        return [pscustomobject]@{ Exists = $true; Type = [string]$type; Data = $val }
     }
     if ($kind -eq 'Service') {
         if ($null -eq $val) { return $null }
@@ -2954,8 +3094,8 @@ function Resolve-PlDesiredType {
         The state to apply: Exists plus the fields of the target kind (Data, Start, Enabled and so on).
     #>
     param($Target, $Before, $Desired)
-    if ($null -ne $Before -and $null -ne $Desired -and [bool](Get-PlField $Target 'inferType' $false) -and [bool](Get-PlField $Before 'Exists' $false) -and
-        [bool](Get-PlField $Desired 'Exists' $false) -and [string](Get-PlField $Before 'Type') -in @('DWord', 'String', 'ExpandString', 'QWord')) {
+    if ($null -ne $Before -and $null -ne $Desired -and [bool]$Target.inferType -and [bool]$Before.Exists -and
+        [bool]$Desired.Exists -and [string]$Before.Type -in @('DWord', 'String', 'ExpandString', 'QWord')) {
         return [pscustomobject]@{ Exists = $true; Type = [string]$Before.Type; Data = $Desired.Data }
     }
     return $Desired
@@ -2980,7 +3120,7 @@ function Get-PlExpectedState {
     #>
     param($Target, $Before, $Desired)
     if ($null -eq $Desired) { return $Before }
-    if ([string](Get-PlField $Target 'kind') -ne 'Service') { return $Desired }
+    if ([string]$Target.kind -ne 'Service') { return $Desired }
     if ($null -eq $Before -or -not [bool](Get-PlField $Before 'Exists' $false)) { return $Before }
     $start = [string](Get-PlField $Desired 'Start')
     if (-not $start) { $start = [string](Get-PlField $Before 'Start') }
@@ -3005,15 +3145,19 @@ function Test-PlStateEqual {
     #>
     param($Target, $A, $B)
     if ($null -eq $A -or $null -eq $B) { return $false }
-    $kind = [string](Get-PlField $Target 'kind')
-    $ea = [bool](Get-PlField $A 'Exists' $false)
-    $eb = [bool](Get-PlField $B 'Exists' $true)
+    # Fields read straight from the objects where a missing one and an empty one mean the same (see Get-PlTargetState).
+    $kind = [string]$Target.kind
+    $ea = [bool]$A.Exists
+    $eb = $B.Exists
+    if ($null -eq $eb) { $eb = Get-PlField $B 'Exists' $true }
+    $eb = [bool]$eb
     if ($kind -eq 'Registry') {
         if (-not $ea -and -not $eb) { return $true }
         if ($ea -ne $eb) { return $false }
-        $ta = [string](Get-PlField $A 'Type'); $tb = [string](Get-PlField $B 'Type')
+        $ta = [string]$A.Type; $tb = [string]$B.Type
         if (-not [string]::Equals($ta, $tb, [StringComparison]::OrdinalIgnoreCase)) { return $false }
-        $da = Get-PlField $A 'Data'; $db = Get-PlField $B 'Data'
+        $da = $A.Data; $db = $B.Data
+        if ($da -is [int] -and $db -is [int]) { return ($da -eq $db) }
         if ($ta -eq 'DWord') { $da = ConvertTo-PlUInt32Long $da; $db = ConvertTo-PlUInt32Long $db }
         if ($ta -eq 'String' -or $ta -eq 'ExpandString' -or $ta -eq 'Binary') { return [string]::Equals([string]$da, [string]$db, [StringComparison]::Ordinal) }
         if ($ta -eq 'MultiString') { return [string]::Equals((@($da) -join "`n"), (@($db) -join "`n"), [StringComparison]::Ordinal) }

@@ -14,7 +14,8 @@ function New-PlMap {
         that is filled with names from the system (services, registry values, files) would then keep one of two
         such entries and never list the other. PowerShell 7 already compares the way this map does.
     #>
-    return (New-Object System.Collections.Hashtable ([System.StringComparer]::OrdinalIgnoreCase))
+    # ::new(), not New-Object: 0.08 ms against 0.5 ms in Windows PowerShell 5.1, and a scan makes thousands (1.32.0).
+    return [System.Collections.Hashtable]::new([System.StringComparer]::OrdinalIgnoreCase)
 }
 
 function New-PlOrderedMap {
@@ -23,7 +24,7 @@ function New-PlOrderedMap {
         Returns an empty ordered dictionary whose keys are compared character by character, without regard to
         case (see New-PlMap); the counterpart of [ordered]@{}.
     #>
-    return (New-Object System.Collections.Specialized.OrderedDictionary ([System.StringComparer]::OrdinalIgnoreCase))
+    return [System.Collections.Specialized.OrderedDictionary]::new([System.StringComparer]::OrdinalIgnoreCase)
 }
 
 function Set-PlSafeCulture {
@@ -37,6 +38,9 @@ function Set-PlSafeCulture {
         is not taken for a secret, and a process called WSCRIPT.EXE is not taken for a script host. In those two
         languages, and only there, this thread compares and formats by the invariant culture from here on.
         The rule patterns are not affected either way: Get-PlRegex builds them culture-invariant.
+        1.32.0: where the calendar of the culture is not the Gregorian one (Thai, Persian, Arabic in Saudi Arabia),
+        dates are written as in the invariant culture. File names, reports and the log would otherwise say 2569 or
+        1405 for 2026. Matching, numbers and the name of the culture stay, and nothing is returned for this.
     #>
     try {
         $cur = [System.Globalization.CultureInfo]::CurrentCulture
@@ -44,6 +48,11 @@ function Set-PlSafeCulture {
         if ([string]::Equals($lang, 'tr', [StringComparison]::Ordinal) -or [string]::Equals($lang, 'az', [StringComparison]::Ordinal)) {
             [System.Threading.Thread]::CurrentThread.CurrentCulture = [System.Globalization.CultureInfo]::InvariantCulture
             return [string]$cur.Name
+        }
+        if ($cur.DateTimeFormat.Calendar -isnot [System.Globalization.GregorianCalendar]) {
+            $own = [System.Globalization.CultureInfo]$cur.Clone()
+            $own.DateTimeFormat = [System.Globalization.DateTimeFormatInfo][System.Globalization.DateTimeFormatInfo]::InvariantInfo.Clone()
+            [System.Threading.Thread]::CurrentThread.CurrentCulture = $own
         }
     }
     catch { return '' }
@@ -87,17 +96,18 @@ function Initialize-PlState {
         SigCache      = (New-PlMap)
         Catalog       = $null
         Rules         = $null
-        RegexCache    = (New-PlMap)
+        # Patterns are told apart by case: \s and \S are two patterns, and until 1.32.0 the second got the regex of the first.
+        RegexCache    = [System.Collections.Hashtable]::new([System.StringComparer]::Ordinal)
         RegexTimeouts = 0
         RegUnreadCount = 0
-        RegUnread     = (New-Object System.Collections.Generic.List[object])
+        RegUnread     = ([System.Collections.Generic.List[object]]::new())
         ReadFor       = $null
         SlowMatchMs   = 0
         InvErrors     = (New-PlMap)
         InvNotes      = (New-PlMap)
         InvNeedsAdmin = (New-PlMap)
         SnapshotUnread = (New-PlMap)
-        StartupNotes  = (New-Object System.Collections.Generic.List[string])
+        StartupNotes  = ([System.Collections.Generic.List[string]]::new())
         Utf8NoBom     = (New-Object System.Text.UTF8Encoding($false))
     }
     if ($isWin) { $script:Pl.IsAdmin = Test-PlAdmin }
@@ -129,6 +139,21 @@ $script:PlPwshSupported = [version]'7.6'
 
 $script:PlNativeModules = @('ConfigDefender', 'Defender', 'NetSecurity', 'ScheduledTasks', 'SmbShare', 'NetTCPIP', 'AppLocker')
 
+function Test-PlModuleFolder {
+    <#
+    .SYNOPSIS
+        Returns $true when a folder of a module's name is on the module path.
+    .PARAMETER Name
+        Name of the module.
+    #>
+    param([string]$Name)
+    foreach ($d in ([string]$env:PSModulePath).Split([System.IO.Path]::PathSeparator)) {
+        if (-not $d) { continue }
+        try { if ([System.IO.Directory]::Exists([System.IO.Path]::Combine($d, $Name))) { return $true } } catch { continue }
+    }
+    return $false
+}
+
 function Import-PlNativeModule {
     <#
     .SYNOPSIS
@@ -138,17 +163,23 @@ function Import-PlNativeModule {
         Runs in each runspace (Initialize-PlState), as modules are loaded per runspace. A module this Windows
         does not have, or one that refuses to load, is left to autoloading as before and logged. In Windows
         PowerShell 5.1 nothing is done. ConfigDefender comes before Defender: where both exist, Defender only
-        nests ConfigDefender, and importing it after makes no difference.
+        nests ConfigDefender, and importing it after makes no difference. Get-Module -ListAvailable is asked only
+        about a module without a folder of its name on the module path: it takes 35 to 170 ms for each one, half a
+        second for the seven (Windows 11 on ARM, 1.32.0).
     #>
     if ([string]$PSVersionTable.PSEdition -ne 'Core') { return }
     # -SkipEditionCheck is a parameter of PowerShell 7 only (cmdletcheck reads 5.1), so it is splatted.
     $core = @{ SkipEditionCheck = $true }
     foreach ($n in $script:PlNativeModules) {
         if (Get-Module -Name $n) { continue }
-        if (-not (Get-Module -ListAvailable -Name $n @core)) { continue }
+        $folder = Test-PlModuleFolder -Name $n
+        if (-not $folder -and -not (Get-Module -ListAvailable -Name $n @core)) { continue }
         try { Import-Module -Name $n -ErrorAction Stop -WarningAction SilentlyContinue -Verbose:$false @core }
         catch {
-            $note = ('The {0} module did not load in this PowerShell ({1}); it loads through the Windows PowerShell compatibility layer when used.' -f $n, $_.Exception.Message)
+            # A folder of that name without a module in it is no module that refused to load.
+            $why = $_.Exception.Message
+            if ($folder -and -not (Get-Module -ListAvailable -Name $n @core)) { continue }
+            $note = ('The {0} module did not load in this PowerShell ({1}); it loads through the Windows PowerShell compatibility layer when used.' -f $n, $why)
             if ($script:Pl.LogPath) { Write-PlLog $note 'Warn' } else { $script:Pl.StartupNotes.Add($note) }
         }
     }
@@ -324,7 +355,7 @@ function Get-PlUniqueStrings {
     #>
     param([object[]]$Values)
     $seen = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
-    $out = New-Object System.Collections.Generic.List[string]
+    $out = [System.Collections.Generic.List[string]]::new()
     foreach ($v in @($Values)) {
         $t = [string]$v
         if ($seen.Add($t)) { $out.Add($t) }
@@ -382,7 +413,12 @@ function Test-PlRegex {
     #>
     param([string]$Text, [string]$Pattern)
     if ($null -eq $Text) { $Text = '' }
-    try { return (Get-PlRegex -Pattern $Pattern).IsMatch($Text) }
+    try {
+        # The pattern is looked up here: a call of Get-PlRegex costs more than the match, and a scan asks some 15,000 times.
+        $re = $script:Pl.RegexCache[$Pattern]
+        if ($null -eq $re) { $re = Get-PlRegex -Pattern $Pattern }
+        return $re.IsMatch($Text)
+    }
     catch {
         if ($_.Exception.GetBaseException() -is [System.Text.RegularExpressions.RegexMatchTimeoutException]) {
             $script:Pl.RegexTimeouts = 1 + [int]$script:Pl.RegexTimeouts
@@ -483,12 +519,12 @@ function Export-PlCsv {
         File to write; the lines are returned when empty.
     #>
     param([object[]]$Rows, [string[]]$Columns, [string]$Path)
-    $lines = New-Object System.Collections.Generic.List[string]
+    $lines = [System.Collections.Generic.List[string]]::new()
     $lines.Add((@($Columns | ForEach-Object { '"' + ([string]$_).Replace('"', '""') + '"' }) -join ','))
-    $safe = New-Object System.Collections.Generic.List[object]
+    $safe = [System.Collections.Generic.List[object]]::new()
     foreach ($r in @($Rows)) {
         if ($null -eq $r) { continue }
-        $o = (New-PlOrderedMap)
+        $o = [System.Collections.Specialized.OrderedDictionary]::new([System.StringComparer]::OrdinalIgnoreCase)
         $dict = ($r -is [System.Collections.IDictionary])
         foreach ($c in $Columns) {
             $v = $null
@@ -633,7 +669,7 @@ function ConvertFrom-PlJToken {
         return [pscustomobject]$o
     }
     if ($Token -is [Newtonsoft.Json.Linq.JArray]) {
-        $list = New-Object System.Collections.Generic.List[object]
+        $list = [System.Collections.Generic.List[object]]::new()
         foreach ($i in $Token) { $list.Add((ConvertFrom-PlJToken -Token $i)) }
         return , $list.ToArray()
     }
@@ -704,7 +740,7 @@ function Expand-PlEnv {
         Text with %VARIABLE% references.
     #>
     param([string]$Text)
-    if ([string]::IsNullOrEmpty($Text)) { return $Text }
+    if ([string]::IsNullOrEmpty($Text) -or $Text.IndexOf('%', [StringComparison]::Ordinal) -lt 0) { return $Text }
     # 1.28.0: the folders of the user whose settings Palisade reads, not those of the account it runs as.
     return [Environment]::ExpandEnvironmentVariables((Expand-PlUserEnv -Text $Text))
 }
@@ -773,7 +809,13 @@ function Test-PlOnDisk {
         Test for a folder instead of a file.
     #>
     param([string]$Path, [switch]$Container)
-    if (-not (Test-PlPathChars -Path $Path)) { return $false }
+    if ([string]::IsNullOrEmpty($Path) -or $Path -match '[\x00-\x1F"<>|]') { return $false }
+    # A file .NET finds is one Test-Path finds, at a third of the time (1.32.0). The other way round is not certain
+    # (a file that Windows holds open, a name with a stream), so a file it does not find is asked for as before.
+    if ($Path -match '^[A-Za-z]:\\[^:]*$') {
+        if ($Container) { if ([System.IO.Directory]::Exists($Path)) { return $true } }
+        elseif ([System.IO.File]::Exists($Path)) { return $true }
+    }
     $type = 'Leaf'
     if ($Container) { $type = 'Container' }
     try { return [bool](Test-Path -LiteralPath $Path -PathType $type -ErrorAction Stop) } catch { return $false }
@@ -807,7 +849,7 @@ function ConvertTo-PlNativeArgument {
     param([string]$Text)
     if ($null -eq $Text) { $Text = '' }
     if ($Text.Length -gt 0 -and $Text.IndexOfAny([char[]]@([char]' ', [char]9, [char]10, [char]11, [char]13, [char]'"')) -lt 0) { return $Text }
-    $sb = New-Object System.Text.StringBuilder
+    $sb = [System.Text.StringBuilder]::new()
     [void]$sb.Append([char]'"')
     $slashes = 0
     foreach ($ch in $Text.ToCharArray()) {
@@ -861,7 +903,7 @@ function Start-PlNative {
     if (-not (Test-Path -LiteralPath $FilePath -PathType Leaf)) { throw "Tool not found: $FilePath" }
     $psi = New-Object System.Diagnostics.ProcessStartInfo
     $psi.FileName = $FilePath
-    $quoted = New-Object System.Collections.Generic.List[string]
+    $quoted = [System.Collections.Generic.List[string]]::new()
     foreach ($a in @($Arguments)) { $quoted.Add((ConvertTo-PlNativeArgument -Text ([string]$a))) }
     $psi.Arguments = ($quoted -join ' ')
     $psi.UseShellExecute = $false
@@ -911,6 +953,42 @@ function Wait-PlNative {
     finally { $p.Dispose() }
 }
 
+function Get-PlAheadKey {
+    <#
+    .SYNOPSIS
+        Returns the text that names a command: the tool and each of its arguments.
+    .PARAMETER FilePath
+        Absolute path of the console tool.
+    .PARAMETER Arguments
+        Command-line arguments passed to the tool.
+    #>
+    param([string]$FilePath, [string[]]$Arguments)
+    return ($FilePath + "`n" + (@($Arguments) -join "`n"))
+}
+
+function Start-PlAhead {
+    <#
+    .SYNOPSIS
+        Starts a tool whose answer the running scan will need, so that it works while the first checks run.
+    .DESCRIPTION
+        Invoke-PlNative hands the answer to the first caller that asks for the same tool with the same arguments,
+        and waits for what is left. Only a tool that reads is started here, and only by a scan (Start-PlScanAhead),
+        which stops what nobody asked for (Stop-PlScanAhead). One that cannot be started or fails is run when it
+        is needed, as before.
+    .PARAMETER FilePath
+        Absolute path of the console tool.
+    .PARAMETER Arguments
+        Command-line arguments passed to the tool.
+    #>
+    param([string]$FilePath, [string[]]$Arguments)
+    $ahead = $script:Pl.Cache['Ahead']
+    if ($null -eq $ahead) { return }
+    $key = Get-PlAheadKey -FilePath $FilePath -Arguments $Arguments
+    if ($ahead.ContainsKey($key)) { return }
+    try { $ahead[$key] = Start-PlNative -FilePath $FilePath -Arguments $Arguments }
+    catch { Write-PlLog ('{0} could not be started with the scan: {1}' -f [System.IO.Path]::GetFileName($FilePath), $_.Exception.Message) }
+}
+
 function Invoke-PlNative {
     <#
     .SYNOPSIS
@@ -929,6 +1007,18 @@ function Invoke-PlNative {
         (a Windows feature, the security policy) passes more.
     #>
     param([string]$FilePath, [string[]]$Arguments, [int]$TimeoutSec = 120)
+    # The scan may have started this very command already (Start-PlAhead).
+    $ahead = $script:Pl.Cache['Ahead']
+    if ($null -ne $ahead) {
+        $key = Get-PlAheadKey -FilePath $FilePath -Arguments $Arguments
+        $run = $ahead[$key]
+        if ($null -ne $run) {
+            $ahead.Remove($key)
+            $r = Wait-PlNative -Run $run -TimeoutSec $TimeoutSec
+            if ($r.ExitCode -eq 0) { return $r }
+            Write-PlLog ('{0}, started with the scan, ended with exit code {1}; it is run again.' -f [System.IO.Path]::GetFileName($FilePath), $r.ExitCode)
+        }
+    }
     return (Wait-PlNative -Run (Start-PlNative -FilePath $FilePath -Arguments $Arguments) -TimeoutSec $TimeoutSec)
 }
 
@@ -988,17 +1078,45 @@ function Test-PlOwnerToMoveAside {
     return ((Get-PlTrustedOwnerSids) -notcontains $owner)
 }
 
-function Protect-PlDirectory {
+function Test-PlLinkedFolder {
     <#
     .SYNOPSIS
-        Restricts a folder to SYSTEM and Administrators, with inheritance off.
+        Returns $true when a path is a junction, a mount point or a symbolic link, and not a folder of its own.
     .DESCRIPTION
-        Admin-only ACL: SYSTEM + Administrators full control, inheritance off, owner Administrators. The
-        change journal drives registry writes on restore/replay, so it must not be user-writable.
+        Any user may create a folder, and so a junction, under %ProgramData%. Its owner and its permissions read and
+        write through to the folder it points at, so a junction to a folder of Windows passes the owner check, and
+        whoever made it can point it at a folder of their own afterwards. The attributes are those of the link.
     .PARAMETER Path
-        Folder to protect.
+        The folder to look at. One that does not exist is no link.
     #>
     param([string]$Path)
+    try { return (([int][System.IO.File]::GetAttributes($Path) -band [int][System.IO.FileAttributes]::ReparsePoint) -ne 0) }
+    catch {
+        $root = $_.Exception.GetBaseException()
+        if ($root -is [System.IO.FileNotFoundException] -or $root -is [System.IO.DirectoryNotFoundException]) { return $false }
+        throw ('Palisade could not read what {0} is, so it was left as it is: {1}' -f $Path, $root.Message)
+    }
+}
+
+function Test-PlFolderToMoveAside {
+    <#
+    .SYNOPSIS
+        Returns $true for the data folder, or something in it, that Palisade must not use: a link, or what somebody
+        who is neither an administrator nor Windows owns.
+    .PARAMETER Path
+        The folder or file; it exists.
+    #>
+    param([string]$Path)
+    if (Test-PlLinkedFolder -Path $Path) { return $true }
+    return (Test-PlOwnerToMoveAside -Path $Path)
+}
+
+function Get-PlAdminOnlyAcl {
+    <#
+    .SYNOPSIS
+        Returns the permissions of the data folder: SYSTEM and Administrators only, nothing inherited, owned by
+        Administrators.
+    #>
     $acl = New-Object System.Security.AccessControl.DirectorySecurity
     $acl.SetAccessRuleProtection($true, $false)
     $inherit = [System.Security.AccessControl.InheritanceFlags]'ContainerInherit, ObjectInherit'
@@ -1009,7 +1127,38 @@ function Protect-PlDirectory {
         $acl.AddAccessRule($rule)
     }
     try { $acl.SetOwner((New-Object System.Security.Principal.SecurityIdentifier('S-1-5-32-544'))) } catch { }
-    Set-Acl -LiteralPath $Path -AclObject $acl -ErrorAction Stop
+    return $acl
+}
+
+function Protect-PlDirectory {
+    <#
+    .SYNOPSIS
+        Restricts a folder to SYSTEM and Administrators and turns inheritance off.
+    .DESCRIPTION
+        Only SYSTEM and Administrators may read or change the data directory (journal integrity, and
+        reports can contain sensitive inventory).
+    .PARAMETER Path
+        Folder to protect.
+    #>
+    param([string]$Path)
+    Set-Acl -LiteralPath $Path -AclObject (Get-PlAdminOnlyAcl) -ErrorAction Stop
+}
+
+function New-PlProtectedDirectory {
+    <#
+    .SYNOPSIS
+        Creates a folder that only SYSTEM and Administrators can use, with its permissions from the first moment.
+    .DESCRIPTION
+        A folder created first and protected after it has the permissions of %ProgramData% in between, which let any
+        user create a folder or a junction inside it. Windows creates this one with its permissions. When somebody
+        else made the folder first, Windows leaves theirs as it is, so the caller has to look at what is there.
+    .PARAMETER Path
+        The folder to create.
+    #>
+    param([string]$Path)
+    $acl = Get-PlAdminOnlyAcl
+    if ([string]$PSVersionTable.PSEdition -eq 'Core') { [System.IO.FileSystemAclExtensions]::Create((New-Object System.IO.DirectoryInfo($Path)), $acl) }
+    else { [void][System.IO.Directory]::CreateDirectory($Path, $acl) }
 }
 
 function Get-PlDataRoot {
@@ -1038,17 +1187,27 @@ function Initialize-PlDataDir {
     $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
     $root = Get-PlDataRoot
     if ($script:Pl.IsAdmin) {
-        if ((Test-Path -LiteralPath $root) -and (Test-PlOwnerToMoveAside -Path $root)) {
+        if ((Test-Path -LiteralPath $root) -and (Test-PlFolderToMoveAside -Path $root)) {
             $aside = 'Palisade.untrusted-' + $stamp
             Rename-Item -LiteralPath $root -NewName $aside -ErrorAction Stop
-            Write-Warning "Existing $root was not owned by Administrators/SYSTEM and was moved aside to $aside."
+            Write-Warning "Existing $root was a link or was not owned by Administrators/SYSTEM and was moved aside to $aside."
         }
-        if (-not (Test-Path -LiteralPath $root)) { New-Item -ItemType Directory -Path $root -Force | Out-Null }
+        if (-not (Test-Path -LiteralPath $root)) { New-PlProtectedDirectory -Path $root }
+        # Read again: between the lines above another program can have put a folder of its own in this place.
+        if (Test-PlFolderToMoveAside -Path $root) { throw ('Another program put a folder of its own at {0} while Palisade was creating it. Nothing was read or changed. Start Palisade again.' -f $root) }
         Protect-PlDirectory -Path $root
+        # The permissions of the data folder do not reach a folder somebody made inside it before: its owner keeps
+        # it, and can change the policy templates and reports an elevated Palisade writes there.
+        foreach ($sub in @('Reports', 'Logs', 'Temp', 'Quarantine', 'Profiles')) {
+            $p = Join-Path $root $sub
+            if (-not (Test-Path -LiteralPath $p) -or -not (Test-PlFolderToMoveAside -Path $p)) { continue }
+            Rename-Item -LiteralPath $p -NewName ($sub + '.untrusted-' + $stamp) -ErrorAction Stop
+            Write-Warning ('{0} was a link or was not owned by Administrators/SYSTEM and was moved aside to {1}.untrusted-{2}.' -f $p, $sub, $stamp)
+        }
         $journal = Join-Path $root 'changes.jsonl'
-        if ((Test-Path -LiteralPath $journal) -and (Test-PlOwnerToMoveAside -Path $journal)) {
+        if ((Test-Path -LiteralPath $journal) -and (Test-PlFolderToMoveAside -Path $journal)) {
             Rename-Item -LiteralPath $journal -NewName ('changes.untrusted-' + $stamp + '.jsonl')
-            Write-Warning 'Existing change journal had an untrusted owner and was moved aside.'
+            Write-Warning 'Existing change journal was a link or had an untrusted owner and was moved aside.'
         }
         # Palisade was called Bulwark before 1.1. Carry an existing journal over once (a byte-for-byte copy,
         # so its hash chain stays valid) so changes made under the old name can still be restored.
@@ -1466,8 +1625,8 @@ function Test-PlUserTarget {
         The target definition: its kind plus the location fields of that kind.
     #>
     param($Target)
-    if ($null -eq $Target -or [string](Get-PlField $Target 'kind') -ne 'Registry') { return $false }
-    return ([string](Get-PlField $Target 'path') -match '^(?i)(?:HKCU|HKEY_CURRENT_USER):?\\')
+    if ($null -eq $Target -or [string]$Target.kind -ne 'Registry') { return $false }
+    return ([string]$Target.path -match '^(?i)(?:HKCU|HKEY_CURRENT_USER):?\\')
 }
 
 function Get-PlSearchTerms {
@@ -1484,7 +1643,7 @@ function Get-PlSearchTerms {
         What was typed.
     #>
     param([string]$Query)
-    $terms = New-Object System.Collections.Generic.List[string]
+    $terms = [System.Collections.Generic.List[string]]::new()
     if ([string]::IsNullOrWhiteSpace($Query)) { return [string[]]@() }
     foreach ($part in ($Query -split '[,;\t\r\n]+')) {
         $p = $part.Trim()
@@ -1529,8 +1688,8 @@ function Get-PlUserTargetSid {
         The target definition: its kind plus the location fields of that kind.
     #>
     param($Target)
-    if ($null -eq $Target -or [string](Get-PlField $Target 'kind') -ne 'Registry') { return '' }
-    $m = [regex]::Match([string](Get-PlField $Target 'path'), '^(?i)(?:HKU|HKEY_USERS):?\\(S-1-(?:5-21|12-1)(?:-\d+)+)\\')
+    if ($null -eq $Target -or [string]$Target.kind -ne 'Registry') { return '' }
+    $m = [regex]::Match([string]$Target.path, '^(?i)(?:HKU|HKEY_USERS):?\\(S-1-(?:5-21|12-1)(?:-\d+)+)\\')
     if ($m.Success) { return $m.Groups[1].Value.ToUpperInvariant() }
     return ''
 }
@@ -1606,7 +1765,7 @@ function Get-PlShellOwnerSids {
         Throws when the processes cannot be listed. A process that ends while it is asked, or whose account
         cannot be read, is left out.
     #>
-    $out = New-Object System.Collections.Generic.List[string]
+    $out = [System.Collections.Generic.List[string]]::new()
     foreach ($p in @(Get-CimInstance -ClassName Win32_Process -Filter "Name = 'explorer.exe'" -OperationTimeoutSec $script:PlCimTimeoutSec -ErrorAction Stop)) {
         $o = $null
         try { $o = Invoke-CimMethod -InputObject $p -MethodName GetOwnerSid -OperationTimeoutSec $script:PlCimTimeoutSec -ErrorAction Stop } catch { continue }
@@ -1635,7 +1794,7 @@ function Get-PlOtherUserSids {
             if (-not (Test-PlNoUser)) { $mine = Get-PlUserHiveSid }
             $loaded = (New-PlMap)
             foreach ($n in @(Get-PlRegSubKeyNames -Path 'HKU\')) { $loaded[[string]$n] = $true }
-            $found = New-Object System.Collections.Generic.List[string]
+            $found = [System.Collections.Generic.List[string]]::new()
             $owners = @()
             # Logged once: the list is kept, empty, for the rest of the scan.
             try { $owners = @(Get-PlShellOwnerSids) }

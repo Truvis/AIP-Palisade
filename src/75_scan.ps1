@@ -2,12 +2,66 @@
 # A scan runs the settings checks first, then the inventory collectors, then the checks that read
 # the inventory. The same functions serve the GUI worker and the -NoGui mode.
 
+function Start-PlScanAhead {
+    <#
+    .SYNOPSIS
+        Starts what a scan always waits for while its first checks run: the lists of dism.exe, the Store packages,
+        the installed updates, and the signatures of what processes, services and drivers run (1.32.0).
+    .DESCRIPTION
+        Only what the checks and parts of this scan read, and only reads. The step that needs an answer takes it, or
+        waits for what is left of it; what failed is read there as before. Stop-PlScanAhead ends what is left over.
+    .PARAMETER Checks
+        The checks this scan runs.
+    .PARAMETER Areas
+        The parts of the inventory this scan reads; none when empty.
+    #>
+    param([object[]]$Checks, [string[]]$Areas)
+    $script:Pl.Cache['Ahead'] = [System.Collections.Hashtable]::new([System.StringComparer]::Ordinal)
+    if ($Areas -contains 'StoreApps') { Read-PlAppxPackages -Ahead }
+    foreach ($c in $Checks) {
+        if ([string]$c.eval -eq 'Test-PlPatchRecency') { Start-PlHotFixAhead }
+        elseif ([string]$c.eval -eq 'Test-PlAppControl') {
+            $ci = Get-PlSystemTool 'CiTool.exe'
+            if ($ci -and (Test-Path -LiteralPath $ci)) { Start-PlAhead -FilePath $ci -Arguments @('--list-policies', '--json') }
+        }
+        if (-not $script:Pl.IsAdmin) { continue }
+        foreach ($t in @(Get-PlList $c.targets)) {
+            if ([string]$t.kind -eq 'Appx') { Invoke-PlWinPS -Command (Get-PlAppxStateCommand -Name ([string]$t.name)) -Ahead }
+        }
+    }
+    Start-PlSignatureAhead -Areas $Areas
+}
+
+function Stop-PlScanAhead {
+    <#
+    .SYNOPSIS
+        Ends what Start-PlScanAhead started and no step of the scan asked for (a scan stopped in the window).
+    #>
+    $ahead = $script:Pl.Cache['Ahead']
+    $script:Pl.Cache.Remove('Ahead')
+    if ($null -ne $ahead) {
+        foreach ($r in @($ahead.Values)) {
+            try { if (-not $r.Process.HasExited) { $r.Process.Kill() } } catch { }
+            try { $r.Process.Dispose() } catch { }
+        }
+    }
+    $hf = $script:Pl.Cache['AheadHotFix']
+    $script:Pl.Cache.Remove('AheadHotFix')
+    if ($null -ne $hf) { try { if ($hf.Handle.IsCompleted) { $hf.PS.Dispose() } else { [void]$hf.PS.BeginStop($null, $null) } } catch { } }
+    Stop-PlSignatureAhead
+}
+
 function Invoke-PlScan {
     <#
     .SYNOPSIS
         Runs a scan: settings checks, then the inventory, then the checks fed by the inventory.
     .DESCRIPTION
-        Settings checks, then the inventory, then the checks that are fed by the inventory.
+        Settings checks, then the inventory, then the checks that are fed by the inventory. The checks that need the
+        list of Windows features wait until the inventory is read (1.32.0): dism.exe takes 4 to 6 seconds for the list
+        on Windows 11, 50 when it is the first call since the start of Windows, and 53 to 62 on Windows Server 2025, and
+        at its place in the catalog the first of them stopped the scan for most of that. The check of the installed
+        updates, which Windows takes a second to list, waits with them. The results are in the order of the catalog
+        either way.
     .PARAMETER SkipInventory
         Skip the running and persistence inventory.
     .PARAMETER CheckIds
@@ -29,21 +83,31 @@ function Invoke-PlScan {
     $checks = @((Get-PlCatalog).checks)
     if ($NoChecks) { $checks = @() }
     elseif ($CheckIds) { $checks = @($checks | Where-Object { $CheckIds -contains [string]$_.id }) }
-    $pre = @($checks | Where-Object { [string](Get-PlField $_ 'stage' '') -ne 'Post' })
-    $post = @($checks | Where-Object { [string](Get-PlField $_ 'stage' '') -eq 'Post' })
-    $results = New-Object System.Collections.Generic.List[object]
-    $total = $checks.Count
+    # The checks in the order of their results: those of the inventory last.
+    $order = @($checks | Where-Object { [string](Get-PlField $_ 'stage' '') -ne 'Post' })
+    $firstPost = $order.Length
+    $order += @($checks | Where-Object { [string](Get-PlField $_ 'stage' '') -eq 'Post' })
+    $total = $order.Length
+    $arr = New-Object object[] $total
+    # Where in that order the checks sit that wait for a list of dism.exe, or for the installed updates.
+    $late = (New-PlMap)
+    for ($i = 0; $i -lt $total; $i++) { if ([string]$order[$i].eval -eq 'Test-PlPatchRecency') { $late[$i] = $true } }
     if (-not (Test-PlStopRequested) -and $script:Pl.IsAdmin) {
         # One DISM list of each kind instead of one query per feature target, read by dism.exe while the first
         # checks run (Start-PlDismPrefetch): the first check that reads a feature waits for what is left.
         $lists = (New-PlMap)
-        foreach ($c in $checks) {
-            foreach ($t in @(Get-PlList (Get-PlField $c 'targets'))) {
-                if ([string](Get-PlField $t 'kind') -ne 'Feature') { continue }
-                if (Test-PlCapabilityName ([string](Get-PlField $t 'name'))) { $lists['Capabilities'] = $true } else { $lists['Features'] = $true }
+        for ($i = 0; $i -lt $total; $i++) {
+            foreach ($t in @(Get-PlList $order[$i].targets)) {
+                if ([string]$t.kind -ne 'Feature') { continue }
+                if (Test-PlCapabilityName ([string]$t.name)) { $lists['Capabilities'] = $true } else { $lists['Features'] = $true }
+                $late[$i] = $true
             }
         }
         if ($lists.Count -gt 0) { Start-PlDismPrefetch -Kinds @($lists.Keys) }
+        if ($lists.ContainsKey('Features')) {
+            # The checks of Recall look in the same list whether this PC has it (Test-PlRecallInstalled).
+            for ($i = 0; $i -lt $total; $i++) { if ([string](Get-PlField $order[$i].applies 'requiresFn' '') -eq 'Test-PlRecallInstalled') { $late[$i] = $true } }
+        }
     }
     $done = 0
     Write-PlLog ('Scan started: {0} checks on {1} ({2} build {3}.{4}, {5}), elevated: {6}' -f $total, $os.ComputerName, $os.EditionId, $os.Build, $os.Ubr, $os.PSEdition, $script:Pl.IsAdmin)
@@ -53,37 +117,49 @@ function Invoke-PlScan {
     # Stop in the window ends the scan between two checks or two parts of the inventory. A scan stopped part-way
     # returns nothing: a part of a scan is not a scan, and the window keeps the last whole one.
     $stopped = $false
-    foreach ($c in $pre) {
-        if (Test-PlStopRequested) { $stopped = $true; break }
-        $done++
-        Send-PlMessage -Type 'Progress' -Data @{ Phase = 'Checks'; Done = $done; Total = $total; Text = ('Checking {0}: {1}' -f $c.id, $c.title) }
-        $r = Invoke-PlCheck -Check $c -Inventory $null
-        $results.Add($r)
-        Send-PlMessage -Type 'CheckResult' -Data $r
-    }
     $inv = $null
     $some = $PSBoundParameters.ContainsKey('Collectors')
-    $runInv = ($post.Count -gt 0)
+    $runInv = ($firstPost -lt $total)
     if ($some) { $runInv = (@($Collectors | Where-Object { $_ }).Count -gt 0) }
-    if (-not $stopped -and -not $SkipInventory -and $runInv) {
-        if ($some) { $inv = @(Get-PlInventory -Only @($Collectors | Where-Object { $_ })) }
-        else { $inv = @(Get-PlInventory) }
-        if (Test-PlStopRequested) { $stopped = $true }
-        else { Send-PlMessage -Type 'Inventory' -Data $inv }
+    $steps = @(
+        @(for ($i = 0; $i -lt $firstPost; $i++) { if (-not $late.ContainsKey($i)) { $i } })
+        'Inventory'
+        @(for ($i = 0; $i -lt $firstPost; $i++) { if ($late.ContainsKey($i)) { $i } })
+        @(for ($i = $firstPost; $i -lt $total; $i++) { $i })
+    )
+    $areas = @()
+    if ($runInv -and -not $SkipInventory) { $areas = @($script:PlInvFeeds.Keys); if ($some) { $areas = @($Collectors | Where-Object { $_ }) } }
+    try {
+        if (-not (Test-PlStopRequested)) {
+            try { Start-PlScanAhead -Checks $order -Areas $areas }
+            catch { Write-PlLog ('Not all of the scan could be started ahead: ' + $_.Exception.Message) }
+        }
+        foreach ($i in $steps) {
+            if ($i -is [string]) {
+                if ($SkipInventory -or -not $runInv) { continue }
+                if (Test-PlStopRequested) { $stopped = $true; break }
+                if ($some) { $inv = @(Get-PlInventory -Only @($Collectors | Where-Object { $_ })) }
+                else { $inv = @(Get-PlInventory) }
+                if (Test-PlStopRequested) { $stopped = $true; break }
+                Send-PlMessage -Type 'Inventory' -Data $inv
+                continue
+            }
+            if (Test-PlStopRequested) { $stopped = $true; break }
+            $c = $order[$i]
+            $done++
+            Send-PlMessage -Type 'Progress' -Data @{ Phase = 'Checks'; Done = $done; Total = $total; Text = ('Checking {0}: {1}' -f $c.id, $c.title) }
+            $feed = $null
+            if ($i -ge $firstPost) { $feed = $inv }
+            $r = Invoke-PlCheck -Check $c -Inventory $feed
+            $arr[$i] = $r
+            Send-PlMessage -Type 'CheckResult' -Data $r
+        }
     }
-    foreach ($c in $post) {
-        if ($stopped -or (Test-PlStopRequested)) { $stopped = $true; break }
-        $done++
-        Send-PlMessage -Type 'Progress' -Data @{ Phase = 'Checks'; Done = $done; Total = $total; Text = ('Checking {0}: {1}' -f $c.id, $c.title) }
-        $r = Invoke-PlCheck -Check $c -Inventory $inv
-        $results.Add($r)
-        Send-PlMessage -Type 'CheckResult' -Data $r
-    }
+    finally { Stop-PlScanAhead }
     if ($stopped) {
-        Write-PlLog ('Scan stopped in the window after {0} of {1} checks; nothing was changed' -f $results.Count, $total) 'Warn'
+        Write-PlLog ('Scan stopped in the window after {0} of {1} checks; nothing was changed' -f $done, $total) 'Warn'
         return $null
     }
-    $arr = $results.ToArray()
     $scan = [pscustomobject]@{
         Started   = $started
         Finished  = (Get-Date)
@@ -95,7 +171,7 @@ function Invoke-PlScan {
     }
     $counts = Get-PlScanCounts -Results $arr
     $secs = ($scan.Finished - $started).TotalSeconds
-    if (@($scan.Results).Count -eq 0) { Write-PlLog ('Scan finished in {0:N0}s: no checks, {1} inventory items' -f $secs, @($scan.Inventory).Count) }
+    if (@($scan.Results).Count -eq 0) { Write-PlLog ('Scan finished in {0:N0}s: no checks, {1} inventory items' -f $secs, @(@($scan.Inventory) | Where-Object { $null -ne $_ }).Count) }
     else { Write-PlLog ('Scan finished in {0:N0}s: {1} fail, {2} warn, {3} pass, score {4}' -f $secs, $counts['Fail'], $counts['Warn'], $counts['Pass'], $scan.Score) }
     return $scan
 }

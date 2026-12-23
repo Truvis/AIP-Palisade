@@ -506,8 +506,14 @@ function Get-PlDriftSummary {
     $os = Get-PlOsInfo
     $rOs = Get-PlField $Reference 'os'
     $notes = New-Object System.Collections.Generic.List[string]
-    if ([int](Get-PlField $rOs 'Build' 0) -ne [int]$os.Build) { $notes.Add(('Reference is build {0}, this computer is build {1}: some differences come from the Windows version.' -f (Get-PlField $rOs 'Build'), $os.Build)) }
-    if ([string](Get-PlField $rOs 'EditionId' '') -ne [string]$os.EditionId) { $notes.Add(('Reference edition {0}, this computer {1}.' -f (Get-PlField $rOs 'EditionId'), $os.EditionId)) }
+    # A reference is a file somebody else may have written: a build that is no number, or hidden characters in a
+    # name, must not stop the comparison or change what its summary says.
+    $said = (New-PlMap)
+    foreach ($n in @('Caption', 'DisplayVersion', 'Build', 'EditionId')) { $said[$n] = ConvertTo-PlVisibleText -Text ([string](Get-PlField $rOs $n '')) }
+    $who = ConvertTo-PlVisibleText -Text ([string](Get-PlField $Reference 'computer' ''))
+    $when = ConvertTo-PlVisibleText -Text ([string](Get-PlField $Reference 'created' ''))
+    if ([string]($said['Build'] -as [int]) -ne [string][int]$os.Build) { $notes.Add(('Reference is build {0}, this computer is build {1}: some differences come from the Windows version.' -f $said['Build'], $os.Build)) }
+    if ([string](Get-PlField $rOs 'EditionId' '') -ne [string]$os.EditionId) { $notes.Add(('Reference edition {0}, this computer {1}.' -f $said['EditionId'], $os.EditionId)) }
     if ([bool](Get-PlField $Reference 'elevated' $true) -ne [bool]$script:Pl.IsAdmin) { $notes.Add('One of the two snapshots was taken without elevation, so admin-only areas differ.') }
     $skip = Get-PlSnapshotSkip -Reference $Reference -Unread $Unread
     $areas = @($skip.Keys | Sort-Object)
@@ -517,7 +523,7 @@ function Get-PlDriftSummary {
     $by = (New-PlMap)
     foreach ($r in @($Rows)) { $by[$r.Change] = 1 + [int]$by[$r.Change] }
     $text = ('Compared with {0} ({1}, {2} build {3}, saved {4}): {5} changed, {6} only on this computer, {7} only in the reference.' -f
-        (Get-PlField $Reference 'computer'), (Get-PlField $rOs 'Caption'), (Get-PlField $rOs 'DisplayVersion'), (Get-PlField $rOs 'Build'), (Get-PlField $Reference 'created'),
+        $who, $said['Caption'], $said['DisplayVersion'], $said['Build'], $when,
         [int]$by['Changed'], [int]$by['Only here'], [int]$by['Only in reference'])
     if ($notes.Count -gt 0) { $text += ' ' + ($notes -join ' ') }
     return $text

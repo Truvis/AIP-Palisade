@@ -1,0 +1,110 @@
+# Runs Palisade on Windows for every pull request: the Pester suites, a read-only scan compared with the version
+# the pull request starts from, both as an administrator and as a standard user, and the installer. README.md, "Tests
+# on GitHub", says what this does not cover.
+#
+# The machines are thrown away after a job, so the installer and the data folder are tested for real. Nothing here
+# has a secret, and the token can only read. An action is named by its commit, which cannot be moved as a tag can.
+name: Windows
+
+on:
+  pull_request:
+    paths-ignore: ['docs/**', '**.md']
+  push:
+    branches: [main]
+    paths-ignore: ['docs/**', '**.md']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+defaults:
+  run:
+    # Not a PowerShell: each command names the one it is for, and Windows PowerShell started from PowerShell 7
+    # would look for its modules in the folders of PowerShell 7.
+    shell: cmd
+
+jobs:
+  pester:
+    name: Pester ${{ matrix.suites.name }} (${{ matrix.shell }}, ${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        # Windows Server 2025, and Windows 11 Enterprise on ARM64: GitHub has no x64 Windows 11.
+        os: [windows-2025, windows-11-arm]
+        shell: [powershell, pwsh]
+        suites:
+          - { name: Palisade, args: '-Suite Palisade' }
+          - { name: Combinations, args: '-Suite Combinations' }
+          # Every other suite, so a new one is run without a change here.
+          - { name: others, args: '-Except Palisade,Combinations' }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Run the suites
+        run: ${{ matrix.shell }} -NoProfile -ExecutionPolicy Bypass -File tools\vm_pester.ps1 -Repo "%CD%" -Out "%RUNNER_TEMP%\pester.txt" ${{ matrix.suites.args }}
+
+  machine:
+    name: Scan and installer (${{ matrix.shell }}, ${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-11-arm]
+        shell: [powershell, pwsh]
+    env:
+      # What the change is compared with: the base of the pull request, the commit before a push, or main.
+      BASE: ${{ github.event.pull_request.base.sha || github.event.before || 'main' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Fetch the version to compare with
+        run: git fetch --depth=1 origin "%BASE%"
+      - name: Package that version
+        run: python tools\make_package.py --out "%RUNNER_TEMP%\before" --ref FETCH_HEAD
+      - name: Package this version
+        run: python tools\make_package.py --out "%RUNNER_TEMP%\now"
+      - name: Scan with both, and compare the answers
+        run: ${{ matrix.shell }} -NoProfile -ExecutionPolicy Bypass -File tools\ci_windows.ps1 -Part Scan -Before "%RUNNER_TEMP%\before" -Now "%RUNNER_TEMP%\now" -Work "%RUNNER_TEMP%\scan"
+      - name: The data folder and links, with real permissions
+        if: ${{ !cancelled() }}
+        run: ${{ matrix.shell }} -NoProfile -ExecutionPolicy Bypass -File tools\ci_windows.ps1 -Part Links -Now "%RUNNER_TEMP%\now" -Work "%RUNNER_TEMP%\links"
+      - name: Install, upgrade, repair and uninstall
+        if: ${{ !cancelled() }}
+        run: ${{ matrix.shell }} -NoProfile -ExecutionPolicy Bypass -File tools\ci_windows.ps1 -Part Install -Before "%RUNNER_TEMP%\before" -Now "%RUNNER_TEMP%\now" -Work "%RUNNER_TEMP%\install"
+
+  user:
+    name: Standard user (${{ matrix.shell }}, ${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-11-arm]
+        shell: [powershell, pwsh]
+    env:
+      BASE: ${{ github.event.pull_request.base.sha || github.event.before || 'main' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Fetch the version to compare with
+        run: git fetch --depth=1 origin "%BASE%"
+      - name: Package that version
+        run: python tools\make_package.py --out "%RUNNER_TEMP%\before" --ref FETCH_HEAD
+      - name: Package this version
+        run: python tools\make_package.py --out "%RUNNER_TEMP%\now"
+      # The script makes the user, and starts itself again as that user in the PowerShell named here.
+      - name: Scan with both, and compare the answers
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File tools\ci_windows.ps1 -Part Scan -StandardUser -UserShell ${{ matrix.shell }} -Before "%RUNNER_TEMP%\before" -Now "%RUNNER_TEMP%\now" -Work "%SystemDrive%\standard-scan"
+      - name: Run the suites
+        if: ${{ !cancelled() }}
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File tools\ci_windows.ps1 -Part Suites -StandardUser -UserShell ${{ matrix.shell }} -Work "%SystemDrive%\standard-suites"
