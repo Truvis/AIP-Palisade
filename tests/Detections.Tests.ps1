@@ -830,3 +830,58 @@ Describe 'What the inventory reads to its end, and what it says it could not rea
         }
     }
 }
+
+Describe 'Policies and tools added from the research of 2026 (1.33.0)' {
+    BeforeAll { Initialize-PlState; $null = Get-PlRules }
+    It 'flags <Name> = <Value> under <Key> as <Want>' -TestCases @(
+        @{ Key = 'HKLM\SOFTWARE\Policies\Microsoft\Edge'; Name = 'ApplicationBoundEncryptionEnabled'; Value = 0; Want = 'Medium' }
+        @{ Key = 'HKLM\SOFTWARE\Policies\Google\Chrome'; Name = 'ApplicationBoundEncryptionEnabled'; Value = 0; Want = 'Medium' }
+        @{ Key = 'HKCU\Software\policies\google\chrome'; Name = 'applicationboundencryptionenabled'; Value = 0; Want = 'Medium' }
+        @{ Key = 'HKLM\SOFTWARE\Policies\Microsoft\Windows NT\Terminal Services\Client'; Name = 'RedirectionWarningDialogVersion'; Value = 1; Want = 'Medium' }
+        @{ Key = 'HKLM\SOFTWARE\Policies\Microsoft\Windows\Installer'; Name = 'SecureRepairPolicy'; Value = 2; Want = 'Low' }
+    ) {
+        param($Key, $Name, $Value, $Want)
+        $p = Test-PlPolicyWeak -Key $Key -Name $Name -Value $Value
+        $p | Should -Not -BeNullOrEmpty
+        [string]$p.sev | Should -Be $Want
+    }
+    It 'says nothing of <Name> = <Value> under <Key>' -TestCases @(
+        @{ Key = 'HKLM\SOFTWARE\Policies\Microsoft\Edge'; Name = 'ApplicationBoundEncryptionEnabled'; Value = 1 }
+        @{ Key = 'HKLM\SOFTWARE\Policies\Google\Chrome'; Name = 'ApplicationBoundEncryptionEnabled'; Value = 1 }
+        @{ Key = 'HKLM\SOFTWARE\Policies\Microsoft\Edge\Recommended'; Name = 'ApplicationBoundEncryptionEnabled'; Value = 0 }
+        @{ Key = 'HKLM\SOFTWARE\Policies\Microsoft\Windows NT\Terminal Services\Client'; Name = 'RedirectionWarningDialogVersion'; Value = 2 }
+        @{ Key = 'HKLM\SOFTWARE\Policies\Microsoft\Windows NT\Terminal Services'; Name = 'RedirectionWarningDialogVersion'; Value = 1 }
+        @{ Key = 'HKLM\SOFTWARE\Policies\Microsoft\Windows\Installer'; Name = 'SecureRepairPolicy'; Value = 1 }
+        @{ Key = 'HKLM\SOFTWARE\Policies\Microsoft\Windows\Installer'; Name = 'SecureRepairPolicy'; Value = 0 }
+        @{ Key = 'HKLM\SOFTWARE\Policies\Microsoft\Windows\Installer\SecureRepairAllowlist'; Name = '{A1B2C3D4-0000-0000-0000-000000000000}'; Value = 2 }
+    ) {
+        param($Key, $Name, $Value)
+        Test-PlPolicyWeak -Key $Key -Name $Name -Value $Value | Should -BeNullOrEmpty
+    }
+    It 'knows <Want> by <Text>' -TestCases @(
+        @{ Text = 'Velociraptor C:\Program Files\Velociraptor\Velociraptor.exe'; Want = 'Velociraptor' }
+        @{ Text = 'svc C:\Users\Public\velociraptor-v0.73.1-windows-amd64.exe'; Want = 'Velociraptor' }
+        @{ Text = 'sys C:\ProgramData\x\VELOCIRAPTOR_CLIENT.EXE'; Want = 'Velociraptor' }
+        @{ Text = 'NetBird C:\Program Files\NetBird\netbird.exe'; Want = 'NetBird' }
+        @{ Text = 'ui C:\Users\Public\netbird-ui.exe'; Want = 'NetBird' }
+        @{ Text = 'TPMProfiler C:\Users\Public\q\qemu-system-x86_64.exe'; Want = 'QEMU virtual machine' }
+        @{ Text = 'vm C:\Program Files\qemu\qemu-system-i386w.exe'; Want = 'QEMU virtual machine' }
+        @{ Text = 'vm C:\ProgramData\QEMU-SYSTEM-AARCH64.EXE'; Want = 'QEMU virtual machine' }
+    ) {
+        param($Text, $Want)
+        [string](Get-PlRmmMatch -Text $Text).name | Should -Be $Want
+    }
+    It 'does not take <Text> for one of them' -TestCases @(
+        @{ Text = 'WD VelociRaptor Firmware Update' }
+        @{ Text = 'QEMU Guest Agent C:\Program Files\Qemu-ga\qemu-ga.exe' }
+        @{ Text = 'QEMU guest agent VSS provider C:\Program Files\qemu-ga\qga-vss.dll' }
+        @{ Text = 'qemu-system-x86_64.exe C:\Users\a\AppData\Local\Android\Sdk\emulator\qemu\windows-x86_64\qemu-system-x86_64.exe' }
+        @{ Text = 'qemu-system-x86_64-headless.exe C:\Program Files (x86)\Android\android-sdk\emulator\qemu\windows-x86_64\qemu-system-x86_64-headless.exe' }
+        @{ Text = 'qemu-img C:\Program Files\qemu\qemu-img.exe' }
+        @{ Text = 'NetBirdhouse C:\Program Files\Aviary\internetbird.exe' }
+        @{ Text = 'Raptor Lake chipset C:\Windows\System32\drivers\iaLPSS2.sys' }
+    ) {
+        param($Text)
+        Get-PlRmmMatch -Text $Text | Should -BeNullOrEmpty
+    }
+}

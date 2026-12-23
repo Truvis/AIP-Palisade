@@ -160,11 +160,22 @@ RMM = [
     ('Iperius Remote', 'rmm', r'(?i)iperius\s*remote'),
     ('FleetDeck', 'rmm', r'(?i)fleetdeck'),
     ('Getscreen', 'rmm', r'(?i)getscreen'),
+    # 1.33.0. Velociraptor is a forensics tool that ransomware groups installed to run commands
+    # (https://blog.talosintelligence.com/velociraptor-leveraged-in-ransomware-attacks/); the vendor's names are in
+    # https://docs.velociraptor.app/docs/deployment/clients/. The hard disk of that name (WD VelociRaptor) is not it.
+    ('Velociraptor', 'rmm', r'(?i)(?<!wd )\bvelociraptor'),
     ('Tailscale', 'tunnel', r'(?i)tailscale'),
     ('ZeroTier', 'tunnel', r'(?i)zerotier'),
     ('ngrok', 'tunnel', r'(?i)\bngrok\b'),
     ('cloudflared', 'tunnel', r'(?i)cloudflared'),
     ('VS Code tunnel', 'tunnel', r'(?i)\bcode(?:\.exe)?\s+tunnel\b|code-tunnel'),
+    # 1.33.0. NetBird: https://netbird.io/knowledge-hub/netbird-response-to-spear-phishing-campaign-targeting-financial-executives
+    # and https://docs.netbird.io/get-started/install/windows. QEMU: a hidden virtual machine as a way into the network
+    # (https://www.sophos.com/en-us/blog/qemu-abused-to-evade-detection-and-enable-ransomware-delivery); the names of
+    # its programs are in https://www.qemu.org/docs/master/system/invocation.html. Not the guest agent (qemu-ga.exe),
+    # and not the emulator of the Android SDK, which is a QEMU (its folder is INFERENCE).
+    ('NetBird', 'tunnel', r'(?i)\bnetbird\b'),
+    ('QEMU virtual machine', 'tunnel', r'(?i)^(?!.*\\(?:android-)?sdk\\emulator\\qemu\\).*\bqemu-system-'),
 ]
 
 POLICY_WEAK = [
@@ -180,15 +191,23 @@ POLICY_WEAK = [
     {'keyRe': r'(?i)\\policies\\microsoft\\windows\\windowsupdate$', 'name': 'DisableWindowsUpdateAccess', 'bad': [1], 'sev': 'High', 'why': 'Windows Update access blocked by policy'},
     {'keyRe': r'(?i)\\policies\\microsoft\\windows\\system$', 'name': 'EnableSmartScreen', 'bad': [0], 'sev': 'High', 'why': 'SmartScreen disabled by policy'},
     {'keyRe': r'(?i)\\policies\\microsoft\\edge$', 'name': 'SmartScreenEnabled', 'bad': [0], 'sev': 'Medium', 'why': 'Edge SmartScreen disabled by policy'},
+    # 1.33.0, https://learn.microsoft.com/en-us/deployedge/microsoft-edge-browser-policies/applicationboundencryptionenabled
+    # and the policy of the same name in the source of Chromium (policy_definitions/Miscellaneous).
+    {'keyRe': r'(?i)\\policies\\microsoft\\edge$', 'name': 'ApplicationBoundEncryptionEnabled', 'bad': [0], 'sev': 'Medium', 'why': 'Edge no longer ties the keys of cookies and passwords to itself, so another program of the user can take them (App-Bound Encryption off by policy)'},
+    {'keyRe': r'(?i)\\policies\\google\\chrome$', 'name': 'ApplicationBoundEncryptionEnabled', 'bad': [0], 'sev': 'Medium', 'why': 'Chrome no longer ties the keys of cookies and passwords to itself, so another program of the user can take them (App-Bound Encryption off by policy)'},
     {'keyRe': r'(?i)\\policies\\microsoft\\windows\\powershell\\scriptblocklogging$', 'name': 'EnableScriptBlockLogging', 'bad': [0], 'sev': 'Medium', 'why': 'Script block logging explicitly disabled'},
     {'keyRe': r'(?i)\\policies\\microsoft\\windows\\installer$', 'name': 'AlwaysInstallElevated', 'bad': [1], 'sev': 'Critical', 'why': 'MSI packages install as SYSTEM for everyone'},
     {'keyRe': r'(?i)\\policies\\microsoft\\windows\\installer$', 'name': 'SafeForScripting', 'bad': [1], 'sev': 'Medium', 'why': 'Web pages can run Windows Installer scripts without the security prompt'},
+    # 1.33.0, https://support.microsoft.com/en-us/help/5067315: 2 turns the prompt off for the products on the list.
+    {'keyRe': r'(?i)\\policies\\microsoft\\windows\\installer$', 'name': 'SecureRepairPolicy', 'bad': [2], 'sev': 'Low', 'why': 'Windows Installer repairs the products on a list without asking for an administrator (check the product codes in SecureRepairAllowlist or SecureRepairWhitelist)'},
     {'keyRe': r'(?i)\\policies\\microsoft\\windows\\credentialsdelegation$', 'name': 'AllowDefCredentialsWhenNTLMOnly', 'bad': [1], 'sev': 'High', 'why': 'Signed-in credentials are handed to servers authenticated only with NTLM'},
     {'keyRe': r'(?i)\\policies\\microsoft\\windows\\credentialsdelegation$', 'name': 'AllowDefaultCredentials', 'bad': [1], 'sev': 'Medium', 'why': 'Signed-in credentials are handed to the servers in the delegation list (check the list)'},
     {'keyRe': r'(?i)\\policies\\microsoft\\windows\\lanmanworkstation$', 'name': 'AllowInsecureGuestAuth', 'bad': [1], 'sev': 'Medium', 'why': 'Insecure SMB guest logons allowed'},
     {'keyRe': r'(?i)\\policies\\microsoft\\windows\\winrm\\(?:client|service)$', 'name': 'AllowBasic', 'bad': [1], 'sev': 'Medium', 'why': 'WinRM Basic authentication allowed'},
     {'keyRe': r'(?i)\\policies\\microsoft\\windows\\winrm\\(?:client|service)$', 'name': 'AllowUnencryptedTraffic', 'bad': [1], 'sev': 'Medium', 'why': 'Unencrypted WinRM allowed'},
     {'keyRe': r'(?i)\\policies\\microsoft\\windows nt\\terminal services$', 'name': 'fAllowUnsolicited', 'bad': [1], 'sev': 'Medium', 'why': 'Unsolicited Remote Assistance allowed'},
+    # 1.33.0, https://learn.microsoft.com/en-us/windows-server/remote/remote-desktop-services/remotepc/understanding-security-warnings
+    {'keyRe': r'(?i)\\policies\\microsoft\\windows nt\\terminal services\\client$', 'name': 'RedirectionWarningDialogVersion', 'bad': [1], 'sev': 'Medium', 'why': 'Remote Desktop files open with the previous warning, which does not list each resource of this PC they ask for'},
     {'keyRe': r'(?i)\\policies\\microsoft\\windows nt\\printers\\pointandprint$', 'name': 'RestrictDriverInstallationToAdministrators', 'bad': [0], 'sev': 'High', 'why': 'Non-admins may install print drivers (PrintNightmare exposure)'},
     {'keyRe': r'(?i)\\policies\\microsoft\\windows nt\\printers\\pointandprint$', 'name': 'NoWarningNoElevationOnInstall', 'bad': [1], 'sev': 'High', 'why': 'Point and Print installs without elevation prompt'},
 ]
