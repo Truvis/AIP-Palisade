@@ -1012,9 +1012,9 @@ Since 1.10.1 most releases have also been tested on Windows before they were mer
 |---|---|---|---|
 | A VM in a workgroup, run elevated over Remote Desktop | Windows 10 Pro 22H2, build 19045 | Windows PowerShell 5.1 and PowerShell 7.7.1 from the Microsoft Store; from 1.23.0 also 7.2.24, 7.4.22, 7.5.13 and 7.6.11; 1.36.0 at the console, elevated | 1.10.1 to 1.14.0, 1.20.0, 1.22.0 to 1.26.4, 1.35.1, 1.36.0 |
 | A VM in a workgroup (QEMU with a BIOS, so no Secure Boot, TPM or VBS) | Windows 11 Enterprise 24H2, build 26100 | Windows PowerShell 5.1 and PowerShell 7.7.1 | 1.16.0 |
-| The same VM, upgraded | Windows 11 Enterprise 26H2, build 26300 | Windows PowerShell 5.1, and PowerShell 7.2.24, 7.4.22, 7.5.13, 7.6.11 and 7.7.1; from 1.34.0 on, 5.1 and 7.7.1 | 1.23.1 to 1.31.0, 1.34.0 to 1.35.1 |
+| The same VM, upgraded | Windows 11 Enterprise 26H2, build 26300 | Windows PowerShell 5.1, and PowerShell 7.2.24, 7.4.22, 7.5.13, 7.6.11 and 7.7.1; from 1.34.0 on, 5.1 and 7.7.1 | 1.23.1 to 1.31.0, 1.34.0 to 1.35.1, 1.36.0 (reported as passed, no counts recorded) |
 
-1.32.0 and 1.33.0 were merged without a run on the two test PCs, and came out with 1.35.0: they were written on Linux with PowerShell 7.4.6 and are the first versions tested on GitHub's Windows machines (Windows Server 2025, and Windows 11 on ARM64; see [Tests on GitHub](#tests-on-github), and `docs/REVIEW.md`). 1.35.0 passed there on both machines, in Windows PowerShell 5.1 and PowerShell 7.6.11: 8,228 tests elevated and 5,453 as a standard user in each, none failed, 5 to 10 skipped; so did 1.35.1, with 8,240 and 5,465, and 1.36.0, with 8,292 and 5,517. 1.33.0 was scanned on the Windows 11 test PC as the reference for 1.34.0. Windows 10 got its next run after 1.26.4 with 1.35.1 and 1.36.0: 8,292 tests of 1.36.0 in each PowerShell, elevated, none failed, and the same answers in six PowerShell versions. 1.36.0 has not been run on the Windows 11 test PC yet. On the Windows 11 test PC 460 changes were applied with 1.34.0 and undone, in Windows PowerShell 5.1, and 446 with 1.35.0, in both PowerShells; without a restart in between.
+1.32.0 and 1.33.0 were merged without a run on the two test PCs, and came out with 1.35.0: they were written on Linux with PowerShell 7.4.6 and are the first versions tested on GitHub's Windows machines (Windows Server 2025, and Windows 11 on ARM64; see [Tests on GitHub](#tests-on-github), and `docs/REVIEW.md`). 1.35.0 passed there on both machines, in Windows PowerShell 5.1 and PowerShell 7.6.11: 8,228 tests elevated and 5,453 as a standard user in each, none failed, 5 to 10 skipped; so did 1.35.1, with 8,240 and 5,465, and 1.36.0, with 8,292 and 5,517. 1.33.0 was scanned on the Windows 11 test PC as the reference for 1.34.0. Windows 10 got its next run after 1.26.4 with 1.35.1 and 1.36.0: 8,292 tests of 1.36.0 in each PowerShell, elevated, none failed, and the same answers in six PowerShell versions. On the Windows 11 test PC 1.36.0 passed its test before it was merged, as the repository owner reports; the counts of that run are not recorded. On the Windows 11 test PC 460 changes were applied with 1.34.0 and undone, in Windows PowerShell 5.1, and 446 with 1.35.0, in both PowerShells; without a restart in between.
 
 A run on a test PC covers, as the release needs:
 
@@ -1028,7 +1028,7 @@ What each run found and fixed is in `docs/REVIEW.md`, under its release.
 Not done:
 
 - On Windows 10, since 1.26.4: the suites as a standard user, and whole profiles applied and undone.
-- 1.36.0 on the Windows 11 test PC.
+- A record of what the run of 1.36.0 on the Windows 11 test PC covered.
 - A restart with the settings applied: that Windows then takes the stored setting of the IPv4 stack rests on its documentation.
 - Applying what the tests of 1.35.0 left out: Remote Desktop and Remote Assistance, accounts, the rules for passwords, lockout and sign-in, `AV-RTP`, `PRIV-ADMINPROT`, and Windows features and apps.
 - Windows 11 on real hardware or in another edition, Windows Server apart from GitHub's machine, a PC in a domain or managed by Intune, a language other than English, and an application control policy.
