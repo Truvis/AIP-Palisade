@@ -80,9 +80,23 @@ $script:PlMainXaml = @'
       </Setter>
     </Style>
     <Style x:Key="CheckRow" TargetType="DataGridRow" BasedOn="{StaticResource StatusRow}">
+      <Setter Property="AutomationProperties.Name" Value="{Binding Title}"/>
       <Setter Property="ToolTip" Value="{Binding Tip}"/>
       <Setter Property="ToolTipService.ShowDuration" Value="60000"/>
       <Setter Property="ToolTipService.InitialShowDelay" Value="700"/>
+    </Style>
+    <!-- Every row style gives its rows a name: a screen reader says the type of the row object otherwise. -->
+    <Style x:Key="ToggleRow" TargetType="DataGridRow" BasedOn="{StaticResource StatusRow}">
+      <Setter Property="AutomationProperties.Name" Value="{Binding Label}"/>
+      <Setter Property="ToolTip" Value="{Binding Tip}"/>
+      <Setter Property="ToolTipService.ShowDuration" Value="60000"/>
+      <Setter Property="ToolTipService.InitialShowDelay" Value="700"/>
+    </Style>
+    <Style x:Key="TargetRow" TargetType="DataGridRow" BasedOn="{StaticResource StatusRow}">
+      <Setter Property="AutomationProperties.Name" Value="{Binding Location}"/>
+    </Style>
+    <Style x:Key="CatRow" TargetType="DataGridRow">
+      <Setter Property="AutomationProperties.Name" Value="{Binding Category}"/>
     </Style>
     <!-- The Hardened tick box of a setting row. It shows what the last read found, or the position it is ticked to:
          a click ticks or unticks it (Invoke-PlSwitchClick) and writes nothing, and a frame marks a tick that
@@ -93,11 +107,13 @@ $script:PlMainXaml = @'
       </Border>
     </DataTemplate>
     <Style x:Key="TipRow" TargetType="DataGridRow">
+      <Setter Property="AutomationProperties.Name" Value="{Binding Name}"/>
       <Setter Property="ToolTip" Value="{Binding Tip}"/>
       <Setter Property="ToolTipService.ShowDuration" Value="60000"/>
       <Setter Property="ToolTipService.InitialShowDelay" Value="700"/>
     </Style>
     <Style x:Key="SevRow" TargetType="DataGridRow">
+      <Setter Property="AutomationProperties.Name" Value="{Binding Name}"/>
       <Style.Triggers>
         <DataTrigger Binding="{Binding Severity}" Value="Critical"><Setter Property="Foreground" Value="{DynamicResource Pl.Fail}"/><Setter Property="FontWeight" Value="Bold"/></DataTrigger>
         <DataTrigger Binding="{Binding Severity}" Value="High"><Setter Property="Foreground" Value="{DynamicResource Pl.High}"/></DataTrigger>
@@ -106,6 +122,7 @@ $script:PlMainXaml = @'
       </Style.Triggers>
     </Style>
     <Style x:Key="DriftRow" TargetType="DataGridRow">
+      <Setter Property="AutomationProperties.Name" Value="{Binding Setting}"/>
       <Style.Triggers>
         <DataTrigger Binding="{Binding Change}" Value="Changed"><Setter Property="Foreground" Value="{DynamicResource Pl.Warn}"/></DataTrigger>
         <DataTrigger Binding="{Binding Change}" Value="Only here"><Setter Property="Foreground" Value="{DynamicResource Pl.Info}"/></DataTrigger>
@@ -119,6 +136,12 @@ $script:PlMainXaml = @'
         <DataTrigger Binding="{Binding Result}" Value="NotEffective"><Setter Property="Foreground" Value="{DynamicResource Pl.Warn}"/></DataTrigger>
         <DataTrigger Binding="{Binding Trusted}" Value="False"><Setter Property="Background" Value="{DynamicResource Pl.Untrusted}"/></DataTrigger>
       </Style.Triggers>
+    </Style>
+    <Style x:Key="BatchRow" TargetType="DataGridRow" BasedOn="{StaticResource ResultRow}">
+      <Setter Property="AutomationProperties.Name" Value="{Binding Source}"/>
+    </Style>
+    <Style x:Key="EntryRow" TargetType="DataGridRow" BasedOn="{StaticResource ResultRow}">
+      <Setter Property="AutomationProperties.Name" Value="{Binding Location}"/>
     </Style>
   </Window.Resources>
   <!--PL-FRAME-HEAD-->
@@ -146,7 +169,7 @@ $script:PlMainXaml = @'
       <DockPanel>
         <ComboBox x:Name="CmbTheme" DockPanel.Dock="Right" Width="136" Margin="6,0,0,0" ToolTip="Choose the look of the window: follow the Windows app mode (light or dark), or always one theme: Light, Sand and Ocean are light; Graphite, Midnight and Forest are dark, and so are Cyberpunk (neon on night violet), Starship (a bridge console: orange and lavender on black) and Phosphor (a green-screen terminal). It applies at once and lasts until Palisade closes; -Theme sets it at start." AutomationProperties.Name="Theme"/>
         <TextBlock x:Name="TxtTheme" DockPanel.Dock="Right" Text="Theme" VerticalAlignment="Center" Margin="12,0,0,0"/>
-        <ProgressBar x:Name="Prog" Width="280" Height="14" DockPanel.Dock="Right" VerticalAlignment="Center" Minimum="0" Maximum="100"/>
+        <ProgressBar x:Name="Prog" AutomationProperties.Name="Progress of the task" Width="280" Height="14" DockPanel.Dock="Right" VerticalAlignment="Center" Minimum="0" Maximum="100"/>
         <Button x:Name="BtnStop" DockPanel.Dock="Right" Visibility="Collapsed" Margin="0,0,12,0" ToolTip="Stop the scan or re-check that is running, after the check it is reading now. Nothing on this PC is changed, and the window keeps the answers it had before." AutomationProperties.Name="Stop"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE711;"/><TextBlock Text="Stop" VerticalAlignment="Center"/></StackPanel></Button>
         <TextBlock x:Name="TxtStatus" Text="Ready." VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
       </DockPanel>
@@ -191,7 +214,7 @@ $script:PlMainXaml = @'
           <Grid Grid.Row="2">
             <Grid.ColumnDefinitions><ColumnDefinition Width="3*"/><ColumnDefinition Width="2*"/></Grid.ColumnDefinitions>
             <GroupBox Header="Top findings: tick what to fix, then Review and apply at the bottom; double-click a row for its details" Grid.Column="0" Margin="0,0,12,0">
-              <DataGrid x:Name="GridTop" RowStyle="{StaticResource CheckRow}">
+              <DataGrid x:Name="GridTop" AutomationProperties.Name="Top findings" RowStyle="{StaticResource CheckRow}">
                 <DataGrid.Columns>
                   <DataGridTemplateColumn Header="Hardened" Width="70" MinWidth="70" SortMemberPath="SwitchOn" CellTemplate="{StaticResource SwitchCell}" ToolTipService.ToolTip="Ticked: every setting of the check has a value that passes. A click ticks or unticks the box and writes nothing: a frame marks the change, and Review and apply, in the bar at the bottom of the window, shows every ticked change in one review. Nothing is written until you click Apply there. A greyed box cannot be switched here; point at it to see why."/>
                   <DataGridTextColumn Header="Status" Binding="{Binding Status}" SortMemberPath="StatusRank" Width="60" MinWidth="60"/>
@@ -203,7 +226,7 @@ $script:PlMainXaml = @'
               </DataGrid>
             </GroupBox>
             <GroupBox Header="By category: double-click to list that category" Grid.Column="1">
-              <DataGrid x:Name="GridCats">
+              <DataGrid x:Name="GridCats" AutomationProperties.Name="Checks by category" RowStyle="{StaticResource CatRow}">
                 <DataGrid.Columns>
                   <DataGridTextColumn Header="Category" Binding="{Binding Category}" Width="*" MinWidth="140"/>
                   <DataGridTextColumn Header="Fail" Binding="{Binding Fail}" Width="45" MinWidth="45"/>
@@ -223,9 +246,9 @@ $script:PlMainXaml = @'
             <TextBlock Text="Search" VerticalAlignment="Center" Margin="0,4,6,4"/>
             <TextBox x:Name="TxtCheckSearch" AutomationProperties.Name="Search the checks" ToolTip="Finds checks by id, title, current value, ATT&amp;CK technique or category. Several check ids, separated by commas or spaces, find each of them; Ctrl+A in the list then selects them all, for Harden selected or Revert selected." Width="180" Margin="0,4,12,4" VerticalContentAlignment="Center"/>
             <TextBlock Text="Category" VerticalAlignment="Center" Margin="0,4,6,4"/>
-            <ComboBox x:Name="CmbCat" ToolTip="Show only the checks in one category." Width="200" Margin="0,4,12,4"/>
+            <ComboBox x:Name="CmbCat" AutomationProperties.Name="Category" ToolTip="Show only the checks in one category." Width="200" Margin="0,4,12,4"/>
             <TextBlock Text="Status" VerticalAlignment="Center" Margin="0,4,6,4"/>
-            <ComboBox x:Name="CmbStatus" ToolTip="Show only the checks with this status." Width="110" Margin="0,4,12,4"/>
+            <ComboBox x:Name="CmbStatus" AutomationProperties.Name="Status" ToolTip="Show only the checks with this status." Width="110" Margin="0,4,12,4"/>
             <CheckBox x:Name="ChkChanged" ToolTip="Show only the checks whose current value differs from the Windows default." Content="Changed from Windows default" VerticalAlignment="Center" Margin="0,4,12,4"/>
           </WrapPanel>
           <WrapPanel Grid.Row="1" Margin="0,0,0,8">
@@ -236,7 +259,7 @@ $script:PlMainXaml = @'
             <Button x:Name="BtnCheckItem" ToolTip="Open the selected check: what it is, its current value, and every way to change it, each with the value it would write. The same as Alt+Enter on the row, or the first entry of its right-click menu." AutomationProperties.Name="Details and actions"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE8FF;"/><TextBlock Text="Details and actions" VerticalAlignment="Center"/></StackPanel></Button>
             <TextBlock Style="{StaticResource Hint}" Text="Tick the Hardened boxes of what to change, then Review and apply in the bar at the bottom: nothing is written before that review. The buttons act on the selected rows; a double-click or Enter opens a row, and a right-click lists its commands."/>
           </WrapPanel>
-          <DataGrid x:Name="GridChecks" Grid.Row="2" RowStyle="{StaticResource CheckRow}">
+          <DataGrid x:Name="GridChecks" AutomationProperties.Name="Security settings" Grid.Row="2" RowStyle="{StaticResource CheckRow}">
             <DataGrid.Columns>
               <DataGridTemplateColumn Header="Hardened" Width="70" MinWidth="70" SortMemberPath="SwitchOn" CellTemplate="{StaticResource SwitchCell}" ToolTipService.ToolTip="Ticked: every setting of the check has a value that passes. A click ticks or unticks the box and writes nothing: a frame marks the change, and Review and apply, in the bar at the bottom of the window, shows every ticked change in one review. Nothing is written until you click Apply there. A greyed box cannot be switched here; point at it to see why."/>
               <DataGridTextColumn Header="Status" Binding="{Binding Status}" SortMemberPath="StatusRank" Width="62" MinWidth="62"/>
@@ -255,9 +278,9 @@ $script:PlMainXaml = @'
           <GridSplitter Grid.Row="3" Height="5" HorizontalAlignment="Stretch" Background="{DynamicResource Pl.Split}"/>
           <Grid Grid.Row="4">
             <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-            <TextBox x:Name="TxtCheckDetail" Grid.Column="0" IsReadOnly="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" FontFamily="Consolas" Margin="0,0,6,0"/>
+            <TextBox x:Name="TxtCheckDetail" AutomationProperties.Name="Details of the selected check" Grid.Column="0" IsReadOnly="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" FontFamily="Consolas" Margin="0,0,6,0"/>
             <TextBlock Grid.Column="0" Style="{StaticResource EmptyNote}" Tag="{Binding Text, ElementName=TxtCheckDetail}" Text="Select a check to read what it does, the side effects people may notice, how to undo it, why it matters and its sources. The settings it reads are listed on the right."/>
-            <DataGrid x:Name="GridTargets" Grid.Column="1" RowStyle="{StaticResource StatusRow}">
+            <DataGrid x:Name="GridTargets" AutomationProperties.Name="Settings of the selected check" Grid.Column="1" RowStyle="{StaticResource TargetRow}">
               <DataGrid.Columns>
                 <DataGridTextColumn Header="Status" Binding="{Binding Status}" Width="55" MinWidth="55"/>
                 <DataGridTextColumn Header="Setting" Binding="{Binding Location}" Width="2*" MinWidth="150"/>
@@ -278,7 +301,7 @@ $script:PlMainXaml = @'
           </WrapPanel>
           <TextBlock Grid.Row="1" Style="{StaticResource Hint}" Margin="0,0,0,12"
             Text="Each box shows the last scan. Tick it for the hardened value; untick it for the Windows default, or to switch the feature back on (Remote Desktop, for example). Review and apply, in the bar at the bottom, shows every ticked change in one before/after review, and the Changes tab can undo each one. A greyed box says why when you point at it; a double-click or Enter opens a row."/>
-          <DataGrid x:Name="GridToggles" Grid.Row="2" RowStyle="{StaticResource CheckRow}" SelectionMode="Single">
+          <DataGrid x:Name="GridToggles" AutomationProperties.Name="Switches" Grid.Row="2" RowStyle="{StaticResource ToggleRow}" SelectionMode="Single">
             <DataGrid.Columns>
               <DataGridTemplateColumn Header="Hardened" Width="70" MinWidth="70" SortMemberPath="SwitchOn" CellTemplate="{StaticResource SwitchCell}" ToolTipService.ToolTip="Ticked: every setting of the check has a value that passes. A click ticks or unticks the box and writes nothing: a frame marks the change, and Review and apply, in the bar at the bottom of the window, shows every ticked change in one review. Nothing is written until you click Apply there. A greyed box cannot be switched here; point at it to see why."/>
               <DataGridTextColumn Header="Setting" Binding="{Binding Label}" Width="250" MinWidth="250"/>
@@ -297,9 +320,9 @@ $script:PlMainXaml = @'
           <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="2*" MinHeight="120"/><RowDefinition Height="5"/><RowDefinition Height="*" MinHeight="96"/></Grid.RowDefinitions>
           <WrapPanel Grid.Row="0" Margin="0,-4,0,0">
             <TextBlock Text="Search" VerticalAlignment="Center" Margin="0,4,6,4"/>
-            <TextBox x:Name="TxtInvSearch" Width="180" Margin="0,4,12,4" VerticalContentAlignment="Center"/>
+            <TextBox x:Name="TxtInvSearch" AutomationProperties.Name="Search the inventory" Width="180" Margin="0,4,12,4" VerticalContentAlignment="Center"/>
             <TextBlock Text="Kind" VerticalAlignment="Center" Margin="0,4,6,4"/>
-            <ComboBox x:Name="CmbKind" ToolTip="Show only one kind of item, such as services, drivers, scheduled tasks or autostart entries." Width="120" Margin="0,4,12,4"/>
+            <ComboBox x:Name="CmbKind" AutomationProperties.Name="Kind" ToolTip="Show only one kind of item, such as services, drivers, scheduled tasks or autostart entries." Width="120" Margin="0,4,12,4"/>
             <CheckBox x:Name="ChkNonDefault" ToolTip="Hide items that ship with Windows and are expected to be there. An item that a check reports is always listed." Content="Not default Windows only" VerticalAlignment="Center" Margin="0,4,12,4" IsChecked="True"/>
             <CheckBox x:Name="ChkFlagged" ToolTip="Show only items flagged with severity Low or higher." Content="Flagged only (Low and above)" VerticalAlignment="Center" Margin="0,4,12,4"/>
           </WrapPanel>
@@ -312,7 +335,7 @@ $script:PlMainXaml = @'
             <Button x:Name="BtnInvAction" ToolTip="Review the chosen action first. Disabling or removing an entry stops it from running and can break the software that installed it; every action is journaled and can be restored." AutomationProperties.Name="Review action..."><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE8FF;"/><TextBlock Text="Review action..." VerticalAlignment="Center"/></StackPanel></Button>
             <TextBlock Style="{StaticResource Hint}" Text="A double-click, Enter or a right-click opens one item with every way to change it. The Action list and Review action act on every selected row."/>
           </WrapPanel>
-          <DataGrid x:Name="GridInv" Grid.Row="2" RowStyle="{StaticResource SevRow}">
+          <DataGrid x:Name="GridInv" AutomationProperties.Name="Running and persistence items" Grid.Row="2" RowStyle="{StaticResource SevRow}">
             <DataGrid.Columns>
               <DataGridTextColumn Header="Severity" Binding="{Binding Severity}" SortMemberPath="SevRank" Width="62" MinWidth="62"/>
               <DataGridTextColumn Header="Kind" Binding="{Binding Kind}" Width="85" MinWidth="85"/>
@@ -326,7 +349,7 @@ $script:PlMainXaml = @'
             </DataGrid.Columns>
           </DataGrid>
           <GridSplitter Grid.Row="3" Height="5" HorizontalAlignment="Stretch" Background="{DynamicResource Pl.Split}"/>
-          <TextBox x:Name="TxtInvDetail" Grid.Row="4" IsReadOnly="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" FontFamily="Consolas"/>
+          <TextBox x:Name="TxtInvDetail" AutomationProperties.Name="Details of the selected item" Grid.Row="4" IsReadOnly="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" FontFamily="Consolas"/>
           <TextBlock Grid.Row="4" Style="{StaticResource EmptyNote}" Tag="{Binding Text, ElementName=TxtInvDetail}" Text="Select an item to read what it is, its signature and path, each reason it is flagged and the check that reports it."/>
         </Grid>
       </TabItem>
@@ -351,7 +374,7 @@ $script:PlMainXaml = @'
             <TextBlock Style="{StaticResource Hint}" Text="Select a batch to list its changes below. A double-click, Enter or a right-click opens a batch or a change with its commands."/>
           </WrapPanel>
           <TextBlock x:Name="TxtJournal" Grid.Row="2" TextWrapping="Wrap" Margin="0,0,0,8"/>
-          <DataGrid x:Name="GridBatches" Grid.Row="3" RowStyle="{StaticResource ResultRow}">
+          <DataGrid x:Name="GridBatches" AutomationProperties.Name="Batches of changes" Grid.Row="3" RowStyle="{StaticResource BatchRow}">
             <DataGrid.Columns>
               <DataGridTextColumn Header="Time (UTC)" Binding="{Binding Time}" Width="170" MinWidth="170"/>
               <DataGridTextColumn Header="Source" Binding="{Binding Source}" Width="*" MinWidth="160"/>
@@ -366,7 +389,7 @@ $script:PlMainXaml = @'
             </DataGrid.Columns>
           </DataGrid>
           <GridSplitter Grid.Row="4" Height="5" HorizontalAlignment="Stretch" Background="{DynamicResource Pl.Split}"/>
-          <DataGrid x:Name="GridEntries" Grid.Row="5" RowStyle="{StaticResource ResultRow}">
+          <DataGrid x:Name="GridEntries" AutomationProperties.Name="Changes of the selected batches" Grid.Row="5" RowStyle="{StaticResource EntryRow}">
             <DataGrid.Columns>
               <DataGridTextColumn Header="Time (UTC)" Binding="{Binding Time}" Width="150" MinWidth="150"/>
               <DataGridTextColumn Header="Action" Binding="{Binding Action}" Width="70" MinWidth="70"/>
@@ -386,9 +409,9 @@ $script:PlMainXaml = @'
           <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
           <WrapPanel Grid.Row="0" Margin="0,-4,0,0">
             <TextBlock Text="Search" VerticalAlignment="Center" Margin="0,4,6,4"/>
-            <TextBox x:Name="TxtSnapSearch" Width="200" Margin="0,4,12,4" VerticalContentAlignment="Center"/>
+            <TextBox x:Name="TxtSnapSearch" AutomationProperties.Name="Search the differences" Width="200" Margin="0,4,12,4" VerticalContentAlignment="Center"/>
             <TextBlock Text="Area" VerticalAlignment="Center" Margin="0,4,6,4"/>
-            <ComboBox x:Name="CmbSnapArea" ToolTip="Show only one area of differences." Width="130" Margin="0,4,12,4"/>
+            <ComboBox x:Name="CmbSnapArea" AutomationProperties.Name="Area" ToolTip="Show only one area of differences." Width="130" Margin="0,4,12,4"/>
           </WrapPanel>
           <WrapPanel Grid.Row="1" Margin="0,0,0,8">
             <Button x:Name="BtnSnapCompare" ToolTip="Compare this PC with a saved reference snapshot and list what differs. Read-only." AutomationProperties.Name="Compare with a reference..." Style="{StaticResource Primary}"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE8AB;"/><TextBlock Text="Compare with a reference..." VerticalAlignment="Center"/></StackPanel></Button>
@@ -398,7 +421,7 @@ $script:PlMainXaml = @'
           </WrapPanel>
           <TextBlock x:Name="TxtSnap" Grid.Row="2" TextWrapping="Wrap" Margin="0,0,0,8" Foreground="{DynamicResource Pl.Muted}"
             Text="Microsoft does not publish a complete list of Windows defaults. To see every setting on this PC that differs from stock Windows, save a reference on a freshly installed Windows of the same build and edition (Save this PC as a reference), then compare this PC with that file. Settings, policy values, services, audit and security policy, Defender, firewall, optional features and scheduled tasks are compared."/>
-          <DataGrid x:Name="GridDrift" Grid.Row="3" RowStyle="{StaticResource DriftRow}">
+          <DataGrid x:Name="GridDrift" AutomationProperties.Name="Differences from the reference" Grid.Row="3" RowStyle="{StaticResource DriftRow}">
             <DataGrid.Columns>
               <DataGridTextColumn Header="Change" Binding="{Binding Change}" Width="115" MinWidth="115"/>
               <DataGridTextColumn Header="Area" Binding="{Binding Area}" Width="90" MinWidth="90"/>
@@ -415,7 +438,7 @@ $script:PlMainXaml = @'
           <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="0,-4,0,8">
             <Button x:Name="BtnOpenLog" ToolTip="Open the Palisade log file." AutomationProperties.Name="Open log file"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE8E5;"/><TextBlock Text="Open log file" VerticalAlignment="Center"/></StackPanel></Button>
           </StackPanel>
-          <TextBox x:Name="TxtLog" IsReadOnly="True" FontFamily="Consolas" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto"/>
+          <TextBox x:Name="TxtLog" AutomationProperties.Name="Log" IsReadOnly="True" FontFamily="Consolas" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto"/>
         </DockPanel>
       </TabItem>
     </TabControl>
@@ -453,6 +476,7 @@ $script:PlReviewXaml = @'
     </Style>
     <Style TargetType="DataGrid" BasedOn="{StaticResource PlDataGrid}"><Setter Property="Background" Value="{DynamicResource Pl.Surface}"/></Style>
     <Style x:Key="PlanRow" TargetType="DataGridRow">
+      <Setter Property="AutomationProperties.Name" Value="{Binding Location}"/>
       <Setter Property="ToolTip" Value="{Binding Tip}"/>
       <Setter Property="ToolTipService.ShowDuration" Value="60000"/>
       <Style.Triggers>
@@ -474,13 +498,13 @@ $script:PlReviewXaml = @'
       </StackPanel>
       <CheckBox x:Name="ChkRestorePoint" ToolTip="Create a System Restore point before applying. It takes a moment and uses disk space, and it can roll back changes the journal cannot." Content="Create a System Restore point first" VerticalAlignment="Center" IsChecked="True"/>
     </DockPanel>
-    <TextBox x:Name="TxtReviewNote" DockPanel.Dock="Bottom" Height="118" IsReadOnly="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" Margin="0,8,0,0"/>
-    <DataGrid x:Name="GridPlan" AutoGenerateColumns="False" CanUserAddRows="False" IsReadOnly="True" HeadersVisibility="Column" SelectionMode="Single" RowStyle="{StaticResource PlanRow}" GridLinesVisibility="Horizontal" HorizontalGridLinesBrush="{DynamicResource Pl.Line}">
+    <TextBox x:Name="TxtReviewNote" AutomationProperties.Name="What the selected change does" DockPanel.Dock="Bottom" Height="118" IsReadOnly="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" Margin="0,8,0,0"/>
+    <DataGrid x:Name="GridPlan" AutomationProperties.Name="Changes to review" AutoGenerateColumns="False" CanUserAddRows="False" IsReadOnly="True" HeadersVisibility="Column" SelectionMode="Single" RowStyle="{StaticResource PlanRow}" GridLinesVisibility="Horizontal" HorizontalGridLinesBrush="{DynamicResource Pl.Line}">
       <DataGrid.Columns>
         <DataGridTemplateColumn Header="Apply" Width="48" ToolTipService.ToolTip="Ticked changes are made when you click Apply. Untick one to leave it out. A box that cannot be ticked was ruled out by the plan: the Note says why.">
           <DataGridTemplateColumn.CellTemplate>
             <DataTemplate>
-              <CheckBox IsChecked="{Binding Include, Mode=OneWay}" IsEnabled="{Binding CanTick, Mode=OneWay}" HorizontalAlignment="Center" ToolTip="Tick to include this change when you click Apply. Changes the plan ruled out (see the note) cannot be ticked."/>
+              <CheckBox IsChecked="{Binding Include, Mode=OneWay}" IsEnabled="{Binding CanTick, Mode=OneWay}" HorizontalAlignment="Center" AutomationProperties.Name="Apply" AutomationProperties.HelpText="{Binding Location}" ToolTip="Tick to include this change when you click Apply. Changes the plan ruled out (see the note) cannot be ticked."/>
             </DataTemplate>
           </DataGridTemplateColumn.CellTemplate>
         </DataGridTemplateColumn>
@@ -501,7 +525,8 @@ $script:PlReviewXaml = @'
 '@
 
 # The details window of one row: what it is, its state, and its commands (77_commands.ps1), each with the value it
-# writes or the reason it cannot run. Six command slots: no row has more (checked by tests/item_harness.py).
+# writes or the reason it cannot run. Six command slots: no check has more (checked by tests/item_harness.py). An
+# inventory item with more says so, and its right-click menu has them all.
 $script:PlItemXaml = @'
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
@@ -575,7 +600,7 @@ $script:PlItemXaml = @'
         </DockPanel>
       </StackPanel>
     </GroupBox>
-    <TextBox x:Name="TxtItemDetail" IsReadOnly="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" FontFamily="Consolas" MinHeight="90"/>
+    <TextBox x:Name="TxtItemDetail" AutomationProperties.Name="Details of this row" IsReadOnly="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" FontFamily="Consolas" MinHeight="90"/>
   </DockPanel>
   <!--PL-FRAME-TAIL-->
 </Window>
@@ -713,12 +738,54 @@ $script:PlReportXaml = @'
 </Window>
 '@
 
+function Test-PlBasicDisplay {
+    <#
+    .SYNOPSIS
+        Returns $true when a display adapter of this PC runs on the Basic Display driver of Windows: there is no
+        driver for it, as in many virtual machines.
+    .DESCRIPTION
+        Windows lists the devices of a driver under Services\<driver>\Enum, as values 0, 1 and so on. Every PC has the
+        placeholder ROOT\BasicDisplay there; an adapter has an id of its own (PCI\...).
+    #>
+    foreach ($v in @(Get-PlRegValues -Path 'HKLM\SYSTEM\CurrentControlSet\Services\BasicDisplay\Enum')) {
+        if ([string]$v.Name -match '^\d+$' -and [string]$v.Data -and [string]$v.Data -notmatch '(?i)^ROOT\\') { return $true }
+    }
+    return $false
+}
+
 function Initialize-PlWpf {
     <#
     .SYNOPSIS
-        Loads the WPF assemblies the GUI needs.
+        Loads the WPF assemblies the GUI needs, and has WPF draw in software where the graphics driver shows nothing.
+    .DESCRIPTION
+        With only the Basic Display driver, every WPF window stayed white on Windows 11 26H2, those of other programs
+        too, until it was drawn in software (1.34.0). The processor does the drawing either way there.
     #>
     Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase
+    if (Test-PlBasicDisplay) { [System.Windows.Media.RenderOptions]::ProcessRenderMode = [System.Windows.Interop.RenderMode]::SoftwareOnly }
+}
+
+function Limit-PlWindowSize {
+    <#
+    .SYNOPSIS
+        Makes a window that is not shown yet no larger than the screen, and lets it be made that small.
+    .DESCRIPTION
+        A window larger than the screen opens centred, with its title bar above the top edge: it could then be
+        neither moved nor closed with the mouse. A small screen, a remote session in a window and a large scale
+        all lead there (1.34.0).
+    .PARAMETER Window
+        The window.
+    .PARAMETER Width
+        Width of the screen without the taskbar, in the units of WPF.
+    .PARAMETER Height
+        Its height.
+    #>
+    param($Window, [double]$Width, [double]$Height)
+    if ($Width -lt 200 -or $Height -lt 200) { return }
+    if ($Window.MinWidth -gt $Width) { $Window.MinWidth = $Width }
+    if ($Window.MinHeight -gt $Height) { $Window.MinHeight = $Height }
+    if ($Window.Width -gt $Width) { $Window.Width = $Width }
+    if ($Window.Height -gt $Height) { $Window.Height = $Height }
 }
 
 function New-PlWindow {
@@ -726,8 +793,8 @@ function New-PlWindow {
     .SYNOPSIS
         Creates a WPF window from XAML in the theme of this session and returns it with its named controls.
     .DESCRIPTION
-        The window definition gets the base styles of the theme (Palisade's own templates for Light and
-        Graphite, the Windows controls otherwise) and, with the own templates, the title bar frame. The named
+        The window definition gets the base styles of the theme (Palisade's own templates, or the Windows controls
+        for the Classic theme and high contrast) and, with the own templates, the title bar frame. The named
         colours are then put into the window's resources.
     .PARAMETER Xaml
         XAML text of the window, with the three markers of Get-PlWindowXaml.
@@ -740,6 +807,8 @@ function New-PlWindow {
     $xml = [xml](Get-PlWindowXaml -Xaml $Xaml -Own $own)
     $reader = New-Object System.Xml.XmlNodeReader($xml)
     $win = [System.Windows.Markup.XamlReader]::Load($reader)
+    $work = [System.Windows.SystemParameters]::WorkArea
+    Limit-PlWindowSize -Window $win -Width $work.Width -Height $work.Height
     $controls = (New-PlMap)
     foreach ($m in [regex]::Matches($Xaml, 'x:Name="([^"]+)"')) { $controls[$m.Groups[1].Value] = $win.FindName($m.Groups[1].Value) }
     if ($own) { Connect-PlChrome -Window $win }
@@ -770,15 +839,31 @@ function Show-PlMessage {
     $Text = ConvertTo-PlVisibleText -Text $Text -KeepLines
     $owner = $null
     if ($null -ne $script:Ui -and $null -ne $script:Ui.Window -and $script:Ui.Window.IsLoaded) { $owner = $script:Ui.Window }
-    if ($Default) {
-        $b = [System.Windows.MessageBoxButton]$Buttons
-        $i = [System.Windows.MessageBoxImage]$Icon
-        $d = [System.Windows.MessageBoxResult]$Default
+    $b = [System.Windows.MessageBoxButton]$Buttons
+    $i = [System.Windows.MessageBoxImage]$Icon
+    $d = [System.Windows.MessageBoxResult]::None
+    if ($Default) { $d = [System.Windows.MessageBoxResult]$Default }
+    Add-PlBoxOpen 1
+    try {
         if ($null -ne $owner) { return [System.Windows.MessageBox]::Show($owner, $Text, $Title, $b, $i, $d) }
         return [System.Windows.MessageBox]::Show($Text, $Title, $b, $i, $d)
     }
-    if ($null -ne $owner) { return [System.Windows.MessageBox]::Show($owner, $Text, $Title, $Buttons, $Icon) }
-    return [System.Windows.MessageBox]::Show($Text, $Title, $Buttons, $Icon)
+    finally { Add-PlBoxOpen -1 }
+}
+
+function Add-PlBoxOpen {
+    <#
+    .SYNOPSIS
+        Counts the message boxes, file dialogs and button actions that are open now.
+    .DESCRIPTION
+        The timer of the window goes on while a box is open. It opened a review on top of a question then: the review
+        could be applied, and "Close anyway?", asked before that and answered after it, ended Palisade in the middle
+        of the changes. Invoke-PlUiTick opens no review while the count is above zero (1.34.0).
+    .PARAMETER By
+        1 when one opens, -1 when it is closed.
+    #>
+    param([int]$By)
+    if ($null -ne $script:Ui) { $script:Ui.BoxOpen = [Math]::Max(0, [int]$script:Ui.BoxOpen + $By) }
 }
 
 function Show-PlError {
@@ -793,6 +878,23 @@ function Show-PlError {
     try { $msg = $ErrorRecord.Exception.Message + "`r`n`r`n" + $ErrorRecord.InvocationInfo.PositionMessage } catch { }
     Write-PlLog ('UI error: ' + $msg) 'Error'
     [void](Show-PlMessage -Text $msg -Title 'Palisade error' -Icon 'Error')
+}
+
+function Protect-PlCopiedRow {
+    <#
+    .SYNOPSIS
+        Makes the cells of a row that Ctrl+C copies safe to paste into a spreadsheet (ConvertTo-PlCsvCell), with
+        spaces for tabs and line breaks, which would split a value over cells and rows, each read as a formula again.
+    .PARAMETER EventArgs
+        The DataGridRowClipboardEventArgs of the row.
+    #>
+    param($EventArgs)
+    $cells = $EventArgs.ClipboardRowContent
+    for ($i = 0; $i -lt $cells.Count; $i++) {
+        if ($cells[$i].Content -isnot [string]) { continue }
+        $safe = [regex]::Replace([string](ConvertTo-PlCsvCell -Value $cells[$i].Content), '[\r\n\v\f\u0085\u2028\u2029]+', ' ').Replace("`t", '    ')
+        if ($safe -cne $cells[$i].Content) { $cells[$i] = [System.Windows.Controls.DataGridClipboardCellContent]::new($cells[$i].Item, $cells[$i].Column, $safe) }
+    }
 }
 
 function Set-PlClipboard {
@@ -819,11 +921,14 @@ function Invoke-PlUiAction {
         The WPF event arguments.
     #>
     param([string]$Name, $EventArgs)
+    # Counted as open until it ends: many actions open a file dialog of Windows.
+    Add-PlBoxOpen 1
     try {
         $a = $script:Ui.Actions[$Name]
         if ($null -ne $a) { & $a $EventArgs }
     }
     catch { Show-PlError $_ }
+    finally { Add-PlBoxOpen -1 }
 }
 
 function Set-PlBusy {
@@ -838,7 +943,16 @@ function Set-PlBusy {
     param([bool]$Busy, [string]$Text = '')
     $script:Ui.Busy = $Busy
     $c = $script:Ui.C
-    foreach ($n in @('BtnScan', 'BtnProfilePreview', 'BtnProfileOpen', 'BtnHarden', 'BtnDefault', 'BtnRecheck', 'BtnInvAction', 'BtnRestore', 'BtnReplay', 'BtnSnapSave', 'BtnSnapCompare', 'BtnTickReview')) { $c[$n].IsEnabled = -not $Busy }
+    $names = @('BtnScan', 'BtnProfilePreview', 'BtnProfileOpen', 'BtnHarden', 'BtnDefault', 'BtnRecheck', 'BtnInvAction', 'BtnRestore', 'BtnReplay', 'BtnSnapSave', 'BtnSnapCompare', 'BtnTickReview')
+    # A button that is switched off loses the keyboard, and Tab then started at the top of the window again after every
+    # task. It gets the keyboard back, unless the person has moved on (1.34.0).
+    $on = [System.Windows.Input.Keyboard]::FocusedElement
+    if ($Busy -and $on -is [System.Windows.Controls.Button] -and $names -contains [string]$on.Name) { $script:Ui.FocusBack = [string]$on.Name }
+    foreach ($n in $names) { $c[$n].IsEnabled = -not $Busy }
+    if (-not $Busy -and $script:Ui.FocusBack) {
+        if ($null -eq $on -or $on -is [System.Windows.Window]) { [void]$c[[string]$script:Ui.FocusBack].Focus() }
+        $script:Ui.FocusBack = ''
+    }
     if ($Text) { $c.TxtStatus.Text = $Text }
     if (-not $Busy) { Set-PlProgress -Bar $c.Prog -Value 0 }
 }
@@ -965,8 +1079,8 @@ function Invoke-PlUiTick {
         if ($script:Ui.CloseWhenDone -and $null -eq $script:Ui.Job) { $script:Ui.Window.Close(); return }
         # A details window is modal: a review opened over it would be owned by a window that cannot take input.
         if (-not $script:Ui.Busy -and -not $script:Ui.ItemOpen) {
-            # The same holds for About and Export report: the review waits until they are closed.
-            if ($null -ne $script:Ui.PendingPlan -and ($script:Ui.AboutOpen -or $script:Ui.ReportOpen)) { }
+            # The same holds for About, Export report, a message and a file dialog: the review waits until they are closed.
+            if ($null -ne $script:Ui.PendingPlan -and ($script:Ui.AboutOpen -or $script:Ui.ReportOpen -or [int]$script:Ui.BoxOpen -gt 0)) { }
             elseif ($null -ne $script:Ui.PendingPlan) {
                 $p = $script:Ui.PendingPlan
                 $script:Ui.PendingPlan = $null
@@ -1195,7 +1309,7 @@ function Update-PlSearchStatus {
     <#
     .SYNOPSIS
         Puts what a search of several terms found in the status bar, for the Security settings or the Quick
-        hardening tab.
+        hardening tab. When the search is cleared, the bar shows again what it showed before.
     .PARAMETER Grid
         GridChecks or GridToggles.
     #>
@@ -1207,7 +1321,18 @@ function Update-PlSearchStatus {
     else {
         $t = Get-PlSearchStatusText -Text ([string]$c.TxtCheckSearch.Text) -Rows @($script:Ui.Results) -Fields $script:PlCheckSearchFields -Shown ([int]$c.GridChecks.Items.Count) -What 'checks' -Hint 'Ctrl+A in the list selects them all, for Harden selected or Revert selected.'
     }
-    if ($t) { $c.TxtStatus.Text = $t }
+    # Still our own sentence there: nothing else was reported since.
+    $now = [string]$c.TxtStatus.Text
+    $ours = ($script:Ui.SearchNote -and $now -ceq $script:Ui.SearchNote)
+    if ($t) {
+        if (-not $ours) { $script:Ui.SearchBefore = $now }
+        $script:Ui.SearchNote = $t
+        $c.TxtStatus.Text = $t
+    }
+    elseif ($ours) {
+        $script:Ui.SearchNote = ''
+        $c.TxtStatus.Text = $script:Ui.SearchBefore
+    }
 }
 
 function Test-PlToggleFilter {
@@ -1348,6 +1473,9 @@ function Update-PlOverview {
         $b.Child = $sp
         [void]$c.Cards.Children.Add($b)
     }
+    # The row the person was on, and the keyboard with it, stay after a re-check (1.34.0).
+    $top = [string](Get-PlField $c.GridTop.SelectedItem 'Id' ''); $cat = [string](Get-PlField $c.GridCats.SelectedItem 'Category' '')
+    $topIn = [bool]$c.GridTop.IsKeyboardFocusWithin; $catIn = [bool]$c.GridCats.IsKeyboardFocusWithin
     $c.GridTop.ItemsSource = @($results | Where-Object { $_.Status -in @('Fail', 'Warn') -and [string]$_.Category -ne 'MSB' } | Sort-Object -Property @{ Expression = 'SevRank'; Descending = $true }, 'StatusRank', 'Id' | Select-Object -First 40)
     $rows = foreach ($g in @($results | Group-Object -Property CategoryName)) {
         $s = @($g.Group | ForEach-Object { $_.Status })
@@ -1360,6 +1488,53 @@ function Update-PlOverview {
         }
     }
     $c.GridCats.ItemsSource = @($rows | Sort-Object -Property @{ Expression = 'Fail'; Descending = $true }, 'Category')
+    if ($top) { Select-PlRowAgain -Grid $c.GridTop -Field 'Id' -Value $top -Focus $topIn }
+    if ($cat) { Select-PlRowAgain -Grid $c.GridCats -Field 'Category' -Value $cat -Focus $catIn }
+}
+
+function Select-PlRowAgain {
+    <#
+    .SYNOPSIS
+        Selects the row of a list that was filled again, by the value of one field.
+    .PARAMETER Grid
+        The list.
+    .PARAMETER Field
+        The property that tells its rows apart.
+    .PARAMETER Value
+        Its value in the row to select.
+    .PARAMETER Focus
+        The keyboard was in the list and goes back to that row.
+    #>
+    param($Grid, [string]$Field, [string]$Value, [bool]$Focus = $false)
+    try {
+        $row = $null
+        foreach ($r in @($Grid.ItemsSource)) { if ([string](Get-PlField $r $Field '') -ceq $Value) { $row = $r; break } }
+        if ($null -eq $row) { return }
+        $Grid.SelectedItem = $row
+        if ($Grid.Columns.Count -gt 0) { $Grid.CurrentCell = New-Object System.Windows.Controls.DataGridCellInfo($row, $Grid.Columns[0]) }
+        if ($Focus) { $Grid.UpdateLayout(); [void]$Grid.Focus() }
+    }
+    catch { Write-PlLog ('Could not select the row again: ' + $_.Exception.Message) 'Warn' }
+}
+
+function Set-PlRowFields {
+    <#
+    .SYNOPSIS
+        Sets properties of a row object, and adds the ones it does not have.
+    .DESCRIPTION
+        Written to the object directly: Add-Member costs about a millisecond a call, and a scan brings hundreds of
+        rows with seven such fields each, on the thread of the window.
+    .PARAMETER Row
+        The row.
+    .PARAMETER Fields
+        Property name -> value.
+    #>
+    param($Row, [System.Collections.IDictionary]$Fields)
+    $props = $Row.PSObject.Properties
+    foreach ($k in $Fields.Keys) {
+        $p = $props[[string]$k]
+        if ($null -ne $p) { $p.Value = $Fields[$k] } else { $props.Add([System.Management.Automation.PSNoteProperty]::new([string]$k, $Fields[$k])) }
+    }
 }
 
 function Set-PlRowSwitch {
@@ -1384,9 +1559,7 @@ function Set-PlRowSwitch {
         $tip = [string]$sw.Tip
     }
     catch { $tip = 'The switch of this row could not be worked out: ' + $_.Exception.Message }
-    $Row | Add-Member -NotePropertyName SwitchOn -NotePropertyValue $on -Force
-    $Row | Add-Member -NotePropertyName SwitchCan -NotePropertyValue $can -Force
-    $Row | Add-Member -NotePropertyName SwitchTip -NotePropertyValue $tip -Force
+    Set-PlRowFields -Row $Row -Fields @{ SwitchOn = $on; SwitchCan = $can; SwitchTip = $tip }
     # A tick that the new reading has made pointless goes: the box has no switch now, or the setting is already
     # where it was ticked to (applied, or changed somewhere else).
     $id = [string](Get-PlField $Row 'Id' '')
@@ -1433,10 +1606,7 @@ function Set-PlRowTick {
     }
     $edge = '0'
     if ($mark) { $edge = '2' }
-    $Row | Add-Member -NotePropertyName SwitchShow -NotePropertyValue $show -Force
-    $Row | Add-Member -NotePropertyName SwitchMark -NotePropertyValue $mark -Force
-    $Row | Add-Member -NotePropertyName SwitchEdge -NotePropertyValue $edge -Force
-    $Row | Add-Member -NotePropertyName SwitchHint -NotePropertyValue $hint -Force
+    Set-PlRowFields -Row $Row -Fields @{ SwitchShow = $show; SwitchMark = $mark; SwitchEdge = $edge; SwitchHint = $hint }
 }
 
 function Switch-PlTick {
@@ -1486,6 +1656,8 @@ function Update-PlTickRows {
     $rows = New-Object System.Collections.Generic.List[object]
     foreach ($r in @($script:Ui.Results)) { if ($null -ne $r -and [string]$r.Id -eq $Id) { Set-PlRowTick -Row $r -Id $Id; $rows.Add($r) } }
     foreach ($r in @($script:Ui.ToggleRows)) { if ($null -ne $r -and [string]$r.CheckId -eq $Id) { Set-PlRowTick -Row $r -Id $Id; $rows.Add($r) } }
+    # Top findings keeps the rows of the last scan while a new one fills the results.
+    foreach ($r in @($c.GridTop.ItemsSource)) { if ($null -ne $r -and [string]$r.Id -eq $Id -and -not $rows.Contains($r)) { Set-PlRowTick -Row $r -Id $Id; $rows.Add($r) } }
     foreach ($gn in @('GridChecks', 'GridTop', 'GridToggles')) {
         $col = @($c[$gn].Columns | Where-Object { [string]$_.Header -eq 'Hardened' }) | Select-Object -First 1
         if ($null -eq $col) { continue }
@@ -1672,7 +1844,6 @@ function Update-PlToggles {
             SevRank    = $r.SevRank
             Current    = $r.Current
             Impact     = $r.Impact
-            ImpactNote = $r.ImpactNote
             SideEffects = $r.SideEffects
             Tip        = $r.Tip
             Reboot     = $r.Reboot
@@ -1785,7 +1956,7 @@ function Set-PlResultsView {
         Binds the Security settings grid to a new results collection in one step.
     .DESCRIPTION
         Binds the Security settings grid to a new results collection in one step. Clearing and re-adding
-        would raise one change event per result (539 with the baseline pack), each re-filtering the view.
+        would raise one change event per result, hundreds of them, each re-filtering the view.
     .PARAMETER Items
         Check results.
     #>
@@ -2035,7 +2206,6 @@ function Update-PlJournalView {
     if (-not $Path) { $Path = $script:Pl.JournalPath }
     if (-not $Path) { $c.TxtJournal.Text = 'No journal location.'; return }
     $j = Read-PlJournal -Path $Path
-    $script:Ui.Journal = $j
     $script:Ui.JournalSource = $Path
     $own = ($Path -eq $script:Pl.JournalPath)
     $src = 'This computer''s journal'
@@ -2214,6 +2384,7 @@ function New-PlReviewWindow {
             if ($sel.Tip) { $txt += "`r`n`r`n" + $sel.Tip }
             $this.Tag.Text = $txt
         })
+    $rc.GridPlan.Add_CopyingRowClipboardContent({ param($sender, $e) try { Protect-PlCopiedRow -EventArgs $e } catch { Show-PlError $_ } })
     $rc.GridPlan.Tag = $rc.TxtReviewNote
     $rc.TxtReviewNote.Text = 'Select a change to see what it does and the side effects you may notice. Hovering over a row shows the same summary.'
     $rc.BtnSelAll.Tag = $rc.GridPlan
@@ -2378,7 +2549,6 @@ function Start-PlProfilePreview {
     Start-PlJob -Job 'PlanProfile' -JobArgs @{ Profile = $Record; Title = ('Profile: ' + $name); Label = ($name + ' profile') } -Status ('Building the ' + $name + ' plan...')
 }
 
-
 #region ---- Rows: details window, context menu, default action
 # The lists whose rows open the details window, and the kind of row each holds (77_commands.ps1 has the commands).
 $script:PlGridKinds = @{ GridChecks = 'Check'; GridTop = 'Check'; GridToggles = 'Check'; GridInv = 'Inventory'; GridEntries = 'Entry'; GridBatches = 'Batch'; GridDrift = 'Drift' }
@@ -2495,7 +2665,9 @@ function Select-PlFileToOpen {
     $dlg.Title = $Title
     $dlg.InitialDirectory = $Path
     $dlg.Filter = 'Reports, logs, profiles and change files|*.html;*.txt;*.log;*.md;*.csv;*.json;*.jsonl|All files (*.*)|*.*'
-    if (-not $dlg.ShowDialog()) { return '' }
+    Add-PlBoxOpen 1
+    try { if (-not $dlg.ShowDialog()) { return '' } }
+    finally { Add-PlBoxOpen -1 }
     return [string]$dlg.FileName
 }
 
@@ -2921,6 +3093,7 @@ function New-PlItemWindow {
     $hint = 'Close changes nothing. A command with "..." opens a review first; nothing is written until you click Apply there.'
     if ($script:Ui.Busy) { $hint = 'A task is running, so commands that need it are unavailable. Close this window and open it again when the task has finished.' }
     elseif (-not $script:Pl.IsAdmin) { $hint = 'Not running as administrator: commands can be previewed here, and applied after Restart as administrator.' }
+    if ($cmds.Count -gt $script:PlItemSlots) { $hint = ('{0} more command(s) are in the right-click menu of the row. ' -f ($cmds.Count - $script:PlItemSlots)) + $hint }
     $ic.TxtItemHint.Text = $hint
     $script:Ui.ItemText = $text.ToString()
     # One handler for the command slots: the command is the button's Tag, and choosing it closes the window.
@@ -2975,7 +3148,7 @@ function Show-PlItemWindow {
     finally { $script:Ui.ItemOpen = $false }
     $choice = $script:Ui.ItemChoice
     $script:Ui.ItemChoice = $null
-    if ($ok -and $null -ne $choice) { Invoke-PlItemCommand -Command $choice -Kind $Kind -Row $Row }
+    if ($ok -and $null -ne $choice) { Invoke-PlItemCommand -Command $choice -Row $Row }
 }
 
 function New-PlAboutWindow {
@@ -3260,12 +3433,10 @@ function Invoke-PlItemCommand {
         holds every command id of 77_commands.ps1 against the branches below.
     .PARAMETER Command
         The command, from Get-PlRowCommands.
-    .PARAMETER Kind
-        The kind of row the command belongs to.
     .PARAMETER Row
         The row.
     #>
-    param($Command, [string]$Kind, $Row)
+    param($Command, $Row)
     if ($null -eq $Command) { return }
     if (-not $Command.Enabled) {
         $script:Ui.C.TxtStatus.Text = ('Not available now: ' + [string]$Command.Why)
@@ -3326,7 +3497,10 @@ function Invoke-PlSwitchClick {
     $EventArgs.Handled = $true
     if (-not $Grid.SelectedItems.Contains($row)) { $Grid.SelectedItem = $row }
     $ctx = Get-PlItemContext -GridName ([string]$Grid.Name) -Row $row
-    if ($null -eq $ctx -or [string]$ctx.Kind -ne 'Check') { return }
+    if ($null -eq $ctx -or [string]$ctx.Kind -ne 'Check') {
+        $script:Ui.C.TxtStatus.Text = 'Not ticked: the scan has not read this setting again yet. Tick it when the scan is done.'
+        return
+    }
     [void](Switch-PlTick -Row $ctx.Row)
     # The box that was clicked reads its row again, also when it is not found as a cell of its list.
     Update-PlCellView -Element $cb.Parent
@@ -3368,6 +3542,9 @@ function Show-PlRowMenu {
     $menu.Items.Clear()
     if ($null -eq $Row) { return $false }
     $name = [string]$Grid.Name
+    # Restore and Replay take selected changes before the batches: a change still selected below would be restored in
+    # the place of the batch this menu is about (1.34.0).
+    if ($name -eq 'GridBatches' -and $null -ne $script:Ui.C['GridEntries']) { $script:Ui.C['GridEntries'].UnselectAll() }
     $bulk = $script:PlBulkMenus[$name]
     if ($null -ne $bulk -and @($Grid.SelectedItems).Count -gt 1 -and $Grid.SelectedItems.Contains($Row)) {
         foreach ($b in @($bulk)) {
@@ -3424,7 +3601,7 @@ function Invoke-PlMenuClick {
     $t = $Item.Tag
     if ($null -eq $t) { return }
     if ($null -ne $t['Open']) { Show-PlItemWindow -Kind ([string]$t.Open.Kind) -Row $t.Open.Row -From ([string]$t.Open.From); return }
-    if ($null -ne $t['Command']) { Invoke-PlItemCommand -Command $t.Command -Kind ([string]$t.Ctx.Kind) -Row $t.Ctx.Row; return }
+    if ($null -ne $t['Command']) { Invoke-PlItemCommand -Command $t.Command -Row $t.Ctx.Row; return }
     if ($null -ne $t['Button']) { Invoke-PlUiAction -Name ([string]$t.Button); return }
     if ($null -ne $t['InvLabel']) { Start-PlInvActionPlan -Label ([string]$t.InvLabel) -Items @($script:Ui.C.GridInv.SelectedItems) }
 }
@@ -3646,8 +3823,13 @@ function Confirm-PlWindowClose {
     if ($name -ne 'Apply') {
         $ans = Show-PlMessage -Text 'A task is still running. It changes no setting. Close Palisade anyway?' -Title 'Palisade' -Buttons 'YesNo' -Icon 'Warning' -Default 'No'
         if ([string]$ans -ne 'Yes') { return $false }
-        $script:Ui.Sync['Cancel'] = $true
-        return $true
+        # The answer was about the task of that moment. When changes are being applied by now, the question is theirs.
+        $name = ''
+        if ($null -ne $script:Ui.Job) { $name = [string]$script:Ui.Job.Name }
+        if ($name -ne 'Apply') {
+            $script:Ui.Sync['Cancel'] = $true
+            return $true
+        }
     }
     $wait = 'Palisade closes when the change it is working on is finished and in the journal...'
     if ($script:Ui.CloseWhenDone) { $script:Ui.C.TxtStatus.Text = $wait; return $false }
@@ -3678,6 +3860,11 @@ function Connect-PlUiEvents {
                 param($sender, $e)
                 try { Invoke-PlSwitchClick -Grid $sender -EventArgs $e } catch { Show-PlError $_ }
             })
+    }
+    # Ctrl+C in a list: the cells get the rule of the CSV files, so that a value that starts with "=" is no formula
+    # in the spreadsheet it is pasted into (1.34.0).
+    foreach ($n in @('GridChecks', 'GridTop', 'GridTargets', 'GridToggles', 'GridInv', 'GridEntries', 'GridBatches', 'GridDrift', 'GridProfiles', 'GridCats')) {
+        $c[$n].Add_CopyingRowClipboardContent({ param($sender, $e) try { Protect-PlCopiedRow -EventArgs $e } catch { Show-PlError $_ } })
     }
     $c.GridChecks.Add_SelectionChanged({
             try {
@@ -3792,8 +3979,10 @@ function Connect-PlUiEvents {
                 $sel = @($script:Ui.C.GridInv.SelectedItems)
                 $script:Ui.C.TxtInvDetail.Text = Get-PlInvDetailText -I $script:Ui.C.GridInv.SelectedItem
                 $labels = @($sel | ForEach-Object { @($_.Actions) | ForEach-Object { $_.Label } } | Sort-Object -Unique)
+                # The action chosen before stays chosen when the new selection has it too.
+                $was = [string]$script:Ui.C.CmbInvAction.SelectedItem
                 $script:Ui.C.CmbInvAction.ItemsSource = $labels
-                if ($labels.Count -gt 0) { $script:Ui.C.CmbInvAction.SelectedIndex = 0 }
+                if ($labels.Count -gt 0) { $script:Ui.C.CmbInvAction.SelectedIndex = [Math]::Max(0, [Array]::IndexOf([string[]]$labels, $was)) }
             }
             catch { Show-PlError $_ }
         })
@@ -3805,7 +3994,7 @@ function Connect-PlUiEvents {
     $c.CmbCat.Add_SelectionChanged({ if ($null -ne $script:Ui.CheckView) { $script:Ui.CheckView.Refresh() } })
     $c.CmbStatus.Add_SelectionChanged({ if ($null -ne $script:Ui.CheckView) { $script:Ui.CheckView.Refresh() } })
     $c.ChkChanged.Add_Click({ if ($null -ne $script:Ui.CheckView) { $script:Ui.CheckView.Refresh() } })
-    # About 60 switches: filtered at once, with no timer.
+    # A few dozen switches: filtered at once, with no timer.
     $c.TxtToggleSearch.Add_TextChanged({
             try {
                 if ($null -ne $script:Ui.ToggleView) { $script:Ui.ToggleView.Refresh() }
@@ -3858,10 +4047,10 @@ function New-PlMainWindow {
     $script:Ui = @{
         Window = $w.Window; C = $w.C; Sync = $sync; Job = $null; Busy = $false; PendingPlan = $null
         PendingJobs = (New-Object System.Collections.ArrayList); Results = (New-Object 'System.Collections.ObjectModel.ObservableCollection[object]')
-        Inventory = @(); InvKept = @(); InvShown = $false; ScanOpen = $false; InvView = $null; CheckView = $null; ToggleRows = @(); ToggleView = $null; LastScan = $null; Journal = $null; JournalSource = ''; Actions = (New-PlMap); Started = $false; Timer = $null; InTick = $false
+        Inventory = @(); InvKept = @(); InvShown = $false; ScanOpen = $false; InvView = $null; CheckView = $null; ToggleRows = @(); ToggleView = $null; LastScan = $null; JournalSource = ''; Actions = (New-PlMap); Started = $false; Timer = $null; InTick = $false
         WorkerRs = $null; CheckSearchTimer = $null; InvSearchTimer = $null; LogBuffer = (New-Object System.Text.StringBuilder); LogLines = 0
         Drift = @(); DriftView = $null; DriftSummary = ''; DriftSearchTimer = $null; ExtraProfiles = $null
-        ItemOpen = $false; ItemChoice = $null; ItemText = ''; MenuRow = $null; MenuMouse = $false; AboutOpen = $false; AboutText = ''; QuickNote = ''; CloseWhenDone = $false
+        ItemOpen = $false; ItemChoice = $null; ItemText = ''; MenuRow = $null; MenuMouse = $false; AboutOpen = $false; AboutText = ''; QuickNote = ''; SearchNote = ''; SearchBefore = ''; CloseWhenDone = $false; BoxOpen = 0; FocusBack = ''
         Ticks = (New-PlOrderedMap)
         ReportOpen = $false; ReportLast = $null; ReportC = $null; ReportBase = ''
     }

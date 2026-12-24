@@ -4,6 +4,110 @@ Scope: every feature of Palisade 1.0 (then called Bulwark) and every combination
 
 Tags follow the project convention: [VERIFIED: source], [INFERENCE: basis], [ASSUMPTION: basis], [SPECULATION].
 
+## 1.34.0: a review of every feature on Windows 11, run on the PC
+
+Asked for: a review of the whole script on the Windows 11 test PC: that every feature works, comments, cleanliness, speed, security, what is missing for the many releases of Windows 10 and 11, and how settings act on each other. It builds on 1.33.0.
+
+### What changed: security of Palisade itself
+
+- R-394 (security, ATT&CK T1574). An elevated Palisade starts Windows PowerShell 5.1 for a few modules, `Appx` among them. A new Windows PowerShell puts the modules folder in the Documents of the user first on its module path when it is started with the path of the computer, which is what Palisade runs with since 1.32.0, so a module `Appx` that any program of the user had put there ran with administrator rights. [VERIFIED on the test PC: the module path of such a process] The command now sets the module path to the folder in System32 before it loads anything.
+- R-395 (fault). A tool without a window writes in the OEM code page of Windows, and Palisade read it in the encoding of its own console. In a terminal set to UTF-8, names with letters outside ASCII came out wrong. It reads the OEM code page now.
+- R-396 (fault). `Install-Palisade.ps1 -Destination` with a relative folder went to the folder the process had started in, not to the current one.
+
+### What changed: what a change does
+
+- R-397. A service gets its start type before it is stopped, so one that does not answer to the stop is off after the next restart. One that has to run and be Disabled (a journal can hold that state) goes through Manual, as Windows starts no disabled service.
+- R-398. The settings of one plan act on each other, so their order counts. Services that need others are stopped before them and started after them. With a lockout threshold of 0, Windows neither shows nor accepts the lockout duration and the reset time: the threshold is written first when it goes up and last when it goes to 0, and the order of the other two follows the duration Windows holds. A duration that comes to light with the new threshold and is long enough stays: writing the recommended 15 minutes would shorten the 30 that many PCs have stored.
+- R-399. The review warns, and leaves the row unticked, before the built-in Administrator is disabled when no other enabled account is an administrator, and before the SSH server is stopped or its traffic blocked in a session over SSH.
+- R-400 (fault). Settings made of flags (NTLM session security, audit subcategories) were written with the recommended flags alone, which took others away. The flags that are set stay, and more flags than recommended pass.
+- R-401 (fault). A DWORD of 0x80000000 or more is a negative number in .NET, so it was below every limit. Two QWORD values that differ in their last digits, and two REG_NONE values, counted as equal, so a change between them was "already in place".
+- R-402. `-Restore` and `-Replay` refuse a change file without a change in it, `-ExportJournal` a name that its own report would replace, and `-Apply` warns when the journal it writes to has a broken chain.
+
+### What changed: the command line
+
+- R-403 (fault). `powershell.exe -File Palisade.ps1 -ListToggles` printed nothing: PowerShell holds back the first rows of a table to fit its columns, and `exit` threw them away.
+- R-404 (fault). `-Include A,B` and `-Exclude A,B` after `-File` arrive as one text and matched nothing. They are taken apart. A name in `-Exclude` that nothing knows ends an `-Apply`: what it was to keep out would have been applied.
+- R-405. A value without a parameter name is refused, folders to write to are made before the scan and not after it, and `-Snapshot` over the file of `-CompareTo` is refused.
+- R-406. In PowerShell 7 `-WhatIf` printed seven lines "What if: ... Set Alias" from the modules of Windows before its preview.
+
+### What changed: checks that answered wrongly
+
+- R-407 (fault, `RA-RDPTLS`, `RA-WINRMAUTH`). Windows takes the setting of the program while the policy is not set, and the checks took the default instead. `winrm set` and the Remote Desktop listener are read, and an encryption level of 4 (FIPS) passes. Windows keeps the settings of the WinRM service from standard users: without elevation those two rows say that they need it, and a plan offers them.
+- R-408 (fault, `EXEC-WSH`, `AV-AMSIWSH`). The 32-bit script host reads a key of its own (WOW6432Node), so scripts still ran in it.
+- R-409 (fault, `NET-POINTPRINT`, `NET-SPOOLRPC`). Two protections of the print spooler became the default in August and September 2021. An older build passed without them. `NET-SNMPFEAT` knows the optional feature SNMP of Windows 10 1803 and older.
+- R-410 (fault, `PRIV-ADMINPROT`, `RA-RDPLOCKDISC`, `NET-ANON`, `MSB-10701` to `MSB-10703`, `MSB-10003`, `MSB-10662`, `MSB-10315`, and the rights that are denied). They did not count 26H1 or 26H2, did not leave out Windows Home, failed on a value stricter than the recommended one, or asked for an account that an older Windows does not have. A right denied to more accounts than the baseline names passes.
+- R-411 (`UPD-LIFECYCLE`). The extended security updates for LTSC and IoT Enterprise LTSC releases are known. [INFERENCE: that a licence is named as for Windows 10]
+- R-412 (fault). The list of installed updates came from a cmdlet without a time limit; a Windows Update service that does not answer held the scan for good, and Stop with it. It is read beside the scan, with the limit of every other read, from the class behind the cmdlet, so that the process can end as well.
+- R-413 (fault, `DATA-RECALL`, `DATA-RECALLEXPORT`). `dism.exe /Get-Features` leaves features out: on the test PC Remote Desktop Connection, which is on, and Recall, which `/Get-FeatureInfo` and the DISM cmdlet know. `Win32_OptionalFeature` leaves out the same two. A Copilot+ PC could so pass "Recall is not on this PC" without its settings being read, and a snapshot taken in PowerShell 7 differed from one of Windows PowerShell on an unchanged PC. The list comes from the cmdlet in a Windows PowerShell process now, 9 to 10 seconds in the background where dism.exe took 6 to 7; dism.exe is the way out when that fails, and a feature that is not in its list then counts as not known. Without elevation nothing lists the feature for certain, so a neural processor, or a note of Windows that Recall was turned on, lets its settings be judged. [INFERENCE: that every Copilot+ PC registers its neural processor in the device class ComputeAccelerator]
+
+### New checks
+
+Protections that monthly updates turned on since 2024, each with a value that switches it off again. Such a value is the finding, and hardening removes it.
+
+- R-414 (`RA-RDPFILEWARN`, `RA-RDPUNSIGNED`; ATT&CK T1566.001). The warning before an `.rdp` file connects (April 14, 2026), and the policy that blocks unsigned ones. [VERIFIED: https://learn.microsoft.com/en-us/windows-server/remote/remote-desktop-services/remotepc/understanding-security-warnings, https://learn.microsoft.com/en-us/windows-server/remote/remote-desktop-services/remotepc/manage-rdp-file-security-settings-with-group-policy]
+- R-415 (`PRIV-MSIREPAIR`; ATT&CK T1548.002). Repairing an MSI package asks for administrator rights. [VERIFIED: https://support.microsoft.com/help/5043080]
+- R-416 (`NET-TDI`; ATT&CK T1068). Network transports that did not register are blocked (July 14, 2026). [VERIFIED: https://support.microsoft.com/help/5106257]
+- R-417 (`EXEC-REMOTEICON`; ATT&CK T1187). Explorer loads no icons from other PCs (June 2026). [VERIFIED: https://support.microsoft.com/en-us/servicing/os/windows/docs/2026/06/custom-folder-icons-or-localized-folder-names-might-not-appear-after-installing-the-june-2026-window]
+- R-418 (`PLAT-CLFS`; ATT&CK T1068). Common log files are checked before Windows reads them (24H2). [VERIFIED: https://support.microsoft.com/help/5056852]
+- R-419 (`EXEC-MSIXSS`, `NET-NTLMLOG`; 24H2). SmartScreen for app packages from the internet, and the log of who still uses NTLM. [VERIFIED: https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-applicationmanagement, https://support.microsoft.com/en-us/servicing/os/windows/2025/07/overview-of-ntlm-auditing-enhancements-in-windows-11-version-24h2-and-windows-server-2025]
+- R-420 (`EXEC-BATCHLOCK`; ATT&CK T1059.003). A batch file cannot be changed while it runs. [VERIFIED: https://support.microsoft.com/help/5083631]
+- R-421 (`NET-IPPCERT`, `PLAT-WINRETRUST`; in no profile, both have a high impact). The certificate of IPP printers, and the recovery environment asking for the BitLocker key (CVE-2026-45585). [VERIFIED: https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-printers, https://msrc.microsoft.com/update-guide/vulnerability/CVE-2026-45585]
+- R-422 (`UPD-PAUSED`; read-only). Windows Update is paused, and until when. [VERIFIED: https://learn.microsoft.com/en-us/windows/deployment/update/waas-configure-wufb]
+
+### What changed: what the scan finds
+
+- R-423 (fault, `PERS-SERVICES`). ZTHELPER, a service of Windows 11 26H2, was High as a hidden service without elevation, because its Parameters key denies reading. A refused read is no finding: the service is listed as not judged, and the check needs elevation there.
+- R-424 (services). The DLL of a per-user service is read from the service it was made from; program, start mode and account of a service Windows keeps back come from the registry; tasks that run as LOCAL SERVICE were passed over on a Windows in another language; and a folder that does not exist and that standard users can create is High for a service or task whose program would be in it (ATT&CK T1574.010).
+- R-425 (fault, `PERS-RUNKEYS`, `PERS-SHORTCUTS`; ATT&CK T1027.012). `WScript.Shell` reads shortcuts in the code page of Windows: other letters in the name or the target came back as question marks, or as a letter that looks alike, so another file was rated. It gives at most 1,023 characters of the arguments, so a command behind a thousand blanks was not seen. The shell of Explorer is no way out: it follows a folder that is itself a shortcut, to a server too. A shortcut is now read by its bytes, in the format Microsoft documents, and nothing but the file is opened. One that hides its command behind 200 or more blanks is High. On the test PC the new reader and `WScript.Shell` give the same target and arguments for all 193 shortcuts. [VERIFIED: https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-shllink/16cb4ca1-9339-4d0c-a68d-bf1d6cc0f943] [INFERENCE: the layout of the items in its list, which that document leaves open; the versions 3, 7, 8 and 9 of the block with the long name are known]
+- R-436. The startup tasks of Store apps are listed. A shortcut to a Store app counts as one only when the package is installed, and what it hands to the app is rated.
+- R-426. The interpreters node, Python, Java, Perl, Ruby, PHP, Deno, Bun, AutoHotkey and AutoIt are rated by the file they are given, also under the names of their versions (`python3.12.exe`, `AutoHotkeyU64.exe`).
+- R-427 (fault). One registry value that is not a number ended a whole part of the inventory (`LoadAppInit_DLLs`, the shadowing rule), and one pipe name that Windows PowerShell 5.1 cannot read left `PERS-PIPES` unanswered. A network read that failed kept `PERS-EVASION` from reading the start options of Windows.
+- R-428 (`PERS-ADS`). A stream was read by lines: one without line breaks whole, whatever its size. The first 64 KB are read and searched in full, and a stream longer than that is not taken for an ordinary one by its name. In `Zone.Identifier` only the lines Windows and browsers write are passed over; a script after `ab=1;` or after a lone carriage return was passed over with them. Windows PowerShell lists no streams of a folder, and did not say so: they come from `dir /r` there.
+- R-429 (fault, Remote Desktop shadowing). A computer policy that asks the user decides over the other two places, and the hiding places reported those. An empty text there is no 0.
+- R-430. A process that started later than its "child" is not its parent (Windows gives process ids out again). A drive share such as `C$` that Windows did not mark as its own was made by somebody and can be removed. `ExtensionSettings` is also read as one key for each extension. Protocol, port and addresses of the firewall rules come from the registry when the cmdlets refuse them. A signed program with a name like one of Windows is Medium instead of High only in the Program Files folders of this PC: anyone can make a folder of that name on another drive.
+
+### What changed: reports and the window
+
+- R-431 (fault). A report of the Microsoft baseline alone said "Findings to act on (0)" above its failed rows. It counts them, and a full report, whose counts leave the baseline out, says so. The categories have the order of the catalog in every PowerShell. An address in a Markdown report is no link.
+- R-432 (fault). On a small screen or at a large scale the window opened with its title bar above the edge. It opens no larger than the screen, and can be made that small.
+- R-433 (fault). The timer of the window opened a review over a message box. "Close anyway?", asked before that review and answered after it was applied, ended Palisade in the middle of the changes. No review opens while a box is open, and the question is asked again when changes are being applied by then.
+- R-434 (keyboard and screen reader). The keyboard stays where it was after a task and after a list is filled again. Rows, boxes and 22 controls have a name for a screen reader.
+- R-435 (security). A row copied with Ctrl+C got no protection against a spreadsheet that runs a cell as a formula, as the CSV files have. A line break in a cell becomes a blank, because what follows it would be a cell of its own.
+- R-437 (fault). On a PC whose only display adapter is the Microsoft Basic Display Adapter, as on the test PC now, the window stayed white for as long as it was open, with two processor cores busy. 1.33.0 does the same, and so does a WPF window of ten lines that has nothing of Palisade. Windows reports such an adapter as able to draw (rendering tier 2). Palisade reads whether an adapter runs on that driver and then lets WPF draw in software; the window and its dialogs are drawn, and it does not animate there. [INFERENCE: that this holds for the driver, not only for the virtual display adapter of this VM]
+- R-438. After a search of several terms was cleared, the status bar still told how many checks it had found. It shows again what it showed before.
+- R-439 (fault, found by applying and undoing 462 changes on the test PC). An undo said that 21 changes of Defender had not taken effect, though they had. While a policy is set, Defender uses and reports its value, whatever the preference says; the undo wrote the preferences first, read the policy back, and took the policies away later. Policies of Defender that go are taken away first now. Defender followed a policy value within 0.1 seconds on the test PC.
+- R-440 (fault, `PERS-POLICY`, found the same way). With the policies of the baseline for Defender set, Defender denied administrators its key `Policy Manager`, and went on doing so for minutes after the policies were gone. Every scan in that time ended with an error for `PERS-POLICY`. Which of the 34 policies does it was not found; hiding the exclusions (`MSB-11059`) alone does not. None of the rules looks there: that key holds what Intune sets. A rule that names a key to its end says nothing of the keys below it now, so such a key is named in a note and the check has its answer. [VERIFIED: https://learn.microsoft.com/en-us/defender-endpoint/troubleshoot-settings]
+
+### Cleaned up
+
+- `tools/compact.py` encoded the whole script again for every syntax node: the proof that both builds are the same takes seconds, not minutes. Unused parameters are gone (`Invoke-PlItemCommand`, `Get-PlNotEffectiveHint`), stale comments are corrected, and rows get their fields without `Add-Member`, about a millisecond for each call on the thread of the window.
+- `tools/bindcheck.py` and `tools/netcheck.py` know the new helper and three COM methods.
+
+### Decided
+
+- **Looked at and not added:** blocking NTLM outright, the Event Log RPC policy, the CAPI override for smart cards, the BitLocker PCR policy, Machine Identity Isolation and the agent connectors of Windows 11: each either breaks common setups or has no documented value that a scan can judge.
+- **PowerShell 7 has the same fault as R-394 in its own compatibility layer:** a module loaded with `-UseWindowsPowerShell` can come from the Documents of the user. Palisade loads the modules it needs in its own process, so only a module missing from this Windows would go that way.
+- **`MSB-10302` and `MSB-10667` stay as Microsoft's baseline has them,** also where an older release cannot meet them.
+
+### Checked
+
+**On the Windows 11 test PC** (Windows 11 Enterprise 26H2, build 26300.10251, x64, a VM), in Windows PowerShell 5.1 and PowerShell 7.7.1. Windows 10 was left out, as asked.
+
+- The fifteen Pester suites, elevated: 7,857 passed, 0 failed, 6 skipped in Windows PowerShell 5.1, and 7,861 passed, 0 failed, 2 skipped in PowerShell 7.
+- `tools/build.py`: exit 0, 650 checks, 805 functions and 0 findings from every check and harness. The two builds have the same syntax tree (807,701 nodes). `tests/combo_harness.py`: 482,836 combinations, 339,324 round trips, 0 problems.
+- Full scans of 1.33.0 and 1.34.0, elevated and as a standard user. Elevated, in both PowerShells, 1.34.0 has an answer for all 650 checks. The two PowerShells give the same status for each, and the 638 checks both releases have differ in three: `MSB-10701` to `MSB-10703` are N/A on a PC that is in no domain.
+- As a standard user, both PowerShells give the same status again. Four more checks differ from 1.33.0. `PERS-ADS` and `PERS-EVASION` say that they need elevation, and `PERS-MASQUERADE` that it saw only a part, where they passed on what could be read. `PERS-SERVICES` no longer calls the service `ZTHELPER` hidden, which only denies standard users its key. The three without an answer are the same as before (`PERS-IFEO`, `PERS-POLICY`, `PERS-REGHIDE`): Windows denies reading keys of Defender.
+- The time of these scans, one run each beside the test suites: elevated, 83 seconds with 1.33.0 and 72 with 1.34.0 in Windows PowerShell 5.1, and 57 in PowerShell 7; as a standard user 91, 71 and 53.
+- The preview of each of the nine profiles, `-Check`, `-Toggle`, `-ListInventory`, `-Snapshot` and `-CompareTo`, in both PowerShells: exit 0, nothing written to the settings of Windows.
+- The new shortcut reader against `WScript.Shell`: the same target and arguments for all 193 shortcuts of the PC, and no error from 600 damaged copies.
+- The window itself, without elevation, used by a program through UI Automation: a scan, every tab, both searches, the details of a check, About, the export dialog, another theme and closing. This found R-437 and R-438.
+- Settings applied and undone, elevated, in Windows PowerShell 5.1: 462 changes of 402 checks, those of the baseline and of the curated checks without Remote Desktop, the built-in accounts, `AV-RTP`, `PRIV-ADMINPROT`, Windows features and apps. 460 were applied and 2 were set already; 400 of the 402 checks passed, and `PLAT-CG` and `PLAT-HVCI` said that they wait for a restart, which was not done. The undo put back all 460. After it every one of the 650 checks read as before, the snapshot of Palisade showed no difference, and neither did a record of about 80,000 lines made without Palisade (registry, services, security and audit policy, Defender, firewall, SMB, event logs), but for what Windows writes itself and 116 empty keys, which stay as decided in 1.14.0. Done twice: the first time found R-439 and R-440, and the numbers are those of the second, with both corrected.
+- `PERS-POLICY` while Defender kept its key locked: an error with 1.33.0, Pass with a note that names the key with 1.34.0.
+
+The code was reviewed in two rounds; what the second found in the changes of the first is part of the entries above.
+
+**Not done:** a restart with the settings applied; applying and undoing in PowerShell 7; the settings the test left out; Windows 10; a PC in a domain or managed by Intune; a language other than English; and Windows 11 on ARM64, which the workflow on GitHub covers once there is a pull request.
+
 ## 1.33.0: change reports that open, and a second review of the whole script
 
 Asked for: "change reports dont seem to generate", and a check of all the code for security, speed and what was missed. It builds on 1.32.0.

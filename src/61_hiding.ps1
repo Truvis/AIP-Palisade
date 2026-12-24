@@ -395,23 +395,21 @@ function Get-PlHideShortcuts {
     $rules = Get-PlRules
     $browserRe = '^(?i)(?:chrome|msedge|brave|vivaldi|opera|chromium)\.exe$'
     $flagRe = '(?i)--(?:load-extension|disable-extensions-except|remote-debugging-port|remote-debugging-pipe|remote-allow-origins)\b'
-    $shell = $null
     $seen = 0
     foreach ($d in $dirs) {
         if (-not $d -or (Test-PlFolderAway -Path $d -CheckIds @('PERS-SHORTCUTS')) -or -not (Test-PlOnDisk -Path $d -Container)) { continue }
         foreach ($f in @(Get-ChildItem -LiteralPath $d -Filter '*.lnk' -File -Recurse -Force -ErrorAction SilentlyContinue)) {
             $seen++
             if ($seen -gt 4000) { Add-PlInvError -CheckIds @('PERS-SHORTCUTS') -Message 'More than 4,000 shortcuts; the rest was not read.'; return }
-            try {
-                if ($null -eq $shell) { $shell = New-Object -ComObject WScript.Shell }
-                $lnk = $shell.CreateShortcut($f.FullName)
-                $target = [string]$lnk.TargetPath
-                $args0 = ([string]$lnk.Arguments).Trim()
-            }
-            catch { continue }
+            $lnk = Get-PlShortcutTarget -Path $f.FullName
+            if ($lnk.Unread) { Add-PlInvNote -CheckIds @('PERS-SHORTCUTS') -Message ('What the shortcut {0} starts could not be read.' -f $f.FullName) }
+            $target = [string]$lnk.Target
+            $args0 = [string]$lnk.Arguments
+            if ($lnk.App) { $target = 'shell:AppsFolder\' + $lnk.App }
             if (-not $target -or -not $args0) { continue }
             $leaf = Get-PlLeafName -Path $target
             $cmd = ('"' + $target + '" ' + $args0)
+            if ($lnk.App) { $target = '' }
             if ($leaf -match $browserRe -and $args0 -match $flagRe) {
                 $it = New-PlInvItem -Kind 'Shortcut' -Name $f.Name -Path $target -Command $cmd -Location $f.DirectoryName
                 Measure-PlInvItem -Item $it -Persistence
@@ -419,7 +417,13 @@ function Get-PlHideShortcuts {
                 Add-PlFinding $it 'PERS-SHORTCUTS'
                 Add-PlFinding $it 'PERS-BROWSEREXT'
             }
-            elseif (@($rules.lolbins) -contains $leaf.ToLowerInvariant() -and @(Get-PlArgHits -Command $cmd).Count -gt 0) {
+            elseif ($lnk.Padded) {
+                $it = New-PlInvItem -Kind 'Shortcut' -Name $f.Name -Path $target -Command $cmd -Location $f.DirectoryName
+                Measure-PlInvItem -Item $it -Persistence
+                Set-PlInvMinSeverity $it 'High' $script:PlPaddedReason
+                Add-PlFinding $it 'PERS-SHORTCUTS'
+            }
+            elseif (($lnk.App -or @($rules.lolbins) -contains $leaf.ToLowerInvariant()) -and @(Get-PlArgHits -Command $cmd).Count -gt 0) {
                 $it = New-PlInvItem -Kind 'Shortcut' -Name $f.Name -Path $target -Command $cmd -Location $f.DirectoryName
                 Measure-PlInvItem -Item $it -Persistence
                 Set-PlInvMinSeverity $it 'Medium' ('The shortcut starts ' + $leaf + ' with commands of the kind malware uses')
@@ -511,6 +515,15 @@ function Get-PlHideBrowserExt {
                     }
                 }
             }
+            # The same policy as one key for each extension, which Microsoft documents for Edge (1.34.0).
+            foreach ($id in @(Get-PlRegSubKeyNames -Path ($sk + '\ExtensionSettings'))) {
+                $k = $sk + '\ExtensionSettings\' + $id
+                $mode = [string](Get-PlRegValue -Path $k -Name 'installation_mode' -Default '')
+                if ($mode -notin @('force_installed', 'normal_installed')) { continue }
+                $it = New-PlExtensionItem -Browser $b.Name -Id ([string]$id) -Url ([string](Get-PlRegValue -Path $k -Name 'update_url' -Default '')) -From ($mode -replace '_', ' ') -Location $k
+                [void](Complete-PlInvItem $it)
+                $it
+            }
         }
         foreach ($root in @('HKLM\SOFTWARE\', 'HKLM\SOFTWARE\WOW6432Node\', 'HKCU\Software\')) {
             $ek = $root + $b.Ext
@@ -534,7 +547,7 @@ function Get-PlHideBrowserExt {
                 $pf = Join-Path $prof.FullName $fn
                 if (-not (Test-PlOnDisk -Path $pf)) { continue }
                 $len = (Get-Item -LiteralPath $pf -Force).Length
-                if ($len -gt 33554432) { Write-PlLog ('{0}: larger than 32 MB, not read' -f $pf) 'Warn'; continue }
+                if ($len -gt 33554432) { Add-PlInvError -CheckIds @('PERS-BROWSEREXT') -Message ('{0} is larger than 32 MB and was not read.' -f $pf); continue }
                 $text = Read-PlTextHead -Path $pf -Max ([int]$len + 16) -CheckIds @('PERS-BROWSEREXT')
                 if (-not $text) { continue }
                 try { $doc = ConvertFrom-PlJson -Json $text }
@@ -1016,9 +1029,17 @@ function Get-PlHideRemote {
     )
     foreach ($sk in $shadowKeys) {
         $sh = Read-PlRegState -Path $sk.Key -Name 'Shadow'
-        if (-not $sh.Exists -or @(2, 4) -notcontains [int]$sh.Data) { continue }
+        if (-not $sh.Exists) { continue }
+        # Not a number: no cast, which ended this whole part (1.34.0).
+        $mode = $null
+        if ([string]$sh.Data -match '^\s*\d{1,9}\s*$') { $mode = [int][string]$sh.Data }
+        if (@(2, 4) -notcontains $mode) {
+            # A computer policy that asks the user decides, whatever the other two say.
+            if ($null -ne $mode -and $sk.Policy -and -not $sk.Suffix) { break }
+            continue
+        }
         $what = 'take over'
-        if ([int]$sh.Data -eq 4) { $what = 'watch' }
+        if ($mode -eq 4) { $what = 'watch' }
         $it = New-PlInvItem -Kind 'Remote access' -Name ('Remote Desktop shadowing without consent ({0}{1})' -f $sh.Data, $sk.Suffix) -Location ($sk.Key + ' [Shadow]')
         Set-PlInvMinSeverity $it 'Medium' ('An administrator can ' + $what + ' a signed-in user''s session without asking that user')
         Add-PlFinding $it 'PERS-REMOTE'
@@ -1035,6 +1056,40 @@ function Get-PlHideRemote {
 $script:PlBenignStreams = @('Zone.Identifier', 'SmartScreen', 'encryptable', 'Win32App_1', 'ms-properties', 'OECustomProperty', 'com.dropbox.attrs',
     'com.dropbox.attributes', 'AFP_AfpInfo', 'AFP_Resource', 'favicon', '{4c8cc155-6c1e-11d1-8e41-00c04fb9386d}', 'Afp_AfpInfo')
 
+function Get-PlFolderStreams {
+    <#
+    .SYNOPSIS
+        Lists the streams of a folder and of the folders in it: a map from the full path to its streams (Stream,
+        Length).
+    .DESCRIPTION
+        Get-Item -Stream of Windows PowerShell gives nothing for a folder, and does not say so; the one of PowerShell 7
+        gives them. dir /r of cmd.exe lists them in every language of Windows as a size and "name:stream:$DATA". It
+        writes Unicode (/u), and the folder is handed over in a variable that is expanded after the command line has
+        been read (/v:on), so no character of its name is taken for a command (1.34.0).
+    .PARAMETER Path
+        The folder.
+    #>
+    param([string]$Path)
+    $found = (New-PlMap)
+    $was = $env:PL_DIR
+    try {
+        $env:PL_DIR = '"' + $Path + '"'
+        $r = Wait-PlNative -Run (Start-PlNative -FilePath (Get-PlSystemTool 'cmd.exe') -Arguments @('/d', '/u', '/v:on', '/c', 'dir', '/r', '/-c', '/a:d', '!PL_DIR!') -Encoding ([System.Text.Encoding]::Unicode)) -TimeoutSec 60
+        foreach ($line in @($r.Output)) {
+            if ([string]$line -notmatch '^\s+(\d+) ([^:]+):([^:]+):\$DATA$') { continue }
+            $size = [long]$Matches[1]; $name = [string]$Matches[2]; $stream = [string]$Matches[3]
+            if ($name -ceq '..') { continue }
+            $full = $Path
+            if ($name -cne '.') { $full = $Path.TrimEnd('\') + '\' + $name }
+            if (-not $found.ContainsKey($full)) { $found[$full] = [System.Collections.Generic.List[object]]::new() }
+            $found[$full].Add([pscustomobject]@{ Stream = $stream; Length = $size })
+        }
+    }
+    catch { Write-PlLog ('Streams of the folders not read: {0}: {1}' -f $Path, $_.Exception.Message) }
+    finally { $env:PL_DIR = $was }
+    return $found
+}
+
 function Get-PlFileStreams {
     <#
     .SYNOPSIS
@@ -1048,17 +1103,33 @@ function Get-PlFileStreams {
     try { Get-Item -LiteralPath $Path -Stream '*' -ErrorAction SilentlyContinue } catch { Write-PlLog ('Streams not read: ' + $Path + ': ' + $_.Exception.Message) }
 }
 
+# How much of a stream is read and searched.
+$script:PlStreamHeadBytes = 65536
+
 function Get-PlStreamHead {
     <#
     .SYNOPSIS
-        Returns the first 20 lines of a stream, or '' when it cannot be read.
+        Returns the text of the first 65,536 bytes of a stream, or '' when it cannot be read.
+    .DESCRIPTION
+        A number of bytes and not of lines (1.34.0): a stream without line breaks was read whole, whatever its size,
+        and a script below twenty harmless lines was not seen.
     .PARAMETER Path
         The file or folder.
     .PARAMETER Stream
         The name of the stream.
     #>
     param([string]$Path, [string]$Stream)
-    try { return ((@(Get-Content -LiteralPath $Path -Stream $Stream -TotalCount 20 -ErrorAction Stop)) -join "`n") } catch { return '' }
+    $a = @{ LiteralPath = $Path; Stream = $Stream; TotalCount = $script:PlStreamHeadBytes; ReadCount = $script:PlStreamHeadBytes; ErrorAction = 'Stop' }
+    if ($PSVersionTable.PSVersion.Major -lt 6) { $a['Encoding'] = 'Byte' } else { $a['AsByteStream'] = $true }
+    try {
+        # With ReadCount the bytes come as one list.
+        $b = [System.Collections.Generic.List[byte]]::new()
+        foreach ($part in @(Get-Content @a)) { $b.AddRange([byte[]]@($part)) }
+        if ($b.Count -eq 0) { return '' }
+        # Read as UTF-8 unless it starts with the mark of another encoding.
+        return [System.IO.StreamReader]::new([System.IO.MemoryStream]::new($b.ToArray()), $true).ReadToEnd()
+    }
+    catch { return '' }
 }
 
 function Test-PlStreamExpected {
@@ -1068,8 +1139,9 @@ function Test-PlStreamExpected {
     .DESCRIPTION
         The name alone decided before, so a program in a stream called Zone.Identifier was passed over. Up to 512
         bytes the name is enough: that is the size of the mark of a download, and no room for a program. A longer one
-        must not be a program or a script of the kind malware uses. The lines "name=value" of Zone.Identifier are
-        addresses of the download and are not searched.
+        must not be a program or a script of the kind malware uses. The lines of Zone.Identifier that Windows and
+        browsers write (HostUrl=, ReferrerUrl= and the like) are addresses of the download and are not searched. One that is longer than what is read of it (65,536 bytes) is
+        not expected of any of them (1.34.0).
     .PARAMETER Name
         The name of the stream.
     .PARAMETER Length
@@ -1080,11 +1152,17 @@ function Test-PlStreamExpected {
     param([string]$Name, [long]$Length, [string]$Path)
     if ($script:PlBenignStreams -notcontains $Name) { return $false }
     if ($Length -le 512) { return $true }
+    if ($Length -gt $script:PlStreamHeadBytes) { return $false }
     $head = Get-PlStreamHead -Path $Path -Stream $Name
     if ($head.StartsWith('MZ', [StringComparison]::Ordinal)) { return $false }
-    if ($Name -eq 'Zone.Identifier') { $head = [regex]::Replace($head, '(?m)^[ \t]*(?:\[ZoneTransfer\]|[A-Za-z]{2,40}=.*)$', '') }
-    if ($head.Length -gt $script:PlTextPiece) { $head = $head.Substring(0, $script:PlTextPiece) }
-    return (@(Get-PlArgHits -Command $head.Trim()).Count -eq 0)
+    if ($Name -eq 'Zone.Identifier') {
+        # Only the names Windows and browsers write, and only to the end of the line, whatever ends it: the script after
+        # "ab=1;", or after a line break that is not the usual one, was taken out with it.
+        $head = [regex]::Replace($head, '\r\n?|[\v\f\u0085\u2028\u2029]', "`n")
+        $head = [regex]::Replace($head, '(?m)^[ \t]*(?:\[ZoneTransfer\]|(?:ZoneId|ReferrerUrl|HostUrl|HostIpAddress|LastWriterPackageFamilyName|AppZoneId|AppDefinedZoneId|SmartScreenAppRepExp)=[^\s"''<>|;]*)[ \t]*$', '')
+    }
+    foreach ($piece in @(Get-PlTextPieces -Text $head.Trim())) { if (@(Get-PlArgHits -Command $piece).Count -gt 0) { return $false } }
+    return $true
 }
 
 function Get-PlHideStreams {
@@ -1117,16 +1195,27 @@ function Get-PlHideStreams {
     foreach ($d in $dirs) {
         $inStartup = $false
         foreach ($s in $startup) { if ([string]::Equals($s, $d, [StringComparison]::OrdinalIgnoreCase)) { $inStartup = $true } }
-        $kids = @(Get-ChildItem -LiteralPath $d -Force -ErrorAction SilentlyContinue)
+        $refused = $null
+        $kids = @(Get-ChildItem -LiteralPath $d -Force -ErrorAction SilentlyContinue -ErrorVariable refused)
+        # Without elevation Windows keeps C:\Windows\Temp closed. Until 1.34.0 nothing said so, and the check passed.
+        if (@($refused | Where-Object { $_.Exception -is [System.UnauthorizedAccessException] }).Count -gt 0) {
+            $say = ('The folder {0} may not be listed by this account, so it was not searched for hidden streams and programs.' -f $d)
+            if ($script:Pl.IsAdmin) { Add-PlInvError -CheckIds @('PERS-ADS') -Message $say }
+            else { Add-PlInvNeedsAdmin -CheckIds @('PERS-ADS') -Message $say; Add-PlInvNote -CheckIds @('PERS-ADS') -Message $say }
+        }
         if ($kids.Count -gt 3000) {
             # A temporary folder can hold tens of thousands of files, and each is opened: the newest are looked at.
             Write-PlLog ('{0} holds {1:N0} entries; the 3,000 changed last were searched for hidden streams and programs.' -f $d, $kids.Count) 'Warn'
             $kids = @($kids | Sort-Object -Property LastWriteTimeUtc -Descending | Select-Object -First 3000)
         }
         $entries = @(Get-Item -LiteralPath $d -Force -ErrorAction SilentlyContinue) + $kids
+        $ofFolders = $null
+        if ($PSVersionTable.PSVersion.Major -lt 6) { $ofFolders = Get-PlFolderStreams -Path $d }
         foreach ($e in $entries) {
             if ($null -eq $e) { continue }
-            foreach ($s in @(Get-PlFileStreams -Path $e.FullName)) {
+            if ($null -ne $ofFolders -and $e.PSIsContainer) { $streams = @(Get-PlList $ofFolders[[string]$e.FullName]) }
+            else { $streams = @(Get-PlFileStreams -Path $e.FullName) }
+            foreach ($s in $streams) {
                 $sn = [string]$s.Stream
                 if ($sn -eq ':$DATA' -or (Test-PlStreamExpected -Name $sn -Length ([long]$s.Length) -Path $e.FullName)) { continue }
                 # The state record of a streamed file (StorageFile.CreateStreamedFileAsync): Windows writes the file
@@ -1230,7 +1319,7 @@ function Get-PlHideOffice {
     if ($appdata) { $normal = Join-Path $appdata 'Microsoft\Templates\Normal.dotm' }
     if ($normal -and (Test-PlOnDisk -Path $normal)) {
         $mac = $false
-        try { $mac = Test-PlZipHasEntry -Path $normal -Pattern '(?i)(?:^|/)vbaProject\.bin$' } catch { Write-PlLog ('Normal.dotm could not be read: ' + $_.Exception.Message) 'Warn' }
+        try { $mac = Test-PlZipHasEntry -Path $normal -Pattern '(?i)(?:^|/)vbaProject\.bin$' } catch { Add-PlInvError -CheckIds @('PERS-OFFICE') -Message ('Normal.dotm, the template of every Word document, could not be read: ' + $_.Exception.GetBaseException().Message) }
         if ($mac) {
             $it = New-PlInvItem -Kind 'Office' -Name 'Normal.dotm holds macros' -Path $normal -Location (Split-Path -Parent $normal)
             Set-PlInvMinSeverity $it 'High' 'The template every Word document starts from holds macros, which run in every document'
@@ -1361,6 +1450,11 @@ function Get-PlHideEarlyBoot {
     # there survives a reset (docs/REVIEW.md, 1.21.0). Only administrators can open C:\Recovery.
     $oem = Join-Path ($win.Substring(0, 3)) 'Recovery\OEM'
     $rcf = Join-Path $oem 'ResetConfig.xml'
+    if (-not $script:Pl.IsAdmin -and (Test-PlOnDisk -Path (Split-Path -Parent $oem) -Container)) {
+        $say = ('Only administrators can open {0}, where the scripts are that run when Windows is reset; it was not read.' -f $oem)
+        Add-PlInvNeedsAdmin -CheckIds @('PERS-EARLYBOOT') -Message $say
+        Add-PlInvNote -CheckIds @('PERS-EARLYBOOT') -Message $say
+    }
     if ($script:Pl.IsAdmin -and (Test-PlOnDisk -Path $rcf)) {
         $xml = Read-PlTextHead -Path $rcf -Max $script:PlTextMax -CheckIds @('PERS-EARLYBOOT')
         foreach ($m in [regex]::Matches($xml, '(?is)<Run\b[^>]*?\bPhase\s*=\s*"([^"]*)"[^>]*>(.*?)</Run>')) {
@@ -1525,7 +1619,12 @@ function Get-PlHideEvasion {
     # and tools like it add. The filtering service keeps each one as a binary value, which holds the name of the
     # filter and the program it matches as a lowercase device path in UTF-16 (docs/REVIEW.md, 1.21.0). Only
     # administrators can read the key.
-    if ($script:Pl.IsAdmin) {
+    if (-not $script:Pl.IsAdmin) {
+        $say = 'Only administrators can read the persistent network filters, which tools use to cut a security product off from the network; they were not read.'
+        Add-PlInvNeedsAdmin -CheckIds @('PERS-EVASION') -Message $say
+        Add-PlInvNote -CheckIds @('PERS-EVASION') -Message $say
+    }
+    else {
         $wfp = 'HKLM\SYSTEM\CurrentControlSet\Services\BFE\Parameters\Policy\Persistent\Filter'
         $sec = @((Get-PlRules).wfpSecurityPrograms)
         foreach ($v in @(Get-PlRegValues -Path $wfp)) {
@@ -1617,6 +1716,33 @@ function Get-PlHidePhantomDlls {
     }
 }
 
+function Get-PlPipeNames {
+    <#
+    .SYNOPSIS
+        Returns the names of the pipes open now, without \\.\pipe\.
+    .DESCRIPTION
+        Read one by one: Windows PowerShell throws at a name with a character no file name can have (| < > "), which
+        any program can give its pipe, and one such pipe left PERS-PIPES unanswered (1.34.0). What was passed over is
+        said in the check.
+    #>
+    $names = [System.Collections.Generic.List[string]]::new()
+    $odd = 0
+    $e = [System.IO.Directory]::EnumerateFiles('\\.\pipe\').GetEnumerator()
+    try {
+        while ($odd -le 1000) {
+            try {
+                if (-not $e.MoveNext()) { break }
+                $names.Add(([string]$e.Current).Substring(9))
+            }
+            catch { $odd++ }
+        }
+    }
+    finally { $e.Dispose() }
+    if ($odd -gt 1000) { Add-PlInvError -CheckIds @('PERS-PIPES') -Message 'More than 1,000 pipes with names Windows PowerShell cannot read; the rest was not looked at.' }
+    elseif ($odd -gt 0) { Add-PlInvNote -CheckIds @('PERS-PIPES') -Message ('{0} pipe(s) have names Windows PowerShell cannot read and were not looked at; PowerShell 7 reads them.' -f $odd) }
+    return $names.ToArray()
+}
+
 function Get-PlHidePipes {
     <#
     .SYNOPSIS
@@ -1631,7 +1757,7 @@ function Get-PlHidePipes {
     param([string[]]$Names)
     $pr = Get-PlField (Get-PlRules) 'pipes' $null
     if ($null -eq $pr) { return }
-    if ($null -eq $Names) { $Names = @([System.IO.Directory]::GetFiles('\\.\pipe\') | ForEach-Object { ([string]$_).Substring(9) }) }
+    if ($null -eq $Names) { $Names = @(Get-PlPipeNames) }
     foreach ($n in $Names) {
         if (-not $n) { continue }
         foreach ($p in @($pr.names)) {
@@ -1993,6 +2119,21 @@ function Get-PlHideRootkit {
         [void](Complete-PlInvItem $it)
         $it
     }
+    # Before the network, whose failure ends this part (1.34.0).
+    $opts = ' ' + ([string](Get-PlRegValue -Path 'HKLM\SYSTEM\CurrentControlSet\Control' -Name 'SystemStartOptions' -Default '')).ToUpperInvariant() + ' '
+    foreach ($o in @(
+            @{ Re = '\sTESTSIGNING\s'; Sev = 'High'; Why = 'Windows was started in test-signing mode: drivers signed with any certificate load' }
+            @{ Re = '\s(?:DISABLE_INTEGRITY_CHECKS|NOINTEGRITYCHECKS)\s'; Sev = 'High'; Why = 'Windows was started with the signature checks of drivers off' }
+            @{ Re = '\sDEBUG(?:PORT=\S+)?\s'; Sev = 'Medium'; Why = 'Windows was started with kernel debugging on, which lets a debugger change the kernel' })) {
+        if ($opts -notmatch $o.Re) { continue }
+        $it = New-PlInvItem -Kind 'Rootkit' -Name ('Start options:' + $opts.TrimEnd()) -Location 'HKLM\SYSTEM\CurrentControlSet\Control [SystemStartOptions]'
+        Set-PlInvMinSeverity $it $o.Sev $o.Why
+        Add-PlFinding $it 'PERS-ROOTKIT'
+        $it.Detail = 'These are the options the running Windows started with, whatever the boot configuration says now (PLAT-BCD reads that). They hold until the next restart.'
+        $it.NonDefault = $true
+        [void](Complete-PlInvItem $it)
+        $it
+    }
     $owners = (New-PlMap)
     foreach ($c in @(Get-NetTCPConnection -ErrorAction Stop)) { if ([string]$c.State -ne 'TimeWait') { $owners[[string]$c.OwningProcess] = ('TCP {0}:{1}' -f $c.LocalAddress, $c.LocalPort) } }
     foreach ($c in @(Get-NetUDPEndpoint -ErrorAction Stop)) { $owners[[string]$c.OwningProcess] = ('UDP {0}:{1}' -f $c.LocalAddress, $c.LocalPort) }
@@ -2013,20 +2154,6 @@ function Get-PlHideRootkit {
             [void](Complete-PlInvItem $it)
             $it
         }
-    }
-    $opts = ' ' + ([string](Get-PlRegValue -Path 'HKLM\SYSTEM\CurrentControlSet\Control' -Name 'SystemStartOptions' -Default '')).ToUpperInvariant() + ' '
-    foreach ($o in @(
-            @{ Re = '\sTESTSIGNING\s'; Sev = 'High'; Why = 'Windows was started in test-signing mode: drivers signed with any certificate load' }
-            @{ Re = '\s(?:DISABLE_INTEGRITY_CHECKS|NOINTEGRITYCHECKS)\s'; Sev = 'High'; Why = 'Windows was started with the signature checks of drivers off' }
-            @{ Re = '\sDEBUG(?:PORT=\S+)?\s'; Sev = 'Medium'; Why = 'Windows was started with kernel debugging on, which lets a debugger change the kernel' })) {
-        if ($opts -notmatch $o.Re) { continue }
-        $it = New-PlInvItem -Kind 'Rootkit' -Name ('Start options:' + $opts.TrimEnd()) -Location 'HKLM\SYSTEM\CurrentControlSet\Control [SystemStartOptions]'
-        Set-PlInvMinSeverity $it $o.Sev $o.Why
-        Add-PlFinding $it 'PERS-ROOTKIT'
-        $it.Detail = 'These are the options the running Windows started with, whatever the boot configuration says now (PLAT-BCD reads that). They hold until the next restart.'
-        $it.NonDefault = $true
-        [void](Complete-PlInvItem $it)
-        $it
     }
 }
 
@@ -2187,7 +2314,16 @@ function Test-PlMasquerade {
     foreach ($k in @($script:PlSystemProcessDirs.Keys)) {
         if (([string]$k).Length -lt 9) { continue }
         if (Test-PlOneEditAway -A $name -B ([string]$k)) {
-            Set-PlInvMinSeverity $Item 'High' ('The name is one letter away from the Windows program ' + $k + ', and Microsoft did not sign it')
+            # A program with a valid signature in Program Files, where only an administrator can put it, may just have
+            # such a name (service.exe): worth a look, not an alarm.
+            $sev = 'High'
+            if ([string]$Item.Origin -eq 'ThirdParty') {
+                # The folders of this PC: anyone can make a "Program Files" on another drive.
+                foreach ($pf in @([Environment]::GetFolderPath('ProgramFiles'), [Environment]::GetFolderPath('ProgramFilesX86'))) {
+                    if ($pf -and $path.StartsWith($pf.TrimEnd('\') + '\', [StringComparison]::OrdinalIgnoreCase)) { $sev = 'Medium' }
+                }
+            }
+            Set-PlInvMinSeverity $Item $sev ('The name is one letter away from the Windows program ' + $k + ', and Microsoft did not sign it')
             Add-PlFinding $Item 'PERS-MASQUERADE'
             return
         }

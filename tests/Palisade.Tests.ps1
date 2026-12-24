@@ -671,6 +671,24 @@ Describe 'Providers added in 1.3 (features on demand, event log enablement, TPM+
         Mock Invoke-PlNative { [pscustomobject]@{ ExitCode = 740; Output = @('Error: 740', 'Elevated permissions are required to run DISM.') } }
         { Get-PlDismList -Kind Capabilities } | Should -Throw '*exit code 740*'
     }
+    It 'lists the optional features with the cmdlet in Windows PowerShell, and with dism.exe when that fails or without elevation (1.34.0)' {
+        $admin = $script:Pl.IsAdmin
+        try {
+            $script:Pl.IsAdmin = $true
+            $script:CmdletCode = 0
+            Mock Get-PlSystemTool { $Name }
+            Mock Invoke-PlNative { if ($FilePath -like '*powershell.exe') { [pscustomobject]@{ ExitCode = $script:CmdletCode; Output = @('Recall | DisabledWithPayloadRemoved', 'TFTP | Disabled') } } else { [pscustomobject]@{ ExitCode = 0; Output = @('TFTP | Disabled') } } }
+            (@(Get-PlDismList -Kind Features) | ForEach-Object { $_.Name + '=' + $_.State }) -join ',' | Should -BeExactly 'Recall=DisabledWithPayloadRemoved,TFTP=Disabled'
+            Should -Invoke Invoke-PlNative -Times 1 -Exactly
+            $script:CmdletCode = 1
+            (@(Get-PlDismList -Kind Features) | ForEach-Object { $_.Name + '=' + $_.State }) -join ',' | Should -BeExactly 'TFTP=Disabled'
+            $script:Pl.IsAdmin = $false
+            $null = Get-PlDismList -Kind Features
+            Should -Invoke Invoke-PlNative -Times 2 -Exactly -ParameterFilter { $FilePath -like '*powershell.exe' }
+            Should -Invoke Invoke-PlNative -Times 2 -Exactly -ParameterFilter { $FilePath -eq 'dism.exe' }
+        }
+        finally { $script:Pl.IsAdmin = $admin }
+    }
     It 'reads a feature with dism.exe when the DISM cmdlets fail elevated, and does not call it absent' {
         # Seen with PowerShell 7.7 from the Microsoft Store: every cmdlet failed with "Class not registered".
         $admin = $script:Pl.IsAdmin
@@ -2033,9 +2051,12 @@ Describe 'Reads that fail are said, never taken as safe (1.13.0)' {
         @{ Path = 'HKLM\SOFTWARE\Policies\Microsoft\Windows Defender\Exclusions\Paths'; Want = $true }
         @{ Path = 'HKLM\SOFTWARE\Policies\Microsoft\WindowsFirewall\DomainProfile\Logging'; Want = $true }
         @{ Path = 'hklm\software\policies\microsoft\windows\windowsupdate\au'; Want = $true }
-        # Below a key a rule names, and a name that only starts like one: taken as judged, the safe side.
-        @{ Path = 'HKLM\SOFTWARE\Policies\Microsoft\Windows Defender\Spynet\Sub'; Want = $true }
-        @{ Path = 'HKLM\SOFTWARE\Policies\Microsoft\Windows Defender Security Center'; Want = $true }
+        @{ Path = 'HKLM\SOFTWARE\Policies\Microsoft\Windows Defender\Spynet'; Want = $true }
+        # Below a key a rule names to its end, and a name that only starts like one: the rule fits neither. Up to
+        # 1.33.0 both were taken as judged; Defender locks Policy Manager for administrators as well (1.34.0).
+        @{ Path = 'HKLM\SOFTWARE\Policies\Microsoft\Windows Defender\Policy Manager'; Want = $false }
+        @{ Path = 'HKLM\SOFTWARE\Policies\Microsoft\Windows Defender\Spynet\Sub'; Want = $false }
+        @{ Path = 'HKLM\SOFTWARE\Policies\Microsoft\Windows Defender Security Center'; Want = $false }
         # Outside the two roots the walk reads.
         @{ Path = 'HKLM\SOFTWARE\WOW6432Node\Policies\Vendor'; Want = $true }
         @{ Path = 'HKLM\SOFTWARE\PoliciesX\Vendor'; Want = $true }
@@ -2060,7 +2081,14 @@ Describe 'Reads that fail are said, never taken as safe (1.13.0)' {
         Test-PlPolicyKeyJudged -Path 'HKLM\SOFTWARE\Policies\Microsoft\Windows Advanced Threat Protection\Task' | Should -BeTrue
         Mock Get-PlRules { [pscustomobject]@{ policyWeak = @([pscustomobject]@{ keyRe = '(?i)\\policies\\vendor$' }) } }
         Test-PlPolicyKeyJudged -Path 'HKLM\SOFTWARE\Policies\Microsoft\Windows Advanced Threat Protection\Task' | Should -BeFalse
-        Test-PlPolicyKeyJudged -Path 'HKLM\SOFTWARE\Policies\Vendor\Sub' | Should -BeTrue
+        Test-PlPolicyKeyJudged -Path 'HKLM\SOFTWARE\Policies\Vendor' | Should -BeTrue
+        Test-PlPolicyKeyJudged -Path 'HKLM\SOFTWARE\Policies\Vendor\Sub' | Should -BeFalse
+        # A pattern that does not end there fits the keys below: without an end, with one more part, with \$ as a letter.
+        foreach ($c in @(@('(?i)\\policies\\vendor', 'Vendor\Sub'), @('(?i)\\policies\\vendor\\', 'Vendor\Sub'), @('(?i)\\policies\\vendor(\\sub)?$', 'Vendor\Sub'), @('(?i)\\policies\\vendor\$', 'Vendor$\Sub'))) {
+            $script:OneRule = $c[0]
+            Mock Get-PlRules { [pscustomobject]@{ policyWeak = @([pscustomobject]@{ keyRe = $script:OneRule }) } }
+            Test-PlPolicyKeyJudged -Path ('HKLM\SOFTWARE\Policies\' + $c[1]) | Should -BeTrue -Because $c[0]
+        }
     }
     It 'passes PERS-POLICY with a note when the only key it could not read is one no rule looks at (1.24.1)' {
         $task = 'HKLM\SOFTWARE\Policies\Microsoft\Windows Advanced Threat Protection\Task'
@@ -2648,7 +2676,7 @@ Describe 'A key a part could not read leaves only the checks it was read for (1.
         $script:HideParts = @('Get-PlHideBits', 'Get-PlHidePsProfiles', 'Get-PlHideShortcuts', 'Get-PlHideBrowserExt', 'Get-PlHidePortProxy', 'Get-PlHideAccounts',
             'Get-PlHideRemote', 'Get-PlHideStreams', 'Get-PlHideOffice', 'Get-PlHideEarlyBoot', 'Get-PlHideEvasion', 'Get-PlHidePhantomDlls', 'Get-PlHidePipes',
             'Get-PlHideRegistry', 'Get-PlHideRootkit')
-        $script:Seen = 'Without elevation, scheduled tasks and command lines of other accounts are not visible. Run Palisade as administrator for a complete answer.'
+        $script:Seen = 'Without elevation, scheduled tasks, program files and command lines of other accounts are not visible. Run Palisade as administrator for a complete answer.'
     }
     BeforeEach {
         Initialize-PlState
@@ -3596,6 +3624,8 @@ Describe 'What a check needs that this Windows 11 may not have: N/A with the rea
         # Without the list of optional features of an elevated scan (1.26.0), which answers without WMI.
         Clear-PlCache -Kind Feature
         [void]$script:Pl.Cache.Remove('RecallFeature')
+        Mock Get-PlRegValue { $Default }
+        Mock Get-PlRegSubKeyNames { @() }
         Mock Get-CimInstance { @() } -ParameterFilter { $ClassName -eq 'Win32_OptionalFeature' }
         Test-PlRecallInstalled | Should -BeFalse
         Test-PlRecallInstalled | Should -BeFalse
@@ -3607,6 +3637,31 @@ Describe 'What a check needs that this Windows 11 may not have: N/A with the rea
         Mock Get-CimInstance { throw 'WMI is broken' } -ParameterFilter { $ClassName -eq 'Win32_OptionalFeature' }
         Test-PlRecallInstalled | Should -BeTrue
         [void]$script:Pl.Cache.Remove('RecallFeature')
+    }
+    It 'takes Recall for not installed only when that is known: <Case> (1.34.0)' -TestCases @(
+        @{ Case = 'listed, files removed'; List = 'DisabledWithPayloadRemoved'; Noted = ''; Npu = $true; Want = $false }
+        @{ Case = 'listed and off'; List = 'Disabled'; Noted = ''; Npu = $false; Want = $true }
+        @{ Case = 'not in a list that is complete'; List = '-'; Noted = ''; Npu = $true; Want = $false }
+        @{ Case = 'not in the list of dism.exe, a neural processor'; List = '?'; Noted = ''; Npu = $true; Want = $true }
+        @{ Case = 'without elevation, a neural processor'; List = ''; Noted = ''; Npu = $true; Want = $true }
+        @{ Case = 'without elevation, noted as turned on'; List = ''; Noted = 'Selection'; Npu = $false; Want = $true }
+        @{ Case = 'without elevation, noted as removed'; List = ''; Noted = 'Removed'; Npu = $true; Want = $false }
+        @{ Case = 'without elevation, nothing known'; List = ''; Noted = ''; Npu = $false; Want = $false }
+    ) {
+        param($Case, $List, $Noted, $Npu, $Want)
+        Clear-PlCache -Kind Feature
+        [void]$script:Pl.Cache.Remove('RecallFeature')
+        $script:Noted = $Noted; $script:Npu = $Npu
+        Mock Get-CimInstance { @() } -ParameterFilter { $ClassName -eq 'Win32_OptionalFeature' }
+        Mock Get-PlRegValue { if ($Name -eq $script:Noted) { return 1 }; return $Default }
+        Mock Get-PlRegSubKeyNames { if ($script:Npu) { '0000' }; 'Properties' }
+        try {
+            if ($List -in @('-', '?')) { $script:Pl.Cache['Features'] = @{ TFTP = 'Disabled' } }
+            elseif ($List) { $script:Pl.Cache['Features'] = @{ RECALL = $List } }
+            if ($List -eq '?') { $script:Pl.Cache['FeaturesIncomplete'] = $true }
+            Test-PlRecallInstalled | Should -Be $Want
+        }
+        finally { Clear-PlCache -Kind Feature; [void]$script:Pl.Cache.Remove('RecallFeature') }
     }
     It 'says what an older Windows 11 does instead: <Id> on <Build>' -TestCases @(
         @{ Id = 'EXEC-VBSCRIPT'; Build = 22631; Like = '*VBScript is part of Windows and cannot be removed*' }
@@ -3764,14 +3819,14 @@ Describe 'A scan does less work for the same answers (1.26.0)' {
             $script:Pl.IsAdmin = $true; [void]$script:Pl.Remove('DismFailed'); Clear-PlCache -Kind Feature
             Mock Start-PlNative { [pscustomobject]@{ Process = $null; Out = $null; Err = $null; FilePath = $FilePath; Line = ($Arguments -join ' ') } }
             Mock Wait-PlNative {
-                if ([string]$Run.Line -like '*/Get-Features*') { [pscustomobject]@{ ExitCode = 0; Output = @('Feature Name | State', 'TelnetClient | Enabled', 'Recall | Disabled') } }
+                if ([string]$Run.Line -like '*Get-WindowsOptionalFeature*') { [pscustomobject]@{ ExitCode = 0; Output = @('Feature Name | State', 'TelnetClient | Enabled', 'Recall | Disabled') } }
                 else { [pscustomobject]@{ ExitCode = 0; Output = @('Capability Identity | State', 'SNMP.Client~~~~0.0.1.0 | Installed') } }
             }
             Mock Invoke-PlNative { throw 'not called' }
             Mock Get-WindowsOptionalFeature { throw 'not called' }
             Mock Get-WindowsCapability { throw 'not called' }
             Start-PlDismPrefetch -Kinds @('Features', 'Capabilities')
-            Should -Invoke Start-PlNative -Times 2 -Exactly -ParameterFilter { ($Arguments -join ' ') -match '^/English /Online /Get-(Features|Capabilities) /Format:Table$' }
+            Should -Invoke Start-PlNative -Times 2 -Exactly -ParameterFilter { ($Arguments -join ' ') -match '^/English /Online /Get-Capabilities /Format:Table$|^-NoProfile .*Modules''; .*Get-WindowsOptionalFeature -Online \|' }
             (Get-PlFeatureState -Name 'TelnetClient').State | Should -BeExactly 'Enabled'
             (Get-PlFeatureState -Name 'SMB1Protocol').Exists | Should -BeFalse
             (Get-PlFeatureState -Name 'SNMP.Client~~~~').State | Should -BeExactly 'Enabled'
@@ -3790,7 +3845,7 @@ Describe 'A scan does less work for the same answers (1.26.0)' {
             Mock Get-WindowsOptionalFeature { @([pscustomobject]@{ FeatureName = 'TelnetClient'; State = 'Disabled' }) }
             Start-PlDismPrefetch -Kinds @('Features')
             (Get-PlFeatureState -Name 'TelnetClient').State | Should -BeExactly 'Disabled'
-            Should -Invoke Write-PlLog -ParameterFilter { $Message -like 'The optional features dism.exe listed for this scan could not be read, so they are read again: *exit code 740*' }
+            Should -Invoke Write-PlLog -ParameterFilter { $Message -like 'The optional features listed for this scan could not be read, so they are read again: *exit code 740*' }
             # A kind it does not know starts nothing.
             Start-PlDismPrefetch -Kinds @('Packages')
             Should -Invoke Start-PlNative -Times 3 -Exactly

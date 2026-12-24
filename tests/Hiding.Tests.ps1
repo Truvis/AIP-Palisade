@@ -266,7 +266,6 @@ Describe 'Hiding places: what the Windows 10 detections of 1.20.0 added to them'
         Mock Test-PlOnDisk { $false }
         Mock Get-PlRegValue { '' }
         Mock Get-PlRegState { [pscustomobject]@{ Exists = $false; Type = ''; Data = $null } }
-        Mock Get-PlRegState { [pscustomobject]@{ Exists = $true; Type = 'DWord'; Data = 1 } } -ParameterFilter { $Path -eq 'HKLM\SOFTWARE\Policies\Microsoft\Windows NT\Terminal Services' -and $Name -eq 'Shadow' }
         Mock Get-PlRegState { [pscustomobject]@{ Exists = $true; Type = 'DWord'; Data = 4 } } -ParameterFilter { $Path -eq 'HKCU\SOFTWARE\Policies\Microsoft\Windows NT\Terminal Services' -and $Name -eq 'Shadow' }
         $items = @(Get-PlHideRemote)
         $items.Count | Should -Be 1
@@ -339,6 +338,15 @@ Describe 'Hiding places: the helpers that judge what is read (1.15.0)' {
         $signed = New-PlInvItem -Kind 'Process' -Name 'svhost.exe' -Path 'C:\ProgramData\svhost.exe'
         $signed.Origin = 'Microsoft'
         Test-PlMasquerade -Item $signed -Row (New-TestRow 'svhost.exe' 'C:\ProgramData\svhost.exe') -Parent $null
+        # Signed by somebody: Medium in the Program Files folder of this PC, High in one of that name anywhere else.
+        foreach ($x in @(@{ Dir = [Environment]::GetFolderPath('ProgramFiles'); Want = 'Medium' }, @{ Dir = 'Q:\Program Files'; Want = 'High' })) {
+            $p = $x.Dir + '\App\svhost.exe'
+            $other = New-PlInvItem -Kind 'Process' -Name 'svhost.exe' -Path $p -Command $p
+            $other.Origin = 'ThirdParty'; $other.PathClass = 'ProgramFiles'
+            Test-PlMasquerade -Item $other -Row (New-TestRow 'svhost.exe' $p) -Parent $null
+            [void](Complete-PlInvItem $other)
+            $other.Severity | Should -Be $x.Want -Because $p
+        }
         @($signed.Findings).Count | Should -Be 0
     }
     It 'finds a program, a program in base64 or hex, and a script stored in the registry, and passes ordinary data' {
@@ -1224,7 +1232,7 @@ Describe 'Files that were passed over (1.33.0)' {
     Context 'A stream with the name of an ordinary one' {
         It 'is judged by what it holds: <Case>' -TestCases @(
             @{ Case = 'the mark of a download'; Name = 'Zone.Identifier'; Length = 120; Head = ''; Want = $true }
-            @{ Case = 'a mark with long addresses that name scripts'; Name = 'Zone.Identifier'; Length = 2400; Head = "[ZoneTransfer]`nZoneId=3`nReferrerUrl=https://raw.githubusercontent.com/a/b/powershell -enc IEX`nHostUrl=https://203.0.113.9/a.ps1"; Want = $true }
+            @{ Case = 'a mark with long addresses that name scripts'; Name = 'Zone.Identifier'; Length = 2400; Head = "[ZoneTransfer]`nZoneId=3`nReferrerUrl=https://raw.githubusercontent.com/a/b/powershell%20-enc%20IEX`nHostUrl=https://203.0.113.9/a.ps1"; Want = $true }
             @{ Case = 'the icon of a favourite'; Name = 'favicon'; Length = 15086; Head = ([string][char]0 + [char]1); Want = $true }
             @{ Case = 'an empty marker'; Name = 'encryptable'; Length = 0; Head = ''; Want = $true }
             @{ Case = 'a program'; Name = 'Zone.Identifier'; Length = 40960; Head = 'MZxx'; Want = $false }

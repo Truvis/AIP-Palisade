@@ -931,6 +931,31 @@ function Invoke-PlInProtectedTemp {
     finally { $env:TEMP = $plWas[0]; $env:TMP = $plWas[1] }
 }
 
+function Get-PlToolEncoding {
+    <#
+    .SYNOPSIS
+        Returns the encoding a console tool without a window writes in: the OEM code page of this Windows.
+    .DESCRIPTION
+        Such a tool gets a console of its own, which starts with the OEM code page whatever the console of Palisade is
+        set to. Read with the encoding of that one, letters outside ASCII came out wrong in a terminal set to UTF-8
+        (1.34.0). Where the user chose another code page for every console (CodePage under HKCU\Console), chcp.com is
+        asked, as it is started the same way. The encoding of the console when the code page cannot be read.
+    #>
+    if ($null -eq $script:PlToolEncoding) {
+        $script:PlToolEncoding = [Console]::OutputEncoding
+        try {
+            $cp = 0
+            if ([int]::TryParse([string](Get-PlRegValue -Path 'HKLM\SYSTEM\CurrentControlSet\Control\Nls\CodePage' -Name 'OEMCP' -Default ''), [ref]$cp) -and $cp -gt 0) { $script:PlToolEncoding = [System.Text.Encoding]::GetEncoding($cp) }
+            if ($null -ne [Microsoft.Win32.Registry]::GetValue('HKEY_CURRENT_USER\Console', 'CodePage', $null)) {
+                $r = Invoke-PlNative -FilePath (Get-PlSystemTool 'chcp.com') -Arguments @() -TimeoutSec 20
+                if ($r.ExitCode -eq 0 -and (@($r.Output) -join ' ') -match '(\d{3,5})\D*$') { $script:PlToolEncoding = [System.Text.Encoding]::GetEncoding([int]$Matches[1]) }
+            }
+        }
+        catch { Write-PlLog ('The code page of the console tools could not be read: ' + $_.Exception.Message) }
+    }
+    return $script:PlToolEncoding
+}
+
 function Start-PlNative {
     <#
     .SYNOPSIS
@@ -946,8 +971,10 @@ function Start-PlNative {
         Absolute path of the console tool.
     .PARAMETER Arguments
         Command-line arguments passed to the tool.
+    .PARAMETER Encoding
+        How the tool writes, when that is not the code page of its console (Get-PlToolEncoding).
     #>
-    param([string]$FilePath, [string[]]$Arguments)
+    param([string]$FilePath, [string[]]$Arguments, [System.Text.Encoding]$Encoding)
     # A missing tool must stop here with a clear error, not fail to start further down.
     if (-not (Test-Path -LiteralPath $FilePath -PathType Leaf)) { throw "Tool not found: $FilePath" }
     $psi = New-Object System.Diagnostics.ProcessStartInfo
@@ -959,8 +986,10 @@ function Start-PlNative {
     $psi.CreateNoWindow = $true
     $psi.RedirectStandardOutput = $true
     $psi.RedirectStandardError = $true
-    $psi.StandardOutputEncoding = [Console]::OutputEncoding
-    $psi.StandardErrorEncoding = [Console]::OutputEncoding
+    $enc = $Encoding
+    if ($null -eq $enc) { $enc = Get-PlToolEncoding }
+    $psi.StandardOutputEncoding = $enc
+    $psi.StandardErrorEncoding = $enc
     $temp = Get-PlProtectedTemp
     if ($temp) {
         try { foreach ($n in @('TEMP', 'TMP')) { $psi.EnvironmentVariables[$n] = $temp } }
@@ -1466,7 +1495,7 @@ function Get-PlOsArch {
 function Get-PlEditionFamily {
     <#
     .SYNOPSIS
-        Maps a Windows EditionID to the servicing family used by the release table (HomePro, EntEdu, Ltsc).
+        Maps a Windows EditionID to its servicing family: LTSC, Home, Pro, Enterprise, Education, Server or Other.
     .PARAMETER EditionId
         Windows EditionID from the registry.
     #>
@@ -1565,6 +1594,8 @@ function Get-PlOsInfo {
         CurrentUserSid = ''
         RemoteDesktop  = $false
         RemotePS       = ($null -ne (Get-Variable -Name PSSenderInfo -ValueOnly -ErrorAction SilentlyContinue))
+        # OpenSSH sets this for every session, also one that carries PowerShell remoting.
+        RemoteSSH      = [bool]$env:SSH_CONNECTION
         IsAdmin        = $script:Pl.IsAdmin
         PSVersion      = $PSVersionTable.PSVersion.ToString()
         PSEdition      = [string]$PSVersionTable.PSEdition

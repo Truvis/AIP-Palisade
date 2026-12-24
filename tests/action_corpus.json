@@ -939,8 +939,8 @@
    "label": "a drive share that Windows did not mark",
    "name": "d$",
    "special": false,
-   "expect": "own",
-   "why": "Windows creates this share itself and creates it again when the Server service starts."
+   "expect": "",
+   "why": ""
   },
   {
    "cls": "negative",

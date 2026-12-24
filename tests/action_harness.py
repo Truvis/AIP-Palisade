@@ -470,7 +470,7 @@ SHARES = [
     {'cls': 'negative', 'label': 'the policy share of a domain controller', 'name': 'SYSVOL', 'special': False, 'expect': 'own'},
     {'cls': 'negative', 'label': 'a share Windows marks as its own under an ordinary name', 'name': 'FAX', 'special': True, 'expect': 'own'},
     {'cls': 'variation', 'label': 'lower case', 'name': 'sysvol', 'special': False, 'expect': 'own'},
-    {'cls': 'variation', 'label': 'a drive share that Windows did not mark', 'name': 'd$', 'special': False, 'expect': 'own'},
+    {'cls': 'variation', 'label': 'a drive share that Windows did not mark', 'name': 'd$', 'special': False, 'expect': ''},
     {'cls': 'negative', 'label': 'no name', 'name': '', 'special': False, 'expect': 'name'},
     {'cls': 'negative', 'label': 'a line break at the end of the name', 'name': 'Public\n', 'special': False, 'expect': 'name'},
     {'cls': 'negative', 'label': 'a name longer than a share name can be', 'name': 'x' * 81, 'special': False, 'expect': 'name'},

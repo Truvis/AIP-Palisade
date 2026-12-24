@@ -115,8 +115,14 @@ LOLBINS = ['powershell.exe', 'pwsh.exe', 'powershell_ise.exe', 'cmd.exe', 'wscri
            'control.exe', 'infdefaultinstall.exe', 'msconfig.exe', 'xwizard.exe']
 
 # Programs that open what they are given (1.32.0): the file is rated, and they add no weight of their own, since
-# Windows starts both itself all the time.
-OPENERS = ['explorer.exe', 'mmc.exe']
+# Windows starts the first two itself all the time, and people install the others: script interpreters, which run the
+# file they are given as wscript.exe does (1.34.0).
+OPENERS = ['explorer.exe', 'mmc.exe', 'node.exe', 'python.exe', 'pythonw.exe', 'py.exe', 'pyw.exe', 'java.exe', 'javaw.exe',
+           'perl.exe', 'wperl.exe', 'ruby.exe', 'rubyw.exe', 'php.exe', 'php-win.exe', 'deno.exe', 'bun.exe',
+           'autohotkey.exe', 'autohotkey32.exe', 'autohotkey64.exe', 'autohotkeyu32.exe', 'autohotkeyu64.exe', 'autohotkeya32.exe',
+           'autoit3.exe', 'autoit3_x64.exe', 'python3.exe', 'pythonw3.exe']
+# The Python of the Microsoft Store also starts under the name of its version.
+OPENERS += ['python%s3.%d.exe' % (w, n) for w in ('', 'w') for n in range(7, 20)]
 
 # A program or a payload inside an alternate data stream of another file (ATT&CK T1564.004): Explorer and dir do not
 # show the stream, and nothing installs a program that way.
@@ -853,7 +859,8 @@ ASEP_EXTRA = [
     {'id': 'x-lsa-os', 'label': 'LSA packages (OSConfig)', 'mode': 'value', 'names': ['Security Packages'], 'keys': [CCS + r'\Control\Lsa\OSConfig']},
     {'id': 'x-netsh', 'label': 'Netsh helper', 'mode': 'values', 'names': [], 'keys': [r'HKLM\SOFTWARE\Microsoft\NetSh', r'HKLM\SOFTWARE\WOW6432Node\Microsoft\NetSh']},
     {'id': 'x-print', 'label': 'Print monitor or processor', 'mode': 'subkeys', 'names': ['Driver'],
-     'keys': [CCS + r'\Control\Print\Monitors', CCS + r'\Control\Print\Environments\Windows x64\Print Processors']},
+     'keys': [CCS + r'\Control\Print\Monitors', CCS + r'\Control\Print\Environments\Windows x64\Print Processors',
+              CCS + r'\Control\Print\Environments\Windows ARM64\Print Processors']},
     {'id': 'x-time', 'label': 'Time provider', 'mode': 'subkeys', 'names': ['DllName'], 'keys': [CCS + r'\Services\W32Time\TimeProviders']},
     {'id': 'x-bootexec', 'label': 'Boot execute', 'mode': 'value', 'names': ['BootExecute', 'BootExecuteNoPnpSync', 'SetupExecute', 'SetupExecuteNoPnpSync', 'PlatformExecute', 'Execute', 'S0InitialCommand'], 'keys': [SESSMGR]},
     {'id': 'x-netprovider', 'label': 'Network provider order (hardware)', 'mode': 'value', 'names': ['ProviderOrder'],
@@ -970,10 +977,12 @@ PRIV_EXPECTED = {
 }
 PRIV_SERVICE_SID_PREFIXES = ['S-1-5-80-', 'S-1-5-82-', 'S-1-5-90-', 'S-1-5-83-']
 
-DEFAULT_SHARES_RE = r'(?i)^(?:admin\$|ipc\$|print\$|[a-z]\$)$'
+# The drive shares (C$) are not among them: Windows marks its own as special, and one that is not was made by
+# somebody, under a name that looks like it (1.34.0).
+DEFAULT_SHARES_RE = r'(?i)^(?:admin\$|ipc\$|print\$)$'
 # Shares the "Stop sharing" action refuses: the ones Windows creates itself (they come back when the Server service
 # starts) and the two a domain controller cannot work without.
-KEEP_SHARES_RE = r'(?i)^(?:admin\$|ipc\$|print\$|[a-z]\$|netlogon|sysvol)$'
+KEEP_SHARES_RE = r'(?i)^(?:admin\$|ipc\$|print\$|netlogon|sysvol)$'
 
 # ---------------------------------------------------------------- processes Palisade does not end
 # "End process" is offered for every listed process except the rows below. where says in which place a name counts:

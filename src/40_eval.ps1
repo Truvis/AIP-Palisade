@@ -260,7 +260,7 @@ function Test-PlApplies {
         try { $mode = [string](Get-PlMpStatus).AMRunningMode } catch { }
         if ($mode -ne 'Normal') {
             $av = Get-PlThirdPartyAv
-            if ($av) { return @{ Applies = $false; Reason = "Third-party antivirus is primary ($av); Defender runs passive" } }
+            if ($av) { return @{ Applies = $false; Reason = "Third-party antivirus is primary ($av); Windows switched Defender off or made it passive" } }
             if ($mode -match '(?i)passive') { return @{ Applies = $false; Reason = "Defender running mode: $mode" } }
         }
         # A setting that this Defender does not have yet: Defender's platform is updated apart from Windows, and the
@@ -558,7 +558,17 @@ function Invoke-PlCheck {
                     if ($null -ne $recState) { $res.CanHarden = $true }
                     $offState = Get-PlDesiredState -Target $t -Mode Off
                     if ($null -ne $offState) { $res.CanOff = $true }
+                    $unread = [int]$script:Pl.RegUnreadCount
                     $row.Status = Test-PlTargetPass -Target $t -State $state
+                    if ($null -ne $tf['unset'] -and -not [bool](Get-PlField $state 'Exists' $true)) {
+                        $miss = Get-PlRegUnreadSince -Since $unread
+                        if ($miss) {
+                            # The policy is not set, and the setting that counts then could not be read (Get-PlEffectiveValue).
+                            $row.Status = 'Error'
+                            if (-not $script:Pl.IsAdmin) { $row.Status = 'NeedsAdmin' }
+                            $row.Current = $row.Current + ' (not set by policy, and the setting that counts then could not be read: ' + $miss + ')'
+                        }
+                    }
                     if ($null -ne $tf['policy']) {
                         $over = Get-PlPolicyOver -Target $t
                         if ($null -ne $over) { $row.Current = $row.Current + (' (a policy decides instead: ' + (Format-PlState -Target $t -State $over) + ')') }
@@ -602,6 +612,8 @@ function Invoke-PlCheck {
                     $defVal = Get-PlDefaultEffective $t
                     if ($null -eq $defVal -or $null -eq $cur) { $row.DefaultState = 'Unknown' }
                     elseif (Test-PlValueEqual $cur $defVal) { $row.DefaultState = 'Default' }
+                    # Windows Setup writes the settings of the Remote Desktop listener itself, and Microsoft does not say which.
+                    elseif ([bool](Get-PlField $tf['unset'] 'setup' $false) -and -not [bool](Get-PlField $state 'Exists' $true)) { $row.DefaultState = 'Unknown' }
                     else { $row.DefaultState = 'Changed' }
                 }
                 catch { $row.Status = 'Error'; $row.Current = $_.Exception.Message; $unset = $false }
@@ -757,8 +769,8 @@ function Test-PlOsSupport {
     if ($days -lt 0) {
         $d = "Security updates for this release/edition ended $date."
         $esuEnd = ''
-        # The LTSC ESU offer (LTSB 2016, LTSC 2021) is not made for the IoT editions.
-        if ($col -eq 'Ltsc') { if ([string]$os.EditionId -notmatch '^IoT') { $esuEnd = [string]$rel['LtscEsuEnd'] } }
+        # The LTSC ESU offer covers LTSB 2016 with its IoT edition, and LTSC 2021 without it (LtscEsuIot, 1.34.0).
+        if ($col -eq 'Ltsc') { if ([string]$os.EditionId -notmatch '^IoT' -or [bool]$rel['LtscEsuIot']) { $esuEnd = [string]$rel['LtscEsuEnd'] } }
         elseif ($col -ne 'IotLtsc') { $esuEnd = [string]$rel['EsuEnd'] }
         if (-not $esuEnd) { return (New-PlEval 'Fail' ($name + ': unsupported since ' + $date) $d) }
         $esuLast = [datetime]::ParseExact($esuEnd, 'yyyy-MM-dd', [Globalization.CultureInfo]::InvariantCulture)
@@ -797,7 +809,7 @@ function Get-PlEsuEvidence {
           (EsuAfterUbr or LtscEsuAfterUbr of the release table) means ESU updates are installed. Only this sets
           Updates, the evidence a passing result needs;
         - an activated ESU license (SoftwareLicensingProduct; the commercial MAK keys are named ESU-Year1 to
-          ESU-Year3, and each year has its own end);
+          ESU-Year3, those of the LTSC editions "Win10 2016 LTSB ESU Year1", and each year has its own end);
         - what Windows keeps about consumer ESU for the signed-in user (ConsumerESU\ESUEligibility: 2 eligible,
           3 enrolled for the device, 5 enrolled with a Microsoft account; these meanings come from public analyses,
           not from Microsoft) and Windows 365 eligibility.
@@ -825,7 +837,9 @@ function Get-PlEsuEvidence {
         elseif ([int]$os.Ubr -eq [int]$after) { $notes.Add(('Revision {0}.{1} is the last update for devices without ESU; no ESU update is installed.' -f $os.Build, $os.Ubr)) }
         else { $notes.Add(('Revision {0}.{1} is older than {0}.{2}, the last update for devices without ESU; no ESU update is installed.' -f $os.Build, $os.Ubr, $after)) }
     }
-    $years = @(([string]$Release['EsuYears']).Split(',') | Where-Object { $_ })
+    $yearsOf = 'EsuYears'
+    if ($Ltsc) { $yearsOf = 'LtscEsuYears' }
+    $years = @(([string]$Release[$yearsOf]).Split(',') | Where-Object { $_ })
     $ends = [System.Collections.Generic.List[datetime]]::new()
     try {
         # Filtered on the Windows application and an installed key: the unfiltered class takes seconds to list.
@@ -836,7 +850,7 @@ function Get-PlEsuEvidence {
             if ([int]$l.LicenseStatus -ne 1) { $notes.Add(('ESU key installed but not activated: {0} (license status {1}).' -f $n, $l.LicenseStatus)); continue }
             $res.Enrolled = $true
             $e = ''
-            if ($n -match '(?i)ESU-Year(\d+)') {
+            if ($n -match '(?i)ESU[- ]Year\s?(\d+)') {
                 $y = [int]$Matches[1]
                 if ($y -ge 1 -and $y -le $years.Count) { $e = $years[$y - 1] }
             }
@@ -910,11 +924,15 @@ function Start-PlHotFixAhead {
     .SYNOPSIS
         Starts reading the installed updates in a second runspace, for Get-PlHotFixes later in the scan: Windows
         takes a second to list them.
+    .DESCRIPTION
+        The class that Get-HotFix reads, with a time limit, which Get-HotFix does not have: Palisade gave up waiting,
+        but its process could not end before Windows answered. A little longer than Get-PlHotFixes waits, so that one
+        gives up first and does not start over.
     #>
     $ps = $null
     try {
         $ps = [powershell]::Create()
-        [void]$ps.AddScript('Get-HotFix -ErrorAction Stop | ForEach-Object { [pscustomobject]@{ HotFixID = $_.HotFixID; InstalledOn = $_.InstalledOn; Description = $_.Description } }')
+        [void]$ps.AddScript('param([int]$Limit) Get-CimInstance -ClassName Win32_QuickFixEngineering -OperationTimeoutSec $Limit -ErrorAction Stop | ForEach-Object { [pscustomobject]@{ HotFixID = $_.HotFixID; InstalledOn = $_.InstalledOn; Description = $_.Description } }').AddParameter('Limit', $script:PlCimTimeoutSec + 5)
         $script:Pl.Cache['AheadHotFix'] = @{ PS = $ps; Handle = $ps.BeginInvoke() }
     }
     catch { if ($null -ne $ps) { $ps.Dispose() } }
@@ -923,19 +941,71 @@ function Start-PlHotFixAhead {
 function Get-PlHotFixes {
     <#
     .SYNOPSIS
-        Returns the installed updates of Get-HotFix: HotFixID, InstalledOn and Description.
+        Returns the installed updates, as Get-HotFix lists them: HotFixID, InstalledOn and Description.
     .DESCRIPTION
-        From the read that the scan started (Start-PlHotFixAhead) when there is one, else, or when that failed,
-        from Get-HotFix here, whose error the caller handles.
+        From the read that the scan started (Start-PlHotFixAhead) when there is one; when there is none, or it
+        failed, it is started here. Always in a second runspace, so that Stop is noticed while Windows makes the list:
+        a WMI service that does not answer held the scan for good (1.34.0). The caller handles the error.
     #>
-    $run = $script:Pl.Cache['AheadHotFix']
-    if ($null -ne $run) {
+    $why = 'no second runspace'
+    for ($try = 0; $try -lt 2; $try++) {
+        if ($null -eq $script:Pl.Cache['AheadHotFix']) { Start-PlHotFixAhead }
+        $run = $script:Pl.Cache['AheadHotFix']
+        if ($null -eq $run) { break }
         $script:Pl.Cache.Remove('AheadHotFix')
+        $until = [DateTime]::UtcNow.AddSeconds($script:PlCimTimeoutSec)
+        while (-not $run.Handle.AsyncWaitHandle.WaitOne(250)) {
+            $stop = Test-PlStopRequested
+            if (-not $stop -and [DateTime]::UtcNow -lt $until) { continue }
+            # Only asked to stop: to dispose of it, or to read again, would wait for the same answer.
+            [void]$run.PS.BeginStop($null, $null)
+            if ($stop) { throw 'The list of the installed updates was not waited for: the scan was stopped.' }
+            throw ('Windows did not list the installed updates within {0} seconds.' -f $script:PlCimTimeoutSec)
+        }
         try { return @($run.PS.EndInvoke($run.Handle)) }
-        catch { Write-PlLog ('The updates could not be read ahead, so they are read again: ' + $_.Exception.Message) }
+        catch {
+            $why = $_.Exception.GetBaseException().Message
+            Write-PlLog ('The installed updates could not be read: ' + $why)
+        }
         finally { $run.PS.Dispose() }
     }
-    return @(Get-HotFix -ErrorAction Stop)
+    throw ('The installed updates could not be read: ' + $why)
+}
+
+function Test-PlUpdatePause {
+    <#
+    .SYNOPSIS
+        Evaluates whether Windows updates are paused now, in Settings or by policy.
+    .DESCRIPTION
+        PausedQualityStatus and PausedFeatureStatus under UpdatePolicy\Settings: 0 not paused, 1 paused, 2 resumed by
+        itself (Microsoft Learn, Configure Windows Update client policies). A pause made in Settings also has its end,
+        as a UTC time, in PauseUpdatesExpiryTime under UX\Settings.
+    .PARAMETER Check
+        The catalog check, as parsed from the embedded catalog JSON.
+    .PARAMETER Inventory
+        The inventory collected by this scan, or $null when the scan skipped it.
+    #>
+    param($Check, $Inventory)
+    $wu = 'HKLM\SOFTWARE\Microsoft\WindowsUpdate\'
+    $what = [System.Collections.Generic.List[string]]::new()
+    $lines = [System.Collections.Generic.List[string]]::new()
+    foreach ($p in @(@{ Name = 'PausedQualityStatus'; Text = 'quality updates' }, @{ Name = 'PausedFeatureStatus'; Text = 'feature updates' })) {
+        if ([string](Get-PlRegValue -Path ($wu + 'UpdatePolicy\Settings') -Name $p.Name -Default '') -ne '1') { continue }
+        $what.Add($p.Text)
+        $lines.Add(('{0}UpdatePolicy\Settings [{1}] = 1' -f $wu, $p.Name))
+    }
+    $until = ''
+    $end = [string](Get-PlRegValue -Path ($wu + 'UX\Settings') -Name 'PauseUpdatesExpiryTime' -Default '')
+    $when = [datetime]::MinValue
+    $utc = [Globalization.DateTimeStyles]::AssumeUniversal -bor [Globalization.DateTimeStyles]::AdjustToUniversal
+    if ($end -and [datetime]::TryParse($end, [Globalization.CultureInfo]::InvariantCulture, $utc, [ref]$when) -and $when -gt [DateTime]::UtcNow) {
+        $until = (' until {0:yyyy-MM-dd}' -f $when.ToLocalTime())
+        $lines.Add(('{0}UX\Settings [PauseUpdatesExpiryTime] = {1}' -f $wu, $end))
+        if ($what.Count -eq 0) { $what.Add('updates') }
+    }
+    if ($what.Count -eq 0) { return (New-PlEval 'Pass' 'Not paused' '' 'Default') }
+    $lines.Add('Resume updates in Settings, Windows Update. A pause set by Group Policy or by a management service ends there.')
+    return (New-PlEval 'Warn' ('Paused: ' + ($what -join ' and ') + $until) ($lines -join "`r`n") 'Changed')
 }
 
 function Test-PlPatchRecency {
@@ -1506,15 +1576,26 @@ function Test-PlRecallInstalled {
     .SYNOPSIS
         Returns $true when Windows on this PC has Recall, enabled or not.
     .DESCRIPTION
-        Recall is the optional feature "Recall", which Windows has only on Copilot+ PCs (Manage Recall, Microsoft
-        Learn); elsewhere the feature is not listed at all. Read through Win32_OptionalFeature, which needs no
-        elevation, once per scan. When it cannot be read the answer is $true, so the check is judged on its
-        policies rather than passed unread. Elevated, the scan has listed the optional features before this
-        check (Initialize-PlFeatureCache), and the list answers without the WMI read (1 to 2 s): both lists
-        held the same 135 features on Windows 11 26H2 (1.26.0).
+        Recall is the optional feature "Recall", which runs only on Copilot+ PCs (Manage Recall, Microsoft Learn). A
+        PC can list it with its files removed; that is a PC without Recall. Elevated, the scan has listed the
+        optional features before this check (Initialize-PlFeatureCache), and the list answers.
+        Without elevation, or when only dism.exe could make the list, nothing lists it for certain: Win32_OptionalFeature, like dism.exe /Get-Features, leaves
+        some features out, one that is on among them (Windows 11 26H2, 1.34.0). So the answer is also $true when
+        Windows noted that Recall was turned on, and on a PC with a neural processor, which every Copilot+ PC has.
+        The check is then judged on its policies, as when nothing can be read, and not passed unread.
     #>
     return [bool](Get-PlCachedValue -Key 'RecallFeature' -Fetch {
-            if ($script:Pl.Cache.ContainsKey('Features')) { return $script:Pl.Cache['Features'].ContainsKey('RECALL') }
+            if ($script:Pl.Cache.ContainsKey('Features')) {
+                $t = $script:Pl.Cache['Features']
+                if ($t.ContainsKey('RECALL')) { return ([string]$t['RECALL'] -ne 'DisabledWithPayloadRemoved') }
+                # A list that dism.exe had to make leaves Recall out (Get-PlDismList): not in it says nothing.
+                if (-not $script:Pl.Cache.ContainsKey('FeaturesIncomplete')) { return $false }
+            }
+            $noted = 'HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\Notifications\OptionalFeatures\Recall'
+            if ([string](Get-PlRegValue -Path $noted -Name 'Removed') -eq '1') { return $false }
+            if ([string](Get-PlRegValue -Path $noted -Name 'Selection') -eq '1') { return $true }
+            # The device class of neural processors (ComputeAccelerator): one subkey 0000, 0001 for each driver.
+            if (@(Get-PlRegSubKeyNames -Path 'HKLM\SYSTEM\CurrentControlSet\Control\Class\{f01a9d53-3ff6-48d2-9f97-c8a7004be10c}' | Where-Object { $_ -match '^\d{4}$' }).Count -gt 0) { return $true }
             try { return (@(Get-CimInstance -ClassName Win32_OptionalFeature -Filter "Name = 'Recall'" -OperationTimeoutSec $script:PlCimTimeoutSec -ErrorAction Stop).Count -gt 0) }
             catch { Write-PlLog ('Win32_OptionalFeature not read: ' + $_.Exception.Message); return $true }
         })
@@ -1850,7 +1931,9 @@ function Test-PlUserRightBaseline {
     .SYNOPSIS
         Compares one user right with the exact holder list the Microsoft baseline expects (read-only).
     .DESCRIPTION
-        One user right compared with the exact holder list a baseline expects. Read-only.
+        One user right compared with the exact holder list a baseline expects. Read-only. Two things are looser than
+        the list (1.34.0): a right that denies something may be denied to more accounts, and a holder that came with a
+        later Windows (since, name to build) is not missed on an older one.
     .PARAMETER Check
         The catalog check, as parsed from the embedded catalog JSON.
     .PARAMETER Inventory
@@ -1887,11 +1970,23 @@ function Test-PlUserRightBaseline {
     $default = @(& $resolve @(Get-PlList (Get-PlField $d 'default')))
     $missing = @($expected | Where-Object { $actual -notcontains $_ })
     $extra = @($actual | Where-Object { $expected -notcontains $_ })
+    $since = Get-PlField $d 'since' $null
+    if ($null -ne $since) {
+        $build = [int](Get-PlOsInfo).Build
+        foreach ($p in @($since.PSObject.Properties)) {
+            $later = @(& $resolve @([string]$p.Name))
+            if ($build -lt [int]$p.Value) { $missing = @($missing | Where-Object { $later -notcontains $_ }) }
+            else { $default += @($later | Where-Object { $default -notcontains $_ }) }
+        }
+    }
     $cur = 'No one'
     if ($actual.Count -gt 0) { $cur = (@($actual | ForEach-Object { $nameOf[$_] }) -join ', ') }
     $same = ((@($actual | Sort-Object) -join ',') -eq (@($default | Sort-Object) -join ','))
     $ds = 'Changed'; if ($same) { $ds = 'Default' }
     if ($missing.Count -eq 0 -and $extra.Count -eq 0) { return (New-PlEval 'Pass' $cur '' $ds) }
+    if ($missing.Count -eq 0 -and $priv.StartsWith('SeDeny', [StringComparison]::Ordinal)) {
+        return (New-PlEval 'Pass' $cur ('Denied to more than the baseline asks for: ' + (@($extra | ForEach-Object { $nameOf[$_] + ' (' + $_ + ')' }) -join ', ')) $ds)
+    }
     $lines = @()
     if ($extra.Count -gt 0) { $lines += ('Not in the baseline: ' + (@($extra | ForEach-Object { $nameOf[$_] + ' (' + $_ + ')' }) -join ', ')) }
     if ($missing.Count -gt 0) { $lines += ('Missing: ' + (@($missing | ForEach-Object { $_.TrimStart('?') }) -join ', ')) }
@@ -1952,6 +2047,38 @@ function Get-PlAdminGroupMembers {
     catch {
         foreach ($m in @(Get-LocalGroupMember -SID 'S-1-5-32-544' -ErrorAction Stop)) { [pscustomobject]@{ Name = [string]$m.Name; Path = [string]$m.SID } }
     }
+}
+
+function Test-PlOtherAdmin {
+    <#
+    .SYNOPSIS
+        Says whether somebody besides the built-in Administrator can administer this PC: $true, $false, or $null when
+        that could not be read.
+    .DESCRIPTION
+        Another local account in Administrators counts when it is enabled. A member from a domain or from Microsoft
+        Entra ID counts as it is; a SID nobody can resolve (a deleted account) does not.
+    #>
+    try {
+        $members = @(Get-PlAdminGroupMembers)
+        $users = @(Get-PlLocalUserTable)
+    }
+    catch { return $null }
+    if ($members.Count -eq 0 -or $users.Count -eq 0) { return $null }
+    $here = '(?i)^WinNT://(?:[^/]+/)?' + [regex]::Escape([string]$env:COMPUTERNAME) + '/[^/]+$'
+    foreach ($m in $members) {
+        $path = [string]$m.Path
+        $name = [string]$m.Name
+        $u = $null
+        if ($path -match $here) { $u = @($users | Where-Object { [string]::Equals([string]$_.Name, $name, [StringComparison]::OrdinalIgnoreCase) }) | Select-Object -First 1; if ($null -eq $u) { continue } }
+        else { $u = @($users | Where-Object { [string]$_.SID -and [string]::Equals([string]$_.SID, $path, [StringComparison]::OrdinalIgnoreCase) }) | Select-Object -First 1 }
+        if ($null -ne $u) {
+            if (-not [bool]$u.Disabled -and [string]$u.SID -notmatch '-500$') { return $true }
+            continue
+        }
+        if ($path -match '(?i)^WinNT://S-1-5-21-' -or ($path -match '(?i)^S-1-5-21-' -and $name -notmatch '\\')) { continue }
+        return $true
+    }
+    return $false
 }
 
 function Test-PlAdminGroup {
@@ -3016,7 +3143,7 @@ function Test-PlInventoryFinding {
         }
         if ($errs.Count -gt 0) { return (New-PlEval 'Error' 'Not evaluated: part of the inventory could not be read' ((@($errs) + @($notes | Where-Object { $_ })) -join "`r`n")) }
         if (-not $script:Pl.IsAdmin -and $script:PlUserViewChecks -contains $id) {
-            $seen = 'Without elevation, scheduled tasks and command lines of other accounts are not visible. Run Palisade as administrator for a complete answer.'
+            $seen = 'Without elevation, scheduled tasks, program files and command lines of other accounts are not visible. Run Palisade as administrator for a complete answer.'
             return (New-PlEval 'Info' 'No findings in what a standard user can see' ((@($seen) + @($notes | Where-Object { $_ })) -join "`r`n"))
         }
         return (New-PlEval 'Pass' 'No findings' $notes 'Default')

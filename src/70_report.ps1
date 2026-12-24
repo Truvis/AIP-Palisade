@@ -417,6 +417,11 @@ function Get-PlReportFacts {
     $score = 'n/a'; if ($null -ne $Scan.Score) { $score = [string]$Scan.Score }
     $rc = Get-PlField $Scan 'Rechecked'
     $rcText = ''; if ($null -ne $rc) { $rcText = '{0:yyyy-MM-dd HH:mm}' -f [datetime]$rc }
+    $msbNote = ''
+    if ($full) {
+        $msb = @($Scan.Results | Where-Object { $null -ne $_ -and [string]$_.Category -eq 'MSB' }).Count
+        if ($msb -gt 0) { $msbNote = ('The score, the counts and the findings to act on are those of the checks of Palisade. The {0} checks of the Microsoft Security Baseline are in the list of all checks and in the baseline figure.' -f $msb) }
+    }
     # In the order of the parts, by the name of the collector.
     $unread = (New-PlOrderedMap)
     $errs = Get-PlField $Scan 'InventoryErrors'
@@ -434,6 +439,10 @@ function Get-PlReportFacts {
         Areas      = $areas
         ScoreName  = $scoreName
         Score      = $score
+        # The counts and the findings are those of the curated checks. A report of parts that has the baseline among
+        # them counts it too: a report of the baseline alone said "Findings to act on (0)" above failed rows (1.34.0).
+        WithBaseline = (-not $full -and $cats -contains 'MSB')
+        BaselineNote = $msbNote
         # A scan of the settings alone has no inventory: "none flagged" would be untrue in its report.
         InvRead    = ($null -ne $Scan.Inventory)
         Unread     = $unread
@@ -442,6 +451,33 @@ function Get-PlReportFacts {
         # A report of some parts has a section for each, the audit policy too when there is nothing to list in it.
         AuditAsked = (-not $full -and $areas -contains 'AuditPolicy')
     }
+}
+
+function Get-PlReportGroups {
+    <#
+    .SYNOPSIS
+        Groups the rows of a report by a property, in the order in which the groups first come: Name, Count, Group.
+    .DESCRIPTION
+        Pure. Group-Object keeps that order in Windows PowerShell and sorts by name in PowerShell 7, so the sections of
+        the same scan came in another order (1.34.0). Checks are put in the order of the catalog, whatever the order
+        of the results.
+    .PARAMETER Rows
+        The rows.
+    .PARAMETER Property
+        The property to group by.
+    #>
+    param([object[]]$Rows, [string]$Property)
+    $by = New-PlOrderedMap
+    if ($Property -eq 'CategoryName') {
+        foreach ($n in @((Get-PlCatalog).categories | ForEach-Object { [string](Get-PlField $_ 'name' '') })) { if ($n) { $by[$n] = [System.Collections.Generic.List[object]]::new() } }
+    }
+    foreach ($r in @($Rows)) {
+        if ($null -eq $r) { continue }
+        $k = [string]$r.$Property
+        if (-not $by.Contains($k)) { $by[$k] = [System.Collections.Generic.List[object]]::new() }
+        $by[$k].Add($r)
+    }
+    foreach ($k in $by.Keys) { if ($by[$k].Count -gt 0) { [pscustomobject]@{ Name = $k; Count = $by[$k].Count; Group = $by[$k].ToArray() } } }
 }
 
 function Get-PlReportAreaNote {
@@ -469,7 +505,7 @@ function Get-PlReportAreaNote {
 }
 
 # Any character or text that ConvertTo-PlMdText changes.
-$script:PlMdSpecialRe = [regex]::new(('[&<>\\`*_\[\]|#!~\r\n]|://|(?i:www)\.|' + $script:PlHiddenTextRe.ToString()), [System.Text.RegularExpressions.RegexOptions]::CultureInvariant)
+$script:PlMdSpecialRe = [regex]::new(('[&<>\\`*_\[\]|#!~@\r\n]|://|(?i:www)\.|' + $script:PlHiddenTextRe.ToString()), [System.Text.RegularExpressions.RegexOptions]::CultureInvariant)
 
 function ConvertTo-PlMdText {
     <#
@@ -492,8 +528,9 @@ function ConvertTo-PlMdText {
     $t = $t.Replace('&', '&amp;').Replace('<', '&lt;').Replace('>', '&gt;')
     $t = [regex]::Replace($t, '([\\`*_\[\]|#!~])', '\$1')
     # An address in a value becomes a link by itself in many viewers, and a command line in a report may name the
-    # server of an attacker: written as an entity, the same text is shown and nothing can be clicked.
-    $t = [regex]::Replace($t.Replace('://', '&#58;//'), '(?i)\b(www)\.', '$1&#46;')
+    # server of an attacker: written as an entity, the same text is shown and nothing can be clicked. A mail address
+    # becomes one too (1.34.0).
+    $t = [regex]::Replace($t.Replace('://', '&#58;//').Replace('@', '&#64;'), '(?i)\b(www)\.', '$1&#46;')
     # A lone CR ends a line in Markdown too, and with it the row of the table.
     return [regex]::Replace($t, '\r\n?|\n', '<br>')
 }
@@ -535,7 +572,7 @@ function ConvertTo-PlReportMarkdown {
     if (-not $f.InvRead) { $L.Add('| Not read | ' + $script:PlInvNotRead + ' |') }
     foreach ($u in $f.UnreadText) { $L.Add('| Not read in full | ' + (ConvertTo-PlMdText $u) + ' |') }
     $L.Add('')
-    $c = Get-PlScanCounts -Results $results
+    $c = Get-PlScanCounts -Results $results -IncludeBaseline:$f.WithBaseline
     $L.Add('## Summary'); $L.Add('')
     if ($results.Count -gt 0) {
         $L.Add('| ' + (ConvertTo-PlMdText $f.ScoreName) + ' | ' + (@($c.Keys) -join ' | ') + ' |')
@@ -547,8 +584,9 @@ function ConvertTo-PlReportMarkdown {
     else { $L.Add(('No check is in this report. It lists {0} inventory items.' -f $inv.Count)); $L.Add('') }
     $bl = Get-PlReportBaseline -Full $f.Full -Results $results
     if ($null -ne $bl -and $null -ne $bl.Percent) { $L.Add(('{0}: {1}% ({2} of {3} evaluated settings compliant).' -f (ConvertTo-PlMdText $bl.Name), $bl.Percent, $bl.Pass, $bl.Total)); $L.Add('') }
+    if ($f.BaselineNote) { $L.Add((ConvertTo-PlMdText $f.BaselineNote)); $L.Add('') }
     if ($results.Count -gt 0) {
-        $fails = @($results | Where-Object { $_.Status -in @('Fail', 'Warn', 'Error') -and [string]$_.Category -ne 'MSB' })
+        $fails = @($results | Where-Object { $_.Status -in @('Fail', 'Warn', 'Error') -and ($f.WithBaseline -or [string]$_.Category -ne 'MSB') })
         $L.Add(('## Findings to act on ({0})' -f $fails.Count)); $L.Add('')
         if ($fails.Count -gt 0) {
             $L.Add('| Status | Severity | Check | Current | Recommended | Why it matters |'); $L.Add('|---|---|---|---|---|---|')
@@ -558,7 +596,7 @@ function ConvertTo-PlReportMarkdown {
             $L.Add('')
         }
         $L.Add(('## All checks ({0})' -f $results.Count)); $L.Add('')
-        foreach ($g in @($results | Group-Object -Property CategoryName)) {
+        foreach ($g in @(Get-PlReportGroups -Rows $results -Property 'CategoryName')) {
             $L.Add(('### {0} ({1})' -f (ConvertTo-PlMdText $g.Name), $g.Count)); $L.Add('')
             $L.Add('| Status | Severity | ID | Check | Current | Recommended | Windows default |'); $L.Add('|---|---|---|---|---|---|---|')
             foreach ($r in $g.Group) {
@@ -610,7 +648,7 @@ function ConvertTo-PlReportMarkdown {
         $L.Add(('## Audit policy ({0} subcategories)' -f $audit.Count)); $L.Add('')
         $note = Get-PlReportAreaNote -Facts $f -Area 'AuditPolicy' -Count $audit.Count
         if ($note) { $L.Add((ConvertTo-PlMdText $note)); $L.Add('') }
-        foreach ($g in @($audit | Group-Object -Property Category)) {
+        foreach ($g in @(Get-PlReportGroups -Rows $audit -Property 'Category')) {
             $L.Add('### ' + (ConvertTo-PlMdText $g.Name)); $L.Add('')
             $L.Add('| Subcategory | Records | Security log events | Check |'); $L.Add('|---|---|---|---|')
             foreach ($a in $g.Group) { $L.Add('| ' + (ConvertTo-PlMdText $a.Subcategory) + ' | ' + (ConvertTo-PlMdText $a.Setting) + ' | ' + (ConvertTo-PlMdText $a.EventIds) + ' | ' + (ConvertTo-PlMdText $a.Check) + ' |') }
@@ -651,7 +689,7 @@ function ConvertTo-PlReportText {
     if (-not $f.InvRead) { $L.Add('Not read:   ' + $script:PlInvNotRead) }
     foreach ($u in $f.UnreadText) { $L.Add('Incomplete: ' + (ConvertTo-PlVisibleText -Text $u)) }
     $L.Add('')
-    $c = Get-PlScanCounts -Results $results
+    $c = Get-PlScanCounts -Results $results -IncludeBaseline:$f.WithBaseline
     $L.Add('SUMMARY'); $L.Add('-------')
     if ($results.Count -gt 0) {
         $L.Add(('{0}: {1}' -f $f.ScoreName, $f.Score))
@@ -662,9 +700,10 @@ function ConvertTo-PlReportText {
     else { $L.Add(('No check is in this report. It lists {0} inventory items.' -f $inv.Count)) }
     $bl = Get-PlReportBaseline -Full $f.Full -Results $results
     if ($null -ne $bl -and $null -ne $bl.Percent) { $L.Add(('{0}: {1}% ({2} of {3} evaluated settings compliant)' -f $bl.Name, $bl.Percent, $bl.Pass, $bl.Total)) }
+    if ($f.BaselineNote) { $L.Add($f.BaselineNote) }
     $L.Add('')
     if ($results.Count -gt 0) {
-        $fails = @($results | Where-Object { $_.Status -in @('Fail', 'Warn', 'Error') -and [string]$_.Category -ne 'MSB' })
+        $fails = @($results | Where-Object { $_.Status -in @('Fail', 'Warn', 'Error') -and ($f.WithBaseline -or [string]$_.Category -ne 'MSB') })
         $h = ('FINDINGS TO ACT ON ({0})' -f $fails.Count); $L.Add($h); $L.Add(('-' * $h.Length))
         foreach ($r in $fails) {
             $L.Add(('[{0}] [{1}] {2}  {3}' -f $r.Status, $r.Severity, $r.Id, (ConvertTo-PlVisibleText -Text ([string]$r.Title))))
@@ -675,7 +714,7 @@ function ConvertTo-PlReportText {
         if ($fails.Count -eq 0) { $L.Add('None.') }
         $L.Add('')
         $h = ('ALL CHECKS ({0})' -f $results.Count); $L.Add($h); $L.Add(('-' * $h.Length))
-        foreach ($g in @($results | Group-Object -Property CategoryName)) {
+        foreach ($g in @(Get-PlReportGroups -Rows $results -Property 'CategoryName')) {
             $L.Add(('{0} ({1})' -f $g.Name, $g.Count))
             foreach ($r in $g.Group) {
                 $L.Add(('  {0,-10} {1,-9} {2,-16} {3}: {4}' -f $r.Status, $r.Severity, $r.Id, (ConvertTo-PlVisibleText -Text ([string]$r.Title)), (ConvertTo-PlVisibleText -Text ([string]$r.Current))))
@@ -716,7 +755,7 @@ function ConvertTo-PlReportText {
         $h = ('AUDIT POLICY ({0} SUBCATEGORIES)' -f $audit.Count); $L.Add($h); $L.Add(('-' * $h.Length))
         $note = Get-PlReportAreaNote -Facts $f -Area 'AuditPolicy' -Count $audit.Count
         if ($note) { $L.Add((ConvertTo-PlVisibleText -Text $note)); $L.Add('') }
-        foreach ($g in @($audit | Group-Object -Property Category)) {
+        foreach ($g in @(Get-PlReportGroups -Rows $audit -Property 'Category')) {
             $L.Add($g.Name)
             foreach ($a in $g.Group) {
                 $ev = $a.EventIds; if (-not $ev) { $ev = '(no events listed by Microsoft)' }
@@ -823,7 +862,7 @@ function Export-PlScanReport {
             os        = $osDoc
             score     = $Scan.Score
             attack    = ('Enterprise ATT&CK v' + [string](Get-PlCatalog).attackVersion)
-            counts    = (Get-PlScanCounts -Results $results)
+            counts    = (Get-PlScanCounts -Results $results -IncludeBaseline:$facts.WithBaseline)
             baseline  = (Get-PlReportBaseline -Full $facts.Full -Results $results)
             scope     = [ordered]@{ full = [bool]$facts.Full; label = [string]$facts.Scope; categories = @($facts.Categories); areas = @($facts.Areas) }
             auditPolicy = @(foreach ($a in $audit) { [ordered]@{ category = $a.Category; subcategory = $a.Subcategory; setting = $a.Setting; guid = $a.Guid; check = $a.Check; events = @(foreach ($e in @($a.Events)) { [ordered]@{ id = [int]$e.Id; type = [string]$e.Type; title = [string]$e.Title } }) } })
@@ -836,7 +875,7 @@ function Export-PlScanReport {
         return $Path
     }
     $os = $Scan.Os
-    $counts = Get-PlScanCounts -Results $results
+    $counts = Get-PlScanCounts -Results $results -IncludeBaseline:$facts.WithBaseline
     $sb = [System.Text.StringBuilder]::new()
     [void]$sb.Append('<!DOCTYPE html><html><head><meta charset="utf-8"><title>Palisade report - ' + (ConvertTo-PlHtml $os.ComputerName) + '</title><style>' + (Get-PlReportCss) + '</style></head><body>')
     [void]$sb.Append('<header><h1>Palisade security posture report</h1><div>' + (ConvertTo-PlHtml ('{0} | {1} {2} build {3}.{4} | {5} | scanned {6:yyyy-MM-dd HH:mm} | Palisade {7}' -f $os.ComputerName, $os.Caption, $os.DisplayVersion, $os.Build, $os.Ubr, $os.CurrentUser, $Scan.Started, $script:PlVersion)) + '</div></header><main>')
@@ -858,8 +897,9 @@ function Export-PlScanReport {
     if (-not $facts.InvRead) { [void]$sb.Append('<p><b>Note:</b> ' + (ConvertTo-PlHtml $script:PlInvNotRead) + '</p>') }
     foreach ($u in $facts.UnreadText) { [void]$sb.Append('<p><b>Not read in full:</b> ' + (ConvertTo-PlHtml $u) + '</p>') }
     if ($showChecks) { [void]$sb.Append('<p class="muted">Posture score = severity-weighted share of evaluated checks that pass (Warn counts half; Info, N/A and unevaluated checks are excluded). It is a prioritization aid, not a compliance measurement.</p>') }
+    if ($facts.BaselineNote) { [void]$sb.Append('<p class="muted">' + (ConvertTo-PlHtml $facts.BaselineNote) + '</p>') }
 
-    $fails = @($results | Where-Object { $_.Status -in @('Fail', 'Warn', 'Error') -and [string]$_.Category -ne 'MSB' })
+    $fails = @($results | Where-Object { $_.Status -in @('Fail', 'Warn', 'Error') -and ($facts.WithBaseline -or [string]$_.Category -ne 'MSB') })
     if ($showChecks) { [void]$sb.Append('<h2>Findings to act on (' + $fails.Count + ')</h2><table><tr><th>Status</th><th>Severity</th><th>Check</th><th>Current</th><th>Recommended</th><th>Why it matters</th><th>ATT&amp;CK</th></tr>') }
     foreach ($r in $fails) {
         [void]$sb.Append('<tr><td>' + (Get-PlPill $r.Status) + '</td><td>' + (Get-PlPill $r.Severity) + '</td><td><b>' + (ConvertTo-PlHtml $r.Id) + '</b><br>' + (ConvertTo-PlHtml $r.Title) + '</td><td>' + (ConvertTo-PlHtml $r.Current))
@@ -881,7 +921,7 @@ function Export-PlScanReport {
     }
 
     if ($showChecks) { [void]$sb.Append('<h2>All checks (' + $results.Count + ')</h2>') }
-    foreach ($g in @($results | Group-Object -Property CategoryName)) {
+    foreach ($g in @(Get-PlReportGroups -Rows $results -Property 'CategoryName')) {
         [void]$sb.Append('<details><summary>' + (ConvertTo-PlHtml $g.Name) + ' (' + $g.Count + ')</summary><table><tr><th>Status</th><th>Sev</th><th>ID</th><th>Title</th><th>Current</th><th>Recommended</th><th>Windows default</th><th>Vs default</th></tr>')
         foreach ($r in $g.Group) {
             [void]$sb.Append('<tr><td>' + (Get-PlPill $r.Status) + '</td><td>' + (ConvertTo-PlHtml $r.Severity) + '</td><td>' + (ConvertTo-PlHtml $r.Id) + '</td><td>' + (ConvertTo-PlHtml $r.Title) + '</td><td>' + (ConvertTo-PlHtml $r.Current) + '</td><td>' + (ConvertTo-PlHtml $r.Recommended) + '</td><td>' + (ConvertTo-PlHtml $r.Default) + '</td><td>' + (ConvertTo-PlHtml $r.DefaultState) + '</td></tr>')
@@ -913,7 +953,7 @@ function Export-PlScanReport {
         $note = Get-PlReportAreaNote -Facts $facts -Area 'AuditPolicy' -Count $audit.Count
         if ($note) { [void]$sb.Append('<p class="muted">' + (ConvertTo-PlHtml $note) + '</p>') }
         if ($audit.Count -gt 0) { [void]$sb.Append('<p class="muted">What each subcategory records now, and the events it writes to the Security log.</p>') }
-        foreach ($g in @($audit | Group-Object -Property Category)) {
+        foreach ($g in @(Get-PlReportGroups -Rows $audit -Property 'Category')) {
             [void]$sb.Append('<details open><summary>' + (ConvertTo-PlHtml $g.Name) + '</summary><table><tr><th>Subcategory</th><th>Records</th><th>Security log events</th><th>Check</th></tr>')
             foreach ($a in $g.Group) { [void]$sb.Append('<tr><td>' + (ConvertTo-PlHtml $a.Subcategory) + '</td><td>' + (ConvertTo-PlHtml $a.Setting) + '</td><td>' + (ConvertTo-PlHtml $a.EventIds) + '</td><td>' + (ConvertTo-PlHtml $a.Check) + '</td></tr>') }
             [void]$sb.Append('</table></details>')

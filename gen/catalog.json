@@ -36,6 +36,7 @@
   "T1056.002": "GUI Input Capture",
   "T1059": "Command and Scripting Interpreter",
   "T1059.001": "PowerShell",
+  "T1059.003": "Windows Command Shell",
   "T1059.005": "Visual Basic",
   "T1059.007": "JavaScript",
   "T1068": "Exploitation for Privilege Escalation",
@@ -914,7 +915,7 @@
    "attack": [
     "T1685"
    ],
-   "risk": "With no active real-time antivirus, commodity malware and ransomware run unchallenged. If a third-party AV is registered, Defender runs passive and the Defender checks in this tool become informational.",
+   "risk": "With no active real-time antivirus, commodity malware and ransomware run unchallenged. If another antivirus is registered, Defender steps aside (disabled, or passive on a PC in Microsoft Defender for Endpoint or with Smart App Control on) and the Defender checks in this tool become informational.",
    "recText": "At least one registered AV product reports enabled and up to date.",
    "defText": "Microsoft Defender Antivirus active.",
    "impact": "None",
@@ -928,7 +929,7 @@
    ],
    "eval": "Test-PlAvProducts",
    "does": "Confirms through Windows Security Center that an antivirus is registered, enabled and up to date, and that one of another maker has a signed program of its own.",
-   "effects": "Read-only. When a third-party antivirus is the active product, Defender runs in passive mode and several Defender checks report differently.",
+   "effects": "Read-only. When another antivirus is the active product, Windows disables Defender, or runs it passive on a PC in Microsoft Defender for Endpoint or with Smart App Control on, and the Defender checks do not apply.",
    "effBasis": "INFERENCE",
    "effRefs": [],
    "routes": [
@@ -1497,7 +1498,7 @@
    "recText": "EnableNetworkProtection = Enabled (1)",
    "defText": "Disabled (0)",
    "impact": "Low",
-   "impactNote": "Rarely blocks low-reputation sites. Audit mode (2) is reported as Warn.",
+   "impactNote": "Rarely blocks low-reputation sites. Audit mode (2) only records what it would block, so it does not pass.",
    "profiles": [
     "Essential",
     "Strict"
@@ -1708,7 +1709,7 @@
    "recText": "Policy disable values absent or 0.",
    "defText": "Not configured",
    "impact": "Low",
-   "impactNote": "Removing these values has no downside unless an enterprise intentionally runs another AV, in which case Security Center handles Defender passive mode anyway.",
+   "impactNote": "Removing these values has no downside unless an enterprise intentionally runs another AV, in which case Windows switches Defender off by itself.",
    "profiles": [
     "Essential",
     "Strict",
@@ -1814,7 +1815,7 @@
     }
    ],
    "does": "Removes policy values that switch Defender or its components off (DisableAntiSpyware, DisableRealtimeMonitoring and similar).",
-   "effects": "Defender protection comes back. If another antivirus is meant to be primary, Defender returns to passive mode by itself; on managed devices the policy may be applied again.",
+   "effects": "Defender protection comes back. If another antivirus is meant to be primary, Windows switches Defender off by itself; on managed devices the policy may be applied again.",
    "effBasis": "INFERENCE",
    "effRefs": []
   },
@@ -1893,6 +1894,19 @@
     {
      "kind": "Registry",
      "path": "HKLM\\SOFTWARE\\Microsoft\\Windows Script\\Settings",
+     "name": "AmsiEnable",
+     "type": "DWord",
+     "rec": null,
+     "def": null,
+     "eff": 1,
+     "cmp": "in",
+     "ok": [
+      1
+     ]
+    },
+    {
+     "kind": "Registry",
+     "path": "HKLM\\SOFTWARE\\WOW6432Node\\Microsoft\\Windows Script\\Settings",
      "name": "AmsiEnable",
      "type": "DWord",
      "rec": null,
@@ -3929,7 +3943,7 @@
    ],
    "reboot": false,
    "admin": false,
-   "basis": "VERIFIED: KB5005652 / KB5005010",
+   "basis": "VERIFIED: KB5005652 / KB5005010; the builds from the page of each update of August 10, 2021",
    "refs": [
     "https://support.microsoft.com/help/5005652",
     "https://support.microsoft.com/help/5005010",
@@ -3943,8 +3957,48 @@
      "type": "DWord",
      "rec": 1,
      "def": null,
-     "eff": 1,
-     "cmp": "eq"
+     "eff": 0,
+     "cmp": "eq",
+     "effRules": [
+      {
+       "minUpdate": {
+        "date": "2021-08-10",
+        "builds": [
+         {
+          "build": 14393,
+          "ubr": 4583,
+          "kb": "KB5005043"
+         },
+         {
+          "build": 17763,
+          "ubr": 2114,
+          "kb": "KB5005030"
+         },
+         {
+          "build": 18363,
+          "ubr": 1734,
+          "kb": "KB5005031"
+         },
+         {
+          "build": 19041,
+          "ubr": 1165,
+          "kb": "KB5005033"
+         },
+         {
+          "build": 19042,
+          "ubr": 1165,
+          "kb": "KB5005033"
+         },
+         {
+          "build": 19043,
+          "ubr": 1165,
+          "kb": "KB5005033"
+         }
+        ]
+       },
+       "eff": 1
+      }
+     ]
     },
     {
      "kind": "Registry",
@@ -4263,14 +4317,14 @@
     "T1040"
    ],
    "risk": "The Windows SNMP service answers SNMP v1 and v2c, whose community strings cross the network in clear text and often stay at their defaults. It exposes the configuration of the PC to anyone who can reach it.",
-   "recText": "SNMP capability not installed",
+   "recText": "SNMP capability, or on Windows 10 1803 and older the SNMP feature, not installed",
    "defText": "Not installed",
    "impact": "Low",
    "impactNote": "Monitoring systems that poll this PC over SNMP no longer get answers.",
    "profiles": [],
    "reboot": false,
    "admin": true,
-   "basis": "INFERENCE: Windows capability name; SNMP v1 and v2c send community strings unencrypted",
+   "basis": "INFERENCE: Windows capability name, and the name of the optional feature it replaced in Windows 10 1809; SNMP v1 and v2c send community strings unencrypted",
    "refs": [
     "https://attack.mitre.org/techniques/T1602/001/",
     "https://attack.mitre.org/techniques/T1040/"
@@ -4279,6 +4333,17 @@
     {
      "kind": "Feature",
      "name": "SNMP.Client~~~~0.0.1.0",
+     "rec": "Disabled",
+     "def": null,
+     "ok": [
+      "Disabled",
+      "DisabledWithPayloadRemoved"
+     ],
+     "absentOk": true
+    },
+    {
+     "kind": "Feature",
+     "name": "SNMP",
      "rec": "Disabled",
      "def": null,
      "ok": [
@@ -4532,7 +4597,7 @@
     "T1557.001"
    ],
    "risk": "Requiring NTLMv2 session security and 128-bit encryption prevents downgrade of NTLM-based sessions.",
-   "recText": "NTLMMinClientSec = NTLMMinServerSec = 537395200",
+   "recText": "NTLMMinClientSec and NTLMMinServerSec = 537395200, or with more requirements set",
    "defText": "536870912 (128-bit only)",
    "impact": "Low",
    "impactNote": "Breaks only very old clients.",
@@ -4556,7 +4621,7 @@
      "rec": 537395200,
      "def": null,
      "eff": 536870912,
-     "cmp": "eq"
+     "cmp": "bits"
     },
     {
      "kind": "Registry",
@@ -4566,7 +4631,7 @@
      "rec": 537395200,
      "def": null,
      "eff": 536870912,
-     "cmp": "eq"
+     "cmp": "bits"
     }
    ],
    "does": "Requires NTLMv2 session security and 128-bit encryption for NTLM connections, as client and as server.",
@@ -4678,7 +4743,11 @@
      "rec": 1,
      "def": null,
      "eff": 0,
-     "cmp": "eq"
+     "cmp": "in",
+     "ok": [
+      1,
+      2
+     ]
     },
     {
      "kind": "Registry",
@@ -5106,7 +5175,7 @@
     "T1021.001"
    ],
    "risk": "Forcing the TLS security layer and High encryption prevents downgrade to native RDP encryption.",
-   "recText": "Policy SecurityLayer = 2, MinEncryptionLevel = 3",
+   "recText": "SecurityLayer = 2, MinEncryptionLevel = 3 or higher, by policy or in the settings of the listener",
    "defText": "Negotiate",
    "impact": "Low",
    "impactNote": "Legacy RDP clients may fail.",
@@ -5117,7 +5186,7 @@
    ],
    "reboot": false,
    "admin": false,
-   "basis": "INFERENCE: CIS Remote Desktop Services security settings; VERIFIED: Remote Desktop host needs Pro, Enterprise or Education",
+   "basis": "INFERENCE: CIS Remote Desktop Services security settings; the values of the same names under WinStations\\RDP-Tcp, which count while the policy is not configured; 4 (FIPS) is stricter than 3; VERIFIED: Remote Desktop host needs Pro, Enterprise or Education",
    "refs": [
     "https://attack.mitre.org/techniques/T1557/",
     "https://attack.mitre.org/techniques/T1021/001/"
@@ -5131,7 +5200,12 @@
      "rec": 2,
      "def": null,
      "eff": 1,
-     "cmp": "eq"
+     "cmp": "eq",
+     "unset": {
+      "path": "HKLM\\SYSTEM\\CurrentControlSet\\Control\\Terminal Server\\WinStations\\RDP-Tcp",
+      "name": "SecurityLayer",
+      "setup": true
+     }
     },
     {
      "kind": "Registry",
@@ -5141,7 +5215,12 @@
      "rec": 3,
      "def": null,
      "eff": 2,
-     "cmp": "eq"
+     "cmp": "ge",
+     "unset": {
+      "path": "HKLM\\SYSTEM\\CurrentControlSet\\Control\\Terminal Server\\WinStations\\RDP-Tcp",
+      "name": "MinEncryptionLevel",
+      "setup": true
+     }
     }
    ],
    "applies": {
@@ -5350,7 +5429,7 @@
    ],
    "reboot": false,
    "admin": false,
-   "basis": "INFERENCE: CIS/STIG WinRM policy values",
+   "basis": "INFERENCE: CIS/STIG WinRM policy values; auth_basic and allow_unencrypted under CurrentVersion\\WSMAN, where winrm set keeps the setting of the PC (both names are in WsmSvc.dll)",
    "refs": [
     "https://attack.mitre.org/techniques/T1021/006/",
     "https://attack.mitre.org/techniques/T1557/"
@@ -5364,7 +5443,11 @@
      "rec": 0,
      "def": null,
      "eff": 1,
-     "cmp": "eq"
+     "cmp": "eq",
+     "unset": {
+      "path": "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\WSMAN\\Client",
+      "name": "auth_basic"
+     }
     },
     {
      "kind": "Registry",
@@ -5374,7 +5457,11 @@
      "rec": 0,
      "def": null,
      "eff": 0,
-     "cmp": "eq"
+     "cmp": "eq",
+     "unset": {
+      "path": "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\WSMAN\\Client",
+      "name": "allow_unencrypted"
+     }
     },
     {
      "kind": "Registry",
@@ -5384,7 +5471,11 @@
      "rec": 0,
      "def": null,
      "eff": 0,
-     "cmp": "eq"
+     "cmp": "eq",
+     "unset": {
+      "path": "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\WSMAN\\Service",
+      "name": "auth_basic"
+     }
     },
     {
      "kind": "Registry",
@@ -5394,7 +5485,11 @@
      "rec": 0,
      "def": null,
      "eff": 0,
-     "cmp": "eq"
+     "cmp": "eq",
+     "unset": {
+      "path": "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\WSMAN\\Service",
+      "name": "allow_unencrypted"
+     }
     },
     {
      "kind": "Registry",
@@ -6702,14 +6797,14 @@
    "recText": "TypeOfAdminApprovalMode = 2",
    "defText": "Legacy Admin Approval Mode",
    "impact": "Medium",
-   "impactNote": "Every elevation needs Windows Hello or credential authorization, and a program run as administrator runs as a separate account with its own profile, without the user's settings and sign-ins. Microsoft does not recommend it for devices managed with Windows LAPS, Cloud PCs or devices that depend on Hyper-V; test app compatibility first. Restart required.",
+   "impactNote": "Every elevation needs Windows Hello or credential authorization, and a program run as administrator runs as a separate account with its own profile, without the user's settings and sign-ins. Microsoft does not recommend it for devices managed with Windows LAPS, Cloud PCs, Azure Virtual Desktop session hosts or devices that depend on Hyper-V; test app compatibility first. On a PC people reach over Remote Desktop, install the updates of October 28, 2026 first: before them, users who are no administrators were refused (0xC000000D). Restart required.",
    "profiles": [
     "Strict",
     "Baseline"
    ],
    "reboot": true,
    "admin": false,
-   "basis": "VERIFIED: Policy CSP LocalPoliciesSecurityOptions UserAccountControl_TypeOfAdminApprovalMode (1 default legacy, 2 Administrator protection); Windows 11 26H2 security baseline; Administrator protection (Microsoft Learn): available with KB5120998 (26100.9278 and 26200.9278, August 27, 2026), off by default, on Home, Pro, Enterprise and Education; INFERENCE: registry value name from the 24H2 baseline GPO as quoted on the baseline post",
+   "basis": "VERIFIED: Policy CSP LocalPoliciesSecurityOptions UserAccountControl_TypeOfAdminApprovalMode (1 default legacy, 2 Administrator protection); Windows 11 26H2 security baseline; Administrator protection (Microsoft Learn): available with KB5120998 (26100.9278 and 26200.9278, August 27, 2026), off by default, and on 26H1 with KB5124006 (28000.3086, September 22, 2026), whose page also names the Remote Desktop problem and KB5127653 that ends it, on Home, Pro, Enterprise and Education; INFERENCE: registry value name from the 24H2 baseline GPO as quoted on the baseline post",
    "refs": [
     "https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-26h2-security-baseline/4560382",
     "https://learn.microsoft.com/en-us/windows/security/application-security/application-control/administrator-protection",
@@ -6743,10 +6838,19 @@
        "build": 26200,
        "ubr": 9278,
        "kb": "KB5120998"
+      },
+      {
+       "build": 26300,
+       "ubr": 0
+      },
+      {
+       "build": 28000,
+       "ubr": 3086,
+       "kb": "KB5124006"
       }
      ]
     },
-    "why": "Administrator protection came to Windows 11 24H2 and 25H2 with the update of August 27, 2026; before it, Windows does not read the value."
+    "why": "Administrator protection came to Windows 11 24H2 and 25H2 with the update of August 27, 2026, and to 26H1 with that of September 22, 2026; before it, Windows does not read the value."
    },
    "does": "Turns on Administrator protection: each elevation uses a separate, temporary admin token after Windows Hello or credential confirmation.",
    "effects": "Every elevation asks for Windows Hello or credentials, and nothing elevates by itself any more. A program run as administrator runs as a separate, hidden account with its own profile (on the Windows 11 test PC, ADMIN_ and the user's name), so it does not see the user's settings, sign-ins, drive mappings or profile folders, and what it saves goes to that profile. Some installers behave differently, and a restart is needed.",
@@ -7106,7 +7210,7 @@
    ],
    "reboot": false,
    "admin": false,
-   "basis": "INFERENCE: WSH Settings Enabled value",
+   "basis": "INFERENCE: WSH Settings Enabled value; the 32-bit script host in SysWOW64 reads the same key under WOW6432Node, which Windows keeps apart (1.34.0)",
    "refs": [
     "https://www.cisa.gov/news-events/cybersecurity-advisories/aa23-278a",
     "https://attack.mitre.org/techniques/T1059/005/",
@@ -7123,10 +7227,20 @@
      "def": null,
      "eff": 1,
      "cmp": "eq"
+    },
+    {
+     "kind": "Registry",
+     "path": "HKLM\\SOFTWARE\\WOW6432Node\\Microsoft\\Windows Script Host\\Settings",
+     "name": "Enabled",
+     "type": "DWord",
+     "rec": 0,
+     "def": null,
+     "eff": 1,
+     "cmp": "eq"
     }
    ],
    "toggle": "Windows Script Host off",
-   "does": "Disables Windows Script Host, so .vbs and .js files cannot run through wscript or cscript.",
+   "does": "Disables Windows Script Host, the 64-bit and the 32-bit one, so .vbs and .js files cannot run through wscript or cscript.",
    "effects": "Legacy logon scripts, some installers and vendor tools that use VBScript fail with a message that Windows Script Host access is disabled.",
    "effBasis": "INFERENCE",
    "effRefs": []
@@ -8537,12 +8651,13 @@
    "recText": "Sysmon installed with a maintained config",
    "defText": "Not installed",
    "impact": "None",
-   "impactNote": "Informational.",
+   "impactNote": "Informational. Windows 11 24H2 and later have Sysmon as an optional feature, off by default (Enable-WindowsOptionalFeature -Online -FeatureName Sysmon, then sysmon -i). Remove the download from Sysinternals first: the two do not run beside each other.",
    "profiles": [],
    "reboot": false,
    "admin": false,
-   "basis": "INFERENCE: Sysmon service/driver names",
+   "basis": "INFERENCE: Sysmon service/driver names; VERIFIED: How to enable Sysmon (the optional feature, off by default, and that the standalone version has to go first)",
    "refs": [
+    "https://learn.microsoft.com/en-us/windows/security/operating-system-security/sysmon/how-to-enable-sysmon",
     "https://learn.microsoft.com/en-us/sysinternals/downloads/sysmon",
     "https://attack.mitre.org/techniques/T1059/",
     "https://attack.mitre.org/techniques/T1055/"
@@ -8553,12 +8668,11 @@
    "effects": "Informational. Installing Sysmon adds a driver and an event volume that depends on its configuration.",
    "effBasis": "INFERENCE",
    "effRefs": [],
-   "quietNote": true,
    "routes": [
     {
      "l": "Not installed by Palisade",
      "t": "none",
-     "x": "Sysmon is a separate Microsoft Sysinternals download that is installed with a configuration file. Palisade does not install software."
+     "x": "Sysmon is an optional feature of Windows 11 24H2 and later, and a Microsoft Sysinternals download for older releases. Either needs a configuration file. Palisade does not install software."
     }
    ]
   },
@@ -8846,12 +8960,6 @@
      "def": null,
      "eff": 1,
      "cmp": "eq",
-     "effRules": [
-      {
-       "maxBuild": 22620,
-       "eff": 0
-      }
-     ],
      "noDefault": true,
      "off": 0
     }
@@ -8878,13 +8986,14 @@
    "recText": "On (1) where usable",
    "defText": "Evaluation on clean installs",
    "impact": "None",
-   "impactNote": "Informational.",
+   "impactNote": "Informational. It is switched in Windows Security, App & browser control. With the updates from March 26, 2026 on, Windows 11 24H2 and 25H2 can turn it on again without a new installation.",
    "profiles": [],
    "reboot": false,
    "admin": false,
    "basis": "VERIFIED: Smart App Control is available on Windows 11 22H2 and later; INFERENCE: CI\\Policy VerifiedAndReputablePolicyState (0 off, 1 on, 2 evaluation)",
    "refs": [
     "https://learn.microsoft.com/en-us/windows/apps/develop/smart-app-control/overview",
+    "https://support.microsoft.com/help/5079391",
     "https://attack.mitre.org/techniques/T1204/002/"
    ],
    "eval": "Test-PlSmartAppControl",
@@ -8897,12 +9006,11 @@
    "effects": "Informational. When Smart App Control is on it blocks apps that lack a known good reputation or a trusted signature.",
    "effBasis": "INFERENCE",
    "effRefs": [],
-   "quietNote": true,
    "routes": [
     {
      "l": "Open Windows Security",
      "t": "ms-settings:windowsdefender",
-     "x": "Smart App Control is under App & browser control. Windows limits when it can be switched back on, so read its page before turning it off."
+     "x": "Smart App Control is under App & browser control. Without the updates from March 26, 2026 on, it cannot be switched back on without a new installation of Windows."
     }
    ]
   },
@@ -10228,7 +10336,7 @@
    ],
    "reboot": false,
    "admin": false,
-   "basis": "VERIFIED: KB4599464 (REG_DWORD; 1 enforces, 0 not recommended; default 1 from the 2021-09-14 updates)",
+   "basis": "VERIFIED: KB4599464 (REG_DWORD; 1 enforces, 0 not recommended; default 1 from the 2021-09-14 updates); the builds from the page of each of those updates",
    "refs": [
     "https://support.microsoft.com/help/4599464",
     "https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-printers",
@@ -10242,8 +10350,48 @@
      "type": "DWord",
      "rec": 1,
      "def": null,
-     "eff": 1,
-     "cmp": "eq"
+     "eff": 0,
+     "cmp": "eq",
+     "effRules": [
+      {
+       "minUpdate": {
+        "date": "2021-09-14",
+        "builds": [
+         {
+          "build": 14393,
+          "ubr": 4651,
+          "kb": "KB5005573"
+         },
+         {
+          "build": 17763,
+          "ubr": 2183,
+          "kb": "KB5005568"
+         },
+         {
+          "build": 18363,
+          "ubr": 1801,
+          "kb": "KB5005566"
+         },
+         {
+          "build": 19041,
+          "ubr": 1237,
+          "kb": "KB5005565"
+         },
+         {
+          "build": 19042,
+          "ubr": 1237,
+          "kb": "KB5005565"
+         },
+         {
+          "build": 19043,
+          "ubr": 1237,
+          "kb": "KB5005565"
+         }
+        ]
+       },
+       "eff": 1
+      }
+     ]
     }
    ],
    "does": "Enforces RPC packet privacy for connections to the print spooler (CVE-2021-1678).",
@@ -11747,6 +11895,9 @@
    ],
    "applies": {
     "minBuild": 22000,
+    "notFamilies": [
+     "Home"
+    ],
     "minUpdate": {
      "date": "2024-05-14",
      "builds": [
@@ -12052,6 +12203,628 @@
    "effBasis": "VERIFIED",
    "effRefs": [
     "https://support.microsoft.com/en-us/help/5135557"
+   ]
+  },
+  {
+   "id": "RA-RDPFILEWARN",
+   "cat": "RA",
+   "title": "The warning before an .rdp file connects is not switched back",
+   "sev": "High",
+   "attack": [
+    "T1566.001",
+    "T1204.002"
+   ],
+   "risk": "An .rdp file from a message can connect this PC to a server of an attacker and hand it the drives, the clipboard and the smart cards of the user. Since the update of April 14, 2026 Windows shows who made the file and leaves every such redirection off until the user allows it. RedirectionWarningDialogVersion = 1 brings the old dialog back.",
+   "recText": "RedirectionWarningDialogVersion absent or not 1",
+   "defText": "Not set: the new dialog",
+   "impact": "Low",
+   "impactNote": "Users see the new dialog and tick what a connection may use. Microsoft calls the value temporary and may remove it.",
+   "profiles": [
+    "Essential",
+    "Strict"
+   ],
+   "reboot": false,
+   "admin": false,
+   "basis": "VERIFIED: Understanding security warnings when opening Remote Desktop files (the key, the value name, REG_DWORD, 1 for the previous dialog, meant to be temporary); INFERENCE: any other value leaves the new dialog on",
+   "refs": [
+    "https://learn.microsoft.com/en-us/windows-server/remote/remote-desktop-services/remotepc/understanding-security-warnings",
+    "https://attack.mitre.org/techniques/T1566/001/",
+    "https://attack.mitre.org/techniques/T1204/002/"
+   ],
+   "targets": [
+    {
+     "kind": "Registry",
+     "path": "HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows NT\\Terminal Services\\Client",
+     "name": "RedirectionWarningDialogVersion",
+     "type": "DWord",
+     "rec": null,
+     "def": null,
+     "eff": 2,
+     "cmp": "in",
+     "ok": [
+      0,
+      2
+     ]
+    }
+   ],
+   "does": "Removes the value that brings back the old dialog for .rdp files (RedirectionWarningDialogVersion = 1).",
+   "effects": "Opening an .rdp file shows who made it, and drives, clipboard and other devices are shared only after the user ticks them. Files signed by a publisher this PC trusts are not held up.",
+   "effBasis": "VERIFIED",
+   "effRefs": [
+    "https://learn.microsoft.com/en-us/windows-server/remote/remote-desktop-services/remotepc/understanding-security-warnings"
+   ]
+  },
+  {
+   "id": "RA-RDPUNSIGNED",
+   "cat": "RA",
+   "title": "Unsigned .rdp files are blocked",
+   "sev": "Medium",
+   "attack": [
+    "T1566.001",
+    "T1204.002"
+   ],
+   "risk": "Phishing with .rdp files needs no exploit: the user opens the file and confirms. With this policy Remote Desktop Connection refuses a file that nobody signed or whose signer Windows does not trust. Microsoft recommends it to every organization whose environment allows it.",
+   "recText": "AllowUnsignedFiles = 0",
+   "defText": "Not set: unsigned files open after a warning",
+   "impact": "Medium",
+   "impactNote": "Saved .rdp files that are not signed stop opening, also ones the user made. Connections typed into Remote Desktop Connection still work. Sign the files you hand out with rdpsign.exe.",
+   "profiles": [
+    "Strict"
+   ],
+   "reboot": false,
+   "admin": false,
+   "basis": "VERIFIED: Manage RDP file security settings with Group Policy (\"Allow .rdp files from unknown publishers\", disabled in the configuration for high security) and TerminalServer.admx (AllowUnsignedFiles, enabled 1, disabled 0)",
+   "refs": [
+    "https://learn.microsoft.com/en-us/windows-server/remote/remote-desktop-services/remotepc/manage-rdp-file-security-settings-with-group-policy",
+    "https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-admx-terminalserver",
+    "https://attack.mitre.org/techniques/T1566/001/",
+    "https://attack.mitre.org/techniques/T1204/002/"
+   ],
+   "targets": [
+    {
+     "kind": "Registry",
+     "path": "HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows NT\\Terminal Services",
+     "name": "AllowUnsignedFiles",
+     "type": "DWord",
+     "rec": 0,
+     "def": null,
+     "eff": 1,
+     "cmp": "eq"
+    }
+   ],
+   "does": "Makes Remote Desktop Connection refuse .rdp files that are not signed by a publisher this PC trusts.",
+   "effects": "An unsigned file, also one the user saved, ends with the message that the publisher has been blocked. Typing the name of the PC into Remote Desktop Connection still works. Files you hand out have to be signed (rdpsign.exe).",
+   "effBasis": "VERIFIED",
+   "effRefs": [
+    "https://learn.microsoft.com/en-us/windows-server/remote/remote-desktop-services/remotepc/manage-rdp-file-security-settings-with-group-policy"
+   ]
+  },
+  {
+   "id": "PRIV-MSIREPAIR",
+   "cat": "PRIV",
+   "title": "Repairing an installed program asks for administrator rights",
+   "sev": "High",
+   "attack": [
+    "T1548.002",
+    "T1068"
+   ],
+   "risk": "A repair of an installed MSI package runs parts of it as SYSTEM, and any user can start one. Flaws in such packages gave users administrator rights (CVE-2025-50173 among them). Since the update of September 2024 Windows asks for administrator credentials first. DisableLUAInRepair = 1 takes that prompt away.",
+   "recText": "DisableLUAInRepair absent or 0",
+   "defText": "Not set: Windows asks",
+   "impact": "Medium",
+   "impactNote": "Programs that repair themselves for users without administrator rights show the prompt again. Microsoft offers a list of exempted products for those (SecureRepairPolicy = 2), which keeps the prompt for everything else.",
+   "profiles": [
+    "Essential",
+    "Strict"
+   ],
+   "reboot": false,
+   "admin": false,
+   "basis": "VERIFIED: KB5043080 (the prompt, and DisableLUAInRepair = 1 to turn it off) and Unexpected UAC prompts when running MSI repair operations (CVE-2025-50173, the list of exempted products)",
+   "refs": [
+    "https://support.microsoft.com/help/5043080",
+    "https://support.microsoft.com/en-us/servicing/os/windows/docs/2025/08/unexpected-uac-prompts-when-running-msi-repair-operations-after-installing-the-august-2025-windows-s",
+    "https://attack.mitre.org/techniques/T1548/002/",
+    "https://attack.mitre.org/techniques/T1068/"
+   ],
+   "targets": [
+    {
+     "kind": "Registry",
+     "path": "HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows\\Installer",
+     "name": "DisableLUAInRepair",
+     "type": "DWord",
+     "rec": null,
+     "def": null,
+     "eff": 0,
+     "cmp": "in",
+     "ok": [
+      0
+     ]
+    }
+   ],
+   "does": "Removes the value that takes away the administrator prompt for repairs of installed programs (DisableLUAInRepair = 1).",
+   "effects": "A program that repairs itself when a user starts it can show a prompt for administrator credentials, in the worst case at each start. Its maker or the exemption list of Microsoft solves that for the one program.",
+   "effBasis": "VERIFIED",
+   "effRefs": [
+    "https://support.microsoft.com/help/5043080",
+    "https://support.microsoft.com/en-us/servicing/os/windows/docs/2025/08/unexpected-uac-prompts-when-running-msi-repair-operations-after-installing-the-august-2025-windows-s"
+   ]
+  },
+  {
+   "id": "NET-TDI",
+   "cat": "NET",
+   "title": "Unregistered network transports stay blocked",
+   "sev": "Medium",
+   "attack": [
+    "T1068"
+   ],
+   "risk": "A transport driver for the old TDI interface that never registered with it can be used to attack the socket driver of Windows (afd.sys). Since the update of July 14, 2026 Windows blocks such transports. AfdTdiUnknownProviderValidationLevel = 0 or 1 lets them through again.",
+   "recText": "AfdTdiUnknownProviderValidationLevel absent, 2 or 3",
+   "defText": "Not set (2): unregistered transports are blocked and logged",
+   "impact": "Low",
+   "impactNote": "Software with an old network driver, such as some VPN clients, can lose its connections. The System log names the driver in event 16003 of AFD.",
+   "profiles": [
+    "Essential",
+    "Strict"
+   ],
+   "reboot": true,
+   "admin": false,
+   "basis": "VERIFIED: KB5106257 (the key, the value name, REG_DWORD; 0 ignore, 1 log only, 2 block unregistered providers, the default, 3 block all; Microsoft recommends 2 or higher); INFERENCE: the driver reads the value when Windows starts",
+   "refs": [
+    "https://support.microsoft.com/help/5106257",
+    "https://attack.mitre.org/techniques/T1068/"
+   ],
+   "targets": [
+    {
+     "kind": "Registry",
+     "path": "HKLM\\SYSTEM\\CurrentControlSet\\Services\\AFD\\Parameters",
+     "name": "AfdTdiUnknownProviderValidationLevel",
+     "type": "DWord",
+     "rec": null,
+     "def": null,
+     "eff": 2,
+     "cmp": "in",
+     "ok": [
+      2,
+      3
+     ]
+    }
+   ],
+   "does": "Removes a value that lets network transport drivers through that never registered with Windows.",
+   "effects": "Sockets of software with such an old driver stop working. Event 16003 of AFD in the System log names the driver, once per start of Windows.",
+   "effBasis": "VERIFIED",
+   "effRefs": [
+    "https://support.microsoft.com/help/5106257"
+   ]
+  },
+  {
+   "id": "EXEC-REMOTEICON",
+   "cat": "EXEC",
+   "title": "Explorer does not load icons from other PCs or write outside a drop folder",
+   "sev": "Medium",
+   "attack": [
+    "T1187",
+    "T1204.002"
+   ],
+   "risk": "A shortcut or a desktop.ini file whose icon lies on a server of an attacker makes Explorer sign in to that server as soon as the folder is shown, which hands over an NTLM response. Windows blocks such icons, since June 2026 also those of folders from the internet, and refuses file names in dropped or pasted files that lead out of the chosen folder. Two policies switch these protections off.",
+   "recText": "EnableShellShortcutIconRemotePath and AllowAllCopyFGDDestinations absent or 0",
+   "defText": "Not set: both protections on",
+   "impact": "Low",
+   "impactNote": "Shortcuts and folders on servers outside the trusted and intranet zones show standard icons and names. Adding a server you manage to Trusted Sites is the narrower way to get them back.",
+   "profiles": [
+    "Essential",
+    "Strict"
+   ],
+   "reboot": false,
+   "admin": false,
+   "basis": "VERIFIED: Custom folder icons or localized folder names might not appear after installing the June 2026 update (the first policy restores the earlier behaviour); WindowsExplorer.admx of Windows 11 26H2 (both value names, enabled 1, disabled 0, and what each does)",
+   "refs": [
+    "https://support.microsoft.com/en-us/servicing/os/windows/docs/2026/06/custom-folder-icons-or-localized-folder-names-might-not-appear-after-installing-the-june-2026-window",
+    "https://attack.mitre.org/techniques/T1187/",
+    "https://attack.mitre.org/techniques/T1204/002/"
+   ],
+   "targets": [
+    {
+     "kind": "Registry",
+     "path": "HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows\\Explorer",
+     "name": "EnableShellShortcutIconRemotePath",
+     "type": "DWord",
+     "rec": null,
+     "def": null,
+     "eff": 0,
+     "cmp": "in",
+     "ok": [
+      0
+     ]
+    },
+    {
+     "kind": "Registry",
+     "path": "HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows\\Explorer",
+     "name": "AllowAllCopyFGDDestinations",
+     "type": "DWord",
+     "rec": null,
+     "def": null,
+     "eff": 0,
+     "cmp": "in",
+     "ok": [
+      0
+     ]
+    }
+   ],
+   "does": "Removes two policy values: one lets Explorer load icons from other PCs, the other lets dropped or pasted files be written outside the chosen folder.",
+   "effects": "Shortcuts and folders on servers that are neither in the intranet nor in the trusted zone show standard icons and names. Access to the files does not change.",
+   "effBasis": "VERIFIED",
+   "effRefs": [
+    "https://support.microsoft.com/en-us/servicing/os/windows/docs/2026/06/custom-folder-icons-or-localized-folder-names-might-not-appear-after-installing-the-june-2026-window"
+   ]
+  },
+  {
+   "id": "PLAT-CLFS",
+   "cat": "PLAT",
+   "title": "Common log files are checked before Windows reads them",
+   "sev": "Medium",
+   "attack": [
+    "T1068"
+   ],
+   "risk": "The Common Log File System driver has been used again and again to get SYSTEM rights with a crafted log file, also by ransomware groups. Windows 11 now signs these files with a key of the PC and refuses one that was changed outside the driver. The policy ClfsAuthenticationChecking = 0 turns that off.",
+   "recText": "ClfsAuthenticationChecking absent or 1",
+   "defText": "Not set: the setting of the PC, on by default",
+   "impact": "Low",
+   "impactNote": "A log file moved here from another PC opens only after fsutil clfs authenticate. Whether the driver is still learning, enforcing or off is in the value Mode under Services\\CLFS\\Authentication, which only administrators can read.",
+   "profiles": [
+    "Essential",
+    "Strict"
+   ],
+   "reboot": false,
+   "admin": false,
+   "basis": "VERIFIED: Policy CSP FileSystem ClfsAuthenticationChecking (Windows 11 24H2 and later), KB5056852 (what it protects, Mode 0 enforced, 1 learning, 2 off by an administrator, 3 off by Windows) and FileSys.admx (key and value name)",
+   "refs": [
+    "https://support.microsoft.com/help/5056852",
+    "https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-filesystem",
+    "https://attack.mitre.org/techniques/T1068/"
+   ],
+   "targets": [
+    {
+     "kind": "Registry",
+     "path": "HKLM\\SYSTEM\\CurrentControlSet\\Policies",
+     "name": "ClfsAuthenticationChecking",
+     "type": "DWord",
+     "rec": null,
+     "def": null,
+     "eff": 1,
+     "cmp": "in",
+     "ok": [
+      1
+     ]
+    }
+   ],
+   "applies": {
+    "minBuild": 26100,
+    "why": "Windows signs its common log files on Windows 11 24H2 and later only."
+   },
+   "does": "Removes the policy value that stops Windows from checking common log files before it reads them.",
+   "effects": "A program that moves such a log file from one PC to another cannot open it until an administrator runs fsutil clfs authenticate. Opening large log files reads them once in full.",
+   "effBasis": "VERIFIED",
+   "effRefs": [
+    "https://support.microsoft.com/help/5056852"
+   ]
+  },
+  {
+   "id": "EXEC-MSIXSS",
+   "cat": "EXEC",
+   "title": "SmartScreen checks app packages from the internet",
+   "sev": "Medium",
+   "attack": [
+    "T1204.002",
+    "T1553.005"
+   ],
+   "risk": "MSIX packages opened from a web page install a program with a few clicks, and signed ones have carried malware. Windows asks SmartScreen about the address of a package first. EnableMsixSmartScreenCheck = 0 leaves that out.",
+   "recText": "EnableMsixSmartScreenCheck absent or 1",
+   "defText": "Not set: checked",
+   "impact": "Low",
+   "impactNote": "No package that SmartScreen knows as safe is affected.",
+   "profiles": [
+    "Essential",
+    "Strict"
+   ],
+   "reboot": false,
+   "admin": false,
+   "basis": "VERIFIED: Policy CSP ApplicationManagement and AppxPackageManager.admx (EnableMsixSmartScreenCheck, Windows 11 24H2 and later, enabled 1 or not configured checks, 0 does not)",
+   "refs": [
+    "https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-applicationmanagement",
+    "https://attack.mitre.org/techniques/T1204/002/",
+    "https://attack.mitre.org/techniques/T1553/005/"
+   ],
+   "targets": [
+    {
+     "kind": "Registry",
+     "path": "HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows\\Appx",
+     "name": "EnableMsixSmartScreenCheck",
+     "type": "DWord",
+     "rec": null,
+     "def": null,
+     "eff": 1,
+     "cmp": "in",
+     "ok": [
+      1
+     ]
+    }
+   ],
+   "applies": {
+    "minBuild": 26100
+   },
+   "does": "Removes the policy value that lets app packages from the internet install without a SmartScreen check.",
+   "effects": "Installing a package from a web page sends its address to SmartScreen, which can warn or block. Packages from the Microsoft Store and from this PC are not affected.",
+   "effBasis": "VERIFIED",
+   "effRefs": [
+    "https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-applicationmanagement"
+   ]
+  },
+  {
+   "id": "EXEC-BATCHLOCK",
+   "cat": "EXEC",
+   "title": "A batch file cannot be changed while it runs",
+   "sev": "Low",
+   "attack": [
+    "T1059.003"
+   ],
+   "risk": "The command prompt reads a batch file line by line while it runs, so another program that may write to the file can put commands into a script that runs with higher rights, after App Control has approved it. LockBatchFilesWhenInUse = 1 keeps the file locked until it ends.",
+   "recText": "LockBatchFilesWhenInUse = 1",
+   "defText": "Off (0)",
+   "impact": "Low",
+   "impactNote": "Batch files that rewrite or delete themselves while they run fail.",
+   "profiles": [
+    "Strict"
+   ],
+   "reboot": false,
+   "admin": false,
+   "basis": "VERIFIED: KB5083631 (April 30, 2026) and KB5089570 (May 26, 2026, Windows 11 26H1): the key, the value name, DWORD 0 disabled, 1 enabled; the value is there as 0 on Windows 11 26H2",
+   "refs": [
+    "https://support.microsoft.com/help/5083631",
+    "https://support.microsoft.com/help/5089570",
+    "https://attack.mitre.org/techniques/T1059/003/"
+   ],
+   "targets": [
+    {
+     "kind": "Registry",
+     "path": "HKLM\\SOFTWARE\\Microsoft\\Command Processor",
+     "name": "LockBatchFilesWhenInUse",
+     "type": "DWord",
+     "rec": 1,
+     "def": 0,
+     "eff": 0,
+     "cmp": "eq"
+    }
+   ],
+   "applies": {
+    "minUpdate": {
+     "date": "2026-05-26",
+     "builds": [
+      {
+       "build": 26100,
+       "ubr": 8328,
+       "kb": "KB5083631"
+      },
+      {
+       "build": 26200,
+       "ubr": 8328,
+       "kb": "KB5083631"
+      },
+      {
+       "build": 26300,
+       "ubr": 0
+      },
+      {
+       "build": 28000,
+       "ubr": 2179,
+       "kb": "KB5089570"
+      }
+     ]
+    }
+   },
+   "does": "Keeps a batch file locked while the command prompt runs it.",
+   "effects": "A batch file that changes or deletes itself while it runs, as some installers and updaters do at their end, reports that the file is in use.",
+   "effBasis": "VERIFIED",
+   "effRefs": [
+    "https://support.microsoft.com/help/5083631"
+   ]
+  },
+  {
+   "id": "NET-NTLMLOG",
+   "cat": "NET",
+   "title": "Windows logs who still uses NTLM",
+   "sev": "Low",
+   "attack": [
+    "T1557.001"
+   ],
+   "risk": "From Windows 11 24H2 on Windows writes an event for each NTLM sign-in with the program, the account and the reason Kerberos was not used. That list is what NTLM can be switched off with later, and it shows a relay or a hash in use. LogEnhancedAuditEvents = 0 stops it.",
+   "recText": "LogEnhancedAuditEvents absent or 1",
+   "defText": "Not set: logged",
+   "impact": "Low",
+   "impactNote": "Events only, in the log Microsoft-Windows-NTLM/Operational.",
+   "profiles": [
+    "Essential",
+    "Strict"
+   ],
+   "reboot": false,
+   "admin": false,
+   "basis": "VERIFIED: Overview of NTLM auditing enhancements in Windows 11, version 24H2 (on by default) and Ntlm.admx (key, value name, enabled 1, disabled 0)",
+   "refs": [
+    "https://support.microsoft.com/en-us/servicing/os/windows/2025/07/overview-of-ntlm-auditing-enhancements-in-windows-11-version-24h2-and-windows-server-2025",
+    "https://attack.mitre.org/techniques/T1557/001/"
+   ],
+   "targets": [
+    {
+     "kind": "Registry",
+     "path": "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\System\\NTLM\\Parameters",
+     "name": "LogEnhancedAuditEvents",
+     "type": "DWord",
+     "rec": null,
+     "def": null,
+     "eff": 1,
+     "cmp": "in",
+     "ok": [
+      1
+     ]
+    }
+   ],
+   "applies": {
+    "minBuild": 26100
+   },
+   "does": "Removes the value that stops Windows from logging NTLM sign-ins in detail.",
+   "effects": "The log Microsoft-Windows-NTLM/Operational fills with one event for each NTLM sign-in. Nothing else changes.",
+   "effBasis": "VERIFIED",
+   "effRefs": [
+    "https://support.microsoft.com/en-us/servicing/os/windows/2025/07/overview-of-ntlm-auditing-enhancements-in-windows-11-version-24h2-and-windows-server-2025"
+   ]
+  },
+  {
+   "id": "NET-IPPCERT",
+   "cat": "NET",
+   "title": "IPP printers must show a valid certificate",
+   "sev": "Low",
+   "attack": [
+    "T1557"
+   ],
+   "risk": "Printing over IPPS encrypts the connection, but unless told otherwise Windows accepts any certificate, so a PC in between can pose as the printer and read what is printed.",
+   "recText": "SecurityFlagsBlockUnknownCA, BlockCertWrongUsage, BlockCertCNInvalid and BlockCertDateInvalid = 1",
+   "defText": "Not set: certificate errors are ignored",
+   "impact": "High",
+   "impactNote": "Printers with a certificate they signed themselves, which is most of them, stop printing over IPPS until they get one this PC trusts.",
+   "profiles": [],
+   "reboot": false,
+   "admin": false,
+   "basis": "VERIFIED: Policy CSP Printers ConfigureIppTlsCertificatePolicy (Windows 11 24H2 and later) and Printing.admx (the four value names, each 1 to block, 0 not to)",
+   "refs": [
+    "https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-printers",
+    "https://attack.mitre.org/techniques/T1557/"
+   ],
+   "targets": [
+    {
+     "kind": "Registry",
+     "path": "HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows NT\\Printers\\IPP",
+     "name": "SecurityFlagsBlockUnknownCA",
+     "type": "DWord",
+     "rec": 1,
+     "def": null,
+     "eff": 0,
+     "cmp": "eq"
+    },
+    {
+     "kind": "Registry",
+     "path": "HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows NT\\Printers\\IPP",
+     "name": "SecurityFlagsBlockCertWrongUsage",
+     "type": "DWord",
+     "rec": 1,
+     "def": null,
+     "eff": 0,
+     "cmp": "eq"
+    },
+    {
+     "kind": "Registry",
+     "path": "HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows NT\\Printers\\IPP",
+     "name": "SecurityFlagsBlockCertCNInvalid",
+     "type": "DWord",
+     "rec": 1,
+     "def": null,
+     "eff": 0,
+     "cmp": "eq"
+    },
+    {
+     "kind": "Registry",
+     "path": "HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows NT\\Printers\\IPP",
+     "name": "SecurityFlagsBlockCertDateInvalid",
+     "type": "DWord",
+     "rec": 1,
+     "def": null,
+     "eff": 0,
+     "cmp": "eq"
+    }
+   ],
+   "applies": {
+    "minBuild": 26100
+   },
+   "does": "Makes Windows refuse IPP printers whose TLS certificate is unknown, expired, for another name or for another use.",
+   "effects": "Most network printers come with a certificate they signed themselves. Printing to them over IPPS fails until each has a certificate from an authority this PC trusts, issued for the name it is reached by.",
+   "effBasis": "VERIFIED",
+   "effRefs": [
+    "https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-printers"
+   ]
+  },
+  {
+   "id": "PLAT-WINRETRUST",
+   "cat": "PLAT",
+   "title": "BitLocker does not open the drive for the recovery environment",
+   "sev": "Medium",
+   "attack": [
+    "T1006",
+    "T1200"
+   ],
+   "risk": "With a TPM-only protector the Windows recovery environment opens the encrypted drive without the recovery key. A person with the PC in hand can use a flaw in that environment to reach the files, as CVE-2026-45585 showed in 2026. DisableWinRETrust = 1 makes every such access ask for the recovery key.",
+   "recText": "DisableWinRETrust = 1",
+   "defText": "Not set: the recovery environment is trusted",
+   "impact": "High",
+   "impactNote": "Startup Repair, Quick Machine Recovery, Reset this PC and a remote wipe stop at the prompt for the BitLocker recovery key. Keep that key at hand before you turn this on. A startup PIN (PLAT-BLPIN) covers the same flaw.",
+   "profiles": [],
+   "reboot": false,
+   "admin": false,
+   "basis": "VERIFIED: VolumeEncryption.admx of Windows 11 26H2 (DisableWinRETrust, enabled 1, what it stops, and that it counts only with BitLocker or device encryption on; Windows 8.1 and later) and MSRC, CVE-2026-45585",
+   "refs": [
+    "https://msrc.microsoft.com/update-guide/vulnerability/CVE-2026-45585",
+    "https://learn.microsoft.com/en-us/windows/security/operating-system-security/data-protection/bitlocker/",
+    "https://attack.mitre.org/techniques/T1006/",
+    "https://attack.mitre.org/techniques/T1200/"
+   ],
+   "targets": [
+    {
+     "kind": "Registry",
+     "path": "HKLM\\SOFTWARE\\Policies\\Microsoft\\FVE",
+     "name": "DisableWinRETrust",
+     "type": "DWord",
+     "rec": 1,
+     "def": null,
+     "eff": 0,
+     "cmp": "eq"
+    }
+   ],
+   "does": "Makes the Windows recovery environment ask for the BitLocker recovery key before it can open the Windows drive.",
+   "effects": "Startup Repair, Quick Machine Recovery, Reset this PC and a wipe started by a management service wait for the recovery key or fail. Without the key at hand, a PC that does not start cannot be repaired this way.",
+   "effBasis": "INFERENCE",
+   "effRefs": []
+  },
+  {
+   "id": "UPD-PAUSED",
+   "cat": "UPD",
+   "title": "Updates are not paused",
+   "sev": "Medium",
+   "attack": [
+    "T1190"
+   ],
+   "risk": "While updates are paused, fixes for flaws that are being used right now do not arrive. A pause is one click in Settings, can be renewed, and is easily forgotten; malware and tuning scripts set it too.",
+   "recText": "No pause in effect",
+   "defText": "Not paused",
+   "impact": "None",
+   "impactNote": "Read-only. Resume updates in Settings, Windows Update.",
+   "profiles": [],
+   "reboot": false,
+   "admin": false,
+   "basis": "VERIFIED: Configure Windows Update client policies (PausedQualityStatus and PausedFeatureStatus: 0 not paused, 1 paused, 2 resumed by itself); INFERENCE: a pause made in Settings ends at PauseUpdatesExpiryTime under WindowsUpdate\\UX\\Settings, a value name of the Windows Update programs",
+   "refs": [
+    "https://learn.microsoft.com/en-us/windows/deployment/update/waas-configure-wufb",
+    "https://attack.mitre.org/techniques/T1190/"
+   ],
+   "eval": "Test-PlUpdatePause",
+   "does": "Looks for a pause of Windows Update, made in Settings or by policy.",
+   "effects": "Read-only. Resuming in Settings, Windows Update installs what was held back, which can need a restart.",
+   "effBasis": "VERIFIED",
+   "effRefs": [
+    "https://learn.microsoft.com/en-us/windows/deployment/update/waas-configure-wufb"
+   ],
+   "routes": [
+    {
+     "l": "Open Windows Update",
+     "t": "ms-settings:windowsupdate",
+     "x": "Resume updates there. A pause set by Group Policy or Intune ends where it was set."
+    }
    ]
   },
   {
@@ -12892,7 +13665,7 @@
     "T1006",
     "T1200"
    ],
-   "risk": "With a TPM-only protector the disk unlocks by itself at power-on, so a stolen laptop is exposed to DMA, bus sniffing and memory attacks against a running or sleeping system. A startup PIN keeps the key locked until the user types it.",
+   "risk": "With a TPM-only protector the disk unlocks by itself at power-on, so a stolen laptop is exposed to DMA, bus sniffing and memory attacks against a running or sleeping system. A startup PIN keeps the key locked until the user types it. It also holds against the way through the recovery environment that was made public in 2026 (CVE-2026-45585), which opened TPM-only drives.",
    "recText": "OS drive has a TPM And PIN (or TPM And PIN And Startup Key) protector",
    "defText": "TPM only",
    "impact": "None",
@@ -12900,10 +13673,11 @@
    "profiles": [],
    "reboot": false,
    "admin": true,
-   "basis": "VERIFIED: BitLocker countermeasures (preboot authentication) and Win32_EncryptableVolume GetKeyProtectors (types 4 and 6)",
+   "basis": "VERIFIED: BitLocker countermeasures (preboot authentication) and Win32_EncryptableVolume GetKeyProtectors (types 4 and 6); MSRC, CVE-2026-45585 (TPM+PIN is not affected)",
    "refs": [
     "https://learn.microsoft.com/en-us/windows/security/operating-system-security/data-protection/bitlocker/countermeasures",
     "https://learn.microsoft.com/en-us/windows/win32/secprov/getkeyprotectors-win32-encryptablevolume",
+    "https://msrc.microsoft.com/update-guide/vulnerability/CVE-2026-45585",
     "https://attack.mitre.org/techniques/T1006/",
     "https://attack.mitre.org/techniques/T1200/"
    ],
@@ -13017,7 +13791,7 @@
    ],
    "applies": {
     "minBuild": 22621,
-    "why": "On this release wmic.exe is part of Windows and cannot be removed; block it with App Control or AppLocker, or watch for it with process auditing (LOG-PROCCREATE)."
+    "why": "On this release wmic.exe is part of Windows and cannot be removed; block it with App Control or AppLocker, or watch for it with process auditing (LOG-AUD-TRACKING and LOG-CMDLINE)."
    },
    "does": "Removes the WMIC capability, so wmic.exe is no longer on the PC.",
    "effects": "Old scripts, installers and some hardware vendor tools call wmic.exe and fail without it. On Windows 11 24H2 and later it cannot be added back.",
@@ -13063,7 +13837,7 @@
    ],
    "applies": {
     "minBuild": 26100,
-    "why": "On this release VBScript is part of Windows and cannot be removed; block wscript.exe and cscript.exe with App Control or AppLocker, or watch for them with process auditing (LOG-PROCCREATE)."
+    "why": "On this release VBScript is part of Windows and cannot be removed; block wscript.exe and cscript.exe with App Control or AppLocker, or watch for them with process auditing (LOG-AUD-TRACKING and LOG-CMDLINE)."
    },
    "does": "Removes the VBScript feature on demand, so vbscript.dll is no longer available to scripts, installers or apps.",
    "effects": ".vbs files and legacy HTA or web content stop running, installers that use VBScript custom actions can fail, and Office VBA projects that reference VBScript (for example its RegExp object) can show errors. Adding it back from Optional features needs Windows Update or a feature source.",
@@ -15658,6 +16432,11 @@
      "date": "2022-10-11",
      "builds": [
       {
+       "build": 14393,
+       "ubr": 5427,
+       "kb": "KB5018411"
+      },
+      {
        "build": 17763,
        "ubr": 3532,
        "kb": "KB5018419"
@@ -16069,7 +16848,7 @@
    "attack": [],
    "risk": "Part of the Microsoft Security Baseline for Windows 11, version 25H2: Microsoft recommends RequireSecuritySignature = 1 (Security Options).",
    "recText": "RequireSecuritySignature = 1",
-   "defText": "Not configured (effective 0)",
+   "defText": "Not configured",
    "impact": "Medium",
    "impactNote": "Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.",
    "profiles": [
@@ -16090,7 +16869,7 @@
      "type": "DWord",
      "rec": 1,
      "def": null,
-     "eff": 0,
+     "eff": null,
      "cmp": "eq",
      "absentStatus": "Fail",
      "requireSet": true
@@ -16161,7 +16940,7 @@
    "attack": [],
    "risk": "Part of the Microsoft Security Baseline for Windows 11, version 25H2: Microsoft recommends RequireSecuritySignature = 1 (Security Options).",
    "recText": "RequireSecuritySignature = 1",
-   "defText": "Not configured (effective 0)",
+   "defText": "Not configured",
    "impact": "Medium",
    "impactNote": "Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.",
    "profiles": [
@@ -16182,7 +16961,7 @@
      "type": "DWord",
      "rec": 1,
      "def": null,
-     "eff": 0,
+     "eff": null,
      "cmp": "eq",
      "absentStatus": "Fail",
      "requireSet": true
@@ -17014,7 +17793,7 @@
      "COMPUTERNAME\\Guest"
     ]
    },
-   "does": "Denies network logon to local accounts (\"Local account\") and Guests.",
+   "does": "Denies network logon to local accounts (\"Local account\").",
    "effects": "Read-only in Palisade. Applied by Group Policy, local accounts can no longer use file shares, WMI or other network access to this PC, which ends workgroup sharing and remote administration with local accounts.",
    "effBasis": "VERIFIED",
    "effRefs": [
@@ -17060,7 +17839,7 @@
     ],
     "default": []
    },
-   "does": "Denies Remote Desktop logon to local accounts (\"Local account\") and Guests.",
+   "does": "Denies Remote Desktop logon to local accounts (\"Local account\").",
    "effects": "Read-only in Palisade. Applied by Group Policy, nobody can connect to this PC over Remote Desktop with a local account; use domain or Entra ID accounts.",
    "effBasis": "VERIFIED",
    "effRefs": [
@@ -17201,10 +17980,13 @@
      "BUILTIN\\Administrators",
      "NT AUTHORITY\\NETWORK SERVICE",
      "NT AUTHORITY\\LOCAL SERVICE"
-    ]
+    ],
+    "since": {
+     "RESTRICTED SERVICES\\PrintSpoolerService": 26200
+    }
    },
    "does": "Lets a service impersonate a client after authentication.",
-   "effects": "Read-only in Palisade. This matches the Windows default assignment, so it only matters if software or an admin granted the right to others.",
+   "effects": "Read-only in Palisade. This is the default assignment of current Windows 11, where RESTRICTED SERVICES\\PrintSpoolerService holds the right too; older releases do not have that account and are not asked for it. It only matters if software or an admin granted the right to others.",
    "effBasis": "INFERENCE",
    "effRefs": [],
    "routes": [
@@ -19919,8 +20701,8 @@
    "title": "Configure RPC connection settings (RpcAuthentication)",
    "sev": "Medium",
    "attack": [],
-   "risk": "Part of the Microsoft Security Baseline for Windows 11, version 25H2: Microsoft recommends RpcAuthentication = 0 (Administrative Templates: Printers).",
-   "recText": "RpcAuthentication = 0",
+   "risk": "Part of the Microsoft Security Baseline for Windows 11, version 25H2: Microsoft recommends RpcAuthentication = 0 (Administrative Templates: Printers). Palisade also accepts stricter values: 1 always authenticates the connection to the print server, 0 is the default, which does so in a domain; 2 never does.",
+   "recText": "RpcAuthentication = 0 (also accepted: 1)",
    "defText": "Not configured",
    "impact": "Medium",
    "impactNote": "Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.",
@@ -19929,10 +20711,11 @@
    ],
    "reboot": false,
    "admin": false,
-   "basis": "INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package; first Windows build VERIFIED: the print RPC settings are described for Windows 11, version 22H2 and later (RpcAuthentication, an option of the same policy, is INFERENCE)",
+   "basis": "INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package; stricter values accepted per Microsoft documentation; first Windows build VERIFIED: the print RPC settings are described for Windows 11, version 22H2 and later (RpcAuthentication, an option of the same policy, is INFERENCE)",
    "refs": [
     "https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231",
     "https://github.com/scipag/HardeningKitty/tree/master/lists",
+    "https://learn.microsoft.com/en-us/troubleshoot/windows-client/printing/windows-11-rpc-connection-updates-for-print",
     "https://learn.microsoft.com/en-us/troubleshoot/windows-client/printing/windows-11-rpc-connection-updates-for-print"
    ],
    "targets": [
@@ -19944,7 +20727,11 @@
      "rec": 0,
      "def": null,
      "eff": null,
-     "cmp": "eq",
+     "cmp": "in",
+     "ok": [
+      0,
+      1
+     ],
      "absentStatus": "Fail",
      "requireSet": true
     }
@@ -20608,8 +21395,8 @@
      "Home"
     ]
    },
-   "does": "Blocks installing devices in the IEEE 1394 SBP-2 (FireWire storage) setup class and removes ones already installed.",
-   "effects": "FireWire storage devices stop working.",
+   "does": "Makes a list of blocked device setup classes count for devices that are installed already.",
+   "effects": "Nothing by itself: the list, which the baseline fills with the IEEE 1394 SBP-2 class (FireWire storage), is a policy Palisade does not write. Where a list is set, devices of its classes stop working.",
    "effBasis": "INFERENCE",
    "effRefs": []
   },
@@ -20621,7 +21408,7 @@
    "attack": [],
    "risk": "Part of the Microsoft Security Baseline for Windows 11, version 25H2: Microsoft recommends DriverLoadPolicy = 3 (Administrative Templates: System). Palisade also accepts stricter values: 8 starts good drivers only and 1 good and unknown ones, while 3 also starts bad ones that Windows needs to boot (the numbers are in EarlyLaunchAM.admx).",
    "recText": "DriverLoadPolicy = 3 (also accepted: 1, 8)",
-   "defText": "Not configured (effective 0)",
+   "defText": "Not configured (effective 3)",
    "impact": "Medium",
    "impactNote": "Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.",
    "profiles": [
@@ -20643,7 +21430,7 @@
      "type": "DWord",
      "rec": 3,
      "def": null,
-     "eff": 0,
+     "eff": 3,
      "cmp": "in",
      "ok": [
       1,
@@ -21265,6 +22052,7 @@
      "Home"
     ],
     "minBuild": 17763,
+    "domainJoined": true,
     "minUpdate": {
      "date": "2023-04-11",
      "builds": [
@@ -21354,6 +22142,7 @@
      "Home"
     ],
     "minBuild": 17763,
+    "domainJoined": true,
     "minUpdate": {
      "date": "2023-04-11",
      "builds": [
@@ -21443,6 +22232,7 @@
      "Home"
     ],
     "minBuild": 17763,
+    "domainJoined": true,
     "minUpdate": {
      "date": "2023-04-11",
      "builds": [
@@ -21732,7 +22522,7 @@
    "attack": [],
    "risk": "Part of the Microsoft Security Baseline for Windows 11, version 25H2: Microsoft recommends DCSettingIndex = 1 (Administrative Templates: System).",
    "recText": "DCSettingIndex = 1",
-   "defText": "Not configured (effective 0)",
+   "defText": "Not configured (effective 1)",
    "impact": "Medium",
    "impactNote": "Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.",
    "profiles": [
@@ -21753,7 +22543,7 @@
      "type": "DWord",
      "rec": 1,
      "def": null,
-     "eff": 0,
+     "eff": 1,
      "cmp": "eq",
      "absentStatus": "Fail",
      "requireSet": true
@@ -21779,7 +22569,7 @@
    "attack": [],
    "risk": "Part of the Microsoft Security Baseline for Windows 11, version 25H2: Microsoft recommends ACSettingIndex = 1 (Administrative Templates: System).",
    "recText": "ACSettingIndex = 1",
-   "defText": "Not configured (effective 0)",
+   "defText": "Not configured (effective 1)",
    "impact": "Medium",
    "impactNote": "Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.",
    "profiles": [
@@ -21800,7 +22590,7 @@
      "type": "DWord",
      "rec": 1,
      "def": null,
-     "eff": 0,
+     "eff": 1,
      "cmp": "eq",
      "absentStatus": "Fail",
      "requireSet": true
@@ -31299,7 +32089,7 @@
    "attack": [],
    "risk": "Part of the Microsoft Security Baseline for Windows 11, version 25H2: Microsoft recommends AllowDigest = 0 (Administrative Templates: Windows Components).",
    "recText": "AllowDigest = 0",
-   "defText": "Not configured (effective 0)",
+   "defText": "Not configured (effective 1)",
    "impact": "Medium",
    "impactNote": "Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.",
    "profiles": [
@@ -31320,7 +32110,7 @@
      "type": "DWord",
      "rec": 0,
      "def": null,
-     "eff": 0,
+     "eff": 1,
      "cmp": "eq",
      "absentStatus": "Fail",
      "requireSet": true

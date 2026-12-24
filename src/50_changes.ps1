@@ -282,7 +282,8 @@ function Get-PlPlanGuard {
     }
     # A firewall profile that ignores its allow rules (shields up, or a policy that drops the local rules) also
     # drops the rule a remote session came in on, whenever the connection runs over a network of that profile.
-    if ($os.RemoteDesktop -or $os.RemotePS) {
+    $ssh = [bool](Get-PlField $os 'RemoteSSH' $false)
+    if ($os.RemoteDesktop -or $os.RemotePS -or $ssh) {
         $shield = ''
         if ($kind -eq 'FwProfile' -and [string](Get-PlField $Target 'prop') -eq 'AllowInboundRules' -and [string](Get-PlField $Desired 'Local') -eq 'False') {
             $shield = [string](Get-PlField $Target 'profile')
@@ -295,7 +296,7 @@ function Get-PlPlanGuard {
         }
         if ($shield) {
             $how = 'over Remote Desktop'
-            if (-not $os.RemoteDesktop) { $how = 'over PowerShell remoting' }
+            if (-not $os.RemoteDesktop) { $how = 'over PowerShell remoting'; if ($ssh) { $how = 'over SSH' } }
             return ('You are connected {0}: on a network of the {1} profile Windows then ignores the rule that lets your connection in, which ends the session and blocks reconnecting.' -f $how, $shield)
         }
     }
@@ -304,12 +305,18 @@ function Get-PlPlanGuard {
         $stopping = ([string](Get-PlField $Desired 'Status') -eq 'Stopped' -or [string](Get-PlField $Desired 'Start') -eq 'Disabled')
         if ($stopping -and $os.RemoteDesktop -and $n -in @('TermService', 'UmRdpService', 'SessionEnv')) { return 'You are connected over Remote Desktop: stopping this service ends your session.' }
         if ($stopping -and $os.RemotePS -and $n -eq 'WinRM') { return 'This session runs over PowerShell remoting: stopping WinRM ends it.' }
+        if ($stopping -and $ssh -and $n -eq 'sshd') { return 'You are connected over SSH: once this service is stopped you cannot connect again.' }
     }
     if ($kind -eq 'LocalUser' -and -not [string](Get-PlField $Target 'prop') -and -not (ConvertTo-PlBool (Get-PlField $Desired 'Enabled'))) {
         $u = $null
         try { $u = Get-PlLocalUserState -Rid ([int](Get-PlField $Target 'rid')) } catch { }
         if ($null -ne $u -and $u.Exists -and $os.CurrentUserSid -and $u.Sid -eq $os.CurrentUserSid) {
             return 'You are signed in with this account: disabling it can lock you out once you sign off.'
+        }
+        if ($null -ne $u -and $u.Exists -and [bool]$u.Enabled -and [string](Get-PlField $Target 'rid') -eq '500') {
+            $other = Test-PlOtherAdmin
+            if ($null -eq $other) { return 'Palisade could not read whether another administrator account is left. Without one, nobody can administer this PC any more.' }
+            if (-not $other) { return 'No other enabled account is in the Administrators group: nobody could administer this PC any more. Make another administrator first.' }
         }
     }
     return ''
@@ -484,7 +491,7 @@ function Get-PlWeakeningNote {
     # 1.32.0: what the PC records. A change file that switches a log or auditing off hides what comes after it
     # (ATT&CK T1685.001), and until then its row started ticked, without a word.
     if ($kind -eq 'EventLog' -and [string](Get-PlField $Target 'prop') -eq 'Enabled') {
-        if ((ConvertTo-PlBool (Get-PlField $Before 'Enabled')) -and -not (ConvertTo-PlBool (Get-PlField $Desired 'Enabled'))) { return 'Switches off an event log that records now.' }
+        if ((ConvertTo-PlBool (Get-PlField $Before 'Value')) -and -not (ConvertTo-PlBool (Get-PlField $Desired 'Value'))) { return 'Switches off an event log that records now.' }
     }
     if ($kind -eq 'Audit') {
         $lost = @(Get-PlAuditLost -Before (Get-PlField $Before 'Value') -Desired (Get-PlField $Desired 'Value'))
@@ -528,7 +535,8 @@ function Test-PlFwRuleBlocks {
     param([string]$Name)
     try {
         $r = Get-PlExactFwRule -Name $Name
-        return ($null -ne $r -and [string]$r.Action -eq 'Block')
+        # As a number where the firewall module runs in the compatibility layer of PowerShell 7.
+        return ($null -ne $r -and (ConvertTo-PlFwText -Prop 'Action' -Value $r.Action -Rule) -eq 'Block')
     }
     catch { return $false }
 }
@@ -1674,39 +1682,149 @@ function Get-PlLockoutMinutes {
     return $n
 }
 
+function Get-PlStoredLockoutDuration {
+    <#
+    .SYNOPSIS
+        Returns the account lockout duration Windows holds, in minutes, also while the lockout threshold is 0.
+    .DESCRIPTION
+        secedit leaves the duration and the reset window out while accounts are never locked. net accounts shows
+        them: nine lines with a colon and a value in every language, the seventh of which is the duration (a word for
+        "never" when it has no end). 30, the default of Windows before 11 22H2, when that cannot be read.
+    #>
+    try {
+        $r = Invoke-PlNative -FilePath (Get-PlSystemTool 'net.exe') -Arguments @('accounts')
+        $n = @($r.Output | Where-Object { [string]$_ -match ':\s*\S' })
+        if ($r.ExitCode -eq 0 -and $n.Count -eq 9) {
+            if ([string]$n[6] -match '(\d+)\s*$') { return [long]$Matches[1] }
+            return [long]100000
+        }
+    }
+    catch { Write-PlLog ('The account lockout duration could not be read: ' + $_.Exception.Message) }
+    return [long]30
+}
+
 function Set-PlApplyOrder {
     <#
     .SYNOPSIS
-        Puts the plan items to apply in an order Windows accepts: as planned, except for the account lockout
-        duration and the lockout reset window.
+        Puts the plan items to apply in an order Windows accepts: as planned, except for the account lockout values
+        and services that need each other.
     .DESCRIPTION
         Windows refuses a lockout duration shorter than the current "Reset account lockout counter after" window,
         and a window longer than the current duration. So a lower duration is written after the window, and a
         higher one before it. For any start and end where the window fits the duration, that order always works;
         in catalog order a lower duration (Default mode after hardening, or hardening from 30 minutes to 15) was
-        refused and read back unchanged. The list is changed in place: the two items swap places, nothing else
-        moves.
+        refused and read back unchanged. With a threshold of 0 the plan does not know the duration there is, so it
+        is read here, and a threshold that goes to 0 is written last, because it hides the other two, and any other
+        threshold first, because Windows does not take them before it (1.34.0).
+        Services: see Set-PlServiceOrder. Defender: see Set-PlDefenderOrder. The list is changed in place; nothing
+        else moves.
     .PARAMETER Items
         The plan items to apply, in plan order.
     #>
     param([System.Collections.Generic.List[object]]$Items)
-    $dur = -1; $rst = -1
+    Set-PlDefenderOrder -Items $Items
+    Set-PlServiceOrder -Items $Items
+    $at = @{ LockoutBadCount = -1; LockoutDuration = -1; ResetLockoutCount = -1 }
     $n = @($Items).Count
     for ($i = 0; $i -lt $n; $i++) {
         if ([string]$Items[$i].Kind -ne 'SecPol') { continue }
         $k = [string](Get-PlField $Items[$i].Target 'key' '')
-        if ([string]::Equals($k, 'LockoutDuration', [StringComparison]::OrdinalIgnoreCase)) { $dur = $i }
-        elseif ([string]::Equals($k, 'ResetLockoutCount', [StringComparison]::OrdinalIgnoreCase)) { $rst = $i }
+        if ($at.ContainsKey($k)) { $at[$k] = $i }
     }
-    if ($dur -lt 0 -or $rst -lt 0) { return }
-    $from = Get-PlLockoutMinutes -Value (Get-PlField $Items[$dur].Before 'Value')
-    $to = Get-PlLockoutMinutes -Value (Get-PlField $Items[$dur].After 'Value')
-    if ($null -eq $from -or $null -eq $to -or $from -eq $to) { return }
-    $windowFirst = ($to -lt $from)
-    if ($windowFirst -eq ($rst -lt $dur)) { return }
-    $swap = $Items[$dur]
-    $Items[$dur] = $Items[$rst]
-    $Items[$rst] = $swap
+    $dur = $at['LockoutDuration']; $rst = $at['ResetLockoutCount']; $bad = $at['LockoutBadCount']
+    if ($dur -ge 0 -and $rst -ge 0) {
+        $to = Get-PlLockoutMinutes -Value (Get-PlField $Items[$dur].After 'Value')
+        $from = Get-PlLockoutMinutes -Value (Get-PlField $Items[$dur].Before 'Value')
+        if ($null -ne $to -and $null -eq $from) { $from = Get-PlStoredLockoutDuration }
+        if ($null -ne $to -and $from -ne $to -and ($to -lt $from) -ne ($rst -lt $dur)) {
+            $swap = $Items[$dur]
+            $Items[$dur] = $Items[$rst]
+            $Items[$rst] = $swap
+        }
+    }
+    if ($bad -lt 0 -or ($dur -lt 0 -and $rst -lt 0)) { return }
+    # Where the threshold belongs: behind the other two when it goes to 0, before them when it does not.
+    $to = $bad
+    if ([string](Get-PlField $Items[$bad].After 'Value' '') -eq '0') { $to = [Math]::Max($bad, [Math]::Max($dur, $rst)) }
+    else { foreach ($i in @($dur, $rst)) { if ($i -ge 0 -and $i -lt $to) { $to = $i } } }
+    if ($to -ne $bad) {
+        $it = $Items[$bad]
+        $Items.RemoveAt($bad)
+        $Items.Insert($to, $it)
+    }
+}
+
+function Set-PlDefenderOrder {
+    <#
+    .SYNOPSIS
+        Moves the rows that take a Defender policy away before the rows that write a preference of Defender.
+    .DESCRIPTION
+        While a policy is set, Defender uses and reports its value, whatever the preference says. Undoing a batch
+        that had set both wrote the preferences first, read the policy back and reported 21 changes as not
+        effective that were (1.34.0). Defender follows a policy value within a second. A policy that is written
+        stays behind the preferences, for the same reason. A value that has a second row in the plan is not moved:
+        the order of the two decides what is left.
+    .PARAMETER Items
+        The plan items to apply, in plan order.
+    #>
+    param([System.Collections.Generic.List[object]]$Items)
+    $at = -1
+    $n = @($Items).Count
+    for ($i = 0; $i -lt $n; $i++) { if (@('MpPref', 'MpAsr') -contains [string]$Items[$i].Kind) { $at = $i; break } }
+    if ($at -lt 0) { return }
+    for ($i = $at + 1; $i -lt $n; $i++) {
+        $it = $Items[$i]
+        if ([string]$it.Kind -ne 'Registry' -or [bool](Get-PlField $it.After 'Exists' $true)) { continue }
+        if ([string](Get-PlField $it.Target 'path' '') -notmatch '(?i)^HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows Defender(\\|$)') { continue }
+        $key = [string](Get-PlField $it 'Key' '')
+        if (@($Items | Where-Object { [string](Get-PlField $_ 'Key' '') -eq $key }).Count -gt 1) { continue }
+        $Items.RemoveAt($i)
+        $Items.Insert($at, $it)
+        $at++
+    }
+}
+
+function Set-PlServiceOrder {
+    <#
+    .SYNOPSIS
+        Orders the services of a plan by what they need: stopped before the service they need, started after it.
+    .DESCRIPTION
+        Stopping a service stops the ones that need it. When one of those came later in the same plan, its row found
+        it stopped and the journal said it had been so, and undoing the batch left it stopped (UPnP Device Host after
+        SSDP Discovery, 1.34.0). The other way round, Windows cannot start a service while one it needs is disabled.
+        The services change places among themselves; everything else stays where it is.
+    .PARAMETER Items
+        The plan items to apply, in plan order.
+    #>
+    param([System.Collections.Generic.List[object]]$Items)
+    $slots = [System.Collections.Generic.List[int]]::new()
+    $byName = New-PlMap
+    for ($i = 0; $i -lt @($Items).Count; $i++) {
+        if ([string]$Items[$i].Kind -ne 'Service') { continue }
+        $slots.Add($i)
+        $byName[([string](Get-PlField $Items[$i].Target 'name' '')).ToUpperInvariant()] = $i
+    }
+    if ($slots.Count -lt 2) { return }
+    # For each service of the plan, the services of the plan whose rows come first.
+    $first = [System.Collections.Generic.Dictionary[int, object]]::new()
+    foreach ($i in $slots) {
+        $first[$i] = @()
+        $st = [string](Get-PlField $Items[$i].After 'Status' '')
+        if ($st -ne 'Stopped' -and $st -ne 'Running') { continue }
+        $name = [string](Get-PlField $Items[$i].Target 'name' '')
+        $first[$i] = @(Get-PlServiceLinks -Name $name -Needs:($st -eq 'Running') | ForEach-Object { $byName[([string]$_).ToUpperInvariant()] } | Where-Object { $null -ne $_ -and $_ -ne $i })
+    }
+    $left = [System.Collections.Generic.List[int]]::new($slots)
+    $order = [System.Collections.Generic.List[object]]::new()
+    while ($left.Count -gt 0) {
+        $next = $left[0]
+        foreach ($i in $left) {
+            if (@($first[$i] | Where-Object { $left.Contains([int]$_) }).Count -eq 0) { $next = $i; break }
+        }
+        $order.Add($Items[$next])
+        [void]$left.Remove($next)
+    }
+    for ($i = 0; $i -lt $slots.Count; $i++) { $Items[$slots[$i]] = $order[$i] }
 }
 
 function Write-PlBatchReport {
@@ -1863,6 +1981,11 @@ function Invoke-PlPlan {
         }
         if ($null -ne $before -and (Test-PlStateEqual -Target $t -A $before -B $it.After)) {
             $result = 'NoChange'; $after = $before; $msg = 'Already in the requested state'
+        }
+        elseif ($kind -eq 'SecPol' -and [string]$it.Action -eq 'Harden' -and $null -ne $before -and [bool](Get-PlField $before 'Exists') -and $null -ne $it.Before -and -not [bool](Get-PlField $it.Before 'Exists' $true) -and (Test-PlTargetPass -Target $t -State $before) -eq 'Pass') {
+            # The lockout duration that a threshold of 0 kept out of sight, 30 minutes on many PCs, came back with the new
+            # threshold. It meets the recommendation, and writing the recommended 15 would shorten it.
+            $result = 'NoChange'; $after = $before; $msg = 'What Windows had stored for this setting meets the recommendation, so it was left as it is.'
         }
         elseif ($withOther) { $result = 'Applied'; $msg = 'Windows made this change together with that of another feature in this batch.' }
         elseif ($null -ne $before) {

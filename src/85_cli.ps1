@@ -118,11 +118,16 @@ function Invoke-PlPowerShellCommand {
         The PowerShell to start.
     .PARAMETER Command
         The command.
+    .PARAMETER NonInteractive
+        Start it with -NonInteractive, as this PowerShell was: a question then ends with an error and does not wait
+        for an answer nobody gives.
     #>
-    param([string]$Exe, [string]$Command)
+    param([string]$Exe, [string]$Command, [switch]$NonInteractive)
     $psi = New-Object System.Diagnostics.ProcessStartInfo
     $psi.FileName = $Exe
-    $psi.Arguments = '-NoProfile -ExecutionPolicy Bypass -Command ' + (ConvertTo-PlCommandLineArgument -Text $Command)
+    $psi.Arguments = '-NoProfile -ExecutionPolicy Bypass '
+    if ($NonInteractive) { $psi.Arguments += '-NonInteractive ' }
+    $psi.Arguments += ('-Command ' + (ConvertTo-PlCommandLineArgument -Text $Command))
     $psi.UseShellExecute = $false
     $p = [System.Diagnostics.Process]::Start($psi)
     try {
@@ -179,8 +184,10 @@ function Select-PlPlanItems {
         what Select all ticks (Test-PlItemBulkSelectable: rows held back for safety stay unticked); names in
         -Include tick their rows like a tick in the window, unless the plan ruled the row out
         (Test-PlItemApplicable), which is reported as refused; names in -Exclude untick their rows and so
-        always win. '-Exclude * -Include A,B' therefore selects exactly A and B. Returns Unmatched (names
-        that fit nothing) and Refused.
+        always win. '-Exclude * -Include A,B' therefore selects exactly A and B. An entry that fits no row as it is
+        and holds commas is taken for a list: powershell.exe -File hands over A,B as one text (1.34.0). Returns
+        Unmatched (names that fit nothing), Refused, and Unknown: the names in -Exclude that fit nothing and are
+        neither a check nor a key, so what they were to keep out cannot be known.
     .PARAMETER Items
         Plan items.
     .PARAMETER Include
@@ -191,20 +198,34 @@ function Select-PlPlanItems {
     param([object[]]$Items, [string[]]$Include, [string[]]$Exclude)
     $unmatched = New-Object System.Collections.Generic.List[string]
     $refused = New-Object System.Collections.Generic.List[string]
-    $inc = @($Include | Where-Object { [string]$_ -ne '' })
-    $exc = @($Exclude | Where-Object { [string]$_ -ne '' })
+    $unknown = New-Object System.Collections.Generic.List[string]
     $all = @($Items)
+    $rowsOf = {
+        param([string]$Name)
+        foreach ($it in $all) { if ([string]::Equals([string]$it.CheckId, $Name, [StringComparison]::OrdinalIgnoreCase)) { $it } }
+        Find-PlByKey -Rows $all -Text $Name
+    }
+    $names = {
+        param([string[]]$List)
+        foreach ($e in @($List)) {
+            if ([string]$e -eq '') { continue }
+            if ($e.IndexOf(',', [StringComparison]::Ordinal) -lt 0 -or @(& $rowsOf $e).Count -gt 0) { $e; continue }
+            $e.Split(',') | ForEach-Object { $_.Trim() } | Where-Object { $_ }
+        }
+    }
+    $inc = @(& $names $Include)
+    $exc = @(& $names $Exclude)
     if ($exc -contains '*') { foreach ($it in $all) { $it.Include = $false } }
     if ($inc -contains '*') { foreach ($it in $all) { if (Test-PlItemBulkSelectable $it) { $it.Include = $true } } }
     foreach ($pass in @(@{ List = $inc; Value = $true }, @{ List = $exc; Value = $false })) {
         foreach ($sel in $pass.List) {
             if ($sel -eq '*') { continue }
-            $m = New-Object System.Collections.Generic.List[object]
-            foreach ($it in $all) {
-                if ([string]::Equals([string]$it.CheckId, $sel, [StringComparison]::OrdinalIgnoreCase)) { $m.Add($it) }
+            $m = @(& $rowsOf ([string]$sel))
+            if ($m.Count -eq 0) {
+                $unmatched.Add([string]$sel)
+                if (-not $pass.Value -and ([string]$sel).IndexOf('|', [StringComparison]::Ordinal) -lt 0 -and $null -eq (Get-PlCheckById ([string]$sel))) { $unknown.Add([string]$sel) }
+                continue
             }
-            foreach ($it in @(Find-PlByKey -Rows $all -Text ([string]$sel))) { $m.Add($it) }
-            if ($m.Count -eq 0) { $unmatched.Add([string]$sel); continue }
             foreach ($it in $m) {
                 if ($pass.Value -and -not (Test-PlItemApplicable $it)) {
                     if (-not $refused.Contains([string]$sel)) { $refused.Add([string]$sel) }
@@ -214,8 +235,9 @@ function Select-PlPlanItems {
             }
         }
     }
-    return [pscustomobject]@{ Unmatched = $unmatched.ToArray(); Refused = $refused.ToArray() }
+    return [pscustomobject]@{ Unmatched = $unmatched.ToArray(); Refused = $refused.ToArray(); Unknown = $unknown.ToArray() }
 }
+
 function Write-PlPlanPreview {
     <#
     .SYNOPSIS
@@ -422,6 +444,10 @@ function Invoke-PlCliJournal {
         Batch or entry ids, 'last' or 'all' (default all for an export).
     #>
     param([string]$JournalPath, [string]$ExportPath, [string[]]$Batch)
+    # The reports of an export stand next to it, with the endings .html and .csv, and would replace it.
+    if ($ExportPath -and @('.html', '.csv') -contains [System.IO.Path]::GetExtension($ExportPath).ToLowerInvariant()) {
+        throw ('{0}: an export is a change file (.jsonl). Its report (.html) and table (.csv) are written next to it under the same name.' -f $ExportPath)
+    }
     $j = Read-PlJournal -Path $JournalPath
     if (-not $j.Exists) {
         if ($ExportPath) { throw ('No journal at ' + $j.Path + ': nothing was exported.') }
@@ -499,6 +525,7 @@ function New-PlCliPlan {
         if (-not (& $g $n)) { continue }
         $j = Read-PlJournal -Path ([string](& $g 'JournalPath'))
         if (-not $j.Exists) { throw ('No journal at ' + $j.Path) }
+        if (@($j.Records).Count -eq 0) { throw ('{0} holds no change Palisade can read: it is no change journal or change file, or an empty one.' -f $j.Path) }
         $recs = @(Select-PlJournalRecords -Records @($j.Records) -Batch @(& $g 'Batch'))
         $src = ''; if (& $g 'JournalPath') { $src = $j.Path }
         $items = @(New-PlPlanFromJournal -Records $recs -Mode $n -AllowUntrusted:([bool](& $g 'AllowUntrusted')) -SourceFile $src)
@@ -521,6 +548,14 @@ function Invoke-PlCliApply {
         Create a System Restore point first.
     #>
     param([object[]]$Items, [string]$Label, [switch]$RestorePoint)
+    # What is applied now goes into the same journal. Said here, because the entries after a break cannot be undone
+    # without -AllowUntrusted, and until 1.34.0 only -Journal and the window said so.
+    $j = Read-PlJournal
+    if ($j.Exists -and (-not $j.ChainOk -or -not $j.OwnerTrusted)) {
+        $what = 'its hash chain is broken at line ' + $j.FirstBadLine
+        if ($j.ChainOk) { $what = [string]$j.Doubt }
+        Write-Warning ('The change journal {0} cannot be relied on: {1}. The changes made now are recorded, but -Restore counts them as untrusted.' -f $j.Path, $what)
+    }
     $sum = Invoke-PlPlan -Items $Items -RestorePoint:$RestorePoint -Label $Label
     foreach ($it in @($Items | Where-Object { $_.Include })) {
         Write-Host (ConvertTo-PlVisibleText -Text ('  {0,-13} {1,-22} {2}: {3}' -f [string]$it.Status, [string]$it.CheckId, [string]$it.Location, [string]$it.VerifiedText) -KeepLines)

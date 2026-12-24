@@ -237,7 +237,8 @@ $version = $m.Groups[1].Value
 
 # The destination: replaced when it holds an earlier install, refused when it holds anything else or is a link.
 if (-not $Destination) { $Destination = Join-Path $env:ProgramFiles 'Palisade' }
-$Destination = [IO.Path]::GetFullPath($Destination)
+# A relative folder is one of this PowerShell session. .NET would take it from the folder the process started in.
+$Destination = [IO.Path]::GetFullPath($ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Destination))
 $inPlace = [string]::Equals($Destination.TrimEnd('\'), ([IO.Path]::GetFullPath($source)).TrimEnd('\'), [StringComparison]::OrdinalIgnoreCase)
 $earlier = $false
 if (Test-Path -LiteralPath $Destination -PathType Container) {

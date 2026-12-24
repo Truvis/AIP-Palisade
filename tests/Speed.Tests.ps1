@@ -177,7 +177,7 @@ Describe 'Patterns, texts and files' {
             $t = ConvertTo-PlVisibleText -Text ([string]$Text) -KeepLines
             $t = $t.Replace('&', '&amp;').Replace('<', '&lt;').Replace('>', '&gt;')
             $t = [regex]::Replace($t, '([\\`*_\[\]|#!~])', '\$1')
-            $t = [regex]::Replace($t.Replace('://', '&#58;//'), '(?i)\b(www)\.', '$1&#46;')
+            $t = [regex]::Replace($t.Replace('://', '&#58;//').Replace('@', '&#64;'), '(?i)\b(www)\.', '$1&#46;')
             return [regex]::Replace($t, '\r\n?|\n', '<br>')
         }
         $bad = New-Object System.Collections.Generic.List[string]
@@ -405,8 +405,9 @@ Describe 'What a scan starts before it needs it' {
         $script:Started.Count | Should -Be 0
         $script:Pl.Cache.ContainsKey('AheadSig') | Should -BeFalse
     }
-    It 'reads the updates from the second runspace, and again here when that failed' {
-        Mock Get-HotFix { [pscustomobject]@{ HotFixID = 'KB1'; InstalledOn = [datetime]'2026-01-01'; Description = 'Update' } }
+    It 'reads the updates from the second runspace, and once more when that failed, with a limit on the time' {
+        $script:Again = '[pscustomobject]@{ HotFixID = ''KB1''; InstalledOn = [datetime]''2026-01-01''; Description = ''Update'' }'
+        Mock Start-PlHotFixAhead { $again = [powershell]::Create(); [void]$again.AddScript($script:Again); $script:Pl.Cache['AheadHotFix'] = @{ PS = $again; Handle = $again.BeginInvoke() } }
         $ps = [powershell]::Create(); [void]$ps.AddScript('[pscustomobject]@{ HotFixID = ''KB2''; InstalledOn = [datetime]''2026-02-02''; Description = ''Security Update'' }')
         $script:Pl.Cache['AheadHotFix'] = @{ PS = $ps; Handle = $ps.BeginInvoke() }
         (Get-PlHotFixes).HotFixID | Should -BeExactly 'KB2'
@@ -414,7 +415,22 @@ Describe 'What a scan starts before it needs it' {
         $ps = [powershell]::Create(); [void]$ps.AddScript('throw ''no WMI''')
         $script:Pl.Cache['AheadHotFix'] = @{ PS = $ps; Handle = $ps.BeginInvoke() }
         (Get-PlHotFixes).HotFixID | Should -BeExactly 'KB1'
-        Should -Invoke Write-PlLog -Times 1 -Exactly -ParameterFilter { $Message -like '*read again: *no WMI*' }
+        Should -Invoke Write-PlLog -Times 1 -Exactly -ParameterFilter { $Message -like '*could not be read: no WMI' }
+        $script:Again = 'throw ''no WMI'''
+        { Get-PlHotFixes } | Should -Throw '*could not be read: no WMI*'
+        # One that never answers: given up after the limit, and not started a second time.
+        $script:Again = 'Start-Sleep -Seconds 60'
+        $was = $script:PlCimTimeoutSec
+        try {
+            $script:PlCimTimeoutSec = 1
+            $sw = [System.Diagnostics.Stopwatch]::StartNew()
+            { Get-PlHotFixes } | Should -Throw '*within 1 seconds*'
+            $sw.Elapsed.TotalSeconds | Should -BeLessThan 20
+            $script:PlCimTimeoutSec = 60
+            Mock Test-PlStopRequested { $true }
+            { Get-PlHotFixes } | Should -Throw '*the scan was stopped*'
+        }
+        finally { $script:PlCimTimeoutSec = $was }
     }
     It 'verifies the files of each part beside the scan, names each by the key the inventory uses, and opens none on another computer' {
         # The worker runs alone here, with functions in place of the cmdlets that only Windows has.
@@ -769,7 +785,7 @@ Describe 'What Windows says of the updates' -Tag 'Windows' -Skip:($env:OS -ne 'W
         $want = @(Get-HotFix | ForEach-Object { '{0} {1:yyyy-MM-dd} {2}' -f $_.HotFixID, $_.InstalledOn, $_.Description } | Sort-Object)
         Start-PlHotFixAhead
         $script:Pl.Cache.ContainsKey('AheadHotFix') | Should -BeTrue
-        Mock Get-HotFix { throw 'not called' }
+        Mock Get-CimInstance { throw 'not called' }
         $got = @(Get-PlHotFixes | ForEach-Object { '{0} {1:yyyy-MM-dd} {2}' -f $_.HotFixID, $_.InstalledOn, $_.Description } | Sort-Object)
         $got -join '|' | Should -BeExactly ($want -join '|')
     }

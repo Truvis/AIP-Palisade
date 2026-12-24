@@ -96,7 +96,7 @@ In a PowerShell window, run the script itself instead, as `& 'C:\Program Files\P
 
 | Exit code | Meaning |
 |---|---|
-| 0 | Done, including a preview, or nothing to apply. |
+| 0 | Done, including a preview, nothing to apply, or No to the confirmation. |
 | 1 | A usage or input error. |
 | 2 | A change failed, did not take effect, was skipped or could not be written to the journal. |
 | 3 | `-Apply` without administrator rights. |
@@ -112,7 +112,7 @@ Before you apply a profile from a tool:
 
 These are Microsoft's defaults that matter for Palisade, as Microsoft's pages for Intune and Configuration Manager gave them in November 2026.
 
-- **A platform script** (Devices > Scripts) must be less than 200 KB. `Palisade.ps1` is about 2.4 MB, so it cannot be one: install the package as a Win32 app, and make the script a short one that runs the installed copy, as the detection script below does. "Run this script using the logged on credentials" is Yes by default: set it to No to run as SYSTEM. "Enforce script signature check" is Yes by default: set it to No for a script you did not sign.
+- **A platform script** (Devices > Scripts) must be less than 200 KB. `Palisade.ps1` is about 2.7 MB, so it cannot be one: install the package as a Win32 app, and make the script a short one that runs the installed copy, as the detection script below does. "Run this script using the logged on credentials" is Yes by default: set it to No to run as SYSTEM. "Enforce script signature check" is Yes by default: set it to No for a script you did not sign.
 - **The 64-bit host.** Platform scripts and remediations run in the 32-bit PowerShell unless "Run script in 64-bit PowerShell" is Yes. From 1.26.5 Palisade starts again in the 64-bit Windows PowerShell by itself. In a 32-bit PowerShell, `%ProgramFiles%` is `C:\Program Files (x86)`: name the installed copy with `%ProgramW6432%`, which is the 64-bit Program Files in both.
 - **Remediations** run the remediation script only when the detection script ends with exit code 1, and keep at most 2,048 characters of output. A scan with `-FailOn` ends with 4 when it finds what it should, and its last line names the failed checks. This detection script turns the 4 into the 1, writes that line, and ends with 2 when Palisade itself could not run, which does not start the remediation:
 

@@ -121,6 +121,7 @@ Describe 'Every catalog check through plan, apply, verify, journal, restore and 
         foreach ($fn in @('Test-PlOfficeInstalled', 'Test-PlPwsh7Installed', 'Test-PlEdgeInstalled', 'Test-PlWslStoreInstalled', 'Test-PlMdeOnboarded', 'Test-PlServiceInstalled', 'Test-PlRecallInstalled', 'Test-PlChromeInstalled', 'Test-PlIntelAmtPresent')) { Mock $fn { $true } }
         Mock Get-PlMissingMpPrefs { @() }
         Mock Get-PlRunningDependents { @() }
+        Mock Test-PlOtherAdmin { $true }
         Mock Get-PlDeviceGuard { [pscustomobject]@{ SecurityServicesRunning = @(1, 2); VirtualizationBasedSecurityStatus = 2 } }
         # Nothing listens on the Intel AMT ports (PLAT-AMT), whatever runs on the test PC.
         Mock Get-PlAmtListeners { [pscustomobject]@{ Lines = @() } }
@@ -636,6 +637,50 @@ Describe 'Every catalog check through plan, apply, verify, journal, restore and 
         $rs.Failed | Should -Be 0
         $rs.NotEffective | Should -Be 0
         for ($i = 0; $i -lt 3; $i++) { [int](Read-TestState -Key ('SecPol|' + $keys[$i]) -Kind 'SecPol').Value | Should -Be $From[$i] -Because ('restored ' + $keys[$i]) }
+    }
+
+    It 'puts a lockout back and forth from a threshold of 0, and leaves a stored duration that is long enough (1.34.0)' {
+        Reset-TestEnv -Name 'lockout0'
+        # What Windows does: with a threshold of 0 the other two are neither shown nor taken, and stay stored.
+        Mock Get-PlSecPolState {
+            if ($Key -like 'Lockout[DR]*' -or $Key -eq 'ResetLockoutCount') { if ([int](Read-TestState -Key 'SecPol|LockoutBadCount' -Kind 'SecPol').Value -eq 0) { return [pscustomobject]@{ Exists = $false; Value = $null } } }
+            Read-TestState -Key ('SecPol|' + $Key) -Kind 'SecPol'
+        }
+        Mock Set-PlSecPolState {
+            $v = [int](Get-PlField $Desired 'Value')
+            if ($Key -ne 'LockoutBadCount') {
+                if ([int](Read-TestState -Key 'SecPol|LockoutBadCount' -Kind 'SecPol').Value -eq 0) { return }
+                $d = [int](Read-TestState -Key 'SecPol|LockoutDuration' -Kind 'SecPol').Value
+                $r = [int](Read-TestState -Key 'SecPol|ResetLockoutCount' -Kind 'SecPol').Value
+                if ($Key -eq 'LockoutDuration' -and $v -lt $r) { return }
+                if ($Key -eq 'ResetLockoutCount' -and $v -gt $d) { return }
+            }
+            Write-TestState ('SecPol|' + $Key) ([pscustomobject]@{ Exists = $true; Value = $v })
+        }
+        $keys = @('LockoutBadCount', 'LockoutDuration', 'ResetLockoutCount')
+        function script:Set-TestLockout([int[]]$To) { for ($i = 0; $i -lt 3; $i++) { Write-TestState ('SecPol|' + $keys[$i]) ([pscustomobject]@{ Exists = $true; Value = $To[$i] }) } }
+        function script:Get-TestLockout { (@($keys | ForEach-Object { [int](Read-TestState -Key ('SecPol|' + $_) -Kind 'SecPol').Value }) -join ',') }
+        # 30 minutes stored: hardening turns the lockout on and does not shorten it to 15.
+        Set-TestLockout @(0, 30, 30)
+        Mock Get-PlStoredLockoutDuration { [long]30 }
+        $s = Invoke-PlPlan -Items @(New-PlPlan -CheckIds @('ACCT-LOCKOUT') -Mode Recommended) -Label 'harden'
+        $s.Failed + $s.NotEffective | Should -Be 0
+        Get-TestLockout | Should -BeExactly '10,30,30'
+        # 5 minutes stored: raised, turned off again by the restore, and on again by the restore of that.
+        Reset-TestEnv -Name 'lockout5'
+        Set-TestLockout @(0, 5, 5)
+        Mock Get-PlStoredLockoutDuration { [long]5 }
+        $s = Invoke-PlPlan -Items @(New-PlPlan -CheckIds @('ACCT-LOCKOUT') -Mode Recommended) -Label 'harden'
+        $s.Failed + $s.NotEffective | Should -Be 0
+        Get-TestLockout | Should -BeExactly '10,15,15'
+        foreach ($want in @('0,5,5', '10,15,15')) {
+            $j = Read-PlJournal -Path $script:Pl.JournalPath
+            $r = @(New-PlPlanFromJournal -Records @(Select-PlJournalRecords -Records $j.Records -Batch @('last')) -Mode Restore)
+            foreach ($it in $r) { $it.Include = $true }
+            $s = Invoke-PlPlan -Items $r -Label 'restore'
+            $s.Failed + $s.NotEffective | Should -Be 0
+            Get-TestLockout | Should -BeExactly $want
+        }
     }
 
     It 'refuses to start a batch when the journal cannot be written, and changes nothing' {

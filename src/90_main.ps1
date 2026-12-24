@@ -38,12 +38,13 @@ function Start-PlElevated {
 }
 
 $ErrorActionPreference = 'Stop'
-Initialize-PlState
 # -WhatIf and -Confirm decide only whether planned changes are applied (the ShouldProcess call below);
-# Palisade's own housekeeping (data folder, journal, reports) runs with the normal preferences.
+# Palisade's own housekeeping (data folder, journal, reports) runs with the normal preferences. Set before anything
+# else runs: PowerShell 7 loads modules at the start, and each alias in them printed a "What if" line (1.34.0).
 $cliWhatIf = [bool]$WhatIfPreference
 $WhatIfPreference = $false
 $ConfirmPreference = 'High'
+Initialize-PlState
 
 $run = Get-PlRunMode -Bound $PSBoundParameters
 $modeName = @{
@@ -59,9 +60,27 @@ foreach ($pn in @('OutputPath', 'Snapshot', 'CompareTo', 'JournalPath', 'ExportJ
     $pv = Get-Variable -Name $pn -ValueOnly
     if (-not $pv) { continue }
     if ($pn -eq 'Profile' -and -not ($pv -match '[\\/]' -or $pv -like '*.json')) { continue }
-    $full = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($pv)
+    # A drive that does not exist, for example.
+    try { $full = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($pv) }
+    catch { Write-PlCliError ('-{0} {1}: {2}' -f $pn, $pv, $_.Exception.Message); exit 1 }
     Set-Variable -Name $pn -Value $full
     if ($PSBoundParameters.ContainsKey($pn)) { $PSBoundParameters[$pn] = $full }
+}
+
+if ($Snapshot -and $CompareTo -and [string]::Equals([System.IO.Path]::GetFullPath($Snapshot), [System.IO.Path]::GetFullPath($CompareTo), [StringComparison]::OrdinalIgnoreCase)) {
+    Write-PlCliError '-Snapshot and -CompareTo name the same file: the new snapshot would replace the one to compare with. Compare first, then save, or save to another file.'
+    exit 1
+}
+# A file to write gets its folder now, not after a scan of minutes.
+$toWrite = @($Snapshot, $ExportJournal, $SaveProfile)
+if (@('ListChecks', 'Inventory', 'Change') -contains $run.Mode) { $toWrite += $OutputPath }
+foreach ($f in $toWrite) {
+    if (-not $f) { continue }
+    try {
+        $folder = [System.IO.Path]::GetDirectoryName($f)
+        if ($folder -and -not (Test-Path -LiteralPath $folder)) { New-Item -ItemType Directory -Path $folder -Force -ErrorAction Stop | Out-Null }
+    }
+    catch { Write-PlCliError ('The folder of {0} could not be made: {1}' -f $f, $_.Exception.Message); exit 1 }
 }
 
 $script:PlScriptPath = $PSCommandPath
@@ -75,18 +94,22 @@ if (@('About', 'ListChecks', 'List', 'Gui') -notcontains $run.Mode -and [Environ
     $ps64 = Join-Path $env:SystemRoot 'sysnative\WindowsPowerShell\v1.0\powershell.exe'
     if ($script:PlScriptPath -and (Test-Path -LiteralPath $ps64)) {
         Write-Warning 'This PowerShell is 32-bit, and reads only part of a 64-bit Windows: Palisade runs again in the 64-bit Windows PowerShell.'
-        exit (Invoke-PlPowerShellCommand -Exe $ps64 -Command (Get-PlRelaunchCommand -Path $script:PlScriptPath -Bound $PSBoundParameters))
+        $quiet = (@([Environment]::GetCommandLineArgs() | Where-Object { $_ -match '^[-/]noni' }).Count -gt 0)
+        exit (Invoke-PlPowerShellCommand -Exe $ps64 -Command (Get-PlRelaunchCommand -Path $script:PlScriptPath -Bound $PSBoundParameters) -NonInteractive:$quiet)
     }
     Write-Warning 'This PowerShell is 32-bit, and reads only part of a 64-bit Windows: some answers will be wrong. Run Palisade in the 64-bit PowerShell.'
 }
 
 # Every command-line mode reports errors the same way (Write-PlCliError, exit 1) and ends with an explicit
-# exit code, so a caller never sees a raw exception or a stale $LASTEXITCODE.
+# exit code, so a caller never sees a raw exception or a stale $LASTEXITCODE. The modes that write objects end with
+# return: PowerShell holds back the first rows of a table to fit its columns, and exit threw them away, so that
+# powershell.exe -File Palisade.ps1 -ListToggles printed nothing (1.34.0).
 if ($run.Mode -eq 'About') {
     # Reads only: no data folder is prepared, and it works on any operating system.
     try { Get-PlAboutInfo }
     catch { Write-PlCliError $_.Exception.Message; exit 1 }
-    exit 0
+    $global:LASTEXITCODE = 0
+    return
 }
 
 if ($run.Mode -eq 'ListChecks') {
@@ -105,7 +128,8 @@ if ($run.Mode -eq 'List') {
     if ($script:Pl.IsWindows) { try { Initialize-PlDataDir } catch { Write-Warning ('Data folder unavailable: ' + $_.Exception.Message) } }
     try { Invoke-PlCliList -Profiles:$ListProfiles -Toggles:$ListToggles }
     catch { Write-PlCliError $_.Exception.Message; exit 1 }
-    exit 0
+    $global:LASTEXITCODE = 0
+    return
 }
 
 if (-not $script:Pl.IsWindows) {
@@ -178,7 +202,8 @@ if ($run.Mode -ne 'Gui') {
         }
         if ($run.Mode -eq 'Journal') {
             Invoke-PlCliJournal -JournalPath $JournalPath -ExportPath $ExportJournal -Batch $Batch
-            exit 0
+            $global:LASTEXITCODE = 0
+            return
         }
         if ($run.Mode -eq 'SaveProfile') {
             $ids = @($Check | ForEach-Object { ([string]$_).Split(',') } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
@@ -199,13 +224,16 @@ if ($run.Mode -ne 'Gui') {
                 Write-Host ('{0} actions written to {1}' -f $rows.Count, $OutputPath)
             }
             $rows | Select-Object -Property Severity, Kind, Name, Action, Spec
-            exit 0
+            $global:LASTEXITCODE = 0
+            return
         }
         # Change: plan, preview, then apply only with -Apply after confirmation.
         $plan = New-PlCliPlan -Bound $PSBoundParameters
         $sel = Select-PlPlanItems -Items $plan.Items -Include $Include -Exclude $Exclude
         foreach ($u in @($sel.Unmatched)) { Write-Warning ("-Include/-Exclude: '{0}' matches no planned change." -f $u) }
         foreach ($u in @($sel.Refused)) { Write-Warning ("-Include: '{0}' cannot be applied (see its note in the preview); it stays unticked." -f $u) }
+        # A name to leave out that is no check and no key is a slip, and what it was to keep out would be applied.
+        if ($Apply -and @($sel.Unknown).Count -gt 0) { Write-PlCliError ('-Exclude: {0} is no check, no key and no planned change. Nothing was changed: correct the name or leave it out.' -f (@($sel.Unknown) -join ', ')); exit 1 }
         Write-PlPlanPreview -Items $plan.Items -Title $plan.Title
         if ($OutputPath) {
             Export-PlPlanCsv -Items $plan.Items -Path $OutputPath

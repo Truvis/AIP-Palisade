@@ -92,6 +92,10 @@ EXTRA_METHODS = {
     'beginclose': 'System.Management.Automation.Runspaces.RunspacePool.BeginClose(AsyncCallback, Object), in Stop-PlSignatureAhead, where the pool is cast to that type '
                   '[VERIFIED by reflection in PowerShell 7.4.6, 2026-12-22; it ran in Windows PowerShell 5.1 in the same function since 1.13.0]',
     'windows': 'Shell.Windows(), the COM object Shell.Application, in Get-PlDesktopShell [VERIFIED: https://learn.microsoft.com/en-us/windows/win32/shell/shell-windows, 2026-12-23]',
+    'createshortcut': 'WshShell.CreateShortcut(strPathname), the COM object WScript.Shell, in Get-PlShortcutTarget [VERIFIED by calling it in Windows PowerShell 5.1 and PowerShell 7.7.1, 2026-12-23]',
+    'namespace': 'Shell.NameSpace(vDir), the COM object Shell.Application, in Get-PlShortcutTarget '
+                 '[VERIFIED: https://learn.microsoft.com/en-us/windows/win32/shell/shell-namespace, 2026-12-23]',
+    'parsename': 'Folder.ParseName(bName), in Get-PlShortcutTarget [VERIFIED: https://learn.microsoft.com/en-us/windows/win32/shell/folder-parsename, 2026-12-23]',
     'findwindowsw': 'ShellWindows.FindWindowSW(pvarLoc, pvarLocRoot, swClass, phwnd, swfwOptions), in Get-PlDesktopShell '
                     '[VERIFIED: https://learn.microsoft.com/en-us/windows/win32/api/exdisp/nf-exdisp-ishellwindows-findwindowsw, 2026-12-23]',
     'shellexecute': 'Shell.ShellExecute(sFile, vArguments, vDirectory, vOperation, vShow), all but the first optional, in Open-PlOnDesktop '

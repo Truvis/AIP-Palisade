@@ -268,8 +268,10 @@ function Test-PlPolicyKeyJudged {
         PERS-POLICY reads HKLM\SOFTWARE\Policies and HKCU\SOFTWARE\Policies, and each rule names the key a
         program reads its policy from by the start of its pattern, from \Policies on (Get-PlRegexLiteralPrefix).
         A key that could not be read can hide a value a rule judges only when it is that key, lies below it, or
-        lies above it (1.24.1). A path outside the two roots, or a rule whose pattern does not start with
-        \Policies\, counts as judged.
+        lies above it (1.24.1). A rule whose pattern ends with that key says nothing of the keys below it: Defender
+        denies administrators its key Policy Manager, where Intune writes, while the policies of the baseline are
+        set and for some minutes after, and a scan in that time ended in an error for it (1.34.0). A path outside
+        the two roots, or a rule whose pattern does not start with \Policies\, counts as judged.
     .PARAMETER Path
         Registry key path, as the policy walk read it.
     #>
@@ -280,9 +282,14 @@ function Test-PlPolicyKeyJudged {
     }
     if (-not $rel -or ($rel.Length -gt 9 -and -not $rel.StartsWith('\policies\', [StringComparison]::Ordinal))) { return $true }
     foreach ($p in @((Get-PlRules).policyWeak)) {
-        $lit = Get-PlRegexLiteralPrefix -Pattern ([string]$p.keyRe)
+        $re = [string]$p.keyRe
+        $lit = Get-PlRegexLiteralPrefix -Pattern $re
         if (-not $lit.StartsWith('\policies\', [StringComparison]::Ordinal)) { return $true }
-        if ($rel.StartsWith($lit, [StringComparison]::Ordinal) -or $lit.StartsWith($rel + '\', [StringComparison]::Ordinal)) { return $true }
+        if ($lit.StartsWith($rel + '\', [StringComparison]::Ordinal)) { return $true }
+        if (-not $rel.StartsWith($lit, [StringComparison]::Ordinal)) { continue }
+        # Nothing but the end of the text after the literal part: another character in its place becomes a part of it.
+        $one = ($re.EndsWith('$', [StringComparison]::Ordinal) -and (Get-PlRegexLiteralPrefix -Pattern ($re.Substring(0, $re.Length - 1) + '#')) -ceq ($lit + '#'))
+        if (-not $one -or $rel -ceq $lit) { return $true }
     }
     return $false
 }
@@ -454,7 +461,7 @@ function Get-PlExecutablePath {
         if ($q -match '^[A-Za-z]:\\(?:.*\\)?[^\\.]+$' -and -not (Test-PlOnDisk -Path $q) -and (Test-PlOnDisk -Path ($q + '.exe'))) { $q += '.exe' }
         return $q
     }
-    $m = [regex]::Match($c, '^(.*?\.(?:exe|com|dll|sys|bat|cmd|ps1|vbs|js|scr|cpl|ocx|msc|hta))(?=[\s,]|$)', [System.Text.RegularExpressions.RegexOptions]::IgnoreCase)
+    $m = [regex]::Match($c, '^(.*?\.(?:exe|com|dll|sys|bat|cmd|ps1|vbs|vbe|js|jse|wsf|pif|scr|cpl|ocx|msc|hta))(?=[\s,]|$)', [System.Text.RegularExpressions.RegexOptions]::IgnoreCase)
     $found = ''
     if ($m.Success) { $found = $m.Groups[1].Value }
     if (-not $found -or $found -match '\s') {
@@ -563,7 +570,7 @@ $script:PlDllLoaders = @('rundll32.exe', 'regsvr32.exe', 'installutil.exe', 'reg
 # How a path starts on a command line, and the extensions of what can run. The letter before a colon and a slash
 # must stand alone: the s:/ of https://host is no drive.
 $script:PlPathStart = '(?:[a-z]:\\|(?<![a-z])[a-z]:/|\\\\)'
-$script:PlPayloadExt = 'dll|exe|com|pif|cpl|ocx|scr|sys|js|jse|vbs|vbe|wsf|wsh|wsc|hta|ps1|psm1|bat|cmd|sct|xsl|inf|msi|msp|msc|lnk|jar'
+$script:PlPayloadExt = 'dll|exe|com|pif|cpl|ocx|scr|sys|js|jse|vbs|vbe|wsf|wsh|wsc|hta|ps1|psm1|bat|cmd|sct|xsl|inf|msi|msp|msc|lnk|jar|py|pyw|mjs|cjs|ahk|au3|pl|rb|php'
 # A path is at most 1,024 characters here. With an unbounded [^...]+ every "c:\" or "\\" in a long run without
 # spaces started a scan to the end of the text, so the time grew with the square of its length.
 # In quotes the path may hold blanks, but not a blank and then what starts another argument: that is a command
@@ -884,7 +891,9 @@ function Test-PlForeignSigner {
             }
             finally { $chain.Reset() }
         }
-        $known[$Certificate] = $foreign
+        # A file signed in a catalog says nothing about the certificates between the two, and the next file of the same
+        # signer can hold them: only an answer that had them is kept.
+        if ($reached -or $extra.Count -gt 0) { $known[$Certificate] = $foreign }
     }
     catch { Write-PlLog ('The signer of {0} could not be followed to its root: {1}' -f $Path, $_.Exception.Message) }
     return $foreign
@@ -1849,6 +1858,8 @@ function Get-PlInvProcesses {
         $it.ProcessId = $procId
         if ($owners.ContainsKey($procId)) { $it.User = $owners[$procId] }
         $parent = $byPid[[int]$p.ParentProcessId]
+        # Windows gives the number of a process that ended to a new one: a parent that started later is not the parent.
+        if ($null -ne $parent -and $null -ne $parent.CreationDate -and $null -ne $p.CreationDate -and [datetime]$parent.CreationDate -gt [datetime]$p.CreationDate) { $parent = $null }
         $pname = ''
         if ($null -ne $parent) { $pname = [string]$parent.Name }
         $it.Detail = ('Parent: {0} (PID {1}); started {2}' -f $pname, $p.ParentProcessId, $p.CreationDate)
@@ -1980,6 +1991,10 @@ function Get-PlServiceDll {
     <#
     .SYNOPSIS
         Returns the ServiceDll of an svchost service.
+    .DESCRIPTION
+        The copy of a per-user service that Windows makes for each signed-in user (CDPUserSvc_532aa, bit 0x80 of the
+        type) has no Parameters key: the service host reads the DLL from the service it was made from. Until 1.34.0
+        the copy was judged by the service host alone, so another DLL there was no finding.
     .PARAMETER Name
         Service name.
     #>
@@ -1988,20 +2003,50 @@ function Get-PlServiceDll {
         $v = Get-PlRegValue -Path $k -Name 'ServiceDll'
         if ($v) { return (Expand-PlEnv ([string]$v)) }
     }
+    if ($Name -match '^(.+)_[0-9a-fA-F]{4,8}$') {
+        $of = $Matches[1]
+        $type = Get-PlRegValue -Path "HKLM\SYSTEM\CurrentControlSet\Services\$Name" -Name 'Type'
+        if ($type -is [int] -and ($type -band 0x80) -ne 0) { return (Get-PlServiceDll -Name $of) }
+    }
     return ''
+}
+
+function Get-PlServiceAccountNames {
+    <#
+    .SYNOPSIS
+        Returns what this Windows calls LocalSystem, Local Service and Network Service: with and without the
+        authority in front, in its own language.
+    #>
+    if ($null -eq $script:PlServiceAccountNames) {
+        $names = [System.Collections.Generic.List[string]]::new()
+        foreach ($sid in @('S-1-5-18', 'S-1-5-19', 'S-1-5-20')) {
+            try {
+                $account = [string](New-Object System.Security.Principal.SecurityIdentifier($sid)).Translate([System.Security.Principal.NTAccount]).Value
+                $names.Add($account)
+                $names.Add(($account -split '\\')[-1])
+            }
+            catch { Write-PlLog ('The name of {0} could not be read: {1}' -f $sid, $_.Exception.Message) }
+        }
+        $script:PlServiceAccountNames = $names.ToArray()
+    }
+    return $script:PlServiceAccountNames
 }
 
 function Test-PlPrivilegedAccount {
     <#
     .SYNOPSIS
         Returns $true for accounts that run with high privileges (LocalSystem and similar).
+    .DESCRIPTION
+        Services name them in English. The task cmdlets translate the account to the language of Windows, so on a
+        German one the tasks of "LOKALER DIENST" were passed over (1.34.0).
     .PARAMETER Account
         Account name the service or task runs as.
     #>
     param([string]$Account)
     $a = ([string]$Account).Trim()
     if (-not $a) { return $true }
-    return ($a -match '^(?i)(?:LocalSystem|NT AUTHORITY\\SYSTEM|SYSTEM|S-1-5-18|NT AUTHORITY\\LocalService|NT AUTHORITY\\NetworkService|LOCAL SERVICE|NETWORK SERVICE|S-1-5-19|S-1-5-20)$')
+    if ($a -match '^(?i)(?:LocalSystem|NT AUTHORITY\\SYSTEM|SYSTEM|S-1-5-18|NT AUTHORITY\\LocalService|NT AUTHORITY\\NetworkService|LOCAL SERVICE|NETWORK SERVICE|S-1-5-19|S-1-5-20)$') { return $true }
+    return (Test-PlExactIn -Text $a -List @(Get-PlServiceAccountNames) -IgnoreCase)
 }
 
 function Add-PlWritableChecks {
@@ -2038,6 +2083,15 @@ function Add-PlWritableChecks {
         if (-not (Test-PlOnDisk -Path $Exe)) { $sev = 'High' }
         Set-PlInvMinSeverity $Item $sev ($What + ' folder is writable by standard users (binary replacement / DLL planting): ' + $dir)
         Add-PlFinding $Item $CheckId
+    }
+    elseif ($dir -and -not (Test-PlOnDisk -Path $dir -Container) -and -not (Test-PlOnDisk -Path $Exe) -and -not (Test-PlNetworkPath -Path $dir)) {
+        # A folder that is gone and that anyone can make again, with a program of the right name in it (1.34.0).
+        # Without -Directory the test counts the right to create folders too.
+        $up = Get-PlNearestFolder -Path $dir
+        if ($up -and (Test-PlUserWritable -Path $up -CheckIds @($CheckId))) {
+            Set-PlInvMinSeverity $Item 'High' ($What + ' folder does not exist, and standard users can create it in ' + $up + ' with a program of their own: ' + $dir)
+            Add-PlFinding $Item $CheckId
+        }
     }
 }
 
@@ -2118,6 +2172,7 @@ function Get-PlInvServices {
             if ($dll) { $path = $dll; $hosted = ' (svchost-hosted ' + $dll + ')' }
         }
         elseif ([string]::Equals((Get-PlLeafName -Path $exe), 'svchost.exe', [StringComparison]::OrdinalIgnoreCase)) { $lookalike = $true }
+        if (-not $image) { Add-PlInvError -CheckIds @('PERS-SERVICES', 'PRIV-SVCACL', 'PRIV-UNQUOTED') -Message ('Windows does not say which program the service {0} runs.' -f $name) }
         $it = New-PlInvItem -Kind 'Service' -Name ('{0} ({1})' -f $s.DisplayName, $name) -Path $path -Command $image -Location ('HKLM\SYSTEM\CurrentControlSet\Services\' + $name)
         $it.State = ('{0} / {1}' -f (ConvertTo-PlStartType -Service $s), $s.State)
         $it.User = [string]$s.StartName
@@ -2129,7 +2184,7 @@ function Get-PlInvServices {
         if ($active -and (Test-PlUnquotedPath -ImagePath $image)) {
             $parts = $exe.Split('\')
             $writable = ''
-            for ($k = 1; $k -lt $parts.Count - 1; $k++) {
+            for ($k = 1; $k -lt $parts.Count; $k++) {
                 $prefix = ($parts[0..($k - 1)] -join '\') + '\'
                 if ($parts[$k].Contains(' ') -and (Test-PlOnDisk -Path $prefix -Container) -and (Test-PlUserWritable -Path $prefix -Directory -CheckIds @('PRIV-UNQUOTED'))) { $writable = $prefix; break }
             }
@@ -2377,7 +2432,7 @@ function Get-PlInvDrivers {
             Set-PlInvMinSeverity $it 'Low' ('Unused old copy of a Windows driver; the driver store holds a copy Windows signed: ' + $copy)
         }
         elseif ($it.Origin -in @('Unsigned', 'Untrusted', 'Invalid')) { Set-PlInvMinSeverity $it 'High' 'Kernel driver without a valid signature'; Add-PlFinding $it 'PERS-DRIVERS' }
-        elseif ($it.PathClass -notin @('System', 'Windows', 'ProgramFiles') -and $it.Origin -ne 'Missing') { Set-PlInvMinSeverity $it 'Medium' 'Driver loaded from an unusual location'; Add-PlFinding $it 'PERS-DRIVERS' }
+        elseif ($it.PathClass -notin @('System', 'Windows', 'ProgramFiles') -and $it.Origin -ne 'Missing' -and -not ($it.Origin -eq 'Windows' -and (Test-PlWindowsPlace -Path $path -Class ([string]$it.PathClass)))) { Set-PlInvMinSeverity $it 'Medium' 'Driver loaded from an unusual location'; Add-PlFinding $it 'PERS-DRIVERS' }
         if ($null -ne $vuln) {
             if ($vuln.Malicious) { Set-PlInvMinSeverity $it 'Critical' ('LOLDrivers lists this driver as malicious (' + $vuln.Name + ')') }
             elseif ($running) { Set-PlInvMinSeverity $it 'High' ('A driver known to be vulnerable is loaded (LOLDrivers: ' + $vuln.Name + ')') }
@@ -2709,10 +2764,250 @@ function Get-PlStartupApproved {
     return $off
 }
 
+function Get-PlShortcutIdPath {
+    <#
+    .SYNOPSIS
+        Returns the path that the item list of a shortcut spells, or '' when it does not begin at a drive.
+    .DESCRIPTION
+        Windows finds the target of a shortcut by this list: one item for This PC, one for the drive, and one for each
+        folder and the file, with the long name in an extension block (0xBEEF0004) at the end of the item.
+    .PARAMETER Bytes
+        The bytes of the shortcut.
+    .PARAMETER Start
+        Where the list begins, after its size.
+    .PARAMETER End
+        Where it ends.
+    #>
+    param([byte[]]$Bytes, [int]$Start, [int]$End)
+    $path = ''
+    # Where the long name begins in the extension block, by the version of the block.
+    $nameAt = @{ 3 = 20; 7 = 38; 8 = 42; 9 = 46 }
+    $p = $Start
+    while ($p + 3 -le $End) {
+        $size = [int][BitConverter]::ToUInt16($Bytes, $p)
+        if ($size -lt 3 -or $p + $size -gt $End) { break }
+        $type = $Bytes[$p + 2] -band 0x70
+        if ($type -eq 0x20) {
+            $drive = [System.Text.Encoding]::ASCII.GetString($Bytes, $p + 3, [Math]::Min(3, $size - 3))
+            if ($drive -notmatch '^[A-Za-z]:\\$') { return '' }
+            $path = $drive
+        }
+        elseif ($type -eq 0x30) {
+            if (-not $path) { return '' }
+            $name = ''
+            $x = $p + [int][BitConverter]::ToUInt16($Bytes, $p + $size - 2)
+            if ($x -gt $p + 3 -and $x + 20 -le $p + $size -and [BitConverter]::ToUInt32($Bytes, $x + 4) -eq 3203334148) {
+                $v = [int][BitConverter]::ToUInt16($Bytes, $x + 2)
+                $at = $nameAt[[Math]::Min($v, 9)]
+                if ($null -ne $at -and $x + $at -lt $p + $size) { $name = [System.Text.Encoding]::Unicode.GetString($Bytes, $x + $at, $p + $size - $x - $at).Split([char]0)[0] }
+            }
+            if (-not $name -and $size -gt 16) {
+                # An old shortcut has only the name at the start of the item, in Unicode when bit 2 of the type is set.
+                $enc = [System.Text.Encoding]::GetEncoding(0)
+                if ($Bytes[$p + 2] -band 4) { $enc = [System.Text.Encoding]::Unicode }
+                $name = $enc.GetString($Bytes, $p + 14, $size - 14).Split([char]0)[0]
+            }
+            if (-not $name -or $name -match '[\\/:]') { return '' }
+            $path = $path.TrimEnd('\') + '\' + $name
+        }
+        elseif ($path -or $Bytes[$p + 2] -ne 0x1F) { return '' }
+        $p += $size
+    }
+    return $path
+}
+
+function Get-PlShortcutInfoPath {
+    <#
+    .SYNOPSIS
+        Returns the path that the LinkInfo part of a shortcut holds: a file of this PC, or one on a share.
+    .PARAMETER Bytes
+        The bytes of the shortcut.
+    .PARAMETER Start
+        Where the part begins.
+    .PARAMETER End
+        Where it ends.
+    #>
+    param([byte[]]$Bytes, [int]$Start, [int]$End)
+    $ansi = [System.Text.Encoding]::GetEncoding(0)
+    # The text at an offset that is written at a place of the part, up to its NUL; '' when there is none.
+    $read = {
+        param([int]$PartStart, [int]$Place, [bool]$Unicode)
+        $at = $PartStart + [long][BitConverter]::ToUInt32($Bytes, $PartStart + $Place)
+        if ($at -le $PartStart -or $at -ge $End) { return '' }
+        $enc = $ansi
+        if ($Unicode) { $enc = [System.Text.Encoding]::Unicode }
+        return $enc.GetString($Bytes, [int]$at, $End - [int]$at).Split([char]0)[0]
+    }
+    if ($End - $Start -lt 28) { return '' }
+    $wide = ([BitConverter]::ToUInt32($Bytes, $Start + 4) -ge 36 -and $End - $Start -ge 36)
+    $flags = [BitConverter]::ToUInt32($Bytes, $Start + 8)
+    $rest = ''
+    if ($wide) { $rest = & $read $Start 32 $true }
+    if (-not $rest) { $rest = & $read $Start 24 $false }
+    if ($flags -band 1) {
+        $base = ''
+        if ($wide) { $base = & $read $Start 28 $true }
+        if (-not $base) { $base = & $read $Start 16 $false }
+        return ($base + $rest)
+    }
+    if ($flags -band 2) {
+        $net = $Start + [long][BitConverter]::ToUInt32($Bytes, $Start + 20)
+        if ($net -le $Start -or $net + 28 -gt $End) { return '' }
+        $net = [int]$net
+        $share = ''
+        if ([BitConverter]::ToUInt32($Bytes, $net + 8) -gt 20) { $share = & $read $net 20 $true }
+        if (-not $share) { $share = & $read $net 8 $false }
+        if ($share) { return ($share.TrimEnd('\') + '\' + $rest).TrimEnd('\') }
+    }
+    return ''
+}
+
+function Get-PlShortcutTarget {
+    <#
+    .SYNOPSIS
+        Reads what a shortcut starts: Target, Arguments, App (the app id of a Store app), Padded and Unread.
+    .DESCRIPTION
+        From the bytes of the file, by the format Microsoft documents (MS-SHLLINK), and not through WScript.Shell or
+        the shell of Explorer (1.34.0). The first reads in the ANSI code page of Windows, so other letters came back as
+        question marks or as another letter, and at most 1,023 characters of the arguments, so a command behind a
+        thousand blanks was not seen. The second follows a folder that is itself a shortcut, to a server too.
+        Nothing is opened but the file. A shortcut can hold its target up to three times: with variables, as the item
+        list, and as LinkInfo. Windows tries them in this order, so the first that is there is taken; one on another
+        computer is not asked for, and counts as there.
+        Padded: a run of 200 or more blanks in the arguments, which keeps what follows out of the Properties window
+        (ATT&CK T1027.012). It comes back as one blank. Unread: the file is no shortcut Windows would open, or it has
+        arguments for a target that could not be worked out.
+    .PARAMETER Path
+        The .lnk file.
+    #>
+    param([string]$Path)
+    $res = [pscustomobject]@{ Target = ''; Arguments = ''; App = ''; Padded = $false; Unread = $false }
+    $fs = $null
+    try {
+        $fs = New-Object System.IO.FileStream($Path, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, ([System.IO.FileShare]::ReadWrite -bor [System.IO.FileShare]::Delete))
+        # Everything read here is at the start; a longer file has something else behind it.
+        $b = New-Object byte[] ([int][Math]::Min([long]1048576, $fs.Length))
+        $got = 0
+        while ($got -lt $b.Length) { $n = $fs.Read($b, $got, $b.Length - $got); if ($n -le 0) { break }; $got += $n }
+        if ($got -lt 76 -or [BitConverter]::ToUInt32($b, 0) -ne 76 -or [BitConverter]::ToString($b, 4, 16) -ne '01-14-02-00-00-00-00-00-C0-00-00-00-00-00-00-46') { throw 'It is not a shortcut.' }
+        $flags = [BitConverter]::ToUInt32($b, 20)
+        $p = 76
+        $byItems = ''; $byInfo = ''; $byText = ''
+        if ($flags -band 1) {
+            $end = $p + 2 + [int][BitConverter]::ToUInt16($b, $p)
+            if ($end -gt $got) { throw 'Its item list is cut off.' }
+            $byItems = Get-PlShortcutIdPath -Bytes $b -Start ($p + 2) -End $end
+            # The folder of all apps: the item below it names the app.
+            if (-not $byItems -and $end -gt $p + 22 -and [BitConverter]::ToString($b, $p + 6, 16) -eq '9B-D4-34-42-45-02-F3-4D-B7-80-38-93-94-34-56-E1') { $res.App = Get-PlShortcutApp -Bytes $b -Start ($p + 22) -End $end }
+            $p = $end
+        }
+        if ($flags -band 2) {
+            $end = $p + [long][BitConverter]::ToUInt32($b, $p)
+            if ($end -le $p -or $end -gt $got) { throw 'Its LinkInfo part is cut off.' }
+            if (-not ($flags -band 256)) { $byInfo = Get-PlShortcutInfoPath -Bytes $b -Start $p -End ([int]$end) }
+            $p = [int]$end
+        }
+        # Name, relative path, working folder, arguments and icon: a number of characters, and the characters.
+        foreach ($bit in @(4, 8, 16, 32, 64)) {
+            if (-not ($flags -band $bit)) { continue }
+            $chars = [int][BitConverter]::ToUInt16($b, $p)
+            $p += 2
+            $enc = [System.Text.Encoding]::GetEncoding(0)
+            $len = $chars
+            if ($flags -band 128) { $enc = [System.Text.Encoding]::Unicode; $len = 2 * $chars }
+            if ($p + $len -gt $got) { throw 'One of its texts is cut off.' }
+            if ($bit -eq 32) { $res.Arguments = $enc.GetString($b, $p, $len).Split([char]0)[0] }
+            $p += $len
+        }
+        # The blocks after them: 0xA0000001 holds the target with variables, 260 bytes and then 260 characters.
+        while ($p + 8 -le $got) {
+            $size = [long][BitConverter]::ToUInt32($b, $p)
+            if ($size -lt 8 -or $p + $size -gt $got) { break }
+            if ([BitConverter]::ToUInt32($b, $p + 4) -eq 2684354561 -and $size -ge 788) {
+                $byText = [System.Text.Encoding]::Unicode.GetString($b, $p + 268, 520).Split([char]0)[0]
+                if (-not $byText) { $byText = [System.Text.Encoding]::GetEncoding(0).GetString($b, $p + 8, 260).Split([char]0)[0] }
+            }
+            $p += [int]$size
+        }
+        $all = @(@((Expand-PlEnv $byText), $byItems, $byInfo) | Where-Object { $_ })
+        if ($all.Count -gt 0) { $res.Target = [string]$all[0] }
+        if ($all.Count -gt 1) {
+            foreach ($t in $all) { if ((Test-PlNetworkPath -Path $t) -or (Test-PlOnDisk -Path $t) -or (Test-PlOnDisk -Path $t -Container)) { $res.Target = [string]$t; break } }
+        }
+        $res.Padded = ($res.Arguments -match '\s{200}\s*\S')
+        if ($res.Padded) { $res.Arguments = [regex]::Replace($res.Arguments, '\s{200,}', ' ') }
+        $res.Arguments = $res.Arguments.Trim()
+        $res.Unread = [bool]($res.Arguments -and -not $res.Target -and -not $res.App)
+    }
+    catch {
+        $res.Unread = $true
+        Write-PlLog ('Shortcut not read: {0}: {1}' -f $Path, $_.Exception.GetBaseException().Message)
+    }
+    finally { if ($null -ne $fs) { $fs.Dispose() } }
+    return $res
+}
+
+function Get-PlShortcutApp {
+    <#
+    .SYNOPSIS
+        Returns the app id (package family, !, app) that the item list of a shortcut to a Store app holds, or ''.
+    .DESCRIPTION
+        Only of a package that is installed: any program can choose an id of this shape for itself, and passing over
+        its shortcut would leave it unrated.
+    .PARAMETER Bytes
+        The bytes of the shortcut.
+    .PARAMETER Start
+        Where to look.
+    .PARAMETER End
+        Where to stop.
+    #>
+    param([byte[]]$Bytes, [int]$Start, [int]$End)
+    # The text can begin at an even or an odd byte.
+    foreach ($from in @($Start, ($Start + 1))) {
+        if ($from -ge $End) { continue }
+        $m = [regex]::Match([System.Text.Encoding]::Unicode.GetString($Bytes, $from, $End - $from), '(?<![\w.\-])([A-Za-z0-9.\-]{3,50})_([0-9a-z]{13})![A-Za-z][A-Za-z0-9.]{0,63}(?![\w.\-])')
+        if (-not $m.Success) { continue }
+        $repo = 'HKLM\SOFTWARE\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\PackageRepository\Packages'
+        $like = '^' + [regex]::Escape($m.Groups[1].Value) + '_[^\\]*_' + [regex]::Escape($m.Groups[2].Value) + '$'
+        foreach ($n in @(Get-PlRegSubKeyNames -Path $repo)) { if ([string]$n -match $like) { return $m.Value } }
+    }
+    return ''
+}
+
+# Why a shortcut with Padded is High.
+$script:PlPaddedReason = 'The shortcut hides its command behind hundreds of blanks, where the Properties window does not show it'
+
+function Get-PlStoreStartupTasks {
+    <#
+    .SYNOPSIS
+        Lists the startup tasks of Store apps: the entries of Settings, Apps, Startup that no Run key holds.
+    .DESCRIPTION
+        Windows keeps one key for each task under the packages of the user (AppModel\SystemAppData), with its state
+        in the value State: 0 off, 1 switched off by the user, 2 on, 3 off by policy, 4 on by policy. Only a package
+        that is installed can have one, so they are listed without a finding (1.34.0).
+    #>
+    $root = 'HKCU\Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\SystemAppData'
+    $says = @{ 0 = 'Disabled'; 1 = 'Disabled (Startup apps)'; 2 = 'Enabled'; 3 = 'Disabled by policy'; 4 = 'Enabled by policy' }
+    foreach ($family in @(Get-PlRegSubKeyNames -Path $root)) {
+        foreach ($task in @(Get-PlRegSubKeyNames -Path ($root + '\' + $family))) {
+            $key = $root + '\' + $family + '\' + $task
+            $state = Get-PlRegValue -Path $key -Name 'State'
+            if ($state -isnot [int]) { continue }
+            $it = New-PlInvItem -Kind 'Autorun' -Name ('{0} ({1})' -f ([string]$family).Split('_')[0], $task) -Location $key
+            $it.State = 'State ' + $state
+            if ($says.ContainsKey($state)) { $it.State = $says[$state] }
+            $it.Detail = 'A Store app starts this task when the user signs in. Switch it in Settings, Apps, Startup.'
+            $it.NonDefault = -not ([string]$family -match '_(?:8wekyb3d8bbwe|cw5n1h2txyewy)$')
+            [void](Complete-PlInvItem $it)
+            $it
+        }
+    }
+}
+
 function Get-PlInvAutoruns {
     <#
     .SYNOPSIS
-        Lists Run and RunOnce entries and Startup folder items.
+        Lists Run and RunOnce entries, Startup folder items and the startup tasks of Store apps.
     #>
     $off = Get-PlStartupApproved
     $keys = @(
@@ -2746,8 +3041,8 @@ function Get-PlInvAutoruns {
             $it
         }
     }
+    Get-PlStoreStartupTasks
     # Startup folders: all users, and the console user (via that user's Shell Folders key)
-    $shell = $null
     $common = ([string][Environment]::GetFolderPath('CommonStartup')).TrimEnd('\')
     $mine = ([string](Get-PlUserFolder -Name Startup)).TrimEnd('\')
     [void](Test-PlFolderAway -Path $mine -CheckIds @('PERS-RUNKEYS'))
@@ -2758,14 +3053,14 @@ function Get-PlInvAutoruns {
         foreach ($file in @(Get-ChildItem -LiteralPath $f -File -Force -ErrorAction SilentlyContinue)) {
             if ([string]::Equals([string]$file.Name, 'desktop.ini', [StringComparison]::OrdinalIgnoreCase)) { continue }
             $exe = $file.FullName; $cmd = $file.FullName
+            $padded = $false
             $ext = ([string]$file.Extension).ToLowerInvariant()
             if ([string]::Equals($ext, '.lnk', [StringComparison]::Ordinal)) {
-                try {
-                    if ($null -eq $shell) { $shell = New-Object -ComObject WScript.Shell }
-                    $lnk = $shell.CreateShortcut($file.FullName)
-                    if ($lnk.TargetPath) { $exe = [string]$lnk.TargetPath; $cmd = ('"' + $lnk.TargetPath + '" ' + $lnk.Arguments).Trim() }
-                }
-                catch { }
+                $lnk = Get-PlShortcutTarget -Path $file.FullName
+                $padded = [bool]$lnk.Padded
+                if ($lnk.Target) { $exe = [string]$lnk.Target; $cmd = ('"' + $lnk.Target + '" ' + $lnk.Arguments).Trim() }
+                elseif ($lnk.App) { $exe = ''; $cmd = ('shell:AppsFolder\' + $lnk.App + ' ' + $lnk.Arguments).Trim() }
+                elseif ($lnk.Unread) { Add-PlInvNote -CheckIds @('PERS-RUNKEYS') -Message ('What the shortcut {0} starts could not be read; the shortcut itself was rated.' -f $file.FullName) }
             }
             $it = New-PlInvItem -Kind 'Autorun' -Name $file.Name -Path $exe -Command $cmd -Location $f
             $it.State = 'Startup folder'
@@ -2773,6 +3068,7 @@ function Get-PlInvAutoruns {
             if ($disabled) { $it.State = 'Startup folder, disabled (Startup apps)' }
             Measure-PlInvItem -Item $it -Persistence
             if (-not (Test-PlExactIn -Text $ext -List @('.lnk', '.url'))) { Add-PlReason $it 10 'File placed directly in a Startup folder' }
+            if ($padded) { Set-PlInvMinSeverity $it 'High' $script:PlPaddedReason }
             $it.NonDefault = $true
             if (-not $disabled -and $it.Score -ge 15) { Add-PlFinding $it 'PERS-RUNKEYS' }
             $why = Get-PlStartupFileRefusal -Path ([string]$file.FullName)
@@ -2919,7 +3215,7 @@ function Resolve-PlWatchedTarget {
     }
     $path = ''
     if ($kind -eq 'cmd') { $path = Resolve-PlBarePath (Get-PlExecutablePath -Command $program) -Wow:$wow }
-    elseif ($kind -eq 'dll') { $path = Resolve-PlBarePath (([string](Expand-PlEnv $program)).Trim().Trim('"')) -Wow:$wow }
+    elseif ($kind -eq 'dll') { $path = Resolve-PlBarePath (ConvertTo-PlPlainPath -Path (([string](Expand-PlEnv $program)).Trim().Trim('"'))) -Wow:$wow }
     elseif ($kind -eq 'path') { $path = $expanded.Trim('"') }
     elseif ($kind -eq 'clsid') {
         $clsid = Resolve-PlClassId -Text $text
@@ -3826,7 +4122,9 @@ function Get-PlInvPersistence {
         $wk = $base + '\Windows'
         $ai = Read-PlRegState -Path $wk -Name 'AppInit_DLLs'
         if ($ai.Exists -and ([string]$ai.Data).Trim()) {
-            $load = [int](Get-PlRegValue -Path $wk -Name 'LoadAppInit_DLLs' -Default 0)
+            # Not a number: no cast, which ended this whole part of the inventory (1.34.0). Windows then loads nothing.
+            $load = (Get-PlRegValue -Path $wk -Name 'LoadAppInit_DLLs' -Default 0) -as [int]
+            if ($null -eq $load) { $load = 0 }
             $first = (([string]$ai.Data) -split '[,\s]+' | Where-Object { $_ } | Select-Object -First 1)
             $it = New-PlInvItem -Kind 'Persistence' -Name 'AppInit_DLLs' -Path (Resolve-PlBarePath ([string]$first)) -Command ([string]$ai.Data) -Location $wk
             Measure-PlInvItem -Item $it
@@ -3897,7 +4195,8 @@ function Get-PlInvPersistence {
     $script:Pl.ReadFor = @('PERS-PRINT', 'RA-RMM')
     $printSpecs = @(
         @{ K = 'HKLM\SYSTEM\CurrentControlSet\Control\Print\Monitors'; N = 'Driver'; D = $sys; L = 'Print monitor' },
-        @{ K = 'HKLM\SYSTEM\CurrentControlSet\Control\Print\Environments\Windows x64\Print Processors'; N = 'Driver'; D = (Join-Path $sys 'spool\prtprocs\x64'); L = 'Print processor' }
+        @{ K = 'HKLM\SYSTEM\CurrentControlSet\Control\Print\Environments\Windows x64\Print Processors'; N = 'Driver'; D = (Join-Path $sys 'spool\prtprocs\x64'); L = 'Print processor' },
+        @{ K = 'HKLM\SYSTEM\CurrentControlSet\Control\Print\Environments\Windows ARM64\Print Processors'; N = 'Driver'; D = (Join-Path $sys 'spool\prtprocs\arm64'); L = 'Print processor' }
     )
     foreach ($ps in $printSpecs) {
         foreach ($sub in @(Get-PlRegSubKeyNames -Path $ps.K)) {
@@ -4254,6 +4553,44 @@ function Test-PlStockFwRule {
     return (@('System', 'Windows') -contains (Get-PlPathClass -Path $Program))
 }
 
+function Get-PlFwRuleText {
+    <#
+    .SYNOPSIS
+        Reads protocol, local ports and remote addresses of the local firewall rules from the registry, by rule name,
+        in the words of the firewall cmdlets.
+    .DESCRIPTION
+        Each rule is a value "v2.33|Action=Allow|Active=TRUE|Dir=In|Protocol=6|LPort=80|RA4=LocalSubnet|...", where a
+        field that is missing means any. An ICMP rule has no ports; the cmdlets say RPC there, and so does this, since
+        "Any" would read as open on every port. A rule with a field Palisade does not know for ports or addresses is
+        left out, and is read by the cmdlets.
+    #>
+    $t = New-PlMap
+    $protos = @{ '1' = 'ICMPv4'; '6' = 'TCP'; '17' = 'UDP'; '58' = 'ICMPv6' }
+    $words = @{ 'RPC-EPMap' = 'RPCEPMap'; 'IPTLSIn' = 'IPHTTPSIn'; 'IPHTTPSIn' = 'IPHTTPSIn'; 'Ply2Disc' = 'PlayToDiscovery' }
+    foreach ($v in @(Get-PlRegValues -Path 'HKLM\SYSTEM\CurrentControlSet\Services\SharedAccess\Parameters\FirewallPolicy\FirewallRules')) {
+        $text = [string]$v.Data
+        if (-not $text.StartsWith('v2.', [StringComparison]::OrdinalIgnoreCase)) { continue }
+        $proto = 'Any'
+        $lp = [System.Collections.Generic.List[string]]::new()
+        $ra = [System.Collections.Generic.List[string]]::new()
+        $odd = $false
+        foreach ($part in $text.Split('|')) {
+            $cut = $part.IndexOf('=', [StringComparison]::Ordinal)
+            if ($cut -lt 1) { continue }
+            $n = $part.Substring(0, $cut); $d = $part.Substring($cut + 1)
+            if ($n -eq 'Protocol') { $proto = $d; if ($protos.ContainsKey($d)) { $proto = $protos[$d] } }
+            elseif ($n -match '^LPort(?:2_\d+)?$') { if ($words.ContainsKey($d)) { $d = $words[$d] }; if (-not $lp.Contains($d)) { $lp.Add($d) } }
+            elseif ($n -match '^RA(?:4|6|42|62)$') { if (-not $ra.Contains($d)) { $ra.Add($d) } }
+            elseif ($n -match '^(?:LPort|RA\d)') { $odd = $true }
+        }
+        if ($odd) { continue }
+        if ($lp.Count -eq 0) { if ($proto -like 'ICMP*') { $lp.Add('RPC') } else { $lp.Add('Any') } }
+        if ($ra.Count -eq 0) { $ra.Add('Any') }
+        $t[[string]$v.Name] = [pscustomobject]@{ Protocol = $proto; LocalPort = $lp.ToArray(); RemoteAddress = $ra.ToArray() }
+    }
+    return $t
+}
+
 function Get-PlInvNetwork {
     <#
     .SYNOPSIS
@@ -4352,6 +4689,10 @@ function Get-PlInvNetwork {
         try { foreach ($f in @(Get-NetFirewallPortFilter -All -ErrorAction Stop)) { $ports[[string]$f.InstanceID] = $f } } catch { Write-PlLog ('Firewall port filters not read at once: ' + $_.Exception.Message) 'Warn' }
         try { foreach ($f in @(Get-NetFirewallAddressFilter -All -ErrorAction Stop)) { $addrs[[string]$f.InstanceID] = $f } } catch { Write-PlLog ('Firewall address filters not read at once: ' + $_.Exception.Message) 'Warn' }
         $unreadRules = 0
+        # Windows 11 refuses a standard user the ports and addresses of all rules at once and gives them rule by rule,
+        # half a second each. The same is in the registry as text (1.34.0).
+        $fromText = $null
+        if ($ports.Count -eq 0 -or $addrs.Count -eq 0) { $fromText = Get-PlFwRuleText }
         # Verify the programs of these rules in parallel before the loop scores each one.
         Invoke-PlSignaturePrefetch -Paths @(foreach ($r in $fw) {
                 $af = $apps[[string]$r.InstanceID]
@@ -4367,8 +4708,10 @@ function Get-PlInvNetwork {
             # Without its program, a rule in a group of Windows counts as one of Windows, as before.
             if ($stock -and ($null -eq $af -or (Test-PlStockFwRule -Group ([string]$r.Group) -Program (ConvertTo-PlPlainPath -Path (Expand-PlEnv ([string]$af.Program)))))) { continue }
             if ($null -eq $af) { $af = $r | Get-NetFirewallApplicationFilter -ErrorAction SilentlyContinue }
-            $pf = $ports[$id]; if ($null -eq $pf) { $pf = $r | Get-NetFirewallPortFilter -ErrorAction SilentlyContinue }
-            $xf = $addrs[$id]; if ($null -eq $xf) { $xf = $r | Get-NetFirewallAddressFilter -ErrorAction SilentlyContinue }
+            $pf = $ports[$id]; if ($null -eq $pf -and $null -ne $fromText) { $pf = $fromText[$id] }
+            if ($null -eq $pf) { $pf = $r | Get-NetFirewallPortFilter -ErrorAction SilentlyContinue }
+            $xf = $addrs[$id]; if ($null -eq $xf -and $null -ne $fromText) { $xf = $fromText[$id] }
+            if ($null -eq $xf) { $xf = $r | Get-NetFirewallAddressFilter -ErrorAction SilentlyContinue }
             # Every rule has its three filters; one that could not be read is Unknown, never Any, which would
             # count the rule as open to any program on any port.
             if ($null -eq $af -or $null -eq $pf -or $null -eq $xf) { $unreadRules++ }
@@ -4898,7 +5241,7 @@ function Get-PlInvAuditPolicy {
 # Checks whose answer without elevation is about what a standard user can see: Test-PlInventoryFinding says so
 # (Info), and since 1.24.2 a key that could not be read without elevation is named in that answer instead of
 # leaving it unanswered (Get-PlInventory). A part that failed still leaves them unanswered.
-$script:PlUserViewChecks = @('PERS-TASKS', 'RA-RMM')
+$script:PlUserViewChecks = @('PERS-TASKS', 'RA-RMM', 'PERS-MASQUERADE', 'PERS-LISTENERS')
 
 # Which checks each collector feeds: when a collector fails, these checks have no answer (they must not pass).
 # tools/pslint.py compares this table with the Add-PlFinding calls in the collectors.

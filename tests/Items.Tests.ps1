@@ -639,7 +639,7 @@ $row = New-PlResult -Check (Get-PlCheckById 'PERS-ASEP')
 Set-PlResultStatus $row 'Warn'
 $cmd = @(Get-PlRowCommands -Kind 'Check' -Row $row -IsAdmin $true -Busy $false -From 'Checks' | Where-Object { $_.Id -eq 'ShowItems' }) | Select-Object -First 1
 if ($null -eq $cmd -or -not $cmd.Enabled) { 'a finding with flagged items does not offer to show them' }
-Invoke-PlItemCommand -Command $cmd -Kind 'Check' -Row $row
+Invoke-PlItemCommand -Command $cmd -Row $row
 if ([int]$c.Tabs.SelectedIndex -ne 3) { 'the Running & persistence tab is not in front' }
 $shown = @($c.GridInv.Items)
 $sel = @($c.GridInv.SelectedItems)
@@ -654,7 +654,7 @@ $c.GridInv.UnselectAll()
 $c.TxtInvSearch.Text = ''
 $c.TxtStatus.Text = ''
 $script:Ui.Busy = $true
-Invoke-PlItemCommand -Command $cmd -Kind 'Check' -Row $row
+Invoke-PlItemCommand -Command $cmd -Row $row
 $script:Ui.Busy = $false
 if ([int]$c.Tabs.SelectedIndex -ne 3 -or @($c.GridInv.SelectedItems).Count -ne 3 -or [string]$c.TxtStatus.Text -notlike 'Showing the 3 item(s) flagged by PERS-ASEP, selected.*') { 'while a task runs, Show the flagged items did not land on them: tab ' + $c.Tabs.SelectedIndex + ', ' + @($c.GridInv.SelectedItems).Count + ' selected, status [' + $c.TxtStatus.Text + ']' }
 if ($script:Seen.Count -ne 0) { 'while a task runs, Show the flagged items opened: ' + ($script:Seen -join '; ') }
@@ -724,7 +724,7 @@ foreach ($case in @($corpus.cases)) {
         $script:Seen.Clear()
         $c.TxtStatus.Text = 'before'
         $c.Tabs.SelectedIndex = 0
-        Invoke-PlItemCommand -Command $cmd -Kind $kind -Row $case.Row
+        Invoke-PlItemCommand -Command $cmd -Row $case.Row
         $tried++
         $met[($kind + '/' + [string]$cmd.Id + '/' + [string]$cmd.Enabled)] = $true
         # Not $seen: names are not case-sensitive, and at the top of this runspace that is $script:Seen itself.
@@ -746,7 +746,7 @@ foreach ($need in @('Check/Harden/True', 'Check/Default/True', 'Check/Off/True',
 }
 # A command nothing stands behind is an error, not a click without an answer.
 $threw = $false
-try { Invoke-PlItemCommand -Command ([pscustomobject]@{ Id = 'Imagined'; Enabled = $true; Why = ''; Arg = @{} }) -Kind 'Check' -Row $null } catch { $threw = $true }
+try { Invoke-PlItemCommand -Command ([pscustomobject]@{ Id = 'Imagined'; Enabled = $true; Why = ''; Arg = @{} }) -Row $null } catch { $threw = $true }
 if (-not $threw) { 'a command without a branch ran in silence' }
 Remove-Item -LiteralPath $script:Pl.ReportDir -Recurse -Force -ErrorAction SilentlyContinue
 $script:Ui.Window.Close()
@@ -860,6 +860,7 @@ $rows = foreach ($id in @('LOG-SBL', 'NET-LLMNR', 'LOG-CMDLINE', 'ACCT-INACTIVIT
 Set-PlResultsView -Items @($rows)
 function Get-Shown { param($Grid, [string]$Field) @(@($Grid.Items) | ForEach-Object { [string]$_.$Field } | Sort-Object) -join ',' }
 # Security settings: ids separated by a comma and by a space, one of them in no check.
+$barBefore = [string]$c.TxtStatus.Text
 $c.TxtCheckSearch.Text = 'NET-LLMNR, LOG-SBL NOPE-XYZ'
 # The window has no timers until it is shown: the delayed refresh of the search box is done here.
 $script:Ui.CheckView.Refresh()
@@ -871,6 +872,23 @@ if ($st -notlike '*Ctrl+A*') { 'the status bar does not say how to select them a
 if ($st -notlike '*Nothing matches: NOPE-XYZ.') { 'the status bar does not name the id that matched nothing: ' + $st }
 $c.GridChecks.SelectAll()
 if (@($c.GridChecks.SelectedItems).Count -ne 2) { 'Ctrl+A selects ' + @($c.GridChecks.SelectedItems).Count + ' rows, not the 2 shown' }
+# Another search and then none: the bar shows again what it showed before the first (1.34.0).
+$c.TxtCheckSearch.Text = 'NET-LLMNR LOG-SBL'
+$script:Ui.CheckView.Refresh()
+Update-PlSearchStatus -Grid 'GridChecks'
+$c.TxtCheckSearch.Text = ''
+$script:Ui.CheckView.Refresh()
+Update-PlSearchStatus -Grid 'GridChecks'
+if ([string]$c.TxtStatus.Text -cne $barBefore) { 'after the search was cleared the status bar says: ' + $c.TxtStatus.Text }
+# Something reported during a search stays when the search is cleared.
+$c.TxtCheckSearch.Text = 'NET-LLMNR LOG-SBL'
+$script:Ui.CheckView.Refresh()
+Update-PlSearchStatus -Grid 'GridChecks'
+$c.TxtStatus.Text = 'something newer'
+$c.TxtCheckSearch.Text = ''
+$script:Ui.CheckView.Refresh()
+Update-PlSearchStatus -Grid 'GridChecks'
+if ([string]$c.TxtStatus.Text -cne 'something newer') { 'clearing a search took a newer message away: ' + $c.TxtStatus.Text }
 # One phrase is still one term, and says nothing in the status bar.
 $c.TxtStatus.Text = 'before'
 $c.TxtCheckSearch.Text = 'script block'
@@ -1099,6 +1117,91 @@ $g.Name = 'GridChecks'
 $g.ContextMenu = New-Object System.Windows.Controls.ContextMenu
 if (Show-PlRowMenu -Grid $g -Row $null) { 'a menu without a row' }
 if ($menus -lt 15) { 'only ' + $menus + ' menus built' }
+'done'
+'@
+        ($out -join "`n") | Should -Be 'done'
+    }
+
+    It 'keeps every window inside the screen, and holds a review back while a box is open (1.34.0)' {
+        $out = Invoke-InSta -Body @'
+function Show-PlMessage { param([string]$Text, [string]$Title = 'Palisade', [string]$Buttons = 'OK', [string]$Icon = 'Information', [string]$Default = '') return 'OK' }
+New-PlMainWindow
+$w = $script:Ui.Window
+Limit-PlWindowSize -Window $w -Width 700 -Height 420
+if ($w.Width -gt 700 -or $w.Height -gt 420 -or $w.MinWidth -gt 700 -or $w.MinHeight -gt 420) { 'on a screen of 700 x 420 the window is {0} x {1}, at least {2} x {3}' -f $w.Width, $w.Height, $w.MinWidth, $w.MinHeight }
+Limit-PlWindowSize -Window $w -Width 0 -Height 0
+if ($w.Width -ne 700) { 'a screen without a size changed the window to ' + $w.Width }
+Limit-PlWindowSize -Window $w -Width 5000 -Height 3000
+if ($w.Width -ne 700 -or $w.Height -ne 420) { 'a large screen made the window larger' }
+# The timer opens a review only when no box is open.
+$script:Shown = 0
+$script:Ui.Timer = New-Object System.Windows.Threading.DispatcherTimer
+function Show-PlReview { param($Plan) $script:Shown++ }
+$script:Ui.Busy = $false
+Add-PlBoxOpen 1
+Add-PlBoxOpen 1
+$script:Ui.PendingPlan = @{ Items = @() }
+Invoke-PlUiTick
+Add-PlBoxOpen -1
+Invoke-PlUiTick
+if ($script:Shown -ne 0 -or $null -eq $script:Ui.PendingPlan) { 'a review was opened over a box' }
+Add-PlBoxOpen -1
+Invoke-PlUiTick
+if ($script:Shown -ne 1 -or $null -ne $script:Ui.PendingPlan) { 'the review did not open after the last box was closed' }
+Add-PlBoxOpen -1
+if ([int]$script:Ui.BoxOpen -ne 0) { 'the count of open boxes fell below zero' }
+# The action of a button counts as a box while it runs, also when it ends in an error.
+$script:Ui.Actions['BtnTest'] = { $script:During = [int]$script:Ui.BoxOpen; throw 'x' }
+Invoke-PlUiAction -Name 'BtnTest'
+if ($script:During -ne 1 -or [int]$script:Ui.BoxOpen -ne 0) { 'during an action ' + $script:During + ' boxes were counted, after it ' + $script:Ui.BoxOpen }
+$script:Ui.Timer.Stop()
+$w.Close()
+'done'
+'@
+        ($out -join "`n") | Should -Be 'done'
+    }
+
+    It 'selects a row again after its list was filled again, says why nothing was ticked, and names rows and boxes for a screen reader (1.34.0)' {
+        $out = Invoke-InSta -Body @'
+function Show-PlMessage { param([string]$Text, [string]$Title = 'Palisade', [string]$Buttons = 'OK', [string]$Icon = 'Information', [string]$Default = '') return 'OK' }
+New-PlMainWindow
+$script:Pl.IsAdmin = $true
+$c = $script:Ui.C
+$g = $c.GridCats
+$g.ItemsSource = @([pscustomobject]@{ Name = 'a' }, [pscustomobject]@{ Name = 'A' }, [pscustomobject]@{ Name = 'b' })
+Select-PlRowAgain -Grid $g -Field 'Name' -Value 'A'
+if ($null -eq $g.SelectedItem -or [string]$g.SelectedItem.Name -cne 'A') { 'the row was not selected again: [' + $g.SelectedItem.Name + ']' }
+Select-PlRowAgain -Grid $g -Field 'Name' -Value 'gone'
+if ([string]$g.SelectedItem.Name -cne 'A') { 'a row that is gone changed the selection' }
+# A row of Quick hardening whose check has no result yet: a scan is running.
+$row = [pscustomobject]@{ Id = 'CRED-LSAPPL'; CheckId = 'CRED-LSAPPL'; SwitchShow = $false }
+$cb = New-Object System.Windows.Controls.CheckBox
+$cb.DataContext = $row
+$border = New-Object System.Windows.Controls.Border
+$border.Child = $cb
+$c.GridToggles.ItemsSource = @($row)
+$ev = [pscustomobject]@{ OriginalSource = $cb; Handled = $false }
+Invoke-PlSwitchClick -Grid $c.GridToggles -EventArgs $ev
+if (-not $ev.Handled -or [string]$c.TxtStatus.Text -notlike 'Not ticked:*' -or $script:Ui.Ticks.Count -ne 0) { 'a click without a result said [' + $c.TxtStatus.Text + ']' }
+# What Ctrl+C copies: a cell that a spreadsheet would run is text, and neither a tab nor a line break splits it.
+$col = $c.GridChecks.Columns[1]
+$list = New-Object 'System.Collections.Generic.List[System.Windows.Controls.DataGridClipboardCellContent]'
+foreach ($v in @('=1+1', "a`tb", "fine`r`n=1+1", 'plain', 5)) { $list.Add([System.Windows.Controls.DataGridClipboardCellContent]::new($row, $col, $v)) }
+Protect-PlCopiedRow -EventArgs ([pscustomobject]@{ ClipboardRowContent = $list })
+$got = @($list | ForEach-Object { [string]$_.Content }) -join '|'
+if ($got -cne "'=1+1|a    b|fine =1+1|plain|5") { 'copied cells: [' + $got + ']' }
+# Set-PlRowFields sets what is there and adds what is not.
+$o = [pscustomobject]@{ A = 1 }
+Set-PlRowFields -Row $o -Fields @{ A = 2; B = 3 }
+if ($o.A -ne 2 -or $o.B -ne 3 -or @($o.PSObject.Properties).Count -ne 2) { 'Set-PlRowFields left ' + ($o | Out-String) }
+# Every control a person can use has a name for a screen reader: its text, or AutomationProperties.Name.
+foreach ($n in @($c.Keys | Sort-Object)) {
+    $e = $c[$n]
+    if (-not ($e -is [System.Windows.Controls.TextBox] -or $e -is [System.Windows.Controls.ComboBox] -or $e -is [System.Windows.Controls.DataGrid] -or $e -is [System.Windows.Controls.Button])) { continue }
+    if ($e -is [System.Windows.Controls.Button] -and $e.Content -is [string]) { continue }
+    if (-not [System.Windows.Automation.AutomationProperties]::GetName($e) -and $null -eq [System.Windows.Automation.AutomationProperties]::GetLabeledBy($e)) { $n + ' has no accessible name' }
+}
+$script:Ui.Window.Close()
 'done'
 '@
         ($out -join "`n") | Should -Be 'done'

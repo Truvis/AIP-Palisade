@@ -234,9 +234,10 @@ Describe 'A change file that hides what comes after it starts unticked (1.32.0)'
     }
     It 'says that an event log is switched off, and nothing when it is switched on or stays as it is' {
         $t = @{ kind = 'EventLog'; log = 'Microsoft-Windows-Sysmon/Operational'; prop = 'Enabled' }
-        & $script:Say $t @{ Exists = $true; Enabled = $true } @{ Exists = $true; Enabled = $false } | Should -BeExactly 'Switches off an event log that records now.'
-        & $script:Say $t @{ Exists = $true; Enabled = $false } @{ Exists = $true; Enabled = $true } | Should -BeExactly ''
-        & $script:Say $t @{ Exists = $true; Enabled = $false } @{ Exists = $true; Enabled = $false } | Should -BeExactly ''
+        # Value, as Get-PlEventLogState returns it. Until 1.34.0 this test and the rule both used a field no state has.
+        & $script:Say $t @{ Exists = $true; Value = $true } @{ Exists = $true; Value = $false } | Should -BeExactly 'Switches off an event log that records now.'
+        & $script:Say $t @{ Exists = $true; Value = $false } @{ Exists = $true; Value = $true } | Should -BeExactly ''
+        & $script:Say $t @{ Exists = $true; Value = $false } @{ Exists = $true; Value = $false } | Should -BeExactly ''
     }
     It 'says which audit events are lost from <B> to <D>' -ForEach @(
         @{ B = 3; D = 0; Text = 'Stops auditing the success and failure events of this subcategory.' }, @{ B = 3; D = 1; Text = 'Stops auditing the failure events of this subcategory.' }
