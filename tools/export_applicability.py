@@ -41,8 +41,15 @@ def cell(t):
     return str(t if t is not None else '').replace('|', '\\|').replace('\n', ' ')
 
 
+def on_windows10(a):
+    """The conditions on the release as Windows 10 reads them: those of win10 where a check has some (1.36.0)."""
+    return a['win10'] if a.get('win10') else a
+
+
 def release_ok(a, build):
     """Whether the release conditions let the check apply on this build at its newest revision."""
+    if build < 22000:
+        a = on_windows10(a)
     if a.get('minBuild') is not None and build < a['minBuild']:
         return False
     if a.get('maxBuild') is not None and build > a['maxBuild']:
@@ -93,6 +100,8 @@ def release_text(a, lo=0, hi=21999, os_name='Windows 10'):
         mu = a['minUpdate']
         w10 = ['%d.%d' % (e['build'], e['ubr']) for e in mu['builds'] if lo <= e['build'] <= hi]
         parts.append('with the update of %s (%s)' % (mu['date'], ', '.join(w10) or 'no %s release' % os_name))
+    if a.get('policy'):
+        parts.append('where %s of the PC has the policy (%s); 22H2 at revision 6466 does not' % (a['policy']['file'], a['policy']['name']))
     return ', '.join(parts)
 
 
@@ -175,13 +184,13 @@ def windows10(checks):
            '| Check | Title | Applies |', '|---|---|---|']
     w11 = 0
     for c in checks:
-        a = c.get('applies') or {}
+        a = on_windows10(c.get('applies') or {})
         if a.get('minBuild') is not None and a['minBuild'] > w10max:
             w11 += 1
             continue
-        if not (a.get('minBuild') or a.get('maxBuild') or a.get('minUpdate')):
+        if not (a.get('minBuild') or a.get('maxBuild') or a.get('minUpdate') or a.get('policy')):
             continue
-        if all(release_ok(a, b) for b, _, _ in RELEASES):
+        if all(release_ok(a, b) for b, _, _ in RELEASES) and not a.get('policy'):
             continue
         md.append('| %s | %s | %s |' % (c['id'], cell(c['title']), release_text(a)))
     md += ['', '%d checks are for Windows 11 only and show N/A on every Windows 10.' % w11]

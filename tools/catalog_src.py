@@ -2068,10 +2068,14 @@ chk('PRIV-ADMINPROTREMOTE', 'PRIV', 'Administrator protection covers remote sign
     basis='VERIFIED: Policy CSP LocalPoliciesSecurityOptions; the name and the data in the security editor of Windows 11 26H2 (SecEdit, Reg Values)', refs=[R_LSPCSP])
 # PRIV-PROFILEPATH (1.35.0, R-547). Source: UserProfiles.admx (Windows 10 2004 and later): "Enabling this setting can expose the
 # system to security risks." Decision: Fail on 1 only.
+# 1.36.0 (R-569): Windows 10 22H2 (19045.6466) does not have the policy. Its UserProfiles.admx lacks the name, and so do the
+# 8,104 program files of Windows on that PC (fDisconnectOnLockLegacy, searched for with it, was found in termsrv.dll). The
+# check passed there for a setting that does not exist. Decision: on Windows 10 the policy file of the PC tells.
 chk('PRIV-PROFILEPATH', 'PRIV', 'User profiles stay in standard folders', 'Low', ['T1574', 'T1547.001'],
     'Windows runs programs and loads registry hives from a user profile. When unusual path formats are allowed, a profile can lead to a place somebody else controls.',
     'AllowNonStandardUserProfilePaths absent or 0', 'Absent (standard paths only)', 'Low', 'A program that keeps profiles under an unusual path stops working.', E,
-    targets=[reg(r'HKLM\SOFTWARE\Policies\Microsoft\Windows\System', 'AllowNonStandardUserProfilePaths', 0, eff=0)], applies={'minBuild': 19041},
+    targets=[reg(r'HKLM\SOFTWARE\Policies\Microsoft\Windows\System', 'AllowNonStandardUserProfilePaths', 0, eff=0)],
+    applies={'minBuild': 19041, 'win10': {'minBuild': 19041, 'policy': {'file': 'UserProfiles.admx', 'name': 'AllowNonStandardUserProfilePaths'}}},
     basis='VERIFIED: UserProfiles.admx and .adml of Windows 11 26H2, which warn of it, and Policy CSP System', refs=['https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-system'])
 # Sources of PRIV-AIE, checked claim by claim on 2026-12-23 (1.35.0, R-528):
 # - 1 in both hives lets any user install MSI packages as SYSTEM; absent = off. Same. [C:\Windows\PolicyDefinitions\MSI.admx]
@@ -3769,11 +3773,15 @@ chk('NET-IPPCERT', 'NET', 'IPP printers must show a valid certificate', 'Low', [
 #   whose BitLocker does not know it the value does nothing. [VolumeEncryption.admx]
 # PLAT-WINRETRUST, 1.35.0 (R-528): as at PLAT-BLPIN, the flaw is fixed since June 9, 2026 (KB5094126, KB5095051). The
 # setting guards against the next one of its kind, and only VolumeEncryption.admx describes it.
+# 1.36.0 (R-569): Windows 10 22H2 (19045.6466) does not have the policy: neither VolumeEncryption.admx nor any of its 8,104
+# program files has the name. The check failed there and offered to write a value nothing reads. Decision: on Windows 10 the
+# policy file of the PC tells, so an update that brings the policy brings the check.
 chk('PLAT-WINRETRUST', 'PLAT', 'BitLocker does not open the drive for the recovery environment', 'Medium', ['T1006', 'T1200'],
     'With a TPM-only protector the Windows recovery environment opens the encrypted drive without the recovery key. A person with the PC in hand can use a flaw in that environment to reach the files, as CVE-2026-45585 showed on Windows 11 24H2 to 26H1 until the updates of June 2026. DisableWinRETrust = 1 makes every such access ask for the recovery key.',
     'DisableWinRETrust = 1', 'Not set: the recovery environment is trusted', 'High',
     'Startup Repair, Quick Machine Recovery, Reset this PC and a remote wipe stop at the prompt for the BitLocker recovery key. Keep that key at hand before you turn this on. A startup PIN (PLAT-BLPIN) covers the same flaw.', N,
     targets=[reg(r'HKLM\SOFTWARE\Policies\Microsoft\FVE', 'DisableWinRETrust', 1, eff=0)],
+    applies={'win10': {'policy': {'file': 'VolumeEncryption.admx', 'name': 'DisableWinRETrust'}}},
     basis='VERIFIED: VolumeEncryption.admx of Windows 11 26H2 (DisableWinRETrust, enabled 1, what it stops, and that it counts only with BitLocker or device encryption on; Windows 8.1 and later) and MSRC, CVE-2026-45585',
     refs=[R_WINRECVE, R_BITLOCKER])
 # Sources of UPD-PAUSED, checked claim by claim on 2026-12-23 (1.35.0, R-528):
@@ -3888,6 +3896,7 @@ chk('EXEC-WSLCONFIG', 'EXEC', 'WSL users cannot change the networking, firewall,
     applies={'requiresFn': 'Test-PlWslStoreInstalled', 'requiresText': NO_WSLSTORE},
     basis='VERIFIED: Microsoft WSL ADMX and Intune settings for WSL (the four user-setting policies, DWORD 1 allowed, 0 disabled; Microsoft recommends Disabled). INFERENCE: not configured is allowed',
     refs=[R_WSLPOL, R_WSLADMX])
+SANDBOX_2024_09 = {'date': '2024-09-24', 'builds': [{'build': b, 'ubr': 4950, 'kb': 'KB5043131'} for b in (19041, 19042, 19043, 19044, 19045)]}
 # Sources of EXEC-SANDBOXVGPU, checked claim by claim on 2026-12-23 (1.35.0, R-528):
 # - 0 not allowed, 1 allowed, default 1. Same; Pro, Enterprise, Education, IoT Enterprise.
 #   [https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-windowssandbox]
@@ -3896,11 +3905,14 @@ chk('EXEC-WSLCONFIG', 'EXEC', 'WSL users cannot change the networking, firewall,
 # EXEC-SANDBOXVGPU, 1.35.0 (R-528): the Policy CSP also lists Windows 10 2004, 20H2 and 21H1 from revision 4950
 # (WindowsSandbox, Microsoft Learn). None of them is supported any more, and 22H2 is not named, so the check stays
 # with Windows 11.
+# 1.36.0 (R-568), read on a PC with Windows 10 22H2 (19045.6466): WindowsSandbox.admx has AllowVGPU, and so has madrid.dll,
+# the program of Windows Sandbox in the component store. The component of the policy file is 19041.4957, the update of
+# September 24, 2024 (KB5043131); 2004 to 22H2 share their files and revisions. Decision: the check is for them too.
 chk('EXEC-SANDBOXVGPU', 'EXEC', 'Windows Sandbox does not share the graphics card', 'Low', ['T1611'],
     'With virtualized GPU the sandbox renders through the GPU driver of the host, which is code running on the host that the sandbox can reach. Without it the sandbox renders in software and cannot touch the host GPU.',
     'AllowVGPU = 0', 'Not configured: allowed (1)', 'Low', 'Graphics in Windows Sandbox are slower; 3D programs may not run in it.', S,
-    targets=[reg(r'HKLM\SOFTWARE\Policies\Microsoft\Windows\Sandbox', 'AllowVGPU', 0, eff=1)], applies={'notFamilies': ['Home'], 'minBuild': 22000},
-    basis='VERIFIED: Policy CSP WindowsSandbox AllowVGPU (0 not allowed, 1 allowed, default 1; Pro, Enterprise, Education; Windows 11 21H2 and later)', refs=[R_SANDBOXCSP])
+    targets=[reg(r'HKLM\SOFTWARE\Policies\Microsoft\Windows\Sandbox', 'AllowVGPU', 0, eff=1)], applies={'notFamilies': ['Home'], 'minBuild': 22000, 'win10': {'minBuild': 19041, 'minUpdate': SANDBOX_2024_09}},
+    basis='VERIFIED: Policy CSP WindowsSandbox AllowVGPU (0 not allowed, 1 allowed, default 1; Pro, Enterprise, Education; Windows 11 21H2 and later, Windows 10 2004 and later from revision 4950) and WindowsSandbox.admx of Windows 10 22H2', refs=[R_SANDBOXCSP])
 # Sources of NET-RPCEPAUTH, checked claim by claim on 2026-12-23 (1.35.0, R-528):
 # - EnableAuthEpResolution 1, default off, restart, NT4. all four points in the policy text.
 #   [C:\Windows\PolicyDefinitions\RPC.admx/.adml]
@@ -4985,12 +4997,15 @@ chk('LOCK-RUNONCE', 'LOCK', 'RunOnce keys are not processed', 'Low', ['T1547.001
 # search of 9,904 program files of build 26300 finds the name in the policy files only, while windows.storage.dll holds the
 # names of the other Explorer policies. The lock was written, passed, and locked nothing.
 # Decision: it no longer applies there, and says why. Not tried on 23H2 and Windows 10, where the policy page still has it.
+# 1.36.0 (R-569): the same on Windows 10 22H2 (19045.6466). The name is in the policy file only, in none of 8,104 program
+# files. 2004 to 22H2 share their files. Not tried on 1909 and earlier.
 chk('LOCK-SHELLEXT', 'LOCK', 'Explorer loads approved shell extensions only', 'Low', ['T1546.015'],
     'A shell extension is a DLL that Explorer loads into itself for menus, icons and property sheets. With this policy Explorer runs only the extensions on the approved lists of the computer and of the user.',
     'EnforceShellExtensionSecurity = 1 ("Allow only per user or approved shell extensions")', 'Not set: any registered shell extension is loaded', 'Medium',
     'Menu entries, icon overlays and property pages of software that did not put itself on an approved list disappear from Explorer. The per-user list can be written without administrator rights, so this stops extensions registered for the whole computer, not ones a program adds for its own user.', N,
     targets=[reg('HKCU\\' + POL_EXPLORER, 'EnforceShellExtensionSecurity', 1, eff=None, absentStatus='Info')],
-    applies={'maxBuild': 22631, 'why': 'No program of Windows 11 24H2 and later reads this policy, so it would lock nothing.'},
+    applies={'maxBuild': 22631, 'why': 'No program of Windows 11 24H2 and later reads this policy, so it would lock nothing.',
+             'win10': {'maxBuild': 18363, 'why': 'No program of Windows 10 2004 and later reads this policy, so it would lock nothing.'}},
     basis='VERIFIED: the policy, its value name, its key and the two approved lists, per the Policy CSP page', refs=[R_ADMXEXPLORER])
 # Sources of LOCK-OFFICEADDINS, checked claim by claim on 2026-12-23 (1.35.0, R-528):
 # - NoTBPromptUnsignedAddin for Excel and PowerPoint. HKCU, 16.0\excel\security and 16.0\powerpoint\security, DWORD 1.
@@ -5173,6 +5188,14 @@ MSB_CONDITIONS = {
         'https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-10-version-22h2-security-baseline/3655724'),
     '10932': ({'minUpdate': {'date': '2025-08-29', 'builds': [{'build': 26100, 'ubr': 5074, 'kb': 'KB5064081'}]}},
         'VERIFIED: KB5064081 (24H2 revision 5074 adds the policy)', 'https://support.microsoft.com/help/5064081'),
+    # Windows 11 24H2 brought it as a policy, and the updates of September 9, 2025 brought it to Windows 10 as well (1.36.0,
+    # R-568). On Windows 10 22H2 (19045.6466) LanmanServer.admx has the policy and srv2.sys reads it under this key; the
+    # audits of encryption and guest sign-ins, which 24H2 brought with it, are in neither.
+    '10711': ({'win10': {'minUpdate': {'date': '2025-09-09', 'builds': [
+        {'build': 14393, 'ubr': 8422, 'kb': 'KB5065427'}, {'build': 17763, 'ubr': 7792, 'kb': 'KB5065428'},
+        {'build': 19044, 'ubr': 6332, 'kb': 'KB5065429'}, {'build': 19045, 'ubr': 6332, 'kb': 'KB5065429'}]}}},
+        'VERIFIED: KB5066913 (the audit of SMB clients without signing came to the supported releases of Windows 10 with the updates of September 9, 2025) and LanmanServer.admx of Windows 10 22H2',
+        'https://support.microsoft.com/help/5066913'),
     '10760': ({'families': _ENT_EDU}, 'VERIFIED: Policy CSP Experience AllowWindowsConsumerFeatures (Enterprise and Education only)',
         R_CSP + 'experience'),
     '10674': ({'families': _ENT_EDU}, 'VERIFIED: Configure Credential Guard (Enterprise and Education only)',
@@ -5427,7 +5450,9 @@ ATTACK_ACTIVE = ATTACK_DB['techniques']
 
 FAMILIES = {'Home', 'Pro', 'Enterprise', 'Education', 'LTSC', 'Server', 'Other'}
 APPLIES_KEYS = {'minBuild', 'maxBuild', 'minUbr', 'minUpdate', 'families', 'notFamilies', 'domainJoined', 'managed',
-                'joined', 'defender', 'windowsFirewall', 'requiresFn', 'requiresAbsent', 'service', 'serviceAbsent', 'requiresText', 'why'}
+                'joined', 'defender', 'windowsFirewall', 'requiresFn', 'requiresAbsent', 'service', 'serviceAbsent', 'requiresText', 'why', 'win10'}
+# What stands for the conditions on the release on Windows 10 (1.36.0); policy: a value the ADMX file of the PC has to name.
+WIN10_KEYS = {'minBuild', 'maxBuild', 'minUpdate', 'policy', 'why'}
 RULE_KEYS = {'minBuild', 'maxBuild', 'minUpdate', 'families', 'notFamilies'}
 
 
@@ -5465,6 +5490,15 @@ def check_conditions(where, cond, extra):
     if 'families' in cond and 'notFamilies' in cond: errs.append(where + ': families and notFamilies together')
     if 'minUpdate' in cond: errs += check_min_update(where, cond['minUpdate'])
     if 'why' in cond and not (isinstance(cond['why'], str) and cond['why'].endswith('.')): errs.append(where + ': why must be a sentence')
+    w10 = cond.get('win10')
+    if w10 is not None:
+        if not w10: errs.append(where + ': empty win10')
+        errs += check_conditions(where + ' win10', w10, WIN10_KEYS)
+        for b in [w10[k] for k in ('minBuild', 'maxBuild') if k in w10] + [e.get('build') for e in (w10.get('minUpdate') or {}).get('builds', [])]:
+            if not isinstance(b, int) or b >= 22000: errs.append('%s win10: build %s is not of Windows 10' % (where, b))
+        pol = w10.get('policy')
+        if pol is not None and (set(pol) != {'file', 'name'} or not re.match(r'^[A-Za-z0-9-]+\.admx$', pol['file']) or not re.match(r'^\w+$', pol['name'])):
+            errs.append(where + ' win10: policy needs an ADMX file and a value name')
     # What is missing when a program or service a check needs is not there: a sentence that names it.
     if 'requiresFn' in cond and 'requiresText' not in cond: errs.append(where + ': requiresFn without requiresText (name what is missing)')
     if 'requiresText' in cond:

@@ -4,6 +4,56 @@ Scope: every feature of Palisade 1.0 (then called Bulwark) and every combination
 
 Tags follow the project convention: [VERIFIED: source], [INFERENCE: basis], [ASSUMPTION: basis], [SPECULATION].
 
+## 1.36.0: Windows 10 shows what Windows 10 has
+
+Asked for: a test of every feature on Windows 10, with what is shown and what can be run following the Windows version found, and no change for Windows 11. 1.32.0 to 1.35.1 had not been run on Windows 10.
+
+### What was wrong
+
+1.35.1 ran on Windows 10 without an error: all suites passed, the scans of Windows PowerShell 5.1 and PowerShell 7.7.1 agreed on each of the 664 checks, and every command-line mode ended as documented. What was wrong is what it said about five settings, one read of the ESU state, and what its lists offered.
+
+- R-568 (`EXEC-SANDBOXVGPU`, `MSB-10711`). Both were N/A on Windows 10, which has them. They were found by searching the policy files and 8,104 program files of Windows 10 22H2 for the value names of every check that asked for Windows 11. The others are N/A with reason.
+  - `AllowVGPU` is in `WindowsSandbox.admx` and in `madrid.dll`, the program of Windows Sandbox. [VERIFIED: Policy CSP WindowsSandbox, Windows 10 2004 and later from revision 4950; the files of 19045.6466] It applies on 2004 to 22H2 from the update of September 24, 2024 (KB5043131).
+  - `AuditClientDoesNotSupportSigning` is in `LanmanServer.admx` and `srv2.sys`. [VERIFIED: KB5066913; the files of 19045.6466] It applies on 1607, 1809, 21H2 and 22H2 from the updates of September 9, 2025.
+- R-569 (`PLAT-WINRETRUST`, `PRIV-PROFILEPATH`, `LOCK-SHELLEXT`). Three checks applied on Windows 10 22H2, which does not read their value. The first failed and offered to write it, the second passed, the third said the lock was open. The value names of the first two are in no policy file and no program there; that of the third is in the policy file only. [VERIFIED: the files of 19045.6466, with names that are known to be there found by the same search]
+- R-570 (`UPD-SUPPORT`). `ESUEligibility`, what Windows keeps about consumer ESU, is stored for each person. Palisade read it for the account it runs as, so as SYSTEM an enrolled PC looked as if nobody had enrolled. It reads it for everybody signed in now and names the account. [INFERENCE: what the numbers mean comes from public analyses, not from Microsoft] [VERIFIED: on the test PC the value is 2 in the hive of the person signed in and absent in that of SYSTEM]
+- R-571 (the window, `-ListToggles`, `-Check`, `-Toggle`). 66 of the 664 checks are for a setting that Windows 10 22H2 does not have. They stood between the others, two of them as switches that nothing on the PC could make work, and `-Check PLAT-VDB` answered "Nothing to apply" without a reason.
+  - Security settings and Quick hardening leave them out. The box "Other Windows versions" with their number, a search, or the status N/A lists them. "Show in Security settings" ticks the box when it has to.
+  - `-ListToggles` leaves the two switches out and names them. `-Check`, `-Toggle` and `-ToggleOff` warn with the reason.
+  - Reports, the score and the exit codes keep every row and are as before.
+
+### How Windows 11 is kept out of it
+
+- A check can have `win10` among its conditions: a first and last build, an update, or a policy that the PC's own policy file must name. Below build 22000 it stands for the check's conditions on the release. From 22000 on it is not read, nor is any policy file.
+- `Test-PlOtherWindows` answers no from build 22000 on, so both boxes stay hidden, both lists stay whole and no warning is given.
+- [VERIFIED: the answers of 1.35.1 and of this version were compared for 12 builds, several update revisions, Home, Pro and Enterprise, in a domain and not: of 40,680 answers for Windows 11 none changed, and on Windows 10 only those of the five checks] `docs/WINDOWS11-APPLICABILITY.md` differs in its version line alone.
+
+### Decided
+
+- **The policy file of the PC tells for the first two of R-569**, not a build number: an update may bring the policy to Windows 10, as others were, and the check then comes back by itself. A policy file that cannot be read counts as "has it", as before.
+- **A setting that an update of this release brings stays in the lists** when the update is missing: that is worth knowing, and can be changed.
+- **The lowest and highest version of SMB stay N/A** (`MSB-10715`, `MSB-10716`, `MSB-10724`, `MSB-10725`): one program of Windows 10 names two of the values, but Microsoft documents them for Windows 11 24H2 only.
+- **Checked and Unchecked, not Click,** refresh the lists for the two new boxes: a screen reader turns a box without a click. The older boxes keep Click, since changing them would change Windows 11.
+
+### Checked
+
+On the Windows 10 test PC (Windows 10 Pro 22H2, build 19045.6466, x64, a VM in a workgroup), at its console, in Windows PowerShell 5.1.19041.6456 and PowerShell 7.7.1.
+
+- 1.35.1 first, as the reference: the fifteen suites, elevated: 8,230 passed, 0 failed, 10 skipped in Windows PowerShell 5.1, and 8,234 passed, 0 failed, 6 skipped in PowerShell 7.
+- The fifteen suites with this version, elevated: 8,278 passed, 0 failed, 14 skipped in Windows PowerShell 5.1, and 8,282 passed, 0 failed, 10 skipped in PowerShell 7: 8,292 tests in each. One of the 22 parts they ran in was run again in 5.1 after its test had been corrected. The four more that are skipped are the round trips of `LOCK-SHELLEXT`, which is N/A here now.
+- Fifty-two new tests: 51 in `tests/Regression.Tests.ps1` (the five checks by build and revision, the policy file, the lists, the command line, ESU for several people), with builds of Windows 11 that must answer as before wherever a change could reach them, and one in `tests/Items.Tests.ps1` that builds the window for builds 19045, 22000 and 26200.
+- Three older tests held only on Windows 11 and were corrected: one counted the switches of the file with `-ListToggles`, one clicked the row of a Windows 11 check that the list now leaves out, and one asked the reasons on Windows 10 to name the build of Windows 11. The third also found a fault of this version before it was merged: before 2004, `EXEC-SANDBOXVGPU` said that the update never came instead of naming the release it needs.
+- `tools/build.py`: exit 0, 664 checks, 843 functions and 0 findings from every check and harness. The two builds have the same syntax tree (852,920 nodes). `tests/combo_harness.py`: 0 problems.
+- Full scans, elevated, in Windows PowerShell 5.1 and PowerShell 7.2.24, 7.4.22, 7.5.13, 7.6.11 and 7.7.1: the same status and current value for each of the 664 checks, and against 1.35.1 the five checks above differ and nothing else. Without elevation, in Windows PowerShell 5.1: the same five. These scans and the window below ran before the last correction, a condition that only Windows 10 before 2004 reads; the elevated scans in 5.1 and 7.7.1, the command line, the live changes and all suites ran with the final file.
+- The window, worked by a program in both PowerShells: a scan, the seven tabs, the two boxes (598 and 664 checks, 35 and 37 switches), searches, the details of a check that does not apply, a review of the two new checks closed without a change, the export and About windows, and the ten themes.
+- The command line, in both PowerShells: the lists, the previews of the profiles, a saved profile, a report of some parts, `-FailOn`, a snapshot compared with the PC, the journal, and the new messages.
+- Live, in both PowerShells, after a restore point: ten changes of eight checks that were open on this PC (`EXEC-SANDBOXVGPU`, `MSB-10711`, `NET-ICMPREDIR`, `LOG-AUD-POLICY`, `LOG-DNSCLIENT`, `LOG-USBDEVICES`, `AV-EMAILSCAN`, `NET-SSDP`), which together use six ways of writing: the registry, the network stack, the audit policy, event logs, Defender and services. All ten were applied, read back with the tools of Windows (`netsh`, `auditpol`, `wevtutil`, `Get-MpPreference`, the registry, WMI) and undone; afterwards everything read as before, a service that had been running ran again, and only two empty policy keys were left, a known limitation, which were removed by hand.
+- On GitHub, on Windows Server 2025 (x64) and Windows 11 (ARM64), in Windows PowerShell 5.1 and PowerShell 7.6.11: 8,292 tests elevated and 5,517 as the standard user in each, none failed. The four scans with the installer and the four as the standard user ended without an error.
+
+**Not done:** Windows 11 on the other test PC; other releases and editions of Windows 10 (the answers for them are computed, not run); on the test PC, the suites as a standard user; a restart with the settings applied; and applying whole profiles on this PC.
+
+**Seen, not changed:** without elevation `PERS-IFEO`, `PERS-ASEP` and `PERS-REGHIDE` end in Error on this PC, in 1.35.1 too. Some of the keys they read let only administrators in, and the detail names them. Elevated, they are read.
+
 ## After 1.35.1: a build check that gave different answers for the same files
 
 Asked for: an end to the build failing at random. Only `tools/netcheck.py` and this section changed. `src/` and `dist/` are those of 1.35.1, so there is no new version.

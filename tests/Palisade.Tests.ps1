@@ -1254,7 +1254,8 @@ Describe 'About: what this copy is and where it runs' {
         $i.Checks | Should -Be @($cat.checks).Count
         ($i.Curated + $i.Baseline) | Should -Be $i.Checks
         $i.Baseline | Should -Be @($cat.checks | Where-Object { ([string]$_.id) -clike 'MSB-*' }).Count
-        $i.Toggles | Should -Be @(Invoke-PlCliList -Toggles).Count
+        # What the file holds: on Windows 10 -ListToggles leaves out the switches of Windows 11 (1.36.0).
+        $i.Toggles | Should -Be @($cat.checks | Where-Object { [string](Get-PlField $_ 'toggle' '') }).Count
         $i.Profiles | Should -Be @(Get-PlBuiltinProfiles).Count
         $i.BaselineName | Should -BeLike 'Microsoft Security Baseline*'
         $i.Attack | Should -Match '^Enterprise v\d+(\.\d+)*$'
@@ -3342,7 +3343,10 @@ Describe 'What a check needs that this Windows 10 may not have: N/A with the rea
                     if ($ap.Applies) { continue }
                     $na++
                     [string]$ap.Reason | Should -Not -BeNullOrEmpty -Because ('{0} on {1} {2}' -f $c.id, $f, $b)
-                    $mb = Get-PlField (Get-PlField $c 'applies') 'minBuild'
+                    # On Windows 10 its own entry stands for the conditions on the release, where there is one (1.36.0).
+                    $cond = Get-PlField $c 'applies'
+                    if ($null -ne (Get-PlField $cond 'win10')) { $cond = Get-PlField $cond 'win10' }
+                    $mb = Get-PlField $cond 'minBuild'
                     if ($null -ne $mb -and $b -lt [int]$mb) { [string]$ap.Reason | Should -Match ('this PC runs build ' + $b) -Because $c.id }
                 }
             }
