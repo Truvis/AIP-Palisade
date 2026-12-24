@@ -4,6 +4,32 @@ Scope: every feature of Palisade 1.0 (then called Bulwark) and every combination
 
 Tags follow the project convention: [VERIFIED: source], [INFERENCE: basis], [ASSUMPTION: basis], [SPECULATION].
 
+## After 1.35.1: a build check that gave different answers for the same files
+
+Asked for: an end to the build failing at random. Only `tools/netcheck.py` and this section changed. `src/` and `dist/` are those of 1.35.1, so there is no new version.
+
+### What changed
+
+- R-567 (build check, since 1.10.0 or before). `tools/netcheck.py` failed on GitHub for a commit that changed two documents: `80_gui.ps1:1044 N4 $ps.AddScript(...): no type in the tables has a method AddScript`. The sources were those of the commit before, which had passed, and the same files passed when the job was repeated.
+  - The check works out which variables of a function have a known type, and kept them under `id(fn)`, the id of the Python object for the function. tree-sitter makes a new object each time a node is asked for, and Python gives the id of an object that is gone to a later one. [VERIFIED: the help text of `id`: unique "among simultaneously existing objects"] So most functions were worked out many times, and now and then a function was judged with the variables of another.
+  - The variables are kept under the place where the function starts in the file now, and worked out once for each function.
+- The selftest has two new texts. One function with two uses has to give one set of variables, and two functions on one line have to give two.
+
+### Decided
+
+- **The place in the file, and not the id tree-sitter has for a node.** Both would do. The place is the same in every run, and it can be read in a message.
+- **The selftest counts the sets of variables and does not wait for a mix-up.** Whether a mix-up happens depends on what the memory held before: 300 small functions in a row showed none in 42 runs. That one function got more than one set shows in every run.
+- **The other tools stay as they are.** `tools/xamlcheck.py` uses `id` too, on objects of its own that live as long as the document. `tools/psbugs.py` compares two nodes by their place as well.
+
+### Checked
+
+On the Windows 11 test PC, with Python 3.13.17 and tree-sitter 0.27.0 (the version the workflow installs).
+
+- Before: 13 to 22 mix-ups in a run, in seven runs. In 48 runs with the files in a random order and other contents in the memory, thirteen different sets of counts, 1,310 to 1,314 members on values of a known type, and one false finding of the same kind (`40_eval.ps1:986`).
+- After: 120 runs with 120 hash seeds print the same text, byte for byte, and 48 runs in a random order as above give the same counts: 1,314 members on values of a known type, 1,286 method calls on other values, 114 more that the tables do not describe, 0 findings. Working the variables out anew for every use, with nothing kept, gives these numbers too, so they are right and not only stable.
+- The selftest, 40 runs each: it fails every time with the old key and with two other wrong ones (the line of the function; the place of the use), and passes every time with the new one.
+- The corrected check found no mistake in Palisade.
+
 ## 1.35.1: a connection Windows is still closing is no hidden process
 
 Asked for: an end to a false alarm of `PERS-ROOTKIT` that 1.35.0 named as a known issue, and a GitHub job kept away from its time limit.
