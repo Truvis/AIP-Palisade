@@ -546,12 +546,12 @@
     "Location": "Microsoft.MixedReality.Portal_1.0.0.0_x64__8wekyb3d8bbwe",
     "State": "Store",
     "Publisher": "Microsoft Corporation",
-    "Severity": "Medium",
+    "Severity": "Low",
     "FindingText": "UPD-EOLSOFT",
     "ActionText": "Remove app",
     "NonDefault": false,
     "Reasons": [
-     "Mixed Reality Portal has had no security updates since December 2023"
+     "Mixed Reality Portal has had no security updates since November 2026"
     ]
    }
   },

@@ -62,6 +62,8 @@ ROUTES = {
     'CRED-URA': SECPOL,
     'CRED-DENYNET': SECPOL,
     'ACCT-ADMINS': [{'l': 'Open Other users in Settings', 't': 'ms-settings:otherusers', 'x': 'Change an account from Administrator to Standard user there, or remove it. The check is a review: decide which members are expected.'}],
+    'ACCT-PRIVGROUPS': [{'l': 'Not changed by Palisade', 't': 'none', 'x': 'Take an account out of a group with lusrmgr.msc (Pro and higher) or with net localgroup "<group>" <account> /delete. The check is a review: a backup program or a team that manages virtual machines may need its account there.'}],
+    'PRIV-SVCPERM': [{'l': 'Not changed by Palisade', 't': 'none', 'x': 'Update or reinstall the program that owns the service listed under Detail. To set the permissions by hand, use sc.exe sdset for the service and Permissions in Registry Editor for its key. Look at the program the service runs now before you trust it.'}],
     'PRIV-PATHACL': [{'l': 'Not changed by Palisade', 't': 'none', 'x': 'Remove write access for ordinary users from each folder listed under Detail, or take the folder out of the system PATH. An entry whose folder does not exist can go. Palisade does not rewrite folder permissions.'}],
     'LOG-SYSMON': [{'l': 'Not installed by Palisade', 't': 'none', 'x': 'Sysmon is an optional feature of Windows 11 24H2 and later, and a Microsoft Sysinternals download for older releases. Either needs a configuration file. Palisade does not install software.'}],
     'PLAT-SECUREBOOT': [{'l': 'Open Recovery in Settings', 't': 'ms-settings:recovery', 'x': 'Secure Boot is a firmware setting. Advanced startup restarts into a menu whose Troubleshoot, Advanced options lead to the UEFI firmware settings.'}],

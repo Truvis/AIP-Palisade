@@ -2499,9 +2499,11 @@ Describe 'Reads that fail are said, never taken as safe (1.13.0)' {
     It 'takes the 26H2 baseline values: credentials for Administrator protection, TLS 1.2 and 1.3' {
         $t = @((Get-PlCheckById 'MSB-10232').targets)[0]
         $t.rec | Should -Be 1
-        @($t.ok) | Should -Be @(1, 2)
+        $t.cmp | Should -BeExactly 'eq' -Because '2 asks for consent only, and no baseline of Microsoft has it (1.35.0)'
         $t = @((Get-PlCheckById 'MSB-10815').targets)[0]
         @($t.ok) | Should -Be @(2560, 10240)
+        @($t.recRules)[0].minBuild | Should -Be 22000
+        @($t.recRules)[0].rec | Should -Be 10240
     }
     It 'watches the Defender operational log among the logs that must stay on' {
         $row = (Get-PlWatchedLogTable)['Microsoft-Windows-Windows Defender/Operational']
@@ -3348,13 +3350,13 @@ Describe 'What a check needs that this Windows 10 may not have: N/A with the rea
         $na | Should -BeGreaterThan 1000
     }
     It 'names what is missing: <Id> without <Fn>' -TestCases @(
-        @{ Id = 'EXEC-OFFICEMACRO'; Fn = 'Test-PlOfficeInstalled'; Text = 'Microsoft Office (Microsoft 365 Apps, or Office 2016 or later) is not installed on this PC.' }
+        @{ Id = 'EXEC-OFFICEMACRO'; Fn = 'Test-PlOfficePolicies'; Text = 'Microsoft Office (2016 or later) is not installed on this PC, or it is Microsoft 365 Apps for business*' }
         @{ Id = 'LOG-PS7SBL'; Fn = 'Test-PlPwsh7Installed'; Text = 'PowerShell 7 (pwsh.exe) is not installed on this PC.' }
         @{ Id = 'EXEC-EDGESSFILES'; Fn = 'Test-PlEdgeInstalled'; Text = 'Microsoft Edge is not installed on this PC*' }
         @{ Id = 'EXEC-EDGEPUA'; Fn = 'Test-PlEdgeInstalled'; Text = 'Microsoft Edge is not installed on this PC*' }
         @{ Id = 'SVC-SENSE'; Fn = 'Test-PlMdeOnboarded'; Text = 'This PC is not onboarded to Microsoft Defender for Endpoint*' }
         @{ Id = 'EXEC-WSLKERNEL'; Fn = 'Test-PlWslStoreInstalled'; Text = 'WSL from the Microsoft Store is not installed on this PC*' }
-        @{ Id = 'EXEC-WSLLEGACY'; Fn = 'Test-PlWslStoreInstalled'; Text = 'WSL from the Microsoft Store is not installed on this PC*' }
+        @{ Id = 'EXEC-WSLLEGACY'; Fn = 'Test-PlWslAny'; Text = 'The Windows Subsystem for Linux is not installed on this PC*' }
         @{ Id = 'EXEC-EDGEEXT'; Fn = 'Test-PlEdgeInstalled'; Text = 'Microsoft Edge is not installed on this PC*' }
         @{ Id = 'EXEC-CHROMEEXT'; Fn = 'Test-PlChromeInstalled'; Text = 'Google Chrome is not installed on this PC.' }
         @{ Id = 'PLAT-AMT'; Fn = 'Test-PlIntelAmtPresent'; Text = 'This PC has no Intel Management Engine Interface device, no LMS service and nothing listening on the Intel AMT ports*' }
@@ -3593,7 +3595,9 @@ Describe 'What a check needs that this Windows 11 may not have: N/A with the rea
         if ($Like) { [string]$ap.Reason | Should -BeLike $Like }
     }
     It 'gives the Remote Desktop lock its update on each release: <Build>.<Ubr> applies <Applies>' -TestCases @(
-        @{ Build = 19045; Ubr = 6466; Applies = $false }
+        # 1.35.0 (R-459): Windows 10 has it too, from KB5039211 (19045.4529) on
+        @{ Build = 19045; Ubr = 4528; Applies = $false }
+        @{ Build = 19045; Ubr = 6466; Applies = $true }
         @{ Build = 22000; Ubr = 2959; Applies = $false }
         @{ Build = 22000; Ubr = 2960; Applies = $true }
         @{ Build = 22621; Ubr = 3592; Applies = $false }
@@ -4156,7 +4160,7 @@ Describe 'The user whose settings Palisade reads and changes, and -FailOn (1.28.
             $script:Pl.TargetUserSid = $Target
             $script:PlUserFolders = $null
             $script:TestOs = [pscustomobject]@{
-                ComputerName = 'TESTPC'; Build = 26100; Ubr = 1000; DisplayVersion = '24H2'; EditionId = 'Enterprise'; Family = 'Enterprise'
+                ComputerName = 'TESTPC'; Build = 22631; Ubr = 6936; DisplayVersion = '23H2'; EditionId = 'Enterprise'; Family = 'Enterprise'   # LOCK-SHELLEXT ends with 23H2 (1.35.0)
                 Caption = 'Test'; ProductType = 1; Arch = 'AMD64'; DomainJoined = $false; Domain = ''; EntraJoined = $false; MdmEnrolled = $false
                 ConsoleUser = ''; CurrentUser = 'TESTPC\admin'; CurrentUserSid = $Running; RemoteDesktop = $false; RemotePS = $false
                 IsAdmin = $true; PSVersion = '5.1'; PSEdition = 'Desktop'; LastBoot = $null; Release = $null; FactErrors = ''; IsVirtualMachine = $false
@@ -4547,7 +4551,7 @@ Describe 'The per-user settings of every person signed in (1.29.0)' -Tag 'Window
             $script:Pl.TargetUserSid = $Target
             $script:PlUserFolders = $null
             $script:TestOs = [pscustomobject]@{
-                ComputerName = 'TESTPC'; Build = 26100; Ubr = 1000; DisplayVersion = '24H2'; EditionId = 'Enterprise'; Family = 'Enterprise'
+                ComputerName = 'TESTPC'; Build = 22631; Ubr = 6936; DisplayVersion = '23H2'; EditionId = 'Enterprise'; Family = 'Enterprise'   # LOCK-SHELLEXT ends with 23H2 (1.35.0)
                 Caption = 'Test'; ProductType = 1; Arch = 'AMD64'; DomainJoined = $false; Domain = ''; EntraJoined = $false; MdmEnrolled = $false
                 ConsoleUser = ''; CurrentUser = 'TESTPC\admin'; CurrentUserSid = $Running; RemoteDesktop = $false; RemotePS = $false
                 IsAdmin = $true; PSVersion = '5.1'; PSEdition = 'Desktop'; LastBoot = $null; Release = $null; FactErrors = ''; IsVirtualMachine = $false

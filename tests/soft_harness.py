@@ -196,7 +196,9 @@ pkg('retired app: Cortana', 'Medium', 'UPD-EOLSOFT', 'Remove app', 'positive', N
 pkg('retired app: Mail and Calendar, name in its real lower case', 'Medium', 'UPD-EOLSOFT', 'Remove app', 'positive', 'INFERENCE: ended 2024-12-31', Name='microsoft.windowscommunicationsapps')
 pkg('retired app: Maps, 3D Builder, Mixed Reality Portal', 'Medium', 'UPD-EOLSOFT', 'Remove app', 'positive', Name='Microsoft.WindowsMaps')
 pkg('retired app: 3D Builder', 'Medium', 'UPD-EOLSOFT', 'Remove app', 'positive', Name='Microsoft.3DBuilder')
-pkg('retired app: Mixed Reality Portal', 'Medium', 'UPD-EOLSOFT', 'Remove app', 'positive', Name='Microsoft.MixedReality.Portal')
+# Low since 1.35.0 (R-534): updates went on through November 2026 (Deprecated features, Microsoft Learn), so they ended
+# less than a year ago.
+pkg('retired app: Mixed Reality Portal', 'Low', 'UPD-EOLSOFT', 'Remove app', 'positive', Name='Microsoft.MixedReality.Portal')
 pkg('remote access tool from the Store', 'Medium', 'RA-RMM', 'Remove app', 'positive', Name='AnyDeskSoftwareGmbH.AnyDesk', Publisher='CN=AnyDesk Software GmbH, O=AnyDesk Software GmbH, C=DE')
 pkg('sideloaded and retired at once', 'Medium', 'EXEC-STOREAPPS, UPD-EOLSOFT', 'Remove app', 'variation', Name='Microsoft.SkypeApp', SignatureKind='Developer', Publisher=RANDO)
 pkg('sideloaded, publisher name with a comma in quotes', 'Low', 'EXEC-STOREAPPS', 'Remove app', 'variation', Name='Rando.Tools', SignatureKind='Developer', Publisher='CN="Rando, Inc.", O="Rando, Inc.", C=US')

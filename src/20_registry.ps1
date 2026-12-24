@@ -14,7 +14,8 @@ function Resolve-PlRegPath {
         Registry path such as HKLM\SOFTWARE\Policies\X.
     #>
     param([string]$Path)
-    $p = "$Path".Trim()
+    # Not at the end: a key can be called "Run ", and it is another key than "Run" (1.35.0, R-510).
+    $p = "$Path".TrimStart()
     $idx = $p.IndexOf('\', [StringComparison]::Ordinal)
     if ($idx -lt 0) { $hive = $p; $sub = '' }
     else { $hive = $p.Substring(0, $idx); $sub = $p.Substring($idx + 1) }
@@ -68,8 +69,8 @@ function Open-PlRegKey {
         Create the key when it is missing.
     #>
     param([string]$Path, [switch]$Writable, [switch]$Create)
-    if ($Path.StartsWith('HKLM\', [StringComparison]::Ordinal)) { $hive = 'HKLM'; $sub = $Path.TrimEnd().Substring(5).Trim('\') }
-    elseif (-not $script:Pl.TargetUserSid -and $Path.StartsWith('HKCU\', [StringComparison]::Ordinal)) { $hive = 'HKCU'; $sub = $Path.TrimEnd().Substring(5).Trim('\') }
+    if ($Path.StartsWith('HKLM\', [StringComparison]::Ordinal)) { $hive = 'HKLM'; $sub = $Path.Substring(5).Trim('\') }
+    elseif (-not $script:Pl.TargetUserSid -and $Path.StartsWith('HKCU\', [StringComparison]::Ordinal)) { $hive = 'HKCU'; $sub = $Path.Substring(5).Trim('\') }
     else {
         $r = Resolve-PlRegPath -Path $Path
         $hive = [string]$r.Hive; $sub = [string]$r.SubKey

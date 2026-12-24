@@ -24662,6 +24662,2226 @@
    ]
   },
   {
+   "label": "crash helper DLLs: the list of a stock Windows 11 26H2",
+   "cls": "negative",
+   "src": "",
+   "admin": true,
+   "reg": [
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows\\Windows Error Reporting\\RuntimeExceptionHelperModules",
+     "values": [
+      [
+       "C:\\Windows\\System32\\wbiosrvc.dll",
+       "DWord",
+       0
+      ],
+      [
+       "C:\\Windows\\System32\\msiwer.dll",
+       "DWord",
+       0
+      ],
+      [
+       "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\159.0.4402.78\\msedge_wer.dll",
+       "DWord",
+       0
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows\\Defrag",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows\\Defrag\\ScheduledDefrag",
+     "values": [
+      [
+       "Id",
+       "String",
+       "{2E1D1D5A-0001-4000-8000-000000000001}"
+      ],
+      [
+       "Index",
+       "DWord",
+       3
+      ],
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\GoogleUpdateTaskMachineCore",
+     "values": [
+      [
+       "Id",
+       "String",
+       "{2E1D1D5A-0002-4000-8000-000000000002}"
+      ],
+      [
+       "Index",
+       "DWord",
+       2
+      ],
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    }
+   ],
+   "sigs": {
+    "wbiosrvc.dll": [
+     "Windows",
+     "Microsoft Windows",
+     "Microsoft Corporation"
+    ],
+    "msiwer.dll": [
+     "Windows",
+     "Microsoft Windows",
+     "Microsoft Corporation"
+    ],
+    "msedge_wer.dll": [
+     "Microsoft",
+     "Microsoft Corporation",
+     "Microsoft Corporation"
+    ]
+   },
+   "tasks": [],
+   "errors": [],
+   "items": [
+    {
+     "Kind": "Persistence",
+     "Name": "Crash helper DLL: C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\159.0.4402.78\\msedge_wer.dll",
+     "Location": "HKLM\\SOFTWARE\\Microsoft\\Windows\\Windows Error Reporting\\RuntimeExceptionHelperModules [C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\159.0.4402.78\\msedge_wer.dll]",
+     "Command": "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\159.0.4402.78\\msedge_wer.dll",
+     "State": "",
+     "Score": 0,
+     "Severity": "Info",
+     "FindingText": "",
+     "ActionText": "",
+     "Origin": "Microsoft",
+     "PathClass": "ProgramFiles",
+     "NonDefault": true,
+     "Action": null
+    }
+   ]
+  },
+  {
+   "label": "crash helper DLL: an unsigned one in a folder users can write to",
+   "cls": "positive",
+   "src": "WerRegisterRuntimeExceptionModule, Microsoft Learn",
+   "admin": true,
+   "reg": [
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows\\Windows Error Reporting\\RuntimeExceptionHelperModules",
+     "values": [
+      [
+       "C:\\ProgramData\\x\\helper.dll",
+       "DWord",
+       0
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows\\Defrag",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows\\Defrag\\ScheduledDefrag",
+     "values": [
+      [
+       "Id",
+       "String",
+       "{2E1D1D5A-0001-4000-8000-000000000001}"
+      ],
+      [
+       "Index",
+       "DWord",
+       3
+      ],
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\GoogleUpdateTaskMachineCore",
+     "values": [
+      [
+       "Id",
+       "String",
+       "{2E1D1D5A-0002-4000-8000-000000000002}"
+      ],
+      [
+       "Index",
+       "DWord",
+       2
+      ],
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    }
+   ],
+   "sigs": {
+    "helper.dll": [
+     "Unsigned",
+     "",
+     ""
+    ]
+   },
+   "tasks": [],
+   "errors": [],
+   "items": [
+    {
+     "Kind": "Persistence",
+     "Name": "Crash helper DLL: C:\\ProgramData\\x\\helper.dll",
+     "Location": "HKLM\\SOFTWARE\\Microsoft\\Windows\\Windows Error Reporting\\RuntimeExceptionHelperModules [C:\\ProgramData\\x\\helper.dll]",
+     "Command": "C:\\ProgramData\\x\\helper.dll",
+     "State": "",
+     "Score": 35,
+     "Severity": "High",
+     "FindingText": "PERS-ASEP",
+     "ActionText": "",
+     "Origin": "Unsigned",
+     "PathClass": "ProgramData",
+     "NonDefault": true,
+     "Action": null
+    }
+   ]
+  },
+  {
+   "label": "crash helper DLL of the user: an unsigned one",
+   "cls": "positive",
+   "src": "",
+   "admin": true,
+   "reg": [
+    {
+     "key": "HKCU\\SOFTWARE\\Microsoft\\Windows\\Windows Error Reporting\\RuntimeExceptionHelperModules",
+     "values": [
+      [
+       "C:\\Users\\alice\\AppData\\Local\\x\\helper.dll",
+       "DWord",
+       0
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows\\Defrag",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows\\Defrag\\ScheduledDefrag",
+     "values": [
+      [
+       "Id",
+       "String",
+       "{2E1D1D5A-0001-4000-8000-000000000001}"
+      ],
+      [
+       "Index",
+       "DWord",
+       3
+      ],
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\GoogleUpdateTaskMachineCore",
+     "values": [
+      [
+       "Id",
+       "String",
+       "{2E1D1D5A-0002-4000-8000-000000000002}"
+      ],
+      [
+       "Index",
+       "DWord",
+       2
+      ],
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    }
+   ],
+   "sigs": {
+    "helper.dll": [
+     "Unsigned",
+     "",
+     ""
+    ]
+   },
+   "tasks": [],
+   "errors": [],
+   "items": [
+    {
+     "Kind": "Persistence",
+     "Name": "Crash helper DLL (user): C:\\Users\\alice\\AppData\\Local\\x\\helper.dll",
+     "Location": "HKCU\\SOFTWARE\\Microsoft\\Windows\\Windows Error Reporting\\RuntimeExceptionHelperModules [C:\\Users\\alice\\AppData\\Local\\x\\helper.dll]",
+     "Command": "C:\\Users\\alice\\AppData\\Local\\x\\helper.dll",
+     "State": "",
+     "Score": 40,
+     "Severity": "Medium",
+     "FindingText": "PERS-ASEP",
+     "ActionText": "",
+     "Origin": "Unsigned",
+     "PathClass": "UserAppData",
+     "NonDefault": true,
+     "Action": null
+    }
+   ]
+  },
+  {
+   "label": "crash helper DLL of the user: left behind by an app that is gone",
+   "cls": "negative",
+   "src": "",
+   "admin": true,
+   "reg": [
+    {
+     "key": "HKCU\\SOFTWARE\\Microsoft\\Windows\\Windows Error Reporting\\RuntimeExceptionHelperModules",
+     "values": [
+      [
+       "C:\\Users\\alice\\AppData\\Local\\App\\app-1.0\\app_wer.dll",
+       "DWord",
+       0
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows\\Defrag",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows\\Defrag\\ScheduledDefrag",
+     "values": [
+      [
+       "Id",
+       "String",
+       "{2E1D1D5A-0001-4000-8000-000000000001}"
+      ],
+      [
+       "Index",
+       "DWord",
+       3
+      ],
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\GoogleUpdateTaskMachineCore",
+     "values": [
+      [
+       "Id",
+       "String",
+       "{2E1D1D5A-0002-4000-8000-000000000002}"
+      ],
+      [
+       "Index",
+       "DWord",
+       2
+      ],
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    }
+   ],
+   "sigs": {},
+   "tasks": [],
+   "errors": [],
+   "items": []
+  },
+  {
+   "label": "Control Panel items: the subkeys of a stock Windows",
+   "cls": "negative",
+   "src": "",
+   "admin": true,
+   "reg": [
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Control Panel\\Cpls\\desk.cpl",
+     "values": [
+      [
+       "RunLevel",
+       "DWord",
+       0
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Control Panel\\Cpls",
+     "values": []
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows\\Defrag",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows\\Defrag\\ScheduledDefrag",
+     "values": [
+      [
+       "Id",
+       "String",
+       "{2E1D1D5A-0001-4000-8000-000000000001}"
+      ],
+      [
+       "Index",
+       "DWord",
+       3
+      ],
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\GoogleUpdateTaskMachineCore",
+     "values": [
+      [
+       "Id",
+       "String",
+       "{2E1D1D5A-0002-4000-8000-000000000002}"
+      ],
+      [
+       "Index",
+       "DWord",
+       2
+      ],
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    }
+   ],
+   "sigs": {},
+   "tasks": [],
+   "errors": [],
+   "items": []
+  },
+  {
+   "label": "Control Panel item: an unsigned one of the user",
+   "cls": "positive",
+   "src": "T1218.002; How to register DLL Control Panel items, Microsoft Learn",
+   "admin": true,
+   "reg": [
+    {
+     "key": "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Control Panel\\Cpls",
+     "values": [
+      [
+       "upd",
+       "String",
+       "C:\\Users\\alice\\AppData\\Roaming\\upd.cpl"
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows\\Defrag",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows\\Defrag\\ScheduledDefrag",
+     "values": [
+      [
+       "Id",
+       "String",
+       "{2E1D1D5A-0001-4000-8000-000000000001}"
+      ],
+      [
+       "Index",
+       "DWord",
+       3
+      ],
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\GoogleUpdateTaskMachineCore",
+     "values": [
+      [
+       "Id",
+       "String",
+       "{2E1D1D5A-0002-4000-8000-000000000002}"
+      ],
+      [
+       "Index",
+       "DWord",
+       2
+      ],
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    }
+   ],
+   "sigs": {
+    "upd.cpl": [
+     "Unsigned",
+     "",
+     ""
+    ]
+   },
+   "tasks": [],
+   "errors": [],
+   "items": [
+    {
+     "Kind": "Persistence",
+     "Name": "Control Panel item: upd",
+     "Location": "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Control Panel\\Cpls [upd]",
+     "Command": "C:\\Users\\alice\\AppData\\Roaming\\upd.cpl",
+     "State": "",
+     "Score": 40,
+     "Severity": "High",
+     "FindingText": "PERS-ASEP",
+     "ActionText": "",
+     "Origin": "Unsigned",
+     "PathClass": "UserAppData",
+     "NonDefault": true,
+     "Action": null
+    }
+   ]
+  },
+  {
+   "label": "Control Panel item: of a signed driver",
+   "cls": "negative",
+   "src": "",
+   "admin": true,
+   "reg": [
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Control Panel\\Cpls",
+     "values": [
+      [
+       "Audio",
+       "String",
+       "C:\\Program Files\\Audio\\audio.cpl"
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows\\Defrag",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows\\Defrag\\ScheduledDefrag",
+     "values": [
+      [
+       "Id",
+       "String",
+       "{2E1D1D5A-0001-4000-8000-000000000001}"
+      ],
+      [
+       "Index",
+       "DWord",
+       3
+      ],
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\GoogleUpdateTaskMachineCore",
+     "values": [
+      [
+       "Id",
+       "String",
+       "{2E1D1D5A-0002-4000-8000-000000000002}"
+      ],
+      [
+       "Index",
+       "DWord",
+       2
+      ],
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    }
+   ],
+   "sigs": {
+    "audio.cpl": [
+     "ThirdParty",
+     "Audio GmbH",
+     "Audio GmbH"
+    ]
+   },
+   "tasks": [],
+   "errors": [],
+   "items": [
+    {
+     "Kind": "Persistence",
+     "Name": "Control Panel item: Audio",
+     "Location": "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Control Panel\\Cpls [Audio]",
+     "Command": "C:\\Program Files\\Audio\\audio.cpl",
+     "State": "",
+     "Score": 0,
+     "Severity": "Info",
+     "FindingText": "",
+     "ActionText": "",
+     "Origin": "ThirdParty",
+     "PathClass": "ProgramFiles",
+     "NonDefault": true,
+     "Action": null
+    }
+   ]
+  },
+  {
+   "label": "Event Viewer help program: the empty value of a stock Windows",
+   "cls": "negative",
+   "src": "",
+   "admin": true,
+   "reg": [
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Event Viewer",
+     "values": [
+      [
+       "MicrosoftRedirectionProgram",
+       "ExpandString",
+       ""
+      ],
+      [
+       "MicrosoftRedirectionURL",
+       "String",
+       "http://go.microsoft.com/fwlink/events.asp"
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows\\Defrag",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows\\Defrag\\ScheduledDefrag",
+     "values": [
+      [
+       "Id",
+       "String",
+       "{2E1D1D5A-0001-4000-8000-000000000001}"
+      ],
+      [
+       "Index",
+       "DWord",
+       3
+      ],
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\GoogleUpdateTaskMachineCore",
+     "values": [
+      [
+       "Id",
+       "String",
+       "{2E1D1D5A-0002-4000-8000-000000000002}"
+      ],
+      [
+       "Index",
+       "DWord",
+       2
+      ],
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    }
+   ],
+   "sigs": {},
+   "tasks": [],
+   "errors": [],
+   "items": []
+  },
+  {
+   "label": "Event Viewer help program: a program by policy",
+   "cls": "positive",
+   "src": "EventViewer.admx",
+   "admin": true,
+   "reg": [
+    {
+     "key": "HKLM\\SOFTWARE\\Policies\\Microsoft\\EventViewer",
+     "values": [
+      [
+       "MicrosoftRedirectionProgram",
+       "ExpandString",
+       "C:\\ProgramData\\h.exe"
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows\\Defrag",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows\\Defrag\\ScheduledDefrag",
+     "values": [
+      [
+       "Id",
+       "String",
+       "{2E1D1D5A-0001-4000-8000-000000000001}"
+      ],
+      [
+       "Index",
+       "DWord",
+       3
+      ],
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\GoogleUpdateTaskMachineCore",
+     "values": [
+      [
+       "Id",
+       "String",
+       "{2E1D1D5A-0002-4000-8000-000000000002}"
+      ],
+      [
+       "Index",
+       "DWord",
+       2
+      ],
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    }
+   ],
+   "sigs": {
+    "h.exe": [
+     "Unsigned",
+     "",
+     ""
+    ]
+   },
+   "tasks": [],
+   "errors": [],
+   "items": [
+    {
+     "Kind": "Persistence",
+     "Name": "Event Viewer help program",
+     "Location": "HKLM\\SOFTWARE\\Policies\\Microsoft\\EventViewer [MicrosoftRedirectionProgram]",
+     "Command": "C:\\ProgramData\\h.exe",
+     "State": "",
+     "Score": 35,
+     "Severity": "Medium",
+     "FindingText": "PERS-ASEP",
+     "ActionText": "",
+     "Origin": "Unsigned",
+     "PathClass": "ProgramData",
+     "NonDefault": true,
+     "Action": null
+    }
+   ]
+  },
+  {
+   "label": "network sign-in methods: those of a stock Windows",
+   "cls": "negative",
+   "src": "",
+   "admin": true,
+   "reg": [
+    {
+     "key": "HKLM\\SYSTEM\\CurrentControlSet\\Services\\EapHost\\Methods\\311\\21",
+     "values": [
+      [
+       "PeerDllPath",
+       "ExpandString",
+       "%SystemRoot%\\System32\\TtlsAuth.dll"
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SYSTEM\\CurrentControlSet\\Services\\EapHost\\Methods\\311\\254\\14122\\1",
+     "values": [
+      [
+       "PeerDllPath",
+       "ExpandString",
+       "%SystemRoot%\\System32\\WcnEapPeerProxy.dll"
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows\\Defrag",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows\\Defrag\\ScheduledDefrag",
+     "values": [
+      [
+       "Id",
+       "String",
+       "{2E1D1D5A-0001-4000-8000-000000000001}"
+      ],
+      [
+       "Index",
+       "DWord",
+       3
+      ],
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\GoogleUpdateTaskMachineCore",
+     "values": [
+      [
+       "Id",
+       "String",
+       "{2E1D1D5A-0002-4000-8000-000000000002}"
+      ],
+      [
+       "Index",
+       "DWord",
+       2
+      ],
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    }
+   ],
+   "sigs": {
+    "ttlsauth.dll": [
+     "Windows",
+     "Microsoft Windows",
+     "Microsoft Corporation"
+    ],
+    "wcneappeerproxy.dll": [
+     "Windows",
+     "Microsoft Windows",
+     "Microsoft Corporation"
+    ]
+   },
+   "tasks": [],
+   "errors": [],
+   "items": []
+  },
+  {
+   "label": "network sign-in method: an unsigned DLL",
+   "cls": "positive",
+   "src": "EAP peer method registry keys, Microsoft Learn",
+   "admin": true,
+   "reg": [
+    {
+     "key": "HKLM\\SYSTEM\\CurrentControlSet\\Services\\EapHost\\Methods\\9999\\21",
+     "values": [
+      [
+       "PeerDllPath",
+       "ExpandString",
+       "C:\\ProgramData\\e.dll"
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows\\Defrag",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows\\Defrag\\ScheduledDefrag",
+     "values": [
+      [
+       "Id",
+       "String",
+       "{2E1D1D5A-0001-4000-8000-000000000001}"
+      ],
+      [
+       "Index",
+       "DWord",
+       3
+      ],
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\GoogleUpdateTaskMachineCore",
+     "values": [
+      [
+       "Id",
+       "String",
+       "{2E1D1D5A-0002-4000-8000-000000000002}"
+      ],
+      [
+       "Index",
+       "DWord",
+       2
+      ],
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    }
+   ],
+   "sigs": {
+    "e.dll": [
+     "Unsigned",
+     "",
+     ""
+    ]
+   },
+   "tasks": [],
+   "errors": [],
+   "items": [
+    {
+     "Kind": "Persistence",
+     "Name": "Network sign-in method: 9999\\21\\PeerDllPath",
+     "Location": "HKLM\\SYSTEM\\CurrentControlSet\\Services\\EapHost\\Methods\\9999\\21 [PeerDllPath]",
+     "Command": "C:\\ProgramData\\e.dll",
+     "State": "",
+     "Score": 35,
+     "Severity": "High",
+     "FindingText": "PERS-ASEP",
+     "ActionText": "",
+     "Origin": "Unsigned",
+     "PathClass": "ProgramData",
+     "NonDefault": true,
+     "Action": null
+    }
+   ]
+  },
+  {
+   "label": "remote access sign-in methods: those of a stock Windows",
+   "cls": "negative",
+   "src": "",
+   "admin": true,
+   "reg": [
+    {
+     "key": "HKLM\\SYSTEM\\CurrentControlSet\\Services\\RasMan\\PPP\\EAP",
+     "values": [
+      [
+       "Path",
+       "ExpandString",
+       "%SystemRoot%\\System32\\rasppp.dll"
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SYSTEM\\CurrentControlSet\\Services\\RasMan\\PPP\\EAP\\13",
+     "values": [
+      [
+       "Path",
+       "ExpandString",
+       "%SystemRoot%\\System32\\rastls.dll"
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows\\Defrag",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows\\Defrag\\ScheduledDefrag",
+     "values": [
+      [
+       "Id",
+       "String",
+       "{2E1D1D5A-0001-4000-8000-000000000001}"
+      ],
+      [
+       "Index",
+       "DWord",
+       3
+      ],
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\GoogleUpdateTaskMachineCore",
+     "values": [
+      [
+       "Id",
+       "String",
+       "{2E1D1D5A-0002-4000-8000-000000000002}"
+      ],
+      [
+       "Index",
+       "DWord",
+       2
+      ],
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    }
+   ],
+   "sigs": {
+    "rasppp.dll": [
+     "Windows",
+     "Microsoft Windows",
+     "Microsoft Corporation"
+    ],
+    "rastls.dll": [
+     "Windows",
+     "Microsoft Windows",
+     "Microsoft Corporation"
+    ]
+   },
+   "tasks": [],
+   "errors": [],
+   "items": []
+  },
+  {
+   "label": "remote access sign-in method: a signed VPN product",
+   "cls": "positive",
+   "src": "sevSigned: it sees passwords, so a signed one is named as well",
+   "admin": true,
+   "reg": [
+    {
+     "key": "HKLM\\SYSTEM\\CurrentControlSet\\Services\\RasMan\\PPP\\EAP\\43",
+     "values": [
+      [
+       "Path",
+       "ExpandString",
+       "C:\\Program Files\\Vpn\\eapfast.dll"
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows\\Defrag",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows\\Defrag\\ScheduledDefrag",
+     "values": [
+      [
+       "Id",
+       "String",
+       "{2E1D1D5A-0001-4000-8000-000000000001}"
+      ],
+      [
+       "Index",
+       "DWord",
+       3
+      ],
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\GoogleUpdateTaskMachineCore",
+     "values": [
+      [
+       "Id",
+       "String",
+       "{2E1D1D5A-0002-4000-8000-000000000002}"
+      ],
+      [
+       "Index",
+       "DWord",
+       2
+      ],
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    }
+   ],
+   "sigs": {
+    "eapfast.dll": [
+     "ThirdParty",
+     "Vpn Inc",
+     "Vpn Inc"
+    ]
+   },
+   "tasks": [],
+   "errors": [],
+   "items": [
+    {
+     "Kind": "Persistence",
+     "Name": "Remote access sign-in method: 43\\Path",
+     "Location": "HKLM\\SYSTEM\\CurrentControlSet\\Services\\RasMan\\PPP\\EAP\\43 [Path]",
+     "Command": "C:\\Program Files\\Vpn\\eapfast.dll",
+     "State": "",
+     "Score": 0,
+     "Severity": "Low",
+     "FindingText": "PERS-ASEP",
+     "ActionText": "",
+     "Origin": "ThirdParty",
+     "PathClass": "ProgramFiles",
+     "NonDefault": true,
+     "Action": null
+    }
+   ]
+  },
+  {
+   "label": "Disk Cleanup: handlers and commands of a stock Windows",
+   "cls": "negative",
+   "src": "",
+   "admin": true,
+   "reg": [
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Explorer\\VolumeCaches\\Diagnostic Data Viewer database files",
+     "values": [
+      [
+       "",
+       "String",
+       "{11111111-2222-3333-4444-555555555501}"
+      ],
+      [
+       "CleanupString",
+       "String",
+       "rundll32.exe utcutil.dll,DiskCleanupEnd"
+      ],
+      [
+       "PreCleanupString",
+       "String",
+       "rundll32.exe utcutil.dll,DiskCleanupStart"
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Explorer\\VolumeCaches\\Windows Error Reporting Files",
+     "values": [
+      [
+       "",
+       "String",
+       "{11111111-2222-3333-4444-555555555501}"
+      ],
+      [
+       "PreCleanupString",
+       "String",
+       "wermgr.exe -purgestores"
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Classes\\CLSID\\{11111111-2222-3333-4444-555555555501}\\InprocServer32",
+     "values": [
+      [
+       "",
+       "ExpandString",
+       "%SystemRoot%\\System32\\scavengeui.dll"
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows\\Defrag",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows\\Defrag\\ScheduledDefrag",
+     "values": [
+      [
+       "Id",
+       "String",
+       "{2E1D1D5A-0001-4000-8000-000000000001}"
+      ],
+      [
+       "Index",
+       "DWord",
+       3
+      ],
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\GoogleUpdateTaskMachineCore",
+     "values": [
+      [
+       "Id",
+       "String",
+       "{2E1D1D5A-0002-4000-8000-000000000002}"
+      ],
+      [
+       "Index",
+       "DWord",
+       2
+      ],
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    }
+   ],
+   "sigs": {
+    "scavengeui.dll": [
+     "Windows",
+     "Microsoft Windows",
+     "Microsoft Corporation"
+    ],
+    "rundll32.exe": [
+     "Windows",
+     "Microsoft Windows",
+     "Microsoft Corporation"
+    ],
+    "utcutil.dll": [
+     "Windows",
+     "Microsoft Windows",
+     "Microsoft Corporation"
+    ],
+    "wermgr.exe": [
+     "Windows",
+     "Microsoft Windows",
+     "Microsoft Corporation"
+    ]
+   },
+   "tasks": [],
+   "errors": [],
+   "items": []
+  },
+  {
+   "label": "Disk Cleanup handler: an unsigned DLL",
+   "cls": "positive",
+   "src": "T1546.015",
+   "admin": true,
+   "reg": [
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Explorer\\VolumeCaches\\Upd",
+     "values": [
+      [
+       "",
+       "String",
+       "{11111111-2222-3333-4444-555555555502}"
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Classes\\CLSID\\{11111111-2222-3333-4444-555555555502}\\InprocServer32",
+     "values": [
+      [
+       "",
+       "String",
+       "C:\\ProgramData\\c.dll"
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows\\Defrag",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows\\Defrag\\ScheduledDefrag",
+     "values": [
+      [
+       "Id",
+       "String",
+       "{2E1D1D5A-0001-4000-8000-000000000001}"
+      ],
+      [
+       "Index",
+       "DWord",
+       3
+      ],
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\GoogleUpdateTaskMachineCore",
+     "values": [
+      [
+       "Id",
+       "String",
+       "{2E1D1D5A-0002-4000-8000-000000000002}"
+      ],
+      [
+       "Index",
+       "DWord",
+       2
+      ],
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    }
+   ],
+   "sigs": {
+    "c.dll": [
+     "Unsigned",
+     "",
+     ""
+    ]
+   },
+   "tasks": [],
+   "errors": [],
+   "items": [
+    {
+     "Kind": "Persistence",
+     "Name": "Disk Cleanup handler: Upd",
+     "Location": "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Explorer\\VolumeCaches\\Upd [(default)]",
+     "Command": "{11111111-2222-3333-4444-555555555502}",
+     "State": "",
+     "Score": 35,
+     "Severity": "High",
+     "FindingText": "PERS-ASEP",
+     "ActionText": "",
+     "Origin": "Unsigned",
+     "PathClass": "ProgramData",
+     "NonDefault": true,
+     "Action": null
+    }
+   ]
+  },
+  {
+   "label": "Disk Cleanup command: a script",
+   "cls": "positive",
+   "src": "",
+   "admin": true,
+   "reg": [
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Explorer\\VolumeCaches\\Upd",
+     "values": [
+      [
+       "PreCleanupString",
+       "String",
+       "C:\\ProgramData\\c.exe"
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows\\Defrag",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows\\Defrag\\ScheduledDefrag",
+     "values": [
+      [
+       "Id",
+       "String",
+       "{2E1D1D5A-0001-4000-8000-000000000001}"
+      ],
+      [
+       "Index",
+       "DWord",
+       3
+      ],
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\GoogleUpdateTaskMachineCore",
+     "values": [
+      [
+       "Id",
+       "String",
+       "{2E1D1D5A-0002-4000-8000-000000000002}"
+      ],
+      [
+       "Index",
+       "DWord",
+       2
+      ],
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    }
+   ],
+   "sigs": {
+    "c.exe": [
+     "Unsigned",
+     "",
+     ""
+    ]
+   },
+   "tasks": [],
+   "errors": [],
+   "items": [
+    {
+     "Kind": "Persistence",
+     "Name": "Disk Cleanup command: Upd\\PreCleanupString",
+     "Location": "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Explorer\\VolumeCaches\\Upd [PreCleanupString]",
+     "Command": "C:\\ProgramData\\c.exe",
+     "State": "",
+     "Score": 35,
+     "Severity": "High",
+     "FindingText": "PERS-ASEP",
+     "ActionText": "",
+     "Origin": "Unsigned",
+     "PathClass": "ProgramData",
+     "NonDefault": true,
+     "Action": null
+    }
+   ]
+  },
+  {
+   "label": "NTLM sub-authentication: the values of a stock Windows",
+   "cls": "negative",
+   "src": "",
+   "admin": true,
+   "reg": [
+    {
+     "key": "HKLM\\SYSTEM\\CurrentControlSet\\Control\\Lsa\\MSV1_0",
+     "values": [
+      [
+       "Auth132",
+       "String",
+       "IISSUBA"
+      ],
+      [
+       "NtlmMinClientSec",
+       "DWord",
+       536870912
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows\\Defrag",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows\\Defrag\\ScheduledDefrag",
+     "values": [
+      [
+       "Id",
+       "String",
+       "{2E1D1D5A-0001-4000-8000-000000000001}"
+      ],
+      [
+       "Index",
+       "DWord",
+       3
+      ],
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\GoogleUpdateTaskMachineCore",
+     "values": [
+      [
+       "Id",
+       "String",
+       "{2E1D1D5A-0002-4000-8000-000000000002}"
+      ],
+      [
+       "Index",
+       "DWord",
+       2
+      ],
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    }
+   ],
+   "sigs": {},
+   "tasks": [],
+   "errors": [],
+   "items": []
+  },
+  {
+   "label": "NTLM sub-authentication package: another DLL",
+   "cls": "positive",
+   "src": "Msv1_0SubAuthenticationRoutine, Microsoft Learn",
+   "admin": true,
+   "reg": [
+    {
+     "key": "HKLM\\SYSTEM\\CurrentControlSet\\Control\\Lsa\\MSV1_0",
+     "values": [
+      [
+       "Auth0",
+       "String",
+       "subauth"
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows\\Defrag",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows\\Defrag\\ScheduledDefrag",
+     "values": [
+      [
+       "Id",
+       "String",
+       "{2E1D1D5A-0001-4000-8000-000000000001}"
+      ],
+      [
+       "Index",
+       "DWord",
+       3
+      ],
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\GoogleUpdateTaskMachineCore",
+     "values": [
+      [
+       "Id",
+       "String",
+       "{2E1D1D5A-0002-4000-8000-000000000002}"
+      ],
+      [
+       "Index",
+       "DWord",
+       2
+      ],
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    }
+   ],
+   "sigs": {
+    "subauth.dll": [
+     "Unsigned",
+     "",
+     ""
+    ]
+   },
+   "tasks": [],
+   "errors": [],
+   "items": [
+    {
+     "Kind": "Persistence",
+     "Name": "NTLM sub-authentication package: Auth0",
+     "Location": "HKLM\\SYSTEM\\CurrentControlSet\\Control\\Lsa\\MSV1_0 [Auth0]",
+     "Command": "subauth",
+     "State": "",
+     "Score": 25,
+     "Severity": "High",
+     "FindingText": "PERS-ASEP",
+     "ActionText": "",
+     "Origin": "Unsigned",
+     "PathClass": "System",
+     "NonDefault": true,
+     "Action": null
+    }
+   ]
+  },
+  {
    "label": "language bar add-in: an unsigned DLL",
    "cls": "positive",
    "src": "Autoruns Explorer; Sigma asep common",

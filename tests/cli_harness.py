@@ -25,13 +25,15 @@ Ports (keep in step with src/):
 Invariants:
   C1  every given parameter is either used by the chosen mode or reported as ignored, never both
   C2  the chosen mode's own selector was given and no higher-precedence mode's selector was
-  C3  usage error exactly when two change sources are given, or -SaveProfile has no -Check
+  C3  usage error exactly when two change sources are given, -SaveProfile has no -Check, or -Apply is given
+      where no change is planned (but with -About, which ignores everything else)
   C4  -Apply, -Include, -Exclude and -RestorePoint are used only when a change is planned; -About uses no parameter but itself;
       -NoElevate and -Theme are used by the window and by no other mode
   C5  a change happens only with Windows, mode Change, no usage error, -Apply, no -WhatIf, elevation, a
       ticked item and confirmation; exit 3 exactly when -Apply runs unelevated; exit 2 exactly when an
       apply failed, did not take, skipped items or could not journal; every error goes through the
       command-line error path (exit 1, no raw exception)
+  C7  usage error also when a parameter that says what to do, or which file to read, is named with no value
   C6  switch:$false, $false, $null, '', @() and @('') count as not given; any other value (even 'False') is given
   S1  plan ticking: an item that cannot be applied is never ticked or applied; a Blocked item is applied
       only after an explicit override; '*' and Select all tick exactly the safe set; -Exclude wins; explicit
@@ -49,6 +51,7 @@ import itertools
 import json
 import pathlib
 import random
+import re
 import sys
 import time
 
@@ -191,8 +194,25 @@ def run_mode(given):
         mode, uses = 'Headless', ['NoGui', 'OutputPath', 'SkipInventory', 'Check', 'ReportFormat', 'ReportSection']
     else:
         mode, uses = 'Gui', ['NoElevate', 'Theme']
+    if 'Apply' in given and mode not in ('Change', 'About'):
+        err = err or 'nothing to apply'
     ignored = [a for a in ALL if a in given and a not in uses]
     return mode, ignored, err, uses
+
+
+# A script whose variable is empty must not get another action than the line says (1.35.0, R-519).
+NEEDS_VALUE = ('Profile', 'Check', 'Toggle', 'ToggleOff', 'InventoryAction', 'Batch', 'JournalPath', 'Snapshot', 'CompareTo', 'ExportJournal', 'SaveProfile')
+
+
+def without_value(bound):
+    """The parameters of NEEDS_VALUE that were named with nothing but blanks and commas."""
+    out = []
+    for k in NEEDS_VALUE:
+        if k in bound:
+            v = bound[k] if isinstance(bound[k], list) else [bound[k]]
+            if not any(part.strip() for x in v for part in ps_str(x).split(',')):
+                out.append(k)
+    return out
 
 
 # The parameters that select each mode; those of Change depend on what else is given (check_run_mode).
@@ -234,7 +254,8 @@ def check_run_mode(P, port, given):
             break
         if srcs if higher == 'Change' else not given.isdisjoint(MODE_SELECTOR[higher]):
             P.add('C2', '%s: mode %s chosen although %s outranks it' % (tag, mode, higher))
-    want_err = (mode == 'Change' and len(srcs) > 1) or (mode == 'SaveProfile' and 'Check' not in given)
+    want_err = (mode == 'Change' and len(srcs) > 1) or (mode == 'SaveProfile' and 'Check' not in given) or \
+        ('Apply' in given and mode in ('ListChecks', 'List', 'Snapshot', 'Journal', 'SaveProfile', 'Inventory', 'Headless', 'Gui'))
     if bool(err) != want_err:
         P.add('C3', '%s: error %r, expected %s' % (tag, err, want_err))
     if mode != 'Change':
@@ -261,6 +282,16 @@ def check_given(P, port):
         got = port(bound)
         if got != want:
             P.add('C6', '%r -> %s, want %s' % ({k: (v.present if isinstance(v, Switch) else v) for k, v in bound.items()}, sorted(got), sorted(want)))
+
+
+def check_without_value(P, port):
+    cases = [({'Profile': ''}, ['Profile']), ({'Profile': None}, ['Profile']), ({'Profile': 'x'}, []), ({'Check': []}, ['Check']), ({'Check': ['']}, ['Check']),
+             ({'Check': [',']}, ['Check']), ({'Check': [' , ', '']}, ['Check']), ({'Check': ['', 'A']}, []), ({'Check': [',A']}, []), ({'Batch': ['']}, ['Batch']),
+             ({'JournalPath': ''}, ['JournalPath']), ({'JournalPath': ' '}, ['JournalPath']), ({'OutputPath': ''}, []), ({'Include': ['']}, []), ({'Exclude': []}, []),
+             ({'ProfileName': ''}, []), ({'Toggle': '', 'Restore': Switch(True)}, ['Toggle']), ({'Restore': Switch(False)}, []), ({}, [])]
+    for bound, want in cases:
+        if port(bound) != want:
+            P.add('C7', '%r -> %s, want %s' % (sorted(bound), port(bound), want))
 
 
 # ======================================================================== main dispatch (90_main.ps1)
@@ -725,9 +756,18 @@ def check_select_journal(P, port):
 
 
 # ============================================================================= inventory spec ports
-def resolve_specs(specs, rows, legacy=False, find=str.rfind):
+def split_specs(specs, rows):
+    """powershell.exe -File passes a list as one text; it is split where the next key begins (1.35.0, R-525)."""
+    out = []
+    for s in [s for s in specs if s]:
+        parts = [p for p in re.split(r',\s*(?=[A-Za-z]+\|)', s) if p]
+        out += parts if len(parts) > 1 and not find_by_key(rows, s) else [s]
+    return out
+
+
+def resolve_specs(specs, rows, legacy=False, find=str.rfind, split=split_specs):
     acts = []
-    for spec in [s for s in specs if s]:
+    for spec in [s for s in specs if s] if legacy else split(specs, rows):
         key, label = spec, ''
         lookup = (lambda t: [r for r in rows if r['Key'].lower() == t.lower()]) if legacy else (lambda t: find_by_key(rows, t))
         if legacy or not lookup(spec):
@@ -764,11 +804,22 @@ def check_specs(P, port):
     run = 'Registry|HKCU\\SOFTWARE\\MICROSOFT\\WINDOWS\\CURRENTVERSION\\RUN'
     rows = [{'Key': 'Service|FOOSVC', 'Action': 'Stop and disable service'}, {'Key': 'Service|FOOSVC', 'Action': 'Set service to Manual'},
             {'Key': 'Task|\\X\\T', 'Action': 'Disable task'}, {'Key': run + '|A=B', 'Action': 'Remove value'},
-            {'Key': run + '|C=', 'Action': 'Remove value'}, {'Key': run + '|=D', 'Action': 'Remove value'}] + HIDDEN_KEY_ROWS(run)
+            {'Key': run + '|C=', 'Action': 'Remove value'}, {'Key': run + '|=D', 'Action': 'Remove value'},
+            {'Key': run + '|P,Q', 'Action': 'Remove value'}, {'Key': run + '|P,Service|X', 'Action': 'Remove value'}] + HIDDEN_KEY_ROWS(run)
+    # One text with several specs: every one of them, in order.
+    many = ['Task|\\X\\T=Disable task,Service|FOOSVC=Set service to Manual', 'task|\\x\\t, ' + run + '|P,Q=Remove value', run + '|A=B,' + run + '|C=,' + run + '|=D']
+    for text, want in zip(many, ([2, 1], [2, 6], [3, 4, 5])):
+        try:
+            got = [rows.index(a) for a in port([text], rows)]
+        except SelError as e:
+            got = str(e)
+        if got != want:
+            P.add('V1', '%r: got %s, want %s' % (text, got, want))
     cases = HIDDEN_KEY_CASES(run) + [('Service|FOOSVC=Stop and disable service', 'ok'), ('service|foosvc=set SERVICE to manual', 'ok'), ('Service|FOOSVC', 'several'),
              ('Task|\\X\\T', 'ok'), ('task|\\x\\t=Disable task', 'ok'), ('Service|NOPE', 'no key'), ('Service|FOOSVC=Restart', 'no action'),
              (run + '|A=B', 'ok'), (run + '|A=B=Remove value', 'ok'), (run.lower() + '|a=b', 'ok'), (run + '|C=', 'ok'), (run + '|C==Remove value', 'ok'),
-             (run + '|=D', 'ok'), (run + '|=D=remove VALUE', 'ok'), (run + '|A', 'no key')]
+             (run + '|=D', 'ok'), (run + '|=D=remove VALUE', 'ok'), (run + '|A', 'no key'), (run + '|P,Q', 'ok'), (run + '|P,Q=Remove value', 'ok'),
+             (run + '|P,Service|X', 'ok'), ('Task|\\X\\T,Service|NOPE', 'no key'), ('Task|\\X\\T=Disable task,Service|FOOSVC', 'several')]
     for spec, want in cases:
         try:
             port([spec], rows)
@@ -1078,6 +1129,7 @@ def suite(P, port, catalog, profile_cases, full=True, parts=PARTS, first=False):
         stats['combos'], stats['modes'] = combos, modes
     if 'given' in parts:
         check_given(P, port['given'])
+        check_without_value(P, port['no_value'])
     if 'main' in parts:
         stats['main'] = check_main(P, port['main'])
     if 'tick' in parts:
@@ -1095,13 +1147,13 @@ def suite(P, port, catalog, profile_cases, full=True, parts=PARTS, first=False):
     return stats
 
 
-FIXED = {'run_mode': run_mode, 'given': given_fixed, 'main': main_fixed, 'select': select_items_fixed, 'select_all': gui_select_all_fixed,
+FIXED = {'run_mode': run_mode, 'given': given_fixed, 'no_value': without_value, 'main': main_fixed, 'select': select_items_fixed, 'select_all': gui_select_all_fixed,
          'click': gui_click_fixed, 'confirm': gui_confirm_fixed, 'applies': applies_fixed, 'journal': select_journal, 'specs': resolve_specs,
          'find_cap': find_capability, 'cap_state': capability_state, 'tail': tail_port}
 LEGACY = dict(FIXED, given=given_legacy, main=main_legacy, select=select_items_legacy, select_all=gui_select_all_legacy, click=gui_click_legacy,
               confirm=gui_confirm_legacy, applies=applies_legacy, journal=lambda r, b: select_journal(r, b, legacy=True),
               specs=lambda s, r: resolve_specs(s, r, legacy=True))
-PART_OF = {'tail': 'tail', 'run_mode': 'run', 'given': 'given', 'main': 'main', 'select': 'tick', 'select_all': 'tick', 'click': 'tick', 'confirm': 'tick', 'applies': 'tick', 'journal': 'journal', 'specs': 'specs', 'find_cap': 'caps', 'cap_state': 'caps', 'validate': 'profiles', 'resolve': 'profiles'}
+PART_OF = {'tail': 'tail', 'run_mode': 'run', 'given': 'given', 'no_value': 'given', 'main': 'main', 'select': 'tick', 'select_all': 'tick', 'click': 'tick', 'confirm': 'tick', 'applies': 'tick', 'journal': 'journal', 'specs': 'specs', 'find_cap': 'caps', 'cap_state': 'caps', 'validate': 'profiles', 'resolve': 'profiles'}
 # 1.3.0 bugs and the invariant class each must trip in the legacy run
 LEGACY_EXPECT = {'C5': 'R-36 unelevated -Apply exit 0, R-40 raw exceptions, journal failure exit 0', 'C6': "R-35 'False' values dropped",
                  'S1': 'R-37/R-38/R-39 un-appliable and blocked items ticked or applied', 'J1': 'R-41 batch/entry prefix collision',
@@ -1248,6 +1300,19 @@ def mutants():
             return bs[-1]
         return select_journal(records, batch)
 
+    def rm_apply_no_err(given):  # -NoGui -Apply scans, changes nothing and ends with 0 (1.34.0)
+        m = run_mode(given)
+        return m[0], m[1], ('' if m[2] == 'nothing to apply' else m[2]), m[3]
+
+    def no_value_comma(bound):  # a lone comma counts as a value, and -Check , scans everything
+        return [k for k in without_value(bound) if not (isinstance(bound[k], list) and any(',' in ps_str(x) for x in bound[k]))]
+
+    def specs_no_split(specs, rows):
+        return resolve_specs(specs, rows, split=lambda s, r: [x for x in s if x])
+
+    def specs_split_always(specs, rows):  # a key with ",Kind|" in it is torn apart
+        return resolve_specs(specs, rows, split=lambda s, r: [p for x in s for p in re.split(r',\s*(?=[A-Za-z]+\|)', x) if p])
+
     def specs_first_eq(specs, rows):
         return resolve_specs(specs, rows, find=str.find)
 
@@ -1291,6 +1356,10 @@ def mutants():
         'run mode: Journal outranks Snapshot': dict(FIXED, run_mode=rm_swap),
         'run mode: -Apply used by -NoGui': dict(FIXED, run_mode=rm_apply_headless),
         'run mode: no usage errors': dict(FIXED, run_mode=rm_no_err),
+        'run mode: -Apply with nothing to apply is no error': dict(FIXED, run_mode=rm_apply_no_err),
+        'no value: a lone comma is a value': dict(FIXED, no_value=no_value_comma),
+        'specs: a list in one text is not split': dict(FIXED, specs=specs_no_split),
+        'specs: a key with a comma and a bar is split': dict(FIXED, specs=specs_split_always),
         'run mode: -Check -NoGui plans a change': dict(FIXED, run_mode=rm_check_nogui),
         'run mode: -About gives way to other modes': dict(FIXED, run_mode=rm_about_last),
         'run mode: -About uses -OutputPath': dict(FIXED, run_mode=rm_about_uses),
@@ -1335,7 +1404,7 @@ def write_corpus(catalog, profile_cases):
     rnd = random.Random(2026)
     c = {'format': 'palisade.clicorpus/1', 'note': 'Generated by tests/cli_harness.py --write-corpus; do not edit.'}
     pool = {'switch': [True, False], 'string': ['x', '', 'False', 'false', '0', ' ', 'C:\\out'],
-            'array': [['a'], [''], ['', ''], ['False'], ['a', ''], []]}
+            'array': [['a'], [''], ['', ''], ['False'], ['a', ''], [], [','], [' , '], ['a,b']]}
     runs, seen = [], set()
     singles = [[n] for n in ALL]
     for names in singles + [rnd.sample(ALL, rnd.randint(2, 7)) for _ in range(900)]:
@@ -1349,6 +1418,8 @@ def write_corpus(catalog, profile_cases):
         seen.add(key)
         bound = {x['name']: (Switch(x['value']) if x['kind'] == 'switch' else x['value']) for x in params}
         mode, ignored, err, _ = run_mode(given_fixed(bound))
+        if mode != 'About' and without_value(bound):
+            err = 'no value'
         code = {'switch': 'w', 'string': 't', 'array': 'a'}
         runs.append([[[x['name'], code[x['kind']], x['value']] for x in params], mode, ','.join(ignored), bool(err)])
     c['runMode'] = runs
@@ -1394,13 +1465,15 @@ def write_corpus(catalog, profile_cases):
     run = 'Registry|HKCU\\SOFTWARE\\MICROSOFT\\WINDOWS\\CURRENTVERSION\\RUN'
     rows = [{'Key': 'Service|FOOSVC', 'Action': 'Stop and disable service'}, {'Key': 'Service|FOOSVC', 'Action': 'Set service to Manual'},
             {'Key': 'Task|\\X\\T', 'Action': 'Disable task'}, {'Key': run + '|A=B', 'Action': 'Remove value'},
-            {'Key': run + '|C=', 'Action': 'Remove value'}, {'Key': run + '|=D', 'Action': 'Remove value'}] + HIDDEN_KEY_ROWS(run)
+            {'Key': run + '|C=', 'Action': 'Remove value'}, {'Key': run + '|=D', 'Action': 'Remove value'},
+            {'Key': run + '|P,Q', 'Action': 'Remove value'}, {'Key': run + '|P,Service|X', 'Action': 'Remove value'}] + HIDDEN_KEY_ROWS(run)
     specs = []
     for spec in [x for x, _ in HIDDEN_KEY_CASES(run)] + ['Service|FOOSVC=Stop and disable service', 'service|foosvc=set SERVICE to manual', 'Service|FOOSVC', 'Task|\\X\\T',
                  'task|\\x\\t=Disable task', 'Service|NOPE', 'Service|FOOSVC=Restart', run + '|A=B', run + '|A=B=Remove value', run.lower() + '|a=b',
-                 run + '|C=', run + '|C==Remove value', run + '|=D', run + '|=D=remove VALUE', run + '|A']:
+                 run + '|C=', run + '|C==Remove value', run + '|=D', run + '|=D=remove VALUE', run + '|A', run + '|P,Q', run + '|P,Service|X', 'Task|\\X\\T,Service|NOPE',
+                 'Task|\\X\\T=Disable task,Service|FOOSVC=Set service to Manual', 'task|\\x\\t, ' + run + '|P,Q=Remove value', run + '|A=B,' + run + '|C=,' + run + '|=D']:
         try:
-            specs.append({'spec': spec, 'index': rows.index(resolve_specs([spec], rows)[0])})
+            specs.append({'spec': spec, 'index': ','.join(str(rows.index(a)) for a in resolve_specs([spec], rows))})
         except SelError as e:
             specs.append({'spec': spec, 'error': str(e)})
     c['specRows'], c['specs'] = rows, specs

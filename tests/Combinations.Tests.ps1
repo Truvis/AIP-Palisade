@@ -76,6 +76,8 @@ BeforeAll {
             }
             'Feature' { return [pscustomobject]@{ Exists = $true; State = 'Enabled' } }
             'LocalUser' { return $null }
+            # What Windows comes with (Get-NetIPv4Protocol and Get-NetIPv6Protocol on Windows 11 26H2).
+            'NetProto' { return [pscustomobject]@{ Exists = $true; Value = $(if ([string]$Target.prop -eq 'IcmpRedirects') { 'Enabled' } else { 'DontForward' }) } }
             'Appx' { return [pscustomobject]@{ Exists = $true; State = 'Present' } }
             default { return [pscustomobject]@{ Exists = $true; Value = (Get-TestFailingValue -Target $Target) } }
         }
@@ -155,6 +157,8 @@ Describe 'Every catalog check through plan, apply, verify, journal, restore and 
         }
         Mock Get-PlSmbState { Read-TestState -Key ('Smb|' + $Side + '|' + $Prop) -Kind 'Smb' }
         Mock Set-PlSmbState { Write-TestState ('Smb|' + $Side + '|' + $Prop) ([pscustomobject]@{ Exists = $true; Value = (Get-PlField $Desired 'Value') }) }
+        Mock Get-PlNetProtoState { Read-TestState -Key ('NetProto|' + $Family + '|' + $Prop) -Kind 'NetProto' }
+        Mock Set-PlNetProtoState { Write-TestState ('NetProto|' + $Family + '|' + $Prop) ([pscustomobject]@{ Exists = $true; Value = [string](Get-PlField $Desired 'Value') }) }
         Mock Get-PlFeatureState { Read-TestState -Key ('Feature|' + $Name) -Kind 'Feature' }
         Mock Set-PlFeatureState { Write-TestState ('Feature|' + $Name) ([pscustomobject]@{ Exists = $true; State = [string](Get-PlField $Desired 'State') }) }
         Mock Get-PlAuditState { Read-TestState -Key ('Audit|' + $Guid) -Kind 'Audit' }
@@ -219,14 +223,18 @@ Describe 'Every catalog check through plan, apply, verify, journal, restore and 
         # -Include * then passed them by). Rows that cannot be applied start unticked.
         $restore = @(New-PlPlanFromJournal -Records $j.Records -Mode Restore)
         $restore.Count | Should -Be $sum.Applied
-        foreach ($it in $restore) {
+        # A value that passes without being there takes no protection away when it goes, and its row says nothing: DisabledByDefault
+        # of a TLS version that Enabled = 0 switches off (1.35.0, R-469). The row of Enabled has the warning.
+        $plain = @($restore | Where-Object { -not $_.Note -and (Test-PlTargetPass -Target $_.Target -State $_.After) -eq 'Pass' } | ForEach-Object { $_.Key })
+        if ($Id -ne 'NET-TLSLEGACY') { $plain.Count | Should -Be 0 }
+        foreach ($it in @($restore | Where-Object { $plain -notcontains $_.Key })) {
             $it.Note | Should -Match '^(LOWERS PROTECTION: |Original change is not reversible|Value was redacted)' -Because $it.Location
             [bool]$it.Include | Should -Be ([bool]($it.Note -like 'LOWERS PROTECTION: *')) -Because ('restore of ' + $it.Location + ': ' + $it.Note)
         }
         # The same entries read as a change file from somewhere else: nothing that lowers protection starts ticked.
         $asFile = @(New-PlPlanFromJournal -Records $j.Records -Mode Restore -SourceFile (Join-Path $TestDrive 'from-elsewhere.jsonl'))
-        @($asFile | Where-Object { $_.Include }).Count | Should -Be 0 -Because 'a change file decides what "before" was'
-        foreach ($it in $asFile) { $it.Note | Should -Match '^(LOWERS PROTECTION, not selected: |Original change is not reversible|Value was redacted)' -Because $it.Location }
+        @($asFile | Where-Object { $_.Include -and $plain -notcontains $_.Key }).Count | Should -Be 0 -Because 'a change file decides what "before" was'
+        foreach ($it in @($asFile | Where-Object { $plain -notcontains $_.Key })) { $it.Note | Should -Match '^(LOWERS PROTECTION, not selected: |Original change is not reversible|Value was redacted)' -Because $it.Location }
         $chosen = @($restore | Where-Object { $_.Note -like 'LOWERS PROTECTION: *' })
         if ($chosen.Count -gt 0) {
             $rs = Invoke-PlPlan -Items $restore -Label 'restore'
@@ -587,12 +595,17 @@ Describe 'Every catalog check through plan, apply, verify, journal, restore and 
         Reset-TestEnv -Name 'shield'
         $script:Pl.Os.RemoteDesktop = $true
         $p = @(New-PlPlan -CheckIds @('FW-PUBLICSHIELD', 'MSB-10537') -Mode Recommended)
-        $p.Count | Should -Be 2
-        foreach ($it in $p) { $it.Include | Should -BeFalse -Because $it.Location; $it.Note | Should -Match '^LOCKOUT RISK, not selected: You are connected over Remote Desktop: on a network of the Public profile' }
+        # Four rows since 1.35.0 (R-443): that the firewall is on and blocks by default belongs to it. These two leave the rule
+        # of the session in force, so they start ticked; the two that ignore the rules do not.
+        $p.Count | Should -Be 4
+        $keep = @($p | Where-Object { $_.Location -match 'DefaultInboundAction|\bEnabled\b' })
+        $keep.Count | Should -Be 2
+        foreach ($it in $keep) { $it.Include | Should -BeTrue -Because $it.Location }
+        foreach ($it in @($p | Where-Object { $keep -notcontains $_ })) { $it.Include | Should -BeFalse -Because $it.Location; $it.Note | Should -Match '^LOCKOUT RISK, not selected: You are connected over Remote Desktop: on a network of the Public profile' }
         # The same plan at the console starts ticked.
         Reset-TestEnv -Name 'shield-console'
         $q = @(New-PlPlan -CheckIds @('FW-PUBLICSHIELD', 'MSB-10537') -Mode Recommended)
-        $q.Count | Should -Be 2
+        $q.Count | Should -Be 4
         foreach ($it in $q) { $it.Include | Should -BeTrue -Because $it.Location }
     }
 

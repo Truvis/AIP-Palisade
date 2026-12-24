@@ -19,12 +19,13 @@ change engine relies on:
   I7  checks in a profile have at least one target that can be hardened on every OS
       variant where the check applies
   I8  Essential is a subset of Strict
-  I9  scalar kinds (MpPref, Smb, SecPol, EventLog, Audit, FwProfile) never get a desired state of
+  I9  scalar kinds (MpPref, Smb, NetProto, SecPol, EventLog, Audit, FwProfile) never get a desired state of
       "not present" (Set-PlTargetState refuses it rather than writing 0)
   I10 a desired state evaluates the same before and after it is written (Get-PlWeakeningNote and the
       review dialog judge desired states directly, so their shape must evaluate like a read-back)
   I11 generated baseline (MSB) registry targets require the value to be set: an absent value never
-      passes, whatever the transcribed Windows default says
+      passes, whatever the transcribed Windows default says. Except the ones of MSB_ABSENT_OK in tools/catalog_src.py
+      (1.35.0): Microsoft removes that value, so not set is what the baseline wants, and there it has to pass
   I12 harden -> journal -> restore -> replay from the stock state: restoring the journaled BEFORE state
       reads back equal to it and is flagged as lowering protection, and replaying the journaled AFTER
       state passes again
@@ -58,6 +59,8 @@ import re
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
+# Read as text: importing the catalog source would build the catalog again.
+MSB_ABSENT_PASSES = {'MSB-' + i for i in re.findall(r"'(\d+)'", re.search(r'^MSB_ABSENT_OK = \{([^}]*)\}', (ROOT / 'tools' / 'catalog_src.py').read_text(encoding='utf-8'), re.M).group(1))}
 CAT = json.loads((ROOT / 'gen' / 'catalog.json').read_text(encoding='ascii'))
 
 # Every release of Windows 10 that Palisade runs on (1607 to 22H2: 1507 and 1511 have no PowerShell 5.1), then
@@ -253,7 +256,7 @@ def target_eff(t, os):
     return t.get('eff')
 
 
-SCALAR_KINDS = ('MpPref', 'Smb', 'SecPol', 'EventLog', 'Audit', 'FwProfile')
+SCALAR_KINDS = ('MpPref', 'Smb', 'NetProto', 'SecPol', 'EventLog', 'Audit', 'FwProfile')
 
 
 def default_effective(t, os):
@@ -604,6 +607,9 @@ def setter_takes(t, desired):
     elif k == 'SecPol' or (k == 'EventLog' and t.get('prop') != 'Enabled'):
         if not _intlike(f(desired, 'Value')):
             raise ValueError('[int] or [long] cannot convert %r' % (f(desired, 'Value'),))
+    elif k == 'NetProto':
+        if ps_str(f(desired, 'Value')) not in {'SourceRoutingBehavior': ('Forward', 'DontForward', 'Drop'), 'IcmpRedirects': ('Enabled', 'Disabled')}.get(ps_str(t.get('prop')), ()):
+            raise ValueError('%r is no value of %s' % (f(desired, 'Value'), t.get('prop')))
     elif k == 'Smb' or (k == 'MpPref' and ps_str(t.get('name')).startswith('Disable')):
         v = f(desired, 'Value')
         if not (isinstance(v, bool) or (isinstance(v, int) and v in (0, 1))):
@@ -654,7 +660,7 @@ def readback(t, desired, os, prior=None, check=True):
         v = desired['Value']
         n = to_number(v)
         return {'Exists': True, 'Value': int(n) if n is not None and float(n).is_integer() else v}
-    if k in ('MpPref', 'Smb'):
+    if k in ('MpPref', 'Smb', 'NetProto'):
         v = desired['Value']
         if isinstance(v, bool) or v is None:
             return {'Exists': True, 'Value': v}
@@ -759,7 +765,17 @@ def kerb_aes_only(v):
     return (v & 0x7) == 0 and (v & 0x18) != 0
 
 
-FNS = {'Test-PlKerbAesOnly': kerb_aes_only}
+def trusted_hosts_named(v):
+    # 1.35.0, R-549: "*" as an entry of the list is every computer (WindowsRemoteManagement.adml); a pattern is not.
+    return '*' not in [x.strip() for x in ps_str(v).split(',')]
+
+
+def channel_binding_on(v):
+    # 1.35.0, R-549: only the word None turns the check of the channel off.
+    return ps_str(v).strip().casefold() != 'none'
+
+
+FNS = {'Test-PlKerbAesOnly': kerb_aes_only, 'Test-PlTrustedHostsNamed': trusted_hosts_named, 'Test-PlChannelBindingOn': channel_binding_on}
 
 
 def journal_roundtrip(state):
@@ -968,7 +984,10 @@ def main():
                     except Exception as e:
                         problem(cid, '%s: restore/replay cannot be written: %s (I12)' % (label(t), e))
                 if ch.get('cat') == 'MSB' and t['kind'] == 'Registry':
-                    if not t.get('requireSet'):
+                    if cid in MSB_ABSENT_PASSES:
+                        if t.get('requireSet') or target_pass(t, {'Exists': False, 'KeyExists': False, 'Type': None, 'Data': None}, os, FNS) != 'Pass':
+                            problem(cid, '%s: a value that Microsoft removes does not pass when it is absent (I11)' % label(t))
+                    elif not t.get('requireSet'):
                         problem(cid, '%s: generated baseline target without requireSet (I11)' % label(t))
                     elif target_pass(t, {'Exists': False, 'KeyExists': False, 'Type': None, 'Data': None}, os, FNS) == 'Pass':
                         problem(cid, '%s: absent value passes a generated baseline target (I11)' % label(t))
@@ -1025,6 +1044,7 @@ def main():
         ({'kind': 'MpPref', 'name': 'PUAProtection'}, {'Exists': True, 'Value': True}, {'Exists': True, 'Value': 0}),
         ({'kind': 'MpPref', 'name': 'DisableRealtimeMonitoring'}, {'Exists': True, 'Value': 'off'}, {'Exists': True, 'Value': False}),
         ({'kind': 'Smb', 'side': 'Client', 'prop': 'BlockNTLM'}, {'Exists': True, 'Value': 'yes'}, {'Exists': True, 'Value': True}),
+        ({'kind': 'NetProto', 'family': 'IPv6', 'prop': 'SourceRoutingBehavior'}, {'Exists': True, 'Value': 'Discard'}, {'Exists': True, 'Value': 'Drop'}),
         ({'kind': 'SecPol', 'key': 'MinimumPasswordLength'}, {'Exists': True, 'Value': 'fourteen'}, {'Exists': True, 'Value': '14'}),
         ({'kind': 'EventLog', 'log': 'Security'}, {'Exists': True, 'Value': '192 MB'}, {'Exists': True, 'Value': 201326592}),
         ({'kind': 'Audit', 'guid': '{0}'}, {'Exists': True, 'Value': 4}, {'Exists': True, 'Value': 3}),

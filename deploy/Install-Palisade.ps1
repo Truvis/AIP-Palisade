@@ -104,6 +104,26 @@ function New-InstallAcl {
     return $acl
 }
 
+function Reset-InstalledRights {
+    # Gives every file and folder of an install the rights of its folder, and Administrators as the owner.
+    # Finding (1.35.0, R-514): run from the installed folder, the installer set the rights of the folder alone. A file
+    # in it kept its owner and the entries made for it by name, and the owner of a file can always change its rights
+    # (Microsoft Learn, "How AccessCheck Works": the owner has READ_CONTROL and WRITE_DAC). An install made by an
+    # earlier version, or copied by hand, could so still be changed by the account that made it, and Palisade runs
+    # elevated. Proof: a file with an own entry and owner, before and after Set-Acl on its folder.
+    # Decision: a link is refused, not followed: the rights would be set on what it points at.
+    param([string]$Path)
+    foreach ($e in @(Get-ChildItem -LiteralPath $Path -Force)) {
+        if (Test-LinkedFolder -Path $e.FullName) { throw ($e.FullName + ' is a link to another place. Delete it and run the installer again.') }
+        if ($e.PSIsContainer) { $acl = New-Object System.Security.AccessControl.DirectorySecurity } else { $acl = New-Object System.Security.AccessControl.FileSecurity }
+        # No entry of its own, and those of the folder above.
+        $acl.SetAccessRuleProtection($false, $false)
+        $acl.SetOwner((New-Object System.Security.Principal.SecurityIdentifier('S-1-5-32-544')))
+        Set-Acl -LiteralPath $e.FullName -AclObject $acl
+        if ($e.PSIsContainer) { Reset-InstalledRights -Path $e.FullName }
+    }
+}
+
 function Copy-Package {
     # Copies the files SHA256SUMS lists, and SHA256SUMS, and checks every copy against its hash.
     param([string]$From, [string]$To, [object[]]$Files)
@@ -116,6 +136,41 @@ function Copy-Package {
     }
     foreach ($f in $Files) {
         if (-not (Test-PackageFile -Path (Join-Path $To $f.Path) -Entry $f)) { throw ('the copy of ' + $f.Name + ' does not match SHA256SUMS.') }
+    }
+}
+
+function Copy-OwnProfile {
+    # Copies the profiles somebody made in the profiles folder of an install, and returns their names. Palisade lists
+    # the files of that folder (README, "Profiles"), so it is a place to keep them, and until 1.34.0 an update and an
+    # uninstall deleted them with the folder (R-515).
+    # An own profile is a .json file there that the SHA256SUMS of that install does not list, or lists with another
+    # hash. A file of the same name in the new place is never replaced: the copy gets a number. A link is left out.
+    # The same function is in Install-Palisade.ps1 and Uninstall-Palisade.ps1, as each runs without the other.
+    param([string]$From, [string]$To)
+    $dir = Join-Path $From 'profiles'
+    $sums = Join-Path $From 'SHA256SUMS'
+    if (-not (Test-Path -LiteralPath $dir -PathType Container) -or -not (Test-Path -LiteralPath $sums -PathType Leaf)) { return }
+    if (([int][IO.File]::GetAttributes($dir) -band [int][IO.FileAttributes]::ReparsePoint) -ne 0) { return }
+    $listed = New-Object 'System.Collections.Generic.Dictionary[string,string]' ([StringComparer]::OrdinalIgnoreCase)
+    foreach ($line in [IO.File]::ReadAllLines($sums)) {
+        if ($line -match '^([0-9a-fA-F]{64}) [ *](.+)$') { $listed[($Matches[2] -replace '/', '\')] = $Matches[1] }
+    }
+    foreach ($f in @(Get-ChildItem -LiteralPath $dir -Filter '*.json' -File -Force)) {
+        if (([int]$f.Attributes -band [int][IO.FileAttributes]::ReparsePoint) -ne 0) { continue }
+        $hash = (Get-FileHash -LiteralPath $f.FullName -Algorithm SHA256).Hash
+        $was = ''
+        if ($listed.TryGetValue(('profiles\' + $f.Name), [ref]$was) -and $was -eq $hash) { continue }
+        New-Item -ItemType Directory -Force -Path $To | Out-Null
+        $name = $f.Name
+        $n = 1
+        $same = $false
+        while (Test-Path -LiteralPath (Join-Path $To $name)) {
+            if ((Get-FileHash -LiteralPath (Join-Path $To $name) -Algorithm SHA256).Hash -eq $hash) { $same = $true; break }
+            $n++
+            $name = $f.BaseName + '-' + $n + '.json'
+        }
+        if (-not $same) { Copy-Item -LiteralPath $f.FullName -Destination (Join-Path $To $name) }
+        $name
     }
 }
 
@@ -191,6 +246,10 @@ function Set-StartShortcut {
 if ([Environment]::Is64BitOperatingSystem -and -not [Environment]::Is64BitProcess) {
     $native = Join-Path $env:SystemRoot 'Sysnative\WindowsPowerShell\v1.0\powershell.exe'
     $argList = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $PSCommandPath)
+    # Windows PowerShell 5.1 puts quotes around a value with a blank and does not double a backslash at its end, which
+    # then hides the closing quote: the rest of the line becomes part of the folder's name. "C:\X Y\." is the same
+    # folder without that end (1.35.0, R-516; the rules are in "Parsing C++ command-line arguments", Microsoft Learn).
+    if ($Destination.EndsWith('\')) { $Destination += '.' }
     if ($Destination) { $argList += @('-Destination', $Destination) }
     if ($NoShortcut) { $argList += '-NoShortcut' }
     & $native @argList
@@ -247,10 +306,20 @@ if (Test-Path -LiteralPath $Destination -PathType Container) {
     $empty = @(Get-ChildItem -LiteralPath $Destination -Force).Count -eq 0
     if (-not $earlier -and -not $empty) { Stop-Install 1 ($Destination + ' holds other files: choose an empty folder with -Destination. Nothing was installed.') }
 }
+$own = @()
 if ($inPlace) {
     # Run from the installed folder: its files were checked above. Until 1.32.0 this deleted them, the source of
     # the copy with them.
-    Set-Acl -LiteralPath $Destination -AclObject (New-InstallAcl)
+    # The files are checked a second time, now that nobody else can change them: until this moment the account that
+    # owned one could, after the first check (R-514).
+    try {
+        Set-Acl -LiteralPath $Destination -AclObject (New-InstallAcl)
+        Reset-InstalledRights -Path $Destination
+    }
+    catch { Stop-Install 1 ('The rights of the files in ' + $Destination + ' could not be set: ' + $_.Exception.Message) }
+    foreach ($f in $files) {
+        if (-not (Test-PackageFile -Path (Join-Path $Destination $f.Path) -Entry $f)) { Stop-Install 1 ($f.Name + ' was changed while the installer ran. Install Palisade again from the package.') }
+    }
 }
 else {
     $stage = $Destination.TrimEnd('\') + '.new-' + [guid]::NewGuid().ToString('N')
@@ -261,6 +330,7 @@ else {
         if ([string]$PSVersionTable.PSEdition -eq 'Core') { [IO.FileSystemAclExtensions]::Create((New-Object IO.DirectoryInfo($stage)), (New-InstallAcl)) }
         else { [void][IO.Directory]::CreateDirectory($stage, (New-InstallAcl)) }
         Copy-Package -From $source -To $stage -Files $files
+        if ($earlier) { $own = @(Copy-OwnProfile -From $Destination -To (Join-Path $stage 'profiles')) }
     }
     catch {
         if (Test-Path -LiteralPath $stage) { Remove-Item -LiteralPath $stage -Recurse -Force -ErrorAction SilentlyContinue }
@@ -319,6 +389,7 @@ foreach ($f in $signed) {
 }
 if ($noLink) { Write-Warning ('The Start menu shortcut ' + $shortcut + ' could not be made or removed: ' + $noLink + ' Palisade is installed all the same.') }
 elseif (-not $NoShortcut) { Write-Output '  Start menu: Palisade' }
+if ($own.Count) { Write-Output ('  Kept your own profiles: ' + ($own -join ', ')) }
 Write-Output ('  Settings > Apps > Installed apps: Palisade ' + $version)
 Write-Output ('  Start it: powershell.exe -NoProfile -ExecutionPolicy Bypass -File "' + $installed + '"')
 exit 0

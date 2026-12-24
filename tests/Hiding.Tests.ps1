@@ -818,7 +818,7 @@ Describe 'A key that denies reading costs its own checks, and not the rest of a 
         @(Get-TestUnread | Select-Object -Unique) | Should -Be @($Closed)
     }
     It 'still finds the event tracing switched off behind a refused key: <Closed>' -Tag 'Windows' -Skip:(-not $script:OnWindows) -TestCases @(
-        @{ Closed = 'HKLM\SOFTWARE\Microsoft\.NETFramework'; Open = 'HKCU\Environment'; Value = 'DOTNET_ETWEnabled'; Data = '0'; Want = 'DOTNET_ETWEnabled = 0' }
+        @{ Closed = 'HKLM\SOFTWARE\Microsoft\.NETFramework'; Open = 'HKCU\Environment'; Value = 'COMPlus_ETWEnabled'; Data = '0'; Want = 'COMPlus_ETWEnabled = 0' }
         @{ Closed = 'HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\Environment'; Open = 'HKCU\Environment'; Value = 'COMPlus_ETWEnabled'; Data = '0'; Want = 'COMPlus_ETWEnabled = 0' }
     ) {
         param($Closed, $Open, $Value, $Data, $Want)

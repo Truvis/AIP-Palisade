@@ -3,7 +3,7 @@
     Palisade - Windows 10/11 security posture scanner, hardening console and change journal.
 
 .DESCRIPTION
-    Palisade scans a Windows 10/11 workstation against 650 checks: 312 curated checks (Defender,
+    Palisade scans a Windows 10/11 workstation against 664 checks: 326 curated checks (Defender,
     ASR, firewall, network protocols, remote access, credential protection, UAC, script execution,
     logging, platform integrity, data protection, service integrity, opt-in lockdown switches)
     and 338 generated from the Microsoft Security Baseline. It also inventories what is running
@@ -61,6 +61,7 @@
       -Profile, -Check, -Toggle, -ToggleOff, -InventoryAction, -Restore, -Replay
                       Plan changes and print the preview. Nothing changes without -Apply, which asks for
                       confirmation (-Confirm:$false skips it, -WhatIf only previews).
+                      -Snapshot, -SaveProfile and -ExportJournal write no file with -WhatIf.
       -ListProfiles, -ListToggles, -ListInventory, -Journal, -ExportJournal, -SaveProfile
                       List or save without changing settings.
       -ListChecks     Exports the check catalog (works on any OS with PowerShell).
@@ -68,7 +69,7 @@
                       and where the data is kept. Reads only; the About button of the window shows the same.
 
     Exit codes: 0 done (or preview only, or nothing to apply, or -Apply -WhatIf), 1 usage or input
-    error, 2 a change failed, did not take effect, was skipped or could not be written to the journal,
+    error, a parameter without its value and an -OutputPath that cannot be written included, 2 a change failed, did not take effect, was skipped or could not be written to the journal,
     3 -Apply without administrator rights (also when nothing would change), 4 a scan with -FailOn found a
     failed check of that severity or above. The window sets none.
 
@@ -280,7 +281,7 @@
     Show the version, the build, the SHA-256 of the file and where the journal and the reports are kept.
 
 .NOTES
-    Version : 1.34.0
+    Version : 1.35.0
     Copyright (c) 2026 TRUValue Information Security
     License : MIT License
     Website : https://truv.is
@@ -473,7 +474,7 @@ if ($PSVersionTable.PSEdition -ne 'Core' -and $env:PSModulePath) {
     if ($plModulePath -ne $env:PSModulePath) { $script:PlModulePathWas = $env:PSModulePath; $env:PSModulePath = $plModulePath }
 }
 
-$script:PlVersion = '1.34.0'
+$script:PlVersion = '1.35.0'
 $script:PlToolName = 'Palisade'
 # Who holds the copyright and where to find the company and the project, written as the About box of the AIP
 # Linux Control Panel writes them: the About window, -About and the script help say the same.

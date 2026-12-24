@@ -447,6 +447,11 @@ $script:PlMainXaml = @'
 </Window>
 '@
 
+# The columns of the list of changes have a least width (1.35.0, R-563). Setting takes what the others leave ("*"), and WPF
+# gives a "*" column nothing but its MinWidth once the fixed ones fill the window: at the width the window opens with
+# (1180) the name of the setting, the one thing to judge a change by, had 60 pixels, measured with 23 changes in
+# Windows PowerShell 5.1 and PowerShell 7. With 260 for Setting alone WPF took the room from the others instead and cut their
+# headings, so each has the width its heading needs; what does not fit is reached by scrolling sideways.
 $script:PlReviewXaml = @'
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
@@ -501,22 +506,22 @@ $script:PlReviewXaml = @'
     <TextBox x:Name="TxtReviewNote" AutomationProperties.Name="What the selected change does" DockPanel.Dock="Bottom" Height="118" IsReadOnly="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" Margin="0,8,0,0"/>
     <DataGrid x:Name="GridPlan" AutomationProperties.Name="Changes to review" AutoGenerateColumns="False" CanUserAddRows="False" IsReadOnly="True" HeadersVisibility="Column" SelectionMode="Single" RowStyle="{StaticResource PlanRow}" GridLinesVisibility="Horizontal" HorizontalGridLinesBrush="{DynamicResource Pl.Line}">
       <DataGrid.Columns>
-        <DataGridTemplateColumn Header="Apply" Width="48" ToolTipService.ToolTip="Ticked changes are made when you click Apply. Untick one to leave it out. A box that cannot be ticked was ruled out by the plan: the Note says why.">
+        <DataGridTemplateColumn Header="Apply" Width="48" MinWidth="48" ToolTipService.ToolTip="Ticked changes are made when you click Apply. Untick one to leave it out. A box that cannot be ticked was ruled out by the plan: the Note says why.">
           <DataGridTemplateColumn.CellTemplate>
             <DataTemplate>
               <CheckBox IsChecked="{Binding Include, Mode=OneWay}" IsEnabled="{Binding CanTick, Mode=OneWay}" HorizontalAlignment="Center" AutomationProperties.Name="Apply" AutomationProperties.HelpText="{Binding Location}" ToolTip="Tick to include this change when you click Apply. Changes the plan ruled out (see the note) cannot be ticked."/>
             </DataTemplate>
           </DataGridTemplateColumn.CellTemplate>
         </DataGridTemplateColumn>
-        <DataGridTextColumn Header="Action" Binding="{Binding Action}" Width="70"/>
-        <DataGridTextColumn Header="Check" Binding="{Binding CheckId}" Width="100"/>
-        <DataGridTextColumn Header="Setting" Binding="{Binding Location}" Width="*"/>
-        <DataGridTextColumn Header="Before" Binding="{Binding BeforeText}" Width="190"/>
-        <DataGridTextColumn Header="After" Binding="{Binding AfterText}" Width="190"/>
-        <DataGridTextColumn Header="Impact" Binding="{Binding Impact}" Width="60"/>
-        <DataGridCheckBoxColumn Header="Needs restart" Binding="{Binding Reboot, Mode=OneWay}" Width="104" IsReadOnly="True" ElementStyle="{StaticResource PlGridCheck}" CellStyle="{StaticResource PlMarkCell}" ToolTipService.ToolTip="Read only: it reports something and cannot be clicked. A check mark means Windows must restart before this change takes full effect. Palisade never restarts the computer itself: after applying, it says when a restart is needed."/>
-        <DataGridCheckBoxColumn Header="Can undo" Binding="{Binding Reversible, Mode=OneWay}" Width="84" IsReadOnly="True" ElementStyle="{StaticResource PlGridCheck}" CellStyle="{StaticResource PlMarkCell}" ToolTipService.ToolTip="Read only: it reports something and cannot be clicked. A check mark means Palisade keeps the value from before this change in its change history, so Restore on the Changes tab (or -Restore) can put it back. No mark: Palisade cannot put this one back, for example a removed Store app, an ended process or a removed file share."/>
-        <DataGridTextColumn Header="Note" Binding="{Binding Note}" Width="220"/>
+        <DataGridTextColumn Header="Action" Binding="{Binding Action}" Width="70" MinWidth="70"/>
+        <DataGridTextColumn Header="Check" Binding="{Binding CheckId}" Width="100" MinWidth="100"/>
+        <DataGridTextColumn Header="Setting" Binding="{Binding Location}" Width="*" MinWidth="260"/>
+        <DataGridTextColumn Header="Before" Binding="{Binding BeforeText}" Width="190" MinWidth="130"/>
+        <DataGridTextColumn Header="After" Binding="{Binding AfterText}" Width="190" MinWidth="130"/>
+        <DataGridTextColumn Header="Impact" Binding="{Binding Impact}" Width="60" MinWidth="60"/>
+        <DataGridCheckBoxColumn Header="Needs restart" Binding="{Binding Reboot, Mode=OneWay}" Width="104" MinWidth="104" IsReadOnly="True" ElementStyle="{StaticResource PlGridCheck}" CellStyle="{StaticResource PlMarkCell}" ToolTipService.ToolTip="Read only: it reports something and cannot be clicked. A check mark means Windows must restart before this change takes full effect. Palisade never restarts the computer itself: after applying, it says when a restart is needed."/>
+        <DataGridCheckBoxColumn Header="Can undo" Binding="{Binding Reversible, Mode=OneWay}" Width="84" MinWidth="84" IsReadOnly="True" ElementStyle="{StaticResource PlGridCheck}" CellStyle="{StaticResource PlMarkCell}" ToolTipService.ToolTip="Read only: it reports something and cannot be clicked. A check mark means Palisade keeps the value from before this change in its change history, so Restore on the Changes tab (or -Restore) can put it back. No mark: Palisade cannot put this one back, for example a removed Store app, an ended process or a removed file share."/>
+        <DataGridTextColumn Header="Note" Binding="{Binding Note}" Width="220" MinWidth="150"/>
       </DataGrid.Columns>
     </DataGrid>
   </DockPanel>
@@ -983,6 +988,27 @@ function Reset-PlWorkerRunspace {
         Disposes the background runspace so the next task starts a fresh one.
     #>
     if ($null -ne $script:Ui.WorkerRs) { try { $script:Ui.WorkerRs.Dispose() } catch { } }
+    $script:Ui.WorkerRs = $null
+}
+
+function Stop-PlWorkerForClose {
+    <#
+    .SYNOPSIS
+        Ends the background task when the window closes, without waiting for it.
+    .DESCRIPTION
+        PowerShell.Stop() returns when the pipeline has ended, and a pipeline that waits for a program of Windows
+        ends when that program does: closing the window during such a step of a scan froze it. Measured with a tool
+        that ran 9 s: 9.1 s with Stop() in Windows PowerShell 5.1 and 7.5 s in PowerShell 7, 0.6 s with BeginStop
+        (1.35.0, R-517). A task that gets the message at once is still waited for, up to half a second, and its
+        runspace is disposed; any other is closed in the background, or ends with the process. Only tasks that
+        read come here: one that applies changes keeps the window open (Confirm-PlWindowClose).
+    #>
+    $done = $true
+    if ($null -ne $script:Ui.Job) {
+        try { $done = $script:Ui.Job.PS.BeginStop($null, $null).AsyncWaitHandle.WaitOne(500) } catch { $done = $true }
+    }
+    if ($done) { Reset-PlWorkerRunspace; return }
+    try { $script:Ui.WorkerRs.CloseAsync() } catch { }
     $script:Ui.WorkerRs = $null
 }
 
@@ -4019,8 +4045,7 @@ function Connect-PlUiEvents {
     $script:Ui.Window.Add_Closing({
             if (-not (Confirm-PlWindowClose)) { $_.Cancel = $true; return }
             try { $script:Ui.Timer.Stop() } catch { }
-            if ($null -ne $script:Ui.Job) { try { $script:Ui.Job.PS.Stop() } catch { } }
-            Reset-PlWorkerRunspace
+            Stop-PlWorkerForClose
         })
     $script:Ui.Window.Add_ContentRendered({
             if (-not $script:Ui.Started) {

@@ -24,7 +24,9 @@ $script:PlSystemProcessDirs = @{
     'services.exe' = @('System32'); 'lsass.exe' = @('System32'); 'lsaiso.exe' = @('System32'); 'svchost.exe' = @('System32', 'SysWOW64')
     'spoolsv.exe' = @('System32'); 'taskhostw.exe' = @('System32'); 'sihost.exe' = @('System32'); 'fontdrvhost.exe' = @('System32')
     'dwm.exe' = @('System32'); 'ctfmon.exe' = @('System32', 'SysWOW64'); 'conhost.exe' = @('System32'); 'dllhost.exe' = @('System32', 'SysWOW64')
-    'runtimebroker.exe' = @('System32'); 'searchindexer.exe' = @('System32'); 'audiodg.exe' = @('System32'); 'userinit.exe' = @('System32')
+    # 1.35.0 (R-529): searchindexer.exe and userinit.exe have a 32-bit copy too (both are in SysWOW64 of Windows 11 26H2, signed
+    # as part of Windows), which was reported at High as a program that poses as them. None of the other names here has one.
+    'runtimebroker.exe' = @('System32'); 'searchindexer.exe' = @('System32', 'SysWOW64'); 'audiodg.exe' = @('System32'); 'userinit.exe' = @('System32', 'SysWOW64')
     'wmiprvse.exe' = @('System32\wbem', 'SysWOW64\wbem'); 'explorer.exe' = @('Windows', 'SysWOW64')
 }
 
@@ -398,7 +400,11 @@ function Get-PlHideShortcuts {
     $seen = 0
     foreach ($d in $dirs) {
         if (-not $d -or (Test-PlFolderAway -Path $d -CheckIds @('PERS-SHORTCUTS')) -or -not (Test-PlOnDisk -Path $d -Container)) { continue }
-        foreach ($f in @(Get-ChildItem -LiteralPath $d -Filter '*.lnk' -File -Recurse -Force -ErrorAction SilentlyContinue)) {
+        $refused = $null
+        $found = @(Get-ChildItem -LiteralPath $d -Filter '*.lnk' -File -Recurse -Force -ErrorAction SilentlyContinue -ErrorVariable refused)
+        $shut = @($refused | Where-Object { $_.Exception -is [System.UnauthorizedAccessException] } | ForEach-Object { [string]$_.TargetObject } | Where-Object { $_ })
+        if ($shut.Count -gt 0) { Add-PlInvNote -CheckIds @('PERS-SHORTCUTS') -Message ('Not listed, because this account may not: ' + (($shut | Select-Object -First 5) -join '; ')) }
+        foreach ($f in $found) {
             $seen++
             if ($seen -gt 4000) { Add-PlInvError -CheckIds @('PERS-SHORTCUTS') -Message 'More than 4,000 shortcuts; the rest was not read.'; return }
             $lnk = Get-PlShortcutTarget -Path $f.FullName
@@ -742,7 +748,8 @@ function Get-PlSshdSettings {
     #>
     param([string]$Text, [string]$Match = '', [string]$File = '')
     foreach ($line in @($Text -split '\r\n?|\n')) {
-        $m = [regex]::Match($line, '^\s*([A-Za-z]+)(?:\s*=\s*|\s+)(\S.*?)\s*$')
+        # The blanks at the end are cut off first: "(\S.*?)\s*$" tried every length again for each run of blanks in the line.
+        $m = [regex]::Match($line.TrimEnd(), '^\s*([A-Za-z]+)(?:\s*=\s*|\s+)(\S.*)$')
         if (-not $m.Success) { continue }
         $name = $m.Groups[1].Value
         if ([string]::Equals($name, 'Match', [StringComparison]::OrdinalIgnoreCase)) { $Match = $m.Groups[2].Value; continue }
@@ -854,6 +861,53 @@ function Get-PlSshKeyFiles {
         if ($seen.ContainsKey($key) -or (Test-PlNetworkPath -Path $k.Path)) { continue }
         $seen[$key] = $true
         $k
+    }
+}
+
+function Get-PlHideWinRmPlugin {
+    <#
+    .SYNOPSIS
+        Lists the plug-ins of Windows Remote Management, PowerShell remoting endpoints among them, that open a door
+        (ATT&CK T1021.006): a DLL that is not validly signed, a start script, another account, or access for every user.
+    .DESCRIPTION
+        1.35.0 (R-560). Register-PSSessionConfiguration (Microsoft Learn) sets each of these. They stand in the value ConfigXML
+        of a key per plug-in below CurrentVersion\WSMAN\Plugin (read on Windows 11 26H2; the page names WSMan:\localhost\Plugin,
+        which needs the running service).
+        The text is searched, not parsed: the ConfigXML of "WMI Provider", which is part of Windows, is not well-formed
+        ("Subscribe"SupportsFiltering), so an XML parser refuses it. The password of RunAsUser stands in the same text
+        (RunAsPassword) and is neither read nor shown. The endpoints of Windows give access to INTERACTIVE, so that
+        account does not count.
+    #>
+    $base = 'HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\WSMAN\Plugin'
+    foreach ($n in @(Get-PlRegSubKeyNames -Path $base)) {
+        $xml = [string](Get-PlRegValue -Path ($base + '\' + $n) -Name 'ConfigXML' -Default '')
+        if (-not $xml) { continue }
+        $head = [regex]::Match($xml, '(?is)<PlugInConfiguration\b[^>]*>').Value
+        $file = [System.Net.WebUtility]::HtmlDecode([regex]::Match($head, '(?i)\bFilename\s*=\s*"([^"]*)"').Groups[1].Value)
+        $user = [System.Net.WebUtility]::HtmlDecode([regex]::Match($head, '(?i)\bRunAsUser\s*=\s*"([^"]*)"').Groups[1].Value)
+        $start = ''
+        foreach ($p in [regex]::Matches($xml, '(?is)<Param\b[^>]*>')) {
+            if ($p.Value -match '(?i)\bName\s*=\s*"startupscript"' -and $p.Value -match '(?i)\bValue\s*=\s*"([^"]*)"') { $start = [System.Net.WebUtility]::HtmlDecode($Matches[1]) }
+        }
+        $open = [System.Collections.Generic.List[string]]::new()
+        foreach ($m in [regex]::Matches($xml, '(?i)\bSddl\s*=\s*"([^"]*)"')) {
+            try { $sd = [System.Security.AccessControl.RawSecurityDescriptor]::new([System.Net.WebUtility]::HtmlDecode($m.Groups[1].Value)) } catch { continue }
+            # all rights, and to start something (GENERIC_EXECUTE, 0x20000000)
+            foreach ($w in @(Get-PlLowGrant -Descriptor $sd -Mask 0x30000000)) { if ($w -ne 'INTERACTIVE' -and -not $open.Contains($w)) { $open.Add($w) } }
+        }
+        $it = New-PlInvItem -Kind 'Remote access' -Name ('WinRM plug-in: ' + $n) -Path (Resolve-PlBarePath (Expand-PlEnv $file)) -Command $file -Location ($base + '\' + $n + ' [ConfigXML]')
+        Measure-PlInvItem -Item $it -Persistence
+        $flag = $false
+        if (@('Windows', 'Microsoft', 'ThirdParty', 'ThirdParty-WHQL') -notcontains [string]$it.Origin) { $flag = $true; Set-PlInvMinSeverity $it 'High' 'Windows Remote Management loads this DLL, which is not validly signed' }
+        if ($start) { $flag = $true; Set-PlInvMinSeverity $it 'Medium' ('Every session through this endpoint first runs ' + $start) }
+        if ($user) { $flag = $true; Set-PlInvMinSeverity $it 'Medium' ('Whoever may use this endpoint works with the rights of ' + $user) }
+        if ($open.Count -gt 0) { $flag = $true; Set-PlInvMinSeverity $it 'High' ('Open to accounts without administrator rights: ' + ($open -join ', ')) }
+        if (-not $flag -and [string]$it.Origin -eq 'Windows') { continue }
+        if ($flag) { Add-PlFinding $it 'PERS-REMOTE' }
+        $it.Detail = 'Expected where an administrator set up a restricted endpoint (Just Enough Administration) or a management product registered one. Get-PSSessionConfiguration shows it, and Unregister-PSSessionConfiguration removes it.'
+        $it.NonDefault = $true
+        [void](Complete-PlInvItem $it)
+        $it
     }
 }
 
@@ -1020,6 +1074,7 @@ function Get-PlHideRemote {
             $it
         }
     }
+    Get-PlHideWinRmPlugin
     # The computer policy, the user policy (of the account running the scan) and the setting of the RDP-Tcp
     # connection; a policy wins over the connection setting, the computer policy over the user policy.
     $shadowKeys = @(
@@ -1137,9 +1192,9 @@ function Test-PlStreamExpected {
     .SYNOPSIS
         Whether a stream with a name that Windows or a common program writes holds what it should (1.33.0).
     .DESCRIPTION
-        The name alone decided before, so a program in a stream called Zone.Identifier was passed over. Up to 512
-        bytes the name is enough: that is the size of the mark of a download, and no room for a program. A longer one
-        must not be a program or a script of the kind malware uses. The lines of Zone.Identifier that Windows and
+        The name alone decided before, so a program in a stream called Zone.Identifier was passed over. Until 1.35.0
+        the name was enough up to 512 bytes. That is no room for a program, but plenty for a command that fetches one
+        (R-491), so all of them are read. One must not be a program or a script of the kind malware uses. The lines of Zone.Identifier that Windows and
         browsers write (HostUrl=, ReferrerUrl= and the like) are addresses of the download and are not searched. One that is longer than what is read of it (65,536 bytes) is
         not expected of any of them (1.34.0).
     .PARAMETER Name
@@ -1151,7 +1206,7 @@ function Test-PlStreamExpected {
     #>
     param([string]$Name, [long]$Length, [string]$Path)
     if ($script:PlBenignStreams -notcontains $Name) { return $false }
-    if ($Length -le 512) { return $true }
+    if ($Length -le 0) { return $true }
     if ($Length -gt $script:PlStreamHeadBytes) { return $false }
     $head = Get-PlStreamHead -Path $Path -Stream $Name
     if ($head.StartsWith('MZ', [StringComparison]::Ordinal)) { return $false }
@@ -1331,6 +1386,35 @@ function Get-PlHideOffice {
         }
     }
     $vers = @('16.0', '15.0', '14.0')
+    # 1.35.0 (R-533): two more places of a Normal template (MITRE ATT&CK T1137.001): the value GlobalDotName names another
+    # file for it, and Word takes a Normal.dotm in its program folder before the one of the user. Neither is there by
+    # default, so each is reported, and at High when it holds macros. Office is not on the test PC: not tried in Word.
+    $other = [System.Collections.Generic.List[object]]::new()
+    foreach ($ver in $vers) {
+        $k = 'HKCU\Software\Microsoft\Office\' + $ver + '\Word\Options'
+        $s = Read-PlRegState -Path $k -Name 'GlobalDotName'
+        if ($s.Exists -and [string]$s.Data) { $other.Add(@{ Path = (Expand-PlEnv ([string]$s.Data)).Trim(); Where = ($k + ' [GlobalDotName]'); Why = 'The value GlobalDotName makes Word start every document from this file instead of Normal.dotm' }) }
+    }
+    foreach ($pfd in @([Environment]::GetFolderPath('ProgramFiles'), [Environment]::GetFolderPath('ProgramFilesX86'))) {
+        if (-not $pfd) { continue }
+        foreach ($v in @('root\Office16', 'Office16', 'root\Office15', 'Office15')) {
+            $p = Join-Path $pfd ('Microsoft Office\' + $v + '\Normal.dotm')
+            if (Test-PlOnDisk -Path $p) { $other.Add(@{ Path = $p; Where = (Split-Path -Parent $p); Why = 'Word takes this template from its program folder before the one of the user' }) }
+        }
+    }
+    foreach ($o in $other) {
+        $it = New-PlInvItem -Kind 'Office' -Name ('Another Normal template: ' + (Get-PlLeafName -Path $o.Path)) -Path $o.Path -Location $o.Where
+        Set-PlInvMinSeverity $it 'Medium' $o.Why
+        if (Test-PlOnDisk -Path $o.Path) {
+            try { if (Test-PlZipHasEntry -Path $o.Path -Pattern '(?i)(?:^|/)vbaProject\.bin$') { Set-PlInvMinSeverity $it 'High' 'It holds macros, which run in every document' } }
+            catch { Add-PlInvError -CheckIds @('PERS-OFFICE') -Message ('{0}, a template Word starts from, could not be read: {1}' -f $o.Path, $_.Exception.Message) }
+        }
+        Add-PlFinding $it 'PERS-OFFICE'
+        $it.Detail = 'If you or your organization did not set it, close Word, then delete the value or the file at the location shown: Word goes back to the Normal.dotm of the user.'
+        $it.NonDefault = $true
+        [void](Complete-PlInvItem $it)
+        $it
+    }
     $otm = ''
     if ($appdata) { $otm = Join-Path $appdata 'Microsoft\Outlook\VbaProject.OTM' }
     if ($otm -and (Test-PlOnDisk -Path $otm)) {
@@ -1356,6 +1440,8 @@ function Get-PlHideOffice {
                     if ($chk.Name -eq 'VBAWarnings' -and $app -eq 'Outlook') { continue }
                     $s = Read-PlRegState -Path $k -Name $chk.Name
                     if (-not $s.Exists -or [string]$s.Data -ne [string]$chk.Bad) { continue }
+                    # Office reads the policy first, so the user's own value under it decides nothing (1.35.0, R-497).
+                    if ($root -notlike '*\Policies\*' -and (Read-PlRegState -Path ('HKCU\Software\Policies\Microsoft\Office\' + $ver + '\' + $app + '\Security') -Name $chk.Name).Exists) { continue }
                     $it = New-PlInvItem -Kind 'Office' -Name ('{0} {1} = {2}' -f $app, $chk.Name, $s.Data) -Location ($k + ' [' + $chk.Name + ']')
                     Set-PlInvMinSeverity $it $chk.Sev $chk.Why
                     Add-PlFinding $it 'PERS-OFFICE'
@@ -1425,7 +1511,7 @@ function Get-PlHideEarlyBoot {
     <#
     .SYNOPSIS
         Lists what runs before or around the start of Windows outside the Session Manager values: the scripts of
-        Windows Setup, the program the firmware hands Windows (WPBT), services added to Safe Mode, the shell of
+        Windows Setup and of a feature update, the program the firmware hands Windows (WPBT), services added to Safe Mode, the shell of
         Safe Mode, and files that replace Windows files at the next restart (ATT&CK T1542.001, T1688, T1037).
     #>
     $win = [Environment]::GetFolderPath('Windows')
@@ -1445,6 +1531,26 @@ function Get-PlHideEarlyBoot {
         $it.NonDefault = $true
         [void](Complete-PlInvItem $it)
         $it
+    }
+    # 1.35.0 (R-532): a feature update from Windows Update takes its options from SetupConfig.ini in the profile of new users.
+    # PostOOBE and PostRollback name a script that Setup then runs (Windows Setup Automation Overview and Windows Setup
+    # command-line options, Microsoft Learn). Windows makes no such file; companies use it, so the script is what is rated.
+    $cfg = Join-Path ($win.Substring(0, 3)) 'Users\Default\AppData\Local\Microsoft\Windows\WSUS\SetupConfig.ini'
+    if (Test-PlOnDisk -Path $cfg) {
+        $ini = Read-PlTextHead -Path $cfg -Max $script:PlTextMax -CheckIds @('PERS-EARLYBOOT')
+        foreach ($m in [regex]::Matches($ini, '(?im)^[ \t]*(PostOOBE|PostRollback)[ \t]*=[ \t]*([^\r\n]+?)[ \t]*\r?$')) {
+            $file = (Expand-PlEnv $m.Groups[2].Value).Trim([char]34)
+            $text = ''
+            if (Test-PlOnDisk -Path $file) { $text = Read-PlTextHead -Path $file -Max $script:PlTextMax -CheckIds @('PERS-EARLYBOOT') }
+            $it = New-PlInvItem -Kind 'Boot' -Name ('Feature update script ({0}): {1}' -f $m.Groups[1].Value, $file) -Path $file -Command $text -Location $cfg
+            [void](Add-PlTextHits -Item $it -Text $text)
+            Set-PlInvMinSeverity $it 'Medium' 'Windows Setup runs this script when a feature update completes or is rolled back'
+            Add-PlFinding $it 'PERS-EARLYBOOT'
+            $it.Detail = 'Organizations name their own scripts here for feature updates. If it is not your organization''s, delete the line from SetupConfig.ini, and the script.'
+            $it.NonDefault = $true
+            [void](Complete-PlInvItem $it)
+            $it
+        }
     }
     # Reset this PC runs the scripts that ResetConfig.xml in C:\Recovery\OEM names, and keeps that folder, so what is
     # there survives a reset (docs/REVIEW.md, 1.21.0). Only administrators can open C:\Recovery.
@@ -1506,8 +1612,9 @@ function Get-PlHideEarlyBoot {
     $smk = 'HKLM\SYSTEM\CurrentControlSet\Control\Session Manager'
     $ops = @(Get-PlList (Get-PlRegValue -Path $smk -Name 'PendingFileRenameOperations'))
     for ($i = 0; $i + 1 -lt $ops.Count; $i += 2) {
-        $src = ([string]$ops[$i]) -replace '^\\\?\?\\', ''
-        $dst = ([string]$ops[$i + 1]).TrimStart('!') -replace '^\\\?\?\\', ''
+        # Windows also writes "*1\??\C:\..." here; the prefix hid the path from the folder rules (1.35.0, R-498).
+        $src = ([string]$ops[$i]) -replace '^!?(?:\*\d+)?\\\?\?\\', ''
+        $dst = ([string]$ops[$i + 1]) -replace '^!?(?:\*\d+)?\\\?\?\\', ''
         if (-not $dst -or -not $src) { continue }
         if (-not $dst.StartsWith($win + '\', [StringComparison]::OrdinalIgnoreCase)) { continue }
         if ($uw -notcontains (Get-PlPathClass -Path $src)) { continue }
@@ -1561,19 +1668,22 @@ function Get-PlHideEvasion {
         $s = Read-PlRegState -Path $k -Name 'ETWEnabled'
         if (-not $s.Exists -or [string]$s.Data -ne '0') { continue }
         $it = New-PlInvItem -Kind 'Defense' -Name '.NET event tracing off (ETWEnabled = 0)' -Location ($k + ' [ETWEnabled]')
-        Set-PlInvMinSeverity $it 'High' '.NET programs no longer report to Event Tracing for Windows, which security tools read to see .NET malware load'
+        Set-PlInvMinSeverity $it 'High' '.NET Framework programs no longer report to Event Tracing for Windows, which security tools read to see .NET malware load'
         Add-PlFinding $it 'PERS-EVASION'
         $it.Actions = @(New-PlRemoveValueAction -Path $k -Name 'ETWEnabled' -Type ([string]$s.Type) -CheckId 'PERS-EVASION' -Title 'Turn .NET event tracing back on')
         $it.NonDefault = $true
         [void](Complete-PlInvItem $it)
         $it
     }
+    # 1.35.0 (R-530): only .NET Framework reads the setting (clr.dll of 4.8.1 holds the name). The newer .NET has neither
+    # COMPlus_ETWEnabled nor DOTNET_ETWEnabled (clrconfigvalues.h of releases 6.0 and 10.0, github.com/dotnet/runtime; coreclr.dll
+    # 10.0.16). DOTNET_ETWEnabled was reported at High although no runtime reads it, so it is no longer looked for.
     foreach ($k in @('HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\Environment', 'HKCU\Environment')) {
-        foreach ($n in @('COMPlus_ETWEnabled', 'DOTNET_ETWEnabled')) {
+        foreach ($n in @('COMPlus_ETWEnabled')) {
             $s = Read-PlRegState -Path $k -Name $n
             if (-not $s.Exists -or ([string]$s.Data).Trim() -ne '0') { continue }
             $it = New-PlInvItem -Kind 'Defense' -Name ('{0} = 0' -f $n) -Location ($k + ' [' + $n + ']')
-            Set-PlInvMinSeverity $it 'High' 'An environment variable stops .NET programs from reporting to Event Tracing for Windows'
+            Set-PlInvMinSeverity $it 'High' 'An environment variable stops .NET Framework programs from reporting to Event Tracing for Windows'
             Add-PlFinding $it 'PERS-EVASION'
             $it.Actions = @(New-PlRemoveValueAction -Path $k -Name $n -Type ([string]$s.Type) -CheckId 'PERS-EVASION' -Title ('Remove ' + $n))
             $it.NonDefault = $true
@@ -1586,9 +1696,9 @@ function Get-PlHideEvasion {
         $envs = @(Get-PlList (Get-PlRegValue -Path ($svcRoot + '\' + $name) -Name 'Environment'))
         if ($envs.Count -eq 0) { continue }
         foreach ($e in $envs) {
-            if ([string]$e -notmatch '^(?i)\s*(?:COMPlus|DOTNET)_ETWEnabled\s*=\s*0\s*$') { continue }
+            if ([string]$e -notmatch '^(?i)\s*COMPlus_ETWEnabled\s*=\s*0\s*$') { continue }
             $it = New-PlInvItem -Kind 'Defense' -Name ('Service {0}: {1}' -f $name, ([string]$e).Trim()) -Location ($svcRoot + '\' + $name + ' [Environment]')
-            Set-PlInvMinSeverity $it 'High' 'The environment of a service stops its .NET code from reporting to Event Tracing for Windows'
+            Set-PlInvMinSeverity $it 'High' 'The environment of a service stops its .NET Framework code from reporting to Event Tracing for Windows'
             Add-PlFinding $it 'PERS-EVASION'
             $it.NonDefault = $true
             [void](Complete-PlInvItem $it)
@@ -1811,7 +1921,8 @@ function Test-PlStoredPayload {
         foreach ($h in @(Get-PlArgHits -Command $piece)) { $w += [int]$h.w }
         if ($w -ge 40) { return @{ Sev = 'High'; Why = 'A script of the kind malware uses is stored in the registry' } }
     }
-    if ($t.Length -ge 65536 -and $t -match '^[A-Za-z0-9+/=\s]{65536}') { return @{ Sev = 'Medium'; Why = 'A large block of base64 text is stored in the registry' } }
+    # The first line of base64 is one word of 60 characters or more; a long text without punctuation is not (1.35.0).
+    if ($t.Length -ge 65536 -and $t -match '^[A-Za-z0-9+/]{60}' -and $t -match '^[A-Za-z0-9+/=\s]{65536}') { return @{ Sev = 'Medium'; Why = 'A large block of base64 text is stored in the registry' } }
     return $null
 }
 
@@ -1877,6 +1988,7 @@ function Get-PlHideRegistry {
     )
     $sw = [System.Diagnostics.Stopwatch]::StartNew()
     $keys = 0
+    $vals = 0
     $ctl = '[\x00-\x1F]'
     $closed = [System.Collections.Generic.List[string]]::new()
     $long = [System.Collections.Generic.List[string]]::new()
@@ -1936,6 +2048,9 @@ function Get-PlHideRegistry {
                         if ($set.Count -ne $names.Length) { $set.Clear(); $twice = $set }
                     }
                     foreach ($vn in $names) {
+                        # A key can hold any number of values, so the time is looked at inside it as well (1.35.0, R-493).
+                        # The key goes back on the stack, and the walk ends with its message at the start of the loop.
+                        if ((++$vals % 500) -eq 0 -and $sw.Elapsed.TotalSeconds -ge 30) { $stack.Push($node); break }
                         # Before its kind is asked for (1.33.0): Windows finds no value of a name with a NUL in it, and
                         # that error ended the reading of the key.
                         if ($vn -match $ctl -or ($null -ne $twice -and -not $twice.Add($vn))) { New-PlHiddenNameItem -What 'Value' -Name $vn -Parent $full; continue }
@@ -1970,7 +2085,7 @@ function Get-PlHideRegistry {
                         [void](Complete-PlInvItem $it)
                         $it
                     }
-                    if ([int]$node.Depth -lt [int]$r.Depth) {
+                    if ([int]$node.Depth -lt [int]$r.Depth -and $sw.Elapsed.TotalSeconds -lt 30) {
                         $names = [string[]]@($k.GetSubKeyNames())
                         $twice = $null
                         if ($names.Length -gt 1) {

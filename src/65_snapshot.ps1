@@ -135,7 +135,7 @@ function ConvertTo-PlStartupText {
         # A packed catalog entry arrives decoded, as a path. Other binary data is recorded by its size only.
         if ($t -match '^(?:%[A-Za-z]{1,32}%|[A-Za-z]:)\\') { return $t }
         if (-not $t) { return '' }
-        return ('(binary, {0:N0} characters of base64)' -f $t.Length)
+        return ('(binary, {0} characters of base64)' -f $t.Length.ToString('N0', [System.Globalization.CultureInfo]::InvariantCulture))
     }
     $text = ((@($Data) | ForEach-Object { [string]$_ }) -join ' | ').Trim()
     return (Limit-PlText -Text $text -Max 1024)

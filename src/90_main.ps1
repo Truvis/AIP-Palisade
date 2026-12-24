@@ -44,9 +44,9 @@ $ErrorActionPreference = 'Stop'
 $cliWhatIf = [bool]$WhatIfPreference
 $WhatIfPreference = $false
 $ConfirmPreference = 'High'
-Initialize-PlState
-
 $run = Get-PlRunMode -Bound $PSBoundParameters
+Initialize-PlState -NoModules:(@('About', 'ListChecks', 'List') -contains $run.Mode)
+
 $modeName = @{
     About = '-About'; ListChecks = '-ListChecks'; List = '-ListProfiles and -ListToggles'; Snapshot = 'the snapshot modes (-Snapshot, -CompareTo)'
     Journal = '-Journal and -ExportJournal'; SaveProfile = '-SaveProfile'; Inventory = '-ListInventory'; Change = 'planning a change'
@@ -71,20 +71,61 @@ if ($Snapshot -and $CompareTo -and [string]::Equals([System.IO.Path]::GetFullPat
     Write-PlCliError '-Snapshot and -CompareTo name the same file: the new snapshot would replace the one to compare with. Compare first, then save, or save to another file.'
     exit 1
 }
-# A file to write gets its folder now, not after a scan of minutes.
-$toWrite = @($Snapshot, $ExportJournal, $SaveProfile)
-if (@('ListChecks', 'Inventory', 'Change') -contains $run.Mode) { $toWrite += $OutputPath }
-foreach ($f in $toWrite) {
-    if (-not $f) { continue }
-    try {
-        $folder = [System.IO.Path]::GetDirectoryName($f)
-        if ($folder -and -not (Test-Path -LiteralPath $folder)) { New-Item -ItemType Directory -Path $folder -Force -ErrorAction Stop | Out-Null }
-    }
-    catch { Write-PlCliError ('The folder of {0} could not be made: {1}' -f $f, $_.Exception.Message); exit 1 }
-}
-
 $script:PlScriptPath = $PSCommandPath
 if (-not $script:PlScriptPath) { $script:PlScriptPath = $MyInvocation.MyCommand.Path }
+
+# What this run writes, by the parameter that names it. -OutputPath is a file in three modes, a folder in two.
+$toWrite = (New-PlMap)
+if ($run.Mode -eq 'Snapshot' -and $Snapshot) { $toWrite['-Snapshot'] = $Snapshot }
+if ($run.Mode -eq 'Journal' -and $ExportJournal) { $toWrite['-ExportJournal'] = $ExportJournal }
+if ($run.Mode -eq 'SaveProfile') { $toWrite['-SaveProfile'] = $SaveProfile }
+if ($OutputPath -and @('ListChecks', 'Inventory', 'Change') -contains $run.Mode) { $toWrite['-OutputPath'] = $OutputPath }
+$toRead = (New-PlMap)
+if ($Profile) { $toRead['-Profile'] = $Profile }
+if ($JournalPath) { $toRead['-JournalPath'] = $JournalPath }
+if ($CompareTo) { $toRead['-CompareTo'] = $CompareTo }
+if ($script:PlScriptPath) { $toRead['Palisade itself'] = $script:PlScriptPath }
+if ($script:Pl.IsWindows) { $toRead['the change journal of this PC'] = Join-Path (Get-PlDataRoot) 'changes.jsonl' }
+$clash = Get-PlOverwriteProblem -Write $toWrite -Read $toRead
+if ($clash) { Write-PlCliError $clash; exit 1 }
+
+# With -WhatIf nothing is written: the rule of every PowerShell command (about_CommonParameters: "displays a message
+# that describes the effect of the command, instead of executing the command"). Until 1.34.0 these three wrote their
+# file (1.35.0, R-524). A scan, a comparison and a plan are what -WhatIf asks for, and their reports are written.
+if ($cliWhatIf) {
+    foreach ($n in @('-Snapshot', '-ExportJournal', '-SaveProfile')) {
+        if (-not $toWrite.ContainsKey($n)) { continue }
+        $WhatIfPreference = $true
+        [void]$PSCmdlet.ShouldProcess($toWrite[$n], ('Write the file of ' + $n))
+        exit 0
+    }
+}
+# The names a scan is given are looked at first: a slip in one ended the run after the next step had made the folder for the
+# report, which stayed behind empty (1.35.0, R-523; found by the suites).
+if ($run.Mode -eq 'Headless') {
+    try {
+        $ids = @($Check | ForEach-Object { ([string]$_).Split(',') } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+        $bad = @($ids | Where-Object { $null -eq (Get-PlCheckById $_) })
+        if ($bad.Count) { Write-PlCliError ('Unknown check id(s): ' + ($bad -join ', ')); exit 1 }
+        $fmt = Resolve-PlReportFormats -Names $ReportFormat
+        if (@($fmt.Unknown).Count) { Write-PlCliError ('Unknown report format(s): {0}. Give one or more of {1}.' -f (@($fmt.Unknown) -join ', '), (@($script:PlReportFormats.Keys) -join ', ')); exit 1 }
+        $scope = Resolve-PlReportScope -Names $ReportSection
+        if (@($scope.Unknown).Count) {
+            $parts = @(Get-PlReportParts)
+            Write-PlCliError ('Unknown report section(s): {0}. Give All, Checks, Inventory, a check category ({1}) or a part of the inventory ({2}).' -f (@($scope.Unknown) -join ', '), (@($parts | Where-Object { $_.Group -eq 'Checks' } | ForEach-Object { $_.Id }) -join ', '), (@($parts | Where-Object { $_.Group -eq 'Inventory' } | ForEach-Object { $_.Id }) -join ', '))
+            exit 1
+        }
+    }
+    catch { Write-PlCliError $_.Exception.Message; exit 1 }
+}
+# Whether the place can be written is found out now, not after a scan of minutes: the report of a scan that took
+# four was lost to a folder without the right to write in it (1.35.0, R-523).
+$places = @($toWrite.Keys | Sort-Object | ForEach-Object { [pscustomobject]@{ Name = $_; Path = [string]$toWrite[$_]; Folder = $false } })
+if ($OutputPath -and ($run.Mode -eq 'Headless' -or ($run.Mode -eq 'Snapshot' -and $CompareTo))) { $places += [pscustomobject]@{ Name = '-OutputPath'; Path = $OutputPath; Folder = $true } }
+foreach ($t in $places) {
+    $why = Test-PlOutputPlace -Path $t.Path -Folder:$t.Folder
+    if ($why) { Write-PlCliError ('{0} {1} cannot be written: {2}' -f $t.Name, $t.Path, $why); exit 1 }
+}
 
 # A 32-bit PowerShell on 64-bit Windows, which Intune and other management tools start by default, sees
 # SysWOW64 where System32 is and lacks 64-bit cmdlets and tools: a scan there finds backdoors that are not
@@ -180,17 +221,6 @@ if ($run.Mode -ne 'Gui') {
         Initialize-PlDataDir
         $script:Pl.TargetUserSid = Get-PlConsoleUserSid
         if ($run.Mode -eq 'Headless') {
-            $ids = @($Check | ForEach-Object { ([string]$_).Split(',') } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
-            $bad = @($ids | Where-Object { $null -eq (Get-PlCheckById $_) })
-            if ($bad.Count) { Write-PlCliError ('Unknown check id(s): ' + ($bad -join ', ')); exit 1 }
-            $fmt = Resolve-PlReportFormats -Names $ReportFormat
-            if (@($fmt.Unknown).Count) { Write-PlCliError ('Unknown report format(s): {0}. Give one or more of {1}.' -f (@($fmt.Unknown) -join ', '), (@($script:PlReportFormats.Keys) -join ', ')); exit 1 }
-            $scope = Resolve-PlReportScope -Names $ReportSection
-            if (@($scope.Unknown).Count) {
-                $parts = @(Get-PlReportParts)
-                Write-PlCliError ('Unknown report section(s): {0}. Give All, Checks, Inventory, a check category ({1}) or a part of the inventory ({2}).' -f (@($scope.Unknown) -join ', '), (@($parts | Where-Object { $_.Group -eq 'Checks' } | ForEach-Object { $_.Id }) -join ', '), (@($parts | Where-Object { $_.Group -eq 'Inventory' } | ForEach-Object { $_.Id }) -join ', '))
-                exit 1
-            }
             $scan = Invoke-PlHeadless -OutputPath $OutputPath -SkipInventory:$SkipInventory -CheckIds $ids -Formats $fmt.Formats -Scope $scope
             # 1.28.0: -FailOn ends with 4 when a check of that severity or above failed, after a last line that says which.
             if ($FailOn) {
@@ -252,6 +282,10 @@ if ($run.Mode -ne 'Gui') {
             exit 0
         }
         if ($cliWhatIf) {
+            # The preference is off since the start (above). Given with -WhatIf, ShouldProcess knows it all the same; set
+            # with $WhatIfPreference in the session, it did not, and asked for confirmation instead of only saying what
+            # it would do, or failed where nobody can answer (1.35.0, R-522, proven in both shells).
+            $WhatIfPreference = $true
             if ($todo.Count -eq 0) { Write-Host 'Nothing to apply.' } else { [void]$PSCmdlet.ShouldProcess($env:COMPUTERNAME, $what) }
             exit 0
         }

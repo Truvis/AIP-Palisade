@@ -240,8 +240,12 @@ function Read-PlProfileFile {
         Reads one profile file and returns its record (invalid files return a record with Errors).
     .PARAMETER Path
         Path of the .json profile file.
+    .PARAMETER Known
+        The built-in profiles as compact JSON (Get-PlProfiles). A file with exactly that content gives no record:
+        it is valid, as they are, and checking each of the nine shipped examples again took 2 s of -ListProfiles
+        in Windows PowerShell 5.1 (1.35.0, R-518).
     #>
-    param([string]$Path)
+    param([string]$Path, $Known)
     $full = $Path
     try { $full = (Resolve-Path -LiteralPath $Path -ErrorAction Stop).ProviderPath } catch { }
     $id = [System.IO.Path]::GetFileNameWithoutExtension($full)
@@ -253,6 +257,7 @@ function Read-PlProfileFile {
     catch { return (ConvertTo-PlProfileRecord -Data $null -Id $id -Source $full -ParseError ('Cannot read the file: ' + $_.Exception.Message)) }
     try { $data = ConvertFrom-PlJson -Json $text }
     catch { return (ConvertTo-PlProfileRecord -Data $null -Id $id -Source $full -ParseError ('Not valid JSON: ' + $_.Exception.Message)) }
+    if ($null -ne $Known -and $Known.ContainsKey((ConvertTo-PlJson -InputObject $data -Compress))) { return }
     return (ConvertTo-PlProfileRecord -Data $data -Id $id -Source $full)
 }
 
@@ -295,14 +300,19 @@ function Get-PlProfiles {
     # The canonical text of the built-in profiles never changes within a process; build it once.
     if ($null -eq $script:PlStatic['ProfileTexts']) {
         $t = (New-PlMap)
-        foreach ($b in $builtin) { $t[(ConvertTo-PlProfileJson -Data $b.Data)] = $true }
+        # As they are, and in the one spelling a profile is saved in: a copy of an example that was saved again in
+        # Palisade has its fields in another order, and is no other profile.
+        $raw = (New-PlMap)
+        foreach ($b in $builtin) { $t[(ConvertTo-PlProfileJson -Data $b.Data)] = $true; $raw[(ConvertTo-PlJson -InputObject $b.Data -Compress)] = $true }
+        $script:PlStatic['ProfileRaw'] = $raw
         $script:PlStatic['ProfileTexts'] = $t
     }
     $known = $script:PlStatic['ProfileTexts']
     foreach ($dir in @(Get-PlProfileFolders)) {
         if (-not (Test-Path -LiteralPath $dir -PathType Container)) { continue }
         foreach ($f in @(Get-ChildItem -LiteralPath $dir -Filter '*.json' -File -ErrorAction SilentlyContinue | Sort-Object -Property Name)) {
-            $rec = Read-PlProfileFile -Path $f.FullName
+            $rec = Read-PlProfileFile -Path $f.FullName -Known $script:PlStatic['ProfileRaw']
+            if ($null -eq $rec) { continue }
             if ($rec.Valid -and $known.ContainsKey((ConvertTo-PlProfileJson -Data $rec.Data))) { continue }
             $out.Add($rec)
         }

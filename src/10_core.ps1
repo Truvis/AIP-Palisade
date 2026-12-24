@@ -70,11 +70,16 @@ function Initialize-PlState {
         Data-only state from the GUI runspace (Get-PlSharedState), or $null.
     .PARAMETER Sync
         The synchronized message queue of the GUI, or $null in headless mode.
+    .PARAMETER NoModules
+        Leaves out the Windows modules PowerShell 7 loads at the start (Import-PlNativeModule): for the modes that
+        read nothing from Windows. Loading them took 3 of the 6.6 s of -ListToggles (1.35.0, R-520). A cmdlet that is
+        used all the same is still loaded by PowerShell itself.
     #>
     [CmdletBinding()]
     param(
         [hashtable]$Shared,
-        [hashtable]$Sync
+        [hashtable]$Sync,
+        [switch]$NoModules
     )
     $isWin = ([Environment]::OSVersion.Platform -eq [PlatformID]::Win32NT)
     [void](Set-PlSafeCulture)
@@ -122,7 +127,7 @@ function Initialize-PlState {
         }
     }
     # After the log path of a background runspace is known; the first runspace logs the notes later.
-    if ($isWin) { Import-PlNativeModule }
+    if ($isWin -and -not $NoModules) { Import-PlNativeModule }
 }
 
 # The Windows modules Palisade reads that PowerShell 7 would otherwise load through its Windows PowerShell
@@ -207,15 +212,25 @@ function Get-PlRunMode {
         (-Profile, -Toggle, -ToggleOff, -InventoryAction, -Restore, -Replay, or -Check without -NoGui);
         -NoGui; the window (the only mode that uses -NoElevate and -Theme). A switch passed as -Name:$false
         and an empty string count as not given.
-        Error is set (and the mode should not run) when two change sources are given, or -SaveProfile
-        has no -Check.
+        Error is set (and the mode should not run) when two change sources are given, -SaveProfile has no
+        -Check, -Apply has nothing to apply, or a parameter that says what to do or which file to read was
+        named without a value ($needs).
+        Finding (1.35.0, R-519): an empty value counted as not given there too, and Palisade did something else
+        than the line said. A script whose variable was empty got the journal of this PC for -Restore
+        -JournalPath '' -Apply, and undid its last batch; the window, on a desktop nobody sees, for -Profile ''
+        -Apply; and a scan of every check for -NoGui -Check ','. -NoGui -Check X -Apply scanned, changed nothing
+        and ended with 0. Decision: these end with 1 and a line that says why. -OutputPath, -Include, -Exclude and
+        the texts of a profile stay as they were: an empty one there is a value that means none.
     .PARAMETER Bound
         The parameters given on the command line ($PSBoundParameters).
     #>
     param([hashtable]$Bound)
     $given = (New-PlMap)
-    foreach ($k in @($Bound.Keys)) {
+    $needs = @('Profile', 'Check', 'Toggle', 'ToggleOff', 'InventoryAction', 'Batch', 'JournalPath', 'Snapshot', 'CompareTo', 'ExportJournal', 'SaveProfile')
+    $blank = @()
+    foreach ($k in @($Bound.Keys | Sort-Object)) {
         $v = $Bound[$k]
+        if ($needs -contains $k -and @(@($v) | ForEach-Object { ([string]$_).Split(',') } | Where-Object { $_.Trim() }).Count -eq 0) { $blank += ('-' + $k) }
         if ($v -is [System.Management.Automation.SwitchParameter]) { $v = $v.IsPresent }
         if ($null -eq $v) { continue }
         # Booleans by value; never "$v -ne $false" on a string, which compares it with 'False' and drops -Profile False.
@@ -253,6 +268,10 @@ function Get-PlRunMode {
         'RestorePoint', 'ListProfiles', 'ListToggles', 'ListInventory', 'Journal', 'ExportJournal', 'SaveProfile', 'ProfileName', 'ProfileDescription', 'About', 'Theme',
         'ReportFormat', 'ReportSection', 'FailOn')
     $ignored = @($all | Where-Object { $given[$_] -and $uses -notcontains $_ })
+    if (-not $err -and $given['Apply'] -and $mode -ne 'Change' -and $mode -ne 'About') {
+        $err = '-Apply needs a change to apply: give -Profile, -Check, -Toggle, -ToggleOff, -InventoryAction, -Restore or -Replay, and no parameter that only reads, such as -NoGui.'
+    }
+    if ($blank.Count -gt 0 -and $mode -ne 'About') { $err = ('No value was given for {0}. Nothing was read or changed.' -f ($blank -join ', ')) }
     return [pscustomobject]@{ Mode = $mode; Ignored = $ignored; Error = $err }
 }
 
@@ -616,7 +635,12 @@ function Write-PlLog {
     $text = ConvertTo-PlVisibleText -Text (([string]$Message) -replace '[\r\n]+', ' ') -KeepLines
     $line = '{0} [{1}] {2}' -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), $Level.ToUpperInvariant(), $text
     if ($script:Pl.LogPath) {
-        try { [System.IO.File]::AppendAllText($script:Pl.LogPath, $line + "`r`n", $script:Pl.Utf8NoBom) } catch { }
+        # Two Palisade processes share the log, and one that found it open lost its line (1.35.0, R-513). It is open for a
+        # moment only, so a few more tries are enough; a log that cannot be written never stops the work.
+        for ($try = 0; $try -lt 6; $try++) {
+            try { [System.IO.File]::AppendAllText($script:Pl.LogPath, $line + "`r`n", $script:Pl.Utf8NoBom); break }
+            catch { if ($_.Exception.GetBaseException() -isnot [System.IO.IOException] -or $_.Exception.GetBaseException() -is [System.IO.DirectoryNotFoundException]) { break }; Start-Sleep -Milliseconds 15 }
+        }
     }
     if ($null -ne $script:Pl.Sync) { Send-PlMessage -Type 'Log' -Data $line }
     elseif ($Level -eq 'Warn' -or $Level -eq 'Error') { Write-Warning $text }
@@ -1556,6 +1580,8 @@ function Test-PlMinUpdate {
     }
     $need = [int](Get-PlField $entry 'ubr' 0)
     if ($Ubr -ge $need) { return @{ Ok = $true; Reason = '' } }
+    # A release that got the change later than the others names its own day (Windows 10 in RA-RDPLOCKDISC, 1.35.0).
+    $date = [string](Get-PlField $entry 'date' $date)
     $kb = [string](Get-PlField $entry 'kb' '')
     $what = '{0}.{1}' -f $Build, $need
     if ($kb) { $what += ', ' + $kb }

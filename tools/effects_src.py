@@ -115,15 +115,18 @@ I('UPD-SUPPORT', 'Checks that this Windows release is still inside Microsoft\'s 
 I('UPD-RECENT', 'Checks that a cumulative (quality) update was installed recently.',
   'Read-only. Installing the pending update restarts the PC; on rare occasions an update changes a driver or app behavior, and Update history lets you uninstall the latest one.')
 I('UPD-POLICY', 'Removes policy values that switch off or postpone Windows Update (NoAutoUpdate, DisableWindowsUpdateAccess, AUOptions 1 and similar).',
-  'Windows Update returns to its normal schedule, including automatic downloads and restarts outside active hours. On managed devices WSUS, Intune or Group Policy may set the values again at the next refresh.')
+  'Windows Update returns to its normal schedule, including automatic downloads and restarts outside active hours. On managed devices WSUS, Intune or Group Policy may set the values again when they are applied the next time.')
 I('UPD-PENDING', 'Detects servicing work that is waiting for a restart (updates, component store, pending file renames).',
   'Read-only. Until the PC restarts some fixes are not active, and further updates may refuse to install.')
+V('UPD-STOREAPPS', 'Turns the automatic update of Microsoft Store apps back on.',
+  'Apps update in the background, which uses some data. People cannot switch it off in the Store while the policy is set.',
+  'https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-applicationmanagement')
 I('UPD-WSUS', 'Checks that a WSUS update source is reached over HTTPS rather than HTTP.',
   'Read-only. Switching the policy to HTTPS needs a WSUS certificate the PC trusts; otherwise updates stop arriving.')
 
 # ---- Defender Antivirus
 I('AV-PRIMARY', 'Confirms through Windows Security Center that an antivirus is registered, enabled and up to date, and that one of another maker has a signed program of its own.',
-  'Read-only. When another antivirus is the active product, Windows disables Defender, or runs it passive on a PC in Microsoft Defender for Endpoint or with Smart App Control on, and the Defender checks do not apply.')
+  'Read-only. When another antivirus is the active product, Windows disables Defender, or runs it passive on a PC in Microsoft Defender for Endpoint or with Smart App Control on or in evaluation mode, and the Defender checks do not apply.')
 V('AV-DEFACTIVE', 'Reads which antivirus is on in Windows Security Center and the running mode Defender reports, and warns when Defender is not the active antivirus.',
   'Read-only. With another antivirus active, the Defender checks of Palisade are N/A, and this check says what does not run instead: attack surface reduction rules, network protection, controlled folder access, cloud-delivered protection and PUA protection.',
   'https://learn.microsoft.com/en-us/defender-endpoint/microsoft-defender-antivirus-compatibility', 'https://learn.microsoft.com/en-us/defender-endpoint/microsoft-defender-passive-mode')
@@ -144,7 +147,7 @@ V('AV-SAMPLES', 'Lets Defender send samples of suspicious files to Microsoft aut
   'Executables and scripts can be uploaded for analysis without asking; files that may hold personal data, such as documents, still prompt. Block at first sight needs automatic submission.',
   U_DEFCSP, U_BAFS)
 V('AV-BAFS', 'Block at first sight: a file Defender has never seen is held while the cloud decides whether it is malicious.',
-  'The first run of a brand-new or self-built program can pause for 10 seconds by default (up to 60 with the extended check), and users see a block message when the cloud says no.',
+  'The first run of a program just downloaded from the internet that Microsoft has not seen can pause for 10 seconds by default (up to 60 with the extended check), and users see a block message when the cloud says no.',
   U_BAFS, U_CLOUDTO)
 V('AV-CLOUDLEVEL', 'Raises the cloud protection level to High or stricter, so unknown files are blocked more aggressively.',
   'Microsoft says High raises the chance of false positives; High+ can also slow the PC, and Zero tolerance blocks every unknown executable. Expect more blocks of niche, unsigned or freshly compiled software.',
@@ -152,17 +155,22 @@ V('AV-CLOUDLEVEL', 'Raises the cloud protection level to High or stricter, so un
 V('AV-CLOUDTIMEOUT', 'Extends how long Defender holds a suspicious file while it waits for the cloud verdict.',
   'An unknown file can take up to 60 seconds in total to open instead of 10 when the cloud needs more time.',
   U_CLOUDTO)
+I('AV-NOTIFY', 'Shows the warnings, the icon and the pages of Windows Security that a policy had hidden.',
+  'Notifications about threats and about protection that is off appear again. The icon returns after the next sign-in.')
+V('AV-DEVDRIVE', 'Lets the antivirus see a Dev Drive.',
+  'Reading and writing on a Dev Drive becomes slower than without a scan. A trusted Dev Drive still uses the faster performance mode of Microsoft Defender. A restart is needed.',
+  'https://learn.microsoft.com/en-us/windows/dev-drive/')
 V('AV-PUA', 'Blocks potentially unwanted applications: adware, bundleware that installs other software, and tools built to evade security products.',
   'Some free-software installers with bundled offers and ad-supported tools are blocked and quarantined, with a notification that starts with PUA:. Restore the file from Protection history if you trust it.',
   U_PUA)
-V('AV-NETPROT', 'Turns on network protection in block mode: connections from any app to malicious or low-reputation hosts are blocked, not only in the browser.',
-  'A toast appears when a site is blocked, and tools that reach unusual hosts can be cut off. It needs real-time protection, behavior monitoring and cloud protection, and policy changes can take up to two hours to apply.',
+V('AV-NETPROT', 'Turns on network protection in block mode: connections from any app to hosts known as malicious are blocked, not only in the browser, and a host of unknown reputation gives a warning.',
+  'A toast appears when a site is blocked, browsers other than Edge are covered only while QUIC and Encrypted Client Hello are off, and tools that reach unusual hosts can be cut off. It needs real-time protection, behavior monitoring and cloud protection, and policy changes can take up to two hours to apply.',
   U_NETPROT)
 V('AV-CFA', 'Controlled folder access: only trusted apps may change files in Documents, Pictures, Videos, Music, Favorites, the Public folders and boot sectors.',
   'Unknown apps that save into those folders (games, older editors, backup or sync tools) fail to save and the user gets a "Controlled folder access blocked" message until the app is allowed. PowerShell is not trusted by default, so its transcripts written to Documents are blocked too. Microsoft recommends audit mode first.',
   U_CFA)
 I('AV-TAMPER', 'Reports whether Tamper Protection is on; it stops tools and malware from changing Defender\'s key settings.',
-  'Read-only, because only Windows Security or Intune can change it. While it is on, scripts and policies that try to switch Defender features off are ignored, including your own.')
+  'Read-only, because only Windows Security, Intune, the Microsoft Defender portal and Configuration Manager with tenant attach can change it. While it is on, scripts and policies that try to switch Defender features off are ignored, including your own.')
 I('AV-SIGAGE', 'Checks that Defender\'s security intelligence (definitions) is recent.',
   'Read-only. Updating downloads new definitions in the background and needs no restart.')
 I('AV-EXCL', 'Lists Defender exclusions, and those of attack surface reduction, controlled folder access, brute-force and remote encryption protection, that are broad (whole drives, user-writable folders, common file types) or look suspicious.',
@@ -179,7 +187,7 @@ V('ASR-VULNDRV', 'Blocks apps from writing known-vulnerable signed drivers to di
   'Drivers that are already installed keep loading; only saving a listed driver is blocked. Old hardware, overclocking or RGB utilities that ship such a driver can fail to install.',
   U_ASR)
 V('ASR-LSASS', 'Blocks other processes from opening LSASS memory to read credentials.',
-  'Microsoft notes many audit events, no warn mode and a known break with Quest DirSync Password Sync. It adds little where LSA protection or Credential Guard is already on.',
+  'Microsoft notes many audit events, no warn mode and a known break with Quest DirSync Password Sync. Where LSA protection (CRED-LSAPPL) is on, the rule is not needed and adds nothing.',
   U_ASR, U_ASROV)
 V('ASR-WMIPERSIST', 'Blocks creating permanent WMI event subscriptions, a fileless way to survive reboots.',
   'Configuration Manager relies heavily on WMI, so Microsoft says to test in audit mode first where it is used; monitoring agents that register WMI subscriptions can fail.',
@@ -189,17 +197,17 @@ V('ASR-OFFICECHILD', 'Stops Word, Excel, PowerPoint, OneNote and Access from sta
   U_ASR)
 I('ASR-EMAILEXE', 'Blocks executables and scripts started from Outlook or from files downloaded out of webmail.',
   'Programs cannot be run straight from an email; users have to get them another way, which rarely affects legitimate work.', U_ASR)
-V('ASR-OBFUSCATED', 'Blocks scripts that look obfuscated, such as encoded or packed PowerShell, VBScript and JavaScript.',
+V('ASR-OBFUSCATED', 'Blocks scripts that look obfuscated; Microsoft names PowerShell scripts as covered.',
   'It needs AMSI and cloud protection. Minified or packed installer and admin scripts are occasionally blocked.',
   U_ASR)
 V('ASR-JSVBSDL', 'Stops JavaScript or VBScript from starting executables they have just downloaded.',
   'Old web-based installers and logon scripts that download and then run a program fail. Unlike the LSASS and Office injection rules, this rule does support warn mode.',
   U_ASR, U_ASROV)
-V('ASR-OFFICEEXE', 'Stops Office apps from writing executable files such as EXE, DLL or script files to disk.',
+V('ASR-OFFICEEXE', 'Keeps executable files that Office apps or their macros write to disk from being opened or run.',
   'Macros and add-ins that generate or unpack executables fail. Where Office is installed makes no difference for this rule.',
   U_ASR)
 V('ASR-OFFICEINJ', 'Stops Office apps from injecting code into other processes.',
-  'Microsoft 365 Apps must be restarted for it to apply, it has no warn mode, and Microsoft lists conflicts with BeyondTrust Privilege Guard and Heimdal.',
+  'It covers Word, Excel, OneNote and PowerPoint, and only when Office is installed under Program Files. Microsoft 365 Apps must be restarted for it to apply, it has no warn mode, and Microsoft lists conflicts with BeyondTrust Privilege Guard and Heimdal.',
   U_ASR, U_ASROV)
 V('ASR-OFFICECOMM', 'Stops Outlook from starting other programs.',
   'Outlook add-ins or rules that launch helper programs stop working. Enforced only when Office is installed under Program Files.',
@@ -212,14 +220,20 @@ V('ASR-WIN32API', 'Blocks Office VBA macros from calling Win32 APIs.',
 V('ASR-PSEXECWMI', 'Blocks processes started through PsExec or WMI, the usual routes for remote execution and lateral movement.',
   'Breaks Configuration Manager and many deployment, RMM and remote-support tools that start processes over WMI or PsExec. Use audit mode first; Microsoft says not to mix deployment methods for it on Configuration Manager devices.',
   U_ASR)
-V('ASR-USB', 'Blocks unsigned or untrusted programs from running directly from USB drives.',
-  'Portable tools run from a USB stick are blocked, while copying the files to the PC still works.',
+# Attack surface reduction, 1.35.0 (R-528): five texts said more, or something else, than Microsoft's page on the rules
+# (https://learn.microsoft.com/en-us/defender-endpoint/attack-surface-reduction-rules-reference).
+# A copy of a blocked program on the disk is blocked too; the obfuscation rule names PowerShell only; the Office rule
+# keeps the files from being opened, not from being written; injection counts only with Office under Program Files; the
+# Safe Mode rule names bcdedit and bootcfg, not msconfig; LSA protection, not Credential Guard, makes the LSASS rule
+# unneeded. All rules need Defender as the active antivirus with real-time protection (condition DEFENDER).
+V('ASR-USB', 'Blocks unsigned or untrusted programs from running from USB drives and SD cards.',
+  'Portable tools on a USB stick are blocked. They can be copied to the PC, and the copies are blocked from running as well.',
   U_ASR)
 V('ASR-RANSOM', 'Uses cloud heuristics to block files that resemble ransomware.',
   'It needs cloud protection, and benign unknown files can be blocked until they build a reputation.',
   U_ASR)
 V('ASR-SAFEMODE', 'Blocks commands that restart the PC into Safe Mode, a trick ransomware uses to run with antivirus off.',
-  'Admins who use bcdedit or msconfig to boot into Safe Mode are blocked; Safe Mode stays reachable from the Windows Recovery Environment.',
+  'Admins who use bcdedit or bootcfg to boot into Safe Mode are blocked; Safe Mode stays reachable from the Windows Recovery Environment.',
   U_ASR)
 V('ASR-COPIEDTOOLS', 'Blocks copied or renamed Windows system tools, a common way to dodge detection.',
   'The heuristics can block legitimate third-party tools that ship their own copy of a system binary outside the default folders.',
@@ -272,7 +286,7 @@ I('NET-SRCROUTE', 'Drops IPv4 and IPv6 packets that use source routing.',
 I('NET-ICMPREDIR', 'Ignores ICMP redirect messages that try to change the routing table.',
   'Nothing on typical networks; only a misconfigured network that relies on redirects for routing could lose a path.')
 I('NET-NAMERELEASE', 'Ignores NetBIOS name release requests unless they come from a WINS server.',
-  'Nothing visible; other hosts can no longer force this PC to give up its NetBIOS name.')
+  'Other hosts can no longer force this PC to give up its NetBIOS name, so a real name conflict can stay unresolved. A restart is needed.')
 I('NET-WEBCLIENT', 'Stops and disables the WebClient (WebDAV) service.',
   'SharePoint "Open with Explorer", mapped WebDAV drives and some Office co-authoring paths stop working.')
 I('NET-SPOOLREMOTE', 'Stops the Print Spooler from accepting connections from other computers.',
@@ -315,6 +329,16 @@ I('NET-ADMINSHARES', 'Turns off the automatic administrative shares such as C$ a
   'Remote management that copies files over admin shares breaks: Configuration Manager, PsExec, many RMM and backup agents, and remote software installs. A restart is needed.')
 I('NET-LDAPSIGN', 'Makes the LDAP client ask for signing whenever the server supports it.',
   'Nothing visible; this matches the default and adds signing only where the server offers it.')
+I('NET-LDAPSEAL', 'Makes the LDAP client ask for encryption whenever the server supports it.',
+  'Nothing visible; it is the default of Windows 11 24H2 and later. Servers without encryption keep working.')
+V('NET-SAMRPWCHANGE', 'Keeps the old remote methods for changing a password blocked.',
+  'Password changes in Settings, with Ctrl+Alt+Del and in the domain work as before. Only old tools that change a local password over the network fail.',
+  'https://learn.microsoft.com/en-us/windows-server/get-started/whats-new-windows-server-2025')
+I('NET-REVOCATION', 'Makes Windows check again whether the certificate of a KDC proxy, or of a file server reached over QUIC, was revoked.',
+  'Only matters where one of the two is in use. Connections fail while the list of revoked certificates cannot be reached.')
+V('NET-CERTAUTOUPDATE', 'Lets Windows update its lists of trusted and of blocked certificate authorities.',
+  'Nothing visible. The PC fetches the lists from Windows Update by itself; websites whose certificate authority was blocked show a warning.',
+  'https://learn.microsoft.com/en-us/windows-server/identity/ad-cs/configure-trusted-roots-disallowed-certificates')
 I('NET-UNCHARDEN', 'Requires mutual authentication and integrity on SYSVOL and NETLOGON connections (hardened UNC paths).',
   'Only matters on domain-joined PCs, where it stops Group Policy from being served by an impostor. All supported domain controllers handle it.')
 I('NET-KERBAES', 'Limits Kerberos to AES encryption types, without RC4 or DES.',
@@ -337,6 +361,10 @@ I('RA-WINRM', 'Stops and disables the WinRM service used for WS-Management and P
 V('RA-WINRMAUTH', 'Stops WinRM from using or accepting Basic authentication and unencrypted traffic, and from storing RunAs credentials.',
   'Scripts that connect with Basic authentication or without encryption stop working, and plug-ins that stored a RunAs password lose it. Kerberos and NTLM connections are unaffected.',
   U_WINRM)
+I('RA-WINRMCRED', 'Turns off CredSSP for Windows Remote Management, and reports trusted hosts set to "*" and channel binding that is switched off.',
+  'Remote PowerShell keeps working. Scripts that go on from one remote computer to a third with -Authentication CredSSP need another way, such as Kerberos delegation. The list of trusted hosts and the channel binding level stay as they are.')
+I('RA-RDPSERVERAUTH', 'Makes Remote Desktop Connection warn when a computer cannot prove who it is.',
+  'People see a warning for computers with a certificate Windows made for itself, and can still connect.')
 I('RA-SSHD', 'Stops and disables the OpenSSH server.',
   'SSH, SCP and SFTP into this PC stop working, including VS Code remote sessions and automation such as Ansible.')
 V('NET-SSDP', 'Stops and disables the SSDP Discovery and UPnP Device Host services.',
@@ -371,7 +399,7 @@ I('CRED-BLANKPW', 'Lets accounts with blank passwords sign in only at the consol
 I('CRED-CACHED', 'Limits how many domain logons are cached for signing in when no domain controller is reachable.',
   'Users beyond the cache limit cannot sign in while off the network (for example on a laptop when traveling) until they have signed in once on the network.')
 I('CRED-CREDSSP', 'Sets CredSSP encryption oracle remediation to "Force updated clients".',
-  'Remote Desktop and other CredSSP connections to hosts missing the 2018 CredSSP update fail with an authentication error.')
+  'Remote Desktop and WinRM connections with CredSSP from clients without the update of 2018, old third-party clients included, are refused by this PC. Connections from this PC to such hosts already fail at the default. A restart is needed.')
 I('CRED-AUTOLOGON', 'Removes automatic logon that uses a password stored in cleartext (Winlogon DefaultPassword).',
   'The PC no longer signs in by itself at startup; kiosks or lab machines that relied on it need another auto-logon method.')
 I('CRED-LAPS', 'Checks that the Windows LAPS policy in force backs the local administrator password up to Microsoft Entra ID or Active Directory.',
@@ -381,21 +409,24 @@ I('CRED-URA', 'Checks that powerful privileges (debug, backup, restore, take own
 V('CRED-DENYNET', 'On domain-joined PCs, checks that local accounts are denied network and Remote Desktop logon.',
   'Read-only. When applied through Group Policy, remote administration with local accounts (SMB, WMI, Remote Desktop) stops working; use domain accounts instead.',
   U_LOCALACCT)
-I('CRED-ARSO', 'Turns off automatic sign-in after update restarts (ARSO).',
-  'After an update restart Windows waits at the sign-in screen: lock-screen apps do not restart, and per-user update steps finish only after the user signs in.', U_ARSO, U_WINLOGON)
+I('CRED-ARSO', 'Turns off automatic sign-in after restarts (ARSO).',
+  'After a restart Windows waits at the sign-in screen: lock-screen apps do not restart, and per-user update steps finish only after the user signs in.', U_ARSO, U_WINLOGON)
 I('CRED-HIVEACL', 'Checks that standard users cannot read the SAM, SYSTEM and SECURITY hives or their shadow copies.',
   'Read-only. The fix also deletes existing shadow copies, which removes restore points.')
 
 # ---- accounts
 I('ACCT-ADMIN500', 'Disables the built-in Administrator account.',
-  'Anything that signs in as the built-in Administrator (old scripts, scheduled tasks, local recovery habits) stops working. Make sure another administrator account exists first.')
+  'Anything that signs in as the built-in Administrator (old scripts, scheduled tasks, local recovery habits) stops working. Make sure another administrator account exists first. Windows turns it on in Safe Mode when no other local administrator is enabled, so give it a strong password all the same.')
 I('ACCT-GUEST', 'Disables the Guest account.',
-  'Nothing visible; this is the Windows default.')
+  'Nothing visible; this is the Windows default. Shares of a PC whose sharing model is "Guest only" (ForceGuest = 1) stop working, see NET-FORCEGUEST.')
 I('ACCT-PWREQ', 'Sets the "password required" flag of each enabled local account, as net user <name> /passwordreq:yes does. The password itself does not change.',
   'Nothing visible for an account that has a password. An account without one keeps its empty password until it is changed, and then needs one that meets the password policy. Restore clears the flag again.',
   'https://learn.microsoft.com/en-us/previous-versions/windows/it-pro/windows-server-2012-r2-and-2012/cc771865(v=ws.11)')
 I('ACCT-ADMINS', 'Lists the members of the local Administrators group.',
   'Read-only. Removing a member takes administrator rights away from that person or tool.')
+V('ACCT-PRIVGROUPS', 'Lists the members of the local groups that come close to administrator rights or open remote access.',
+  'Read-only. Taking an account out of a group ends what the group allowed: backups that run with it, managing virtual machines, or signing in from elsewhere.',
+  'https://learn.microsoft.com/en-us/windows-server/identity/ad-ds/manage/understand-security-groups')
 I('ACCT-MINLEN', 'Sets the local minimum password length to 14 characters.',
   'Applies to local accounts at their next password change, when shorter passwords are refused. Microsoft and domain accounts follow their own policies.')
 I('ACCT-COMPLEX', 'Requires local passwords to mix character types and not contain the user name.',
@@ -411,7 +442,7 @@ I('ACCT-LASTUSER', 'Hides the last signed-in user name on the sign-in screen.',
 I('PRIV-UAC', 'Keeps User Account Control on, so administrators work with a standard token and confirm elevation.',
   'If UAC was off, turning it on needs a restart, and older apps that assumed admin rights may need "Run as administrator".')
 I('PRIV-UACADMIN', 'Makes elevation prompts for administrators ask for consent on the secure desktop.',
-  'Administrators see an elevation prompt for each change, and remote-control tools cannot see or answer it.')
+  'Administrators see an elevation prompt for the tools of Windows itself too, which elevate without one by default. As before, remote-control tools without elevation cannot see or answer it.')
 V('PRIV-UACUSER', 'Automatically denies elevation requests from standard users.',
   'Standard users get an access denied message instead of a credential prompt, so "over the shoulder" elevation by the help desk no longer works; admins sign in with their own account.',
   U_UAC)
@@ -421,9 +452,9 @@ V('PRIV-UACBUILTIN', 'Puts the built-in Administrator account in Admin Approval 
   'The built-in Administrator gets UAC prompts like other admins instead of running everything elevated; scripts that assumed full rights may need "Run as administrator".',
   U_UAC)
 I('PRIV-LATFP', 'Applies UAC token filtering to local accounts that sign in over the network.',
-  'Remote administration with a local account (admin shares, WMI, PowerShell remoting, PsExec) no longer gets admin rights; domain accounts are unaffected.')
+  'Remote administration with a local account (admin shares, WMI, PowerShell remoting, PsExec) no longer gets admin rights; accounts of the domain of this PC are unaffected.')
 I('PRIV-ADMINPROT', 'Turns on Administrator protection: each elevation uses a separate, temporary admin token after Windows Hello or credential confirmation.',
-  'Every elevation asks for Windows Hello or credentials, and nothing elevates by itself any more. A program run as administrator runs as a separate, hidden account with its own profile (on the Windows 11 test PC, ADMIN_ and the user\'s name), so it does not see the user\'s settings, sign-ins, drive mappings or profile folders, and what it saves goes to that profile. Some installers behave differently, and a restart is needed.',
+  'Every elevation asks for Windows Hello or credentials (for a click only with ConsentPromptBehaviorEnhancedAdmin = 2), and nothing elevates by itself any more. A program run as administrator runs as a separate, hidden account with its own profile (on the Windows 11 test PC, ADMIN_ and the user\'s name), so it does not see the user\'s settings, sign-ins, drive mappings or profile folders, and what it saves goes to that profile. Some installers behave differently, and a restart is needed.',
   'https://learn.microsoft.com/en-us/windows/security/application-security/application-control/administrator-protection',
   'https://blogs.windows.com/windowsdeveloper/2025/05/19/enhance-your-application-security-with-administrator-protection/')
 I('PRIV-AIE', 'Turns off AlwaysInstallElevated, which lets any user install MSI packages as SYSTEM.',
@@ -434,28 +465,37 @@ I('PRIV-UNQUOTED', 'Finds services whose program path contains spaces but no quo
   'Read-only. Adding quotes is safe for the service, but a mistyped path stops it from starting.')
 I('PRIV-SVCACL', 'Finds service programs, and the DLLs the service host runs for services, that standard users can modify.',
   'Read-only. Tightening the file permissions can break the vendor\'s own updater; reinstalling the software is the clean fix.')
+V('PRIV-SVCPERM', 'Finds services, and registry keys of services, that standard users can change.',
+  'Read-only. Setting the permissions right by hand can break the program that relied on them; updating or reinstalling it is the clean fix.',
+  'https://learn.microsoft.com/en-us/windows/win32/services/service-security-and-access-rights')
 I('PRIV-PATHACL', 'Finds folders on the system PATH that standard users can write to, or that do not exist and standard users can create.',
   'Read-only. Removing the PATH entry breaks tools found through it, and changing folder permissions can break the installer that owns it.')
 I('PRIV-TASKACL', 'Finds scheduled tasks that run as SYSTEM or an administrator from files users can modify.',
   'Read-only. Fixing the permissions can break the vendor\'s updater; disabling the task stops whatever it maintains.')
-I('PRIV-DEVMODE', 'Turns off Developer Mode for installing unsigned app packages.',
+V('PRIV-ADMINPROTREMOTE', 'Lets remote sign-ins of an administrator go without administrator rights while Administrator protection is on.',
+  'Tools that manage this PC over the network with a local administrator account are refused. Accounts that must keep the rights can be named in the policy for them.',
+  'https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-localpoliciessecurityoptions')
+V('PRIV-PROFILEPATH', 'Accepts only standard folder paths for user profiles.',
+  'Nothing visible on an ordinary PC. A program that stores profiles under an unusual path cannot load them any more.',
+  'https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-system')
+I('PRIV-DEVMODE', 'Turns off Developer Mode.',
   'Developers lose Developer Mode features such as deploying their own unsigned app packages and creating symbolic links without elevation.')
 I('PRIV-SUDO', 'Disables Sudo for Windows, or limits it to opening a new elevated window.',
   'The sudo command stops working (disabled), or always opens a separate elevated window instead of running inline, which some scripts do not expect.')
 
 # ---- script and code execution
 I('EXEC-PSV2', 'Removes the PowerShell 2.0 engine, which lacks AMSI and modern logging.',
-  'Software that starts "powershell -Version 2" (some old installers and tools) fails; current PowerShell is unaffected.')
-I('EXEC-WSH', 'Disables Windows Script Host, the 64-bit and the 32-bit one, so .vbs and .js files cannot run through wscript or cscript.',
-  'Legacy logon scripts, some installers and vendor tools that use VBScript fail with a message that Windows Script Host access is disabled.')
+  'Software that needs the 2.0 engine itself (old snap-ins and modules) fails. On Windows 11 24H2 and later "powershell -Version 2" starts PowerShell 5.1 with a message; current PowerShell is unaffected.')
+I('EXEC-WSH', 'Disables Windows Script Host, the 64-bit and the 32-bit one, so .vbs and .js files cannot run through wscript or cscript, and keeps a user from turning it on again.',
+  'Legacy logon scripts, some installers and vendor tools that use VBScript fail with a message that Windows Script Host access is disabled. HTA files run in mshta.exe and are not affected; EXEC-SCRIPTASSOC covers them.')
 I('EXEC-SCRIPTASSOC', 'Makes script file types such as VBScript, JScript and HTA open in Notepad when double-clicked.',
-  'Double-clicking these files no longer runs them; scripts started explicitly (wscript file.vbs, scheduled tasks) still work.')
+  'Double-clicking these files no longer runs them; scripts started explicitly (wscript file.vbs, scheduled tasks, "Open with Command Prompt" in the menu of the file) still run.')
 I('EXEC-SMARTSCREEN', 'Turns on SmartScreen checks for apps and files downloaded from the internet.',
   'Unrecognized downloaded apps show a "Windows protected your PC" warning that users can bypass, and file reputation is looked up with Microsoft.')
 I('EXEC-SMARTSCREENBLOCK', 'Makes SmartScreen block unrecognized apps with no way to bypass the warning.',
-  'Users cannot run unrecognized downloaded programs at all (there is no "Run anyway"), so new or niche tools need an admin to unblock or install them.')
+  'SmartScreen no longer offers "Run anyway" for downloaded programs it does not know, so new or niche tools do not start from a download. A user who removes the Mark of the Web from a file can still run it.')
 I('EXEC-EDGESS', 'Enforces Microsoft Edge SmartScreen and prevents bypassing its warnings.',
-  'Users cannot click through SmartScreen warnings for sites and downloads in Edge.')
+  'Users cannot click through SmartScreen warnings for sites in Edge. Warnings about downloads are EXEC-EDGESSFILES.')
 I('EXEC-MOTW', 'Keeps Mark-of-the-Web zone information on downloaded files.',
   'Downloaded Office files open in Protected View with macros blocked, and downloaded programs get SmartScreen checks; trusted files can be unblocked in Properties.')
 I('EXEC-AUTORUN', 'Turns off AutoRun and AutoPlay for all drives and devices.',
@@ -485,7 +525,7 @@ I('LOG-AUD-ACCTLOGON', 'Audits credential validation, success and failure.',
 I('LOG-AUD-ACCTMGMT', 'Audits changes to user accounts, groups and security groups.',
   'Low volume: events appear when accounts or group memberships change.')
 V('LOG-AUD-TRACKING', 'Audits process creation (4688) and Plug and Play device connections (6416).',
-  'Microsoft rates process creation volume as low to medium depending on use; build machines and script-heavy systems produce much more.',
+  'Microsoft rates the volume of process creation as medium to high, depending on how many programs start; build machines and script-heavy systems produce most.',
   U_CMDLINE)
 I('LOG-AUD-LOGON', 'Audits logon, logoff, account lockout, special logons, group membership and other logon events.',
   'Machines with many network logons (file sharing, Remote Desktop, services) fill the Security log faster, so size it accordingly.')
@@ -493,12 +533,12 @@ V('LOG-AUD-OBJECT', 'Audits removable storage access, file share access, detaile
   'Copying many files to USB drives creates many events. Detailed share auditing is low volume on workstations but high on file servers.',
   U_AUDDFS)
 V('LOG-AUD-POLICY', 'Audits changes to audit, authentication, authorization (user rights) and firewall rule policy.',
-  'Mostly low volume. Machines whose software adds or removes firewall rules log more, and on Windows 10 event 4703 (a user right adjusted) can be very frequent where management agents such as Configuration Manager run.',
+  'Medium volume, and high where programs adjust privileges all the time: event 4703 can flood the log on Windows 10 and 11 where management agents such as Configuration Manager run, and Microsoft then advises against auditing Authorization Policy Change. Software that adds or removes firewall rules logs more too.',
   'https://learn.microsoft.com/en-us/previous-versions/windows/it-pro/windows-10/security/threat-protection/auditing/audit-authorization-policy-change')
 I('LOG-AUD-PRIV', 'Audits use of sensitive privileges (events 4673 and 4674).',
-  'Can be noisy because some apps exercise privileges constantly, so the Security log may roll over sooner.')
+  'Microsoft rates the volume as high: some apps exercise privileges constantly, so the Security log may roll over sooner.')
 I('LOG-AUD-SYSTEM', 'Audits system integrity, security state changes, security system extensions and other system events.',
-  'Low volume; adds events such as code integrity failures and new security packages or services.')
+  'Low volume. It adds events for new services and security packages, and for the IPsec driver (more where IPsec is used); integrity failures are recorded by default already.')
 I('LOG-SIZESEC', 'Sets the Security log maximum size to at least 192 MB.',
   'Uses up to that much disk, and older events stay longer before being overwritten.')
 I('LOG-SIZESYS', 'Sets the System and Application logs to at least 32 MB.',
@@ -506,7 +546,7 @@ I('LOG-SIZESYS', 'Sets the System and Application logs to at least 32 MB.',
 I('LOG-SIZEPS', 'Sets the PowerShell Operational log to at least 64 MB.',
   'Uses a little more disk, and script block events stay longer.')
 I('LOG-SIZEWMI', 'Sets the WMI-Activity Operational log to at least 16 MB.',
-  'The log keeps WMI subscription events (5861) for weeks rather than about a day, and uses up to 16 MB of disk.')
+  'The log keeps WMI subscription events (5861) for about two weeks rather than a day (an estimate from the test PC), and uses up to 16 MB of disk.')
 I('LOG-SYSMON', 'Checks whether Sysmon is installed and running.',
   'Informational. Installing Sysmon adds a driver and an event volume that depends on its configuration.')
 I('LOG-MININT', 'Checks for the MiniNt key, which makes Windows behave like WinPE and stops event logging.',
@@ -540,7 +580,7 @@ I('PLAT-SEHOP', 'Turns on Structured Exception Handler Overwrite Protection for 
 I('PLAT-APPCONTROL', 'Reports App Control for Business (WDAC) and AppLocker policies.',
   'Informational. Enforced application control blocks everything the policy does not allow, so deploy in audit mode first.')
 I('PLAT-SBCERT', 'Checks that Secure Boot trusts Microsoft\'s 2023 certificates, which replace the 2011 ones that expired during 2026.',
-  'Read-only. The update comes through Windows Update and firmware; some devices need a firmware update first, and boot media signed only with the old certificate may stop booting later.')
+  'Read-only. The update comes through Windows Update and firmware; some devices need a firmware update first, and new Windows installation media do not start on a PC that knows only the certificates of 2011. The change of the boot loader can ask for the BitLocker recovery key, so keep it at hand.')
 V('PLAT-REFSREMOVABLE', 'Makes Windows refuse to mount ReFS volumes on USB disks and other external disks (RefsRemovableDeviceMountPolicy = 2).',
   'An external disk formatted with ReFS can no longer be opened on this PC, so copy its data to a supported disk first. Disks with NTFS, exFAT or FAT work as before. Takes effect after a restart.',
   U_KB5130741)
@@ -557,7 +597,7 @@ V('DATA-DEVENC', 'Reports whether automatic device encryption is switched off wi
 I('DATA-BITLOCKER', 'Checks that the OS drive is encrypted with BitLocker or Device Encryption.',
   'Read-only. Encryption is transparent in daily use, but firmware, TPM or boot changes can trigger a recovery-key prompt, so back up the key.')
 I('DATA-RECALL', 'Turns off Recall snapshots on Copilot+ PCs and removes the feature.',
-  'Recall\'s searchable timeline of past screens is gone; enabling it again needs the policy reversed and the optional feature reinstalled.')
+  'After a restart, Recall and its searchable timeline of past screens are gone, with every snapshot saved so far: undoing the change does not bring them back. Enabling it again needs the policy reversed and the optional feature reinstalled.')
 
 # ---- protected services
 I('SVC-DEFENDER', 'Checks that the Microsoft Defender Antivirus service is running.',
@@ -568,12 +608,12 @@ I('SVC-EVENTLOG', 'Checks that the Windows Event Log service is running.',
   'Read-only. While it is stopped nothing is logged, including Security events.')
 I('SVC-WSC', 'Checks that the Security Center and Security Health services are running.',
   'Read-only. Without them Windows Security shows no status and antivirus registration fails.')
-I('SVC-WU', 'Sets the Windows Update service back to manual start when it was disabled.',
+I('SVC-WU', 'Sets the services that scan for, install and repair Windows updates back to their normal start when they were disabled.',
   'Updates install again, including restarts outside active hours; a debloat tool that disabled the service may disable it again.')
 I('SVC-SENSE', 'Checks that the Defender for Endpoint sensor runs on onboarded devices.',
   'Read-only. While the sensor is stopped the device stops reporting to Defender for Endpoint.')
 I('SVC-GPREAPPLY', 'Makes Group Policy rewrite its registry settings at every background refresh, even when no GPO changed.',
-  'Each background refresh takes a little longer, and a local change to a setting that Group Policy manages is undone at the next refresh (about every 90 minutes), so a temporary local exception has to be made in the GPO instead.')
+  'Each background refresh takes a little longer, and a local change to a setting that Group Policy manages is undone at the next refresh (about every 90 minutes), so a temporary local exception has to be made in the GPO instead. Where firewall rules come from Group Policy, Microsoft advises against it: a refresh that fails half-way leaves the filters incomplete. Where Group Policy sets the LLTDIO or RSPNDR driver, network connections drop at each refresh.')
 I('NET-SPOOLRPC', 'Enforces RPC packet privacy for connections to the print spooler (CVE-2021-1678).',
   'Print clients missing the January 2021 update cannot print to printers shared from this PC; restart the spooler or the PC for it to apply.')
 
@@ -593,8 +633,11 @@ U_BLCOUNTER = 'https://learn.microsoft.com/en-us/windows/security/operating-syst
 U_VBSDEP = 'https://techcommunity.microsoft.com/blog/windows-itpro-blog/vbscript-deprecation-timelines-and-next-steps/4148301'
 U_WEVTUTIL = 'https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/wevtutil'
 
+V('EXEC-MSIXUNSIGNED', 'Makes Windows refuse app packages without a signature unless the installation asks for them.',
+  'Apps from the Store and signed packages install as before. Developers add -AllowUnsigned when they install their own unsigned package.',
+  'https://learn.microsoft.com/en-us/windows/msix/package/unsigned-package')
 V('EXEC-WINGET', 'Blocks installs started from ms-appinstaller web links, and stops users from switching off winget\'s installer hash check and its malware scan of archives.',
-  'A website can no longer open App Installer straight from a link; users download the .msix or .appinstaller file and open it. Packages whose installer hash does not match the manifest fail in winget instead of offering an override.',
+  'A website can no longer open App Installer straight from a link; users download the .msix or .appinstaller file and open it. Packages whose installer hash does not match the manifest fail in winget instead of offering an override, and "winget install --manifest" with a manifest file of your own no longer works.',
   U_APPINST, U_APPINSTABUSE)
 V('LOG-PS7SBL', 'Turns on script block logging for PowerShell 7 (pwsh.exe) through its own policy key.',
   'Script content run by PowerShell 7 is written to the PowerShellCore/Operational log (event 4104), which grows that log and can capture secrets in scripts. Windows only shows these events once the PowerShell 7 event provider is registered with RegisterManifest.ps1.',
@@ -608,11 +651,11 @@ I('LOG-CHANNELS', 'Lists every event log with whether it records, and flags a lo
 I('LOG-DNSCLIENT', 'Turns on the DNS client operational log, which records the names this PC looks up.',
   'A busy log that overwrites itself within minutes at its default size unless that size is raised. Anyone who can read the event logs can see which sites and servers the PC contacted.',
   U_WEVTUTIL)
-I('LOG-USBDEVICES', 'Turns on the DriverFrameworks-UserMode operational log, which records USB and other devices being connected.',
+I('LOG-USBDEVICES', 'Turns on the DriverFrameworks-UserMode operational log, which records devices whose driver runs in user mode being connected.',
   'Nothing visible changes: a small log fills as devices are connected and removed.',
   U_WEVTUTIL)
 I('LOG-PRINTSVC', 'Turns on the PrintService operational log, which records printer drivers and printers being added and every print job.',
-  'Nothing visible changes. The log holds the names of printed documents and of the users who printed them.',
+  'Nothing visible changes. The log holds who printed when and on which printer, and the names of the documents only where the policy "Allow job name in event logs" is on.',
   U_WEVTUTIL)
 V('NET-DOTNETTLS', 'Makes .NET Framework apps, 64-bit and 32-bit, on both the 2.0 and 4.x runtimes, use the TLS versions and strong cryptography the operating system allows.',
   'Older .NET apps negotiate TLS 1.2 or 1.3 instead of the protocol they were built with. An app that talks to a server offering only TLS 1.0 or weak ciphers can stop connecting, and running apps pick up the change only after a restart.',
@@ -628,7 +671,7 @@ V('NET-TLSKEYMIN', 'Makes TLS clients that use Schannel refuse Diffie-Hellman an
   U_TLSREG)
 V('DATA-BLPINEXCEPT', 'Removes the policy that lets devices compliant with InstantGo or HSTI skip the BitLocker startup PIN.',
   'Where the BitLocker policy requires a startup PIN, devices that qualified for the exception ask for it at startup again. Where no PIN is required, nothing changes.',
-  U_BLCSP)
+  'https://learn.microsoft.com/en-us/windows/client-management/mdm/bitlocker-csp')
 V('DATA-RECALLEXPORT', 'Keeps Recall snapshots from being exported.',
   'Recall does not offer to export snapshots. The policy is offered only to Enterprise and Education in the European Economic Area; elsewhere nothing changes. This is the default.',
   U_WINAICSP)
@@ -657,21 +700,21 @@ V('NET-NTLMV1SSO', 'Blocks single sign-on with credentials derived for NTLMv1 (B
   'Apps that sign in with NTLMv1 derived credentials, such as MS-CHAPv2 VPN and Wi-Fi connections on PCs without Credential Guard, ask for credentials or fail. From the October 2026 update this is the default when the value is not set.',
   U_KB5066470)
 V('NET-NTLMSIGN', 'Removes the value that stops Windows from offering message signing on its NTLM connections (ClientAllowUnsignedNtlm = 1).',
-  'Windows offers signing again, as it does by default since the update of November 10, 2026. Sign-in through a proxy, a single sign-on product or a device that sends incomplete NTLM messages can fail until its maker fixes it. No restart is needed.',
+  'Windows offers signing again, as it does by default since the update of November 10, 2026. Sign-in through a proxy, a single sign-on product or a device that sends incomplete NTLM messages can fail until its maker fixes it. A sign-in made after the change follows it.',
   U_KB5135557)
 V('NET-NTLMSIGNSRV', 'Makes this PC refuse incoming NTLM sign-ins that are not signed (ServerRequireNtlmSign = 1).',
-  'Clients and devices that do not offer NTLM signing can no longer reach shares or other services of this PC that use NTLM. The events 4023 in the log Microsoft-Windows-NTLM/Operational show them beforehand. No restart is needed.',
+  'Clients and devices that do not offer NTLM signing can no longer reach shares or other services of this PC that use NTLM. On Windows 11 24H2 and later the events 4023 in the log Microsoft-Windows-NTLM/Operational show them beforehand. No restart is needed.',
   U_KB5135557)
 U_RDPWARN = 'https://learn.microsoft.com/en-us/windows-server/remote/remote-desktop-services/remotepc/understanding-security-warnings'
 U_RDPFILEGP = 'https://learn.microsoft.com/en-us/windows-server/remote/remote-desktop-services/remotepc/manage-rdp-file-security-settings-with-group-policy'
 V('RA-RDPFILEWARN', 'Removes the value that brings back the old dialog for .rdp files (RedirectionWarningDialogVersion = 1).',
-  'Opening an .rdp file shows who made it, and drives, clipboard and other devices are shared only after the user ticks them. Files signed by a publisher this PC trusts are not held up.',
+  'Opening an .rdp file shows who made it, and drives, clipboard and other devices are shared only after the user ticks them. Only a file signed with a certificate that the policy on trusted .rdp publishers names opens without the dialog.',
   U_RDPWARN)
 V('RA-RDPUNSIGNED', 'Makes Remote Desktop Connection refuse .rdp files that are not signed by a publisher this PC trusts.',
   'An unsigned file, also one the user saved, ends with the message that the publisher has been blocked. Typing the name of the PC into Remote Desktop Connection still works. Files you hand out have to be signed (rdpsign.exe).',
   U_RDPFILEGP)
 V('PRIV-MSIREPAIR', 'Removes the value that takes away the administrator prompt for repairs of installed programs (DisableLUAInRepair = 1).',
-  'A program that repairs itself when a user starts it can show a prompt for administrator credentials, in the worst case at each start. Its maker or the exemption list of Microsoft solves that for the one program.',
+  'A program that repairs itself when a user starts it can show a prompt for administrator credentials when its package runs a step with elevated rights. Its maker solves that, or the list of exempted products (SecureRepairPolicy = 2 with the key SecureRepairAllowlist, on older updates SecureRepairWhitelist).',
   'https://support.microsoft.com/help/5043080', 'https://support.microsoft.com/en-us/servicing/os/windows/docs/2025/08/unexpected-uac-prompts-when-running-msi-repair-operations-after-installing-the-august-2025-windows-s')
 V('NET-TDI', 'Removes a value that lets network transport drivers through that never registered with Windows.',
   'Sockets of software with such an old driver stop working. Event 16003 of AFD in the System log names the driver, once per start of Windows.',
@@ -715,7 +758,7 @@ V('AV-THREATACTIONS', 'Reports the actions Defender takes on threats by severity
   'Read-only. Allow (6) and None (11) cannot be set while Tamper Protection is on. A threat allowed with Allow on device in Windows Security is listed for review: removing it lets Defender quarantine that file again.',
   U_MPPREF119, U_DEFCFGCSP)
 V('CRED-RESTRICTDELEG', 'Reports whether credentials are kept from remote servers (Restrict delegation of credentials to remote servers).',
-  'Read-only. With the policy on, connections to servers that support neither Restricted Admin nor Remote Credential Guard fail. Palisade does not write it because the value that picks the mode is not documented.',
+  'Read-only. With the policy on, connections to servers that support neither Restricted Admin nor Remote Credential Guard fail. Palisade does not write it because only you know which servers this PC connects to and which mode they support.',
   U_CREDSSPCSP)
 V('NET-KERBARMOR', 'Makes the Kerberos client ask for claims, compound authentication and armoring (EnableCbacAndArmor = 1).',
   'Nothing changes with domain controllers that do not support armoring; those that do armor the requests of this PC. Applies to PCs joined to a domain.',
@@ -733,7 +776,7 @@ V('EXEC-CHROMEEXT', 'Stops Google Chrome from installing extensions that other s
   'An extension that a program adds to Chrome on its own is not installed; it has to come from the Chrome Web Store or a policy instead. Nobody can load an unpacked extension from a folder. Chrome reads the first policy when it starts.',
   U_CHROMEPOL + 'BlockExternalExtensions.yaml', U_CHROMEPOL + 'ExtensionDeveloperModeSettings.yaml')
 V('EXEC-WSLLEGACY', 'Allows only WSL from the Microsoft Store to run, and only WSL 2 distributions.',
-  'A distribution set to WSL 1 does not start until it is converted to WSL 2. The WSL that is part of Windows does not start. Applies to WSL from the Microsoft Store.',
+  'A distribution set to WSL 1 does not start until it is converted to WSL 2. The WSL that is part of Windows does not start, so without WSL from the Microsoft Store no distribution starts at all.',
   U_WSLPOL)
 V('EXEC-WSLCONFIG', 'Stops WSL users from changing the networking mode, the Hyper-V firewall, nested virtualization or the system distribution in .wslconfig.',
   'WSL keeps its default networking and firewall whatever .wslconfig says, and nothing runs virtual machines inside WSL, which some Docker setups and Android emulators need. Applies to WSL from the Microsoft Store.',
@@ -753,7 +796,7 @@ V('ACCT-NETSELECTUI', 'Hides the network selection button on the sign-in screen.
 V('DATA-CLIPSYNC', 'Turns off clipboard sync across devices and locks the setting.',
   'What users copy is no longer shared with their other devices, and the sync option in Settings > System > Clipboard is unavailable. Local clipboard history is a separate setting and keeps working.',
   U_PRIVACY)
-I('FW-PUBLICSHIELD', 'Makes the firewall ignore every inbound allow rule while the PC is on a network marked Public.',
+I('FW-PUBLICSHIELD', 'Makes the firewall ignore every inbound allow rule while the PC is on a network marked Public, and keeps it on and blocking there.',
   'On public networks nothing can connect in, including apps you allowed before: Remote Desktop, file and printer sharing, casting, game hosting and local development servers. Outbound connections and their replies work as usual, and Private and Domain networks are not affected.',
   U_FWPROFILE)
 V('PLAT-BLPIN', 'Checks that the OS drive has a BitLocker protector that needs a startup PIN together with the TPM.',
@@ -781,7 +824,7 @@ I('NET-FORCEGUEST', 'Keeps the Classic sharing model, in which a network logon w
   'None on a default PC, which already uses Classic. Where Guest only was set on purpose, callers now need an account of their own on this PC to reach its shares.',
   U_SECOPT + 'network-access-sharing-and-security-model-for-local-accounts')
 V('CRED-PKU2U', 'Stops this PC from accepting PKU2U authentication with online identities.',
-  'Connections to PCs joined to Microsoft Entra ID that use online identities stop working, Remote Desktop from a hybrid-joined server included, and so does failover clustering. PCs only in a domain or a workgroup notice nothing.',
+  'Connections to PCs joined to Microsoft Entra ID that use online identities stop working, Remote Desktop from a hybrid-joined server included, and so does failover clustering. PCs only in a domain notice nothing; PCs in a workgroup that share files under a Microsoft account may have to sign in with a local account.',
   U_SECOPT + 'network-security-allow-pku2u-authentication-requests-to-this-computer-to-use-online-identities')
 I('ACCT-CAD', 'Requires Ctrl+Alt+Del on the sign-in screen before the password is entered.',
   'Everyone presses Ctrl+Alt+Del before signing in or unlocking. Remote Desktop clients send it with Ctrl+Alt+End; on a tablet the Windows key plus Power does it.',
@@ -809,7 +852,7 @@ V('PERS-USERTOOLS', 'Removes the policy values that keep the user from starting 
   'Both programs start again for this user. On a kiosk or a school PC that is what whoever manages it wanted to prevent, so leave the values there. Where malware set them, look for the program that did it before you rely on this fix.',
   U_CADCSP, U_REGEDITCSP)
 I('PERS-DRIFT', 'Compares each setting Palisade changed on this PC, as read back after the change, with its state now.',
-  'Read-only. Applying a setting again that Group Policy or MDM manages lasts only until their next refresh; change it there instead.')
+  'Read-only. Applying a setting again that Group Policy or MDM manages lasts only until the policy is applied again (when it changes, or with gpupdate /force); change it there instead.')
 I('PRIV-SECLOGON', 'Stops and disables the Secondary Logon service.',
   'Run as different user, runas.exe and programs that start a part of themselves under another account stop working. Run as administrator (UAC) uses another service and keeps working.',
   'https://learn.microsoft.com/en-us/windows-server/security/windows-services/security-guidelines-for-disabling-system-services-in-windows-server')
@@ -835,7 +878,7 @@ V('LOCK-WSL', 'Turns WSL off with its policy, so no Linux distribution starts.',
   'Every WSL distribution stops starting, and with it Docker Desktop on the WSL engine and remote development in WSL, until the lock is turned off. Applies to WSL from the Microsoft Store.',
   U_WSLPOL)
 V('LOCK-USBEXEC', 'Denies execute access on removable disks, so programs there can be copied and not started.',
-  'Portable programs, installers and scripts on USB drives and memory cards do not start until they are copied to the PC. The change applies after a restart.',
+  'Portable programs and installers on USB drives and memory cards do not start until they are copied to the PC. The change applies after a restart.',
   U_ADMXREMOVABLE)
 V('LOCK-USBALL', 'Denies all read and write access to removable storage of every class.',
   'USB drives, memory cards, CD and DVD drives and phones in file transfer mode cannot be used on this PC. The change applies after a restart.',
@@ -876,10 +919,10 @@ I('PERS-BITS', 'Lists the BITS transfer jobs and flags one that starts a program
   'Read-only. Windows Update, Edge and other updaters keep BITS jobs; cancelling one of theirs only delays an update, which they start again.')
 I('PERS-PSPROFILE', 'Lists the PowerShell profile scripts and flags one that runs for every account or holds commands of the kind malware uses.',
   'Read-only. Developers keep settings and functions in their profiles; deleting one takes them away from every session.')
-I('PERS-SHORTCUTS', 'Flags shortcuts that start a script host with malware-like commands, or a browser with an extension from a folder.',
+I('PERS-SHORTCUTS', 'Flags shortcuts that start a script host with malware-like commands, or a browser with an extension from a folder or open to remote debugging.',
   'Read-only. A shortcut that a tool made on purpose with such switches stops working when it is deleted.')
 I('PERS-BROWSEREXT', 'Lists browser extensions forced in by policy or the registry, or loaded unpacked from a folder.',
-  'Removing a forced extension\'s policy value lets users remove it from the browser; one your organization forces in comes back with the next policy refresh.')
+  'Removing a forced extension\'s policy value lets users remove it from the browser; one your organization forces in comes back when Group Policy is applied again.')
 I('PERS-PORTPROXY', 'Lists the port forwarding rules of netsh interface portproxy.',
   'Removing a rule stops the forwarding once the IP Helper service restarts: a tool that relies on it (WSL port forwarding scripts, some lab setups) no longer reaches its target.')
 I('PERS-HIDDENACCT', 'Lists local accounts hidden from the sign-in screen or with a name ending in $.',
@@ -1045,6 +1088,12 @@ def msb_note(it, check, asr_by_guid):
         return _right(it, check)
     if 'ASR' in name and re.fullmatch(r'[0-9a-fA-F-]{36}', item):
         cid = asr_by_guid.get(item.lower())
+        # The baseline asks for audit (2) in one rule, PsExec and WMI commands. The text of the curated check is about
+        # blocking, which this value does not do (1.35.0, R-455).
+        if cid and str(rec) == '2':
+            n = _same(cid, 'Group Policy form of the ASR rule, in audit mode: ')
+            n['effects'] = 'Nothing is blocked: Defender only records what the rule would have stopped (event 1122). Set to 1, it would block: ' + n['effects']
+            return n
         return _same(cid, 'Group Policy form of the ASR rule: ') if cid else None
     if 'ExploitGuard_ASR_Rules' == item:
         return {'does': 'Turns on configuring attack surface reduction rules through Group Policy.',
@@ -1158,7 +1207,7 @@ MSB_SIMPLE = {
     'ConsentPromptBehaviorEnhancedAdmin': _s('Sets the elevation prompt used when Administrator protection is on to ask for Windows Hello or credentials on the secure desktop.',
         'Only matters when Administrator protection is turned on; each elevation then needs Hello or credentials.'),
     'EnableInstallerDetection': _s('Prompts for elevation when Windows detects an installer by its name or contents.',
-        'Old setup programs without a manifest show an elevation prompt; this is on by default for Home and off for Enterprise.', VERIFIED, U_UAC),
+        'Old setup programs without a manifest show an elevation prompt. Microsoft describes the default as on for Home and off for Enterprise; a clean Windows 11 Enterprise has it on.', VERIFIED, U_UAC),
     'EnableSecureUIAPaths': _s('Only elevates UIAccess apps (accessibility tools) installed in secure locations such as Program Files.',
         'Accessibility tools installed elsewhere cannot interact with elevated windows.'),
     'EnableVirtualization': _s('Redirects legacy apps\' failed writes to protected folders and registry keys into per-user locations.',
@@ -1214,7 +1263,7 @@ MSB_SIMPLE = {
     'NoWebServices': _s('Turns off internet downloads for the legacy web publishing and online ordering wizards.', 'Nothing visible for most users.'),
     'BackupDirectory': _s('Backs up the LAPS-managed local admin password to Active Directory.', 'Only works on Active Directory domain-joined PCs; Entra-joined or workgroup PCs need a different backup directory.', INFERENCE, U_LAPS),
     'ADBackupDSRMPassword': _s('Backs up the Directory Services Restore Mode password on domain controllers.', 'Applies only to domain controllers; workstations ignore it.', VERIFIED, U_LAPS),
-    'ADPasswordEncryptionEnabled': _s('Encrypts the LAPS password stored in Active Directory.', 'Needs domain functional level 2016 or later; only authorized decryptors can read the password.', VERIFIED, U_LAPS),
+    'ADPasswordEncryptionEnabled': _s('Encrypts the LAPS password stored in Active Directory.', 'Needs domain functional level 2016 or later: below it, the password is not backed up to the directory at all. Only authorized decryptors can read it.', VERIFIED, U_LAPS),
     'AllowCustomSSPsAPs': _s('Stops custom security support providers and authentication packages from loading into LSASS.', 'Third-party SSPs (some SSO, VPN or smart card middleware) no longer load.'),
     'EnumerateLocalUsers': _s('Stops the sign-in screen from listing local users on domain-joined PCs.', 'Users type their local user name.', VERIFIED, U_WINLOGON),
     'AllowDomainPINLogon': _s('Turns off convenience PIN sign-in for domain users.', 'Domain users cannot sign in with a convenience PIN; Windows Hello for Business PINs are not affected.'),
@@ -1245,11 +1294,11 @@ MSB_SIMPLE = {
     'AllowDigest': _s('Stops the WinRM client from using Digest authentication.', 'Scripts that connect to endpoints accepting only Digest fail.', VERIFIED, U_WINRM),
     'XblGameSaveTask': _s('Disables the Xbox Live game save standby task.', 'Cloud game saves are not synced in the background.'),
     # Defender policy values without a curated twin
-    'DisableLocalAdminMerge': _s('Merges exclusions and settings that local administrators add with those from policy, the Windows default.', 'Nothing visible; locally added exclusions keep working alongside policy ones.'),
+    'DisableLocalAdminMerge': _s('Merges exclusions and settings that local administrators add with those from policy, the Windows default.', 'Nothing visible; locally added exclusions keep working alongside policy ones, also one that malware with administrator rights adds.'),
     'HideExclusionsFromLocalAdmins': _s('Hides the list of Defender exclusions from local administrators.',
         'Local admins no longer see exclusions in Windows Security or Get-MpPreference, which keeps malware from reading them but makes troubleshooting harder.'),
     'DisableRoutinelyTakingAction': _s('Lets Defender act on detected threats automatically, the default.', 'Nothing visible; detections are remediated without waiting for a user.'),
-    'PassiveRemediation': _s('Turns on EDR in block mode, so Defender for Endpoint can remediate detections even when another antivirus is primary.', 'Only matters on devices onboarded to Defender for Endpoint; elsewhere it has no effect.'),
+    'PassiveRemediation': _s('Turns on EDR in block mode, so Defender for Endpoint can remediate detections even when another antivirus is primary.', 'Only matters on devices onboarded to Defender for Endpoint with Plan 2; elsewhere it has no effect.'),
     'SubmitSamplesConsent': _s('Sends all suspicious file samples to Microsoft automatically, including files that may contain personal data.',
         'Documents and other files that may hold personal or business data can be uploaded for analysis without a prompt; the AV-SAMPLES check uses the more private "safe samples" level.', VERIFIED, U_DEFCSP),
     'EnableConvertWarnToBlock': _s('Turns network protection warnings for malicious sites into blocks.', 'Users can no longer click through the warning; the connection is simply blocked.', VERIFIED, U_NETPROT),

@@ -1003,7 +1003,7 @@ function New-PlChangeReport {
         if ([bool]$e.reboot) { $notes = ($notes + ' Restart required.').Trim() }
         [void]$sb.Append('<tr><td>' + (ConvertTo-PlHtml $t) + '</td><td>' + (ConvertTo-PlHtml $e.action) + '<br><span class="muted">' + (ConvertTo-PlHtml $e.source) + '</span></td><td>' + (ConvertTo-PlHtml $e.checkId) + '<br>' + (ConvertTo-PlHtml $e.title) + '</td><td class="mono">' + (ConvertTo-PlHtml $e.location) + '</td><td class="mono">' + (ConvertTo-PlHtml $e.beforeText) + '</td><td class="mono">' + (ConvertTo-PlHtml $e.afterText) + '</td><td class="mono">' + (ConvertTo-PlHtml $e.verifiedText) + '</td><td>' + (Get-PlPill ([string]$e.result)) + '</td><td>' + (ConvertTo-PlHtml $notes) + '</td></tr>')
     }
-    [void]$sb.Append('</table><p class="muted">Every row whose message does not say otherwise is also in the hash-chained journal (%ProgramData%\Palisade\changes.jsonl) and in the .jsonl file saved next to this report. To roll back, open Palisade, go to Changes, select this batch and choose Restore, or load the .jsonl file with "Open change file".</p></main></body></html>')
+    [void]$sb.Append('</table><p class="muted">Every row whose message does not say otherwise is also in the hash-chained journal of the PC it was made on (%ProgramData%\Palisade\changes.jsonl there) and in the .jsonl file saved next to this report. To roll back, open Palisade, go to Changes, select this batch and choose Restore, or load the .jsonl file with "Open change file".</p></main></body></html>')
     [System.IO.File]::WriteAllText($Path, $sb.ToString(), $script:Pl.Utf8NoBom)
 }
 

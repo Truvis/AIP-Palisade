@@ -1212,6 +1212,8 @@ Describe 'How a change is undone, for a check that read no rows (1.24.0)' {
     BeforeEach { Set-TestOs }
     It 'says there is nothing to change on this PC when a check passes because what it switches off is not there' {
         Mock Test-PlRecallInstalled { $false }
+        # The policies came with 26100.3915 (1.35.0, R-461); without that update the check is N/A before it asks for Recall.
+        $script:Pl.Os.Ubr = 5000
         $r = Invoke-PlCheck -Check (Get-PlCheckById 'DATA-RECALL') -Inventory $null
         [string]$r.Status | Should -BeExactly 'Pass'
         $t = Get-PlUndoText -R $r

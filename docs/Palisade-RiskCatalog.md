@@ -1,19 +1,19 @@
 # Palisade risk catalog
 
-Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of the insecure state; Impact reflects the likelihood that the recommended setting breaks something. Technique IDs are validated against MITRE Enterprise ATT&CK v20.1.
+Palisade 1.35.0. 664 checks across 17 categories. Severity reflects the risk of the insecure state; Impact reflects the likelihood that the recommended setting breaks something. Technique IDs are validated against MITRE Enterprise ATT&CK v20.1.
 
 | Category | Checks |
 |---|---|
-| Updates & Lifecycle | 7 |
-| Microsoft Defender Antivirus | 26 |
+| Updates & Lifecycle | 8 |
+| Microsoft Defender Antivirus | 28 |
 | Attack Surface Reduction Rules | 18 |
 | Windows Firewall | 5 |
-| Network Protocols & Exposure | 58 |
-| Remote Access | 14 |
+| Network Protocols & Exposure | 62 |
+| Remote Access | 16 |
 | Credential Protection | 17 |
-| Local Accounts & Password Policy | 12 |
-| Privilege & UAC | 18 |
-| Execution & Content Trust | 29 |
+| Local Accounts & Password Policy | 13 |
+| Privilege & UAC | 21 |
+| Execution & Content Trust | 30 |
 | Logging & Visibility | 28 |
 | Platform & Boot Integrity | 21 |
 | Data Protection | 6 |
@@ -31,6 +31,7 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 | UPD-POLICY | High | Windows Update not disabled by policy | T1685 | NoAutoUpdate and DisableWindowsUpdateAccess absent or 0; AUOptions absent or not 1. | Not configured (updates enabled). | Low | Essential, Strict |
 | UPD-PENDING | Low | Pending reboot to finish servicing |  | No pending reboot. | n/a | None |  |
 | UPD-WSUS | High | WSUS update source uses HTTPS | T1557, T1072 | WUServer and WUStatusServer use https:// (or WSUS is not used) | Not configured: updates come from Microsoft Update over HTTPS | None |  |
+| UPD-STOREAPPS | Medium | Store apps update by themselves | T1203 | AutoDownload absent or 4 | Not configured (the setting in the Store, on by default) | Low | Essential, Strict |
 | UPD-PAUSED | Medium | Updates are not paused | T1190 | No pause in effect | Not paused | None |  |
 | UPD-EOLSOFT | Medium | No installed software past its end of support | T1203, T1190 | No findings | n/a | None |  |
 
@@ -46,8 +47,9 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 **ATT&CK:** T1190 Exploit Public-Facing Application; T1203 Exploitation for Client Execution; T1068 Exploitation for Privilege Escalation
 
-**Basis:** VERIFIED: KB5121794 and Microsoft message-center dates (24H2 Home/Pro ended 2026-10-13; Ent/Edu 2027-10)
-- https://support.microsoft.com/kb/5121794
+**Basis:** VERIFIED: the lifecycle pages of Windows 11 (24H2 Home/Pro ended 2026-10-13; Ent/Edu 2027-10)
+- https://learn.microsoft.com/en-us/lifecycle/products/windows-11-home-and-pro
+- https://learn.microsoft.com/en-us/lifecycle/products/windows-11-enterprise-and-education
 - https://www.cisa.gov/news-events/cybersecurity-advisories/aa23-278a
 - https://attack.mitre.org/techniques/T1190/
 - https://attack.mitre.org/techniques/T1203/
@@ -65,8 +67,9 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 **ATT&CK:** T1190 Exploit Public-Facing Application; T1203 Exploitation for Client Execution
 
-**Basis:** INFERENCE: install time of the newest cumulative update package in the servicing store (Win32_QuickFixEngineering dates when there is none); 45-day threshold is a policy choice
+**Basis:** INFERENCE: install time of the newest cumulative update package in the servicing store (Win32_QuickFixEngineering dates when there is none); 45-day threshold is a policy choice. VERIFIED (1.35.0): Monthly updates on the second Tuesday: one cumulative security update a month
 - https://www.cisa.gov/news-events/cybersecurity-advisories/aa23-278a
+- https://learn.microsoft.com/en-us/windows/deployment/update/release-cycle
 - https://attack.mitre.org/techniques/T1190/
 - https://attack.mitre.org/techniques/T1203/
 
@@ -76,13 +79,13 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 **What it does.** Removes policy values that switch off or postpone Windows Update (NoAutoUpdate, DisableWindowsUpdateAccess, AUOptions 1 and similar).
 
-**Side effects (inferred).** Windows Update returns to its normal schedule, including automatic downloads and restarts outside active hours. On managed devices WSUS, Intune or Group Policy may set the values again at the next refresh.
+**Side effects (inferred).** Windows Update returns to its normal schedule, including automatic downloads and restarts outside active hours. On managed devices WSUS, Intune or Group Policy may set the values again when they are applied the next time.
 
 **Impact (Low).** Removing the values returns Windows Update to its default behavior. Managed devices may intentionally defer updates through WSUS or Intune instead.
 
 **ATT&CK:** T1685 Disable or Modify Tools
 
-**Basis:** VERIFIED: NoAutoUpdate and AUOptions (1: Keep my computer up to date is disabled in Automatic Updates), Manage additional Windows Update settings; the other values of AUOptions are those WindowsUpdate.admx offers; INFERENCE: DisableWindowsUpdateAccess
+**Basis:** VERIFIED: NoAutoUpdate and AUOptions (1: Keep my computer up to date is disabled in Automatic Updates), Manage additional Windows Update settings; the other values of AUOptions are those WindowsUpdate.admx offers; VERIFIED: ICM.admx (DisableWindowsUpdateAccess); INFERENCE: that Windows acts as with 4 when AUOptions is not set
 - https://learn.microsoft.com/en-us/windows/deployment/update/waas-wu-settings
 - https://www.cisa.gov/news-events/cybersecurity-advisories/aa23-278a
 - https://attack.mitre.org/techniques/T1685/
@@ -116,6 +119,24 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 - https://learn.microsoft.com/en-us/windows-server/administration/windows-server-update-services/deploy/2-configure-wsus
 - https://attack.mitre.org/techniques/T1557/
 - https://attack.mitre.org/techniques/T1072/
+
+### UPD-STOREAPPS - Store apps update by themselves
+
+**Risk.** Apps from the Microsoft Store, among them parts of Windows such as Photos and Notepad, get security fixes through the Store. With the update off, known holes stay open.
+
+**What it does.** Turns the automatic update of Microsoft Store apps back on.
+
+**Side effects (verified).** Apps update in the background, which uses some data. People cannot switch it off in the Store while the policy is set.
+
+- https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-applicationmanagement
+
+**Impact (Low).** Store apps are updated in the background again. Leave it where Intune or Configuration Manager updates the apps.
+
+**ATT&CK:** T1203 Exploitation for Client Execution
+
+**Basis:** VERIFIED: WindowsStore.admx (DisableAutoInstall) and Policy CSP ApplicationManagement; INFERENCE: on by default in the Store
+- https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-applicationmanagement
+- https://attack.mitre.org/techniques/T1203/
 
 ### UPD-PAUSED - Updates are not paused
 
@@ -171,7 +192,9 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 | AV-BAFS | High | Block at first sight on | T1204.002 | DisableBlockAtFirstSeen = False | On | Low | Essential, Strict |
 | AV-CLOUDLEVEL | Medium | Cloud block level High or stricter | T1204.002 | CloudBlockLevel = High (2), High+ (4) or Zero tolerance (6) | Default (0) | Medium | Strict |
 | AV-CLOUDTIMEOUT | Low | Extended cloud check timeout | T1204.002 | CloudExtendedTimeout >= 20 (recommended 50) | 0 | Low | Strict |
-| AV-PUA | Medium | Potentially unwanted app (PUA) blocking on | T1204.002, T1219 | PUAProtection = Enabled (1) | Disabled on many builds; Windows Security may enable it | Low | Essential, Strict |
+| AV-NOTIFY | Medium | Warnings of Windows Security are not hidden | T1685.003 | DisableNotifications, HideSystray, UILockdown, HideSecureBoot and Notification_Suppress absent or 0 | All absent (shown) | Low | Essential, Strict |
+| AV-DEVDRIVE | Medium | A Dev Drive is scanned for malware | T1685, T1564 | FltmgrDevDriveAllowAntivirusFilter absent or 1 | Absent (antivirus may attach) | Low | Essential, Strict |
+| AV-PUA | Medium | Potentially unwanted app (PUA) blocking on | T1204.002, T1219 | PUAProtection = Enabled (1) | Audit (2): recorded, not blocked; block (1) on Windows 10 2004 and later in Microsoft Defender for Endpoint | Low | Essential, Strict |
 | AV-NETPROT | High | Network protection in block mode | T1189, T1071.001, T1566.002 | EnableNetworkProtection = Enabled (1) | Disabled (0) | Low | Essential, Strict |
 | AV-CFA | Medium | Controlled folder access (ransomware protection) | T1486 | EnableControlledFolderAccess = Enabled (1) | Disabled (0) | High | Strict |
 | AV-TAMPER | High | Defender Tamper Protection on | T1685 | Tamper Protection on | On for consumer and most MDE-onboarded devices | None |  |
@@ -188,11 +211,11 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 ### AV-PRIMARY - An antivirus product is active and up to date
 
-**Risk.** With no active real-time antivirus, commodity malware and ransomware run unchallenged. If another antivirus is registered, Defender steps aside (disabled, or passive on a PC in Microsoft Defender for Endpoint or with Smart App Control on) and the Defender checks in this tool become informational.
+**Risk.** With no active real-time antivirus, commodity malware and ransomware run unchallenged. If another antivirus is registered, Defender steps aside (disabled, or passive on a PC in Microsoft Defender for Endpoint or with Smart App Control on or in evaluation mode) and the Defender checks in this tool become informational.
 
 **What it does.** Confirms through Windows Security Center that an antivirus is registered, enabled and up to date, and that one of another maker has a signed program of its own.
 
-**Side effects (inferred).** Read-only. When another antivirus is the active product, Windows disables Defender, or runs it passive on a PC in Microsoft Defender for Endpoint or with Smart App Control on, and the Defender checks do not apply.
+**Side effects (inferred).** Read-only. When another antivirus is the active product, Windows disables Defender, or runs it passive on a PC in Microsoft Defender for Endpoint or with Smart App Control on or in evaluation mode, and the Defender checks do not apply.
 
 **Impact (None).** Read-only (Windows Security Center, client SKUs only).
 
@@ -354,7 +377,7 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 **What it does.** Block at first sight: a file Defender has never seen is held while the cloud decides whether it is malicious.
 
-**Side effects (verified).** The first run of a brand-new or self-built program can pause for 10 seconds by default (up to 60 with the extended check), and users see a block message when the cloud says no.
+**Side effects (verified).** The first run of a program just downloaded from the internet that Microsoft has not seen can pause for 10 seconds by default (up to 60 with the extended check), and users see a block message when the cloud says no.
 
 - https://learn.microsoft.com/en-us/defender-endpoint/configure-block-at-first-sight-microsoft-defender-antivirus
 - https://learn.microsoft.com/en-us/defender-endpoint/configure-cloud-block-timeout-period-microsoft-defender-antivirus
@@ -404,6 +427,40 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 - https://learn.microsoft.com/en-us/powershell/module/defender/set-mppreference
 - https://attack.mitre.org/techniques/T1204/002/
 
+### AV-NOTIFY - Warnings of Windows Security are not hidden
+
+**Risk.** With the warnings, the icon or whole pages of Windows Security hidden, people do not see that protection was switched off or that malware was found.
+
+**What it does.** Shows the warnings, the icon and the pages of Windows Security that a policy had hidden.
+
+**Side effects (inferred).** Notifications about threats and about protection that is off appear again. The icon returns after the next sign-in.
+
+**Impact (Low).** Hidden pages, the icon and the warnings appear again. Organizations hide them on purpose where a security team gets the warnings instead.
+
+**ATT&CK:** T1685.003 Modify or Spoof Tool UI
+
+**Basis:** VERIFIED: WindowsDefenderSecurityCenter.admx and WindowsDefender.admx of Windows 11 26H2 (1 hides, not configured shows)
+- https://attack.mitre.org/techniques/T1685/003/
+
+### AV-DEVDRIVE - A Dev Drive is scanned for malware
+
+**Risk.** A Dev Drive can be set up so that no antivirus sees what happens on it, which makes it a place for malware to work undisturbed.
+
+**What it does.** Lets the antivirus see a Dev Drive.
+
+**Side effects (verified).** Reading and writing on a Dev Drive becomes slower than without a scan. A trusted Dev Drive still uses the faster performance mode of Microsoft Defender. A restart is needed.
+
+- https://learn.microsoft.com/en-us/windows/dev-drive/
+
+**Impact (Low).** Building software on a Dev Drive gets slower where the antivirus was kept out before.
+
+**ATT&CK:** T1685 Disable or Modify Tools; T1564 Hide Artifacts
+
+**Basis:** VERIFIED: refs.admx and .adml (EnableDevDrive, with the restart it needs) and Policy CSP FileSystem
+- https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-filesystem
+- https://attack.mitre.org/techniques/T1685/
+- https://attack.mitre.org/techniques/T1564/
+
 ### AV-PUA - Potentially unwanted app (PUA) blocking on
 
 **Risk.** PUA blocking stops bundleware, crypto-miners and dual-use tools (including some remote access tools) that are not classified as malware.
@@ -422,6 +479,7 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 **Basis:** VERIFIED: Set-MpPreference (Disabled, Enabled, AuditMode)
 - https://learn.microsoft.com/en-us/powershell/module/defender/set-mppreference
+- https://learn.microsoft.com/en-us/defender-endpoint/detect-block-potentially-unwanted-apps-microsoft-defender-antivirus
 - https://attack.mitre.org/techniques/T1204/002/
 - https://attack.mitre.org/techniques/T1219/
 
@@ -429,13 +487,13 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 **Risk.** Network protection applies SmartScreen reputation to all outbound connections from every process (not just Edge), blocking phishing, C2 and exploit-kit domains.
 
-**What it does.** Turns on network protection in block mode: connections from any app to malicious or low-reputation hosts are blocked, not only in the browser.
+**What it does.** Turns on network protection in block mode: connections from any app to hosts known as malicious are blocked, not only in the browser, and a host of unknown reputation gives a warning.
 
-**Side effects (verified).** A toast appears when a site is blocked, and tools that reach unusual hosts can be cut off. It needs real-time protection, behavior monitoring and cloud protection, and policy changes can take up to two hours to apply.
+**Side effects (verified).** A toast appears when a site is blocked, browsers other than Edge are covered only while QUIC and Encrypted Client Hello are off, and tools that reach unusual hosts can be cut off. It needs real-time protection, behavior monitoring and cloud protection, and policy changes can take up to two hours to apply.
 
 - https://learn.microsoft.com/en-us/defender-endpoint/network-protection
 
-**Impact (Low).** Rarely blocks low-reputation sites. Audit mode (2) only records what it would block, so it does not pass.
+**Impact (Low).** Sites known as bad are blocked; for one of unknown reputation the user gets a warning that can be passed. Microsoft lists Pro and Enterprise as supported, not Home. Audit mode (2) only records what it would block, so it does not pass.
 
 **Quick toggle:** Network protection (block)
 
@@ -474,9 +532,9 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 **What it does.** Reports whether Tamper Protection is on; it stops tools and malware from changing Defender's key settings.
 
-**Side effects (inferred).** Read-only, because only Windows Security or Intune can change it. While it is on, scripts and policies that try to switch Defender features off are ignored, including your own.
+**Side effects (inferred).** Read-only, because only Windows Security, Intune, the Microsoft Defender portal and Configuration Manager with tenant attach can change it. While it is on, scripts and policies that try to switch Defender features off are ignored, including your own.
 
-**Impact (None).** Tamper Protection cannot be changed by scripts; turn it on in Windows Security > Virus & threat protection settings, or through Intune.
+**Impact (None).** Tamper Protection cannot be changed by scripts; turn it on in Windows Security > Virus & threat protection settings, or through Intune, the Microsoft Defender portal or Configuration Manager with tenant attach.
 
 **ATT&CK:** T1685 Disable or Modify Tools
 
@@ -529,7 +587,8 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 **ATT&CK:** T1685 Disable or Modify Tools
 
-**Basis:** INFERENCE: Microsoft Defender Antivirus ADMX value names
+**Basis:** VERIFIED: WindowsDefender.admx of Windows 11 26H2 (the names, and that 0 for DisableAntiSpyware runs Defender whatever other antivirus is installed). VERIFIED (1.35.0): DisableAntiVirus: named beside DisableAntiSpyware as a legacy switch; ignored on MDE devices from platform 4.18.2108.4
+- https://learn.microsoft.com/en-us/windows-hardware/customize/desktop/unattend/security-malware-windows-defender-disableantispyware
 - https://attack.mitre.org/techniques/T1685/
 
 ### AV-AMSIPROV - An AMSI provider is registered, with its DLL on disk
@@ -715,7 +774,7 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 **What it does.** Blocks other processes from opening LSASS memory to read credentials.
 
-**Side effects (verified).** Microsoft notes many audit events, no warn mode and a known break with Quest DirSync Password Sync. It adds little where LSA protection or Credential Guard is already on.
+**Side effects (verified).** Microsoft notes many audit events, no warn mode and a known break with Quest DirSync Password Sync. Where LSA protection (CRED-LSAPPL) is on, the rule is not needed and adds nothing.
 
 - https://learn.microsoft.com/en-us/defender-endpoint/attack-surface-reduction-rules-reference
 - https://learn.microsoft.com/en-us/defender-endpoint/attack-surface-reduction
@@ -792,7 +851,7 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 **Risk.** Attack surface reduction rule "Block execution of potentially obfuscated scripts" (GUID 5beb7efe-fd9a-4556-801d-275e5ffc04cc).
 
-**What it does.** Blocks scripts that look obfuscated, such as encoded or packed PowerShell, VBScript and JavaScript.
+**What it does.** Blocks scripts that look obfuscated; Microsoft names PowerShell scripts as covered.
 
 **Side effects (verified).** It needs AMSI and cloud protection. Minified or packed installer and admin scripts are occasionally blocked.
 
@@ -834,7 +893,7 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 **Risk.** Attack surface reduction rule "Block Office applications from creating executable content" (GUID 3b576869-a4ec-4529-8536-b80a7769e899).
 
-**What it does.** Stops Office apps from writing executable files such as EXE, DLL or script files to disk.
+**What it does.** Keeps executable files that Office apps or their macros write to disk from being opened or run.
 
 **Side effects (verified).** Macros and add-ins that generate or unpack executables fail. Where Office is installed makes no difference for this rule.
 
@@ -856,7 +915,7 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 **What it does.** Stops Office apps from injecting code into other processes.
 
-**Side effects (verified).** Microsoft 365 Apps must be restarted for it to apply, it has no warn mode, and Microsoft lists conflicts with BeyondTrust Privilege Guard and Heimdal.
+**Side effects (verified).** It covers Word, Excel, OneNote and PowerPoint, and only when Office is installed under Program Files. Microsoft 365 Apps must be restarted for it to apply, it has no warn mode, and Microsoft lists conflicts with BeyondTrust Privilege Guard and Heimdal.
 
 - https://learn.microsoft.com/en-us/defender-endpoint/attack-surface-reduction-rules-reference
 - https://learn.microsoft.com/en-us/defender-endpoint/attack-surface-reduction
@@ -954,9 +1013,9 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 **Risk.** Attack surface reduction rule "Block untrusted and unsigned processes that run from USB" (GUID b2b3f03d-6a65-4f7b-a9c7-1c7ef74a9ba4).
 
-**What it does.** Blocks unsigned or untrusted programs from running directly from USB drives.
+**What it does.** Blocks unsigned or untrusted programs from running from USB drives and SD cards.
 
-**Side effects (verified).** Portable tools run from a USB stick are blocked, while copying the files to the PC still works.
+**Side effects (verified).** Portable tools on a USB stick are blocked. They can be copied to the PC, and the copies are blocked from running as well.
 
 - https://learn.microsoft.com/en-us/defender-endpoint/attack-surface-reduction-rules-reference
 
@@ -994,7 +1053,7 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 **What it does.** Blocks commands that restart the PC into Safe Mode, a trick ransomware uses to run with antivirus off.
 
-**Side effects (verified).** Admins who use bcdedit or msconfig to boot into Safe Mode are blocked; Safe Mode stays reachable from the Windows Recovery Environment.
+**Side effects (verified).** Admins who use bcdedit or bootcfg to boot into Safe Mode are blocked; Safe Mode stays reachable from the Windows Recovery Environment.
 
 - https://learn.microsoft.com/en-us/defender-endpoint/attack-surface-reduction-rules-reference
 
@@ -1053,7 +1112,7 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 | FW-INBOUND | High | Firewall blocks unsolicited inbound by default | T1686.003, T1021 | DefaultInboundAction = Block on all profiles | Block (not configured = block) | Low | Essential, Strict |
 | FW-LOGDROP | Low | Firewall logs dropped packets | T1046 | LogBlocked = True, LogMaxSizeKilobytes >= 16384 on all profiles | Logging off, 4 MB | Low | Essential, Strict |
 | FW-RULES | Medium | No risky non-default inbound allow rules | T1686.003, T1021 | Inbound allow rules limited to known applications and scoped addresses. | Built-in rule groups only | None |  |
-| FW-PUBLICSHIELD | Medium | Public networks block all inbound connections (shields up) | T1021, T1210, T1046 | Public profile AllowInboundRules = False | True (inbound allow rules apply) | Medium |  |
+| FW-PUBLICSHIELD | Medium | Public networks block all inbound connections (shields up) | T1021, T1210, T1046 | Public profile: AllowInboundRules = False, DefaultInboundAction = Block, firewall on | True (inbound allow rules apply), Block, on | Medium |  |
 
 ### FW-ENABLED - Windows Firewall on for all profiles
 
@@ -1129,7 +1188,7 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 **Risk.** On hotel, airport and cafe networks every inbound allow rule is a service other people on that network can reach. Ignoring the rules on the Public profile closes all of them while leaving home and work networks alone.
 
-**What it does.** Makes the firewall ignore every inbound allow rule while the PC is on a network marked Public.
+**What it does.** Makes the firewall ignore every inbound allow rule while the PC is on a network marked Public, and keeps it on and blocking there.
 
 **Side effects (inferred).** On public networks nothing can connect in, including apps you allowed before: Remote Desktop, file and printer sharing, casting, game hosting and local development servers. Outbound connections and their replies work as usual, and Private and Domain networks are not affected.
 
@@ -1141,7 +1200,7 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 **ATT&CK:** T1021 Remote Services; T1210 Exploitation of Remote Services; T1046 Network Service Discovery
 
-**Basis:** VERIFIED: Set-NetFirewallProfile AllowInboundRules (False ignores firewall rules)
+**Basis:** VERIFIED: Set-NetFirewallProfile AllowInboundRules (False ignores the firewall rules) and DefaultInboundAction (what happens to traffic no rule decides)
 - https://learn.microsoft.com/en-us/powershell/module/netsecurity/set-netfirewallprofile
 - https://learn.microsoft.com/en-us/windows/security/operating-system-security/network-security/windows-firewall/
 - https://attack.mitre.org/techniques/T1021/
@@ -1153,19 +1212,19 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 | ID | Severity | Check | ATT&CK | Recommended | Windows default | Impact | Profiles |
 |---|---|---|---|---|---|---|---|
 | NET-SMB1SRV | Critical | SMBv1 server protocol disabled | T1210 | EnableSMB1Protocol = False | Disabled on clean installs since Windows 10 1709 | Low | Essential, Strict |
-| NET-SMB1FEAT | High | SMB 1.0/CIFS optional feature removed | T1210 | Feature SMB1Protocol disabled | Not installed on clean installs | Low | Essential, Strict |
+| NET-SMB1FEAT | High | SMB 1.0/CIFS optional feature removed | T1210 | Feature SMB1Protocol disabled | Not installed on Windows 11, nor on Windows 10 Pro from 1809, Enterprise and Education; on Windows 10 Home the client part is installed and removes itself after 15 days without use | Low | Essential, Strict |
 | NET-SMBSIGNSRV | High | SMB server requires signing | T1557.001 | RequireSecuritySignature = True (server) | Required on 24H2+ Pro/Enterprise/Education; not required on Home or older builds | Low | Essential, Strict |
 | NET-SMBSIGNCLI | High | SMB client requires signing | T1557.001 | RequireSecuritySignature = True (client) | Required on 24H2+ Pro/Enterprise/Education | Medium | Strict |
-| NET-SMBGUEST | Medium | SMB insecure guest logons blocked | T1557, T1105 | AllowInsecureGuestAuth = 0 | Blocked on Enterprise/Education, and on Pro from 24H2; still allowed on Home | Medium | Essential, Strict, Baseline |
+| NET-SMBGUEST | Medium | SMB insecure guest logons blocked | T1557, T1105 | AllowInsecureGuestAuth = 0 | Blocked on Enterprise, Education and Pro for Workstations, and on Pro from 24H2; still allowed on Home | Medium | Essential, Strict, Baseline |
 | NET-NULLSESS | Medium | Anonymous (null session) access to shares and pipes restricted | T1135, T1087.001 | RestrictNullSessAccess = 1; NullSessionShares empty | Restricted | Low | Essential, Strict, Baseline |
 | NET-LLMNR | High | LLMNR (multicast name resolution) disabled | T1557.001 | EnableMulticast = 0 | Enabled (policy not configured) | Low | Essential, Strict, Baseline |
-| NET-NBTNS | High | NetBIOS name resolution disabled in the DNS client | T1557.001 | EnableNetbios = 0, in the policy where one is set | Not set: off on public networks, used on others (as 2) | Low | Essential, Strict |
+| NET-NBTNS | High | NetBIOS name resolution disabled in the DNS client | T1557.001 | EnableNetbios = 0, in the policy where one is set | Not set: off on public networks, used on others (as 2); 3 (only after mDNS and LLMNR) in Insider builds | Low | Essential, Strict |
 | NET-NETBT | Medium | NetBIOS over TCP/IP disabled on every interface | T1557.001, T1046 | NetbiosOptions = 2 on every Tcpip_{GUID} interface | 0 (use DHCP setting) | Medium | Strict |
 | NET-NODETYPE | Low | NetBT node type P-node (no broadcasts) | T1557.001 | NodeType = 2 | Broadcast or hybrid (not configured) | Low | Essential, Strict, Baseline |
-| NET-MDNS | Medium | mDNS resolver disabled | T1557.001 | EnableMDNS = 0 | Enabled | Medium | Strict |
+| NET-MDNS | Medium | mDNS resolver disabled | T1557.001 | EnableMDNS = 0, in the policy where one is set | Enabled | Medium | Strict |
 | NET-WPAD | High | WinHTTP proxy auto-discovery (WPAD) disabled | T1557, T1187 | DisableWpad = 1 | WPAD enabled | Medium | Essential, Strict |
-| NET-SRCROUTE | Low | IP source routing disabled | T1557 | DisableIPSourceRouting = 2 (IPv4 and IPv6) | Not configured | Low | Essential, Strict, Baseline |
-| NET-ICMPREDIR | Low | ICMP redirects ignored | T1557 | EnableICMPRedirect = 0 | Accepted (1) | Low | Essential, Strict, Baseline |
+| NET-SRCROUTE | Low | IP source routing disabled | T1557 | Source-routed packets dropped (SourceRoutingBehavior = Drop) and DisableIPSourceRouting = 2, for IPv4 and IPv6 | DontForward: received, not forwarded | Low | Essential, Strict, Baseline |
+| NET-ICMPREDIR | Low | ICMP redirects ignored | T1557 | Redirects ignored for IPv4 and IPv6 (IcmpRedirects = Disabled), and EnableICMPRedirect = 0 | Accepted | Low | Essential, Strict, Baseline |
 | NET-NAMERELEASE | Low | NetBIOS name release requests ignored | T1498 | NoNameReleaseOnDemand = 1 | Honored | Low | Essential, Strict, Baseline |
 | NET-WEBCLIENT | Medium | WebClient (WebDAV) service disabled | T1187, T1557.001 | WebClient start type Disabled | Manual (trigger start) | Medium | Strict |
 | NET-SPOOLREMOTE | High | Print Spooler does not accept remote client connections | T1210, T1068 | RegisterSpoolerRemoteRpcEndPoint = 2 | Accepts client connections (1) | Low | Essential, Strict |
@@ -1177,16 +1236,20 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 | NET-LEGACYFEAT | Low | Legacy network clients not installed (Telnet, TFTP, Simple TCP/IP) | T1105, T1048 | TelnetClient, TFTP, SimpleTCP features disabled | Not installed | Low | Essential, Strict |
 | NET-LPRFEAT | Low | Line printer (LPR and LPD) components not installed | T1210 | LPD Print Service and LPR Port Monitor features disabled | Not installed | Low |  |
 | NET-SNMPFEAT | Low | SNMP service not installed | T1602.001, T1040 | SNMP capability, or on Windows 10 1803 and older the SNMP feature, not installed | Not installed | Low |  |
-| NET-TLSLEGACY | Medium | TLS 1.0 and TLS 1.1 disabled (client and server) | T1557, T1040 | Enabled = 0 and DisabledByDefault = 1 for TLS 1.0/1.1 Client and Server | Enabled on in-market Windows 11 builds | Medium | Strict |
+| NET-TLSLEGACY | Medium | TLS 1.0 and TLS 1.1 disabled (client and server) | T1557, T1040 | Enabled = 0 for TLS 1.0/1.1 Client and Server (hardening writes DisabledByDefault = 1 as well) | Enabled on in-market Windows 11 builds | Medium | Strict |
 | NET-SSL3 | Low | SSL 2.0 and SSL 3.0 disabled | T1557 | Enabled = 0 for SSL 2.0/3.0 Client and Server | Disabled on current Windows | Low | Essential, Strict |
 | NET-NTLMV2 | High | LAN Manager authentication: NTLMv2 only, refuse LM and NTLM | T1557.001, T1110.002 | LmCompatibilityLevel = 5 | Not defined (behaves as 3: send NTLMv2 only) | Low | Essential, Strict, Baseline |
 | NET-NTLMSEC | Medium | NTLM SSP minimum session security: NTLMv2 + 128-bit | T1557.001 | NTLMMinClientSec and NTLMMinServerSec = 537395200, or with more requirements set | 536870912 (128-bit only) | Low | Essential, Strict, Baseline |
-| NET-NTLMAUDIT | Low | NTLM usage auditing enabled | T1557.001, T1550.002 | AuditReceivingNTLMTraffic = 2; RestrictSendingNTLMTraffic = 1 (audit) | Not configured | Low | Essential, Strict |
+| NET-NTLMAUDIT | Low | NTLM usage auditing enabled | T1557.001, T1550.002 | AuditReceivingNTLMTraffic = 2; RestrictSendingNTLMTraffic = 1 (audit), or 2 (blocks outgoing NTLM) | Not configured | Low | Essential, Strict |
 | NET-ANON | Medium | Anonymous SAM account and share enumeration blocked | T1087.001, T1135 | RestrictAnonymousSAM = 1, RestrictAnonymous = 1, EveryoneIncludesAnonymous = 0 | SAM restricted; shares not restricted | Low | Essential, Strict, Baseline |
-| NET-REMOTESAM | Low | Remote SAM calls restricted to Administrators | T1087.001, T1087.002 | RestrictRemoteSAM = O:BAG:BAD:(A;;RC;;;BA) | Equivalent behavior by default since Windows 10 1607 | Low | Essential, Strict, Baseline |
+| NET-REMOTESAM | Low | Remote SAM calls restricted to Administrators | T1087.001, T1087.002 | RestrictRemoteSAM = O:BAG:BAD:(A;;RC;;;BA), or the default written out, and not in audit-only mode | Equivalent behavior by default since Windows 10 1607 | Low | Essential, Strict, Baseline |
 | NET-SHARES | Medium | No unexpected shares or Everyone-writable shares | T1135, T1039, T1021.002 | Only default administrative shares | ADMIN$, C$ (per drive), IPC$ | None |  |
 | NET-ADMINSHARES | Medium | Automatic administrative shares disabled | T1021.002, T1570 | AutoShareWks = 0 | Created automatically | High | Strict |
 | NET-LDAPSIGN | Low | LDAP client signing at least negotiated | T1557 | LDAPClientIntegrity >= 1 | Negotiate signing (1) | Low | Essential, Strict, Baseline |
+| NET-LDAPSEAL | Low | LDAP client encryption at least negotiated | T1557, T1040 | LDAPClientConfidentiality >= 1 | Negotiate encryption (1) on Windows 11 24H2 and later | Low | Essential, Strict |
+| NET-SAMRPWCHANGE | Low | Password changes over old remote methods stay blocked | T1098, T1110 | SamrChangeUserPasswordApiPolicy = 1 or 2 | All blocked on a PC (1) | Low | Essential, Strict |
+| NET-REVOCATION | Low | Revoked server certificates are not ignored | T1557 | NoRevocationCheck and IgnoreRevocationOfflineErrors absent or 0 | Both absent | Low | Essential, Strict |
+| NET-CERTAUTOUPDATE | High | Lists of trusted and blocked certificates are kept up to date | T1553.004, T1557 | DisableRootAutoUpdate absent or 0, EnableDisallowedCertAutoUpdate absent or 1 | Both absent (updated) | Low | Essential, Strict |
 | NET-UNCHARDEN | Medium | Hardened UNC paths for SYSVOL and NETLOGON | T1557 | RequireMutualAuthentication=1, RequireIntegrity=1 for \\*\SYSVOL and \\*\NETLOGON | Applied by default on Windows 10+ | Low | Essential, Strict, Baseline |
 | NET-KERBAES | Medium | Kerberos limited to AES encryption types | T1558.003, T1558.004 | SupportedEncryptionTypes = 2147483640 (AES128, AES256, future types) | RC4 and AES allowed | Medium | Strict |
 | NET-SPOOLRPC | Medium | Print Spooler RPC packet privacy enforced (CVE-2021-1678) | T1557 | RpcAuthnLevelPrivacyEnabled absent or 1 | Enforced (1) since the September 14, 2021 updates | Low | Essential, Strict, Baseline |
@@ -1205,7 +1268,7 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 | NET-KERBARMOR | Low | Kerberos client asks for claims, compound authentication and armoring | T1558, T1557 | EnableCbacAndArmor = 1 | Not configured: the client asks for neither | Low | Strict |
 | NET-RPCEPAUTH | Low | RPC clients authenticate to the endpoint mapper | T1046 | EnableAuthEpResolution = 1 | Disabled | Low | Strict |
 | NET-SSDP | Low | SSDP Discovery and UPnP Device Host off | T1046, T1210 | SSDPSRV and upnphost Disabled | Manual: started when a program asks | Low | Strict |
-| NET-TEREDO | Low | Teredo tunnelling off | T1572 | Teredo_State = Disabled | Not set: Teredo in its default state (client, where no domain controller is reachable) | Low | Strict |
+| NET-TEREDO | Low | Teredo tunnelling off | T1572 | Teredo off: Teredo_State = Disabled, or its default since Windows 10 1803 | Not set: off since Windows 10 1803; before, a client where no domain controller is reachable | Low | Strict |
 | NET-SMBSPN | Low | SMB server checks the name clients authenticate to (SPN validation) | T1557.001 | SMBServerNameHardeningLevel = 1 (when the client provides one) or 2 (required) | Off (0) | Low | Strict |
 | NET-NULLPIPES | Medium | No named pipes open to anonymous users | T1135, T1087.001, T1210 | NullSessionPipes empty | Empty | Low | Essential, Strict |
 | NET-FORCEGUEST | Medium | Network logons with local accounts keep their identity (Classic model) | T1078.001, T1021.002 | ForceGuest = 0 (Classic: local users authenticate as themselves) | Classic (0) | Low | Essential, Strict |
@@ -1317,7 +1380,8 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 **ATT&CK:** T1135 Network Share Discovery; T1087.001 Local Account
 
-**Basis:** INFERENCE: CIS "Network access" security options
+**Basis:** INFERENCE: CIS "Network access" security options. VERIFIED (1.35.0): restrict anonymous access to named pipes and shares, default 1
+- https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-localpoliciessecurityoptions
 - https://attack.mitre.org/techniques/T1135/
 - https://attack.mitre.org/techniques/T1087/001/
 
@@ -1370,7 +1434,8 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 **ATT&CK:** T1557.001 Name Resolution Poisoning and SMB Relay; T1046 Network Service Discovery
 
-**Basis:** INFERENCE: NetBT per-interface NetbiosOptions (0 DHCP, 1 enabled, 2 disabled)
+**Basis:** INFERENCE: NetBT per-interface NetbiosOptions (0 DHCP, 1 enabled, 2 disabled). VERIFIED (1.35.0): NetbiosOptions 0 DHCP, 1 on, 2 off: the same three values; return code 0 = no restart needed, 1 = restart
+- https://learn.microsoft.com/en-us/windows/win32/cimwin32prov/settcpipnetbios-method-in-class-win32-networkadapterconfiguration
 - https://attack.mitre.org/techniques/T1557/001/
 - https://attack.mitre.org/techniques/T1046/
 
@@ -1386,7 +1451,8 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 **ATT&CK:** T1557.001 Name Resolution Poisoning and SMB Relay
 
-**Basis:** INFERENCE: MS Security Guide "NetBT NodeType configuration"
+**Basis:** INFERENCE: MS Security Guide "NetBT NodeType configuration". VERIFIED (1.35.0): NodeType 2 = P-node, restart needed: 1 B, 2 P, 4 M, 8 H; changes need a restart. The page was written for Windows XP; Default broadcast or hybrid: 1 without WINS, 8 with WINS configured
+- https://learn.microsoft.com/en-us/troubleshoot/windows-client/networking/tcpip-and-nbt-configuration-parameters
 - https://attack.mitre.org/techniques/T1557/001/
 
 ### NET-MDNS - mDNS resolver disabled
@@ -1401,7 +1467,7 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 **ATT&CK:** T1557.001 Name Resolution Poisoning and SMB Relay
 
-**Basis:** INFERENCE: community-documented value; Microsoft confirms a registry switch exists but recommends firewall rules; the DNS client resolves mDNS from Windows 10 1703
+**Basis:** VERIFIED: mDNS in the Enterprise (Microsoft Networking blog: the local value EnableMDNS, and why firewall rules are preferred) and DnsClient.admx (policy DNS_MDNS, EnableMDNS 1 or 0, Windows 10 1703 and later)
 - https://techcommunity.microsoft.com/blog/networkingblog/mdns-in-the-enterprise/3275777
 - https://attack.mitre.org/techniques/T1557/001/
 
@@ -1413,7 +1479,7 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 **Side effects (inferred).** Networks that hand out their proxy through WPAD need an explicit proxy or PAC address, or apps that use WinHTTP lose internet access.
 
-**Impact (Medium).** Networks that rely on WPAD discovery for proxy configuration must set the proxy explicitly (GPO/PAC URL). Requires Windows 10 1809 or later.
+**Impact (Medium).** Networks that rely on WPAD discovery for proxy configuration must set the proxy explicitly (GPO/PAC URL). It covers WinHTTP, which services use; for browsers turn off "Automatically detect settings" in the proxy settings as well. Requires Windows 10 1809 or later.
 
 **ATT&CK:** T1557 Adversary-in-the-Middle; T1187 Forced Authentication
 
@@ -1434,7 +1500,8 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 **ATT&CK:** T1557 Adversary-in-the-Middle
 
-**Basis:** INFERENCE: MSS settings in CIS/MS Security Guide
+**Basis:** VERIFIED: Set-NetIPv4Protocol and Set-NetIPv6Protocol (SourceRoutingBehavior: Forward, DontForward, the default, or Drop) and a test on Windows 11 26H2; the registry values are the MSS settings of CIS and the Microsoft Security Guide
+- https://learn.microsoft.com/en-us/powershell/module/nettcpip/set-netipv6protocol
 - https://attack.mitre.org/techniques/T1557/
 
 ### NET-ICMPREDIR - ICMP redirects ignored
@@ -1449,7 +1516,8 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 **ATT&CK:** T1557 Adversary-in-the-Middle
 
-**Basis:** INFERENCE: MSS settings in CIS/MS Security Guide
+**Basis:** VERIFIED: Set-NetIPv4Protocol and Set-NetIPv6Protocol (IcmpRedirects: Enabled, the default, or Disabled); the registry value is the MSS setting of CIS and the Microsoft Security Guide
+- https://learn.microsoft.com/en-us/powershell/module/nettcpip/set-netipv6protocol
 - https://attack.mitre.org/techniques/T1557/
 
 ### NET-NAMERELEASE - NetBIOS name release requests ignored
@@ -1458,13 +1526,14 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 **What it does.** Ignores NetBIOS name release requests unless they come from a WINS server.
 
-**Side effects (inferred).** Nothing visible; other hosts can no longer force this PC to give up its NetBIOS name.
+**Side effects (inferred).** Other hosts can no longer force this PC to give up its NetBIOS name, so a real name conflict can stay unresolved. A restart is needed.
 
-**Impact (Low).** No expected breakage.
+**Impact (Low).** A real NetBIOS name conflict on the network can stay unresolved. Restart required. Without effect where NetBIOS over TCP/IP is off (NET-NETBT).
 
 **ATT&CK:** T1498 Network Denial of Service
 
-**Basis:** INFERENCE: MSS settings in CIS
+**Basis:** INFERENCE: MSS settings in CIS. VERIFIED (1.35.0): NoNameReleaseOnDemand 1, default 0: DWORD, 0 by default: release requests are honoured
+- https://learn.microsoft.com/en-us/security-updates/securitybulletins/2000/ms00-047
 - https://attack.mitre.org/techniques/T1498/
 
 ### NET-WEBCLIENT - WebClient (WebDAV) service disabled
@@ -1481,7 +1550,8 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 **ATT&CK:** T1187 Forced Authentication; T1557.001 Name Resolution Poisoning and SMB Relay
 
-**Basis:** INFERENCE: WebDAV coercion research; service name WebClient
+**Basis:** INFERENCE: WebDAV coercion research; service name WebClient. VERIFIED (1.35.0): SharePoint "Open with Explorer" breaks: with the service Disabled the button does not work
+- https://learn.microsoft.com/en-us/troubleshoot/sharepoint/lists-and-libraries/troubleshoot-issues-using-open-with-explorer
 - https://attack.mitre.org/techniques/T1187/
 - https://attack.mitre.org/techniques/T1557/001/
 
@@ -1499,7 +1569,9 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 **ATT&CK:** T1210 Exploitation of Remote Services; T1068 Exploitation for Privilege Escalation
 
-**Basis:** INFERENCE: "Allow Print Spooler to accept client connections" policy (1 allow, 2 deny)
+**Basis:** INFERENCE: "Allow Print Spooler to accept client connections" policy (1 allow, 2 deny). VERIFIED (1.35.0): Value 2 = no client connections, absent = accepted: not configured or enabled accepts; disabled refuses clients and new shares; the spooler needs a restart; Local printing works on: no longer a print server, local printing goes on
+- https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-admx-printing2
+- https://msrc.microsoft.com/update-guide/vulnerability/CVE-2021-34527
 - https://attack.mitre.org/techniques/T1210/
 - https://attack.mitre.org/techniques/T1068/
 
@@ -1629,13 +1701,14 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 **ATT&CK:** T1602.001 SNMP (MIB Dump); T1040 Network Sniffing
 
-**Basis:** INFERENCE: Windows capability name, and the name of the optional feature it replaced in Windows 10 1809; SNMP v1 and v2c send community strings unencrypted
+**Basis:** INFERENCE: Windows capability name, and the name of the optional feature it replaced in Windows 10 1809; SNMP v1 and v2c send community strings unencrypted. VERIFIED (1.35.0): Capability SNMP.Client~~~~0.0.1.0, from 1809, not preinstalled: same name and build
+- https://learn.microsoft.com/en-us/windows-hardware/manufacture/desktop/features-on-demand-non-language-fod
 - https://attack.mitre.org/techniques/T1602/001/
 - https://attack.mitre.org/techniques/T1040/
 
 ### NET-TLSLEGACY - TLS 1.0 and TLS 1.1 disabled (client and server)
 
-**Risk.** Legacy TLS versions allow downgrade and weak-cipher attacks. Microsoft has deprecated them, and the 26H2 baseline drops TLS 1.1.
+**Risk.** Legacy TLS versions allow downgrade and weak-cipher attacks. Microsoft has deprecated them.
 
 **What it does.** Disables TLS 1.0 and 1.1 in Schannel for both client and server roles.
 
@@ -1645,10 +1718,9 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 **ATT&CK:** T1557 Adversary-in-the-Middle; T1040 Network Sniffing
 
-**Basis:** VERIFIED: TLS 1.0 and TLS 1.1 deprecation in Windows (registry locations; in-market builds still enabled)
+**Basis:** VERIFIED: TLS 1.0 and TLS 1.1 deprecation in Windows (registry locations; in-market builds still enabled) and Transport Layer Security registry settings (Enabled = 0 switches a version off)
 - https://learn.microsoft.com/en-us/windows/win32/secauthn/tls-10-11-deprecation-in-windows
 - https://techcommunity.microsoft.com/blog/windows-itpro-blog/tls-1-0-and-tls-1-1-soon-to-be-disabled-in-windows/3887947
-- https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-26h2-security-baseline/4560382
 - https://attack.mitre.org/techniques/T1557/
 - https://attack.mitre.org/techniques/T1040/
 
@@ -1699,7 +1771,8 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 **ATT&CK:** T1557.001 Name Resolution Poisoning and SMB Relay
 
-**Basis:** INFERENCE: CIS "Network security: Minimum session security for NTLM SSP"
+**Basis:** INFERENCE: CIS "Network security: Minimum session security for NTLM SSP". VERIFIED (1.35.0): default 536870912 for client and server
+- https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-localpoliciessecurityoptions
 - https://attack.mitre.org/techniques/T1557/001/
 
 ### NET-NTLMAUDIT - NTLM usage auditing enabled
@@ -1714,7 +1787,7 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 **ATT&CK:** T1557.001 Name Resolution Poisoning and SMB Relay; T1550.002 Pass the Hash
 
-**Basis:** INFERENCE: CIS NTLM auditing settings
+**Basis:** INFERENCE: CIS NTLM auditing settings, and that 1 is the second of the three choices, Audit all
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://attack.mitre.org/techniques/T1557/001/
 - https://attack.mitre.org/techniques/T1550/002/
@@ -1731,7 +1804,8 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 **ATT&CK:** T1087.001 Local Account; T1135 Network Share Discovery
 
-**Basis:** INFERENCE: CIS "Network access" security options
+**Basis:** INFERENCE: CIS "Network access" security options. VERIFIED (1.35.0): Defaults 1, 0, 0: SAM accounts 1, SAM accounts and shares 0, Everyone includes anonymous 0
+- https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-localpoliciessecurityoptions
 - https://attack.mitre.org/techniques/T1087/001/
 - https://attack.mitre.org/techniques/T1135/
 
@@ -1747,8 +1821,8 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 **ATT&CK:** T1087.001 Local Account; T1087.002 Domain Account
 
-**Basis:** INFERENCE: CIS "Network access: Restrict clients allowed to make remote calls to SAM"
-- https://learn.microsoft.com/en-us/windows/security/threat-protection/security-policy-settings/network-access-restrict-clients-allowed-to-make-remote-sam-calls
+**Basis:** VERIFIED: Network access: Restrict clients allowed to make remote calls to SAM (Microsoft Learn: the default since Windows 10 1607, the audit-only mode); the baselines set O:BAG:BAD:(A;;RC;;;BA)
+- https://learn.microsoft.com/en-us/previous-versions/windows/it-pro/windows-10/security/threat-protection/security-policy-settings/network-access-restrict-clients-allowed-to-make-remote-sam-calls
 - https://attack.mitre.org/techniques/T1087/001/
 - https://attack.mitre.org/techniques/T1087/002/
 
@@ -1764,7 +1838,8 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 **ATT&CK:** T1135 Network Share Discovery; T1039 Data from Network Shared Drive; T1021.002 SMB/Windows Admin Shares
 
-**Basis:** INFERENCE: Get-SmbShare / Get-SmbShareAccess
+**Basis:** INFERENCE: Get-SmbShare / Get-SmbShareAccess. VERIFIED (1.35.0): Default shares ADMIN$, C$, IPC$: created by Windows by default
+- https://learn.microsoft.com/en-us/troubleshoot/windows-server/networking/problems-administrative-shares-missing
 - https://www.cisa.gov/news-events/cybersecurity-advisories/aa23-278a
 - https://attack.mitre.org/techniques/T1135/
 - https://attack.mitre.org/techniques/T1039/
@@ -1782,7 +1857,8 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 **ATT&CK:** T1021.002 SMB/Windows Admin Shares; T1570 Lateral Tool Transfer
 
-**Basis:** INFERENCE: LanmanServer AutoShareWks
+**Basis:** INFERENCE: LanmanServer AutoShareWks. VERIFIED (1.35.0): AutoShareWks 0, absent = created: DWORD, 0 = no shares
+- https://learn.microsoft.com/en-us/troubleshoot/windows-server/networking/problems-administrative-shares-missing
 - https://attack.mitre.org/techniques/T1021/002/
 - https://attack.mitre.org/techniques/T1570/
 
@@ -1798,7 +1874,79 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 **ATT&CK:** T1557 Adversary-in-the-Middle
 
-**Basis:** INFERENCE: CIS "Network security: LDAP client signing requirements"
+**Basis:** INFERENCE: CIS "Network security: LDAP client signing requirements". VERIFIED (1.35.0): default 1
+- https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-localpoliciessecurityoptions
+- https://attack.mitre.org/techniques/T1557/
+
+### NET-LDAPSEAL - LDAP client encryption at least negotiated
+
+**Risk.** Without encryption, what this PC asks the domain controller and what comes back can be read on the network, even where it is signed.
+
+**What it does.** Makes the LDAP client ask for encryption whenever the server supports it.
+
+**Side effects (inferred).** Nothing visible; it is the default of Windows 11 24H2 and later. Servers without encryption keep working.
+
+**Impact (Low).** No expected breakage.
+
+**ATT&CK:** T1557 Adversary-in-the-Middle; T1040 Network Sniffing
+
+**Basis:** INFERENCE: the security editor of Windows 11 26H2 (SecEdit, Reg Values) names the value and its data 0, 1 and 2; a new installation holds 1
+- https://learn.microsoft.com/en-us/windows-server/identity/ad-ds/ldap-signing
+- https://attack.mitre.org/techniques/T1557/
+- https://attack.mitre.org/techniques/T1040/
+
+### NET-SAMRPWCHANGE - Password changes over old remote methods stay blocked
+
+**Risk.** The old remote methods for changing a password use weak encryption, so whoever records the exchange can work out the new password.
+
+**What it does.** Keeps the old remote methods for changing a password blocked.
+
+**Side effects (verified).** Password changes in Settings, with Ctrl+Alt+Del and in the domain work as before. Only old tools that change a local password over the network fail.
+
+- https://learn.microsoft.com/en-us/windows-server/get-started/whats-new-windows-server-2025
+
+**Impact (Low).** Old tools that change the password of a local account over the network stop working.
+
+**ATT&CK:** T1098 Account Manipulation; T1110 Brute Force
+
+**Basis:** VERIFIED: sam.admx (values and default), What is new in Windows Server 2025; INFERENCE: the first Windows 11 release that reads it (24H2)
+- https://learn.microsoft.com/en-us/windows-server/get-started/whats-new-windows-server-2025
+- https://attack.mitre.org/techniques/T1098/
+- https://attack.mitre.org/techniques/T1110/
+
+### NET-REVOCATION - Revoked server certificates are not ignored
+
+**Risk.** With the check switched off, a server that shows a stolen and revoked certificate is trusted with the sign-in (KDC proxy) or with files (SMB over QUIC).
+
+**What it does.** Makes Windows check again whether the certificate of a KDC proxy, or of a file server reached over QUIC, was revoked.
+
+**Side effects (inferred).** Only matters where one of the two is in use. Connections fail while the list of revoked certificates cannot be reached.
+
+**Impact (Low).** Connections through a KDC proxy fail while its certificate cannot be checked, which is the purpose.
+
+**ATT&CK:** T1557 Adversary-in-the-Middle
+
+**Basis:** VERIFIED: Kerberos.admx (KdcProxyDisableServerRevocationCheck) and LanmanWorkstation.admx (Pol_IgnoreRevocationOfflineErrors) of Windows 11 26H2
+- https://attack.mitre.org/techniques/T1557/
+
+### NET-CERTAUTOUPDATE - Lists of trusted and blocked certificates are kept up to date
+
+**Risk.** Windows learns through these lists which certificate authorities are no longer trusted. A PC that does not update them goes on trusting an authority whose keys were stolen.
+
+**What it does.** Lets Windows update its lists of trusted and of blocked certificate authorities.
+
+**Side effects (verified).** Nothing visible. The PC fetches the lists from Windows Update by itself; websites whose certificate authority was blocked show a warning.
+
+- https://learn.microsoft.com/en-us/windows-server/identity/ad-cs/configure-trusted-roots-disallowed-certificates
+
+**Impact (Low).** The PC fetches the lists from Windows Update. In a network without Internet access, put them on a server of your own (RootDirUrl) and leave the update on.
+
+**ATT&CK:** T1553.004 Install Root Certificate; T1557 Adversary-in-the-Middle
+
+**Basis:** VERIFIED: Configure trusted roots and disallowed certificates (Microsoft Learn): the two values and their meaning; ICM.admx (DisableRootAutoUpdate)
+- https://learn.microsoft.com/en-us/windows-server/identity/ad-cs/configure-trusted-roots-disallowed-certificates
+- https://www.microsoft.com/msrc/blog/2026/10/microsoft-response-to-compromised-emudhra-certificate-authority-keys
+- https://attack.mitre.org/techniques/T1553/004/
 - https://attack.mitre.org/techniques/T1557/
 
 ### NET-UNCHARDEN - Hardened UNC paths for SYSVOL and NETLOGON
@@ -1813,7 +1961,9 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 **ATT&CK:** T1557 Adversary-in-the-Middle
 
-**Basis:** INFERENCE: MS15-011 hardened UNC path policy
+**Basis:** INFERENCE: MS15-011 hardened UNC path policy. VERIFIED (1.35.0): Values for SYSVOL and NETLOGON: RequireMutualAuthentication=1, RequireIntegrity=1 for both; Built in on Windows 10+: required by default for both shares; no registry value by default
+- https://support.microsoft.com/help/3000483
+- https://learn.microsoft.com/en-us/previous-versions/windows/it-pro/windows-10/security/threat-protection/overview-of-threat-mitigations-in-windows-10
 - https://attack.mitre.org/techniques/T1557/
 
 ### NET-KERBAES - Kerberos limited to AES encryption types
@@ -1905,7 +2055,7 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 **ATT&CK:** T1068 Exploitation for Privilege Escalation
 
-**Basis:** VERIFIED: Printing.admx of Windows 11 26H2, policy ConfigureWindowsReadyPrintDriverRanking (value UseWindowsReadyPrintDriverRankingGroupPolicy, 1 enabled, 0 disabled, supportedOn Windows 11 24H2); Policy CSP Printers (1, Enabled, the default); the Windows 11 26H2 security baseline (Enabled)
+**Basis:** VERIFIED: Printing.admx of Windows 11 26H2, policy ConfigureWindowsReadyPrintDriverRanking (value UseWindowsReadyPrintDriverRankingGroupPolicy, 1 enabled, 0 disabled, supportedOn Windows 11 24H2); Policy CSP Printers (1, Enabled, the default); the Windows 11 26H2 security baseline (Enabled); INFERENCE: the value of the switch in Settings, from the names spoolsv.exe and the ADMX hold
 - https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-printers
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-26h2-security-baseline/4560382
 - https://attack.mitre.org/techniques/T1068/
@@ -1924,7 +2074,7 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 **ATT&CK:** T1068 Exploitation for Privilege Escalation; T1547.012 Print Processors
 
-**Basis:** VERIFIED: Windows protected print mode (driver removal, Mopria) and the enterprise policy page; INFERENCE: policy value name as audited by CIS (not documented by Microsoft)
+**Basis:** VERIFIED: Windows protected print mode (driver removal, Mopria), the enterprise policy page and Printing.admx (the policy value); INFERENCE: WindowsProtectedPrintMode is what Settings writes
 - https://learn.microsoft.com/en-us/windows/modern-print/windows-protected-print-mode/windows-protected-print-mode
 - https://learn.microsoft.com/en-us/windows/modern-print/windows-protected-print-mode/windows-protected-print-mode-for-enterprises
 - https://attack.mitre.org/techniques/T1068/
@@ -1993,7 +2143,7 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 **What it does.** Removes the value that stops Windows from offering message signing on its NTLM connections (ClientAllowUnsignedNtlm = 1).
 
-**Side effects (verified).** Windows offers signing again, as it does by default since the update of November 10, 2026. Sign-in through a proxy, a single sign-on product or a device that sends incomplete NTLM messages can fail until its maker fixes it. No restart is needed.
+**Side effects (verified).** Windows offers signing again, as it does by default since the update of November 10, 2026. Sign-in through a proxy, a single sign-on product or a device that sends incomplete NTLM messages can fail until its maker fixes it. A sign-in made after the change follows it.
 
 - https://support.microsoft.com/en-us/help/5135557
 
@@ -2001,7 +2151,7 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 **ATT&CK:** T1557.001 Name Resolution Poisoning and SMB Relay
 
-**Basis:** VERIFIED: KB5135557 (ClientAllowUnsignedNtlm under HKLM\SYSTEM\CurrentControlSet\Control\Lsa\MSV1_0, REG_DWORD, 0 default, 1 for temporary compatibility; no restart); the builds from the page of each update of November 10, 2026
+**Basis:** VERIFIED: KB5135557 (ClientAllowUnsignedNtlm under HKLM\SYSTEM\CurrentControlSet\Control\Lsa\MSV1_0, REG_DWORD, 0 default, 1 for temporary compatibility); the builds from the page of each update of November 10, 2026
 - https://support.microsoft.com/en-us/help/5135557
 - https://learn.microsoft.com/en-us/windows/release-health/windows11-release-information
 - https://attack.mitre.org/techniques/T1557/001/
@@ -2012,11 +2162,11 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 **What it does.** Makes this PC refuse incoming NTLM sign-ins that are not signed (ServerRequireNtlmSign = 1).
 
-**Side effects (verified).** Clients and devices that do not offer NTLM signing can no longer reach shares or other services of this PC that use NTLM. The events 4023 in the log Microsoft-Windows-NTLM/Operational show them beforehand. No restart is needed.
+**Side effects (verified).** Clients and devices that do not offer NTLM signing can no longer reach shares or other services of this PC that use NTLM. On Windows 11 24H2 and later the events 4023 in the log Microsoft-Windows-NTLM/Operational show them beforehand. No restart is needed.
 
 - https://support.microsoft.com/en-us/help/5135557
 
-**Impact (High).** Clients and devices without NTLM signing can no longer sign in to this PC. Look first at the events 4023 of the log Microsoft-Windows-NTLM/Operational, which show the clients that do not sign.
+**Impact (High).** Clients and devices without NTLM signing can no longer sign in to this PC. On Windows 11 24H2 and later look first at the events 4023 of the log Microsoft-Windows-NTLM/Operational, which show the clients that do not sign; earlier releases do not record them.
 
 **ATT&CK:** T1557.001 Name Resolution Poisoning and SMB Relay; T1021 Remote Services
 
@@ -2040,7 +2190,7 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 **ATT&CK:** T1068 Exploitation for Privilege Escalation
 
-**Basis:** VERIFIED: KB5106257 (the key, the value name, REG_DWORD; 0 ignore, 1 log only, 2 block unregistered providers, the default, 3 block all; Microsoft recommends 2 or higher); INFERENCE: the driver reads the value when Windows starts
+**Basis:** VERIFIED: KB5106257 (the key, the value name, REG_DWORD; 0 ignore, 1 log only, 2 block unregistered providers, the default, 3 block all; Microsoft recommends 2 or higher); INFERENCE: the driver reads the value when Windows starts, and that some VPN clients are affected; VERIFIED: the updates of July 14, 2026 in the release history of Windows
 - https://support.microsoft.com/help/5106257
 - https://attack.mitre.org/techniques/T1068/
 
@@ -2150,8 +2300,9 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 **ATT&CK:** T1572 Protocol Tunneling
 
-**Basis:** VERIFIED: TCPIP.admx of Windows (policy Teredo_State, key Software\Policies\Microsoft\Windows\TCPIP\v6Transition, string Default, Disabled, Client or Enterprise Client) and Policy CSP ADMX_TCPIP
+**Basis:** VERIFIED: TCPIP.admx of Windows (policy Teredo_State, key Software\Policies\Microsoft\Windows\TCPIP\v6Transition, string Default, Disabled, Client or Enterprise Client) and Policy CSP ADMX_TCPIP; off by default since Windows 10 1803 (Deprecated features, Microsoft Learn); INFERENCE: iphlpsvc\Teredo Type 4 is off, seen on Windows 11 26H2
 - https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-admx-tcpip
+- https://learn.microsoft.com/en-us/windows/whats-new/deprecated-features
 - https://attack.mitre.org/techniques/T1572/
 
 ### NET-SMBSPN - SMB server checks the name clients authenticate to (SPN validation)
@@ -2238,14 +2389,16 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 |---|---|---|---|---|---|---|---|
 | RA-RDP | High | Remote Desktop disabled | T1021.001, T1133 | fDenyTSConnections = 1, in the policy where one is set | Disabled (1) | High | Strict |
 | RA-RDPNLA | High | Remote Desktop requires Network Level Authentication | T1021.001, T1110 | UserAuthentication = 1, in the policy where one is set | Required (1) | Low | Essential, Strict |
-| RA-RDPTLS | Low | Remote Desktop uses TLS and high encryption | T1557, T1021.001 | SecurityLayer = 2, MinEncryptionLevel = 3 or higher, by policy or in the settings of the listener | Negotiate | Low | Essential, Strict, Baseline |
+| RA-RDPTLS | Low | Remote Desktop uses TLS and high encryption | T1557, T1021.001 | SecurityLayer = 2, MinEncryptionLevel = 3 or higher, by policy or in the settings of the listener | TLS with level Client Compatible from Windows 11 24H2 on; negotiated before | Low | Essential, Strict, Baseline |
 | RA-RDPPORT | Info | Remote Desktop listening port (review) | T1021.001, T1571 | Port documented | 3389 | None |  |
 | RA-ASSIST | Medium | Remote Assistance disabled | T1219, T1021 | fAllowToGetHelp = 0, in the policy where one is set; fAllowUnsolicited = 0 | Solicited Remote Assistance allowed | Low | Essential, Strict |
 | RA-WINRM | Medium | WinRM (PowerShell remoting) service not running | T1021.006 | WinRM disabled and stopped | Manual (stopped) on client SKUs | High | Strict |
 | RA-WINRMAUTH | Medium | WinRM disallows Basic auth and unencrypted traffic | T1021.006, T1557 | Client and Service AllowBasic = 0, AllowUnencryptedTraffic = 0; Service DisableRunAs = 1 | Client Basic allowed | Low | Essential, Strict, Baseline |
+| RA-WINRMCRED | Medium | WinRM hands no password to other computers | T1021.006, T1557 | Client and Service AllowCredSSP = 0, no "*" among the trusted hosts, CbtHardeningLevel Relaxed or Strict | CredSSP off, no trusted hosts, Relaxed | Low | Essential, Strict |
+| RA-RDPSERVERAUTH | Medium | Remote Desktop does not connect silently to an unproven computer | T1557, T1021.001 | AuthenticationLevel absent, 1 or 2 | Not configured (Remote Desktop Connection warns) | Low | Essential, Strict |
 | RA-SSHD | Medium | OpenSSH server not running | T1021.004 | sshd absent or disabled | Not installed | High | Strict |
 | RA-REMREG | Medium | Remote Registry service disabled | T1012, T1112 | RemoteRegistry Disabled | Disabled on Windows 10/11 clients | Medium | Essential, Strict |
-| RA-QUICKASSIST | Medium | Quick Assist removed (if not used) | T1219.002, T1566.004 | Quick Assist app not installed (Store app and the Windows 10 capability) | Installed (Store app; on Windows 10 also the App.Support.QuickAssist capability) | Medium | Strict |
+| RA-QUICKASSIST | Medium | Quick Assist removed (if not used) | T1219.002, T1566.004 | Quick Assist app not installed (Store app and the Windows 10 capability) | Installed (Store app; on Windows 10 and Windows 11 21H2 also the App.Support.QuickAssist capability) | Medium | Strict |
 | RA-RMM | Medium | Remote access / RMM / tunneling tools present (review) | T1219, T1572 | Only sanctioned remote access tools | None | None |  |
 | RA-RDPLOCKDISC | Low | A locked Remote Desktop session is disconnected | T1021.001, T1563.002 | fDisconnectOnLockLegacy = 1 | Not set: the remote lock screen is shown | Low | Strict |
 | RA-RDPFILEWARN | High | The warning before an .rdp file connects is not switched back | T1566.001, T1204.002 | RedirectionWarningDialogVersion absent or not 1 | Not set: the new dialog | Low | Essential, Strict |
@@ -2298,11 +2451,12 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 - https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-remotedesktopservices
 
-**Impact (Low).** Legacy RDP clients may fail.
+**Impact (Low).** Clients without TLS cannot connect. The encryption level counts only for the old security layer of RDP, in case that is ever switched back on.
 
 **ATT&CK:** T1557 Adversary-in-the-Middle; T1021.001 Remote Desktop Protocol
 
-**Basis:** INFERENCE: CIS Remote Desktop Services security settings; the values of the same names under WinStations\RDP-Tcp, which count while the policy is not configured; 4 (FIPS) is stricter than 3; VERIFIED: Remote Desktop host needs Pro, Enterprise or Education
+**Basis:** INFERENCE: CIS Remote Desktop Services security settings; the values of the same names under WinStations\RDP-Tcp, which count while the policy is not configured; 4 (FIPS) is stricter than 3; VERIFIED: Remote Desktop host needs Pro, Enterprise or Education. VERIFIED (1.35.0): SecurityLayer 0/1/2, MinEncryptionLevel 1-4: As stated
+- https://learn.microsoft.com/en-us/windows/win32/termserv/win32-tsgeneralsetting
 - https://attack.mitre.org/techniques/T1557/
 - https://attack.mitre.org/techniques/T1021/001/
 
@@ -2318,7 +2472,8 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 **ATT&CK:** T1021.001 Remote Desktop Protocol; T1571 Non-Standard Port
 
-**Basis:** INFERENCE: RDP-Tcp PortNumber
+**Basis:** INFERENCE: RDP-Tcp PortNumber. VERIFIED (1.35.0): PortNumber 3389: As stated
+- https://learn.microsoft.com/en-us/windows-server/remote/remote-desktop-services/clients/change-listening-port
 - https://attack.mitre.org/techniques/T1021/001/
 - https://attack.mitre.org/techniques/T1571/
 
@@ -2355,7 +2510,8 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 **ATT&CK:** T1021.006 Windows Remote Management
 
-**Basis:** INFERENCE: WinRM service
+**Basis:** INFERENCE: WinRM service. VERIFIED (1.35.0): Manual and stopped on clients: Demand start; clients have to start it by hand; no listener by default
+- https://learn.microsoft.com/en-us/windows/win32/winrm/installation-and-configuration-for-windows-remote-management
 - https://attack.mitre.org/techniques/T1021/006/
 
 ### RA-WINRMAUTH - WinRM disallows Basic auth and unencrypted traffic
@@ -2368,13 +2524,47 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 - https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-remotemanagement
 
-**Impact (Low).** Scripts that use -Authentication Basic over HTTP stop working.
+**Impact (Low).** Scripts that use -Authentication Basic stop working, over HTTPS as well.
 
 **ATT&CK:** T1021.006 Windows Remote Management; T1557 Adversary-in-the-Middle
 
-**Basis:** INFERENCE: CIS/STIG WinRM policy values; auth_basic and allow_unencrypted under CurrentVersion\WSMAN, where winrm set keeps the setting of the PC (both names are in WsmSvc.dll)
+**Basis:** VERIFIED: WindowsRemoteManagement.admx and .adml, and the Microsoft security baseline (the values); INFERENCE: auth_basic and allow_unencrypted under CurrentVersion\WSMAN, where winrm set keeps the setting of the PC (both names are in WsmSvc.dll). VERIFIED (1.35.0): Client Basic on, service Basic off, unencrypted off on both by default: As stated; the ADML text says the opposite for the client; Stored RunAs passwords are erased and must be entered again after it is turned off
+- https://learn.microsoft.com/en-us/windows/win32/winrm/installation-and-configuration-for-windows-remote-management
+- https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-remotemanagement
 - https://attack.mitre.org/techniques/T1021/006/
 - https://attack.mitre.org/techniques/T1557/
+
+### RA-WINRMCRED - WinRM hands no password to other computers
+
+**Risk.** With CredSSP the other computer receives the password itself. With "*" as trusted hosts, sign-ins go to computers that proved nothing about who they are. Without channel binding, a sign-in can be passed on to this PC by somebody in between.
+
+**What it does.** Turns off CredSSP for Windows Remote Management, and reports trusted hosts set to "*" and channel binding that is switched off.
+
+**Side effects (inferred).** Remote PowerShell keeps working. Scripts that go on from one remote computer to a third with -Authentication CredSSP need another way, such as Kerberos delegation. The list of trusted hosts and the channel binding level stay as they are.
+
+**Impact (Low).** Scripts that sign in with -Authentication CredSSP, to go on from there to a third computer, stop working. Trusted hosts and the channel binding level are reported only: set them with Set-Item WSMan:\localhost\Client\TrustedHosts and winrm set winrm/config/service/auth.
+
+**ATT&CK:** T1021.006 Windows Remote Management; T1557 Adversary-in-the-Middle
+
+**Basis:** VERIFIED: WindowsRemoteManagement.admx and .adml (AllowCredSSP, TrustedHostsList, CbtHardeningLevel and their defaults); INFERENCE: auth_credssp, trusted_hosts and cbt_hardening_level under CurrentVersion\WSMAN (names in WsmSvc.dll)
+- https://attack.mitre.org/techniques/T1021/006/
+- https://attack.mitre.org/techniques/T1557/
+
+### RA-RDPSERVERAUTH - Remote Desktop does not connect silently to an unproven computer
+
+**Risk.** With this policy at 0, a computer that stands in for the real one receives the session and the password, and nobody sees a warning.
+
+**What it does.** Makes Remote Desktop Connection warn when a computer cannot prove who it is.
+
+**Side effects (inferred).** People see a warning for computers with a certificate Windows made for itself, and can still connect.
+
+**Impact (Low).** People see a warning for computers with a self-made certificate and can still connect.
+
+**ATT&CK:** T1557 Adversary-in-the-Middle; T1021.001 Remote Desktop Protocol
+
+**Basis:** VERIFIED: TerminalServer.admx and .adml (TS_SERVER_AUTH: the three values, and what decides without the policy)
+- https://attack.mitre.org/techniques/T1557/
+- https://attack.mitre.org/techniques/T1021/001/
 
 ### RA-SSHD - OpenSSH server not running
 
@@ -2390,7 +2580,8 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 **ATT&CK:** T1021.004 SSH
 
-**Basis:** INFERENCE: OpenSSH Server service name sshd
+**Basis:** INFERENCE: OpenSSH Server service name sshd. VERIFIED (1.35.0): Not installed on clients: Not installed on Windows 10 1809 and later (the table does not name Windows 11); OpenSSH.Server is Not Present here
+- https://learn.microsoft.com/en-us/windows-server/administration/openssh/openssh-overview
 - https://attack.mitre.org/techniques/T1021/004/
 
 ### RA-REMREG - Remote Registry service disabled
@@ -2419,7 +2610,7 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 **Side effects (inferred).** Remote help through Quick Assist is unavailable until it is reinstalled from the Microsoft Store; Palisade cannot reinstall it.
 
-**Impact (Medium).** Not reversible from Palisade; reinstall from the Microsoft Store if needed. Removes the app for all users and the provisioned copy. On Windows 10 it also removes the Quick Assist capability, which Optional features can add back.
+**Impact (Medium).** Not reversible from Palisade; reinstall from the Microsoft Store if needed. Removes the app for all users and the provisioned copy. On Windows 10 and Windows 11 21H2 it also removes the Quick Assist capability, which Optional features can add back.
 
 **Quick toggle:** Quick Assist removed
 
@@ -2442,13 +2633,14 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 **ATT&CK:** T1219 Remote Access Tools; T1572 Protocol Tunneling
 
-**Basis:** INFERENCE: name/publisher/path signatures in the rules data block
+**Basis:** INFERENCE: name/publisher/path signatures in the rules data block. VERIFIED (1.35.0): RMM tools abused by attackers: Names ScreenConnect and NetSupport Manager
 - https://attack.mitre.org/techniques/T1219/
+- https://www.microsoft.com/en-us/security/blog/2024/05/15/threat-actors-misusing-quick-assist-in-social-engineering-attacks-leading-to-ransomware/
 - https://attack.mitre.org/techniques/T1572/
 
 ### RA-RDPLOCKDISC - A locked Remote Desktop session is disconnected
 
-**Risk.** When a remote session signed in with a password locks, Windows normally shows the lock screen of the remote PC, which anyone at the client can keep trying to unlock. Disconnecting the session instead ends it at the client and makes a sign-in with credentials necessary again.
+**Risk.** When a remote session signed in with a password, a certificate or a smart card locks, Windows normally shows the lock screen of the remote PC, which anyone at the client can keep trying to unlock. Disconnecting the session instead ends it at the client and makes a sign-in with credentials necessary again.
 
 **What it does.** Disconnects a remote session signed in with a password when it locks, instead of showing the remote lock screen.
 
@@ -2460,7 +2652,7 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 **ATT&CK:** T1021.001 Remote Desktop Protocol; T1563.002 RDP Hijacking
 
-**Basis:** VERIFIED: Policy CSP RemoteDesktopServices DisconnectOnLockLegacyAuthn (fDisconnectOnLockLegacy; Windows 11 24H2, 22H2 with KB5037771 [10.0.22621.3593] and 21H2 with KB5037770 [10.0.22000.2960]); INFERENCE: 23H2 with the same update as 22H2, the two sharing their revisions (1.24.0; before, 21H2 was left out and any 23H2 counted)
+**Basis:** VERIFIED: Policy CSP RemoteDesktopServices DisconnectOnLockLegacyAuthn (fDisconnectOnLockLegacy; Windows 11 24H2, 22H2 with KB5037771 [10.0.22621.3593] and 21H2 with KB5037770 [10.0.22000.2960]) and Remote Desktop session lock behavior (Windows 10 21H2 and later with KB5039211); INFERENCE: 23H2 with the same update as 22H2, the two sharing their revisions (1.24.0; before, 21H2 was left out and any 23H2 counted)
 - https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-remotedesktopservices
 - https://attack.mitre.org/techniques/T1021/001/
 - https://attack.mitre.org/techniques/T1563/002/
@@ -2471,7 +2663,7 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 **What it does.** Removes the value that brings back the old dialog for .rdp files (RedirectionWarningDialogVersion = 1).
 
-**Side effects (verified).** Opening an .rdp file shows who made it, and drives, clipboard and other devices are shared only after the user ticks them. Files signed by a publisher this PC trusts are not held up.
+**Side effects (verified).** Opening an .rdp file shows who made it, and drives, clipboard and other devices are shared only after the user ticks them. Only a file signed with a certificate that the policy on trusted .rdp publishers names opens without the dialog.
 
 - https://learn.microsoft.com/en-us/windows-server/remote/remote-desktop-services/remotepc/understanding-security-warnings
 
@@ -2508,7 +2700,7 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 | ID | Severity | Check | ATT&CK | Recommended | Windows default | Impact | Profiles |
 |---|---|---|---|---|---|---|---|
-| CRED-LSAPPL | High | LSA protection (LSASS as a protected process) | T1003.001 | RunAsPPL = 1 (UEFI lock) or 2 (no lock, Windows 11 22H2 and later); 1 on Windows 10 | On for new installs of Windows 11 22H2 and later that are joined to a domain or Microsoft Entra ID and can run memory integrity; otherwise off | Medium | Essential, Strict, Baseline |
+| CRED-LSAPPL | High | LSA protection (LSASS as a protected process) | T1003.001 | RunAsPPL = 1 (UEFI lock) or 2 (no lock, Windows 11 22H2 and later); 1 on Windows 10 | On for new installs of Windows 11 22H2 and later that are joined to a domain or Microsoft Entra ID and can run memory integrity; Windows 11 24H2 and later also turn it on by themselves after an audit period; otherwise off | Medium | Essential, Strict, Baseline |
 | CRED-WDIGEST | Critical | WDigest cleartext credential caching disabled | T1003.001, T1112 | UseLogonCredential absent or 0 | Absent (off since Windows 8.1) | Low | Essential, Strict |
 | CRED-LMHASH | High | LM hashes are not stored | T1003.002 | NoLMHash = 1 | On (1) | Low | Essential, Strict, Baseline |
 | CRED-BLANKPW | High | Accounts with blank passwords limited to console logon | T1078.003 | LimitBlankPasswordUse = 1 | On (1) | Low | Essential, Strict, Baseline |
@@ -2517,7 +2709,7 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 | CRED-AUTOLOGON | Critical | No automatic logon with a stored cleartext password | T1552.002 | DefaultPassword absent; AutoAdminLogon = 0 | Absent | Medium | Essential, Strict |
 | CRED-LAPS | Medium | Windows LAPS manages a local administrator password | T1550.002, T1078.003 | The policy in force backs the password up to Microsoft Entra ID or Active Directory, as this device is joined (or legacy LAPS manages it) | Not configured | None |  |
 | CRED-URA | High | Sensitive privileges held only by expected principals | T1134, T1068, T1003 | Only Windows default holders | Administrators and built-in service SIDs | None |  |
-| CRED-DENYNET | High | Local accounts denied network logon (domain-joined) | T1550.002, T1021.002 | SeDenyNetworkLogonRight includes *S-1-5-113 | Not configured | High |  |
+| CRED-DENYNET | High | Local accounts denied network and Remote Desktop logon (domain-joined) | T1550.002, T1021.002, T1021.001 | SeDenyNetworkLogonRight and SeDenyRemoteInteractiveLogonRight include S-1-5-113 or S-1-5-114 | Guest only for the network, no one for Remote Desktop | High |  |
 | CRED-ARSO | Low | No automatic sign-in after restarts (ARSO) | T1003.004 | DisableAutomaticRestartSignOn = 1 | Not configured: ARSO on for client editions | Low | Essential, Strict, Baseline |
 | CRED-HIVEACL | Critical | SAM, SYSTEM and SECURITY hives not readable by users (HiveNightmare) | T1003.002, T1068 | No read access for Users, Authenticated Users or Everyone on %windir%\System32\config\SAM, SYSTEM and SECURITY | Administrators and SYSTEM only | None |  |
 | CRED-RESTRICTDELEG | Medium | Credentials not handed to remote servers (Restricted Admin or Remote Credential Guard required) | T1003.001, T1550.002, T1021.001 | Restrict delegation of credentials to remote servers enabled (RestrictedRemoteAdministration = 1) | Not configured: neither mode is enforced | Medium |  |
@@ -2542,7 +2734,7 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 **ATT&CK:** T1003.001 LSASS Memory
 
-**Basis:** VERIFIED: Configure added LSA protection (RunAsPPL 1 with UEFI lock, 2 without, which is enforced only on Windows 11 22H2 and later; on by default for new installs of Windows 11 22H2 and later that are joined to a domain or Microsoft Entra ID and can run memory integrity); Policy CSP LocalSecurityAuthority (the policy writes to another key, so a PC it protects can have no RunAsPPL here); the event 12 of Wininit that says LSASS started as a protected process
+**Basis:** VERIFIED: Configure added LSA protection (RunAsPPL 1 with UEFI lock, 2 without, which is enforced only on Windows 11 22H2 and later; on by default for new installs of Windows 11 22H2 and later that are joined to a domain or Microsoft Entra ID and can run memory integrity); Policy CSP LocalSecurityAuthority (the policy writes to Policies\Microsoft\Windows\System, which is read first); the event 12 of Wininit that says LSASS started as a protected process
 - https://learn.microsoft.com/en-us/windows-server/security/credentials-protection-and-management/configuring-additional-lsa-protection
 - https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-lsa
 - https://attack.mitre.org/techniques/T1003/001/
@@ -2561,7 +2753,8 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 **ATT&CK:** T1003.001 LSASS Memory; T1112 Modify Registry
 
-**Basis:** INFERENCE: WDigest UseLogonCredential (KB2871997 behavior)
+**Basis:** INFERENCE: WDigest UseLogonCredential (KB2871997 behavior). VERIFIED (1.35.0): 1 keeps clear text; absent = off since 8.1: stated there, same key
+- https://support.microsoft.com/help/2871997
 - https://www.cisa.gov/news-events/cybersecurity-advisories/aa23-278a
 - https://attack.mitre.org/techniques/T1003/001/
 - https://attack.mitre.org/techniques/T1112/
@@ -2578,7 +2771,8 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 **ATT&CK:** T1003.002 Security Account Manager
 
-**Basis:** INFERENCE: CIS "Do not store LAN Manager hash value"
+**Basis:** INFERENCE: CIS "Do not store LAN Manager hash value". VERIFIED (1.35.0): default on, applies at the next password change, no restart: enabled on clients; NoLMHash=4,1
+- https://learn.microsoft.com/en-us/previous-versions/windows/it-pro/windows-10/security/threat-protection/security-policy-settings/network-security-do-not-store-lan-manager-hash-value-on-next-password-change
 - https://www.cisa.gov/news-events/cybersecurity-advisories/aa23-278a
 - https://attack.mitre.org/techniques/T1003/002/
 
@@ -2594,7 +2788,8 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 **ATT&CK:** T1078.003 Local Accounts
 
-**Basis:** INFERENCE: CIS "Accounts: Limit local account use of blank passwords"
+**Basis:** INFERENCE: CIS "Accounts: Limit local account use of blank passwords". VERIFIED (1.35.0): default on, console only: enabled on clients; network and Remote Desktop refused
+- https://learn.microsoft.com/en-us/previous-versions/windows/it-pro/windows-10/security/threat-protection/security-policy-settings/accounts-limit-local-account-use-of-blank-passwords-to-console-logon-only
 - https://www.cisa.gov/news-events/cybersecurity-advisories/aa23-278a
 - https://attack.mitre.org/techniques/T1078/003/
 
@@ -2610,8 +2805,9 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 **ATT&CK:** T1003.005 Cached Domain Credentials
 
-**Basis:** INFERENCE: CIS (<=4); ACSC recommends 1
+**Basis:** INFERENCE: CIS (<=4); ACSC recommends 1. VERIFIED (1.35.0): default 10, REG_SZ, 0 to 50, no restart: same
 - https://www.cyber.gov.au/publication/hardening-microsoft-windows-11-workstations
+- https://learn.microsoft.com/en-us/previous-versions/windows/it-pro/windows-10/security/threat-protection/security-policy-settings/interactive-logon-number-of-previous-logons-to-cache-in-case-domain-controller-is-not-available
 - https://attack.mitre.org/techniques/T1003/005/
 
 ### CRED-CREDSSP - CredSSP encryption oracle remediation: force updated clients
@@ -2620,19 +2816,19 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 **What it does.** Sets CredSSP encryption oracle remediation to "Force updated clients".
 
-**Side effects (inferred).** Remote Desktop and other CredSSP connections to hosts missing the 2018 CredSSP update fail with an authentication error.
+**Side effects (inferred).** Remote Desktop and WinRM connections with CredSSP from clients without the update of 2018, old third-party clients included, are refused by this PC. Connections from this PC to such hosts already fail at the default. A restart is needed.
 
-**Impact (Low).** RDP to unpatched hosts fails.
+**Impact (Low).** Clients without the CredSSP update of 2018 can no longer connect to this PC over Remote Desktop or WinRM with CredSSP. Restart required.
 
 **ATT&CK:** T1557 Adversary-in-the-Middle
 
-**Basis:** INFERENCE: CredSSP Encryption Oracle Remediation policy
+**Basis:** VERIFIED: KB4093492 (0 Force updated clients, 1 Mitigated, the default since May 2018; the interoperability table; a restart is needed)
 - https://support.microsoft.com/help/4093492
 - https://attack.mitre.org/techniques/T1557/
 
 ### CRED-AUTOLOGON - No automatic logon with a stored cleartext password
 
-**Risk.** AutoAdminLogon with a DefaultPassword value stores the account password in cleartext in HKLM, where any admin-level tool can read it.
+**Risk.** AutoAdminLogon with a DefaultPassword value stores the account password in cleartext in HKLM, where every user and every program on the PC can read it, and signed-in users of other PCs remotely when the Remote Registry service runs. AutoAdminLogon without DefaultPassword (Sysinternals Autologon keeps it as an LSA secret) shows no clear text, and the PC still signs in by itself.
 
 **What it does.** Removes automatic logon that uses a password stored in cleartext (Winlogon DefaultPassword).
 
@@ -2642,7 +2838,8 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 **ATT&CK:** T1552.002 Credentials in Registry
 
-**Basis:** INFERENCE: Winlogon AutoAdminLogon/DefaultPassword
+**Basis:** VERIFIED: Turn on automatic logon in Windows (AutoAdminLogon, DefaultPassword in clear text, readable by authenticated users)
+- https://learn.microsoft.com/en-us/troubleshoot/windows-server/user-profiles-and-logon/turn-on-automatic-logon
 - https://www.cisa.gov/news-events/cybersecurity-advisories/aa23-278a
 - https://attack.mitre.org/techniques/T1552/002/
 
@@ -2681,7 +2878,7 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 - https://attack.mitre.org/techniques/T1068/
 - https://attack.mitre.org/techniques/T1003/
 
-### CRED-DENYNET - Local accounts denied network logon (domain-joined)
+### CRED-DENYNET - Local accounts denied network and Remote Desktop logon (domain-joined)
 
 **Risk.** Denying network logon to the "Local account" SID (S-1-5-113) stops local-admin pass-the-hash lateral movement across a domain.
 
@@ -2693,24 +2890,26 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (High).** Read-only. Breaks remote management with local accounts; configure through Group Policy.
 
-**ATT&CK:** T1550.002 Pass the Hash; T1021.002 SMB/Windows Admin Shares
+**ATT&CK:** T1550.002 Pass the Hash; T1021.002 SMB/Windows Admin Shares; T1021.001 Remote Desktop Protocol
 
-**Basis:** INFERENCE: CIS/MS baseline for member workstations
+**Basis:** INFERENCE: CIS/MS baseline for member workstations. VERIFIED (1.35.0): S-1-5-113 stops use of local accounts: both rights are named; S-1-5-114 is for servers in a cluster
+- https://support.microsoft.com/kb/4488256
 - https://attack.mitre.org/techniques/T1550/002/
 - https://attack.mitre.org/techniques/T1021/002/
+- https://attack.mitre.org/techniques/T1021/001/
 
 ### CRED-ARSO - No automatic sign-in after restarts (ARSO)
 
-**Risk.** Automatic Restart Sign-On saves the last user's credentials as an LSA secret so Windows can sign them in and lock the session after an update restart. Disabling it keeps those credentials off the device.
+**Risk.** Automatic Restart Sign-On saves the last user's credentials as an LSA secret so Windows can sign them in and lock the session after an update restart, and on a PC in no domain after any restart or shutdown the user starts. Disabling it keeps those credentials off the device.
 
-**What it does.** Turns off automatic sign-in after update restarts (ARSO).
+**What it does.** Turns off automatic sign-in after restarts (ARSO).
 
-**Side effects (inferred).** After an update restart Windows waits at the sign-in screen: lock-screen apps do not restart, and per-user update steps finish only after the user signs in.
+**Side effects (inferred).** After a restart Windows waits at the sign-in screen: lock-screen apps do not restart, and per-user update steps finish only after the user signs in.
 
 - https://learn.microsoft.com/en-us/windows-server/identity/ad-ds/manage/component-updates/winlogon-automatic-restart-sign-on--arso-
 - https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-windowslogon
 
-**Impact (Low).** After update restarts the user signs in manually; lock-screen apps start only after sign-in.
+**Impact (Low).** After a restart the user signs in manually; lock-screen apps start only after sign-in.
 
 **ATT&CK:** T1003.004 LSA Secrets
 
@@ -2720,7 +2919,7 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 ### CRED-HIVEACL - SAM, SYSTEM and SECURITY hives not readable by users (HiveNightmare)
 
-**Risk.** CVE-2021-36934 left the registry hive files readable by BUILTIN\Users, so any user could copy SAM/SYSTEM/SECURITY from a shadow copy and extract local password hashes and LSA secrets. The update alone does not fix existing ACLs or shadow copies. CISA lists it as known exploited.
+**Risk.** CVE-2021-36934 left the registry hive files readable by BUILTIN\Users, so any user could copy SAM/SYSTEM/SECURITY from a shadow copy and extract local password hashes and LSA secrets. The update corrects the rights of the files; shadow copies made before it keep the old ones, and an old backup can bring them back. CISA lists it as known exploited.
 
 **What it does.** Checks that standard users cannot read the SAM, SYSTEM and SECURITY hives or their shadow copies.
 
@@ -2743,7 +2942,7 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 **What it does.** Reports whether credentials are kept from remote servers (Restrict delegation of credentials to remote servers).
 
-**Side effects (verified).** Read-only. With the policy on, connections to servers that support neither Restricted Admin nor Remote Credential Guard fail. Palisade does not write it because the value that picks the mode is not documented.
+**Side effects (verified).** Read-only. With the policy on, connections to servers that support neither Restricted Admin nor Remote Credential Guard fail. Palisade does not write it because only you know which servers this PC connects to and which mode they support.
 
 - https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-admx-credssp
 
@@ -2751,7 +2950,7 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 **ATT&CK:** T1003.001 LSASS Memory; T1550.002 Pass the Hash; T1021.001 Remote Desktop Protocol
 
-**Basis:** VERIFIED: Policy CSP ADMX_CredSsp RestrictedRemoteAdministration (CredentialsDelegation key; not configured: not enforced). Read-only: the value that holds the mode (Restricted Admin, Remote Credential Guard, either) is not documented by Microsoft, so Palisade does not write half a policy
+**Basis:** VERIFIED: Policy CSP ADMX_CredSsp RestrictedRemoteAdministration (CredentialsDelegation key; not configured: not enforced) and CredSsp.admx (RestrictedRemoteAdministrationType: 1 Restricted Admin, 2 Remote Credential Guard, 3 either)
 - https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-admx-credssp
 - https://learn.microsoft.com/en-us/windows/security/identity-protection/remote-credential-guard
 - https://attack.mitre.org/techniques/T1003/001/
@@ -2760,7 +2959,7 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 ### CRED-NETCREDS - Credential Manager does not store network passwords
 
-**Risk.** Passwords saved in Credential Manager for shares, websites and Microsoft accounts can be read back by malware running as the user.
+**Risk.** Passwords saved in Credential Manager for shares and Microsoft accounts can be read back by malware running as the user.
 
 **What it does.** Stops Credential Manager from saving passwords for network resources and other sign-ins that the domain account does not cover.
 
@@ -2782,11 +2981,11 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 **What it does.** Stops this PC from accepting PKU2U authentication with online identities.
 
-**Side effects (verified).** Connections to PCs joined to Microsoft Entra ID that use online identities stop working, Remote Desktop from a hybrid-joined server included, and so does failover clustering. PCs only in a domain or a workgroup notice nothing.
+**Side effects (verified).** Connections to PCs joined to Microsoft Entra ID that use online identities stop working, Remote Desktop from a hybrid-joined server included, and so does failover clustering. PCs only in a domain notice nothing; PCs in a workgroup that share files under a Microsoft account may have to sign in with a local account.
 
 - https://learn.microsoft.com/en-us/previous-versions/windows/it-pro/windows-10/security/threat-protection/security-policy-settings/network-security-allow-pku2u-authentication-requests-to-this-computer-to-use-online-identities
 
-**Impact (Medium).** Microsoft recommends leaving it on where Microsoft Entra ID is used: connections to Entra-joined PCs (Remote Desktop included) and failover clustering stop working. PCs only in a domain or a workgroup notice nothing.
+**Impact (Medium).** Microsoft recommends leaving it on where Microsoft Entra ID is used: connections to Entra-joined PCs (Remote Desktop included) and failover clustering stop working. PCs only in a domain notice nothing; PCs in a workgroup that share files under a Microsoft account may have to sign in with a local account.
 
 **ATT&CK:** T1550 Use Alternate Authentication Material; T1021 Remote Services
 
@@ -2842,14 +3041,15 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 | ACCT-GUEST | High | Guest account disabled | T1078.001 | Disabled | Disabled | Low | Essential, Strict |
 | ACCT-PWREQ | High | Enabled local accounts require a password | T1078.003 | Password required on every enabled local account | Required, as net user creates accounts; some accounts are made without it | Low | Essential, Strict |
 | ACCT-ADMINS | Medium | Local Administrators group membership (review) | T1098, T1136.001 | Built-in Administrator plus named admins only | Administrator and the first user | None |  |
+| ACCT-PRIVGROUPS | Medium | Members of the other powerful local groups (review) | T1098.007, T1078.003 | No members in Backup Operators and Hyper-V Administrators; known members in the groups for remote access | All empty | None |  |
 | ACCT-MINLEN | Medium | Minimum password length 14 | T1110 | MinimumPasswordLength >= 14 | 0 | Low | Essential, Strict, Baseline |
 | ACCT-COMPLEX | Low | Password complexity required | T1110 | PasswordComplexity = 1 | 0 on standalone machines | Low | Essential, Strict, Baseline |
-| ACCT-LOCKOUT | Medium | Account lockout after 10 or fewer failed attempts | T1110.001, T1110.003 | LockoutBadCount 1-10; LockoutDuration >= 15; ResetLockoutCount >= 15 | 10 attempts / 10 minutes on new Windows 11 installs | Low | Essential, Strict, Baseline |
+| ACCT-LOCKOUT | Medium | Account lockout after 10 or fewer failed attempts | T1110.001, T1110.003 | LockoutBadCount 1-10; LockoutDuration >= 15; ResetLockoutCount >= 15 | 10 attempts / 10 minutes on a PC set up with the updates of October 2022 or later; before that no lockout (0) | Low | Essential, Strict, Baseline |
 | ACCT-INACTIVITY | Low | Screen locks after 15 minutes of inactivity | T1078 | InactivityTimeoutSecs 1-900 | Not configured | Low | Essential, Strict, Baseline |
 | ACCT-LASTUSER | Low | Last signed-in user name hidden | T1087.001 | DontDisplayLastUserName = 1 | Shown (0) | Low | Strict |
 | ACCT-SECQUESTIONS | Low | Local accounts cannot use security questions | T1078.003 | NoLocalPasswordResetQuestions = 1 | Security questions allowed | Low | Strict |
 | ACCT-NETSELECTUI | Low | Network selection hidden on the sign-in screen | T1557, T1200 | DontDisplayNetworkSelectionUI = 1 | Network icon shown | Low | Strict |
-| ACCT-CAD | Low | Ctrl+Alt+Del required before signing in | T1056.002 | DisableCAD = 0 (policy) | Not set by policy: the Winlogon value decides, which does not require it outside a domain | Low | Strict |
+| ACCT-CAD | Low | Ctrl+Alt+Del required before signing in | T1056.002 | DisableCAD = 0 (policy) | Not set by policy: not required (Winlogon\DisableCAD = 1) | Low | Strict |
 
 ### ACCT-ADMIN500 - Built-in Administrator account disabled
 
@@ -2857,13 +3057,14 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 **What it does.** Disables the built-in Administrator account.
 
-**Side effects (inferred).** Anything that signs in as the built-in Administrator (old scripts, scheduled tasks, local recovery habits) stops working. Make sure another administrator account exists first.
+**Side effects (inferred).** Anything that signs in as the built-in Administrator (old scripts, scheduled tasks, local recovery habits) stops working. Make sure another administrator account exists first. Windows turns it on in Safe Mode when no other local administrator is enabled, so give it a strong password all the same.
 
 **Impact (Medium).** Make sure another administrator account exists before disabling.
 
 **ATT&CK:** T1078.003 Local Accounts; T1110 Brute Force
 
-**Basis:** INFERENCE: well-known RID 500
+**Basis:** INFERENCE: well-known RID 500. VERIFIED (1.35.0): Disabled by default: Setup disables it and creates another administrator
+- https://learn.microsoft.com/en-us/windows/security/identity-protection/access-control/local-accounts
 - https://attack.mitre.org/techniques/T1078/003/
 - https://attack.mitre.org/techniques/T1110/
 
@@ -2873,15 +3074,16 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 **What it does.** Disables the Guest account.
 
-**Side effects (inferred).** Nothing visible; this is the Windows default.
+**Side effects (inferred).** Nothing visible; this is the Windows default. Shares of a PC whose sharing model is "Guest only" (ForceGuest = 1) stop working, see NET-FORCEGUEST.
 
-**Impact (Low).** No expected breakage.
+**Impact (Low).** Only a PC whose sharing model is "Guest only" (NET-FORCEGUEST) needs the account: its shares stop working.
 
 **Quick toggle:** Guest account off
 
 **ATT&CK:** T1078.001 Default Accounts
 
-**Basis:** INFERENCE: well-known RID 501
+**Basis:** INFERENCE: well-known RID 501. VERIFIED (1.35.0): Disabled by default: Same, with a blank password
+- https://learn.microsoft.com/en-us/windows/security/identity-protection/access-control/local-accounts
 - https://attack.mitre.org/techniques/T1078/001/
 
 ### ACCT-PWREQ - Enabled local accounts require a password
@@ -2914,10 +3116,30 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 **ATT&CK:** T1098 Account Manipulation; T1136.001 Local Account
 
-**Basis:** INFERENCE: ADSI WinNT group enumeration of S-1-5-32-544
+**Basis:** INFERENCE: ADSI WinNT group enumeration of S-1-5-32-544. VERIFIED (1.35.0): Administrator and the first user: Setup creates another account that is a member of Administrators; the built-in one cannot be removed
+- https://learn.microsoft.com/en-us/windows/security/identity-protection/access-control/local-accounts
 - https://www.cisa.gov/news-events/cybersecurity-advisories/aa23-278a
 - https://attack.mitre.org/techniques/T1098/
 - https://attack.mitre.org/techniques/T1136/001/
+
+### ACCT-PRIVGROUPS - Members of the other powerful local groups (review)
+
+**Risk.** Backup Operators can read and replace every file, and Hyper-V Administrators the disks of every virtual machine, without being administrators. Few people look there, so it is a good place to hide an account.
+
+**What it does.** Lists the members of the local groups that come close to administrator rights or open remote access.
+
+**Side effects (verified).** Read-only. Taking an account out of a group ends what the group allowed: backups that run with it, managing virtual machines, or signing in from elsewhere.
+
+- https://learn.microsoft.com/en-us/windows-server/identity/ad-ds/manage/understand-security-groups
+
+**Impact (None).** Read-only. Take an account out with lusrmgr.msc or net localgroup.
+
+**ATT&CK:** T1098.007 Additional Local or Domain Groups; T1078.003 Local Accounts
+
+**Basis:** VERIFIED: Active Directory security groups (Microsoft Learn): the rights and SIDs of these groups; INFERENCE: ADSI WinNT group enumeration
+- https://learn.microsoft.com/en-us/windows-server/identity/ad-ds/manage/understand-security-groups
+- https://attack.mitre.org/techniques/T1098/007/
+- https://attack.mitre.org/techniques/T1078/003/
 
 ### ACCT-MINLEN - Minimum password length 14
 
@@ -2931,7 +3153,8 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 **ATT&CK:** T1110 Brute Force
 
-**Basis:** INFERENCE: CIS password policy
+**Basis:** INFERENCE: CIS password policy. VERIFIED (1.35.0): Client default 0; applies at the next change: Same
+- https://learn.microsoft.com/en-us/previous-versions/windows/it-pro/windows-10/security/threat-protection/security-policy-settings/minimum-password-length
 - https://attack.mitre.org/techniques/T1110/
 
 ### ACCT-COMPLEX - Password complexity required
@@ -2946,7 +3169,8 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 **ATT&CK:** T1110 Brute Force
 
-**Basis:** INFERENCE: CIS password policy
+**Basis:** INFERENCE: CIS password policy. VERIFIED (1.35.0): Off on stand-alone PCs; applies at the next change: Three character categories; no account name or parts of the full name
+- https://learn.microsoft.com/en-us/previous-versions/windows/it-pro/windows-10/security/threat-protection/security-policy-settings/password-must-meet-complexity-requirements
 - https://attack.mitre.org/techniques/T1110/
 
 ### ACCT-LOCKOUT - Account lockout after 10 or fewer failed attempts
@@ -2978,7 +3202,8 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 **ATT&CK:** T1078 Valid Accounts
 
-**Basis:** INFERENCE: CIS "Interactive logon: Machine inactivity limit"
+**Basis:** INFERENCE: CIS "Interactive logon: Machine inactivity limit". VERIFIED (1.35.0): InactivityTimeoutSecs; not configured: Default 0, not enforced; range 0 to 599940 seconds
+- https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-localpoliciessecurityoptions
 - https://attack.mitre.org/techniques/T1078/
 
 ### ACCT-LASTUSER - Last signed-in user name hidden
@@ -2993,7 +3218,8 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 **ATT&CK:** T1087.001 Local Account
 
-**Basis:** INFERENCE: CIS "Interactive logon: Don't display last signed-in"
+**Basis:** INFERENCE: CIS "Interactive logon: Don't display last signed-in". VERIFIED (1.35.0): 1 hides the last user; default 0: Same
+- https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-localpoliciessecurityoptions
 - https://attack.mitre.org/techniques/T1087/001/
 
 ### ACCT-SECQUESTIONS - Local accounts cannot use security questions
@@ -3063,16 +3289,19 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 | PRIV-UACBUILTIN | Medium | Admin Approval Mode for the built-in Administrator | T1548.002 | FilterAdministratorToken = 1 | 0 | Low | Essential, Strict, Baseline |
 | PRIV-LATFP | High | Remote UAC token filtering applies to local accounts | T1550.002, T1021.002 | LocalAccountTokenFilterPolicy absent or 0 | Absent (filtered) | Medium | Essential, Strict, Baseline |
 | PRIV-ADMINPROT | Medium | Administrator protection (Windows 11) | T1548.002 | TypeOfAdminApprovalMode = 2 | Legacy Admin Approval Mode | Medium | Strict, Baseline |
+| PRIV-ADMINPROTREMOTE | Medium | Administrator protection covers remote sign-ins | T1548.002, T1021 | EnableFullTokenForRemoteAuth = 0 | 0 | Medium | Strict |
+| PRIV-PROFILEPATH | Low | User profiles stay in standard folders | T1574, T1547.001 | AllowNonStandardUserProfilePaths absent or 0 | Absent (standard paths only) | Low | Essential, Strict |
 | PRIV-AIE | Critical | AlwaysInstallElevated disabled | T1548 | AlwaysInstallElevated absent or 0 (HKLM and HKCU) | Absent | Low | Essential, Strict, Baseline |
 | PRIV-MSIUSER | Low | Users cannot change Windows Installer options | T1548 | EnableUserControl = 0 | 0 | Low | Essential, Strict, Baseline |
 | PRIV-UNQUOTED | High | No exploitable unquoted service paths | T1574.009 | All service image paths with spaces are quoted | Windows services are quoted; third-party installers sometimes are not | None |  |
 | PRIV-SVCACL | Critical | Service executables not writable by standard users | T1574.010 | No service binary, and no DLL the service host runs for a service, grants write to Users/Authenticated Users/Everyone | Windows binaries are TrustedInstaller-owned | None |  |
+| PRIV-SVCPERM | Critical | Standard users cannot change services | T1574.011, T1543.003 | No service, and no service key, gives write rights to Users/Authenticated Users/Everyone | Standard users can only look at services | None |  |
 | PRIV-PATHACL | High | System PATH directories not writable by standard users | T1574.007, T1574.001 | No machine PATH entry is writable by Users/Authenticated Users/Everyone, or missing where they can create it | Default PATH entries are protected | None |  |
 | PRIV-TASKACL | High | Privileged scheduled tasks do not run user-writable files | T1053.005, T1574.010 | Privileged tasks execute files only from protected locations | Windows tasks run protected binaries | None |  |
-| PRIV-DEVMODE | Low | Developer mode / unsigned app sideloading off | T1553 | AllowDevelopmentWithoutDevLicense = 0 | Off | Low | Strict |
+| PRIV-DEVMODE | Low | Developer mode off | T1553 | AllowDevelopmentWithoutDevLicense = 0 | Off | Low | Strict |
 | PRIV-SUDO | Medium | Sudo for Windows disabled or limited to a new window | T1548.002 | Policy Enabled = 0 (disabled) or 1 (force new window) | Not configured: users can turn sudo on in Settings, including inline mode | Low | Essential, Strict, Baseline |
 | PRIV-UIADESKTOP | Medium | UIAccess programs cannot switch off the secure desktop for elevation | T1548.002 | EnableUIADesktopToggle = 0 | Disabled (0) | Low | Essential, Strict |
-| PRIV-MSIREPAIR | High | Repairing an installed program asks for administrator rights | T1548.002, T1068 | DisableLUAInRepair absent or 0 | Not set: Windows asks | Medium | Essential, Strict |
+| PRIV-MSIREPAIR | High | Repairing an installed program asks for administrator rights | T1548.002, T1068 | DisableLUAInRepair absent or 0 | Not set: Windows asks, since September 2025 only for a package with an elevated custom action | Medium | Essential, Strict |
 | PRIV-SECLOGON | Low | Secondary Logon service disabled | T1134.002 | seclogon Disabled | Manual | Medium |  |
 
 ### PRIV-UAC - User Account Control enabled
@@ -3099,9 +3328,9 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 **What it does.** Makes elevation prompts for administrators ask for consent on the secure desktop.
 
-**Side effects (inferred).** Administrators see an elevation prompt for each change, and remote-control tools cannot see or answer it.
+**Side effects (inferred).** Administrators see an elevation prompt for the tools of Windows itself too, which elevate without one by default. As before, remote-control tools without elevation cannot see or answer it.
 
-**Impact (Low).** More elevation prompts for admins.
+**Impact (Low).** More elevation prompts for admins: the programs of Windows itself ask too. Not used while Administrator protection (PRIV-ADMINPROT) is on.
 
 **ATT&CK:** T1548.002 Bypass User Account Control
 
@@ -3123,7 +3352,9 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 **ATT&CK:** T1548.002 Bypass User Account Control; T1056.002 GUI Input Capture
 
-**Basis:** INFERENCE: Microsoft security baseline value
+**Basis:** INFERENCE: Microsoft security baseline value. VERIFIED (1.35.0): 0 denies, 3 is the default: Same
+- https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-gpsb/341747f5-6b5d-4d30-85fc-fa1cc04038d4
+- https://learn.microsoft.com/en-us/windows/security/application-security/application-control/user-account-control/settings-and-configuration
 - https://www.cisa.gov/news-events/cybersecurity-advisories/aa23-278a
 - https://attack.mitre.org/techniques/T1548/002/
 - https://attack.mitre.org/techniques/T1056/002/
@@ -3140,7 +3371,8 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 **ATT&CK:** T1548.002 Bypass User Account Control
 
-**Basis:** INFERENCE: CIS UAC settings
+**Basis:** INFERENCE: CIS UAC settings. VERIFIED (1.35.0): 1 is the default, all prompts on the secure desktop: Same
+- https://learn.microsoft.com/en-us/windows/security/application-security/application-control/user-account-control/settings-and-configuration
 - https://attack.mitre.org/techniques/T1548/002/
 
 ### PRIV-UACBUILTIN - Admin Approval Mode for the built-in Administrator
@@ -3157,7 +3389,8 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 **ATT&CK:** T1548.002 Bypass User Account Control
 
-**Basis:** INFERENCE: STIG V-253468 registry value
+**Basis:** INFERENCE: STIG V-253468 registry value. VERIFIED (1.35.0): 1 turns Admin Approval Mode on for the built-in Administrator; default 0: Same
+- https://learn.microsoft.com/en-us/windows/security/application-security/application-control/user-account-control/settings-and-configuration
 - https://attack.mitre.org/techniques/T1548/002/
 
 ### PRIV-LATFP - Remote UAC token filtering applies to local accounts
@@ -3166,15 +3399,16 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 **What it does.** Applies UAC token filtering to local accounts that sign in over the network.
 
-**Side effects (inferred).** Remote administration with a local account (admin shares, WMI, PowerShell remoting, PsExec) no longer gets admin rights; domain accounts are unaffected.
+**Side effects (inferred).** Remote administration with a local account (admin shares, WMI, PowerShell remoting, PsExec) no longer gets admin rights; accounts of the domain of this PC are unaffected.
 
-**Impact (Medium).** Remote admin with local accounts (not domain accounts) loses elevation.
+**Impact (Medium).** Remote admin with local accounts (not accounts of the domain of this PC) loses elevation. The built-in Administrator is filtered only with PRIV-UACBUILTIN as well. Setting up WinRM can set the value to 1 again.
 
 **Quick toggle:** Remote UAC filtering for local accounts
 
 **ATT&CK:** T1550.002 Pass the Hash; T1021.002 SMB/Windows Admin Shares
 
-**Basis:** INFERENCE: MS Security Guide "Apply UAC restrictions to local accounts on network logons"
+**Basis:** INFERENCE: MS Security Guide "Apply UAC restrictions to local accounts on network logons". VERIFIED (1.35.0): Absent or 0 = filtered: Same
+- https://learn.microsoft.com/en-us/troubleshoot/windows-server/windows-security/user-account-control-and-remote-restriction
 - https://attack.mitre.org/techniques/T1550/002/
 - https://attack.mitre.org/techniques/T1021/002/
 
@@ -3184,12 +3418,12 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 **What it does.** Turns on Administrator protection: each elevation uses a separate, temporary admin token after Windows Hello or credential confirmation.
 
-**Side effects (inferred).** Every elevation asks for Windows Hello or credentials, and nothing elevates by itself any more. A program run as administrator runs as a separate, hidden account with its own profile (on the Windows 11 test PC, ADMIN_ and the user's name), so it does not see the user's settings, sign-ins, drive mappings or profile folders, and what it saves goes to that profile. Some installers behave differently, and a restart is needed.
+**Side effects (inferred).** Every elevation asks for Windows Hello or credentials (for a click only with ConsentPromptBehaviorEnhancedAdmin = 2), and nothing elevates by itself any more. A program run as administrator runs as a separate, hidden account with its own profile (on the Windows 11 test PC, ADMIN_ and the user's name), so it does not see the user's settings, sign-ins, drive mappings or profile folders, and what it saves goes to that profile. Some installers behave differently, and a restart is needed.
 
 - https://learn.microsoft.com/en-us/windows/security/application-security/application-control/administrator-protection
 - https://blogs.windows.com/windowsdeveloper/2025/05/19/enhance-your-application-security-with-administrator-protection/
 
-**Impact (Medium).** Every elevation needs Windows Hello or credential authorization, and a program run as administrator runs as a separate account with its own profile, without the user's settings and sign-ins. Microsoft does not recommend it for devices managed with Windows LAPS, Cloud PCs, Azure Virtual Desktop session hosts or devices that depend on Hyper-V; test app compatibility first. On a PC people reach over Remote Desktop, install the updates of October 28, 2026 first: before them, users who are no administrators were refused (0xC000000D). Restart required.
+**Impact (Medium).** Every elevation needs Windows Hello or credential authorization, and a program run as administrator runs as a separate account with its own profile, without the user's settings and sign-ins. Microsoft does not recommend it for devices managed with Windows LAPS, Cloud PCs, Azure Virtual Desktop session hosts or devices that depend on Hyper-V; test app compatibility first. On a PC people reach over Remote Desktop, install the updates of October 28, 2026 first (KB5127936, on 26H1 KB5127653): before them, users who are no administrators were refused (0xC000000D). It takes the place of ConsentPromptBehaviorAdmin (PRIV-UACADMIN). Restart required.
 
 **ATT&CK:** T1548.002 Bypass User Account Control
 
@@ -3199,6 +3433,44 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 - https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-localpoliciessecurityoptions
 - https://techcommunity.microsoft.com/blog/windows-itpro-blog/administrator-protection-on-windows-11/4303482
 - https://attack.mitre.org/techniques/T1548/002/
+
+### PRIV-ADMINPROTREMOTE - Administrator protection covers remote sign-ins
+
+**Risk.** With this value at 1, an administrator who signs in over the network keeps full rights, so a stolen password goes around Administrator protection.
+
+**What it does.** Lets remote sign-ins of an administrator go without administrator rights while Administrator protection is on.
+
+**Side effects (verified).** Tools that manage this PC over the network with a local administrator account are refused. Accounts that must keep the rights can be named in the policy for them.
+
+- https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-localpoliciessecurityoptions
+
+**Impact (Medium).** Remote administration with a local administrator account stops working. Accounts that need it can be named in RemoteAdminAllowList instead.
+
+**ATT&CK:** T1548.002 Bypass User Account Control; T1021 Remote Services
+
+**Basis:** VERIFIED: Policy CSP LocalPoliciesSecurityOptions; the name and the data in the security editor of Windows 11 26H2 (SecEdit, Reg Values)
+- https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-localpoliciessecurityoptions
+- https://attack.mitre.org/techniques/T1548/002/
+- https://attack.mitre.org/techniques/T1021/
+
+### PRIV-PROFILEPATH - User profiles stay in standard folders
+
+**Risk.** Windows runs programs and loads registry hives from a user profile. When unusual path formats are allowed, a profile can lead to a place somebody else controls.
+
+**What it does.** Accepts only standard folder paths for user profiles.
+
+**Side effects (verified).** Nothing visible on an ordinary PC. A program that stores profiles under an unusual path cannot load them any more.
+
+- https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-system
+
+**Impact (Low).** A program that keeps profiles under an unusual path stops working.
+
+**ATT&CK:** T1574 Hijack Execution Flow; T1547.001 Registry Run Keys / Startup Folder
+
+**Basis:** VERIFIED: UserProfiles.admx and .adml of Windows 11 26H2, which warn of it, and Policy CSP System
+- https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-system
+- https://attack.mitre.org/techniques/T1574/
+- https://attack.mitre.org/techniques/T1547/001/
 
 ### PRIV-AIE - AlwaysInstallElevated disabled
 
@@ -3244,7 +3516,8 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 **ATT&CK:** T1574.009 Path Interception by Unquoted Path
 
-**Basis:** INFERENCE: path-interception analysis in the inventory engine
+**Basis:** INFERENCE: path-interception analysis in the inventory engine. VERIFIED (1.35.0): An unquoted path with spaces lets an earlier part of it run: c:\program.exe is tried before the longer names; the security remarks warn about it
+- https://learn.microsoft.com/en-us/windows/win32/api/processthreadsapi/nf-processthreadsapi-createprocessw
 - https://attack.mitre.org/techniques/T1574/009/
 
 ### PRIV-SVCACL - Service executables not writable by standard users
@@ -3261,6 +3534,25 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 **Basis:** INFERENCE: NTFS ACL inspection in the inventory engine
 - https://attack.mitre.org/techniques/T1574/010/
+
+### PRIV-SVCPERM - Standard users cannot change services
+
+**Risk.** A standard user who may change a service, or write to its registry key, can name another program for it. Windows then runs that program, mostly with full rights.
+
+**What it does.** Finds services, and registry keys of services, that standard users can change.
+
+**Side effects (verified).** Read-only. Setting the permissions right by hand can break the program that relied on them; updating or reinstalling it is the clean fix.
+
+- https://learn.microsoft.com/en-us/windows/win32/services/service-security-and-access-rights
+
+**Impact (None).** Read-only. Reinstall or update the software the service belongs to, or set its permissions with sc.exe sdset and in Registry Editor.
+
+**ATT&CK:** T1574.011 Services Registry Permissions Weakness; T1543.003 Windows Service
+
+**Basis:** VERIFIED: Service security and access rights (Microsoft Learn); INFERENCE: Services\<name>\Security holds what the service manager uses (compared with sc.exe sdshow on Windows 11 26H2)
+- https://learn.microsoft.com/en-us/windows/win32/services/service-security-and-access-rights
+- https://attack.mitre.org/techniques/T1574/011/
+- https://attack.mitre.org/techniques/T1543/003/
 
 ### PRIV-PATHACL - System PATH directories not writable by standard users
 
@@ -3294,11 +3586,11 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 - https://attack.mitre.org/techniques/T1053/005/
 - https://attack.mitre.org/techniques/T1574/010/
 
-### PRIV-DEVMODE - Developer mode / unsigned app sideloading off
+### PRIV-DEVMODE - Developer mode off
 
-**Risk.** Developer mode allows installing unsigned app packages and loosens several platform protections.
+**Risk.** Developer mode lets a program register app packages from a folder without a signature, lets every user create symbolic links, and can open Device Portal and SSH for remote tools.
 
-**What it does.** Turns off Developer Mode for installing unsigned app packages.
+**What it does.** Turns off Developer Mode.
 
 **Side effects (inferred).** Developers lose Developer Mode features such as deploying their own unsigned app packages and creating symbolic links without elevation.
 
@@ -3306,7 +3598,8 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 **ATT&CK:** T1553 Subvert Trust Controls
 
-**Basis:** INFERENCE: AppModelUnlock registry value
+**Basis:** VERIFIED: Developer Mode features (Microsoft Learn) and AppxPackageManager.admx (policy AllowDevelopmentWithoutDevLicense); INFERENCE: the AppModelUnlock value is what Settings writes
+- https://learn.microsoft.com/en-us/windows/advanced-settings/developer-mode
 - https://attack.mitre.org/techniques/T1553/
 
 ### PRIV-SUDO - Sudo for Windows disabled or limited to a new window
@@ -3328,7 +3621,7 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 ### PRIV-UIADESKTOP - UIAccess programs cannot switch off the secure desktop for elevation
 
-**Risk.** With EnableUIADesktopToggle = 1, a program that has UIAccess (an accessibility tool, or anything that can pass as one) turns off the secure desktop for elevation prompts, so other programs on the desktop can see the prompt and send input to it.
+**Risk.** With EnableUIADesktopToggle = 1, a program that has UIAccess (an accessibility tool, or anything that can pass as one) turns off the secure desktop for the elevation prompts of standard users, so other programs on the desktop can see the prompt and send input to it.
 
 **What it does.** Keeps programs with UIAccess from turning off the secure desktop for elevation prompts.
 
@@ -3350,7 +3643,7 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 **What it does.** Removes the value that takes away the administrator prompt for repairs of installed programs (DisableLUAInRepair = 1).
 
-**Side effects (verified).** A program that repairs itself when a user starts it can show a prompt for administrator credentials, in the worst case at each start. Its maker or the exemption list of Microsoft solves that for the one program.
+**Side effects (verified).** A program that repairs itself when a user starts it can show a prompt for administrator credentials when its package runs a step with elevated rights. Its maker solves that, or the list of exempted products (SecureRepairPolicy = 2 with the key SecureRepairAllowlist, on older updates SecureRepairWhitelist).
 
 - https://support.microsoft.com/help/5043080
 - https://support.microsoft.com/en-us/servicing/os/windows/docs/2025/08/unexpected-uac-prompts-when-running-msi-repair-operations-after-installing-the-august-2025-windows-s
@@ -3389,18 +3682,19 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 | ID | Severity | Check | ATT&CK | Recommended | Windows default | Impact | Profiles |
 |---|---|---|---|---|---|---|---|
 | EXEC-PSV2 | High | PowerShell 2.0 engine removed | T1689, T1059.001 | MicrosoftWindowsPowerShellV2Root disabled or absent | Removed on 24H2+; optional feature on older builds | Low | Essential, Strict |
-| EXEC-WSH | High | Windows Script Host disabled | T1059.005, T1059.007, T1204.002 | Enabled = 0 | Enabled | Medium | Strict |
+| EXEC-WSH | High | Windows Script Host disabled | T1059.005, T1059.007, T1204.002 | Enabled = 0 and IgnoreUserSettings = 1, for the 64-bit and the 32-bit script host | Enabled; a value of the user counts before the one of the PC | Medium | Strict |
 | EXEC-SCRIPTASSOC | Medium | Script file types open in Notepad when double-clicked | T1204.002, T1059.005, T1218.005 | Shell\Open\Command for JSFile, JSEFile, VBSFile, VBEFile, WSFFile, WSHFile, htafile = notepad | wscript.exe / mshta.exe | Medium | Strict |
 | EXEC-SMARTSCREEN | High | SmartScreen for apps and files enabled | T1204.002, T1553.005 | EnableSmartScreen = 1, or no policy and "Check apps and files" on in Windows Security | On (warn) when not configured | Low | Essential, Strict, Baseline |
 | EXEC-SMARTSCREENBLOCK | Medium | SmartScreen warnings cannot be bypassed | T1204.002 | ShellSmartScreenLevel = Block | Warn | Medium | Strict, Baseline |
 | EXEC-EDGESS | Medium | Microsoft Edge SmartScreen enforced | T1189, T1566.002 | Edge SmartScreenEnabled = 1, PreventSmartScreenPromptOverride = 1 | On, override allowed | Low | Essential, Strict |
 | EXEC-MOTW | High | Downloaded files keep Mark-of-the-Web zone information | T1553.005 | SaveZoneInformation absent or 2 (HKCU and HKLM) | Preserve (absent) | Low | Essential, Strict |
-| EXEC-AUTORUN | Medium | AutoRun and AutoPlay disabled | T1091 | NoDriveTypeAutoRun = 255, NoAutorun = 1, NoAutoplayfornonVolume = 1 | NoDriveTypeAutoRun 0x91 | Low | Essential, Strict, Baseline |
+| EXEC-AUTORUN | Medium | AutoRun and AutoPlay disabled | T1091 | NoDriveTypeAutoRun = 255, NoAutorun = 1, NoAutoplayfornonVolume = 1 | Not set: AutoPlay is on for removable drives | Low | Essential, Strict, Baseline |
 | EXEC-OFFICEMACRO | High | Office blocks macros in files from the internet | T1566.001, T1204.002 | blockcontentexecutionfrominternet = 1 for Word, Excel, PowerPoint, Access and Visio | Blocked by default in current Microsoft 365 Apps; policy not set | Low | Essential, Strict |
 | EXEC-OFFICEVBA | Medium | Office VBA macros disabled except digitally signed | T1566.001, T1204.002 | VBAWarnings = 3 (signed only) or 4 (all disabled) | 2 (disable with notification) | High | Strict |
 | EXEC-CERTPAD | Medium | Strict Authenticode padding check on (CVE-2013-3900) | T1553.002, T1027 | EnableCertPaddingCheck = 1 (DWORD) under Wintrust\Config, native and WOW6432Node | Not set: the stricter check is dormant | Low | Essential, Strict |
 | EXEC-SAFEDLL | Medium | Safe DLL search mode not disabled | T1574.001 | SafeDllSearchMode absent or 1 | Absent (enabled) | None | Essential, Strict |
-| EXEC-WINGET | Medium | App Installer link installs and winget safety overrides blocked | T1204.002, T1566.002, T1105 | EnableMSAppInstallerProtocol = 0, EnableHashOverride = 0, EnableLocalArchiveMalwareScanOverride = 0, EnableLocalManifestFiles = 0 | Link installs blocked by App Installer 1.21.3421.0 and later; users may turn on the hash override and install from local manifests; archive scan override follows winget admin settings | Low | Essential, Strict |
+| EXEC-MSIXUNSIGNED | Low | Unsigned app packages are refused unless asked for | T1553.002, T1204.002 | DisablePerUserUnsignedPackagesByDefault = 1 | Off | Low | Strict |
+| EXEC-WINGET | Medium | App Installer link installs and winget safety overrides blocked | T1204.002, T1566.002, T1105 | EnableMSAppInstallerProtocol = 0, EnableHashOverride = 0, EnableLocalArchiveMalwareScanOverride = 0, EnableLocalManifestFiles = 0, EnableBypassCertificatePinningForMicrosoftStore = 0 | Link installs blocked by App Installer 1.21.3421.0 and later; users may turn on the hash override and install from local manifests; archive scan override follows winget admin settings | Low | Essential, Strict |
 | EXEC-EDGESSFILES | Medium | Microsoft Edge SmartScreen download warnings cannot be bypassed | T1204.002, T1566.002 | PreventSmartScreenPromptOverrideForFiles = 1 | Not set: users can keep unverified downloads | Low | Essential, Strict |
 | EXEC-EDGEPUA | Low | Microsoft Edge SmartScreen blocks potentially unwanted apps | T1204.002 | SmartScreenPuaEnabled = 1 | Not set: users choose, off unless they turn it on | Low | Essential, Strict |
 | EXEC-EDGEEXT | Medium | Microsoft Edge loads no extension that other software installs, and no unpacked one | T1176.001 | BlockExternalExtensions = 1, ExtensionDeveloperModeSettings = 1 (Disallow) | Not set: both allowed | Low | Strict |
@@ -3412,7 +3706,7 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 | EXEC-WSLLEGACY | Low | Only WSL from the Microsoft Store runs, and only WSL 2 | T1202, T1564.006 | AllowWSL1 = 0, AllowInboxWSL = 0 | Not configured: both allowed | Low | Strict |
 | EXEC-WSLCONFIG | Low | WSL users cannot change the networking, firewall, nesting or system distribution of WSL | T1202, T1564.006 | AllowNetworkingModeUserSetting, AllowFirewallUserSetting, AllowNestedVirtualization and AllowSystemDistroUserSetting = 0 | Not configured: allowed | Low | Strict |
 | EXEC-SANDBOXVGPU | Low | Windows Sandbox does not share the graphics card | T1611 | AllowVGPU = 0 | Not configured: allowed (1) | Low | Strict |
-| EXEC-WMIC | Low | WMIC command-line tool removed | T1047 | WMIC capability not installed | Part of Windows 10 and of Windows 11 21H2; a feature on demand on 22H2 (installed) and 23H2 and 24H2 (not installed by default); removed on the upgrade to 25H2, and from 24H2 and 25H2 with the update of August 2026 | Low |  |
+| EXEC-WMIC | Low | WMIC command-line tool removed | T1047 | WMIC capability not installed | Part of Windows 10 and of Windows 11 21H2; a feature on demand on 22H2 (installed) and 23H2 and 24H2 (not installed by default; for 23H2 the pages of Microsoft disagree); removed on the upgrade to 25H2, from 24H2 and 25H2 with the preview update of August 2026 and from 26H1 with that of September 2026 | Low |  |
 | EXEC-VBSCRIPT | Medium | VBScript feature on demand removed | T1059.005, T1204.002 | VBSCRIPT capability not installed | Installed (Phase 1, until around 2027) | Medium |  |
 | EXEC-STOREAPPS | Medium | Store apps come from the Store, Windows or a known publisher | T1204.002, T1553.002 | No findings | n/a | None |  |
 | EXEC-IE11 | Medium | Internet Explorer 11 disabled as a standalone browser | T1189, T1203 | Policy "Disable Internet Explorer 11 as a standalone browser" on (NotifyDisableIEOptions set) | Not configured | Low | Essential, Strict |
@@ -3424,7 +3718,7 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 **What it does.** Removes the PowerShell 2.0 engine, which lacks AMSI and modern logging.
 
-**Side effects (inferred).** Software that starts "powershell -Version 2" (some old installers and tools) fails; current PowerShell is unaffected.
+**Side effects (inferred).** Software that needs the 2.0 engine itself (old snap-ins and modules) fails. On Windows 11 24H2 and later "powershell -Version 2" starts PowerShell 5.1 with a message; current PowerShell is unaffected.
 
 **Impact (Low).** Only breaks software that hard-requires PowerShell 2.0.
 
@@ -3441,9 +3735,9 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 **Risk.** wscript/cscript execute .vbs/.js/.wsf payloads from phishing archives and are a staple of initial-access loaders.
 
-**What it does.** Disables Windows Script Host, the 64-bit and the 32-bit one, so .vbs and .js files cannot run through wscript or cscript.
+**What it does.** Disables Windows Script Host, the 64-bit and the 32-bit one, so .vbs and .js files cannot run through wscript or cscript, and keeps a user from turning it on again.
 
-**Side effects (inferred).** Legacy logon scripts, some installers and vendor tools that use VBScript fail with a message that Windows Script Host access is disabled.
+**Side effects (inferred).** Legacy logon scripts, some installers and vendor tools that use VBScript fail with a message that Windows Script Host access is disabled. HTA files run in mshta.exe and are not affected; EXEC-SCRIPTASSOC covers them.
 
 **Impact (Medium).** Breaks legacy .vbs logon scripts and some installers.
 
@@ -3451,7 +3745,8 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 **ATT&CK:** T1059.005 Visual Basic; T1059.007 JavaScript; T1204.002 Malicious File
 
-**Basis:** INFERENCE: WSH Settings Enabled value; the 32-bit script host in SysWOW64 reads the same key under WOW6432Node, which Windows keeps apart (1.34.0)
+**Basis:** VERIFIED: TechNet "Disabling Windows Script Host" (Enabled, REG_DWORD, 0 switches it off, under HKLM or HKCU) and a test on Windows 11 26H2 (HKCU Enabled = 1 overrides HKLM Enabled = 0 unless HKLM IgnoreUserSettings is 1); the 32-bit script host in SysWOW64 reads the same key under WOW6432Node, which Windows keeps apart (1.34.0)
+- https://learn.microsoft.com/en-us/previous-versions/tn-archive/ee198684(v=technet.10)
 - https://www.cisa.gov/news-events/cybersecurity-advisories/aa23-278a
 - https://attack.mitre.org/techniques/T1059/005/
 - https://attack.mitre.org/techniques/T1059/007/
@@ -3463,13 +3758,13 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 **What it does.** Makes script file types such as VBScript, JScript and HTA open in Notepad when double-clicked.
 
-**Side effects (inferred).** Double-clicking these files no longer runs them; scripts started explicitly (wscript file.vbs, scheduled tasks) still work.
+**Side effects (inferred).** Double-clicking these files no longer runs them; scripts started explicitly (wscript file.vbs, scheduled tasks, "Open with Command Prompt" in the menu of the file) still run.
 
 **Impact (Medium).** Users can no longer launch these script types by double-click. Explicit "wscript file.vbs" still works.
 
 **ATT&CK:** T1204.002 Malicious File; T1059.005 Visual Basic; T1218.005 Mshta
 
-**Basis:** INFERENCE: common hardening practice; original commands are journaled for exact rollback
+**Basis:** VERIFIED: HKEY_CLASSES_ROOT (the entries of the user win over those of the PC); INFERENCE: common hardening practice; original commands are journaled for exact rollback
 - https://www.cisa.gov/news-events/cybersecurity-advisories/aa23-278a
 - https://attack.mitre.org/techniques/T1204/002/
 - https://attack.mitre.org/techniques/T1059/005/
@@ -3500,9 +3795,9 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 **What it does.** Makes SmartScreen block unrecognized apps with no way to bypass the warning.
 
-**Side effects (inferred).** Users cannot run unrecognized downloaded programs at all (there is no "Run anyway"), so new or niche tools need an admin to unblock or install them.
+**Side effects (inferred).** SmartScreen no longer offers "Run anyway" for downloaded programs it does not know, so new or niche tools do not start from a download. A user who removes the Mark of the Web from a file can still run it.
 
-**Impact (Medium).** Users cannot run unrecognized downloaded apps without admin help.
+**Impact (Medium).** SmartScreen no longer offers "Run anyway" for a downloaded program it does not know. It counts only while SmartScreen is on by policy (EXEC-SMARTSCREEN).
 
 **ATT&CK:** T1204.002 Malicious File
 
@@ -3516,13 +3811,13 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 **What it does.** Enforces Microsoft Edge SmartScreen and prevents bypassing its warnings.
 
-**Side effects (inferred).** Users cannot click through SmartScreen warnings for sites and downloads in Edge.
+**Side effects (inferred).** Users cannot click through SmartScreen warnings for sites in Edge. Warnings about downloads are EXEC-EDGESSFILES.
 
 **Impact (Low).** Users cannot bypass SmartScreen warnings in Edge.
 
 **ATT&CK:** T1189 Drive-by Compromise; T1566.002 Spearphishing Link
 
-**Basis:** VERIFIED: Microsoft Edge policy reference (SmartScreenEnabled and PreventSmartScreenPromptOverride are available only on Windows joined to Active Directory or Microsoft Entra ID, or enrolled for device management)
+**Basis:** VERIFIED: Microsoft Edge policy reference (SmartScreenEnabled and PreventSmartScreenPromptOverride are available only on Windows joined to Active Directory, or Pro and Enterprise enrolled for device management); INFERENCE: Microsoft Entra ID join, which that page does not name
 - https://learn.microsoft.com/en-us/deployedge/microsoft-edge-policies#smartscreenenabled
 - https://learn.microsoft.com/en-us/windows/security/operating-system-security/virus-and-threat-protection/microsoft-defender-smartscreen/
 - https://attack.mitre.org/techniques/T1189/
@@ -3540,7 +3835,7 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 **ATT&CK:** T1553.005 Mark-of-the-Web Bypass
 
-**Basis:** INFERENCE: Attachment Manager policy (1 do not preserve, 2 preserve)
+**Basis:** VERIFIED: AttachmentManager.admx and .adml (1 do not preserve, 2 preserve, not configured preserves) and a test on Windows 11 26H2 (HKLM is read first)
 - https://attack.mitre.org/techniques/T1553/005/
 
 ### EXEC-AUTORUN - AutoRun and AutoPlay disabled
@@ -3551,13 +3846,14 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 **Side effects (inferred).** Inserting a USB stick, disc or phone no longer pops up actions or starts installers; open the drive in File Explorer instead.
 
-**Impact (Low).** Media no longer prompts with actions on insert.
+**Impact (Low).** Media no longer prompts with actions on insert. It counts when File Explorer starts the next time, at the latest at the next sign-in.
 
 **Quick toggle:** AutoRun / AutoPlay off
 
 **ATT&CK:** T1091 Replication Through Removable Media
 
-**Basis:** INFERENCE: CIS AutoPlay policies
+**Basis:** INFERENCE: CIS AutoPlay policies. VERIFIED (1.35.0): 255 switches AutoPlay off on all drives; NoAutorun 1; NoAutoplayfornonVolume 1: Same
+- https://learn.microsoft.com/en-us/windows/win32/shell/autoplay-reg
 - https://attack.mitre.org/techniques/T1091/
 
 ### EXEC-OFFICEMACRO - Office blocks macros in files from the internet
@@ -3591,7 +3887,8 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 **ATT&CK:** T1566.001 Spearphishing Attachment; T1204.002 Malicious File
 
-**Basis:** INFERENCE: Office Trust Center VBA policy values
+**Basis:** INFERENCE: the values 2, 3 and 4 per the DISA STIG for Office; Microsoft lists the policy for Access, Outlook, Project, Publisher and Visio too, which are not read here. VERIFIED (1.35.0): Default is "disable with notification": Same
+- https://learn.microsoft.com/en-us/deployoffice/security/internet-macros-blocked
 - https://attack.mitre.org/techniques/T1566/001/
 - https://attack.mitre.org/techniques/T1204/002/
 
@@ -3603,11 +3900,11 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 **Side effects (inferred).** Installers that store extra data after their signature (some self-extracting or stamped installers) show as unsigned and may be blocked.
 
-**Impact (Low).** Installers that append data after their signature show as unsigned and may be blocked. Applies to newly started processes; restart recommended.
+**Impact (Low).** Installers that append data after their signature show as unsigned and may be blocked. A restart is needed.
 
 **ATT&CK:** T1553.002 Code Signing; T1027 Obfuscated Files or Information
 
-**Basis:** VERIFIED: MSRC CVE-2013-3900 FAQ (REG_DWORD; any non-zero value enables; revision 2.3 corrected REG_SZ); CISA KEV (added 2022-01-10)
+**Basis:** VERIFIED: MSRC CVE-2013-3900 (any value that is not zero enables; revision 2.3 names REG_DWORD, revision 2.4 any type of 1 to 4 bytes); Security Advisory 2915720 (restart); CISA KEV (added 2022-01-10)
 - https://msrc.microsoft.com/update-guide/vulnerability/CVE-2013-3900
 - https://www.cisa.gov/known-exploited-vulnerabilities-catalog
 - https://attack.mitre.org/techniques/T1553/002/
@@ -3629,13 +3926,32 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 - https://learn.microsoft.com/en-us/windows/win32/dlls/dynamic-link-library-search-order
 - https://attack.mitre.org/techniques/T1574/001/
 
+### EXEC-MSIXUNSIGNED - Unsigned app packages are refused unless asked for
+
+**Risk.** Windows 11 can install app packages without a signature for one user, so nothing says who made them.
+
+**What it does.** Makes Windows refuse app packages without a signature unless the installation asks for them.
+
+**Side effects (verified).** Apps from the Store and signed packages install as before. Developers add -AllowUnsigned when they install their own unsigned package.
+
+- https://learn.microsoft.com/en-us/windows/msix/package/unsigned-package
+
+**Impact (Low).** Developers who install their own unsigned packages have to ask for it in every installation.
+
+**ATT&CK:** T1553.002 Code Signing; T1204.002 Malicious File
+
+**Basis:** VERIFIED: AppxPackageManager.admx and .adml of Windows 11 26H2; Create an unsigned MSIX package (Microsoft Learn)
+- https://learn.microsoft.com/en-us/windows/msix/package/unsigned-package
+- https://attack.mitre.org/techniques/T1553/002/
+- https://attack.mitre.org/techniques/T1204/002/
+
 ### EXEC-WINGET - App Installer link installs and winget safety overrides blocked
 
 **Risk.** The ms-appinstaller link handler lets a web page start an MSIX install directly; several ransomware-linked groups used it in late 2023 to get past SmartScreen and download warnings. The winget overrides let a user skip installer hash validation and the malware scan of archives.
 
 **What it does.** Blocks installs started from ms-appinstaller web links, and stops users from switching off winget's installer hash check and its malware scan of archives.
 
-**Side effects (verified).** A website can no longer open App Installer straight from a link; users download the .msix or .appinstaller file and open it. Packages whose installer hash does not match the manifest fail in winget instead of offering an override.
+**Side effects (verified).** A website can no longer open App Installer straight from a link; users download the .msix or .appinstaller file and open it. Packages whose installer hash does not match the manifest fail in winget instead of offering an override, and "winget install --manifest" with a manifest file of your own no longer works.
 
 - https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-desktopappinstaller
 - https://msrc.microsoft.com/blog/2023/12/microsoft-addresses-app-installer-abuse
@@ -3759,7 +4075,7 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 - https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-applicationmanagement
 
-**Impact (Low).** No package that SmartScreen knows as safe is affected.
+**Impact (Low).** No package that SmartScreen knows as safe is affected. Microsoft lists the policy for Enterprise, Education and IoT Enterprise only.
 
 **ATT&CK:** T1204.002 Malicious File; T1553.005 Mark-of-the-Web Bypass
 
@@ -3809,11 +4125,11 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 ### EXEC-WSLLEGACY - Only WSL from the Microsoft Store runs, and only WSL 2
 
-**Risk.** WSL 1 runs Linux programs as Windows processes through a translation layer, which security tools see less well than the virtual machine of WSL 2. The WSL that is part of Windows reads none of the WSL policies, so it ignores the other locks.
+**Risk.** WSL 1 runs Linux programs as Windows processes through a translation layer, which security tools see less well than the virtual machine of WSL 2. The WSL that is part of Windows is the old one, without the updates of the Store version and without its other policies.
 
 **What it does.** Allows only WSL from the Microsoft Store to run, and only WSL 2 distributions.
 
-**Side effects (verified).** A distribution set to WSL 1 does not start until it is converted to WSL 2. The WSL that is part of Windows does not start. Applies to WSL from the Microsoft Store.
+**Side effects (verified).** A distribution set to WSL 1 does not start until it is converted to WSL 2. The WSL that is part of Windows does not start, so without WSL from the Microsoft Store no distribution starts at all.
 
 - https://learn.microsoft.com/en-us/windows/wsl/intune
 
@@ -3821,7 +4137,7 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 **ATT&CK:** T1202 Indirect Command Execution; T1564.006 Run Virtual Instance
 
-**Basis:** VERIFIED: Microsoft WSL ADMX and Intune settings for WSL (AllowWSL1 and AllowInboxWSL, DWORD 1 allowed, 0 disabled; Microsoft recommends Disabled; read by WSL from the Store only). INFERENCE: not configured is allowed, as WSL behaves without the policy
+**Basis:** VERIFIED: Microsoft WSL ADMX and Intune settings for WSL (AllowWSL1 and AllowInboxWSL, DWORD 1 allowed, 0 disabled; Microsoft recommends Disabled). INFERENCE: not configured is allowed, as WSL behaves without the policy; the WSL of Windows obeys AllowInboxWSL
 - https://learn.microsoft.com/en-us/windows/wsl/intune
 - https://github.com/microsoft/WSL/blob/master/intune/WSL.admx
 - https://attack.mitre.org/techniques/T1202/
@@ -3914,7 +4230,8 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 **ATT&CK:** T1204.002 Malicious File; T1553.002 Code Signing
 
-**Basis:** INFERENCE: the signature kind Windows records for a package (Store, System, Enterprise, Developer, None) and developer-mode registration as the signal; the reported abuse of signed packages offered outside the Store is described by Microsoft Threat Intelligence (December 2023), not read again for this version
+**Basis:** INFERENCE: the signature kind Windows records for a package (Store, System, Enterprise, Developer, None) and developer-mode registration as the signal; the reported abuse of signed packages offered outside the Store is described by Microsoft Threat Intelligence (December 2023), not read again for this version. VERIFIED (1.35.0): Signed packages offered outside the Store were abused: Several groups spread signed malicious MSIX packages through web pages
+- https://www.microsoft.com/en-us/security/blog/2023/12/28/financially-motivated-threat-actors-misusing-app-installer/
 - https://attack.mitre.org/techniques/T1204/002/
 - https://attack.mitre.org/techniques/T1553/002/
 
@@ -3932,7 +4249,7 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 **ATT&CK:** T1189 Drive-by Compromise; T1203 Exploitation for Client Execution
 
-**Basis:** VERIFIED: inetres.admx on Windows 10 22H2 (the policy writes only NotifyDisableIEOptions 0, 1 or 2); Disable Internet Explorer 11 (Windows 10 1909 and later, with Microsoft Edge); retirement FAQ (LTSC and LTSB editions keep the app); INFERENCE: CIS 18.10.34.1
+**Basis:** VERIFIED: inetres.admx on Windows 10 22H2 (the policy writes only NotifyDisableIEOptions 0, 1 or 2); Disable Internet Explorer 11 (the updates of each release; Microsoft Edge has to be installed); retirement FAQ (LTSC and LTSB editions keep the app); INFERENCE: CIS 18.10.34.1
 - https://learn.microsoft.com/en-us/deployedge/edge-ie-disable-ie11
 - https://learn.microsoft.com/en-us/lifecycle/faq/internet-explorer-microsoft-edge
 - https://www.cisecurity.org/benchmark/microsoft_windows_desktop
@@ -3978,7 +4295,7 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 | LOG-SIZESEC | Medium | Security event log at least 192 MB | T1685.005 | Maximum size >= 196,608 KB | 20,480 KB | Low | Essential, Strict |
 | LOG-SIZESYS | Low | System and Application logs at least 32 MB | T1685.005 | Maximum size >= 32,768 KB | 20,480 KB | Low | Essential, Strict |
 | LOG-SIZEPS | Low | PowerShell Operational log at least 64 MB | T1059.001, T1685.005 | Maximum size >= 65,536 KB | 15,360 KB | Low | Strict |
-| LOG-SIZEWMI | Low | WMI-Activity Operational log at least 16 MB | T1546.003, T1685.005 | Maximum size >= 16,384 KB | 1,024 KB | Low | Strict |
+| LOG-SIZEWMI | Low | WMI-Activity Operational log at least 16 MB | T1546.003, T1685.005 | Maximum size >= 16,384 KB | 1,028 KB | Low | Strict |
 | LOG-SYSMON | Info | Sysmon telemetry present | T1059, T1055 | Sysmon installed with a maintained config | Not installed | None |  |
 | LOG-MININT | Critical | MiniNt key absent (event logging not suppressed) | T1685.001 | Key absent | Absent | None |  |
 | LOG-AUTOLOGGER | High | Event Log and Defender autologger sessions enabled | T1685.001 | Start = 1 for EventLog-Application, EventLog-System, EventLog-Security, DefenderApiLogger and DefenderAuditLogger | 1 | None | Essential, Strict |
@@ -4078,7 +4395,7 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 **ATT&CK:** T1110 Brute Force; T1078 Valid Accounts
 
-**Basis:** VERIFIED: subcategory GUIDs per MS-GPAC and Ntsecapi auditing constants; levels follow CIS/MS baseline
+**Basis:** VERIFIED: subcategory GUIDs per MS-GPAC and Ntsecapi auditing constants; levels follow CIS and, where it has the subcategory, the Microsoft baseline (Sensitive Privilege Use: CIS; the baseline 25H2 has Success alone)
 - https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-gpac/77878370-0712-47cd-997d-b07053429f6d
 - https://learn.microsoft.com/en-us/windows/win32/secauthz/auditing-constants
 - https://attack.mitre.org/techniques/T1110/
@@ -4096,7 +4413,7 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 **ATT&CK:** T1136.001 Local Account; T1098 Account Manipulation
 
-**Basis:** VERIFIED: subcategory GUIDs per MS-GPAC and Ntsecapi auditing constants; levels follow CIS/MS baseline
+**Basis:** VERIFIED: subcategory GUIDs per MS-GPAC and Ntsecapi auditing constants; levels follow CIS and, where it has the subcategory, the Microsoft baseline (Sensitive Privilege Use: CIS; the baseline 25H2 has Success alone)
 - https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-gpac/77878370-0712-47cd-997d-b07053429f6d
 - https://learn.microsoft.com/en-us/windows/win32/secauthz/auditing-constants
 - https://attack.mitre.org/techniques/T1136/001/
@@ -4108,7 +4425,7 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 **What it does.** Audits process creation (4688) and Plug and Play device connections (6416).
 
-**Side effects (verified).** Microsoft rates process creation volume as low to medium depending on use; build machines and script-heavy systems produce much more.
+**Side effects (verified).** Microsoft rates the volume of process creation as medium to high, depending on how many programs start; build machines and script-heavy systems produce most.
 
 - https://learn.microsoft.com/en-us/windows-server/identity/ad-ds/manage/component-updates/command-line-process-auditing
 
@@ -4116,7 +4433,7 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 **ATT&CK:** T1059 Command and Scripting Interpreter; T1200 Hardware Additions
 
-**Basis:** VERIFIED: subcategory GUIDs per MS-GPAC and Ntsecapi auditing constants; levels follow CIS/MS baseline
+**Basis:** VERIFIED: subcategory GUIDs per MS-GPAC and Ntsecapi auditing constants; levels follow CIS and, where it has the subcategory, the Microsoft baseline (Sensitive Privilege Use: CIS; the baseline 25H2 has Success alone)
 - https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-gpac/77878370-0712-47cd-997d-b07053429f6d
 - https://learn.microsoft.com/en-us/windows/win32/secauthz/auditing-constants
 - https://attack.mitre.org/techniques/T1059/
@@ -4124,7 +4441,7 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 ### LOG-AUD-LOGON - Audit: logon, logoff, lockout and special logons
 
-**Risk.** Logon events (4624/4625/4672/4740) are required to trace lateral movement and brute force.
+**Risk.** Logon events (4624, 4625, 4672) are required to trace lateral movement and brute force. The lockout itself (4740) is written by LOG-AUD-ACCTMGMT.
 
 **What it does.** Audits logon, logoff, account lockout, special logons, group membership and other logon events.
 
@@ -4134,7 +4451,7 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 **ATT&CK:** T1078 Valid Accounts; T1110 Brute Force; T1021 Remote Services
 
-**Basis:** VERIFIED: subcategory GUIDs per MS-GPAC and Ntsecapi auditing constants; levels follow CIS/MS baseline
+**Basis:** VERIFIED: subcategory GUIDs per MS-GPAC and Ntsecapi auditing constants; levels follow CIS and, where it has the subcategory, the Microsoft baseline (Sensitive Privilege Use: CIS; the baseline 25H2 has Success alone)
 - https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-gpac/77878370-0712-47cd-997d-b07053429f6d
 - https://learn.microsoft.com/en-us/windows/win32/secauthz/auditing-constants
 - https://attack.mitre.org/techniques/T1078/
@@ -4155,7 +4472,7 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 **ATT&CK:** T1052 Exfiltration Over Physical Medium; T1039 Data from Network Shared Drive; T1053.005 Scheduled Task
 
-**Basis:** VERIFIED: subcategory GUIDs per MS-GPAC and Ntsecapi auditing constants; levels follow CIS/MS baseline
+**Basis:** VERIFIED: subcategory GUIDs per MS-GPAC and Ntsecapi auditing constants; levels follow CIS and, where it has the subcategory, the Microsoft baseline (Sensitive Privilege Use: CIS; the baseline 25H2 has Success alone)
 - https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-gpac/77878370-0712-47cd-997d-b07053429f6d
 - https://learn.microsoft.com/en-us/windows/win32/secauthz/auditing-constants
 - https://attack.mitre.org/techniques/T1052/
@@ -4168,7 +4485,7 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 **What it does.** Audits changes to audit, authentication, authorization (user rights) and firewall rule policy.
 
-**Side effects (verified).** Mostly low volume. Machines whose software adds or removes firewall rules log more, and on Windows 10 event 4703 (a user right adjusted) can be very frequent where management agents such as Configuration Manager run.
+**Side effects (verified).** Medium volume, and high where programs adjust privileges all the time: event 4703 can flood the log on Windows 10 and 11 where management agents such as Configuration Manager run, and Microsoft then advises against auditing Authorization Policy Change. Software that adds or removes firewall rules logs more too.
 
 - https://learn.microsoft.com/en-us/previous-versions/windows/it-pro/windows-10/security/threat-protection/auditing/audit-authorization-policy-change
 
@@ -4176,7 +4493,7 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 **ATT&CK:** T1685.001 Disable or Modify Windows Event Log; T1686.003 Windows Host Firewall
 
-**Basis:** VERIFIED: subcategory GUIDs per MS-GPAC and Ntsecapi auditing constants; levels follow CIS/MS baseline
+**Basis:** VERIFIED: subcategory GUIDs per MS-GPAC and Ntsecapi auditing constants; levels follow CIS and, where it has the subcategory, the Microsoft baseline (Sensitive Privilege Use: CIS; the baseline 25H2 has Success alone)
 - https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-gpac/77878370-0712-47cd-997d-b07053429f6d
 - https://learn.microsoft.com/en-us/windows/win32/secauthz/auditing-constants
 - https://attack.mitre.org/techniques/T1685/001/
@@ -4188,13 +4505,13 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 **What it does.** Audits use of sensitive privileges (events 4673 and 4674).
 
-**Side effects (inferred).** Can be noisy because some apps exercise privileges constantly, so the Security log may roll over sooner.
+**Side effects (inferred).** Microsoft rates the volume as high: some apps exercise privileges constantly, so the Security log may roll over sooner.
 
 **Impact (Low).** Increases Security log volume. Size the Security log accordingly.
 
 **ATT&CK:** T1134 Access Token Manipulation
 
-**Basis:** VERIFIED: subcategory GUIDs per MS-GPAC and Ntsecapi auditing constants; levels follow CIS/MS baseline
+**Basis:** VERIFIED: subcategory GUIDs per MS-GPAC and Ntsecapi auditing constants; levels follow CIS and, where it has the subcategory, the Microsoft baseline (Sensitive Privilege Use: CIS; the baseline 25H2 has Success alone)
 - https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-gpac/77878370-0712-47cd-997d-b07053429f6d
 - https://learn.microsoft.com/en-us/windows/win32/secauthz/auditing-constants
 - https://attack.mitre.org/techniques/T1134/
@@ -4205,13 +4522,13 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 **What it does.** Audits system integrity, security state changes, security system extensions and other system events.
 
-**Side effects (inferred).** Low volume; adds events such as code integrity failures and new security packages or services.
+**Side effects (inferred).** Low volume. It adds events for new services and security packages, and for the IPsec driver (more where IPsec is used); integrity failures are recorded by default already.
 
 **Impact (Low).** Increases Security log volume. Size the Security log accordingly.
 
 **ATT&CK:** T1543.003 Windows Service; T1547.002 Authentication Package; T1685.005 Clear Windows Event Logs
 
-**Basis:** VERIFIED: subcategory GUIDs per MS-GPAC and Ntsecapi auditing constants; levels follow CIS/MS baseline
+**Basis:** VERIFIED: subcategory GUIDs per MS-GPAC and Ntsecapi auditing constants; levels follow CIS and, where it has the subcategory, the Microsoft baseline (Sensitive Privilege Use: CIS; the baseline 25H2 has Success alone)
 - https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-gpac/77878370-0712-47cd-997d-b07053429f6d
 - https://learn.microsoft.com/en-us/windows/win32/secauthz/auditing-constants
 - https://attack.mitre.org/techniques/T1543/003/
@@ -4230,7 +4547,8 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 **ATT&CK:** T1685.005 Clear Windows Event Logs
 
-**Basis:** INFERENCE: CIS event log size recommendations
+**Basis:** INFERENCE: CIS event log size recommendations. VERIFIED (1.35.0): The Microsoft security baseline (25H2) sets exactly 196608 KB
+- https://learn.microsoft.com/en-us/intune/device-security/security-baselines/ref-windows-mdm-settings
 - https://attack.mitre.org/techniques/T1685/005/
 
 ### LOG-SIZESYS - System and Application logs at least 32 MB
@@ -4245,7 +4563,8 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 **ATT&CK:** T1685.005 Clear Windows Event Logs
 
-**Basis:** INFERENCE: CIS event log size recommendations
+**Basis:** INFERENCE: CIS event log size recommendations. VERIFIED (1.35.0): Microsoft baseline: 32768 KB for Application and System
+- https://learn.microsoft.com/en-us/intune/device-security/security-baselines/ref-windows-mdm-settings
 - https://attack.mitre.org/techniques/T1685/005/
 
 ### LOG-SIZEPS - PowerShell Operational log at least 64 MB
@@ -4270,13 +4589,13 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 **What it does.** Sets the WMI-Activity Operational log to at least 16 MB.
 
-**Side effects (inferred).** The log keeps WMI subscription events (5861) for weeks rather than about a day, and uses up to 16 MB of disk.
+**Side effects (inferred).** The log keeps WMI subscription events (5861) for about two weeks rather than a day (an estimate from the test PC), and uses up to 16 MB of disk.
 
 **Impact (Low).** Uses more disk.
 
 **ATT&CK:** T1546.003 Windows Management Instrumentation Event Subscription; T1685.005 Clear Windows Event Logs
 
-**Basis:** INFERENCE: measured on the Windows 11 test PC (1 MB, 1,310 records, about one day); event 5861 per Microsoft WMI tracing; LOG-CHANNELS keeps the log on
+**Basis:** INFERENCE: measured on the Windows 11 test PC (1 MB, 1,310 records, about one day); event 5861 per the event definitions of the provider Microsoft-Windows-WMI-Activity in Windows; LOG-CHANNELS keeps the log on
 - https://learn.microsoft.com/en-us/windows/win32/wmisdk/tracing-wmi-activity
 - https://attack.mitre.org/techniques/T1546/003/
 - https://attack.mitre.org/techniques/T1685/005/
@@ -4289,7 +4608,7 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 **Side effects (inferred).** Informational. Installing Sysmon adds a driver and an event volume that depends on its configuration.
 
-**Impact (None).** Informational. Windows 11 24H2 and later have Sysmon as an optional feature, off by default (Enable-WindowsOptionalFeature -Online -FeatureName Sysmon, then sysmon -i). Remove the download from Sysinternals first: the two do not run beside each other.
+**Impact (None).** Informational. Windows 11 has Sysmon as an optional feature from the update of February 24, 2026 on (KB5077241, 26100.7922 and 26200.7922), off by default (Enable-WindowsOptionalFeature -Online -FeatureName Sysmon, then sysmon -i). Remove the download from Sysinternals first: the two do not run beside each other.
 
 **ATT&CK:** T1059 Command and Scripting Interpreter; T1055 Process Injection
 
@@ -4311,7 +4630,7 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 **ATT&CK:** T1685.001 Disable or Modify Windows Event Log
 
-**Basis:** VERIFIED: MITRE ATT&CK T1685.001 and CAR-2022-03-001 (MiniNt key creation disables event logging after a reboot)
+**Basis:** INFERENCE: MITRE ATT&CK T1685.001 and CAR-2022-03-001 (MiniNt key creation disables event logging after a reboot); wevtsvc.dll of Windows 11 26H2 names the key
 - https://car.mitre.org/analytics/CAR-2022-03-001
 - https://attack.mitre.org/techniques/T1685/001/
 
@@ -4327,7 +4646,8 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 **ATT&CK:** T1685.001 Disable or Modify Windows Event Log
 
-**Basis:** VERIFIED: MITRE ATT&CK T1685.001 (autologger Start value); INFERENCE: default value 1 (read on Windows 10 22H2 and Windows 11 24H2); the Defender sessions after the SigmaHQ rule on disabled autologger sessions, a missing Defender session reads as Info
+**Basis:** VERIFIED: MITRE ATT&CK T1685.001 (autologger Start value); INFERENCE: default value 1 (read on Windows 10 22H2 and Windows 11 24H2); the Defender sessions after the SigmaHQ rule on disabled autologger sessions, a missing Defender session reads as Info. VERIFIED (1.35.0): Start 1 = session starts at next restart, 0 = not: As stated
+- https://learn.microsoft.com/en-us/windows/win32/etw/configuring-and-starting-an-autologger-session
 - https://attack.mitre.org/techniques/T1685/001/
 
 ### LOG-PS7SBL - PowerShell 7 script block logging on
@@ -4428,9 +4748,9 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 ### LOG-USBDEVICES - Device connection log (DriverFrameworks-UserMode) on
 
-**Risk.** USB drives and other devices are a way in and a way out. The DriverFrameworks-UserMode operational log records when such a device was connected, which the System log alone does not show for every device.
+**Risk.** USB drives and other devices are a way in and a way out. The DriverFrameworks-UserMode operational log records devices whose driver runs in user mode, which the System log does not show for every device. It does not cover every device: event 6416 (LOG-AUD-TRACKING) does.
 
-**What it does.** Turns on the DriverFrameworks-UserMode operational log, which records USB and other devices being connected.
+**What it does.** Turns on the DriverFrameworks-UserMode operational log, which records devices whose driver runs in user mode being connected.
 
 **Side effects (inferred).** Nothing visible changes: a small log fills as devices are connected and removed.
 
@@ -4454,11 +4774,11 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 **What it does.** Turns on the PrintService operational log, which records printer drivers and printers being added and every print job.
 
-**Side effects (inferred).** Nothing visible changes. The log holds the names of printed documents and of the users who printed them.
+**Side effects (inferred).** Nothing visible changes. The log holds who printed when and on which printer, and the names of the documents only where the policy "Allow job name in event logs" is on.
 
 - https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/wevtutil
 
-**Impact (Low).** A small log (default 1 MB). It records the name of every printed document and who printed it.
+**Impact (Low).** A small log (default 1 MB). It records who printed, when and on which printer. The name of the document is left out unless the policy "Allow job name in event logs" is on. Every signed-in user can read it.
 
 **Quick toggle:** Print service log on
 
@@ -4471,7 +4791,7 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 ### LOG-AUD-WFP - Audit: blocked network connections (Filtering Platform Connection)
 
-**Risk.** Failure events of Filtering Platform Connection (5157, 5031) record every connection the firewall blocked, with the program and both addresses, which shows scans and blocked command-and-control traffic.
+**Risk.** Failure events of Filtering Platform Connection record a connection that the firewall blocked with the program and both addresses (5157), and a program that was kept from accepting connections (5031), which shows blocked command-and-control traffic.
 
 **What it does.** Audits connections that the Windows Filtering Platform blocked (Filtering Platform Connection, Failure).
 
@@ -4513,7 +4833,7 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 | ID | Severity | Check | ATT&CK | Recommended | Windows default | Impact | Profiles |
 |---|---|---|---|---|---|---|---|
-| PLAT-SECUREBOOT | High | UEFI Secure Boot enabled | T1542.003, T1542.001 | Secure Boot on | On for Windows 11-certified hardware | None |  |
+| PLAT-SECUREBOOT | High | UEFI Secure Boot enabled | T1542.003, T1542.001 | Secure Boot on | Windows 11 requires a PC that is capable of it; whether it is on is the choice of the maker | None |  |
 | PLAT-TPM | Medium | TPM present and ready | T1542 | TPM 2.0 enabled and activated | Required by Windows 11 | None |  |
 | PLAT-VBS | Medium | Virtualization-based security running | T1003.001, T1068 | VirtualizationBasedSecurityStatus = 2 (running) | Running on many new Windows 11 devices | None |  |
 | PLAT-HVCI | High | Memory integrity (HVCI) enabled | T1068, T1014, T1543.003 | HypervisorEnforcedCodeIntegrity Enabled = 1 and running | On for many new Windows 11 installs on capable hardware | Medium | Strict |
@@ -4522,14 +4842,14 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 | PLAT-SAC | Info | Smart App Control state | T1204.002 | On (1) where usable | Evaluation on clean installs | None |  |
 | PLAT-BCD | Critical | Boot configuration not weakened (signing, debug, recovery) | T1553.006, T1014, T1542, T1490 | testsigning/nointegritychecks/debug not set; recovery enabled; boot status policy not IgnoreAllFailures | Not set / recovery enabled | None |  |
 | PLAT-MITIGATIONS | High | System-wide exploit mitigations not disabled | T1211, T1068 | No system mitigation set to OFF | NOTSET/ON | None |  |
-| PLAT-SEHOP | Low | SEHOP enabled | T1211 | DisableExceptionChainValidation = 0 | On | Low | Essential, Strict, Baseline |
+| PLAT-SEHOP | Low | SEHOP enabled | T1211 | DisableExceptionChainValidation = 0 | Not set: on for 64-bit programs only | Low | Essential, Strict, Baseline |
 | PLAT-APPCONTROL | Info | Application control (App Control for Business / AppLocker) | T1204.002, T1218 | An enforced App Control or AppLocker policy | None | None |  |
 | PLAT-SBCERT | High | Secure Boot trusts the 2023 Microsoft certificates | T1542.003 | UEFICA2023Status = Updated, and UEFICA2023Error absent or 0 | Rolled out by Windows Update in phases; some devices need an OEM firmware update first | None |  |
 | PLAT-SBOPTOUT | Medium | Windows is not kept from updating the Secure Boot certificates | T1542.003 | HighConfidenceOptOut absent or 0 | Not set: in the automatic rollout | Medium | Strict |
 | PLAT-REFSREMOVABLE | Low | ReFS volumes on removable disks are not mounted | T1091 | RefsRemovableDeviceMountPolicy = 2 (block) | Not set: 1, audit only; Microsoft announced blocking as the default for January 2027 | Low | Strict |
 | PLAT-DMA | Medium | Kernel DMA Protection blocks incompatible external devices | T1200 | DeviceEnumerationPolicy = 0 (block all incompatible devices) | 1: incompatible devices start only after sign-in or unlock | Medium | Strict, Baseline |
-| PLAT-SPECEXEC | High | Spectre/Meltdown kernel mitigations not disabled | T1212, T1068 | FeatureSettingsOverride bits 0 and 1 clear (or the values absent) | Absent: mitigations on for client Windows | None |  |
-| PLAT-CLFS | Medium | Common log files are checked before Windows reads them | T1068 | ClfsAuthenticationChecking absent or 1 | Not set: the setting of the PC, on by default | Low | Essential, Strict |
+| PLAT-SPECEXEC | High | Spectre/Meltdown kernel mitigations not disabled | T1212, T1068 | FeatureSettingsOverride bits 0 and 1 clear (or the values absent) | Absent: the default mitigations; some more need a value (KB4073119) | None |  |
+| PLAT-CLFS | Medium | Common log files are checked before Windows reads them | T1068 | ClfsAuthenticationChecking absent or 1, and the driver enforces or learns (Mode 0 or 1) | Not set: the setting of the PC, which starts by learning; Windows can turn it off | Low | Essential, Strict |
 | PLAT-WINRETRUST | Medium | BitLocker does not open the drive for the recovery environment | T1006, T1200 | DisableWinRETrust = 1 | Not set: the recovery environment is trusted | High |  |
 | PLAT-SECSVC | Medium | Configured VBS security services are running | T1068, T1014, T1542 | Every service from 3 to 7 in SecurityServicesConfigured is also in SecurityServicesRunning (Credential Guard and memory integrity have checks of their own) | None configured on most PCs | None |  |
 | PLAT-BLPIN | Medium | BitLocker asks for a PIN before Windows starts (TPM+PIN) | T1006, T1200 | OS drive has a TPM And PIN (or TPM And PIN And Startup Key) protector | TPM only | None |  |
@@ -4564,7 +4884,9 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 **ATT&CK:** T1542 Pre-OS Boot
 
-**Basis:** INFERENCE: Win32_Tpm (root\CIMV2\Security\MicrosoftTpm)
+**Basis:** INFERENCE: Win32_Tpm (root\CIMV2\Security\MicrosoftTpm). VERIFIED (1.35.0): TPM 2.0 required by Windows 11: TPM version 2.0; Clearing loses keys: keys and the data they protect are lost (virtual smart card, sign-in PIN)
+- https://learn.microsoft.com/en-us/windows/whats-new/windows-11-requirements
+- https://learn.microsoft.com/en-us/windows/security/hardware-security/tpm/initialize-and-configure-ownership-of-the-tpm
 - https://attack.mitre.org/techniques/T1542/
 
 ### PLAT-VBS - Virtualization-based security running
@@ -4679,8 +5001,9 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 **ATT&CK:** T1553.006 Code Signing Policy Modification; T1014 Rootkit; T1542 Pre-OS Boot; T1490 Inhibit System Recovery
 
-**Basis:** VERIFIED: ATT&CK T1490 lists bcdedit recoveryenabled no / bootstatuspolicy ignoreallfailures; INFERENCE: element names are not localized, Yes/No values are
+**Basis:** VERIFIED: ATT&CK T1490 lists bcdedit recoveryenabled no / bootstatuspolicy ignoreallfailures; INFERENCE: element names are not localized, Yes/No values are. VERIFIED (1.35.0): testsigning, nointegritychecks, bootstatuspolicy values: defaults off; nointegritychecks cannot be set with Secure Boot on
 - https://attack.mitre.org/techniques/T1490/
+- https://learn.microsoft.com/en-us/windows-hardware/drivers/devtest/bcdedit--set
 - https://attack.mitre.org/techniques/T1553/006/
 - https://attack.mitre.org/techniques/T1014/
 - https://attack.mitre.org/techniques/T1542/
@@ -4711,11 +5034,12 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 **Side effects (inferred).** Very old 32-bit apps that misuse exception handlers can crash; a restart is needed.
 
-**Impact (Low).** Restart required.
+**Impact (Low).** Very old 32-bit programs that change the exception chain themselves can stop working. Restart required.
 
 **ATT&CK:** T1211 Exploitation for Stealth
 
-**Basis:** INFERENCE: MS Security Guide SEHOP setting
+**Basis:** VERIFIED: Microsoft security baselines (Enable Structured Exception Handling Overwrite Protection, up to 26H2) and Override process mitigation options (on by default for 64-bit programs); INFERENCE: which programs break
+- https://learn.microsoft.com/en-us/intune/device-security/security-baselines/ref-windows-mdm-settings
 - https://learn.microsoft.com/en-us/defender-endpoint/exploit-protection-reference
 - https://attack.mitre.org/techniques/T1211/
 
@@ -4731,8 +5055,9 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 **ATT&CK:** T1204.002 Malicious File; T1218 System Binary Proxy Execution
 
-**Basis:** INFERENCE: CiTool policy listing and AppLocker effective policy
+**Basis:** INFERENCE: CiTool policy listing and AppLocker effective policy. VERIFIED (1.35.0): since KB5024351 AppLocker rules are enforced on every edition (Windows 10 2004+, Windows 11)
 - https://www.cyber.gov.au/publication/hardening-microsoft-windows-11-workstations
+- https://learn.microsoft.com/en-us/windows/security/application-security/application-control/app-control-for-business/applocker/requirements-to-use-applocker
 - https://attack.mitre.org/techniques/T1204/002/
 - https://attack.mitre.org/techniques/T1218/
 
@@ -4742,7 +5067,7 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 **What it does.** Checks that Secure Boot trusts Microsoft's 2023 certificates, which replace the 2011 ones that expired during 2026.
 
-**Side effects (inferred).** Read-only. The update comes through Windows Update and firmware; some devices need a firmware update first, and boot media signed only with the old certificate may stop booting later.
+**Side effects (inferred).** Read-only. The update comes through Windows Update and firmware; some devices need a firmware update first, and new Windows installation media do not start on a PC that knows only the certificates of 2011. The change of the boot loader can ask for the BitLocker recovery key, so keep it at hand.
 
 **Impact (None).** Read-only. Install the latest cumulative update and OEM firmware. IT-managed devices can start the update with the AvailableUpdates value described in KB5068202.
 
@@ -4817,7 +5142,7 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 **Side effects (inferred).** Read-only. Re-enabling the mitigations can cost some CPU performance on older processors.
 
-**Impact (None).** Read-only. Delete FeatureSettingsOverride and FeatureSettingsOverrideMask (or set the override to 0 with mask 3) and restart.
+**Impact (None).** Read-only. Clear bits 0 and 1 of FeatureSettingsOverride (subtract 1, 2 or 3), keep its other bits, which turn protections on, and restart. Where the value is 1, 2 or 3, delete it and FeatureSettingsOverrideMask.
 
 **ATT&CK:** T1212 Exploitation for Credential Access; T1068 Exploitation for Privilege Escalation
 
@@ -4847,7 +5172,7 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 ### PLAT-WINRETRUST - BitLocker does not open the drive for the recovery environment
 
-**Risk.** With a TPM-only protector the Windows recovery environment opens the encrypted drive without the recovery key. A person with the PC in hand can use a flaw in that environment to reach the files, as CVE-2026-45585 showed in 2026. DisableWinRETrust = 1 makes every such access ask for the recovery key.
+**Risk.** With a TPM-only protector the Windows recovery environment opens the encrypted drive without the recovery key. A person with the PC in hand can use a flaw in that environment to reach the files, as CVE-2026-45585 showed on Windows 11 24H2 to 26H1 until the updates of June 2026. DisableWinRETrust = 1 makes every such access ask for the recovery key.
 
 **What it does.** Makes the Windows recovery environment ask for the BitLocker recovery key before it can open the Windows drive.
 
@@ -4886,7 +5211,7 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 ### PLAT-BLPIN - BitLocker asks for a PIN before Windows starts (TPM+PIN)
 
-**Risk.** With a TPM-only protector the disk unlocks by itself at power-on, so a stolen laptop is exposed to DMA, bus sniffing and memory attacks against a running or sleeping system. A startup PIN keeps the key locked until the user types it. It also holds against the way through the recovery environment that was made public in 2026 (CVE-2026-45585), which opened TPM-only drives.
+**Risk.** With a TPM-only protector the disk unlocks by itself at power-on, so a stolen laptop is exposed to DMA, bus sniffing and memory attacks against a running or sleeping system. A startup PIN keeps the key locked until the user types it. It also holds against the way through the recovery environment that was made public in 2026 (CVE-2026-45585), which opened TPM-only drives of Windows 11 24H2 to 26H1 until the updates of June 2026.
 
 **What it does.** Checks that the OS drive has a BitLocker protector that needs a startup PIN together with the TPM.
 
@@ -4932,7 +5257,7 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 |---|---|---|---|---|---|---|---|
 | DATA-BITLOCKER | High | OS drive encrypted with BitLocker / Device Encryption | T1005, T1003 | Protection on, XTS-AES | Device encryption on for many new Windows 11 devices | None |  |
 | DATA-DEVENC | Low | Automatic device encryption not switched off | T1005 | PreventDeviceEncryption not set to 1 | Not set: Windows encrypts devices that qualify | None |  |
-| DATA-RECALL | Medium | Recall snapshots disabled (Copilot+ PCs) | T1113, T1005 | AllowRecallEnablement = 0; DisableAIDataAnalysis = 1 | Available on Copilot+ PCs, off until the user opts in | Medium | Strict |
+| DATA-RECALL | Medium | Recall snapshots disabled (Copilot+ PCs) | T1113, T1005 | AllowRecallEnablement = 0; DisableAIDataAnalysis = 1 | Available on Copilot+ PCs, off until the user opts in; removed by default on managed PCs | Medium | Strict |
 | DATA-BLPINEXCEPT | Medium | Devices cannot opt out of the BitLocker startup PIN | T1005, T1200 | OSEnablePreBootPinExceptionOnDECapableDevice absent or 0 | Not set | Low | Essential, Strict |
 | DATA-RECALLEXPORT | Low | Recall snapshots cannot be exported | T1113, T1005 | AllowRecallExport absent or 0 | Not allowed (0) | Low | Essential, Strict |
 | DATA-CLIPSYNC | Low | Clipboard sync across devices off | T1115 | AllowCrossDeviceClipboard = 0 | Allowed (users opt in under Settings > System > Clipboard) | Low | Strict |
@@ -4978,9 +5303,9 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 **What it does.** Turns off Recall snapshots on Copilot+ PCs and removes the feature.
 
-**Side effects (inferred).** Recall's searchable timeline of past screens is gone; enabling it again needs the policy reversed and the optional feature reinstalled.
+**Side effects (inferred).** After a restart, Recall and its searchable timeline of past screens are gone, with every snapshot saved so far: undoing the change does not bring them back. Enabling it again needs the policy reversed and the optional feature reinstalled.
 
-**Impact (Medium).** Removes the Recall component; enabling it again needs the policy reversed and the feature re-added.
+**Impact (Medium).** Removes the Recall component and deletes the snapshots saved so far, which undoing the change does not bring back; enabling it again needs the policy reversed and the feature re-added.
 
 **ATT&CK:** T1113 Screen Capture; T1005 Data from Local System
 
@@ -4998,14 +5323,14 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 **Side effects (verified).** Where the BitLocker policy requires a startup PIN, devices that qualified for the exception ask for it at startup again. Where no PIN is required, nothing changes.
 
-- https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-bitlocker
+- https://learn.microsoft.com/en-us/windows/client-management/mdm/bitlocker-csp
 
 **Impact (Low).** Devices that qualify keep asking for the startup PIN that the BitLocker policy requires.
 
 **ATT&CK:** T1005 Data from Local System; T1200 Hardware Additions
 
-**Basis:** VERIFIED: Policy CSP BitLocker (OSEnablePreBootPinExceptionOnDECapableDevice; overrides the "Require startup PIN with TPM" options; Windows 11 21H2 and later, Pro, Enterprise, Education); VERIFIED: the Group Policy template VolumeEncryption.admx of Windows 10 22H2, supportedOn "At least Windows Server 2016, Windows 10 Version 1703" (read 2026-12-12)
-- https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-bitlocker
+**Basis:** VERIFIED: BitLocker CSP (SystemDrivesEnablePreBootPinExceptionOnDECapableDevice; overrides the "Require startup PIN with TPM" options; Windows 11 21H2 and later, Pro, Enterprise, Education); VERIFIED: the Group Policy template VolumeEncryption.admx of Windows 10 22H2, supportedOn "At least Windows Server 2016, Windows 10 Version 1703" (read 2026-12-12)
+- https://learn.microsoft.com/en-us/windows/client-management/mdm/bitlocker-csp
 - https://attack.mitre.org/techniques/T1005/
 - https://attack.mitre.org/techniques/T1200/
 
@@ -5056,7 +5381,7 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 | SVC-FIREWALL | Critical | Windows Defender Firewall and BFE services running | T1686.003 | mpssvc and BFE Automatic and Running | Automatic, Running | None |  |
 | SVC-EVENTLOG | Critical | Windows Event Log service running | T1685.001, T1685.005 | EventLog Automatic and Running | Automatic, Running | None |  |
 | SVC-WSC | High | Security Center and Security Health services running | T1685 | wscsvc and SecurityHealthService running | Running | None |  |
-| SVC-WU | High | Windows Update service not disabled | T1685 | wuauserv start type not Disabled | Manual (trigger start) | Low | Essential, Strict |
+| SVC-WU | High | Windows Update service not disabled | T1685 | wuauserv, UsoSvc and WaaSMedicSvc not Disabled | Manual (trigger start); UsoSvc starts with Windows | Low | Essential, Strict |
 | SVC-SENSE | High | Defender for Endpoint sensor running (if onboarded) | T1685 | Sense Running | Present and stopped until the PC is onboarded | None |  |
 | SVC-GPREAPPLY | Low | Group Policy reapplies registry policies even when unchanged | T1112 | NoGPOListChanges = 0 (process even if the Group Policy objects have not changed), NoBackgroundPolicy = 0 (apply during background processing) | Not configured: registry policy is applied in the background, but only when a GPO changed | Low |  |
 
@@ -5072,7 +5397,8 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 **ATT&CK:** T1685 Disable or Modify Tools
 
-**Basis:** INFERENCE: Defender service names
+**Basis:** INFERENCE: Defender service names. VERIFIED (1.35.0): Automatic; protected: Automatic, do not disable; protection level "antimalware light"
+- https://learn.microsoft.com/en-us/windows/iot/iot-enterprise/optimize/services
 - https://attack.mitre.org/techniques/T1685/
 
 ### SVC-FIREWALL - Windows Defender Firewall and BFE services running
@@ -5083,7 +5409,7 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 **Side effects (inferred).** Read-only. When the Base Filtering Engine is stopped, IPsec and many network features stop with it.
 
-**Impact (None).** Protected services: reported only.
+**Impact (None).** Read-only: Windows does not let administrators stop or change these services. To turn the firewall off for a test, turn off its profiles.
 
 **ATT&CK:** T1686.003 Windows Host Firewall
 
@@ -5099,11 +5425,12 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 **Side effects (inferred).** Read-only. While it is stopped nothing is logged, including Security events.
 
-**Impact (None).** Protected service: reported only.
+**Impact (None).** Read-only. An administrator, or malware running as one, can stop and disable this service. If it is off, find out who did it before you set it back to Automatic.
 
 **ATT&CK:** T1685.001 Disable or Modify Windows Event Log; T1685.005 Clear Windows Event Logs
 
-**Basis:** INFERENCE: service name
+**Basis:** INFERENCE: service name. VERIFIED (1.35.0): Automatic, Running: Automatic, do not disable
+- https://learn.microsoft.com/en-us/windows/iot/iot-enterprise/optimize/services
 - https://attack.mitre.org/techniques/T1685/001/
 - https://attack.mitre.org/techniques/T1685/005/
 
@@ -5119,14 +5446,15 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 **ATT&CK:** T1685 Disable or Modify Tools
 
-**Basis:** INFERENCE: service names
+**Basis:** INFERENCE: service names. VERIFIED (1.35.0): wscsvc and SecurityHealthService are needed: do not disable; both have the level "Windows light"
+- https://learn.microsoft.com/en-us/defender-endpoint/microsoft-defender-antivirus-compatibility
 - https://attack.mitre.org/techniques/T1685/
 
 ### SVC-WU - Windows Update service not disabled
 
 **Risk.** Disabling wuauserv is a common "tuning" and malware tactic that silently stops patching.
 
-**What it does.** Sets the Windows Update service back to manual start when it was disabled.
+**What it does.** Sets the services that scan for, install and repair Windows updates back to their normal start when they were disabled.
 
 **Side effects (inferred).** Updates install again, including restarts outside active hours; a debloat tool that disabled the service may disable it again.
 
@@ -5134,7 +5462,8 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 **ATT&CK:** T1685 Disable or Modify Tools
 
-**Basis:** INFERENCE: service name
+**Basis:** VERIFIED: Services to optimize (UsoSvc and WaaSMedicSvc: do not disable; stopping UsoSvc prevents download and install)
+- https://learn.microsoft.com/en-us/windows/iot/iot-enterprise/optimize/services
 - https://attack.mitre.org/techniques/T1685/
 
 ### SVC-SENSE - Defender for Endpoint sensor running (if onboarded)
@@ -5160,13 +5489,13 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 **What it does.** Makes Group Policy rewrite its registry settings at every background refresh, even when no GPO changed.
 
-**Side effects (inferred).** Each background refresh takes a little longer, and a local change to a setting that Group Policy manages is undone at the next refresh (about every 90 minutes), so a temporary local exception has to be made in the GPO instead.
+**Side effects (inferred).** Each background refresh takes a little longer, and a local change to a setting that Group Policy manages is undone at the next refresh (about every 90 minutes), so a temporary local exception has to be made in the GPO instead. Where firewall rules come from Group Policy, Microsoft advises against it: a refresh that fails half-way leaves the filters incomplete. Where Group Policy sets the LLTDIO or RSPNDR driver, network connections drop at each refresh.
 
-**Impact (Low).** Registry policies are rewritten at every background refresh, which takes a little longer; a local change to a value that Group Policy manages is undone at the next refresh.
+**Impact (Low).** Registry policies are rewritten at every background refresh, which takes a little longer; a local change to a value that Group Policy manages is undone at the next refresh. Do not turn it on where firewall rules come from Group Policy: each refresh writes the filters anew, and an error leaves them incomplete, so that allowed traffic is blocked (Microsoft).
 
 **ATT&CK:** T1112 Modify Registry
 
-**Basis:** INFERENCE: Windows 10 22H2 security baseline and DISA Windows 10 STIG V-63609 as transcribed by HardeningKitty (Configure registry policy processing, both options 0); not in the Windows 11 25H2 baseline
+**Basis:** INFERENCE: Windows 10 22H2 security baseline and DISA Windows 10 STIG V-63609 as transcribed by HardeningKitty (Configure registry policy processing, both options 0); on in the Intune security baselines for Windows 11 23H2 to 26H2, not in the Group Policy baseline
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-10-version-22h2-security-baseline/3655724
 - https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-admx-grouppolicy
 - https://attack.mitre.org/techniques/T1112/
@@ -5191,7 +5520,7 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 | PERS-NETSH | Medium | No non-default netsh helper DLLs | T1546.007 | No findings | n/a | None |  |
 | PERS-PRINT | Medium | Print monitors and processors are Microsoft-signed | T1547.010, T1547.012 | No findings | n/a | None |  |
 | PERS-TIMEPROV | Medium | Time providers are Microsoft-signed | T1547.003 | No findings | n/a | None |  |
-| PERS-BOOTEXEC | High | Session Manager BootExecute is default | T1547 | No findings | n/a | None |  |
+| PERS-BOOTEXEC | High | Session Manager BootExecute is default | T1547.001 | No findings | n/a | None |  |
 | PERS-ROOTCA | Medium | No unexpected trusted root certificates | T1553.004 | No findings | n/a | None |  |
 | PERS-COM | Low | Per-user COM overrides (review) | T1546.015 | No findings | n/a | None |  |
 | PERS-POLICY | High | No security-weakening policy values | T1685 | No findings | n/a | None |  |
@@ -5217,7 +5546,7 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 ### PERS-USERTOOLS - Task Manager and the registry editor are not blocked
 
-**Risk.** Malware switches off Task Manager and the registry editor for the user, so that nobody ends its process or removes its start entry. Two policy values of the user do it without administrator rights. On a school PC or a kiosk whoever manages the PC may have set them.
+**Risk.** Malware switches off Task Manager and the registry editor for the user, so that nobody ends its process or removes its start entry. Two policy values of the user do it; writing them takes administrator rights once. DisableRegistryTools also stops reg.exe, and so the scripts that clean up with it. On a school PC or a kiosk whoever manages the PC may have set them.
 
 **What it does.** Removes the policy values that keep the user from starting Task Manager and the registry editor (DisableTaskMgr, DisableRegistryTools).
 
@@ -5243,7 +5572,7 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 **What it does.** Compares each setting Palisade changed on this PC, as read back after the change, with its state now.
 
-**Side effects (inferred).** Read-only. Applying a setting again that Group Policy or MDM manages lasts only until their next refresh; change it there instead.
+**Side effects (inferred).** Read-only. Applying a setting again that Group Policy or MDM manages lasts only until the policy is applied again (when it changes, or with gpupdate /force); change it there instead.
 
 **Impact (None).** Read-only. Each changed setting is listed under Detail with what Palisade set and when. Find out what changed it before applying it again.
 
@@ -5266,6 +5595,7 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 **ATT&CK:** T1546.012 Image File Execution Options Injection
 
 **Basis:** INFERENCE: inventory engine heuristics
+- https://learn.microsoft.com/en-us/windows-hardware/drivers/debugger/registry-entries-for-silent-process-exit
 - https://attack.mitre.org/techniques/T1546/012/
 
 ### PERS-ACCESSIBILITY - Accessibility binaries are genuine (sticky keys backdoor)
@@ -5303,7 +5633,7 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 ### PERS-APPINIT - AppInit_DLLs and AppCertDlls are empty
 
-**Risk.** AppInit_DLLs load into every user32-linked process and AppCertDlls into every process created via CreateProcess*: both are classic system-wide injection points.
+**Risk.** AppInit_DLLs load into every user32-linked process and AppCertDlls into every process created via CreateProcess*: both are classic system-wide injection points. Windows ignores AppInit_DLLs while Secure Boot is on, and AppCertDlls never.
 
 **What it does.** Checks AppInit_DLLs and AppCertDlls.
 
@@ -5330,6 +5660,7 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 **ATT&CK:** T1547.002 Authentication Package; T1547.005 Security Support Provider; T1556.002 Password Filter DLL
 
 **Basis:** INFERENCE: inventory engine heuristics
+- https://learn.microsoft.com/en-us/windows/win32/secmgmt/installing-and-registering-a-password-filter-dll
 - https://attack.mitre.org/techniques/T1547/002/
 - https://attack.mitre.org/techniques/T1547/005/
 - https://attack.mitre.org/techniques/T1556/002/
@@ -5347,6 +5678,7 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 **ATT&CK:** T1546.003 Windows Management Instrumentation Event Subscription
 
 **Basis:** INFERENCE: inventory engine heuristics
+- https://learn.microsoft.com/en-us/windows/win32/wmisdk/standard-consumer-classes
 - https://attack.mitre.org/techniques/T1546/003/
 
 ### PERS-RUNKEYS - Run keys and Startup folders contain no suspicious entries
@@ -5362,6 +5694,7 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 **ATT&CK:** T1547.001 Registry Run Keys / Startup Folder
 
 **Basis:** INFERENCE: inventory engine heuristics
+- https://learn.microsoft.com/en-us/windows/win32/setupapi/run-and-runonce-registry-keys
 - https://attack.mitre.org/techniques/T1547/001/
 
 ### PERS-ASEP - Startup and load locations hold nothing beyond what a default Windows has
@@ -5501,11 +5834,12 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 **ATT&CK:** T1547.003 Time Providers
 
 **Basis:** INFERENCE: inventory engine heuristics
+- https://learn.microsoft.com/en-us/windows-server/networking/windows-time-service/windows-time-service-tools-and-settings
 - https://attack.mitre.org/techniques/T1547/003/
 
 ### PERS-BOOTEXEC - Session Manager BootExecute is default
 
-**Risk.** BootExecute programs run before Win32 starts, ahead of AV.
+**Risk.** BootExecute programs run before Win32 starts, before the services of an antivirus do.
 
 **What it does.** Checks the Session Manager BootExecute value.
 
@@ -5513,10 +5847,10 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (None).** Read-only. Review the items on the Running & Persistence tab, where entries can be disabled or removed with journaling.
 
-**ATT&CK:** T1547 Boot or Logon Autostart Execution
+**ATT&CK:** T1547.001 Registry Run Keys / Startup Folder
 
 **Basis:** INFERENCE: inventory engine heuristics
-- https://attack.mitre.org/techniques/T1547/
+- https://attack.mitre.org/techniques/T1547/001/
 
 ### PERS-ROOTCA - No unexpected trusted root certificates
 
@@ -5531,6 +5865,7 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 **ATT&CK:** T1553.004 Install Root Certificate
 
 **Basis:** INFERENCE: inventory engine heuristics
+- https://learn.microsoft.com/en-us/windows-server/identity/ad-cs/configure-trusted-roots-disallowed-certificates
 - https://attack.mitre.org/techniques/T1553/004/
 
 ### PERS-COM - Per-user COM overrides (review)
@@ -5546,6 +5881,7 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 **ATT&CK:** T1546.015 Component Object Model Hijacking
 
 **Basis:** INFERENCE: inventory engine heuristics
+- https://learn.microsoft.com/en-us/windows/win32/sysinfo/hkey-classes-root-key
 - https://attack.mitre.org/techniques/T1546/015/
 
 ### PERS-POLICY - No security-weakening policy values
@@ -5576,6 +5912,8 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 **ATT&CK:** T1552.001 Credentials In Files
 
 **Basis:** INFERENCE: inventory engine heuristics
+- https://learn.microsoft.com/en-us/windows-hardware/customize/desktop/wsim/hide-sensitive-data-in-an-answer-file
+- https://learn.microsoft.com/en-us/windows-hardware/manufacture/desktop/windows-setup-automation-overview
 - https://attack.mitre.org/techniques/T1552/001/
 
 ### PERS-LISTENERS - Non-Microsoft listeners on all interfaces (review)
@@ -5628,9 +5966,9 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 ### PERS-SHORTCUTS - Shortcuts start what their name says
 
-**Risk.** A shortcut on the desktop, in the Start menu or on the taskbar can be changed to start a script host with a download command, or the browser with an extension loaded from a folder, while it keeps its name and icon. Each click then runs the attacker's command.
+**Risk.** A shortcut on the desktop, in the Start menu or on the taskbar can be changed to start a script host with a download command, or a browser with an extension loaded from a folder (current Google Chrome no longer takes that switch) or open to remote debugging, while it keeps its name and icon. Each click then runs the attacker's command.
 
-**What it does.** Flags shortcuts that start a script host with malware-like commands, or a browser with an extension from a folder.
+**What it does.** Flags shortcuts that start a script host with malware-like commands, or a browser with an extension from a folder or open to remote debugging.
 
 **Side effects (inferred).** Read-only. A shortcut that a tool made on purpose with such switches stops working when it is deleted.
 
@@ -5648,17 +5986,19 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 **What it does.** Lists browser extensions forced in by policy or the registry, or loaded unpacked from a folder.
 
-**Side effects (inferred).** Removing a forced extension's policy value lets users remove it from the browser; one your organization forces in comes back with the next policy refresh.
+**Side effects (inferred).** Removing a forced extension's policy value lets users remove it from the browser; one your organization forces in comes back when Group Policy is applied again.
 
 **Impact (None).** Read-only. Review the items on the Running & Persistence tab, where entries can be disabled or removed with journaling.
 
 **ATT&CK:** T1176.001 Browser Extensions
 
-**Basis:** VERIFIED: the Extensions registry keys and their update_url value, which must point to the Chrome Web Store on Windows (Chrome for Developers), the install locations 4 (unpacked) and 8 (command line) of an extension (Chromium source, manifest.mojom); INFERENCE: the ExtensionInstallForcelist policy key and its entries of an id and an update address, and that the preferences keep extensions under extensions.settings
+**Basis:** VERIFIED: the Extensions registry keys and their update_url value, which must point to the Chrome Web Store on Windows (Chrome for Developers), the install locations 4 (unpacked) and 8 (command line) of an extension (Chromium source, manifest.mojom); INFERENCE: the ExtensionInstallForcelist policy key and its entries of an id and an update address, and that the preferences keep extensions under extensions.settings. VERIFIED (1.35.0): ExtensionInstallForcelist key and "id;update URL" entries: key SOFTWARE\Policies\Microsoft\Edge\ExtensionInstallForcelist, entries numbered from 1; Extensions registry keys, update_url must be the store: same keys; Windows accepts store addresses only
 - https://attack.mitre.org/techniques/T1176/001/
 - https://chromeenterprise.google/policies/#ExtensionInstallForcelist
 - https://developer.chrome.com/docs/extensions/how-to/distribute/install-extensions
 - https://chromium.googlesource.com/chromium/src/+/main/extensions/common/mojom/manifest.mojom
+- https://learn.microsoft.com/en-us/deployedge/microsoft-edge-policies/extensioninstallforcelist
+- https://learn.microsoft.com/en-us/microsoft-edge/extensions/developer-guide/alternate-distribution-options
 
 ### PERS-PORTPROXY - No port forwarding rules (netsh portproxy)
 
@@ -5729,7 +6069,7 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 ### PERS-OFFICE - Office loads nothing at start from files, and macros stay in check
 
-**Risk.** Word loads every template and add-in in its STARTUP folder, Excel every workbook in XLSTART, and the macros of Normal.dotm run in every document. Macro malware also turns on trust in the VBA object model, or every macro, so its next document needs no click.
+**Risk.** Word loads every template and add-in in its STARTUP folder, Excel every workbook in XLSTART, and the macros of Normal.dotm, or of the template that GlobalDotName or the program folder of Word puts in its place, run in every document. Macro malware also turns on trust in the VBA object model, or every macro, so its next document needs no click.
 
 **What it does.** Lists what Office loads at start from its STARTUP and XLSTART folders, macros in Normal.dotm and Outlook, and Trust Center values that let macros in.
 
@@ -5746,7 +6086,7 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 ### PERS-EARLYBOOT - Nothing unexpected runs around the start of Windows
 
-**Risk.** SetupComplete.cmd and ErrorHandler.cmd run as SYSTEM after an installation or upgrade, Reset this PC runs the scripts ResetConfig.xml names and keeps them through the reset, the firmware can hand Windows a program to run (WPBT), a service added to Safe Mode runs where security tools do not, and a file set to replace a Windows file at the next restart gets past the protection of running files.
+**Risk.** SetupComplete.cmd and ErrorHandler.cmd run as SYSTEM after an installation (not with the product key of a PC maker, except on Enterprise), SetupConfig.ini names scripts that a feature update runs, Reset this PC runs the scripts ResetConfig.xml names and keeps them through the reset, the firmware can hand Windows a program to run (WPBT), a service added to Safe Mode runs where security tools do not, and a file set to replace a Windows file at the next restart gets past the protection of running files.
 
 **What it does.** Lists Windows Setup scripts, the scripts Reset this PC runs, the program the firmware hands Windows, Safe Mode services of unsigned programs, the Safe Mode shell and files set to replace Windows files at restart.
 
@@ -5766,7 +6106,7 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 ### PERS-EVASION - The tools that watch this PC are not blinded
 
-**Risk.** ETWEnabled = 0 or the COMPlus_ETWEnabled variable stops .NET programs from reporting to Event Tracing for Windows, which security tools read; an AMSI provider that is not signed sees every script and can let any through; a code integrity policy can keep the drivers of security tools from loading; a persistent network filter (EDRSilencer) cuts a security product off from the network while it keeps running.
+**Risk.** ETWEnabled = 0 or the COMPlus_ETWEnabled variable stops .NET Framework programs from reporting to Event Tracing for Windows, which security tools read; an AMSI provider that is not signed sees every script and can let any through; a code integrity policy can keep the drivers of security tools from loading; a persistent network filter (EDRSilencer) cuts a security product off from the network while it keeps running.
 
 **What it does.** Flags .NET event tracing switched off, AMSI providers that are not signed, code integrity policies, and persistent network filters that block a security product.
 
@@ -5784,7 +6124,7 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 ### PERS-DLLHIJACK - No phantom DLL waits where a Windows program looks for it
 
-**Risk.** Some Windows services and programs load a DLL by name that Windows does not ship (wlbsctrl.dll, WptsExtensions.dll, TSMSISrv.dll and others). A file of that name in System32 runs inside the service, as SYSTEM, at every start.
+**Risk.** Some Windows services and programs load a DLL by name that Windows does not ship (wlbsctrl.dll, WptsExtensions.dll, TSMSISrv.dll and others). A file of that name in System32 runs inside the service, with its rights (SYSTEM for several of them), at every start.
 
 **What it does.** Flags DLLs that Windows does not ship, found where a Windows service or program loads them by name.
 
@@ -5973,7 +6313,7 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 ### LOCK-WSL - WSL is off
 
-**Risk.** WSL runs a Linux system beside Windows, where Windows security tools see little of what it does. On a PC that does not need it, the lock keeps it from running at all.
+**Risk.** WSL runs a Linux system beside Windows, where Windows security tools see little of what it does. On a PC that does not need it, the lock keeps its distributions from starting. Linux containers of WSL have a policy of their own, AllowWSLContainer.
 
 **What it does.** Turns WSL off with its policy, so no Linux distribution starts.
 
@@ -5993,15 +6333,15 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 ### LOCK-USBEXEC - Programs cannot be started from removable disks
 
-**Risk.** A USB drive or memory card is a way to bring a program onto a PC past every download check. With this policy Windows denies execute access on removable disks, so files there can be read and copied and not run.
+**Risk.** A USB drive or memory card is a way to bring a program onto a PC past every download check. With this policy Windows denies execute access on removable disks, so programs there can be read and copied and not run. A script can still be read by a script host.
 
 **What it does.** Denies execute access on removable disks, so programs there can be copied and not started.
 
-**Side effects (verified).** Portable programs, installers and scripts on USB drives and memory cards do not start until they are copied to the PC. The change applies after a restart.
+**Side effects (verified).** Portable programs and installers on USB drives and memory cards do not start until they are copied to the PC. The change applies after a restart.
 
 - https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-admx-removablestorage
 
-**Impact (Medium).** Portable programs, installers and scripts do not start from USB drives and memory cards until they are copied to the PC. Applies after a restart.
+**Impact (Medium).** Portable programs and installers do not start from USB drives and memory cards until they are copied to the PC. Applies after a restart.
 
 **ATT&CK:** T1091 Replication Through Removable Media
 
@@ -6019,7 +6359,7 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 - https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-admx-removablestorage
 
-**Impact (High).** USB drives, memory cards, phones in file transfer mode, CD and DVD drives cannot be read or written by anyone on this PC. Applies after a restart.
+**Impact (High).** USB drives, memory cards, phones in file transfer mode, CD and DVD drives cannot be read or written by anyone on this PC. Applies after a restart. The service Portable Device Enumerator (WPDBusEnum) enforces it: do not disable that service.
 
 **ATT&CK:** T1091 Replication Through Removable Media; T1052.001 Exfiltration over USB
 
@@ -6047,7 +6387,7 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 | MSB-10213 | Medium | Network access: Allow anonymous SID/Name translation |  | System Access\LSAAnonymousNameLookup = 0 | Not configured (effective 0) | Medium | Baseline |
 | MSB-10218 | Medium | Network security: Allow LocalSystem NULL session fallback |  | allownullsessionfallback = 0 | Not configured (effective 0) | Medium | Baseline |
 | MSB-10224 | Medium | System objects: Strengthen default permissions of internal system objects (e.g. Symbolic Links) |  | ProtectionMode = 1 | Not configured (effective 1) | Medium | Baseline |
-| MSB-10232 | Medium | User Account Control: Behavior of the elevation prompt for administrators running with Administrator protection |  | ConsentPromptBehaviorEnhancedAdmin = 1 (also accepted: 2) | Not configured | Medium | Baseline |
+| MSB-10232 | Medium | User Account Control: Behavior of the elevation prompt for administrators running with Administrator protection |  | ConsentPromptBehaviorEnhancedAdmin = 1 | Not configured (effective 1) | Medium | Baseline |
 | MSB-10228 | Medium | User Account Control: Detect application installations and prompt for elevation |  | EnableInstallerDetection = 1 | Not configured (effective 1) | Medium | Baseline |
 | MSB-10229 | Medium | User Account Control: Only elevate UIAccess applications that are installed in secure locations |  | EnableSecureUIAPaths = 1 | Not configured (effective 1) | Medium | Baseline |
 | MSB-10231 | Medium | User Account Control: Virtualize file and registry write failures to per-user locations |  | EnableVirtualization = 1 | Not configured (effective 1) | Medium | Baseline |
@@ -6075,26 +6415,26 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 | MSB-10322 | Medium | User right: Restore files and directories |  | BUILTIN\Administrators | BUILTIN\Backup Operators, BUILTIN\Administrators | None |  |
 | MSB-10323 | Medium | User right: Take ownership of files or other objects |  | BUILTIN\Administrators | BUILTIN\Administrators | None |  |
 | MSB-10417 | Low | Other Policy Change Events |  | {0CCE9234-69AE-11D9-BED3-505054503030} = Failure | Not configured (effective No Auditing) | Medium | Baseline |
-| MSB-10501 | Medium | EnableFirewall (Domain Profile, Policy) |  | EnableFirewall = 1 | Not configured (effective 0) | Medium | Baseline |
+| MSB-10501 | Medium | EnableFirewall (Domain Profile, Policy) |  | EnableFirewall = 1 | Not configured (effective 1) | Medium | Baseline |
 | MSB-10503 | Medium | Inbound Connections (Domain Profile, Policy) |  | DefaultInboundAction = 1 | Not configured (effective 1) | Medium | Baseline |
-| MSB-10505 | Medium | Outbound Connections (Domain Profile, Policy) |  | DefaultOutboundAction = 0 | Not configured (effective 0) | Medium | Baseline |
+| MSB-10505 | Medium | Outbound Connections (Domain Profile, Policy) |  | DefaultOutboundAction = 0 (also accepted: 1) | Not configured (effective 0) | Medium | Baseline |
 | MSB-10507 | Low | Display a notification (Domain Profile, Policy) |  | DisableNotifications = 1 | Not configured (effective 0) | Medium | Baseline |
 | MSB-10509 | Medium | Log size limit (Domain Profile, Policy) |  | LogFileSize = 16384 or higher | Not configured (effective 4096) | Medium | Baseline |
 | MSB-10511 | Medium | Log dropped packets (Domain Profile, Policy) |  | LogDroppedPackets = 1 | Not configured (effective 0) | Medium | Baseline |
 | MSB-10513 | Low | Log successful connections (Domain Profile, Policy) |  | LogSuccessfulConnections = 1 | Not configured (effective 0) | Medium | Baseline |
-| MSB-10515 | Medium | EnableFirewall (Private Profile, Policy) |  | EnableFirewall = 1 | Not configured (effective 0) | Medium | Baseline |
+| MSB-10515 | Medium | EnableFirewall (Private Profile, Policy) |  | EnableFirewall = 1 | Not configured (effective 1) | Medium | Baseline |
 | MSB-10517 | Medium | Inbound Connections (Private Profile, Policy) |  | DefaultInboundAction = 1 | Not configured (effective 1) | Medium | Baseline |
-| MSB-10519 | Medium | Outbound Connections (Private Profile, Policy) |  | DefaultOutboundAction = 0 | Not configured (effective 0) | Medium | Baseline |
+| MSB-10519 | Medium | Outbound Connections (Private Profile, Policy) |  | DefaultOutboundAction = 0 (also accepted: 1) | Not configured (effective 0) | Medium | Baseline |
 | MSB-10521 | Low | Display a notification (Private Profile, Policy) |  | DisableNotifications = 1 | Not configured (effective 0) | Medium | Baseline |
 | MSB-10523 | Medium | Log size limit (Private Profile, Policy) |  | LogFileSize = 16384 or higher | Not configured (effective 4096) | Medium | Baseline |
 | MSB-10525 | Medium | Log dropped packets (Private Profile, Policy) |  | LogDroppedPackets = 1 | Not configured (effective 0) | Medium | Baseline |
 | MSB-10527 | Low | Log successful connections (Private Profile, Policy) |  | LogSuccessfulConnections = 1 | Not configured (effective 0) | Medium | Baseline |
-| MSB-10529 | Medium | EnableFirewall (Public Profile, Policy) |  | EnableFirewall = 1 | Not configured (effective 0) | Medium | Baseline |
+| MSB-10529 | Medium | EnableFirewall (Public Profile, Policy) |  | EnableFirewall = 1 | Not configured (effective 1) | Medium | Baseline |
 | MSB-10531 | Medium | Inbound Connections (Public Profile, Policy) |  | DefaultInboundAction = 1 | Not configured (effective 1) | Medium | Baseline |
-| MSB-10533 | Medium | Outbound Connections (Public Profile, Policy) |  | DefaultOutboundAction = 0 | Not configured (effective 0) | Medium | Baseline |
+| MSB-10533 | Medium | Outbound Connections (Public Profile, Policy) |  | DefaultOutboundAction = 0 (also accepted: 1) | Not configured (effective 0) | Medium | Baseline |
 | MSB-10535 | Low | Display a notification (Public Profile, Policy) |  | DisableNotifications = 1 | Not configured (effective 0) | Medium | Baseline |
-| MSB-10537 | Low | Apply local firewall rules (Public Profile, Policy) |  | AllowLocalPolicyMerge = 0 | Not configured (effective 0) | Medium | Baseline |
-| MSB-10538 | Low | Apply local connection security rules (Public Profile, Policy) |  | AllowLocalIPsecPolicyMerge = 0 | Not configured (effective 0) | Medium | Baseline |
+| MSB-10537 | Low | Apply local firewall rules (Public Profile, Policy) |  | AllowLocalPolicyMerge = 0 | Not configured (effective 1) | Medium | Baseline |
+| MSB-10538 | Low | Apply local connection security rules (Public Profile, Policy) |  | AllowLocalIPsecPolicyMerge = 0 | Not configured (effective 1) | Medium | Baseline |
 | MSB-10539 | Medium | Log size limit (Public Profile, Policy) |  | LogFileSize = 16384 or higher | Not configured (effective 4096) | Medium | Baseline |
 | MSB-10541 | Medium | Log dropped packets (Public Profile, Policy) |  | LogDroppedPackets = 1 | Not configured (effective 0) | Medium | Baseline |
 | MSB-10543 | Low | Log successful connections (Public Profile, Policy) |  | LogSuccessfulConnections = 1 | Not configured (effective 0) | Medium | Baseline |
@@ -6107,14 +6447,14 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 | MSB-10711 | Medium | Lanman Server: Audit client does not support signing |  | AuditClientDoesNotSupportSigning = 1 | Not configured (effective 0) | Medium | Baseline |
 | MSB-10712 | Medium | Lanman Server: Audit insecure guest logon |  | AuditInsecureGuestLogon = 1 | Not configured (effective 0) | Medium | Baseline |
 | MSB-10713 | Medium | Lanman Server: Enable authentication rate limiter |  | EnableAuthRateLimiter = 1 | Not configured (effective 1) | Medium | Baseline |
-| MSB-10714 | Medium | Lanman Server: Enable remote mailslots |  | EnableMailslots = 0 | Not configured (effective 1) | Medium | Baseline |
+| MSB-10714 | Medium | Lanman Server: Enable remote mailslots |  | EnableMailslots = 0 | Not configured (effective 0) | Medium | Baseline |
 | MSB-10715 | Medium | Lanman Server: Mandate the maximum version of SMB |  | MaxSmb2Dialect = 785 | Not configured | Medium | Baseline |
 | MSB-10716 | Medium | Lanman Server: Mandate the minimum version of SMB |  | MinSmb2Dialect = 768 or higher | Not configured | Medium | Baseline |
 | MSB-10717 | Medium | Lanman Server: Set authentication rate limiter delay (milliseconds) |  | InvalidAuthenticationDelayTimeInMs = 2000 or higher | Not configured | Medium | Baseline |
 | MSB-10720 | Medium | Lanman Workstation: Audit insecure guest logon |  | AuditInsecureGuestLogon = 1 | Not configured (effective 0) | Medium | Baseline |
 | MSB-10721 | Medium | Lanman Workstation: Audit server does not support encryption |  | AuditServerDoesNotSupportEncryption = 1 | Not configured (effective 0) | Medium | Baseline |
 | MSB-10722 | Medium | Lanman Workstation: Audit server does not support signing |  | AuditServerDoesNotSupportSigning = 1 | Not configured (effective 0) | Medium | Baseline |
-| MSB-10723 | Medium | Lanman Workstation: Enable remote mailslots |  | EnableMailslots = 0 | Not configured (effective 1) | Medium | Baseline |
+| MSB-10723 | Medium | Lanman Workstation: Enable remote mailslots |  | EnableMailslots = 0 | Not configured (effective 0) | Medium | Baseline |
 | MSB-10724 | Medium | Lanman Workstation: Mandate the maximum version of SMB |  | MaxSmb2Dialect = 785 | Not configured | Medium | Baseline |
 | MSB-10725 | Medium | Lanman Workstation: Mandate the minimum version of SMB |  | MinSmb2Dialect = 768 or higher | Not configured | Medium | Baseline |
 | MSB-10726 | Medium | Lanman Workstation: Require Encryption |  | RequireEncryption = 0 (also accepted: 1) | Not configured (effective 0) | Medium | Baseline |
@@ -6150,18 +6490,18 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 | MSB-10737 | Medium | Kerberos: Configure hash algorithms for certificate logon (SHA-256) |  | PKINITSHA256 = 3 | Not configured | Medium | Baseline |
 | MSB-10738 | Medium | Kerberos: Configure hash algorithms for certificate logon (SHA-384) |  | PKINITSHA384 = 3 | Not configured | Medium | Baseline |
 | MSB-10739 | Medium | Kerberos: Configure hash algorithms for certificate logon (SHA-512) |  | PKINITSHA512 = 3 | Not configured | Medium | Baseline |
-| MSB-10701 | Medium | LAPS: Configure password backup directory |  | BackupDirectory = 2 | Not configured | Medium | Baseline |
+| MSB-10701 | Medium | LAPS: Configure password backup directory |  | BackupDirectory = 2 (also accepted: 1) | Not configured | Medium | Baseline |
 | MSB-10702 | Medium | LAPS: Enable password backup for DSRM accounts |  | ADBackupDSRMPassword = 1 | Not configured | Medium | Baseline |
 | MSB-10703 | Medium | LAPS: Enable password encryption |  | ADPasswordEncryptionEnabled = 1 | Not configured | Medium | Baseline |
 | MSB-10699 | Medium | Local Security Authority: Allow Custom SSPs and APs to be loaded into LSASS |  | AllowCustomSSPsAPs = 0 | Not configured | Medium | Baseline |
 | MSB-10686 | Medium | Logon: Enumerate local users on domain-joined computers |  | EnumerateLocalUsers = 0 | Not configured (effective 0) | Medium | Baseline |
-| MSB-10687 | Medium | Logon: Turn on convenience PIN sign-in |  | AllowDomainPINLogon = 0 | Not configured (effective 1) | Medium | Baseline |
+| MSB-10687 | Medium | Logon: Turn on convenience PIN sign-in |  | AllowDomainPINLogon = 0 | Not configured (effective 0) | Medium | Baseline |
 | MSB-10688 | Medium | Sleep Settings: Allow standby states (S1-S3) when sleeping (on battery) |  | DCSettingIndex = 0 | Not configured (effective 1) | Medium | Baseline |
 | MSB-10689 | Medium | Sleep Settings: Allow standby states (S1-S3) when sleeping (plugged in) |  | ACSettingIndex = 0 | Not configured (effective 1) | Medium | Baseline |
 | MSB-10690 | Medium | Sleep Settings: Require a password when a computer wakes (on battery) |  | DCSettingIndex = 1 | Not configured (effective 1) | Medium | Baseline |
 | MSB-10691 | Medium | Sleep Settings: Require a password when a computer wakes (plugged in) |  | ACSettingIndex = 1 | Not configured (effective 1) | Medium | Baseline |
 | MSB-10692 | Medium | Remote Assistance: Configure Solicited Remote Assistance |  | fAllowToGetHelp = 0 | Not configured (effective 1) | Medium | Baseline |
-| MSB-10697 | Medium | Remote Procedure Call: Restrict Unauthenticated RPC clients |  | RestrictRemoteClients = 1 (also accepted: 2) | Not configured (effective 0) | Medium | Baseline |
+| MSB-10697 | Medium | Remote Procedure Call: Restrict Unauthenticated RPC clients |  | RestrictRemoteClients = 1 (also accepted: 2) | Not configured (effective 1) | Medium | Baseline |
 | MSB-10750 | Medium | App Privacy: Let Windows apps activate with voice while the system is locked |  | LetAppsActivateWithVoiceAboveLock = 2 | Not configured (effective 0) | Medium | Baseline |
 | MSB-10751 | Medium | App runtime: Allow Microsoft accounts to be optional |  | MSAOptional = 1 | Not configured (effective 0) | Medium | Baseline |
 | MSB-10755 | Medium | Biometrics: Facial Features: Configure enhanced anti-spoofing |  | EnhancedAntiSpoofing = 1 | Not configured | Medium | Baseline |
@@ -6170,10 +6510,10 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 | MSB-10758 | Medium | BitLocker Drive Encryption: Removable Data Drives: Deny write access to removable drives not protected by BitLocker |  | RDVDenyWriteAccess = 1 | Not configured | Medium | Baseline |
 | MSB-10759 | Medium | BitLocker Drive Encryption: Removable Data Drives: Do not allow write access to devices configured in another organization |  | RDVDenyCrossOrg = 0 (also accepted: 1) | Not configured | Medium | Baseline |
 | MSB-10760 | Medium | Cloud Content: Turn off Microsoft consumer experiences |  | DisableWindowsConsumerFeatures = 1 | Not configured (effective 0) | Medium | Baseline |
-| MSB-10762 | Medium | Credential User Interface: Enumerate administrator accounts on elevation |  | EnumerateAdministrators = 0 | Not configured (effective 1) | Medium | Baseline |
-| MSB-10763 | Medium | Event Log Service: Application: Specify the maximum log file size (KB) |  | MaxSize = 32768 or higher | Not configured (effective 4096) | Medium | Baseline |
-| MSB-10764 | Medium | Event Log Service: Security: Specify the maximum log file size (KB) |  | MaxSize = 196608 or higher | Not configured (effective 4096) | Medium | Baseline |
-| MSB-10765 | Medium | Event Log Service: System: Specify the maximum log file size (KB) |  | MaxSize = 32768 or higher | Not configured (effective 4096) | Medium | Baseline |
+| MSB-10762 | Medium | Credential User Interface: Enumerate administrator accounts on elevation |  | EnumerateAdministrators = 0 | Not configured (effective 0) | Medium | Baseline |
+| MSB-10763 | Medium | Event Log Service: Application: Specify the maximum log file size (KB) |  | MaxSize = 32768 or higher | Not configured (effective 20480) | Medium | Baseline |
+| MSB-10764 | Medium | Event Log Service: Security: Specify the maximum log file size (KB) |  | MaxSize = 196608 or higher | Not configured (effective 20480) | Medium | Baseline |
+| MSB-10765 | Medium | Event Log Service: System: Specify the maximum log file size (KB) |  | MaxSize = 32768 or higher | Not configured (effective 20480) | Medium | Baseline |
 | MSB-10768 | Medium | File Explorer: Do not apply the Mark of the Web tag to files copied from insecure sources |  | DisableMotWOnInsecurePathCopy = 0 | Not configured (effective 0) | Medium | Baseline |
 | MSB-10932 | Medium | Internet Explorer: Disable Internet Explorer 11 Launch Via COM Automation |  | DisableInternetExplorerLaunchViaCOM = 1 | Not configured | Medium | Baseline |
 | MSB-10800 | Medium | Internet Explorer: Prevent bypassing SmartScreen Filter warnings |  | PreventOverride = 1 | Not configured | Medium | Baseline |
@@ -6217,11 +6557,11 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 | MSB-10838 | Medium | Internet Explorer: Internet Control Panel: Security Page: Internet Zone: Initialize and script ActiveX controls not marked as safe |  | 1201 = 3 | Not configured | Medium | Baseline |
 | MSB-10839 | Medium | Internet Explorer: Internet Control Panel: Security Page: Internet Zone: Java permissions |  | 1C00 = 0 | Not configured | Medium | Baseline |
 | MSB-10840 | Medium | Internet Explorer: Internet Control Panel: Security Page: Internet Zone: Launching applications and files in an IFRAME |  | 1804 = 3 | Not configured | Medium | Baseline |
-| MSB-10841 | Medium | Internet Explorer: Internet Control Panel: Security Page: Internet Zone: Logon options |  | 1A00 = 65536 | Not configured | Medium | Baseline |
+| MSB-10841 | Medium | Internet Explorer: Internet Control Panel: Security Page: Internet Zone: Logon options |  | 1A00 = 65536 (also accepted: 196608) | Not configured | Medium | Baseline |
 | MSB-10842 | Medium | Internet Explorer: Internet Control Panel: Security Page: Internet Zone: Navigate windows and frames across different domains |  | 1607 = 3 | Not configured | Medium | Baseline |
 | MSB-10843 | Medium | Internet Explorer: Internet Control Panel: Security Page: Internet Zone: Run .NET Framework-reliant components not signed with Authenticode |  | 2004 = 3 | Not configured | Medium | Baseline |
 | MSB-10844 | Medium | Internet Explorer: Internet Control Panel: Security Page: Internet Zone: Run .NET Framework-reliant components signed with Authenticode |  | 2001 = 3 | Not configured | Medium | Baseline |
-| MSB-10845 | Medium | Internet Explorer: Internet Control Panel: Security Page: Internet Zone: Show security warning for potentially unsafe files |  | 1806 = 1 | Not configured | Medium | Baseline |
+| MSB-10845 | Medium | Internet Explorer: Internet Control Panel: Security Page: Internet Zone: Show security warning for potentially unsafe files |  | 1806 = 1 (also accepted: 3) | Not configured | Medium | Baseline |
 | MSB-10846 | Medium | Internet Explorer: Internet Control Panel: Security Page: Internet Zone: Turn on Cross-Site Scripting Filter |  | 1409 = 0 | Not configured | Medium | Baseline |
 | MSB-10847 | Medium | Internet Explorer: Internet Control Panel: Security Page: Internet Zone: Turn on Protected Mode |  | 2500 = 0 | Not configured | Medium | Baseline |
 | MSB-10848 | Medium | Internet Explorer: Internet Control Panel: Security Page: Internet Zone: Turn on SmartScreen Filter scan |  | 2301 = 0 | Not configured | Medium | Baseline |
@@ -6230,7 +6570,7 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 | MSB-10851 | Medium | Internet Explorer: Internet Control Panel: Security Page: Internet Zone: Web sites in less privileged Web content zones can navigate into... |  | 2101 = 3 | Not configured | Medium | Baseline |
 | MSB-10852 | Medium | Internet Explorer: Internet Control Panel: Security Page: Intranet Zone: Don't run antimalware programs against ActiveX controls |  | 270C = 0 | Not configured | Medium | Baseline |
 | MSB-10853 | Medium | Internet Explorer: Internet Control Panel: Security Page: Intranet Zone: Initialize and script ActiveX controls not marked as safe |  | 1201 = 3 | Not configured | Medium | Baseline |
-| MSB-10854 | Medium | Internet Explorer: Internet Control Panel: Security Page: Intranet Zone: Java permissions |  | 1C00 = 65536 | Not configured | Medium | Baseline |
+| MSB-10854 | Medium | Internet Explorer: Internet Control Panel: Security Page: Intranet Zone: Java permissions |  | 1C00 = 65536 (also accepted: 0) | Not configured | Medium | Baseline |
 | MSB-10855 | Medium | Internet Explorer: Internet Control Panel: Security Page: Local Machine Zone: Don't run antimalware programs against ActiveX controls |  | 270C = 0 | Not configured | Medium | Baseline |
 | MSB-10856 | Medium | Internet Explorer: Internet Control Panel: Security Page: Local Machine Zone: Java permissions |  | 1C00 = 0 | Not configured | Medium | Baseline |
 | MSB-10857 | Medium | Internet Explorer: Internet Control Panel: Security Page: Locked-Down Internet Zone: Turn on SmartScreen Filter scan |  | 2301 = 0 | Not configured | Medium | Baseline |
@@ -6280,7 +6620,7 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 | MSB-10901 | Medium | Internet Explorer: Internet Control Panel: Security Page: Restricted Sites Zone: Web sites in less privileged Web content zones can navig... |  | 2101 = 3 | Not configured | Medium | Baseline |
 | MSB-10902 | Medium | Internet Explorer: Internet Control Panel: Security Page: Trusted Sites Zone: Don't run antimalware programs against ActiveX controls |  | 270C = 0 | Not configured | Medium | Baseline |
 | MSB-10903 | Medium | Internet Explorer: Internet Control Panel: Security Page: Trusted Sites Zone: Initialize and script ActiveX controls not marked as safe |  | 1201 = 3 | Not configured | Medium | Baseline |
-| MSB-10904 | Medium | Internet Explorer: Internet Control Panel: Security Page: Trusted Sites Zone: Java permissions |  | 1C00 = 65536 | Not configured | Medium | Baseline |
+| MSB-10904 | Medium | Internet Explorer: Internet Control Panel: Security Page: Trusted Sites Zone: Java permissions |  | 1C00 = 65536 (also accepted: 0) | Not configured | Medium | Baseline |
 | MSB-10905 | Medium | Internet Explorer: Security Features: Allow fallback to SSL 3.0 (Internet Explorer) |  | EnableSSL3Fallback = 0 | Not configured | Medium | Baseline |
 | MSB-10906 | Medium | Internet Explorer: Security Features: Add-on Management: Remove 'Run this time' button for outdated ActiveX controls in Internet Explorer |  | RunThisTimeEnabled = 0 | Not configured | Medium | Baseline |
 | MSB-10907 | Medium | Internet Explorer: Security Features: Add-on Management: Turn off blocking of outdated ActiveX controls for Internet Explorer |  | VersionCheckEnabled = 1 | Not configured | Medium | Baseline |
@@ -6309,7 +6649,7 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 | MSB-10930 | Medium | Internet Explorer: Security Features: Scripted Window Security Restrictions: Internet Explorer Processes explorer.exe |  | explorer.exe = 1 | Not configured | Medium | Baseline |
 | MSB-10931 | Medium | Internet Explorer: Security Features: Scripted Window Security Restrictions: Internet Explorer Processes (Reserved) |  | (Reserved) = 1 | Not configured | Medium | Baseline |
 | MSB-10972 | Medium | Microsoft Defender Antivirus: Configure detection for potentially unwanted applications |  | PUAProtection = 1 | Not configured (effective 0) | Medium | Baseline |
-| MSB-11058 | Medium | Microsoft Defender Antivirus: Configure local administrator merge behavior for lists |  | DisableLocalAdminMerge = 0 | Not configured | Medium | Baseline |
+| MSB-11058 | Medium | Microsoft Defender Antivirus: Configure local administrator merge behavior for lists |  | DisableLocalAdminMerge = 0 (also accepted: 1) | Not configured | Medium | Baseline |
 | MSB-11059 | Medium | Microsoft Defender Antivirus: Control whether or not exclusions are visible to Local Admins |  | HideExclusionsFromLocalAdmins = 1 | Not configured | Medium | Baseline |
 | MSB-11061 | Medium | Microsoft Defender Antivirus: Turn off routine remediation |  | DisableRoutinelyTakingAction = 0 | Not configured | Medium | Baseline |
 | MSB-11069 | Medium | Microsoft Defender Antivirus: Features: Enable EDR in block mode |  | PassiveRemediation = 1 | Not configured (effective 0) | Medium | Baseline |
@@ -6337,7 +6677,7 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 | MSB-10999 | Medium | Microsoft Defender Antivirus: MpEngine: Select cloud protection level |  | MpCloudBlockLevel = 2 or higher | Not configured (effective 0) | Medium | Baseline |
 | MSB-11035 | Medium | Microsoft Defender Antivirus: Network Inspection System: Convert warn verdict to block |  | EnableConvertWarnToBlock = 1 | Not configured (effective 0) | Medium | Baseline |
 | MSB-11064 | Medium | Microsoft Defender Antivirus: Real-time Protection: Configure monitoring for incoming and outgoing file and program activity |  | RealtimeScanDirection = 0 | Not configured | Medium | Baseline |
-| MSB-11036 | Medium | Microsoft Defender Antivirus: Real-time Protection: Configure real-time protection and Security Intelligence Updates during OOBE |  | OobeEnableRtpAndSigUpdate = 1 | Not configured (effective 1) | Medium | Baseline |
+| MSB-11036 | Medium | Microsoft Defender Antivirus: Real-time Protection: Configure real-time protection and Security Intelligence Updates during OOBE |  | OobeEnableRtpAndSigUpdate = 1 | Not configured (effective 0) | Medium | Baseline |
 | MSB-11031 | Medium | Microsoft Defender Antivirus: Real-time Protection: Turn on script scanning |  | DisableScriptScanning = 0 | Not configured (effective 0) | Medium | Baseline |
 | MSB-11037 | Medium | Microsoft Defender Antivirus: Reporting: Configure whether to report Dynamic Signature dropped events |  | EnableDynamicSignatureDroppedEventReporting = 1 | Not configured | Medium | Baseline |
 | MSB-11038 | Medium | Microsoft Defender Antivirus: Scan: Scan excluded files and directories during quick scans |  | QuickScanIncludeExclusions = 1 | Not configured (effective 0) | Medium | Baseline |
@@ -6347,7 +6687,7 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 | MSB-10962 | Medium | Remote Desktop Session Host: Security: Always prompt for password upon connection |  | fPromptForPassword = 1 | Not configured (effective 0) | Medium | Baseline |
 | MSB-10963 | Medium | Remote Desktop Session Host: Security: Require secure RPC communication |  | fEncryptRPCTraffic = 1 | Not configured (effective 0) | Medium | Baseline |
 | MSB-10970 | Medium | RSS Feeds: Prevent downloading of enclosures |  | DisableEnclosureDownload = 1 | Not configured (effective 0) | Medium | Baseline |
-| MSB-10971 | Medium | Search: Allow indexing of encrypted files |  | AllowIndexingEncryptedStoresOrItems = 0 | Not configured (effective 1) | Medium | Baseline |
+| MSB-10971 | Medium | Search: Allow indexing of encrypted files |  | AllowIndexingEncryptedStoresOrItems = 0 | Not configured (effective 0) | Medium | Baseline |
 | MSB-11040 | Medium | Windows Defender SmartScreen: Enhanced Phishing Protection |  | NotifyMalicious = 1 | Not configured | Medium | Baseline |
 | MSB-11041 | Medium | Windows Defender SmartScreen: Notify Password Reuse |  | NotifyPasswordReuse = 1 | Not configured | Medium | Baseline |
 | MSB-11042 | Medium | Windows Defender SmartScreen: Notify Unsafe App |  | NotifyUnsafeApp = 1 | Not configured | Medium | Baseline |
@@ -6355,7 +6695,7 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 | MSB-11000 | Low | Windows Game Recording and Broadcasting: Enables or disables Windows Game Recording and Broadcasting |  | AllowGameDVR = 0 | Not configured (effective 1) | Medium | Baseline |
 | MSB-11001 | Low | Windows Ink Workspace: Allow Windows Ink Workspace |  | AllowWindowsInkWorkspace = 1 or lower | Not configured (effective 2) | Medium | Baseline |
 | MSB-11034 | Medium | Windows Logon Options: Configure the transmission of the user's password in the content of MPR notifications sent by winlogon |  | EnableMPR = 0 | Not configured | Medium | Baseline |
-| MSB-11006 | Low | Windows PowerShell: Turn on PowerShell Script Block Logging (Invocation) |  | EnableScriptBlockInvocationLogging = 0 | Not configured (effective 0) | Medium | Baseline |
+| MSB-11006 | Low | Windows PowerShell: Turn on PowerShell Script Block Logging (Invocation) |  | EnableScriptBlockInvocationLogging = 0 or not set | Not configured (effective 0) | Medium | Baseline |
 | MSB-11009 | Medium | WinRM Client: Disallow Digest authentication |  | AllowDigest = 0 | Not configured (effective 1) | Medium | Baseline |
 | MSB-11050 | Medium | Xbox Accessory Management Service (XboxGipSvc) |  | Start = 4 | Not configured (effective 3) | Medium | Baseline |
 | MSB-11051 | Medium | Xbox Accessory Management Service (XboxGipSvc) (Service Startup type) |  | XboxGipSvc = Disabled | Not configured (effective Manual) | Medium | Baseline |
@@ -6424,9 +6764,10 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package; VERIFIED: the explanation of the policy (it is about a PC that is joined to a domain)
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
+- https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-localpoliciessecurityoptions
 
 ### MSB-10203 - Domain member: Digitally encrypt secure channel data (when possible)
 
@@ -6438,9 +6779,10 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package; VERIFIED: the explanation of the policy (it is about a PC that is joined to a domain)
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
+- https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-localpoliciessecurityoptions
 
 ### MSB-10204 - Domain member: Digitally sign secure channel data (when possible)
 
@@ -6452,9 +6794,10 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package; VERIFIED: the explanation of the policy (it is about a PC that is joined to a domain)
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
+- https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-localpoliciessecurityoptions
 
 ### MSB-10205 - Domain member: Disable machine account password changes
 
@@ -6466,9 +6809,10 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package; VERIFIED: the explanation of the policy (it is about a PC that is joined to a domain)
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
+- https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-localpoliciessecurityoptions
 
 ### MSB-10207 - Domain member: Require strong (Windows 2000 or later) session key
 
@@ -6480,9 +6824,10 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package; VERIFIED: the explanation of the policy (it is about a PC that is joined to a domain)
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
+- https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-localpoliciessecurityoptions
 
 ### MSB-10209 - Interactive logon: Smart card removal behavior
 
@@ -6590,7 +6935,7 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 ### MSB-10232 - User Account Control: Behavior of the elevation prompt for administrators running with Administrator protection
 
-**Risk.** Part of the Microsoft Security Baseline for Windows 11, version 25H2: Microsoft recommends ConsentPromptBehaviorEnhancedAdmin = 2 (Security Options). Palisade recommends 1 instead: The 26H2 baseline and the refreshed 24H2 and 25H2 baselines (October 2026) set 1, prompt for credentials on the secure desktop, which is also the Policy CSP default; the transcription has 2 (prompt for consent), which is still accepted.
+**Risk.** Part of the Microsoft Security Baseline for Windows 11, version 25H2: Microsoft recommends ConsentPromptBehaviorEnhancedAdmin = 2 (Security Options). Palisade recommends 1 instead: Microsoft's 24H2, 25H2 and 26H2 baselines set 1, prompt for credentials on the secure desktop, which is also the Policy CSP default; the 2 of the transcription only asks for consent, which is weaker.
 
 **What it does.** Sets the elevation prompt used when Administrator protection is on to ask for Windows Hello or credentials on the secure desktop.
 
@@ -6598,7 +6943,7 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package; recommended value from a later Microsoft baseline; first Windows build INFERENCE: a setting of administrator protection, which the Policy CSP lists for build 26100 (preview)
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package; recommended value from a later Microsoft baseline; first Windows build INFERENCE: a setting of administrator protection, which the Policy CSP lists for build 26100 (preview); VERIFIED: Administrator protection (Microsoft Learn): the updates that brought it, as in PRIV-ADMINPROT
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-26h2-security-baseline/4560382
@@ -6610,7 +6955,7 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 **What it does.** Prompts for elevation when Windows detects an installer by its name or contents.
 
-**Side effects (verified).** Old setup programs without a manifest show an elevation prompt; this is on by default for Home and off for Enterprise.
+**Side effects (verified).** Old setup programs without a manifest show an elevation prompt. Microsoft describes the default as on for Home and off for Enterprise; a clean Windows 11 Enterprise has it on.
 
 - https://learn.microsoft.com/en-us/windows/security/application-security/application-control/user-account-control/settings-and-configuration
 
@@ -7024,7 +7369,7 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 ### MSB-10505 - Outbound Connections (Domain Profile, Policy)
 
-**Risk.** Part of the Microsoft Security Baseline for Windows 11, version 25H2: Microsoft recommends DefaultOutboundAction = 0 (Windows Firewall).
+**Risk.** Part of the Microsoft Security Baseline for Windows 11, version 25H2: Microsoft recommends DefaultOutboundAction = 0 (Windows Firewall). Palisade also accepts stricter values: 1 blocks outbound connections that no rule allows, 0 allows them.
 
 **What it does.** Allows outbound connections by default on the domain profile through policy.
 
@@ -7034,9 +7379,10 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package; stricter values accepted per Microsoft documentation
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
+- https://learn.microsoft.com/en-us/windows/client-management/mdm/firewall-csp
 
 ### MSB-10507 - Display a notification (Domain Profile, Policy)
 
@@ -7132,7 +7478,7 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 ### MSB-10519 - Outbound Connections (Private Profile, Policy)
 
-**Risk.** Part of the Microsoft Security Baseline for Windows 11, version 25H2: Microsoft recommends DefaultOutboundAction = 0 (Windows Firewall).
+**Risk.** Part of the Microsoft Security Baseline for Windows 11, version 25H2: Microsoft recommends DefaultOutboundAction = 0 (Windows Firewall). Palisade also accepts stricter values: 1 blocks outbound connections that no rule allows, 0 allows them.
 
 **What it does.** Allows outbound connections by default on the private profile through policy.
 
@@ -7142,9 +7488,10 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package; stricter values accepted per Microsoft documentation
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
+- https://learn.microsoft.com/en-us/windows/client-management/mdm/firewall-csp
 
 ### MSB-10521 - Display a notification (Private Profile, Policy)
 
@@ -7240,7 +7587,7 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 ### MSB-10533 - Outbound Connections (Public Profile, Policy)
 
-**Risk.** Part of the Microsoft Security Baseline for Windows 11, version 25H2: Microsoft recommends DefaultOutboundAction = 0 (Windows Firewall).
+**Risk.** Part of the Microsoft Security Baseline for Windows 11, version 25H2: Microsoft recommends DefaultOutboundAction = 0 (Windows Firewall). Palisade also accepts stricter values: 1 blocks outbound connections that no rule allows, 0 allows them.
 
 **What it does.** Allows outbound connections by default on the public profile through policy.
 
@@ -7250,9 +7597,10 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package; stricter values accepted per Microsoft documentation
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
+- https://learn.microsoft.com/en-us/windows/client-management/mdm/firewall-csp
 
 ### MSB-10535 - Display a notification (Public Profile, Policy)
 
@@ -7684,9 +8032,10 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package; VERIFIED: the explanation of the policy (it is about a PC that is joined to a domain)
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
+- https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-localpoliciessecurityoptions
 
 ### MSB-10655 - Windows Connection Manager: Prohibit connection to non-domain networks when connected to domain authenticated network
 
@@ -7698,9 +8047,10 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package; VERIFIED: the explanation of the policy (it is about a PC that is joined to a domain)
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
+- https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-localpoliciessecurityoptions
 
 ### MSB-10656 - WLAN Service: WLAN Settings: Allow Windows to automatically connect to suggested open hotspots, to networks shared by contacts, and to ho...
 
@@ -8164,7 +8514,7 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 ### MSB-10701 - LAPS: Configure password backup directory
 
-**Risk.** Part of the Microsoft Security Baseline for Windows 11, version 25H2: Microsoft recommends BackupDirectory = 2 (Administrative Templates: System).
+**Risk.** Part of the Microsoft Security Baseline for Windows 11, version 25H2: Microsoft recommends BackupDirectory = 2 (Administrative Templates: System). Palisade also accepts stricter values: 1 backs the password up to Microsoft Entra ID, 2 to Active Directory; a PC joined to both may use either.
 
 **What it does.** Backs up the LAPS-managed local admin password to Active Directory.
 
@@ -8174,9 +8524,10 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package; first Windows build VERIFIED: Windows LAPS overview: Windows 10 and Windows Server 2019 from the update of April 11, 2023 on (see MSB_CONDITIONS for the update); VERIFIED: Windows LAPS overview and the April 11, 2023 release notes (Windows LAPS arrived with that update; 20H2 and 21H1 Enterprise were the only Windows 10 releases left out)
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package; stricter values accepted per Microsoft documentation; first Windows build VERIFIED: Windows LAPS overview: Windows 10 and Windows Server 2019 from the update of April 11, 2023 on (see MSB_CONDITIONS for the update); VERIFIED: Windows LAPS overview and the April 11, 2023 release notes (Windows LAPS arrived with that update; 20H2 and 21H1 Enterprise were the only Windows 10 releases left out)
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
+- https://learn.microsoft.com/en-us/windows/client-management/mdm/laps-csp
 - https://learn.microsoft.com/en-us/windows-server/identity/laps/laps-overview
 
 ### MSB-10702 - LAPS: Enable password backup for DSRM accounts
@@ -8202,7 +8553,7 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 **What it does.** Encrypts the LAPS password stored in Active Directory.
 
-**Side effects (verified).** Needs domain functional level 2016 or later; only authorized decryptors can read the password.
+**Side effects (verified).** Needs domain functional level 2016 or later: below it, the password is not backed up to the directory at all. Only authorized decryptors can read it.
 
 - https://learn.microsoft.com/en-us/windows-server/identity/laps/laps-management-policy-settings
 
@@ -8240,9 +8591,10 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package; VERIFIED: the explanation of the policy (it is about a PC that is joined to a domain)
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
+- https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-localpoliciessecurityoptions
 
 ### MSB-10687 - Logon: Turn on convenience PIN sign-in
 
@@ -8254,9 +8606,10 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package; VERIFIED: the explanation of the policy (it is about a PC that is joined to a domain)
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
+- https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-localpoliciessecurityoptions
 
 ### MSB-10688 - Sleep Settings: Allow standby states (S1-S3) when sleeping (on battery)
 
@@ -9260,7 +9613,7 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 ### MSB-10841 - Internet Explorer: Internet Control Panel: Security Page: Internet Zone: Logon options
 
-**Risk.** Part of the Microsoft Security Baseline for Windows 11, version 25H2: Microsoft recommends 1A00 = 65536 (Administrative Templates: Windows Components).
+**Risk.** Part of the Microsoft Security Baseline for Windows 11, version 25H2: Microsoft recommends 1A00 = 65536 (Administrative Templates: Windows Components). Palisade also accepts stricter values: 196608 never sends the user name and password (anonymous logon), 65536 asks for them.
 
 **What it does.** Sets the Internet Explorer policy "Internet Control Panel: Security Page: Internet Zone: Logon options" to the Microsoft Security Baseline value.
 
@@ -9271,9 +9624,10 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package; stricter values accepted per Microsoft documentation
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
+- https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-internetexplorer
 
 ### MSB-10842 - Internet Explorer: Internet Control Panel: Security Page: Internet Zone: Navigate windows and frames across different domains
 
@@ -9328,7 +9682,7 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 ### MSB-10845 - Internet Explorer: Internet Control Panel: Security Page: Internet Zone: Show security warning for potentially unsafe files
 
-**Risk.** Part of the Microsoft Security Baseline for Windows 11, version 25H2: Microsoft recommends 1806 = 1 (Administrative Templates: Windows Components).
+**Risk.** Part of the Microsoft Security Baseline for Windows 11, version 25H2: Microsoft recommends 1806 = 1 (Administrative Templates: Windows Components). Palisade also accepts stricter values: 3 never starts such files, 1 asks first.
 
 **What it does.** Sets the Internet Explorer zone policy "Show security warning for potentially unsafe files" to Prompt in the Internet Zone.
 
@@ -9339,9 +9693,10 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package; stricter values accepted per Microsoft documentation
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
+- https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-internetexplorer
 
 ### MSB-10846 - Internet Explorer: Internet Control Panel: Security Page: Internet Zone: Turn on Cross-Site Scripting Filter
 
@@ -9481,7 +9836,7 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 ### MSB-10854 - Internet Explorer: Internet Control Panel: Security Page: Intranet Zone: Java permissions
 
-**Risk.** Part of the Microsoft Security Baseline for Windows 11, version 25H2: Microsoft recommends 1C00 = 65536 (Administrative Templates: Windows Components).
+**Risk.** Part of the Microsoft Security Baseline for Windows 11, version 25H2: Microsoft recommends 1C00 = 65536 (Administrative Templates: Windows Components). Palisade also accepts stricter values: 0 turns Java off, 65536 runs it with high safety.
 
 **What it does.** Sets the Internet Explorer policy "Internet Control Panel: Security Page: Intranet Zone: Java permissions" to the Microsoft Security Baseline value.
 
@@ -9492,9 +9847,10 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package; stricter values accepted per Microsoft documentation
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
+- https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-internetexplorer
 
 ### MSB-10855 - Internet Explorer: Internet Control Panel: Security Page: Local Machine Zone: Don't run antimalware programs against ActiveX controls
 
@@ -10331,7 +10687,7 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 ### MSB-10904 - Internet Explorer: Internet Control Panel: Security Page: Trusted Sites Zone: Java permissions
 
-**Risk.** Part of the Microsoft Security Baseline for Windows 11, version 25H2: Microsoft recommends 1C00 = 65536 (Administrative Templates: Windows Components).
+**Risk.** Part of the Microsoft Security Baseline for Windows 11, version 25H2: Microsoft recommends 1C00 = 65536 (Administrative Templates: Windows Components). Palisade also accepts stricter values: 0 turns Java off, 65536 runs it with high safety.
 
 **What it does.** Sets the Internet Explorer policy "Internet Control Panel: Security Page: Trusted Sites Zone: Java permissions" to the Microsoft Security Baseline value.
 
@@ -10342,9 +10698,10 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package; stricter values accepted per Microsoft documentation
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
+- https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-internetexplorer
 
 ### MSB-10905 - Internet Explorer: Security Features: Allow fallback to SSL 3.0 (Internet Explorer)
 
@@ -10841,17 +11198,18 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 ### MSB-11058 - Microsoft Defender Antivirus: Configure local administrator merge behavior for lists
 
-**Risk.** Part of the Microsoft Security Baseline for Windows 11, version 25H2: Microsoft recommends DisableLocalAdminMerge = 0 (Administrative Templates: Windows Components).
+**Risk.** Part of the Microsoft Security Baseline for Windows 11, version 25H2: Microsoft recommends DisableLocalAdminMerge = 0 (Administrative Templates: Windows Components). Palisade also accepts stricter values: 1 ignores the exclusions that local administrators add, which Microsoft's Intune baseline asks for; 0 leaves them in force.
 
 **What it does.** Merges exclusions and settings that local administrators add with those from policy, the Windows default.
 
-**Side effects (inferred).** Nothing visible; locally added exclusions keep working alongside policy ones.
+**Side effects (inferred).** Nothing visible; locally added exclusions keep working alongside policy ones, also one that malware with administrator rights adds.
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package; stricter values accepted per Microsoft documentation
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
+- https://learn.microsoft.com/en-us/intune/device-security/security-baselines/ref-windows-mdm-settings
 
 ### MSB-11059 - Microsoft Defender Antivirus: Control whether or not exclusions are visible to Local Admins
 
@@ -10887,7 +11245,7 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 **What it does.** Turns on EDR in block mode, so Defender for Endpoint can remediate detections even when another antivirus is primary.
 
-**Side effects (inferred).** Only matters on devices onboarded to Defender for Endpoint; elsewhere it has no effect.
+**Side effects (inferred).** Only matters on devices onboarded to Defender for Endpoint with Plan 2; elsewhere it has no effect.
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
@@ -10901,7 +11259,7 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 **What it does.** Through Group Policy: block at first sight: a file Defender has never seen is held while the cloud decides whether it is malicious.
 
-**Side effects (verified).** The first run of a brand-new or self-built program can pause for 10 seconds by default (up to 60 with the extended check), and users see a block message when the cloud says no.
+**Side effects (verified).** The first run of a program just downloaded from the internet that Microsoft has not seen can pause for 10 seconds by default (up to 60 with the extended check), and users see a block message when the cloud says no.
 
 - https://learn.microsoft.com/en-us/defender-endpoint/configure-block-at-first-sight-microsoft-defender-antivirus
 - https://learn.microsoft.com/en-us/defender-endpoint/configure-cloud-block-timeout-period-microsoft-defender-antivirus
@@ -11005,7 +11363,7 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 **Risk.** Part of the Microsoft Security Baseline for Windows 11, version 25H2: Microsoft recommends 3b576869-a4ec-4529-8536-b80a7769e899 = 1 (Administrative Templates: Windows Components).
 
-**What it does.** Group Policy form of the ASR rule: stops Office apps from writing executable files such as EXE, DLL or script files to disk.
+**What it does.** Group Policy form of the ASR rule: keeps executable files that Office apps or their macros write to disk from being opened or run.
 
 **Side effects (verified).** Macros and add-ins that generate or unpack executables fail. Where Office is installed makes no difference for this rule.
 
@@ -11025,7 +11383,7 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 **What it does.** Group Policy form of the ASR rule: stops Office apps from injecting code into other processes.
 
-**Side effects (verified).** Microsoft 365 Apps must be restarted for it to apply, it has no warn mode, and Microsoft lists conflicts with BeyondTrust Privilege Guard and Heimdal.
+**Side effects (verified).** It covers Word, Excel, OneNote and PowerPoint, and only when Office is installed under Program Files. Microsoft 365 Apps must be restarted for it to apply, it has no warn mode, and Microsoft lists conflicts with BeyondTrust Privilege Guard and Heimdal.
 
 - https://learn.microsoft.com/en-us/defender-endpoint/attack-surface-reduction-rules-reference
 - https://learn.microsoft.com/en-us/defender-endpoint/attack-surface-reduction
@@ -11061,7 +11419,7 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 **Risk.** Part of the Microsoft Security Baseline for Windows 11, version 25H2: Microsoft recommends 5beb7efe-fd9a-4556-801d-275e5ffc04cc = 1 (Administrative Templates: Windows Components).
 
-**What it does.** Group Policy form of the ASR rule: blocks scripts that look obfuscated, such as encoded or packed PowerShell, VBScript and JavaScript.
+**What it does.** Group Policy form of the ASR rule: blocks scripts that look obfuscated; Microsoft names PowerShell scripts as covered.
 
 **Side effects (verified).** It needs AMSI and cloud protection. Minified or packed installer and admin scripts are occasionally blocked.
 
@@ -11117,7 +11475,7 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 **What it does.** Group Policy form of the ASR rule: blocks other processes from opening LSASS memory to read credentials.
 
-**Side effects (verified).** Microsoft notes many audit events, no warn mode and a known break with Quest DirSync Password Sync. It adds little where LSA protection or Credential Guard is already on.
+**Side effects (verified).** Microsoft notes many audit events, no warn mode and a known break with Quest DirSync Password Sync. Where LSA protection (CRED-LSAPPL) is on, the rule is not needed and adds nothing.
 
 - https://learn.microsoft.com/en-us/defender-endpoint/attack-surface-reduction-rules-reference
 - https://learn.microsoft.com/en-us/defender-endpoint/attack-surface-reduction
@@ -11134,9 +11492,9 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 **Risk.** Part of the Microsoft Security Baseline for Windows 11, version 25H2: Microsoft recommends b2b3f03d-6a65-4f7b-a9c7-1c7ef74a9ba4 = 1 (Administrative Templates: Windows Components).
 
-**What it does.** Group Policy form of the ASR rule: blocks unsigned or untrusted programs from running directly from USB drives.
+**What it does.** Group Policy form of the ASR rule: blocks unsigned or untrusted programs from running from USB drives and SD cards.
 
-**Side effects (verified).** Portable tools run from a USB stick are blocked, while copying the files to the PC still works.
+**Side effects (verified).** Portable tools on a USB stick are blocked. They can be copied to the PC, and the copies are blocked from running as well.
 
 - https://learn.microsoft.com/en-us/defender-endpoint/attack-surface-reduction-rules-reference
 
@@ -11224,9 +11582,9 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 **Risk.** Part of the Microsoft Security Baseline for Windows 11, version 25H2: Microsoft recommends d1e49aac-8f56-4280-b9ba-993a6d77406c = 2 (Administrative Templates: Windows Components). Palisade also accepts stricter values: 1 blocks what 2, audit mode, only records.
 
-**What it does.** Group Policy form of the ASR rule: blocks processes started through PsExec or WMI, the usual routes for remote execution and lateral movement.
+**What it does.** Group Policy form of the ASR rule, in audit mode: blocks processes started through PsExec or WMI, the usual routes for remote execution and lateral movement.
 
-**Side effects (verified).** Breaks Configuration Manager and many deployment, RMM and remote-support tools that start processes over WMI or PsExec. Use audit mode first; Microsoft says not to mix deployment methods for it on Configuration Manager devices.
+**Side effects (verified).** Nothing is blocked: Defender only records what the rule would have stopped (event 1122). Set to 1, it would block: Breaks Configuration Manager and many deployment, RMM and remote-support tools that start processes over WMI or PsExec. Use audit mode first; Microsoft says not to mix deployment methods for it on Configuration Manager devices.
 
 - https://learn.microsoft.com/en-us/defender-endpoint/attack-surface-reduction-rules-reference
 
@@ -11243,9 +11601,9 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 **Risk.** Part of the Microsoft Security Baseline for Windows 11, version 25H2: Microsoft recommends EnableNetworkProtection = 1 (Administrative Templates: Windows Components).
 
-**What it does.** Through Group Policy: turns on network protection in block mode: connections from any app to malicious or low-reputation hosts are blocked, not only in the browser.
+**What it does.** Through Group Policy: turns on network protection in block mode: connections from any app to hosts known as malicious are blocked, not only in the browser, and a host of unknown reputation gives a warning.
 
-**Side effects (verified).** A toast appears when a site is blocked, and tools that reach unusual hosts can be cut off. It needs real-time protection, behavior monitoring and cloud protection, and policy changes can take up to two hours to apply.
+**Side effects (verified).** A toast appears when a site is blocked, browsers other than Edge are covered only while QUIC and Encrypted Client Hello are off, and tools that reach unusual hosts can be cut off. It needs real-time protection, behavior monitoring and cloud protection, and policy changes can take up to two hours to apply.
 
 - https://learn.microsoft.com/en-us/defender-endpoint/network-protection
 
@@ -11598,7 +11956,7 @@ Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of 
 
 ### MSB-11006 - Windows PowerShell: Turn on PowerShell Script Block Logging (Invocation)
 
-**Risk.** Part of the Microsoft Security Baseline for Windows 11, version 25H2: Microsoft recommends EnableScriptBlockInvocationLogging = 0 (Administrative Templates: Windows Components).
+**Risk.** Part of the Microsoft Security Baseline for Windows 11, version 25H2: Microsoft recommends EnableScriptBlockInvocationLogging = 0 (Administrative Templates: Windows Components). Microsoft's own policy file removes the value, so a PC without it passes.
 
 **What it does.** Leaves PowerShell script block invocation (start and stop) logging off.
 
