@@ -28,6 +28,26 @@ defaults:
     shell: cmd
 
 jobs:
+  build:
+    # What is run is dist/, a generated file, and nothing here built it: a source that was changed without a build, or a
+    # dist/ that was changed by hand, passed every test (1.35.0, R-527). The build writes the same bytes on every
+    # system (.gitattributes), so after it git has nothing to report. The build also runs the static checks and the
+    # harnesses, which so far ran only where somebody built.
+    name: The generated files are those of the sources
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the parser, in the versions README.md names
+        run: python -m pip install --disable-pip-version-check tree-sitter==0.27.0 tree-sitter-language-pack==1.29.0
+      - name: Build
+        run: python tools\build.py
+      - name: Compare
+        # git diff ends with 1 when a file differs; a new file is only in the status.
+        run: git status --porcelain && git diff --exit-code --stat
+
   pester:
     name: Pester ${{ matrix.suites.name }} (${{ matrix.shell }}, ${{ matrix.os }})
     runs-on: ${{ matrix.os }}

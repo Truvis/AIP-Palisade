@@ -15,7 +15,7 @@
       3. A full read-only scan in Windows PowerShell 5.1 and in each PowerShell 7.
       4. Probes in each PowerShell: how each module loads by itself and after Palisade starts, the firewall
          values both ways, compatibility sessions, the system mitigations and the BITS jobs.
-      5. With -Pester, the fourteen Pester suites in each PowerShell (about 40 minutes in 5.1).
+      5. With -Pester, the fifteen Pester suites in each PowerShell (about 40 minutes in 5.1).
     The results go to one ZIP file on the desktop; copy it back and read it with tools/compare_vm.py.
 .PARAMETER Kit
     The unpacked kit; by default the folder of this script.

@@ -50,8 +50,10 @@ ARG_RULES = [
      're': r'(?i)\bschtasks(?:\.exe)?["\']?\s+/create'},
     {'id': 'runkey', 'w': 20, 'why': 'Writes a Run key',
      're': r'(?i)\breg(?:\.exe)?["\']?\s+add\s.*\\currentversion\\run'},
-    {'id': 'netuser', 'w': 30, 'why': 'Creates an account or adds one to Administrators',
-     're': r'(?i)\bnet1?(?:\.exe)?["\']?\s+(?:user\s+\S+\s+\S+\s+/add|localgroup\s+administrators\s+\S+\s+/add)'},
+    # Any account and any local group (1.35.0, R-494): the group is called Administratoren or Administrateurs in other
+    # languages and can stand in quotes, "net user name /add" needs no password, and Remote Desktop Users is a way in too.
+    {'id': 'netuser', 'w': 30, 'why': 'Creates an account or adds one to a local group',
+     're': r'(?i)\bnet1?(?:\.exe)?["\']?\s+(?:user|localgroup)\s[^&|]{1,300}?\s/add\b'},
     {'id': 'rawip', 'w': 15, 'why': 'URL pointing at a raw IP address',
      're': r'(?i)https?://\d{1,3}(?:\.\d{1,3}){3}'},
     {'id': 'ordinal', 'w': 15, 'why': 'rundll32 export called by ordinal',
@@ -78,7 +80,10 @@ PATH_RULES = [
     {'cls': 'RecycleBin', 'w': 40, 're': r'(?i)\\\$recycle\.bin\\'},
     {'cls': 'Network', 'w': 20, 're': r'(?i)^\\\\[^?.]'},
     {'cls': 'UserTemp', 'w': 30, 're': r'(?i)^[a-z]:\\users\\[^\\]+\\appdata\\local\\temp\\'},
-    {'cls': 'WindowsWritable', 'w': 30, 're': r'(?i)^[a-z]:\\windows\\(?:temp|tasks|tracing|debug|registration\\crmlog|system32\\spool\\drivers\\color|system32\\tasks|syswow64\\tasks|system32\\com\\dmp|syswow64\\com\\dmp|system32\\fxstmp|syswow64\\fxstmp)\\'},
+    # Folders in C:\Windows where a standard user can create files. Added in 1.35.0 (R-492) after a walk over the folders of 26H2
+    # with the permission test of Palisade; icacls shows Users:(CI)(WD,AD) on spool\PRINTERS and spool\SERVERS and
+    # Everyone:(R,W) on MachineKeys.
+    {'cls': 'WindowsWritable', 'w': 30, 're': r'(?i)^[a-z]:\\windows\\(?:temp|tasks|tracing|debug|registration\\crmlog|system32\\spool\\(?:drivers\\color|printers|servers)|system32\\microsoft\\crypto\\rsa\\machinekeys|system32\\tasks|syswow64\\tasks|system32\\com\\dmp|syswow64\\com\\dmp|system32\\fxstmp|syswow64\\fxstmp)\\'},
     {'cls': 'UserPublic', 'w': 25, 're': r'(?i)^[a-z]:\\users\\public\\'},
     {'cls': 'UserDownloads', 'w': 25, 're': r'(?i)^[a-z]:\\users\\[^\\]+\\downloads\\'},
     {'cls': 'UserAppData', 'w': 15, 're': r'(?i)^[a-z]:\\users\\[^\\]+\\appdata\\'},
@@ -113,6 +118,24 @@ LOLBINS = ['powershell.exe', 'pwsh.exe', 'powershell_ise.exe', 'cmd.exe', 'wscri
            'ieexec.exe', 'presentationhost.exe', 'esentutl.exe', 'expand.exe', 'extrac32.exe', 'finger.exe',
            'ftp.exe', 'msdt.exe', 'bash.exe', 'wsl.exe', 'mavinject.exe', 'syncappvpublishingserver.exe',
            'control.exe', 'infdefaultinstall.exe', 'msconfig.exe', 'xwizard.exe']
+
+# Exclusions of Microsoft Defender to avoid (1.35.0, R-483): folders, file types and programs of "Exclusions to avoid in
+# Microsoft Defender Antivirus and Defender for Endpoint"
+# (https://learn.microsoft.com/en-us/defender-endpoint/common-exclusion-mistakes-microsoft-defender-antivirus).
+# Decisions: pictures (gif, jpg, jpeg, png) are left for review, as the page allows them on PCs kept up to date; psm1, jse,
+# lnk, iso, img, vhd, vhdx, wsh, msix and appx are added, which Windows opens or runs just as well; the folders of single
+# programs under Program Files are left for review, because only administrators can write there.
+EXCLUSION_RISK = {
+    'ext': ['7z', 'bat', 'bin', 'cab', 'cmd', 'com', 'cpl', 'dll', 'exe', 'fla', 'gz', 'hta', 'inf', 'jar', 'java', 'job', 'js', 'ko', 'ko.gz',
+            'msi', 'ocx', 'ps1', 'py', 'rar', 'reg', 'scr', 'sys', 'tar', 'tmp', 'url', 'vbe', 'vbs', 'wsf', 'zip',
+            'psm1', 'jse', 'lnk', 'iso', 'img', 'vhd', 'vhdx', 'wsh', 'msix', 'appx'],
+    'proc': ['acrord32.exe', 'addinprocess.exe', 'addinprocess32.exe', 'addinutil.exe', 'bash.exe', 'bginfo.exe', 'bitsadmin.exe', 'cdb.exe',
+             'cmd.exe', 'cscript.exe', 'csi.exe', 'dbghost.exe', 'dbgsvc.exe', 'dnx.exe', 'dotnet.exe', 'excel.exe', 'fsi.exe', 'fsianycpu.exe',
+             'iexplore.exe', 'java.exe', 'kd.exe', 'msbuild.exe', 'mshta.exe', 'ntkd.exe', 'ntsd.exe', 'outlook.exe', 'powerpnt.exe',
+             'powershell.exe', 'psexec.exe', 'rcsi.exe', 'schtasks.exe', 'svchost.exe', 'windbg.exe', 'winword.exe', 'wmic.exe', 'wscript.exe',
+             'wuauclt.exe'],
+    'pathRe': r'(?i)^[a-z]:\\(?:users|temp|program files(?: \(x86\))?(?:\\java)?|windows(?:\\(?:prefetch|temp|syswow64|system32(?:\\(?:spool|catroot2))?))?)$',
+}
 
 # Programs that open what they are given (1.32.0): the file is rated, and they add no weight of their own, since
 # Windows starts the first two itself all the time, and people install the others: script interpreters, which run the
@@ -207,6 +230,15 @@ POLICY_WEAK = [
     # 1.33.0, https://support.microsoft.com/en-us/help/5067315: 2 turns the prompt off for the products on the list.
     {'keyRe': r'(?i)\\policies\\microsoft\\windows\\installer$', 'name': 'SecureRepairPolicy', 'bad': [2], 'sev': 'Low', 'why': 'Windows Installer repairs the products on a list without asking for an administrator (check the product codes in SecureRepairAllowlist or SecureRepairWhitelist)'},
     {'keyRe': r'(?i)\\policies\\microsoft\\windows\\credentialsdelegation$', 'name': 'AllowDefCredentialsWhenNTLMOnly', 'bad': [1], 'sev': 'High', 'why': 'Signed-in credentials are handed to servers authenticated only with NTLM'},
+    # 1.35.0 (R-550), CredSsp.admx: the rules for typed and for saved passwords. Like the one above, they let a computer that only
+    # NTLM vouches for collect them, and a stand-in passes that test.
+    {'keyRe': r'(?i)\\policies\\microsoft\\windows\\credentialsdelegation$', 'name': 'AllowFreshCredentialsWhenNTLMOnly', 'bad': [1], 'sev': 'Medium', 'why': 'Passwords that people type are handed to servers authenticated only with NTLM (check the list in the subkey of the same name)'},
+    {'keyRe': r'(?i)\\policies\\microsoft\\windows\\credentialsdelegation$', 'name': 'AllowSavedCredentialsWhenNTLMOnly', 'bad': [1], 'sev': 'Medium', 'why': 'Saved passwords are handed to servers authenticated only with NTLM (check the list in the subkey of the same name)'},
+    # 1.35.0 (R-550): relaxing values that no check covers, each read in the policy file named here. Absent is safe for all.
+    # WindowsDefender.admx (the help advises against it), Netlogon.admx, Smartcard.admx.
+    {'keyRe': r'(?i)\\policies\\microsoft\\windows defender\\scan$', 'name': 'DisableHeuristics', 'bad': [1], 'sev': 'Medium', 'why': 'Defender no longer looks for unknown malware by its behaviour (heuristics off by policy)'},
+    {'keyRe': r'(?i)\\policies\\microsoft\\netlogon\\parameters$', 'name': 'AllowNT4Crypto', 'bad': [1], 'sev': 'Medium', 'why': 'The connection to the domain may use the broken encryption of Windows NT 4.0'},
+    {'keyRe': r'(?i)\\policies\\microsoft\\windows\\smartcardcredentialprovider$', 'name': 'AllowTimeInvalidCertificates', 'bad': [1], 'sev': 'Low', 'why': 'Expired smart card certificates are offered for signing in'},
     {'keyRe': r'(?i)\\policies\\microsoft\\windows\\credentialsdelegation$', 'name': 'AllowDefaultCredentials', 'bad': [1], 'sev': 'Medium', 'why': 'Signed-in credentials are handed to the servers in the delegation list (check the list)'},
     {'keyRe': r'(?i)\\policies\\microsoft\\windows\\lanmanworkstation$', 'name': 'AllowInsecureGuestAuth', 'bad': [1], 'sev': 'Medium', 'why': 'Insecure SMB guest logons allowed'},
     {'keyRe': r'(?i)\\policies\\microsoft\\windows\\winrm\\(?:client|service)$', 'name': 'AllowBasic', 'bad': [1], 'sev': 'Medium', 'why': 'WinRM Basic authentication allowed'},
@@ -432,6 +464,7 @@ ASEP = [
 #   each              the data is a list with these separator characters; every element is judged on its own
 #   skipNameRe        value names that are not read
 #   packed            the value is a Winsock catalog entry: the content is the DLL path at its start
+#   missingOk         content that names a file that is not there is not flagged, wherever the file would be
 #   hideStock         unflagged content that is a Windows component, names no file, or names a missing file in a
 #                     folder only administrators write to, is not listed
 #   bare              system: a bare DLL name stands for the file of that name in the system folder (in a key of the
@@ -500,10 +533,13 @@ ASEP += [
      'why': 'A program other than the clipboard helper is started in every Remote Desktop session',
      'note': 'The default is "rdpclip". Write it back in Registry Editor once you know what changed it.',
      'ref': ''},
+    # 1.35.0 (R-539): no program of Windows 11 26H2 (26300) holds the name of RunServices, GinaDLL, AutoStartOnConnect,
+    # ServiceControlManagerExtension, SharedTaskScheduler, LangBarAddin, Fax\Device Providers, Font Drivers or ReflectDebugger, so
+    # nothing there starts what they name. Older releases were not looked at, so the rows stay, and their text says it.
     {'id': 'wincestart', 'label': 'Device connection program', 'mode': 'value', 'names': ['AutoStartOnConnect', 'AutoStartOnDisconnect'],
      'keys': [r'HKLM\SOFTWARE\Microsoft\Windows CE Services', r'HKLM\SOFTWARE\WOW6432Node\Microsoft\Windows CE Services'],
      'kind': 'cmd', 'trust': 'none', 'sev': 'Medium', 'act': 'remove', 'attack': 'T1546', 'check': 'PERS-ASEP',
-     'why': 'A program is set to start when a mobile device connects or disconnects; a default Windows has no such value',
+     'why': 'A program is set to start when a mobile device connects or disconnects; a default Windows has no such value; no program of Windows 11 26H2 reads it any more',
      'ref': ''},
     {'id': 'gpscripts', 'label': 'Group Policy script', 'mode': 'subsubkeys', 'names': ['Script'],
      'keys': ['HKLM\\' + CV + '\\Group Policy\\Scripts\\Startup', 'HKLM\\' + CV + '\\Group Policy\\Scripts\\Shutdown',
@@ -521,7 +557,7 @@ ASEP += [
      'ref': 'https://github.com/redcanaryco/atomic-red-team/blob/master/atomics/T1547.001/T1547.001.md'},
     {'id': 'scmextension', 'label': 'Service manager extension', 'keys': [CCS + r'\Control'], 'mode': 'value', 'names': ['ServiceControlManagerExtension'],
      'kind': 'dll', 'trust': 'windows', 'sev': 'High', 'act': 'none', 'attack': 'T1547', 'check': 'PERS-ASEP', 'bare': 'system', 'hideStock': True,
-     'why': 'A DLL that is not a Windows component is named as an extension of the service manager, which loads it at boot',
+     'why': 'A DLL that is not a Windows component is named as an extension of the service manager, which loads it at boot; no program of Windows 11 26H2 reads it any more',
      'note': 'Windows names its own extension here on some versions. Remove an added one in Registry Editor once you know what set it.', 'ref': ''},
     {'id': 'setupcmdline', 'label': 'Setup phase command', 'keys': [r'HKLM\SYSTEM\Setup'], 'mode': 'value', 'names': ['CmdLine'],
      'kind': 'cmd', 'trust': 'windows', 'sev': 'High', 'act': 'none', 'attack': 'T1547', 'check': 'PERS-ASEP',
@@ -539,6 +575,68 @@ ASEP += [
      'kind': 'cmd', 'trust': 'none', 'sev': 'High', 'act': 'remove', 'attack': 'T1546', 'check': 'PERS-ASEP',
      'why': 'A debugger is set for Windows Error Reporting, which starts it when asked to debug a process; a default Windows has none',
      'ref': ''},
+    # 1.35.0 (R-538): WerFault.exe loads the DLLs of this list when a program crashes that registered one of them itself
+    # (WerRegisterRuntimeExceptionModule, Microsoft Learn; WerFault.exe and faultrep.dll of Windows 11 26H2 hold the name of the
+    # key). An entry alone starts nothing, so an unsigned one is Medium. A stock 26H2 lists DLLs of Windows, .NET, Edge and
+    # Copilot, all validly signed. The list of the user is a row of its own: apps that updated leave entries for files that
+    # are gone (this test PC has one below AppData), and who could put a file there can add an entry as well.
+    {'id': 'wermodule', 'label': 'Crash helper DLL', 'mode': 'values', 'names': [], 'datum': 'name',
+     'keys': [r'HKLM\SOFTWARE\Microsoft\Windows\Windows Error Reporting\RuntimeExceptionHelperModules', r'HKLM\SOFTWARE\WOW6432Node\Microsoft\Windows\Windows Error Reporting\RuntimeExceptionHelperModules'],
+     'kind': 'dll', 'trust': 'signed', 'sev': 'Medium', 'sevWritable': 'High', 'act': 'none', 'attack': 'T1546', 'check': 'PERS-ASEP', 'hideStock': True, 'signedAnywhere': True,
+     'why': 'A DLL that is not validly signed is on the list of those that Windows Error Reporting may load when a program crashes',
+     'note': NOTE_PRODUCT, 'ref': 'https://learn.microsoft.com/en-us/windows/win32/api/werapi/nf-werapi-werregisterruntimeexceptionmodule'},
+    {'id': 'wermoduleuser', 'label': 'Crash helper DLL (user)', 'mode': 'values', 'names': [], 'datum': 'name',
+     'keys': [r'HKCU\SOFTWARE\Microsoft\Windows\Windows Error Reporting\RuntimeExceptionHelperModules'],
+     'kind': 'dll', 'trust': 'signed', 'sev': 'Medium', 'act': 'none', 'attack': 'T1546', 'check': 'PERS-ASEP', 'hideStock': True, 'signedAnywhere': True, 'missingOk': True,
+     'why': 'A DLL that is not validly signed is on the list of those that Windows Error Reporting may load when a program of this user crashes',
+     'note': NOTE_PRODUCT, 'ref': 'https://learn.microsoft.com/en-us/windows/win32/api/werapi/nf-werapi-werregisterruntimeexceptionmodule'},
+    # 1.35.0 (R-559): five places the table lacked. For each: what the page or policy file says, and what Windows 11 26H2 holds.
+    # Control Panel items: How to register DLL Control Panel items (Microsoft Learn); every value names a DLL that the Control
+    # Panel loads. 26H2 has subkeys there and no values.
+    {'id': 'cplitem', 'label': 'Control Panel item', 'mode': 'values', 'names': [],
+     'keys': [r'HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Control Panel\Cpls', r'HKLM\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Control Panel\Cpls',
+              r'HKCU\Software\Microsoft\Windows\CurrentVersion\Control Panel\Cpls'],
+     'kind': 'dll', 'trust': 'signed', 'sev': 'Medium', 'sevWritable': 'High', 'act': 'none', 'attack': 'T1218.002', 'check': 'PERS-ASEP', 'hideStock': True, 'signedAnywhere': True,
+     'why': 'A Control Panel item that is not validly signed is registered; Windows loads it whenever the Control Panel opens',
+     'note': NOTE_PRODUCT, 'ref': 'https://learn.microsoft.com/en-us/windows/win32/shell/how-to-register-dll-control-panel-item-registration-'},
+    # Event Viewer: EventViewer.admx (MicrosoftRedirectionProgram starts for the link in an event). On 26H2 the value of the
+    # PC is there and empty, and the policy is not set.
+    {'id': 'eventviewerlink', 'label': 'Event Viewer help program', 'mode': 'value', 'names': ['MicrosoftRedirectionProgram'],
+     'keys': [r'HKLM\SOFTWARE\Policies\Microsoft\EventViewer', 'HKLM\\' + NTCV + r'\Event Viewer'],
+     'kind': 'cmd', 'trust': 'none', 'sev': 'Medium', 'act': 'none', 'attack': 'T1546', 'check': 'PERS-ASEP',
+     'why': 'The help link in an event of Event Viewer, which administrators mostly open elevated, starts this program',
+     'note': 'A default Windows has the value under Windows NT\\CurrentVersion\\Event Viewer and leaves it empty. Empty it in Registry Editor at the location shown once you know what set it.', 'ref': ''},
+    # EAP methods (802.1X, VPN): EAP peer method registry keys (Microsoft Learn). The key of RasMan, where PEAP, EAP-TLS and
+    # MS-CHAPv2 stand, is on no page that was found: read on 26H2, INFERENCE. All DLLs there are part of Windows.
+    {'id': 'eapmethod', 'label': 'Network sign-in method', 'mode': 'tree', 'depth': 4, 'names': ['PeerDllPath', 'PeerConfigUIPath', 'PeerIdentityPath', 'PeerInteractiveUIPath'],
+     'keys': [CCS + r'\Services\EapHost\Methods'],
+     'kind': 'dll', 'trust': 'signed', 'sev': 'High', 'sevSigned': 'Low', 'act': 'none', 'attack': 'T1556', 'check': 'PERS-ASEP', 'hideStock': True,
+     'why': 'A sign-in method for networks (802.1X, VPN) that is not part of Windows is registered; its DLL receives what people type to sign in to the network',
+     'note': NOTE_PRODUCT, 'ref': 'https://learn.microsoft.com/en-us/windows/win32/eaphost/eap-peer-method-registry-keys'},
+    {'id': 'raseapmethod', 'label': 'Remote access sign-in method', 'mode': 'tree', 'depth': 1, 'names': ['Path', 'ConfigUiPath', 'IdentityPath', 'InteractiveUIPath'],
+     'keys': [CCS + r'\Services\RasMan\PPP\EAP'],
+     'kind': 'dll', 'trust': 'signed', 'sev': 'High', 'sevSigned': 'Low', 'act': 'none', 'attack': 'T1556', 'check': 'PERS-ASEP', 'hideStock': True,
+     'why': 'A sign-in method for VPN and dial-up that is not part of Windows is registered; its DLL receives what people type to sign in',
+     'note': NOTE_PRODUCT, 'ref': ''},
+    # Disk Cleanup: Creating a disk cleanup handler (Microsoft Learn): the default value is the class whose DLL cleanmgr.exe
+    # loads, elevated where the PC cleans itself up. 26H2 has 32 handlers, all with DLLs in System32.
+    {'id': 'cleanuphandler', 'label': 'Disk Cleanup handler', 'mode': 'subkeys', 'names': [''],
+     'keys': [r'HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\VolumeCaches'],
+     'kind': 'clsid', 'trust': 'signed', 'sev': 'Medium', 'sevWritable': 'High', 'act': 'none', 'attack': 'T1546.015', 'check': 'PERS-ASEP', 'hideStock': True,
+     'why': 'Disk Cleanup loads this DLL, which is not validly signed, to clean up its part of the disk',
+     'note': NOTE_PRODUCT, 'ref': 'https://learn.microsoft.com/en-us/windows/win32/lwef/disk-cleanup'},
+    {'id': 'cleanupcommand', 'label': 'Disk Cleanup command', 'mode': 'subkeys', 'names': ['CleanupString', 'PreCleanupString'],
+     'keys': [r'HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\VolumeCaches'],
+     'kind': 'cmd', 'trust': 'signed', 'sev': 'Medium', 'sevWritable': 'High', 'act': 'none', 'attack': 'T1546', 'check': 'PERS-ASEP', 'hideStock': True,
+     'why': 'Disk Cleanup starts this command, whose program is not validly signed, before or after it cleans up',
+     'note': NOTE_PRODUCT, 'ref': 'https://learn.microsoft.com/en-us/windows/win32/lwef/disk-cleanup'},
+    # Sub-authentication packages of NTLM: Msv1_0SubAuthenticationRoutine (Microsoft Learn) says that a DLL is registered and not
+    # where; the place was read on 26H2, which holds Auth132 = IISSUBA there and no such file (it came with IIS): INFERENCE.
+    {'id': 'subauth', 'label': 'NTLM sub-authentication package', 'mode': 'values', 'names': [], 'skipNameRe': r'(?i)^(?!auth\d{1,3}$)',
+     'keys': [CCS + r'\Control\Lsa\MSV1_0'], 'normalRe': r'(?i)^iissuba(?:\.dll)?$',
+     'kind': 'dll', 'trust': 'windows', 'sev': 'High', 'act': 'none', 'attack': 'T1556', 'check': 'PERS-ASEP', 'bare': 'system',
+     'why': 'A sub-authentication package that is not part of Windows is registered; the Local Security Authority loads it and lets it decide on sign-ins',
+     'note': NOTE_ABSENT, 'ref': 'https://learn.microsoft.com/en-us/windows/win32/api/subauth/nf-subauth-msv1_0subauthenticationroutine'},
     {'id': 'dbgmanaged', 'label': '.NET crash debugger', 'keys': [r'HKLM\SOFTWARE\Microsoft\.NETFramework', r'HKLM\SOFTWARE\WOW6432Node\Microsoft\.NETFramework'], 'mode': 'value', 'names': ['DbgManagedDebugger'],
      'kind': 'cmd', 'trust': 'signed', 'sev': 'Medium', 'sevWritable': 'High', 'act': 'remove', 'attack': 'T1546', 'check': 'PERS-ASEP',
      'why': 'A program that is not validly signed is registered to start whenever a .NET program fails',
@@ -633,7 +731,7 @@ ASEP += [
      'note': NOTE_PRODUCT, 'ref': ''},
     {'id': 'sharedtaskscheduler', 'label': 'Shared task scheduler object', 'keys': [EXPLORER + r'\SharedTaskScheduler', 'HKLM\\' + WOWCV + '\\Explorer\\SharedTaskScheduler'], 'mode': 'values', 'names': [], 'datum': 'name',
      'kind': 'clsid', 'trust': 'signed', 'sev': 'High', 'sevSigned': 'Low', 'act': 'none', 'attack': 'T1546.015', 'check': 'PERS-ASEP', 'hideStock': True,
-     'why': 'A class that is not part of Windows is set to load into Explorer through the shared task scheduler list, which a default Windows leaves empty',
+     'why': 'A class that is not part of Windows is set to load into Explorer through the shared task scheduler list, which a default Windows leaves empty; no program of Windows 11 26H2 reads it any more',
      'note': NOTE_PRODUCT, 'ref': ''},
     {'id': 'bho', 'label': 'Browser helper object', 'keys': [EXPLORER + r'\Browser Helper Objects', 'HKLM\\' + WOWCV + '\\Explorer\\Browser Helper Objects'], 'mode': 'subkeys', 'names': [''], 'datum': 'key',
      'kind': 'clsid', 'trust': 'signed', 'sev': 'Medium', 'sevWritable': 'High', 'act': 'none', 'attack': 'T1176', 'check': 'PERS-ASEP', 'hideStock': True, 'signedAnywhere': True,
@@ -662,7 +760,7 @@ ASEP += [
     {'id': 'langbaraddin', 'label': 'Language bar add-in', 'mode': 'subkeys', 'names': ['FilePath'],
      'keys': [r'HKLM\SOFTWARE\Microsoft\CTF\LangBarAddin', r'HKCU\Software\Microsoft\CTF\LangBarAddin'],
      'kind': 'dll', 'trust': 'signed', 'sev': 'Medium', 'sevWritable': 'High', 'act': 'none', 'attack': 'T1546', 'check': 'PERS-ASEP', 'hideStock': True, 'signedAnywhere': True,
-     'why': 'A language bar add-in that is not validly signed is registered; the text input service loads it into the programs of a session',
+     'why': 'A language bar add-in that is not validly signed is registered; the text input service loads it into the programs of a session; no program of Windows 11 26H2 reads it any more',
      'note': NOTE_PRODUCT, 'ref': ''},
     # ---- Services
     {'id': 'servicefailure', 'label': 'Service failure command', 'keys': [CCS + r'\Services'], 'mode': 'subkeys', 'names': ['FailureCommand'],
@@ -708,7 +806,7 @@ ASEP += [
      'note': NOTE_PRODUCT, 'ref': ''},
     {'id': 'faxprovider', 'label': 'Fax device provider', 'keys': [r'HKLM\SOFTWARE\Microsoft\Fax\Device Providers'], 'mode': 'subkeys', 'names': ['ImageName'],
      'kind': 'dll', 'trust': 'windows', 'sev': 'High', 'act': 'none', 'attack': 'T1546', 'check': 'PERS-ASEP', 'hideStock': True,
-     'why': 'A fax device provider that is not a Windows component is registered; the fax service loads it',
+     'why': 'A fax device provider that is not a Windows component is registered; the fax service loads it; no program of Windows 11 26H2 reads it any more',
      'note': NOTE_PRODUCT, 'ref': ''},
     # ---- Codecs and other system DLL lists
     {'id': 'drivers32', 'label': 'Codec or media driver', 'mode': 'values', 'names': [],
@@ -718,7 +816,7 @@ ASEP += [
      'note': NOTE_PRODUCT, 'ref': ''},
     {'id': 'fontdrivers', 'label': 'Font driver', 'keys': ['HKLM\\' + NTCV + '\\Font Drivers'], 'mode': 'values', 'names': [],
      'kind': 'dll', 'trust': 'windows', 'sev': 'High', 'act': 'none', 'attack': 'T1547', 'check': 'PERS-ASEP', 'hideStock': True, 'bare': 'system',
-     'why': 'A font driver that is not a Windows component is registered',
+     'why': 'A font driver that is not a Windows component is registered; no program of Windows 11 26H2 reads it any more',
      'note': NOTE_ABSENT, 'ref': ''},
     {'id': 'iconservicelib', 'label': 'Icon service library', 'keys': ['HKLM\\' + NTCV + '\\Windows'], 'mode': 'value', 'names': ['IconServiceLib'],
      'kind': 'dll', 'trust': 'windows', 'sev': 'High', 'act': 'none', 'attack': 'T1547', 'check': 'PERS-ASEP', 'hideStock': True, 'bare': 'system',
@@ -898,12 +996,14 @@ EOL = [
      'ref': 'https://support.microsoft.com/en-us/kb/4513807'},
     {'id': 'quicktime', 'kind': 'program', 'product': 'QuickTime for Windows', 're': r'(?i)^QuickTime(?: \d+)?$', 'end': '2016-04-14',
      'ref': 'https://us-cert.cisa.gov/ncas/alerts/TA16-105A'},
-    {'id': 'python2', 'kind': 'program', 'product': 'Python 2', 're': r'(?i)^Python 2\.\d', 'end': '2020-01-01', 'ref': ''},
+    {'id': 'python2', 'kind': 'program', 'product': 'Python 2', 're': r'(?i)^Python 2\.\d', 'end': '2020-01-01', 'ref': 'https://www.python.org/doc/sunset-python-2/'},
     {'id': 'paint3d', 'kind': 'appx', 'product': 'Paint 3D', 're': r'(?i)^Microsoft\.MSPaint$', 'end': '2024-11-04',
      'ref': 'https://learn.microsoft.com/en-us/windows/whats-new/deprecated-features'},
     {'id': 'cortana', 'kind': 'appx', 'product': 'Cortana', 're': r'(?i)^Microsoft\.549981C3F5F10$', 'end': '2023-06-30', 'approx': True,
      'ref': 'https://learn.microsoft.com/en-us/windows/whats-new/deprecated-features'},
-    {'id': 'mixedreality', 'kind': 'appx', 'product': 'Mixed Reality Portal', 're': r'(?i)^Microsoft\.MixedReality\.Portal$', 'end': '2023-12-31', 'approx': True,
+    # 1.35.0 (R-534): 2023-12-31 was the day of the announcement. Microsoft went on with updates through November 2026 on
+    # Windows 11 23H2 (Deprecated features, Microsoft Learn), and the finding was ranked as if they had ended long before.
+    {'id': 'mixedreality', 'kind': 'appx', 'product': 'Mixed Reality Portal', 're': r'(?i)^Microsoft\.MixedReality\.Portal$', 'end': '2026-11-30', 'approx': True,
      'ref': 'https://learn.microsoft.com/en-us/windows/whats-new/deprecated-features'},
     {'id': 'maps', 'kind': 'appx', 'product': 'Maps', 're': r'(?i)^Microsoft\.WindowsMaps$', 'end': '2025-07-31', 'approx': True,
      'ref': 'https://learn.microsoft.com/en-us/windows/whats-new/deprecated-features'},
@@ -912,7 +1012,8 @@ EOL = [
     {'id': '3dbuilder', 'kind': 'appx', 'product': '3D Builder', 're': r'(?i)^Microsoft\.3DBuilder$', 'end': '2024-07-31', 'approx': True,
      'ref': 'https://learn.microsoft.com/en-us/windows/whats-new/deprecated-features'},
     {'id': 'skype', 'kind': 'appx', 'product': 'Skype', 're': r'(?i)^Microsoft\.SkypeApp$', 'end': '2025-05-05', 'ref': ''},
-    {'id': 'mail', 'kind': 'appx', 'product': 'Mail and Calendar', 're': r'(?i)^microsoft\.windowscommunicationsapps$', 'end': '2024-12-31', 'ref': ''},
+    {'id': 'mail', 'kind': 'appx', 'product': 'Mail and Calendar', 're': r'(?i)^microsoft\.windowscommunicationsapps$', 'end': '2024-12-31',
+     'ref': 'https://support.microsoft.com/en-us/outlook/outlook-for-windows-the-future-of-mail-calendar-and-people-on-windows-11'},
 ]
 # A product whose updates ended more than this many days ago is reported at Medium, a newer end at Low.
 EOL_OLD_DAYS = 365
@@ -954,7 +1055,11 @@ ROOTCA_OLD = [
 ACCESSIBILITY = ['sethc.exe', 'utilman.exe', 'osk.exe', 'magnify.exe', 'narrator.exe', 'displayswitch.exe', 'atbroker.exe',
                  'voiceaccess.exe', 'eoaexperiences.exe']
 
+# 1.35.0 (R-531): two places of the order in which Windows Setup looks for an answer file were missing (Windows Setup
+# Automation Overview, Microsoft Learn): Autounattend.xml in Panther\Unattend, and the file, of any name, that the value
+# UnattendFile under HKLM\SYSTEM\Setup points to. That one is read from the registry in Get-PlInvPersistence.
 UNATTEND_PATHS = [r'%SystemRoot%\Panther\Unattend.xml', r'%SystemRoot%\Panther\Unattended.xml', r'%SystemRoot%\Panther\Unattend\Unattend.xml',
+                  r'%SystemRoot%\Panther\Unattend\Autounattend.xml',
                   r'%SystemRoot%\Panther\Unattend\Unattended.xml', r'%SystemRoot%\System32\Sysprep\unattend.xml',
                   r'%SystemRoot%\System32\Sysprep\sysprep.xml', r'%SystemRoot%\System32\Sysprep\Panther\unattend.xml',
                   r'%SystemDrive%\unattend.xml', r'%SystemDrive%\autounattend.xml']
@@ -967,7 +1072,11 @@ PRIV_EXPECTED = {
     'SeBackupPrivilege': ['S-1-5-32-544', 'S-1-5-32-551'],
     'SeRestorePrivilege': ['S-1-5-32-544', 'S-1-5-32-551'],
     'SeTakeOwnershipPrivilege': ['S-1-5-32-544'],
-    'SeImpersonatePrivilege': ['S-1-5-32-544', 'S-1-5-6', 'S-1-5-19', 'S-1-5-20', 'S-1-5-32-568'],
+    # The last one is RESTRICTED SERVICES\PrintSpoolerService: Windows' own template gives it the right (defltbase.inf,
+    # SeImpersonatePrivilege, Windows 11 26H2), and CRED-URA warned about it on an untouched PC (1.35.0, R-446). The one SID
+    # and not the prefix S-1-5-99-: any other restricted service with this right is still worth a look.
+    'SeImpersonatePrivilege': ['S-1-5-32-544', 'S-1-5-6', 'S-1-5-19', 'S-1-5-20', 'S-1-5-32-568',
+                               'S-1-5-99-216390572-1995538116-3857911515-2404958512-2623887229'],
     'SeAssignPrimaryTokenPrivilege': ['S-1-5-19', 'S-1-5-20'],
     'SeManageVolumePrivilege': ['S-1-5-32-544'],
     'SeSecurityPrivilege': ['S-1-5-32-544'],
@@ -1100,7 +1209,7 @@ RULES = {
     'schema': 1,
     'vulnDrivers': VULN_DRIVERS, 'pipes': PIPES,
     'argRules': ARG_RULES, 'countRules': COUNT_RULES, 'pathRules': PATH_RULES, 'bidi': BIDI,
-    'userWritableClasses': USER_WRITABLE_CLASSES, 'sigWeights': SIG_WEIGHTS, 'windowsPlaces': WINDOWS_PLACES, 'lolbins': LOLBINS, 'openers': OPENERS, 'ads': ADS,
+    'userWritableClasses': USER_WRITABLE_CLASSES, 'sigWeights': SIG_WEIGHTS, 'windowsPlaces': WINDOWS_PLACES, 'lolbins': LOLBINS, 'exclusionRisk': EXCLUSION_RISK, 'openers': OPENERS, 'ads': ADS,
     'rmm': [{'name': n, 'cat': c, 're': r} for n, c, r in RMM],
     'policyWeak': POLICY_WEAK, 'wmiBenign': WMI_BENIGN, 'lsaDefaults': LSA_DEFAULTS, 'invAllow': INV_ALLOW,
     'asep': ASEP, 'asepExtra': ASEP_EXTRA,
@@ -1235,7 +1344,7 @@ def validate_asep():
         unknown = set(a) - {'id', 'label', 'keys', 'mode', 'names', 'deep', 'split', 'kind', 'trust', 'sev', 'sevSigned', 'sevWritable',
                             'normalRe', 'normalRawRe', 'skipSubRe', 'act', 'reset', 'note', 'attack', 'check', 'why', 'ref',
                             'datum', 'each', 'skipNameRe', 'packed', 'hideStock', 'bare', 'signedAnywhere', 'stock', 'dllValue',
-                            'onlySubRe', 'deepOnly', 'mid', 'depth'}
+                            'onlySubRe', 'deepOnly', 'mid', 'depth', 'missingOk'}
         if unknown: errs.append('%s: unknown fields %s' % (tag, sorted(unknown)))
         mode, kind, trust, act = a.get('mode'), a.get('kind'), a.get('trust'), a.get('act')
         if 'dllValue' in a and (mode != 'subkeys' or kind != 'cmd' or act != 'none' or 'each' in a or 'split' in a or a.get('datum', 'data') != 'data'
@@ -1270,6 +1379,7 @@ def validate_asep():
             errs.append('%s: each %r' % (tag, a['each']))
         if 'skipNameRe' in a and mode not in ('values', 'subvalues'): errs.append('%s: skipNameRe needs a mode that reads every value' % tag)
         if 'packed' in a and (a['packed'] is not True or kind != 'dll' or datum != 'data'): errs.append('%s: packed needs kind dll' % tag)
+        if 'missingOk' in a and (a['missingOk'] is not True or trust == 'none'): errs.append('%s: missingOk needs a trust rule' % tag)
         if 'hideStock' in a and (a['hideStock'] is not True or trust == 'none'): errs.append('%s: hideStock needs a trust rule (with trust none everything is flagged)' % tag)
         if 'bare' in a and (a['bare'] != 'system' or kind != 'dll'): errs.append('%s: bare %r needs kind dll' % (tag, a['bare']))
         if 'signedAnywhere' in a and (a['signedAnywhere'] is not True or trust != 'signed'): errs.append('%s: signedAnywhere needs trust signed' % tag)

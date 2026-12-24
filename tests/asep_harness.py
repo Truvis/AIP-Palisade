@@ -63,7 +63,7 @@ ENV = {
     'LOCALAPPDATA': 'C:\\Users\\alice\\AppData\\Local',
 }
 # Bare names the cases rely on Windows having in System32 (and SysWOW64), and in the Windows folder.
-SYSTEM32 = {'regsvr32.exe', 'rundll32.exe', 'cmd.exe', 'mshta.exe', 'wscript.exe'}
+SYSTEM32 = {'wermgr.exe', 'regsvr32.exe', 'rundll32.exe', 'cmd.exe', 'mshta.exe', 'wscript.exe'}
 WINDOWS_DIR = {'explorer.exe'}
 
 PROBLEMS = []
@@ -567,6 +567,8 @@ def verdict(entry, origin='', score=0, path_class='', writable=False, has_target
     sev = entry['sev']
     if entry.get('sevWritable') and writable:
         sev = entry['sevWritable']
+    if origin == 'Missing' and entry.get('missingOk'):
+        return {'Flag': False, 'Severity': '', 'Why': ''}
     trusted = False
     if entry['trust'] != 'none' and score < 15:
         accepted = ('Windows', 'Microsoft', 'ThirdParty', 'ThirdParty-WHQL') if entry['trust'] == 'signed' else ('Windows',)
@@ -1518,6 +1520,52 @@ world('protocol handlers: a Windows one', 'negative', [K(CLS_M + 'PROTOCOLS\\Han
       sigs={'mshtml.dll': WIN})
 world('protocol handler: an unsigned DLL in ProgramData', 'positive', [K(CLS_M + 'PROTOCOLS\\Handler\\upd', S('CLSID', G1)), com(G1, 'C:\\ProgramData\\ph.dll')],
       sigs={'ph.dll': UNSIGNED}, flag={'URL protocol handler or filter: upd': 'High'}, src='Autoruns Internet Explorer; Sigma asep common')
+# --- crash helper DLLs (1.35.0, R-538: the entries of Windows 11 26H2, and an entry an app left behind)
+WERM = '\\Microsoft\\Windows\\Windows Error Reporting\\RuntimeExceptionHelperModules'
+world('crash helper DLLs: the list of a stock Windows 11 26H2', 'negative',
+      [K('HKLM\\SOFTWARE' + WERM, S('C:\\Windows\\System32\\wbiosrvc.dll', 0, 'DWord'), S('C:\\Windows\\System32\\msiwer.dll', 0, 'DWord'),
+         S('C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\159.0.4402.78\\msedge_wer.dll', 0, 'DWord'))],
+      sigs={'wbiosrvc.dll': WIN, 'msiwer.dll': WIN, 'msedge_wer.dll': ['Microsoft', 'Microsoft Corporation', 'Microsoft Corporation']},
+      quiet=['Crash helper DLL: C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\159.0.4402.78\\msedge_wer.dll'])
+world('crash helper DLL: an unsigned one in a folder users can write to', 'positive', [K('HKLM\\SOFTWARE' + WERM, S('C:\\ProgramData\\x\\helper.dll', 0, 'DWord'))],
+      sigs={'helper.dll': UNSIGNED}, flag={'Crash helper DLL: C:\\ProgramData\\x\\helper.dll': 'High'}, src='WerRegisterRuntimeExceptionModule, Microsoft Learn')
+world('crash helper DLL of the user: an unsigned one', 'positive', [K('HKCU\\SOFTWARE' + WERM, S('C:\\Users\\alice\\AppData\\Local\\x\\helper.dll', 0, 'DWord'))],
+      sigs={'helper.dll': UNSIGNED}, flag={'Crash helper DLL (user): C:\\Users\\alice\\AppData\\Local\\x\\helper.dll': 'Medium'})
+world('crash helper DLL of the user: left behind by an app that is gone', 'negative', [K('HKCU\\SOFTWARE' + WERM, S('C:\\Users\\alice\\AppData\\Local\\App\\app-1.0\\app_wer.dll', 0, 'DWord'))])
+# --- the places added in 1.35.0 (R-559); the negative cases hold what Windows 11 26H2 has there
+CPLS = '\\Microsoft\\Windows\\CurrentVersion\\Control Panel\\Cpls'
+world('Control Panel items: the subkeys of a stock Windows', 'negative', [K('HKLM\\SOFTWARE' + CPLS + '\\desk.cpl', S('RunLevel', 0, 'DWord')), K('HKLM\\SOFTWARE' + CPLS)])
+world('Control Panel item: an unsigned one of the user', 'positive', [K('HKCU\\Software' + CPLS, S('upd', 'C:\\Users\\alice\\AppData\\Roaming\\upd.cpl'))],
+      sigs={'upd.cpl': UNSIGNED}, flag={'Control Panel item: upd': 'High'}, src='T1218.002; How to register DLL Control Panel items, Microsoft Learn')
+world('Control Panel item: of a signed driver', 'negative', [K('HKLM\\SOFTWARE' + CPLS, S('Audio', 'C:\\Program Files\\Audio\\audio.cpl'))],
+      sigs={'audio.cpl': tp('Audio GmbH')}, quiet=['Control Panel item: Audio'])
+EVV = 'HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Event Viewer'
+world('Event Viewer help program: the empty value of a stock Windows', 'negative', [K(EVV, S('MicrosoftRedirectionProgram', '', 'ExpandString'), S('MicrosoftRedirectionURL', 'http://go.microsoft.com/fwlink/events.asp'))])
+world('Event Viewer help program: a program by policy', 'positive', [K('HKLM\\SOFTWARE\\Policies\\Microsoft\\EventViewer', S('MicrosoftRedirectionProgram', 'C:\\ProgramData\\h.exe', 'ExpandString'))],
+      sigs={'h.exe': UNSIGNED}, flag={'Event Viewer help program': 'Medium'}, src='EventViewer.admx')
+EAPH = 'HKLM\\SYSTEM\\CurrentControlSet\\Services\\EapHost\\Methods\\'
+world('network sign-in methods: those of a stock Windows', 'negative',
+      [K(EAPH + '311\\21', S('PeerDllPath', '%SystemRoot%\\System32\\TtlsAuth.dll', 'ExpandString')), K(EAPH + '311\\254\\14122\\1', S('PeerDllPath', '%SystemRoot%\\System32\\WcnEapPeerProxy.dll', 'ExpandString'))],
+      sigs={'ttlsauth.dll': WIN, 'wcneappeerproxy.dll': WIN})
+world('network sign-in method: an unsigned DLL', 'positive', [K(EAPH + '9999\\21', S('PeerDllPath', 'C:\\ProgramData\\e.dll', 'ExpandString'))],
+      sigs={'e.dll': UNSIGNED}, flag={'Network sign-in method: 9999\\21\\PeerDllPath': 'High'}, src='EAP peer method registry keys, Microsoft Learn')
+RASE = 'HKLM\\SYSTEM\\CurrentControlSet\\Services\\RasMan\\PPP\\EAP'
+world('remote access sign-in methods: those of a stock Windows', 'negative',
+      [K(RASE, S('Path', '%SystemRoot%\\System32\\rasppp.dll', 'ExpandString')), K(RASE + '\\13', S('Path', '%SystemRoot%\\System32\\rastls.dll', 'ExpandString'))], sigs={'rasppp.dll': WIN, 'rastls.dll': WIN})
+world('remote access sign-in method: a signed VPN product', 'positive', [K(RASE + '\\43', S('Path', 'C:\\Program Files\\Vpn\\eapfast.dll', 'ExpandString'))],
+      sigs={'eapfast.dll': tp('Vpn Inc')}, flag={'Remote access sign-in method: 43\\Path': 'Low'}, src='sevSigned: it sees passwords, so a signed one is named as well')
+VOLC = 'HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Explorer\\VolumeCaches\\'
+world('Disk Cleanup: handlers and commands of a stock Windows', 'negative',
+      [K(VOLC + 'Diagnostic Data Viewer database files', S('', G1), S('CleanupString', 'rundll32.exe utcutil.dll,DiskCleanupEnd'), S('PreCleanupString', 'rundll32.exe utcutil.dll,DiskCleanupStart')),
+       K(VOLC + 'Windows Error Reporting Files', S('', G1), S('PreCleanupString', 'wermgr.exe -purgestores')), com(G1, '%SystemRoot%\\System32\\scavengeui.dll', typ='ExpandString')],
+      sigs={'scavengeui.dll': WIN, 'rundll32.exe': WIN, 'utcutil.dll': WIN, 'wermgr.exe': WIN})
+world('Disk Cleanup handler: an unsigned DLL', 'positive', [K(VOLC + 'Upd', S('', G2)), com(G2, 'C:\\ProgramData\\c.dll')],
+      sigs={'c.dll': UNSIGNED}, flag={'Disk Cleanup handler: Upd': 'High'}, src='T1546.015')
+world('Disk Cleanup command: a script', 'positive', [K(VOLC + 'Upd', S('PreCleanupString', 'C:\\ProgramData\\c.exe'))],
+      sigs={'c.exe': UNSIGNED}, flag={'Disk Cleanup command: Upd\\PreCleanupString': 'High'})
+MSV = 'HKLM\\SYSTEM\\CurrentControlSet\\Control\\Lsa\\MSV1_0'
+world('NTLM sub-authentication: the values of a stock Windows', 'negative', [K(MSV, S('Auth132', 'IISSUBA'), S('NtlmMinClientSec', 0x20000000, 'DWord'))])
+world('NTLM sub-authentication package: another DLL', 'positive', [K(MSV, S('Auth0', 'subauth'))], sigs={'subauth.dll': UNSIGNED}, flag={'NTLM sub-authentication package: Auth0': 'High'}, src='Msv1_0SubAuthenticationRoutine, Microsoft Learn')
 world('language bar add-in: an unsigned DLL', 'positive', [K('HKCU\\Software\\Microsoft\\CTF\\LangBarAddin\\' + G1, S('FilePath', 'C:\\Users\\alice\\AppData\\Roaming\\lb.dll'), S('Enable', 1, 'DWord'))],
       sigs={'lb.dll': UNSIGNED}, flag={'Language bar add-in: ' + G1: 'High'}, src='Autoruns Explorer; Sigma asep common')
 world('language bar add-ins: the key without entries', 'negative', [K('HKLM\\SOFTWARE\\Microsoft\\CTF\\LangBarAddin')])

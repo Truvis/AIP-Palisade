@@ -5,7 +5,7 @@
 
 $script:PlZeroHash = ('0' * 64)
 $script:PlJournalLineRe = '^\{"hash":"([0-9a-f]{64})","prev":"([0-9a-f]{64})","entry":(.*)\}$'
-$script:PlKnownKinds = @('Registry', 'Service', 'MpPref', 'MpAsr', 'FwProfile', 'FwRule', 'Smb', 'Feature', 'Audit', 'SecPol', 'EventLog', 'LocalUser', 'Appx', 'Task', 'Process', 'WmiSub', 'Share', 'StartupFile')
+$script:PlKnownKinds = @('Registry', 'Service', 'MpPref', 'MpAsr', 'FwProfile', 'FwRule', 'Smb', 'NetProto', 'Feature', 'Audit', 'SecPol', 'EventLog', 'LocalUser', 'Appx', 'Task', 'Process', 'WmiSub', 'Share', 'StartupFile')
 # Kinds whose change the journal cannot undo: what was removed is not something Palisade creates.
 $script:PlOnceKinds = @('Appx', 'Process', 'WmiSub', 'Share')
 $script:PlRegTypes = @('DWord', 'QWord', 'String', 'ExpandString', 'MultiString', 'Binary')
@@ -300,6 +300,22 @@ function Get-PlPlanGuard {
             return ('You are connected {0}: on a network of the {1} profile Windows then ignores the rule that lets your connection in, which ends the session and blocks reconnecting.' -f $how, $shield)
         }
     }
+    if ($kind -eq 'FwRule' -and ($os.RemoteDesktop -or $os.RemotePS -or $ssh)) {
+        # The rule the session came in through (1.35.0, R-506): by its port, not its name, as the ports can be others.
+        $r = $null; $pf = $null
+        try { $r = Get-PlExactFwRule -Name ([string](Get-PlField $Target 'name')); if ($null -ne $r) { $pf = $r | Get-NetFirewallPortFilter -ErrorAction Stop } } catch { }
+        $in = @()
+        if ($os.RemoteDesktop) { $in += [string](Get-PlRegValue -Path 'HKLM\SYSTEM\CurrentControlSet\Control\Terminal Server\WinStations\RDP-Tcp' -Name 'PortNumber' -Default 3389) }
+        if ($os.RemotePS) { $in += '5985'; $in += '5986' }
+        if ($ssh) { $in += '22' }
+        $hit = $false
+        if ($null -ne $pf) { foreach ($lp in @($pf.LocalPort)) { if ([string]$lp -eq 'Any' -or $in -contains [string]$lp) { $hit = $true } } }
+        $allow = ((ConvertTo-PlFwText -Rule -Prop 'Action' -Value (Get-PlField $r 'Action')) -ne 'Block')
+        $on = ConvertTo-PlBool (Get-PlField $Desired 'Enabled')
+        if ($hit -and (ConvertTo-PlFwText -Rule -Prop 'Direction' -Value (Get-PlField $r 'Direction')) -eq 'Inbound' -and $on -ne $allow) {
+            return 'You are connected from another computer, and this firewall rule decides about the port of your connection: the change can end the session and block reconnecting.'
+        }
+    }
     if ($kind -eq 'Service') {
         $n = [string](Get-PlField $Target 'name')
         $stopping = ([string](Get-PlField $Desired 'Status') -eq 'Stopped' -or [string](Get-PlField $Desired 'Start') -eq 'Disabled')
@@ -466,6 +482,9 @@ function Get-PlWeakeningNote {
         if ($FromFile) {
             # A change file that stops the security software or the logging of a PC looks like hardening of a service.
             if ($sd -eq 'Disabled' -and $sb -ne 'Disabled') { return 'Disables a service that is enabled now.' }
+            # And one that starts what was not running, Remote Registry for example, opens it (1.35.0, R-512).
+            if ($sd -like 'Automatic*' -and $sb -and $sb -notlike 'Automatic*') { return 'Makes a service start with Windows that did not.' }
+            if ([string](Get-PlField $Desired 'Status') -eq 'Running' -and [string](Get-PlField $Before 'Status') -eq 'Stopped') { return 'Starts a service that is not running now.' }
             if ($sd -eq 'Manual' -and $sb -and $sb -ne 'Manual') { return 'Stops a service from starting with Windows.' }
             if ([string](Get-PlField $Desired 'Status') -eq 'Stopped' -and [string](Get-PlField $Before 'Status') -eq 'Running') { return 'Stops a service that is running now.' }
         }
@@ -553,7 +572,9 @@ function Get-PlAuditLost {
     param($Before, $Desired)
     $was = ConvertTo-PlNumber $Before
     $new = ConvertTo-PlNumber $Desired
-    if ($null -eq $was -or $null -eq $new) { return }
+    if ($null -eq $was) { return }
+    # A change without a number is refused when it is applied; until then it is read as the worst it can be (R-509).
+    if ($null -eq $new) { $new = 0 }
     if (([int]$was -band 1) -and -not ([int]$new -band 1)) { 'success' }
     if (([int]$was -band 2) -and -not ([int]$new -band 2)) { 'failure' }
 }
@@ -1158,14 +1179,15 @@ function Add-PlJournalEntry {
         $prev = Get-PlJournalTailFromStream -Stream $fs
         if ($null -eq $prev) {
             # The last line is not a whole journal line. Keep the file as evidence and start a new chain.
-            $fs.Dispose()
-            $fs = $null
+            # Copied and emptied through the open handle, which keeps other writers out (R-507): with the file closed for the
+            # move, a second Palisade could start the new journal in between, and its entry was moved aside as well.
             $aside = $Path + '.corrupt-' + (Get-Date -Format 'yyyyMMdd-HHmmss')
             # Never over a file kept earlier: two Palisade processes can come here in the same second.
             if (Test-Path -LiteralPath $aside) { $aside += '-' + [guid]::NewGuid().ToString('N').Substring(0, 8) }
-            Move-Item -LiteralPath $Path -Destination $aside
+            $copy = [System.IO.File]::Open($aside, [System.IO.FileMode]::CreateNew, [System.IO.FileAccess]::Write)
+            try { [void]$fs.Seek(0, [System.IO.SeekOrigin]::Begin); $fs.CopyTo($copy); $copy.Flush($true) } finally { $copy.Dispose() }
+            $fs.SetLength(0)
             Write-PlLog ('Change journal tail was malformed; moved to ' + $aside + ' and started a new journal. "Open change file" on the Changes tab, or -JournalPath, still reads the entries in it.') 'Warn'
-            $fs = Open-PlJournalStream -Path $Path -TimeoutSeconds $TimeoutSeconds
             $prev = $script:PlZeroHash
         }
         $hash = Get-PlSha256Hex -Text ($prev + $json)
@@ -1177,8 +1199,11 @@ function Add-PlJournalEntry {
         }
         $bytes = $script:Pl.Utf8NoBom.GetBytes($text)
         [void]$fs.Seek(0, [System.IO.SeekOrigin]::End)
-        $fs.Write($bytes, 0, $bytes.Length)
-        $fs.Flush($true)
+        # All of the line or nothing: a disk that fills up half way left a piece of one, and the next change then moved the
+        # whole journal aside as damaged (1.35.0, R-507).
+        $end = $fs.Length
+        try { $fs.Write($bytes, 0, $bytes.Length); $fs.Flush($true) }
+        catch { try { $fs.SetLength($end); $fs.Flush($true) } catch { }; throw }
         return $hash
     }
     finally { if ($null -ne $fs) { $fs.Dispose() } }
@@ -1490,7 +1515,13 @@ function New-PlPlanFromJournal {
         if (-not $k) { continue }
         # 1.28.0: a per-user setting is a setting of each user it was changed for, so each keeps its own entry.
         $us = [string](Get-PlField $r.Entry 'userSid' '')
-        if ($us) { $k += '|' + $us.ToUpperInvariant() }
+        if ($us) {
+            # The same value stands as HKCU\... when its owner was at the console and as HKU\<SID>\... when they were
+            # signed in elsewhere. As two rows, "restore everything" undid the change under one name and then wrote the state
+            # between two changes under the other: the setting ended hardened again (1.35.0, R-502).
+            $k = [regex]::Replace($k, '(?i)HKU\\' + [regex]::Escape($us) + '\\', 'HKCU\')
+            $k += '|' + $us.ToUpperInvariant()
+        }
         if ($Mode -eq 'Restore') {
             # An attempt that failed and changed nothing has nothing to restore, so it gives way to the first entry
             # that did change the setting. It stays when there is no other, and its row says why.
@@ -1872,6 +1903,108 @@ function Write-PlBatchReport {
     Write-PlLog $Summary.ReportNote $lvl
 }
 
+function New-PlJournalRecord {
+    <#
+    .SYNOPSIS
+        Builds the journal entry of one change, ready for Add-PlJournalEntry.
+    .PARAMETER Item
+        The plan item that was applied.
+    .PARAMETER Batch
+        Id of the batch.
+    .PARAMETER User
+        Account that made the change.
+    .PARAMETER Before
+        State read right before the change.
+    .PARAMETER After
+        State read back after it; $null when it could not be read.
+    .PARAMETER Result
+        Applied, NotEffective or Failed.
+    .PARAMETER Changed
+        Whether the setting is another one now, or may be.
+    .PARAMETER Message
+        What there is to say about it.
+    #>
+    param($Item, [string]$Batch, [string]$User, $Before, $After, [string]$Result, [bool]$Changed, [string]$Message)
+    $os = Get-PlOsInfo
+    $t = $Item.Target
+    $entry = [ordered]@{
+        v            = 1
+        id           = [guid]::NewGuid().ToString()
+        batch        = $Batch
+        session      = $script:Pl.SessionId
+        time         = [DateTime]::UtcNow.ToString('o')
+        computer     = $os.ComputerName
+        user         = $User
+        tool         = ('Palisade ' + $script:PlVersion)
+        os           = ('{0} build {1}.{2}' -f $os.EditionId, $os.Build, $os.Ubr)
+        action       = $Item.Action
+        source       = $Item.Source
+        checkId      = $Item.CheckId
+        title        = $Item.Title
+        kind         = [string]$Item.Kind
+        key          = $Item.Key
+        location     = $Item.Location
+        target       = $t
+        before       = $Before
+        after        = $Item.After
+        verified     = $After
+        beforeText   = $Item.BeforeText
+        afterText    = $Item.AfterText
+        verifiedText = $Item.VerifiedText
+        result       = $Result
+        changed      = $Changed
+        message      = $Message
+        reboot       = [bool]$Item.Reboot
+        reversible   = [bool]$Item.Reversible
+        sensitive    = [bool]$Item.Sensitive
+        trusted      = [bool]$Item.Trusted
+        restoredFrom = $Item.EntryId
+    }
+    # 1.28.0: whose per-user setting this is. HKCU in the target is the hive of the console user, or of the
+    # account Palisade ran as, so the journal alone did not say whose setting a restore would write back.
+    if (Test-PlUserTarget -Target $t) { $entry['userSid'] = Get-PlUserHiveSid }
+    elseif (Get-PlUserTargetSid -Target $t) { $entry['userSid'] = Get-PlUserTargetSid -Target $t }
+    return $entry
+}
+
+function Add-PlStoppedDependents {
+    <#
+    .SYNOPSIS
+        Journals the services Windows stopped together with one that was changed, an entry for each.
+    .DESCRIPTION
+        Stop-Service -Force stops what needs the service as well. The log named them, the journal did not, so a restore
+        started the service and left the others stopped (1.35.0, R-503). The entry of the service stands before theirs:
+        a restore starts it first, and Windows starts nothing whose service it needs is disabled.
+    .PARAMETER Before
+        State of each service that ran before the change, by name.
+    .PARAMETER Item
+        The plan item of the service that was changed.
+    .PARAMETER Batch
+        Id of the batch.
+    .PARAMETER User
+        Account that made the change.
+    .PARAMETER Records
+        List the entries are added to, for the report.
+    #>
+    param([System.Collections.IDictionary]$Before, $Item, [string]$Batch, [string]$User, [System.Collections.Generic.List[object]]$Records)
+    $names = @()
+    foreach ($n in @($Before.Keys)) {
+        $dt = [pscustomobject]@{ kind = 'Service'; name = [string]$n }
+        $now = $null
+        try { $now = Get-PlTargetState $dt } catch { }
+        if ($null -eq $now -or [string](Get-PlField $now 'Status') -eq 'Running') { continue }
+        $d = New-PlPlanItem -Target $dt -Before $Before[$n] -Desired $now -Action ([string]$Item.Action) -CheckId ([string]$Item.CheckId) -Title ([string]$Item.Title) -Source ([string]$Item.Source) -Does '' -SideEffects ''
+        $d.Status = 'Applied'
+        $d.VerifiedText = Format-PlState -Target $dt -State $now
+        $d.Message = 'Windows stopped this service together with ' + [string](Get-PlField $Item.Target 'name') + ', which it needs.'
+        $e = New-PlJournalRecord -Item $d -Batch $Batch -User $User -Before $Before[$n] -After $now -Result 'Applied' -Changed $true -Message $d.Message
+        $h = Add-PlJournalEntry -Entry $e
+        $Records.Add([pscustomobject]@{ Line = 0; Trusted = $true; Entry = (ConvertFrom-PlJson -Json (ConvertTo-PlJson -InputObject $e -Compress)); Hash = $h })
+        $names += [string]$n
+    }
+    return $names
+}
+
 function Invoke-PlPlan {
     <#
     .SYNOPSIS
@@ -1921,199 +2054,195 @@ function Invoke-PlPlan {
         [void](New-PlRestorePoint -Description ($Label + ' ' + (Get-Date -Format 'yyyy-MM-dd HH:mm')))
     }
     $journalFailed = $false
-    $os = Get-PlOsInfo
     $user = [Environment]::UserDomainName + '\' + [Environment]::UserName
     $records = New-Object System.Collections.Generic.List[object]
     $featuresWere = $null
     $i = 0
-    foreach ($it in $todo) {
-        # Closing the window ends the batch here, between two changes. Stopping the task instead could end it after a
-        # setting was written and before its journal entry was.
-        if ($null -ne $script:Pl.Sync -and $true -eq $script:Pl.Sync['StopApply']) {
-            foreach ($rest in @($todo | Select-Object -Skip $i)) {
-                $rest.Status = 'Skipped'
-                $rest.Message = 'Not applied: Palisade was closed before this change was made.'
-                $summary.Skipped++
-                Send-PlMessage -Type 'ApplyResult' -Data $rest
-            }
-            Write-PlLog ('The batch was stopped before change {0} of {1}, as Palisade was closed.' -f ($i + 1), $todo.Count) 'Warn'
-            break
-        }
-        $i++
-        Send-PlMessage -Type 'Progress' -Data @{ Done = $i; Total = $todo.Count; Text = ('Applying {0} of {1}: {2}' -f $i, $todo.Count, $it.Location) }
-        $t = $it.Target
-        $kind = [string]$it.Kind
-        $before = $null; $after = $null; $result = 'Failed'; $msg = ''
-        try { $before = Get-PlTargetState $t } catch { $msg = 'Could not read current state: ' + $_.Exception.Message }
-        # Windows can switch a feature together with another one. A feature that is in the requested state only since
-        # this batch changed another feature is a change of this batch: without an entry of its own in the journal,
-        # a restore of the batch left it as it was. What it was before the batch is what the entry records.
-        $withOther = $false
-        if ($kind -eq 'Feature' -and $null -ne $before -and $null -ne $featuresWere) {
-            $had = $featuresWere[[string]$it.Key]
-            if ($null -ne $had -and (Test-PlStateEqual -Target $t -A $before -B $it.After) -and -not (Test-PlStateEqual -Target $t -A $had -B $it.After)) {
-                $withOther = $true; $after = $before; $before = $had
-            }
-        }
-        # A review can stay open for minutes, and a command-line run waits at its confirmation. The journal gets
-        # what is there now (before, and now its text too), and the result says that it differs from the plan.
-        $drift = ''
-        if ($null -ne $before -and ($null -eq $it.Before -or -not (Test-PlStateEqual -Target $t -A $before -B $it.Before))) {
-            $was = [string]$it.BeforeText
-            $nowText = Format-PlState -Target $t -State $before
-            if ($was -ne $nowText) {
-                $drift = ('The setting changed after the plan was made: it was {0} then and {1} when the change was applied.' -f $was, $nowText)
-                $it.BeforeText = $nowText
-                # Reviewed without a warning, but against what is there now the change would lower protection:
-                # that is not the change that was approved, so it is not made.
-                $lowers = ''
-                if ([string]$it.Note -notlike 'LOWERS PROTECTION*') { $lowers = Get-PlWeakeningNote -Target $t -Before $before -Desired $it.After -CheckId ([string]$it.CheckId) }
-                if ($lowers) {
-                    $it.Status = 'Skipped'
-                    $it.Message = ('Not applied: the setting changed after the plan was made ({0} then, {1} now), and the change would now lower protection. {2} Plan it again to review it.' -f $was, $nowText, $lowers)
-                    $it.VerifiedText = $nowText
+    # What was read for the plan can be minutes old: a review stays open, and a command line waits at its question. The
+    # journal records what is there now, so nothing of that is used again (1.35.0, R-504).
+    foreach ($k in @($todo | ForEach-Object { [string]$_.Kind } | Select-Object -Unique)) { Clear-PlCache -Kind $k }
+    # The change that was handed to Windows and is not in the journal yet. Ctrl+C ends a command line anywhere, also
+    # between the two, and the change then stood in no journal: the finally block, which Ctrl+C runs, records it (R-505).
+    $open = $null
+    try {
+        foreach ($it in $todo) {
+            # Closing the window ends the batch here, between two changes. Stopping the task instead could end it after a
+            # setting was written and before its journal entry was.
+            if ($null -ne $script:Pl.Sync -and $true -eq $script:Pl.Sync['StopApply']) {
+                foreach ($rest in @($todo | Select-Object -Skip $i)) {
+                    $rest.Status = 'Skipped'
+                    $rest.Message = 'Not applied: Palisade was closed before this change was made.'
                     $summary.Skipped++
-                    Write-PlLog ('{0}: {1}' -f $it.Location, $it.Message) 'Warn'
+                    Send-PlMessage -Type 'ApplyResult' -Data $rest
+                }
+                Write-PlLog ('The batch was stopped before change {0} of {1}, as Palisade was closed.' -f ($i + 1), $todo.Count) 'Warn'
+                break
+            }
+            $i++
+            Send-PlMessage -Type 'Progress' -Data @{ Done = $i; Total = $todo.Count; Text = ('Applying {0} of {1}: {2}' -f $i, $todo.Count, $it.Location) }
+            $t = $it.Target
+            $kind = [string]$it.Kind
+            $before = $null; $after = $null; $result = 'Failed'; $msg = ''
+            try { $before = Get-PlTargetState $t } catch { $msg = 'Could not read current state: ' + $_.Exception.Message }
+            # Windows can switch a feature together with another one. A feature that is in the requested state only since
+            # this batch changed another feature is a change of this batch: without an entry of its own in the journal,
+            # a restore of the batch left it as it was. What it was before the batch is what the entry records.
+            $withOther = $false
+            if ($kind -eq 'Feature' -and $null -ne $before -and $null -ne $featuresWere) {
+                $had = $featuresWere[[string]$it.Key]
+                if ($null -ne $had -and (Test-PlStateEqual -Target $t -A $before -B $it.After) -and -not (Test-PlStateEqual -Target $t -A $had -B $it.After)) {
+                    $withOther = $true; $after = $before; $before = $had
+                }
+            }
+            # A review can stay open for minutes, and a command-line run waits at its confirmation. The journal gets
+            # what is there now (before, and now its text too), and the result says that it differs from the plan.
+            $drift = ''
+            if ($null -ne $before -and ($null -eq $it.Before -or -not (Test-PlStateEqual -Target $t -A $before -B $it.Before))) {
+                $was = [string]$it.BeforeText
+                $nowText = Format-PlState -Target $t -State $before
+                if ($was -ne $nowText) {
+                    $drift = ('The setting changed after the plan was made: it was {0} then and {1} when the change was applied.' -f $was, $nowText)
+                    $it.BeforeText = $nowText
+                    # Reviewed without a warning, but against what is there now the change would lower protection:
+                    # that is not the change that was approved, so it is not made.
+                    $lowers = ''
+                    if ([string]$it.Note -notlike 'LOWERS PROTECTION*') { $lowers = Get-PlWeakeningNote -Target $t -Before $before -Desired $it.After -CheckId ([string]$it.CheckId) }
+                    if ($lowers) {
+                        $it.Status = 'Skipped'
+                        $it.Message = ('Not applied: the setting changed after the plan was made ({0} then, {1} now), and the change would now lower protection. {2} Plan it again to review it.' -f $was, $nowText, $lowers)
+                        $it.VerifiedText = $nowText
+                        $summary.Skipped++
+                        Write-PlLog ('{0}: {1}' -f $it.Location, $it.Message) 'Warn'
+                        Send-PlMessage -Type 'ApplyResult' -Data $it
+                        continue
+                    }
+                }
+            }
+            if ($null -ne $before -and (Test-PlStateEqual -Target $t -A $before -B $it.After)) {
+                $result = 'NoChange'; $after = $before; $msg = 'Already in the requested state'
+            }
+            elseif ($kind -eq 'SecPol' -and [string]$it.Action -eq 'Harden' -and $null -ne $before -and [bool](Get-PlField $before 'Exists') -and $null -ne $it.Before -and -not [bool](Get-PlField $it.Before 'Exists' $true) -and (Test-PlTargetPass -Target $t -State $before) -eq 'Pass') {
+                # The lockout duration that a threshold of 0 kept out of sight, 30 minutes on many PCs, came back with the new
+                # threshold. It meets the recommendation, and writing the recommended 15 would shorten it.
+                $result = 'NoChange'; $after = $before; $msg = 'What Windows had stored for this setting meets the recommendation, so it was left as it is.'
+            }
+            elseif ($withOther) { $result = 'Applied'; $msg = 'Windows made this change together with that of another feature in this batch.' }
+            elseif ($null -ne $before) {
+                if ($kind -eq 'Feature' -and $null -eq $featuresWere) {
+                    $featuresWere = (New-PlMap)
+                    foreach ($f in $todo) { if ([string]$f.Kind -eq 'Feature') { try { $featuresWere[[string]$f.Key] = Get-PlTargetState $f.Target } catch { } } }
+                }
+                $written = $false
+                $deps = (New-PlOrderedMap)
+                if ($kind -eq 'Service' -and [string](Get-PlField $it.After 'Status') -eq 'Stopped' -and [string](Get-PlField $before 'Status') -eq 'Running') {
+                    foreach ($dn in @(Get-PlRunningDependents -Name ([string](Get-PlField $t 'name')))) { try { $deps[$dn] = Get-PlTargetState ([pscustomobject]@{ kind = 'Service'; name = $dn }) } catch { } }
+                }
+                try {
+                    $open = @{ Item = $it; Before = $before }
+                    Set-PlTargetState -Target $t -Desired $it.After
+                    $written = $true
+                    Clear-PlCacheAfter -Target $t
+                    $after = Get-PlTargetState $t
+                    if (Test-PlStateEqual -Target $t -A $after -B $it.After) {
+                        $result = 'Applied'
+                        # NotConfigured was asked for and the local store holds the documented default instead (see
+                        # Set-PlFwProfileState): the same setting, but the journal should say what was written.
+                        $wrote = [string](Get-PlField $after 'Local')
+                        if ($kind -eq 'FwProfile' -and -not [string]::Equals($wrote, [string](Get-PlField $it.After 'Local'), [StringComparison]::OrdinalIgnoreCase)) {
+                            $msg = ('Written as {0}, the value Windows documents as the default for a computer, which is what NotConfigured stands for.' -f $wrote)
+                        }
+                    }
+                    else { $result = 'NotEffective'; $msg = Get-PlNotEffectiveHint -Kind $kind }
+                }
+                catch {
+                    $result = 'Failed'; $msg = $_.Exception.Message
+                    if ($written) { $msg = 'Windows accepted the change, but the setting could not be read back: ' + $msg }
+                    $root = $_.Exception.GetBaseException()
+                    if ($kind -eq 'Registry' -and ($root -is [System.Security.SecurityException] -or $root -is [System.UnauthorizedAccessException])) {
+                        $why = Get-PlRegRefusedHint -Path ([string](Get-PlField $t 'path'))
+                        if ($why) { $msg = ($msg + ' ' + $why).Trim() }
+                    }
+                    try { Clear-PlCacheAfter -Target $t; $after = Get-PlTargetState $t } catch { }
+                }
+            }
+            # A firewall profile value is written to the local store; Group Policy is merged over it. When the
+            # value in force is another one, the change is reported as not effective, whether or not the local
+            # value had to be written.
+            $overruled = ($kind -eq 'FwProfile' -and $result -in @('Applied', 'NoChange') -and $null -ne $after -and -not (Test-PlFwProfileEffective -Target $t -State $after -Desired $it.After))
+            if ($overruled -and $result -eq 'Applied') { $result = 'NotEffective'; $msg = Get-PlNotEffectiveHint -Kind $kind }
+            if ($drift) { $msg = ($msg + ' ' + $drift).Trim() }
+            $it.Status = $result
+            $it.Message = $msg
+            $it.VerifiedText = ''
+            if ($null -ne $after) { $it.VerifiedText = Format-PlState -Target $t -State $after }
+            if ($result -eq 'NoChange') {
+                if ($overruled) {
+                    # Nothing was written, so there is nothing to journal, but "already compliant" would be wrong.
+                    $it.Status = 'NotEffective'
+                    $it.Message = 'The local value is already the requested one; Group Policy firewall settings apply another.'
+                    $summary.NotEffective++
+                    Write-PlLog ('Not effective: {0} is locally {1}, read back {2}. {3}' -f $it.Location, $it.AfterText, $it.VerifiedText, $it.Message) 'Warn'
                     Send-PlMessage -Type 'ApplyResult' -Data $it
                     continue
                 }
-            }
-        }
-        if ($null -ne $before -and (Test-PlStateEqual -Target $t -A $before -B $it.After)) {
-            $result = 'NoChange'; $after = $before; $msg = 'Already in the requested state'
-        }
-        elseif ($kind -eq 'SecPol' -and [string]$it.Action -eq 'Harden' -and $null -ne $before -and [bool](Get-PlField $before 'Exists') -and $null -ne $it.Before -and -not [bool](Get-PlField $it.Before 'Exists' $true) -and (Test-PlTargetPass -Target $t -State $before) -eq 'Pass') {
-            # The lockout duration that a threshold of 0 kept out of sight, 30 minutes on many PCs, came back with the new
-            # threshold. It meets the recommendation, and writing the recommended 15 would shorten it.
-            $result = 'NoChange'; $after = $before; $msg = 'What Windows had stored for this setting meets the recommendation, so it was left as it is.'
-        }
-        elseif ($withOther) { $result = 'Applied'; $msg = 'Windows made this change together with that of another feature in this batch.' }
-        elseif ($null -ne $before) {
-            if ($kind -eq 'Feature' -and $null -eq $featuresWere) {
-                $featuresWere = (New-PlMap)
-                foreach ($f in $todo) { if ([string]$f.Kind -eq 'Feature') { try { $featuresWere[[string]$f.Key] = Get-PlTargetState $f.Target } catch { } } }
-            }
-            $written = $false
-            try {
-                Set-PlTargetState -Target $t -Desired $it.After
-                $written = $true
-                Clear-PlCache -Kind $kind
-                $after = Get-PlTargetState $t
-                if (Test-PlStateEqual -Target $t -A $after -B $it.After) {
-                    $result = 'Applied'
-                    # NotConfigured was asked for and the local store holds the documented default instead (see
-                    # Set-PlFwProfileState): the same setting, but the journal should say what was written.
-                    $wrote = [string](Get-PlField $after 'Local')
-                    if ($kind -eq 'FwProfile' -and -not [string]::Equals($wrote, [string](Get-PlField $it.After 'Local'), [StringComparison]::OrdinalIgnoreCase)) {
-                        $msg = ('Written as {0}, the value Windows documents as the default for a computer, which is what NotConfigured stands for.' -f $wrote)
-                    }
-                }
-                else { $result = 'NotEffective'; $msg = Get-PlNotEffectiveHint -Kind $kind }
-            }
-            catch {
-                $result = 'Failed'; $msg = $_.Exception.Message
-                if ($written) { $msg = 'Windows accepted the change, but the setting could not be read back: ' + $msg }
-                $root = $_.Exception.GetBaseException()
-                if ($kind -eq 'Registry' -and ($root -is [System.Security.SecurityException] -or $root -is [System.UnauthorizedAccessException])) {
-                    $why = Get-PlRegRefusedHint -Path ([string](Get-PlField $t 'path'))
-                    if ($why) { $msg = ($msg + ' ' + $why).Trim() }
-                }
-                try { Clear-PlCache -Kind $kind; $after = Get-PlTargetState $t } catch { }
-            }
-        }
-        # A firewall profile value is written to the local store; Group Policy is merged over it. When the
-        # value in force is another one, the change is reported as not effective, whether or not the local
-        # value had to be written.
-        $overruled = ($kind -eq 'FwProfile' -and $result -in @('Applied', 'NoChange') -and $null -ne $after -and -not (Test-PlFwProfileEffective -Target $t -State $after -Desired $it.After))
-        if ($overruled -and $result -eq 'Applied') { $result = 'NotEffective'; $msg = Get-PlNotEffectiveHint -Kind $kind }
-        if ($drift) { $msg = ($msg + ' ' + $drift).Trim() }
-        $it.Status = $result
-        $it.Message = $msg
-        $it.VerifiedText = ''
-        if ($null -ne $after) { $it.VerifiedText = Format-PlState -Target $t -State $after }
-        if ($result -eq 'NoChange') {
-            if ($overruled) {
-                # Nothing was written, so there is nothing to journal, but "already compliant" would be wrong.
-                $it.Status = 'NotEffective'
-                $it.Message = 'The local value is already the requested one; Group Policy firewall settings apply another.'
-                $summary.NotEffective++
-                Write-PlLog ('Not effective: {0} is locally {1}, read back {2}. {3}' -f $it.Location, $it.AfterText, $it.VerifiedText, $it.Message) 'Warn'
+                $summary.NoChange++
+                Write-PlLog ('No change needed: {0} is already {1}' -f $it.Location, $it.AfterText)
                 Send-PlMessage -Type 'ApplyResult' -Data $it
                 continue
             }
-            $summary.NoChange++
-            Write-PlLog ('No change needed: {0} is already {1}' -f $it.Location, $it.AfterText)
-            Send-PlMessage -Type 'ApplyResult' -Data $it
-            continue
-        }
-        # A setting that could not be read back may have been written. It counts as changed, so that a restore offers
-        # it; if it was not written after all, the restore finds it in that state already and does nothing.
-        $changed = ($null -ne $before)
-        if ($null -ne $before -and $null -ne $after) { $changed = -not (Test-PlStateEqual -Target $t -A $after -B $before) }
-        $entry = [ordered]@{
-            v            = 1
-            id           = [guid]::NewGuid().ToString()
-            batch        = $batch
-            session      = $script:Pl.SessionId
-            time         = [DateTime]::UtcNow.ToString('o')
-            computer     = $os.ComputerName
-            user         = $user
-            tool         = ('Palisade ' + $script:PlVersion)
-            os           = ('{0} build {1}.{2}' -f $os.EditionId, $os.Build, $os.Ubr)
-            action       = $it.Action
-            source       = $it.Source
-            checkId      = $it.CheckId
-            title        = $it.Title
-            kind         = $kind
-            key          = $it.Key
-            location     = $it.Location
-            target       = $t
-            before       = $before
-            after        = $it.After
-            verified     = $after
-            beforeText   = $it.BeforeText
-            afterText    = $it.AfterText
-            verifiedText = $it.VerifiedText
-            result       = $result
-            changed      = $changed
-            message      = $msg
-            reboot       = [bool]$it.Reboot
-            reversible   = [bool]$it.Reversible
-            sensitive    = [bool]$it.Sensitive
-            trusted      = [bool]$it.Trusted
-            restoredFrom = $it.EntryId
-        }
-        # 1.28.0: whose per-user setting this is. HKCU in the target is the hive of the console user, or of the
-        # account Palisade ran as, so the journal alone did not say whose setting a restore would write back.
-        if (Test-PlUserTarget -Target $t) { $entry['userSid'] = Get-PlUserHiveSid }
-        elseif (Get-PlUserTargetSid -Target $t) { $entry['userSid'] = Get-PlUserTargetSid -Target $t }
-        try {
-            $h = Add-PlJournalEntry -Entry $entry
-            $records.Add([pscustomobject]@{ Line = 0; Trusted = $true; Entry = (ConvertFrom-PlJson -Json (ConvertTo-PlJson -InputObject $entry -Compress)); Hash = $h })
-        }
-        catch {
-            $it.Message = ($it.Message + ' JOURNAL WRITE FAILED: ' + $_.Exception.Message).Trim()
-            Write-PlLog ('Journal write failed for ' + $it.Location + ': ' + $_.Exception.Message + ' The batch stops here so that no change goes unrecorded.') 'Error'
-            # The report and the change file are then the only record of this change, so it is in them, and says so.
-            $entry['message'] = ('NOT IN THE CHANGE JOURNAL, only in this report and its change file. ' + $it.Message).Trim()
-            $records.Add([pscustomobject]@{ Line = 0; Trusted = $true; Entry = [pscustomobject]$entry; Hash = '' })
-            $journalFailed = $true
-            $summary.JournalFailed = $true
-        }
-        if ($result -eq 'Applied') { $summary.Applied++; if ($it.Reboot) { $summary.Reboot = $true } }
-        elseif ($result -eq 'NotEffective') { $summary.NotEffective++ }
-        else { $summary.Failed++ }
-        $lvl = 'Change'; if ($result -eq 'Failed') { $lvl = 'Error' } elseif ($result -eq 'NotEffective') { $lvl = 'Warn' }
-        Write-PlLog ('{0}: {1} | before: {2} | after: {3} | read back: {4} {5}' -f $result, $it.Location, $it.BeforeText, $it.AfterText, $it.VerifiedText, $msg).Trim() $lvl
-        Send-PlMessage -Type 'ApplyResult' -Data $it
-        if ($journalFailed) {
-            foreach ($rest in @($todo | Select-Object -Skip $i)) {
-                $rest.Status = 'Skipped'
-                $rest.Message = 'Not applied: the change journal could not be written.'
-                $summary.Skipped++
-                Send-PlMessage -Type 'ApplyResult' -Data $rest
+            # A setting that could not be read back may have been written. It counts as changed, so that a restore offers
+            # it; if it was not written after all, the restore finds it in that state already and does nothing.
+            $changed = ($null -ne $before)
+            if ($null -ne $before -and $null -ne $after) { $changed = -not (Test-PlStateEqual -Target $t -A $after -B $before) }
+            $entry = New-PlJournalRecord -Item $it -Batch $batch -User $user -Before $before -After $after -Result $result -Changed $changed -Message $msg
+            try {
+                $h = Add-PlJournalEntry -Entry $entry
+                $open = $null
+                $records.Add([pscustomobject]@{ Line = 0; Trusted = $true; Entry = (ConvertFrom-PlJson -Json (ConvertTo-PlJson -InputObject $entry -Compress)); Hash = $h })
+                if ($kind -eq 'Service' -and $null -ne $deps -and $deps.Count -gt 0) {
+                    $also = @(Add-PlStoppedDependents -Before $deps -Item $it -Batch $batch -User $user -Records $records)
+                    if ($also.Count -gt 0) { $it.Message = ($it.Message + ' Windows also stopped ' + ($also -join ', ') + ', which need it; each has its own entry in the journal, so a restore starts them again.').Trim() }
+                }
+                $deps = $null
             }
-            break
+            catch {
+                $open = $null
+                $it.Message = ($it.Message + ' JOURNAL WRITE FAILED: ' + $_.Exception.Message).Trim()
+                Write-PlLog ('Journal write failed for ' + $it.Location + ': ' + $_.Exception.Message + ' The batch stops here so that no change goes unrecorded.') 'Error'
+                # The report and the change file are then the only record of this change, so it is in them, and says so.
+                $entry['message'] = ('NOT IN THE CHANGE JOURNAL, only in this report and its change file. ' + $it.Message).Trim()
+                $records.Add([pscustomobject]@{ Line = 0; Trusted = $true; Entry = [pscustomobject]$entry; Hash = '' })
+                $journalFailed = $true
+                $summary.JournalFailed = $true
+            }
+            if ($result -eq 'Applied') { $summary.Applied++; if ($it.Reboot) { $summary.Reboot = $true } }
+            elseif ($result -eq 'NotEffective') { $summary.NotEffective++ }
+            else { $summary.Failed++ }
+            $lvl = 'Change'; if ($result -eq 'Failed') { $lvl = 'Error' } elseif ($result -eq 'NotEffective') { $lvl = 'Warn' }
+            Write-PlLog ('{0}: {1} | before: {2} | after: {3} | read back: {4} {5}' -f $result, $it.Location, $it.BeforeText, $it.AfterText, $it.VerifiedText, $msg).Trim() $lvl
+            Send-PlMessage -Type 'ApplyResult' -Data $it
+            if ($journalFailed) {
+                foreach ($rest in @($todo | Select-Object -Skip $i)) {
+                    $rest.Status = 'Skipped'
+                    $rest.Message = 'Not applied: the change journal could not be written.'
+                    $summary.Skipped++
+                    Send-PlMessage -Type 'ApplyResult' -Data $rest
+                }
+                break
+            }
+        }
+    }
+    finally {
+        if ($null -ne $open) {
+            $now = $null
+            try { Clear-PlCacheAfter -Target $open.Item.Target; $now = Get-PlTargetState $open.Item.Target } catch { }
+            $msg = 'Palisade was stopped while it made this change, before it could check the result.'
+            $was = $true
+            if ($null -ne $now) { $was = -not (Test-PlStateEqual -Target $open.Item.Target -A $now -B $open.Before) }
+            if ($was) {
+                try { [void](Add-PlJournalEntry -Entry (New-PlJournalRecord -Item $open.Item -Batch $batch -User $user -Before $open.Before -After $now -Result 'Failed' -Changed $true -Message $msg)) }
+                catch { Write-PlLog ('A change was interrupted and could not be journaled: ' + $open.Item.Location + ' was ' + $open.Item.BeforeText + '. ' + $_.Exception.Message) 'Error' }
+            }
         }
     }
     $summary.Records = $records.ToArray()

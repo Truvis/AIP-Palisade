@@ -585,6 +585,14 @@ function Invoke-PlCheck {
                         if ($null -ne $sel) { $w = [string](Get-PlField $sel 'why' '') }
                         if ($w -and -not $relNotes.Contains($w)) { $relNotes.Add($w) }
                     }
+                    if ([string]$tf['kind'] -eq 'EventLog' -and -not [string]$tf['prop']) {
+                        # The size of a log that a policy sets is taken at the next start of the service (1.35.0, R-537).
+                        $byPolicy = Get-PlLogSizePolicy -Log ([string]$tf['log'])
+                        if ($null -ne $byPolicy) {
+                            $row.Current = $row.Current + (' (a policy sets {0:N0} KB, which Windows takes when the Event Log service starts)' -f $byPolicy)
+                            if ([string]$row.Status -eq 'Pass' -and ($byPolicy * 1024) -lt [long]$tf['rec']) { $row.Status = 'Warn' }
+                        }
+                    }
                     # A failure here must not turn a setting that was read into an error row: the flag stays unknown.
                     if ($null -ne $defState) {
                         $defTyped = $null
@@ -699,7 +707,10 @@ function Get-PlSmartScreenLocal {
         While the policy EnableSmartScreen is not configured, users decide (Microsoft Learn, available SmartScreen
         settings). Windows Security keeps their choice in SmartScreenEnabled; Off is the only value that switches
         SmartScreen off (INFERENCE: no Microsoft page names the value).
+    .PARAMETER Target
+        The target whose value is not set; not needed here.
     #>
+    param($Target)
     $s = Get-PlRegState -Path 'HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer' -Name 'SmartScreenEnabled'
     if ([bool]$s.Exists -and [string]$s.Data -eq 'Off') { return 0 }
     return $null
@@ -713,10 +724,50 @@ function Get-PlSmbGuestLocal {
         Set-SmbClientConfiguration -EnableInsecureGuestLogons $true turns them on without the policy
         AllowInsecureGuestAuth. The default of the release and edition (effRules of NET-SMBGUEST) stays the answer
         when the client does not say that they are on, or cannot be read.
+    .PARAMETER Target
+        The target whose value is not set; not needed here.
     #>
+    param($Target)
     try { $s = Get-PlSmbState -Side 'Client' -Prop 'EnableInsecureGuestLogons' } catch { return $null }
     if ([bool](Get-PlField $s 'Exists' $false) -and (ConvertTo-PlBool (Get-PlField $s 'Value'))) { return 1 }
+    # Pro for Workstations blocks them since Windows 10 1709 (build 16299), unlike Pro, whose family it shares (1.35.0).
+    $os = Get-PlOsInfo
+    if ([string]$os.EditionId -match '^ProfessionalWorkstation' -and [int]$os.Build -ge 16299) { return 0 }
     return $null
+}
+
+function Get-PlProtocolOff {
+    <#
+    .SYNOPSIS
+        Returns 1 for DisabledByDefault of a TLS version whose key switches it off with Enabled = 0, else $null.
+    .DESCRIPTION
+        A version that is switched off is not offered by default either, so a missing DisabledByDefault takes
+        nothing away there (NET-TLSLEGACY, 1.35.0, R-469).
+    .PARAMETER Target
+        The target of DisabledByDefault: Enabled is read from the same key.
+    #>
+    param($Target)
+    $s = Get-PlRegState -Path ([string]$Target.path) -Name 'Enabled'
+    if ([bool]$s.Exists -and [string]$s.Data -eq '0') { return 1 }
+    return $null
+}
+
+function Get-PlTeredoLocal {
+    <#
+    .SYNOPSIS
+        Returns what the local Teredo setting says, as a value of the policy Teredo_State, and $null when it is not set.
+    .DESCRIPTION
+        netsh and programs write HKLM\SYSTEM\CurrentControlSet\Services\iphlpsvc\Teredo, Type. 4 is off: seen on
+        Windows 11 26H2 by comparing the registry before and after "netsh interface teredo set state type=disabled"
+        (1.35.0, R-444). INFERENCE: every other number names a kind of client or server, so it counts as on.
+    .PARAMETER Target
+        The target whose value is not set; not needed here.
+    #>
+    param($Target)
+    $s = Get-PlRegState -Path 'HKLM\SYSTEM\CurrentControlSet\Services\iphlpsvc\Teredo' -Name 'Type'
+    if (-not [bool]$s.Exists) { return $null }
+    if ([string]$s.Data -eq '4') { return 'Disabled' }
+    return 'Client'
 }
 #endregion
 
@@ -1213,6 +1264,13 @@ function Test-PlTamperProtection {
     }
     $src = [string](Get-PlField $s 'TamperProtectionSource' '')
     if ([bool](Get-PlField $s 'IsTamperProtected' $false)) { return (New-PlEval 'Pass' ('On' + $(if ($src) { " (source: $src)" } else { '' }))) }
+    # Configuration protection (Defender for Endpoint, preview since June 2026) locks the settings from the service and turns
+    # Tamper Protection off while it is on (Microsoft Learn), so "Off" was a false alarm (1.35.0, R-479). Microsoft names the
+    # property but not its values, so what Defender reports is shown and not judged.
+    $cc = [string](Get-PlField $s 'ControlledConfigurationState' '')
+    if ($cc -and $cc -notmatch '^(?i)(?:0|off|disabled|not\s*configured|none|false)$') {
+        return (New-PlEval 'Info' ('Off; Defender reports configuration protection: ' + $cc) 'Configuration protection of Microsoft Defender for Endpoint takes the place of Tamper Protection. Defender settings then come from the service only: changes by Palisade, scripts and Group Policy have no effect.')
+    }
     return (New-PlEval 'Fail' 'Off' 'Turn on in Windows Security > Virus & threat protection settings > Tamper Protection, or through Intune.')
 }
 
@@ -1241,6 +1299,49 @@ function Test-PlSignatureAge {
     return (New-PlEval 'Fail' $cur 'Signatures are stale. Check Windows Update / Defender update sources and network blocks.')
 }
 
+function Test-PlBroadExclusion {
+    <#
+    .SYNOPSIS
+        Whether an exclusion of Microsoft Defender opens a place, a file type or a program that malware uses.
+    .DESCRIPTION
+        By Microsoft's list of exclusions to avoid (rules, exclusionRisk) and by who can write to the place. Until 1.35.0 (R-483)
+        C:\Users\Public and C:\Windows\Temp themselves were for review only, because the folder rules ask for something
+        below the folder, and so were C:/, \\?\C:\, every process ("*") and patterns such as "ex?".
+    .PARAMETER Kind
+        Path, Extension or Process.
+    .PARAMETER Value
+        The exclusion, as Defender lists it.
+    #>
+    param([string]$Kind, [string]$Value)
+    $rules = Get-PlRules
+    $risk = $rules.exclusionRisk
+    # A pattern of Defender (* and ?) as a pattern of .NET, to ask what of a list it takes in.
+    $like = { param([string]$Glob) '^(?i)' + [regex]::Escape($Glob).Replace('\*', '.*').Replace('\?', '.') + '$' }
+    if ($Kind -eq 'Extension') {
+        $ext = $Value.Trim().TrimStart('.')
+        $re = & $like $ext
+        return (@($risk.ext | Where-Object { $_ -match $re }).Count -gt 0)
+    }
+    $x = (ConvertTo-PlPlainPath -Path (Expand-PlEnv $Value)).TrimEnd('\')
+    $where = $x
+    $leaf = ''
+    if ($Kind -eq 'Process') {
+        $cut = $x.LastIndexOf('\', [StringComparison]::Ordinal)
+        $where = ''; $leaf = $x
+        if ($cut -ge 0) { $where = $x.Substring(0, $cut); $leaf = $x.Substring($cut + 1) }
+        $re = & $like $leaf
+        $tool = (@(@($rules.lolbins) + @($risk.proc) | Where-Object { $_ -match $re }).Count -gt 0)
+        # Named alone it counts wherever it runs from. With its folder it is that one file: a tool of Windows in the
+        # Windows folders, or any program where users can put one of their own.
+        if (-not $where) { return $tool }
+        if ($tool -and @('System', 'Windows') -contains (Get-PlPathClass -Path ($where + '\x'))) { return $true }
+        return ($where -match '[*?]' -or $where -match '^[A-Za-z]:$' -or @($rules.userWritableClasses) -contains (Get-PlPathClass -Path ($where + '\x')))
+    }
+    if ($Value -match '%' -or $x -match '[*?]' -or $x -match '^[A-Za-z]:$' -or (Test-PlRegex -Text $x -Pattern ([string]$risk.pathRe))) { return $true }
+    foreach ($p in @($x, ($x + '\x'))) { if (@($rules.userWritableClasses) -contains (Get-PlPathClass -Path $p)) { return $true } }
+    return $false
+}
+
 function Test-PlDefenderExclusions {
     <#
     .SYNOPSIS
@@ -1260,7 +1361,6 @@ function Test-PlDefenderExclusions {
     $found = [System.Collections.Generic.List[string]]::new()
     $high = $false
     $hidden = $false
-    $riskyExt = @('exe', 'dll', 'ps1', 'psm1', 'bat', 'cmd', 'vbs', 'vbe', 'js', 'jse', 'hta', 'scr', 'msi', 'lnk', 'iso', 'img', 'zip', 'rar', '7z', 'wsf', 'sys')
     # 1.21.0: the exclusions of attack surface reduction (all rules, and per rule), the programs allowed through
     # controlled folder access, and the exclusions of brute-force and remote encryption protection.
     $pathProps = @('ExclusionPath', 'AttackSurfaceReductionOnlyExclusions', 'AttackSurfaceReductionRules_RuleSpecificExclusions')
@@ -1273,17 +1373,13 @@ function Test-PlDefenderExclusions {
             if (-not $s) { continue }
             if ($s -match '^N/A') { $hidden = $true; continue }
             $sev = 'Review'
-            if ($pathProps -contains $prop) {
-                $x = Expand-PlEnv $s
-                $cls = Get-PlPathClass -Path $x
-                if ($x -match '^[A-Za-z]:\\?$' -or $x -match '\*' -or $s -match '%' -or (@($rules.userWritableClasses) -contains $cls)) { $sev = 'HIGH' }
-            }
-            elseif ($prop -eq 'ExclusionExtension') { if ($riskyExt -contains $s.TrimStart('.', '*').ToLowerInvariant()) { $sev = 'HIGH' } }
-            elseif ($prop -eq 'ExclusionProcess') { if (@($rules.lolbins) -contains (Get-PlLeafName -Path $s).ToLowerInvariant()) { $sev = 'HIGH' } }
+            if ($pathProps -contains $prop) { if (Test-PlBroadExclusion -Kind 'Path' -Value $s) { $sev = 'HIGH' } }
+            elseif ($prop -eq 'ExclusionExtension') { if (Test-PlBroadExclusion -Kind 'Extension' -Value $s) { $sev = 'HIGH' } }
+            elseif ($prop -eq 'ExclusionProcess') { if (Test-PlBroadExclusion -Kind 'Process' -Value $s) { $sev = 'HIGH' } }
             elseif ($prop -eq 'ControlledFolderAccessAllowedApplications') {
                 # A program allowed to change protected folders is a way round them when it is a Windows tool that
                 # runs any script, or a file in a folder users can write, which anyone can replace.
-                $x = Expand-PlEnv $s
+                $x = ConvertTo-PlPlainPath -Path (Expand-PlEnv $s)
                 if ((@($rules.lolbins) -contains (Get-PlLeafName -Path $x).ToLowerInvariant()) -or (@($rules.userWritableClasses) -contains (Get-PlPathClass -Path $x))) { $sev = 'HIGH' }
             }
             if ($sev -eq 'HIGH') { $high = $true }
@@ -1432,14 +1528,26 @@ function ConvertFrom-PlHosts {
 function Get-PlHostsEntries {
     <#
     .SYNOPSIS
-        Reads the active entries of the hosts file.
+        Reads the active entries of the hosts file, and of hosts.ics beside it.
+    .DESCRIPTION
+        Finding of 1.35.0 (R-500): the DNS Client answers from hosts.ics as well. Tested on Windows 11 26H2: a name
+        written only there resolved at once, with a hosts file that held nothing. Internet Connection Sharing and the
+        mobile hotspot keep the PCs of their network in it, as name.mshome.net; those lines are left out, and any other
+        is an entry like one of hosts.
+        Not followed: DataBasePath (Tcpip\Parameters), which older documents give as the place of the file. With another
+        folder there the DNS Client went on using drivers\etc, and dnsrslvr.dll does not hold the name of the value.
     #>
-    $path = Get-PlSystemTool 'drivers\etc\hosts'
-    if (-not (Test-Path -LiteralPath $path)) { return }
-    $entries = @(ConvertFrom-PlHosts -Lines @(Get-Content -LiteralPath $path -ErrorAction Stop))
-    foreach ($e in $entries) {
-        $isLocal = (($e.Address -eq '127.0.0.1' -or $e.Address -eq '::1') -and $e.Names.Count -eq 1 -and $e.Names[0] -eq 'localhost')
-        if (-not $isLocal) { $e }
+    foreach ($file in @('hosts', 'hosts.ics')) {
+        $path = Get-PlSystemTool ('drivers\etc\' + $file)
+        if (-not (Test-Path -LiteralPath $path)) { continue }
+        foreach ($e in @(ConvertFrom-PlHosts -Lines @(Get-Content -LiteralPath $path -ErrorAction Stop))) {
+            if (($e.Address -eq '127.0.0.1' -or $e.Address -eq '::1') -and $e.Names.Count -eq 1 -and $e.Names[0] -eq 'localhost') { continue }
+            if ($file -eq 'hosts.ics') {
+                if (@($e.Names | Where-Object { $_ -notmatch '(?i)\.mshome\.net$' }).Count -eq 0) { continue }
+                $e.Line = [string]$e.Line + '  (hosts.ics)'
+            }
+            $e
+        }
     }
 }
 
@@ -1509,6 +1617,22 @@ function Test-PlProxy {
     }
     if ($lines.Count -eq 0) { return (New-PlEval 'Info' 'Direct connection (no user or WinHTTP proxy)' '' 'Default') }
     return (New-PlEval 'Info' ($lines -join '; ') ($lines -join "`r`n") 'Changed')
+}
+
+function Test-PlOfficePolicies {
+    <#
+    .SYNOPSIS
+        Returns $true when an Office that follows Group Policy is installed.
+    .DESCRIPTION
+        Microsoft 365 Apps for business follows policies for privacy and web apps only (Microsoft, Office
+        applications service description), so a macro or add-in policy would be written there and ignored
+        (1.35.0, R-474). It is told by its product ids: O365BusinessRetail and the variants of that name.
+    #>
+    if (-not (Test-PlOfficeInstalled)) { return $false }
+    $ids = [string](Get-PlRegValue -Path 'HKLM\SOFTWARE\Microsoft\Office\ClickToRun\Configuration' -Name 'ProductReleaseIds' -Default '')
+    $list = @($ids -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+    if ($list.Count -eq 0) { return $true }
+    return (@($list | Where-Object { $_ -notmatch '^O365Business' }).Count -gt 0)
 }
 
 function Test-PlOfficeInstalled {
@@ -1599,6 +1723,15 @@ function Test-PlRecallInstalled {
             try { return (@(Get-CimInstance -ClassName Win32_OptionalFeature -Filter "Name = 'Recall'" -OperationTimeoutSec $script:PlCimTimeoutSec -ErrorAction Stop).Count -gt 0) }
             catch { Write-PlLog ('Win32_OptionalFeature not read: ' + $_.Exception.Message); return $true }
         })
+}
+
+function Test-PlWslAny {
+    <#
+    .SYNOPSIS
+        Returns $true when WSL is installed, from the Microsoft Store or as the feature of Windows (the service
+        LxssManager comes with that feature).
+    #>
+    return ((Test-PlWslStoreInstalled) -or (Test-PlServiceInstalled -Name 'LxssManager'))
 }
 
 function Test-PlWslStoreInstalled {
@@ -1827,6 +1960,23 @@ function Test-PlLaps {
         return (New-PlEval 'Pass' ('{0}: password management on (AdmPwdEnabled 1), backed up to Active Directory.{1}' -f $active.Name, $more) $about)
     }
     $bd = [string](Get-PlRegValue -Path $active.Path -Name 'BackupDirectory' -Default '')
+    # 1.35.0 (R-557): a password that is backed up can still be a weak one. Source: Windows LAPS policy settings (Microsoft
+    # Learn), which gives the defaults: length 14, complexity 4 (5 to 8 are as strong or are passphrases), age 30 days, reset 24
+    # hours after use, expiry protected. Only a value that is set and weaker than its default counts. Expiry protection
+    # belongs to the backup in Active Directory.
+    $soft = [System.Collections.Generic.List[string]]::new()
+    $lapsNum = New-PlMap
+    foreach ($n in @('PasswordLength', 'PasswordComplexity', 'PasswordAgeDays', 'PostAuthenticationResetDelay', 'PasswordExpirationProtectionEnabled')) {
+        $lapsNum[$n] = ConvertTo-PlNumber (Get-PlRegValue -Path $active.Path -Name $n)
+    }
+    if ($null -ne $lapsNum['PasswordLength'] -and $lapsNum['PasswordLength'] -lt 14) { $soft.Add('PasswordLength {0} (default 14)' -f $lapsNum['PasswordLength']) }
+    if ($null -ne $lapsNum['PasswordComplexity'] -and $lapsNum['PasswordComplexity'] -lt 4) { $soft.Add('PasswordComplexity {0} (default 4)' -f $lapsNum['PasswordComplexity']) }
+    if ($null -ne $lapsNum['PasswordAgeDays'] -and $lapsNum['PasswordAgeDays'] -gt 30) { $soft.Add('PasswordAgeDays {0} (default 30)' -f $lapsNum['PasswordAgeDays']) }
+    if ($lapsNum['PostAuthenticationResetDelay'] -eq 0) { $soft.Add('PostAuthenticationResetDelay 0 (the password is not changed after use; default 24 hours)') }
+    if ($bd -eq '2' -and $lapsNum['PasswordExpirationProtectionEnabled'] -eq 0) { $soft.Add('PasswordExpirationProtectionEnabled 0 (default 1)') }
+    if (($bd -eq '1' -and $entra) -or ($bd -eq '2' -and $ad)) {
+        if ($soft.Count -gt 0) { return (New-PlEval 'Warn' ('{0}: the password is backed up, but the policy is weaker than the default: {1}.{2}' -f $active.Name, ($soft -join '; '), $more) $about 'Changed') }
+    }
     switch ($bd) {
         '1' {
             if ($entra) { return (New-PlEval 'Pass' ('{0}: the password is backed up to Microsoft Entra ID (BackupDirectory 1).{1}' -f $active.Name, $more) $about) }
@@ -1904,6 +2054,9 @@ $script:PlWellKnownSids = @{
     'NT AUTHORITY\SERVICE' = 'S-1-5-6'; 'NT AUTHORITY\LOCAL SERVICE' = 'S-1-5-19'; 'NT AUTHORITY\NETWORK SERVICE' = 'S-1-5-20'
     'NT AUTHORITY\SYSTEM' = 'S-1-5-18'; 'NT AUTHORITY\AUTHENTICATED USERS' = 'S-1-5-11'; 'EVERYONE' = 'S-1-1-0'
     'NT AUTHORITY\LOCAL ACCOUNT' = 'S-1-5-113'; 'NT AUTHORITY\LOCAL ACCOUNT AND MEMBER OF ADMINISTRATORS GROUP' = 'S-1-5-114'
+    # By number, as the 25H2 baseline post warns that Windows may show this account as a bare SID: looked up by name it was
+    # "missing" there, and the holder that is right was "not in the baseline" (1.35.0, R-446). The SID is in defltbase.inf.
+    'RESTRICTED SERVICES\PRINTSPOOLERSERVICE' = 'S-1-5-99-216390572-1995538116-3857911515-2404958512-2623887229'
 }
 
 function ConvertTo-PlSidFromName {
@@ -1975,7 +2128,12 @@ function Test-PlUserRightBaseline {
         $build = [int](Get-PlOsInfo).Build
         foreach ($p in @($since.PSObject.Properties)) {
             $later = @(& $resolve @([string]$p.Name))
-            if ($build -lt [int]$p.Value) { $missing = @($missing | Where-Object { $later -notcontains $_ }) }
+            # An older release that has the holder already got it from Windows as well (a clean 24H2 has the print service),
+            # so it is not a change somebody made (1.35.0).
+            if ($build -lt [int]$p.Value) {
+                $missing = @($missing | Where-Object { $later -notcontains $_ })
+                $default += @($later | Where-Object { $default -notcontains $_ -and $actual -contains $_ })
+            }
             else { $default += @($later | Where-Object { $default -notcontains $_ }) }
         }
     }
@@ -2004,11 +2162,22 @@ function Test-PlDenyNetworkLocal {
     #>
     param($Check, $Inventory)
     $pr = (Get-PlSecPolTable)['Privilege Rights']
-    $v = ''
-    if ($null -ne $pr -and $pr.ContainsKey('SeDenyNetworkLogonRight')) { $v = $pr['SeDenyNetworkLogonRight'] }
-    $sids = @(ConvertFrom-PlPrivilegeList -Value $v)
-    if ($sids -contains 'S-1-5-113' -or $sids -contains 'S-1-5-114') { return (New-PlEval 'Pass' ('Denied: ' + ($sids -join ', '))) }
-    return (New-PlEval 'Fail' 'Local accounts are not denied network logon' 'Configure "Deny access to this computer from the network" with "Local account and member of Administrators group" (S-1-5-114) or "Local account" (S-1-5-113) through Group Policy.')
+    $open = @()
+    $lines = @()
+    # Both rights, as in the baseline (1.35.0, R-471): with the network right alone, Remote Desktop stayed open to a stolen
+    # local administrator password.
+    foreach ($r in @(
+            @{ Right = 'SeDenyNetworkLogonRight'; What = 'network logon'; Policy = 'Deny access to this computer from the network' }
+            @{ Right = 'SeDenyRemoteInteractiveLogonRight'; What = 'Remote Desktop logon'; Policy = 'Deny log on through Remote Desktop Services' })) {
+        $v = ''
+        if ($null -ne $pr -and $pr.ContainsKey($r.Right)) { $v = $pr[$r.Right] }
+        $sids = @(ConvertFrom-PlPrivilegeList -Value $v)
+        if ($sids -contains 'S-1-5-113' -or $sids -contains 'S-1-5-114') { continue }
+        $open += $r.What
+        $lines += ('Configure "{0}" with "Local account and member of Administrators group" (S-1-5-114) or "Local account" (S-1-5-113) through Group Policy.' -f $r.Policy)
+    }
+    if ($open.Count -eq 0) { return (New-PlEval 'Pass' 'Denied: network and Remote Desktop logon') }
+    return (New-PlEval 'Fail' ('Local accounts are not denied ' + ($open -join ' and ')) ($lines -join "`r`n"))
 }
 
 function Get-PlPwReqTargets {
@@ -2035,7 +2204,21 @@ function Get-PlAdminGroupMembers {
     .SYNOPSIS
         Lists the members of the local Administrators group by SID, whatever the group's local name.
     #>
-    $grpName = (New-Object System.Security.Principal.SecurityIdentifier('S-1-5-32-544')).Translate([System.Security.Principal.NTAccount]).Value.Split('\')[-1]
+    return (Get-PlGroupMembers -Sid 'S-1-5-32-544')
+}
+
+function Get-PlGroupMembers {
+    <#
+    .SYNOPSIS
+        Lists the members of a built-in local group by SID, whatever the group's local name.
+    .DESCRIPTION
+        ADSI first: Get-LocalGroupMember stops at a member nobody can resolve (a deleted account of a domain), and that
+        is one worth seeing. A group this Windows does not have throws IdentityNotMappedException.
+    .PARAMETER Sid
+        The SID of the group, as text.
+    #>
+    param([string]$Sid)
+    $grpName = (New-Object System.Security.Principal.SecurityIdentifier($Sid)).Translate([System.Security.Principal.NTAccount]).Value.Split('\')[-1]
     try {
         $grp = [ADSI]('WinNT://./' + $grpName + ',group')
         foreach ($m in @($grp.psbase.Invoke('Members'))) {
@@ -2045,7 +2228,7 @@ function Get-PlAdminGroupMembers {
         }
     }
     catch {
-        foreach ($m in @(Get-LocalGroupMember -SID 'S-1-5-32-544' -ErrorAction Stop)) { [pscustomobject]@{ Name = [string]$m.Name; Path = [string]$m.SID } }
+        foreach ($m in @(Get-LocalGroupMember -SID $Sid -ErrorAction Stop)) { [pscustomobject]@{ Name = [string]$m.Name; Path = [string]$m.SID } }
     }
 }
 
@@ -2105,6 +2288,203 @@ function Test-PlAdminGroup {
     return (New-PlEval 'Info' $cur $detail)
 }
 
+function Test-PlPrivilegedGroups {
+    <#
+    .SYNOPSIS
+        Reports the members of the local groups that come close to administrator rights or open remote access.
+    .DESCRIPTION
+        1.35.0 (R-542). Warn: a member of Backup Operators, who read and replace every file whatever its permissions, or of
+        Hyper-V Administrators, who control every virtual machine and its disks (Active Directory security groups, Microsoft
+        Learn). Info: members of the groups that open remote access or the network settings, which are given on purpose.
+        A group this Windows does not have is left out.
+    .PARAMETER Check
+        The catalog check, as parsed from the embedded catalog JSON.
+    .PARAMETER Inventory
+        The inventory collected by this scan, or $null when the scan skipped it.
+    #>
+    param($Check, $Inventory)
+    $lines = [System.Collections.Generic.List[string]]::new()
+    $strong = [System.Collections.Generic.List[string]]::new()
+    $others = [System.Collections.Generic.List[string]]::new()
+    $unread = [System.Collections.Generic.List[string]]::new()
+    $seen = 0
+    foreach ($g in @(
+            @{ Sid = 'S-1-5-32-551'; Name = 'Backup Operators'; Strong = $true }, @{ Sid = 'S-1-5-32-578'; Name = 'Hyper-V Administrators'; Strong = $true },
+            @{ Sid = 'S-1-5-32-555'; Name = 'Remote Desktop Users'; Strong = $false }, @{ Sid = 'S-1-5-32-580'; Name = 'Remote Management Users'; Strong = $false },
+            @{ Sid = 'S-1-5-32-562'; Name = 'Distributed COM Users'; Strong = $false }, @{ Sid = 'S-1-5-32-556'; Name = 'Network Configuration Operators'; Strong = $false })) {
+        try { $members = @(Get-PlGroupMembers -Sid $g.Sid) }
+        catch {
+            # PowerShell wraps what a .NET method throws, so the cause is looked at as well.
+            $ex = $_.Exception
+            while ($null -ne $ex.InnerException) { $ex = $ex.InnerException }
+            if ($ex -isnot [System.Security.Principal.IdentityNotMappedException]) { $unread.Add($g.Name + ': ' + $ex.Message) }
+            continue
+        }
+        $seen++
+        if ($members.Count -eq 0) { $lines.Add($g.Name + ': no members'); continue }
+        $who = $g.Name + ': ' + (@($members | ForEach-Object { $_.Name }) -join ', ')
+        if ($g.Strong) { $strong.Add($who) } else { $others.Add($who) }
+        foreach ($m in $members) { $lines.Add($g.Name + ': ' + $m.Name + '  ' + $m.Path) }
+    }
+    # Nothing could be read: no answer, and not "no members".
+    if ($seen -eq 0) { throw ('The local groups could not be read: ' + ($unread -join '; ')) }
+    foreach ($u in $unread) { $lines.Add('Not read: ' + $u) }
+    $detail = $lines -join "`r`n"
+    if ($strong.Count -gt 0) { return (New-PlEval 'Warn' ((@($strong) + @($others)) -join '; ') $detail 'Changed') }
+    if ($unread.Count -gt 0) { return (New-PlEval 'Warn' ('{0} group(s) could not be read' -f $unread.Count) $detail) }
+    if ($others.Count -gt 0) { return (New-PlEval 'Info' ($others -join '; ') $detail 'Changed') }
+    return (New-PlEval 'Pass' ('{0} groups checked; none has members' -f $seen) $detail 'Default')
+}
+
+function Test-PlAdminProtectionOn {
+    <#
+    .SYNOPSIS
+        Returns $true when Administrator protection is turned on (TypeOfAdminApprovalMode 2).
+    #>
+    return ([string](Get-PlRegValue -Path 'HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System' -Name 'TypeOfAdminApprovalMode' -Default '') -eq '2')
+}
+
+function Test-PlTrustedHostsNamed {
+    <#
+    .SYNOPSIS
+        Returns $true when a WinRM list of trusted hosts names computers, and not every computer ("*").
+    .DESCRIPTION
+        "*" alone, or as one entry of the list, stands for every computer (WindowsRemoteManagement.adml). A pattern such as
+        *.example.com is a choice somebody made, and passes.
+    .PARAMETER Value
+        The list, separated by commas.
+    #>
+    param($Value)
+    foreach ($h in @(([string]$Value) -split ',')) { if ($h.Trim() -eq '*') { return $false } }
+    return $true
+}
+
+function Test-PlChannelBindingOn {
+    <#
+    .SYNOPSIS
+        Returns $true unless the channel binding level of the WinRM service is None.
+    .DESCRIPTION
+        How Windows writes the setting of the PC (cbt_hardening_level) was not measured, so only the word itself counts, and
+        content in another form is not called unsafe (1.35.0, R-549).
+    .PARAMETER Value
+        None, Relaxed or Strict.
+    #>
+    param($Value)
+    return (-not [string]::Equals(([string]$Value).Trim(), 'None', [StringComparison]::OrdinalIgnoreCase))
+}
+
+function Get-PlLowGrant {
+    <#
+    .SYNOPSIS
+        Names the accounts without administrator rights that a security descriptor gives one of the rights in a mask.
+    .DESCRIPTION
+        Pure (1.35.0, R-540): nothing is read. Entries that are only passed on to child objects do not count, and an earlier
+        entry that denies a right to the same account, or to Everyone, takes it away, as Windows goes through the list in
+        order. A descriptor without a list gives everybody everything. The owner may always change the permissions, unless
+        an entry for OWNER RIGHTS (S-1-3-4) says what the owner may do.
+    .PARAMETER Descriptor
+        The security descriptor.
+    .PARAMETER Mask
+        The rights to look for.
+    #>
+    param([System.Security.AccessControl.RawSecurityDescriptor]$Descriptor, [long]$Mask)
+    if ($null -eq $Descriptor.DiscretionaryAcl) { return 'Everyone (it has no permission list)' }
+    $denied = New-PlMap
+    $found = [System.Collections.Generic.List[string]]::new()
+    $ownerSet = $false
+    foreach ($ace in $Descriptor.DiscretionaryAcl) {
+        if ($ace -isnot [System.Security.AccessControl.QualifiedAce]) { continue }
+        if (([int]$ace.AceFlags -band [int][System.Security.AccessControl.AceFlags]::InheritOnly) -ne 0) { continue }
+        $sid = [string]$ace.SecurityIdentifier.Value
+        if ($sid -eq 'S-1-3-4') { $ownerSet = $true }
+        # A mask with the highest bit (read rights in general) arrives as a negative number.
+        $bits = [long](ConvertTo-PlUInt32Long ([int]$ace.AccessMask)) -band $Mask
+        if ($bits -eq 0) { continue }
+        if ($ace.AceQualifier -eq [System.Security.AccessControl.AceQualifier]::AccessDenied) { $denied[$sid] = ([long]$denied[$sid] -bor $bits); continue }
+        if ($ace.AceQualifier -ne [System.Security.AccessControl.AceQualifier]::AccessAllowed) { continue }
+        foreach ($d in @($sid, 'S-1-1-0')) { if ($denied.ContainsKey($d)) { $bits = $bits -band (-bnot [long]$denied[$d]) } }
+        if ($bits -ne 0 -and (Test-PlLowSid -Sid $sid)) {
+            $who = [string]$script:PlLowSids[$sid]
+            if (-not $who) { $who = $sid }
+            if (-not $found.Contains($who)) { $found.Add($who) }
+        }
+    }
+    if (-not $ownerSet -and $null -ne $Descriptor.Owner -and (Test-PlLowSid -Sid ([string]$Descriptor.Owner.Value))) {
+        $found.Add('the owner ' + [string]$Descriptor.Owner.Value)
+    }
+    return $found.ToArray()
+}
+
+function Test-PlServicePermissions {
+    <#
+    .SYNOPSIS
+        Evaluates whether a standard user can change a service or a driver: its configuration, or its registry keys.
+    .DESCRIPTION
+        1.35.0 (R-540). The service manager keeps the permissions of a service that has others than the default under
+        Services\<name>\Security. A right counts when it leads to another program: change configuration, change the permissions,
+        take ownership, and the general rights that contain them (Service security and access rights, Microsoft Learn).
+        Keys: the service itself, Parameters (the DLL of a hosted service) and Performance (a DLL that programs load to read
+        counters). In the service key the right to create subkeys counts too, as it is enough to add a missing Performance
+        key; below it does not, since a new subkey replaces nothing there. Windows itself gives it to signed-in users in
+        embeddedmode\Parameters.
+    .PARAMETER Check
+        The catalog check, as parsed from the embedded catalog JSON.
+    .PARAMETER Inventory
+        The inventory collected by this scan, or $null when the scan skipped it.
+    #>
+    param($Check, $Inventory)
+    $root = 'HKLM\SYSTEM\CurrentControlSet\Services'
+    $names = @(Get-PlRegSubKeyNames -Path $root)
+    if ($names.Count -eq 0) { throw 'The list of services could not be read.' }
+    # change configuration 0x2, change permissions 0x40000, take ownership 0x80000, all rights 0x10000000, write 0x40000000
+    $serviceMask = 0x500C0002
+    # set values 0x2 (the other rights are the same bits); create subkeys 0x4 is added for the service key
+    $keyMask = 0x500C0002
+    $sections = [System.Security.AccessControl.AccessControlSections]'Access, Owner'
+    $bad = [System.Collections.Generic.List[string]]::new()
+    $unread = [System.Collections.Generic.List[string]]::new()
+    $keys = 0
+    # 1,243 keys of Windows 11 26H2 share 47 permission lists, so each list is judged once: half a second in place of five.
+    $known = New-PlMap
+    $h = Open-PlRegKey -Path $root
+    try {
+        foreach ($n in $names) {
+            foreach ($sub in @('\Security', '', '\Parameters', '\Performance')) {
+                $key = $null
+                try {
+                    $key = $h.Key.OpenSubKey($n + $sub)
+                    if ($null -eq $key) { continue }
+                    if ($sub -eq '\Security') {
+                        $form = $key.GetValue('Security')
+                        if ($form -isnot [byte[]]) { continue }
+                        $mask = $serviceMask
+                    }
+                    else {
+                        $keys++
+                        $form = $key.GetAccessControl($sections).GetSecurityDescriptorBinaryForm()
+                        $mask = $keyMask
+                        if (-not $sub) { $mask = $keyMask -bor 0x4 }
+                    }
+                    $id = [string]$mask + '|' + [Convert]::ToBase64String($form)
+                    if (-not $known.ContainsKey($id)) { $known[$id] = @(Get-PlLowGrant -Descriptor ([System.Security.AccessControl.RawSecurityDescriptor]::new([byte[]]$form, 0)) -Mask $mask) -join ', ' }
+                    if (-not $known[$id]) { continue }
+                    if ($sub -eq '\Security') { $bad.Add(('{0}: {1} can change the service' -f $n, $known[$id])) }
+                    else { $bad.Add(('{0}: {1} can write to the key {2}\{3}{4}' -f $n, $known[$id], $root, $n, $sub)) }
+                }
+                catch { $unread.Add($n + $sub + ': ' + $_.Exception.Message) }
+                finally { if ($null -ne $key) { $key.Close() } }
+            }
+        }
+    }
+    finally { Close-PlRegKey $h }
+    $lines = @($bad)
+    if ($unread.Count -gt 0) { $lines += @($unread | Select-Object -First 20 | ForEach-Object { 'Not read: ' + $_ }) }
+    if ($bad.Count -gt 0) { return (New-PlEval 'Fail' ('{0} way(s) for a standard user to change a service' -f $bad.Count) ($lines -join "`r`n") 'Changed') }
+    # Permissions that could not be read are not "no standard user can write here".
+    if ($unread.Count -gt 0) { return (New-PlEval 'Warn' ('The permissions of {0} service entries could not be read' -f $unread.Count) ($lines -join "`r`n")) }
+    return (New-PlEval 'Pass' ('{0} services and drivers, {1} keys checked; standard users cannot change them' -f $names.Count, $keys) '' 'Default')
+}
+
 function Test-PlUserWritable {
     <#
     .SYNOPSIS
@@ -2137,11 +2517,70 @@ function Test-PlUserWritable {
     throw $v
 }
 
+# Groups that take in accounts without administrator rights (1.35.0, R-484). Before, five of them were known, so a program of a
+# service that "Local account" or the group of a domain's users could replace was called safe. Sources: Well-known SIDs
+# and Special identities (Microsoft Learn). Left out on purpose: SERVICE, LOCAL SERVICE and NETWORK SERVICE (services, not
+# people), CREATOR OWNER (applies to files made later), and Power Users (S-1-5-32-547), which has no members since Vista.
+$script:PlLowSids = @{
+    'S-1-1-0' = 'Everyone'; 'S-1-2-0' = 'LOCAL'; 'S-1-2-1' = 'CONSOLE LOGON'; 'S-1-5-2' = 'NETWORK'; 'S-1-5-4' = 'INTERACTIVE'; 'S-1-5-7' = 'ANONYMOUS LOGON'
+    'S-1-5-11' = 'Authenticated Users'; 'S-1-5-13' = 'TERMINAL SERVER USER'; 'S-1-5-14' = 'REMOTE INTERACTIVE LOGON'; 'S-1-5-15' = 'This Organization'
+    'S-1-5-113' = 'Local account'; 'S-1-5-32-545' = 'BUILTIN\Users'; 'S-1-5-32-546' = 'BUILTIN\Guests'; 'S-1-5-32-555' = 'BUILTIN\Remote Desktop Users'
+    'S-1-15-2-1' = 'ALL APPLICATION PACKAGES'; 'S-1-15-2-2' = 'ALL RESTRICTED APPLICATION PACKAGES'
+}
+
+function Get-PlStandardUserSids {
+    <#
+    .SYNOPSIS
+        Returns the SIDs of the enabled local accounts that are not in Administrators, once per scan.
+    .DESCRIPTION
+        For rights given to one person by name. Only accounts of this PC: whether an account of a domain is an
+        administrator here depends on groups this PC cannot always ask for, and calling such an account a standard
+        user would be a guess. The list is empty when the accounts or the group could not be read.
+    #>
+    return (Get-PlCachedValue -Key 'StandardUserSids' -Fetch {
+            $set = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+            try {
+                $here = '(?i)^(?:WinNT://(?:[^/]+/)?' + [regex]::Escape([string]$env:COMPUTERNAME) + '/[^/]+|S-1-5-21-.*)$'
+                $members = @(Get-PlAdminGroupMembers | Where-Object { [string]$_.Path -match $here })
+                if ($members.Count -gt 0) {
+                    foreach ($u in @(Get-PlLocalUserTable)) {
+                        if ([bool]$u.Disabled -or -not [string]$u.SID) { continue }
+                        $isAdmin = $false
+                        foreach ($m in $members) { if ([string]$m.Path -eq [string]$u.SID -or [string]::Equals(([string]$m.Name -split '\\')[-1], [string]$u.Name, [StringComparison]::OrdinalIgnoreCase)) { $isAdmin = $true; break } }
+                        if (-not $isAdmin) { [void]$set.Add([string]$u.SID) }
+                    }
+                }
+            }
+            catch { Write-PlLog ('Local accounts not read for the permission checks: ' + $_.Exception.Message) 'Warn' }
+            , $set
+        })
+}
+
+function Test-PlLowSid {
+    <#
+    .SYNOPSIS
+        Whether an account or group takes in people without administrator rights.
+    .PARAMETER Sid
+        The SID, as text.
+    #>
+    param([string]$Sid)
+    if ($script:PlLowSids.ContainsKey($Sid)) { return $true }
+    if (-not $Sid.StartsWith('S-1-5-21-', [StringComparison]::Ordinal)) { return $false }
+    # Domain Users (or None on a PC without a domain), Domain Guests, Domain Computers
+    if ($Sid -match '-51[345]$') { return $true }
+    # Through -contains, not .Contains(): a function that returns an empty set returns nothing, so on a PC whose accounts are
+    # all administrators the call failed, and with it each permission check that met a personal account (1.35.0, R-540;
+    # found on the test PC at the key of the service EapHost).
+    return (@(Get-PlStandardUserSids) -contains $Sid)
+}
+
 function Test-PlUserWritableCore {
     <#
     .SYNOPSIS
-        Checks a path's ACL for write rights held by Everyone, Users, Authenticated Users and similar
-        groups.
+        Checks a path's ACL for write rights held by accounts without administrator rights (Test-PlLowSid).
+    .DESCRIPTION
+        The owner counts too (1.35.0): Windows lets the owner of a file change its permissions whatever they say, unless
+        they name OWNER RIGHTS (S-1-3-4). A service program that a standard user owns is theirs to replace.
     .PARAMETER Path
         File or folder to test.
     .PARAMETER Directory
@@ -2155,16 +2594,21 @@ function Test-PlUserWritableCore {
         if ([System.IO.Directory]::Exists($Path) -or [System.IO.File]::Exists($Path)) { throw ('The permissions of {0} could not be read: {1}' -f $Path, $_.Exception.Message) }
         return $false
     }
-    $low = @('S-1-1-0', 'S-1-5-11', 'S-1-5-32-545', 'S-1-5-4', 'S-1-5-7')
     if ($Directory) { $mask = 0x2 -bor 0x40000 -bor 0x80000 -bor 0x10000000 -bor 0x40000000 }
     else { $mask = 0x2 -bor 0x4 -bor 0x40000 -bor 0x80000 -bor 0x10000000 -bor 0x40000000 }
+    $ownerRights = $false
     foreach ($ace in @($acl.GetAccessRules($true, $true, [System.Security.Principal.SecurityIdentifier]))) {
         if ($ace.AccessControlType -ne [System.Security.AccessControl.AccessControlType]::Allow) { continue }
         if (($ace.PropagationFlags -band [System.Security.AccessControl.PropagationFlags]::InheritOnly) -ne 0) { continue }
-        if ($low -notcontains $ace.IdentityReference.Value) { continue }
-        if (([long]$ace.FileSystemRights -band $mask) -ne 0) { return $true }
+        $sid = $ace.IdentityReference.Value
+        if ($sid -eq 'S-1-3-4') { $ownerRights = $true }
+        # The rights first: most entries give no right to write, and then nobody has to be looked up.
+        if (([long]$ace.FileSystemRights -band $mask) -ne 0 -and (Test-PlLowSid -Sid $sid)) { return $true }
     }
-    return $false
+    if ($ownerRights) { return $false }
+    $owner = ''
+    try { $owner = [string]$acl.GetOwner([System.Security.Principal.SecurityIdentifier]).Value } catch { }
+    return ($owner -and $owner.StartsWith('S-1-5-21-', [StringComparison]::Ordinal) -and (Test-PlLowSid -Sid $owner))
 }
 
 function Test-PlPathAcl {
@@ -2247,7 +2691,10 @@ function Test-PlSysmon {
     param($Check, $Inventory)
     $t = Get-PlServiceTable
     foreach ($n in @('SYSMON64', 'SYSMON', 'SYSMONDRV')) {
-        if ($t.ContainsKey($n)) { return (New-PlEval 'Info' ('Present: {0} ({1})' -f $t[$n].Name, $t[$n].State)) }
+        if (-not $t.ContainsKey($n)) { continue }
+        # The optional feature of Windows 11 creates its service, disabled, before sysmon -i ran: that records nothing (1.35.0).
+        if ([string]$t[$n].State -ne 'Running') { return (New-PlEval 'Info' ('Installed, not running: {0} ({1})' -f $t[$n].Name, $t[$n].State) 'Nothing is recorded until Sysmon runs. For the optional feature of Windows 11, run sysmon -i with a configuration file.') }
+        return (New-PlEval 'Info' ('Present: {0} ({1})' -f $t[$n].Name, $t[$n].State))
     }
     return (New-PlEval 'Info' 'Not installed')
 }
@@ -2318,6 +2765,59 @@ function Test-PlVbs {
     if ($st -eq 2) { return (New-PlEval 'Pass' 'Running' $detail) }
     if ($st -eq 1) { return (New-PlEval 'Warn' 'Enabled but not running' $detail) }
     return (New-PlEval 'Fail' 'Not enabled' $detail)
+}
+
+function Get-PlScriptAssocUser {
+    <#
+    .SYNOPSIS
+        Looks for entries of the signed-in user that decide over the file types EXEC-SCRIPTASSOC opens in Notepad.
+    .DESCRIPTION
+        HKCU\Software\Classes wins over HKLM\SOFTWARE\Classes in the merged view that Explorer reads, and a user can
+        write there without administrator rights (1.35.0, R-476). Two forms count: a command for the class (JSFile),
+        and an extension (.js) that points to another class.
+    .PARAMETER Check
+        The catalog check, as parsed from the embedded catalog JSON: its targets name the classes.
+    #>
+    param($Check)
+    $ext = @{ jsfile = '.js'; jsefile = '.jse'; vbsfile = '.vbs'; vbefile = '.vbe'; wsffile = '.wsf'; wshfile = '.wsh'; htafile = '.hta' }
+    $found = @()
+    foreach ($t in @(Get-PlList (Get-PlField $Check 'targets'))) {
+        if ([string]$t.path -notmatch '(?i)\\Classes\\([^\\]+)\\Shell\\Open\\Command$') { continue }
+        $cls = $Matches[1]
+        $s = Get-PlRegState -Path ('HKCU\Software\Classes\' + $cls + '\Shell\Open\Command') -Name ''
+        if ([bool]$s.Exists -and [string]$s.Data -notmatch '(?i)\bnotepad\.exe') { $found += ('{0}: {1}' -f $cls, [string]$s.Data) }
+        $e = [string]$ext[$cls.ToLowerInvariant()]
+        if (-not $e) { continue }
+        $s = Get-PlRegState -Path ('HKCU\Software\Classes\' + $e) -Name ''
+        if ([bool]$s.Exists -and [string]$s.Data -and -not [string]::Equals([string]$s.Data, $cls, [StringComparison]::OrdinalIgnoreCase)) { $found += ('{0} opens as {1}' -f $e, [string]$s.Data) }
+    }
+    if ($found.Count -eq 0) { return @{ Status = 'Pass'; Detail = '' } }
+    return @{ Status = 'Warn'; Detail = ('For the signed-in user another program opens these files, whatever the setting of the PC says: ' + ($found -join '; ')) }
+}
+
+function Get-PlClfsRuntime {
+    <#
+    .SYNOPSIS
+        Reads whether the common log file driver really checks its files.
+    .DESCRIPTION
+        The policy only overrides; the state is Mode under Services\CLFS\Authentication (KB5056852): 0 enforced,
+        1 learning, 2 turned off by an administrator, 3 turned off by Windows. The Windows 11 26H2 test PC has 3, and
+        PLAT-CLFS passed there until 1.35.0 (R-442). Only administrators can read the key; without them the answer is
+        not known, and not Pass. The key also holds the secret the files are signed with: read nothing else from it.
+    .PARAMETER Check
+        The catalog check, as parsed from the embedded catalog JSON.
+    #>
+    param($Check)
+    try { $s = Get-PlRegState -Path 'HKLM\SYSTEM\CurrentControlSet\Services\CLFS\Authentication' -Name 'Mode' }
+    catch { return @{ Status = 'NeedsAdmin'; Detail = 'Whether the driver checks its files is in the value Mode, which only administrators can read.' } }
+    if (-not [bool]$s.Exists) { return @{ Status = 'Warn'; Detail = 'No Mode value: this Windows does not check common log files yet. The update of October 28, 2025 or a later one brings it.' } }
+    switch ([string]$s.Data) {
+        '0' { return @{ Status = 'Pass'; Detail = 'Mode 0: the driver refuses a log file that was changed outside it.' } }
+        '1' { return @{ Status = 'Pass'; Detail = 'Mode 1: the driver is learning. It signs the log files it opens, and starts to refuse others later.' } }
+        '2' { return @{ Status = 'Fail'; Detail = 'Mode 2: an administrator turned the check off (fsutil clfs).' } }
+        '3' { return @{ Status = 'Warn'; Detail = 'Mode 3: Windows itself turned the check off, so log files are opened unchecked.' } }
+    }
+    return @{ Status = 'Warn'; Detail = ('Mode {0} is not a value that Microsoft documents.' -f [string]$s.Data) }
 }
 
 function Get-PlHvciRuntime {
@@ -2394,7 +2894,10 @@ function Get-PlBcdElements {
         in Element: one byte, 0 or 1, for an option that is on or off, eight bytes for a number. bcdedit prints
         the same options by name, with Yes and No in the language of Windows; the numbers are the same in every
         language. The entry is the one bcdedit /enum {current} /v names by its GUID. Options the entry does not
-        set are left out of the table, as bcdedit leaves them out. Kernel debugging is 260000a0
+        set are left out of the table, as bcdedit leaves them out. An entry also takes options from the objects its
+        element 14000006 lists (BcdLibraryObjectList_InheritedObjects; {bootloadersettings}, which goes on to
+        {globalsettings}), and bcdedit /enum shows the name of the object, not its options. Test signing set there was
+        missed (1.35.0, R-490), so those are read too; an option of the entry itself wins. Kernel debugging is 260000a0
         (KernelDebuggerEnabled); 26000010 is detecthal, which weakens nothing (read as debug before 1.32.0).
     .PARAMETER Lines
         What bcdedit /enum {current} /v wrote.
@@ -2406,15 +2909,27 @@ function Get-PlBcdElements {
     if (-not (Test-PlRegKey -Path $base)) { return $null }
     $ids = [ordered]@{ '16000049' = 'testsigning'; '16000048' = 'nointegritychecks'; '260000a0' = 'debug'; '16000010' = 'bootdebug'; '16000009' = 'recoveryenabled'; '250000e0' = 'bootstatuspolicy' }
     $out = (New-PlMap)
-    foreach ($id in $ids.Keys) {
-        $v = Get-PlRegValue -Path ($base + '\' + $id) -Name 'Element'
-        if ($null -eq $v) { continue }
-        $bytes = [byte[]]@($v)
-        if ($bytes.Length -eq 0) { continue }
-        if ($id.StartsWith('25', [StringComparison]::Ordinal)) {
-            if ($bytes.Length -ge 8) { $out[$ids[$id]] = [long][BitConverter]::ToInt64($bytes, 0) } else { $out[$ids[$id]] = [long]$bytes[0] }
+    $queue = [System.Collections.Generic.Queue[string]]::new()
+    $queue.Enqueue($m.Value)
+    $done = (New-PlMap)
+    # Twenty objects are more than any boot store chains; the limit is for one that lists itself in a ring.
+    while ($queue.Count -gt 0 -and $done.Count -lt 20) {
+        $obj = $queue.Dequeue()
+        if ($done.ContainsKey($obj)) { continue }
+        $done[$obj] = $true
+        $base = 'HKLM\BCD00000000\Objects\' + $obj + '\Elements'
+        foreach ($id in $ids.Keys) {
+            if ($out.ContainsKey($ids[$id])) { continue }
+            $v = Get-PlRegValue -Path ($base + '\' + $id) -Name 'Element'
+            if ($null -eq $v) { continue }
+            $bytes = [byte[]]@($v)
+            if ($bytes.Length -eq 0) { continue }
+            if ($id.StartsWith('25', [StringComparison]::Ordinal)) {
+                if ($bytes.Length -ge 8) { $out[$ids[$id]] = [long][BitConverter]::ToInt64($bytes, 0) } else { $out[$ids[$id]] = [long]$bytes[0] }
+            }
+            else { $out[$ids[$id]] = ($bytes[0] -ne 0) }
         }
-        else { $out[$ids[$id]] = ($bytes[0] -ne 0) }
+        foreach ($next in @(Get-PlList (Get-PlRegValue -Path ($base + '\14000006') -Name 'Element'))) { if ([string]$next -match '^\{[0-9A-Fa-f-]{36}\}$') { $queue.Enqueue([string]$next) } }
     }
     return $out
 }
@@ -2809,15 +3324,22 @@ function Find-PlLsassDumpFile {
         Lists lsass*.dmp files in a folder and its direct subfolders (SilentProcessExit writes one subfolder per dump).
     .PARAMETER Folder
         Folder to look in; environment variables are expanded.
+    .PARAMETER Unread
+        Receives the folders that were not searched, with the reason (1.35.0, R-499). A folder on another computer is one:
+        opening it from an elevated scan would sign in there with the administrator's account (Test-PlNetworkPath).
     #>
-    param([string]$Folder)
+    param([string]$Folder, [System.Collections.Generic.List[string]]$Unread)
     if (-not $Folder) { return }
     $f = [Environment]::ExpandEnvironmentVariables($Folder)
+    if (Test-PlNetworkPath -Path $f) { if ($null -ne $Unread) { $Unread.Add($f + ' (on another computer; it was not opened)') }; return }
     if (-not (Test-Path -LiteralPath $f -PathType Container)) { return }
     $dirs = @($f)
-    try { $dirs += @(Get-ChildItem -LiteralPath $f -Directory -Force -ErrorAction Stop | Select-Object -First 200 | ForEach-Object { $_.FullName }) } catch { }
+    $sub = @()
+    try { $sub = @(Get-ChildItem -LiteralPath $f -Directory -Force -ErrorAction Stop | ForEach-Object { $_.FullName }) } catch { if ($null -ne $Unread) { $Unread.Add($f + ' (' + $_.Exception.Message + ')') }; return }
+    if ($sub.Count -gt 200 -and $null -ne $Unread) { $Unread.Add(('{0} ({1:N0} subfolders; the first 200 were searched)' -f $f, $sub.Count)) }
+    $dirs += @($sub | Select-Object -First 200)
     foreach ($d in $dirs) {
-        try { Get-ChildItem -LiteralPath $d -Filter 'lsass*.dmp' -File -Force -ErrorAction Stop | ForEach-Object { $_.FullName } } catch { }
+        try { Get-ChildItem -LiteralPath $d -Filter 'lsass*.dmp' -File -Force -ErrorAction Stop | ForEach-Object { $_.FullName } } catch { if ($null -ne $Unread) { $Unread.Add($d + ' (' + $_.Exception.Message + ')') } }
     }
 }
 
@@ -2852,10 +3374,19 @@ function Test-PlLsassDumpConfig {
         $fail.Add(('Windows Error Reporting writes a dump of lsass.exe: {0} (DumpType {1})' -f $k, $type))
     }
     $gdt = Get-PlRegState -Path $wer -Name 'DumpType'
-    if ($gdt.Exists -and (ConvertTo-PlFlagNumber $gdt.Data) -eq 2) {
+    # DumpType 0 takes its content from CustomDumpFlags, and 0x2 there (MiniDumpWithFullMemory) is a full dump as well
+    # (Collecting User-Mode Dumps; MINIDUMP_TYPE), which the test for 2 alone missed (1.35.0, R-480).
+    $gType = -1
+    if ($gdt.Exists) { $gType = ConvertTo-PlFlagNumber $gdt.Data }
+    $custom = $false
+    if ($gType -eq 0) {
+        $cdf = Get-PlRegState -Path $wer -Name 'CustomDumpFlags'
+        $custom = ($cdf.Exists -and ((ConvertTo-PlFlagNumber $cdf.Data) -band 2) -ne 0)
+    }
+    if ($gType -eq 2 -or $custom) {
         $gdf = Get-PlRegState -Path $wer -Name 'DumpFolder'
         if ($gdf.Exists) { $folders.Add([string]$gdf.Data) }
-        $warn.Add(('Windows Error Reporting writes a full memory dump of every program that crashes: {0} DumpType 2. LSASS Shtinkering needs this to dump lsass.exe; developers also set it.' -f $wer))
+        $warn.Add(('Windows Error Reporting writes a full memory dump of every program that crashes: {0} DumpType {1}. LSASS Shtinkering needs this to dump lsass.exe; developers also set it.' -f $wer, $(if ($custom) { '0 with full memory in CustomDumpFlags' } else { '2' })))
     }
     $nt = 'HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
     $spe = $nt + '\SilentProcessExit\lsass.exe'
@@ -2877,18 +3408,19 @@ function Test-PlLsassDumpConfig {
             if ($fail.Count -gt 0) { $fail.Add($line) } else { $warn.Add($line) }
         }
     }
+    $unread = [System.Collections.Generic.List[string]]::new()
     $seen = New-PlMap
     foreach ($f in $folders) {
-        foreach ($file in @(Find-PlLsassDumpFile -Folder $f)) {
+        foreach ($file in @(Find-PlLsassDumpFile -Folder $f -Unread $unread)) {
             if ($seen.ContainsKey($file)) { continue }
             $seen[$file] = $true
             $fail.Add('Dump file of lsass.exe: ' + $file)
         }
     }
-    $detail = ((@($fail) + @($warn)) -join "`r`n")
+    $detail = ((@($fail) + @($warn) + @($unread | ForEach-Object { 'Not searched for dump files: ' + $_ })) -join "`r`n")
     if ($fail.Count -gt 0) { return (New-PlEval 'Fail' ('{0} finding(s): a dump of lsass.exe is set up or present' -f ($fail.Count + $warn.Count)) $detail 'Changed') }
     if ($warn.Count -gt 0) { return (New-PlEval 'Warn' 'Full memory dumps for every program that crashes' $detail 'Changed') }
-    return (New-PlEval 'Pass' 'No dump of lsass.exe is set up' '' 'Default')
+    return (New-PlEval 'Pass' 'No dump of lsass.exe is set up' $detail 'Default')
 }
 
 function Test-PlDriftSetting {
@@ -3027,7 +3559,6 @@ function Test-PlHiveAcl {
         The inventory collected by this scan, or $null when the scan skipped it.
     #>
     param($Check, $Inventory)
-    $low = @{ 'S-1-5-32-545' = 'BUILTIN\Users'; 'S-1-5-11' = 'Authenticated Users'; 'S-1-1-0' = 'Everyone'; 'S-1-5-4' = 'INTERACTIVE' }
     # FILE_READ_DATA, GENERIC_ALL, GENERIC_READ (as unsigned values)
     $readMask = [long]1 -bor [long]268435456 -bor [long]2147483648
     $hits = [System.Collections.Generic.List[string]]::new()
@@ -3038,8 +3569,10 @@ function Test-PlHiveAcl {
         foreach ($ace in @($acl.GetAccessRules($true, $true, [System.Security.Principal.SecurityIdentifier]))) {
             if ($ace.AccessControlType -ne [System.Security.AccessControl.AccessControlType]::Allow) { continue }
             $sid = $ace.IdentityReference.Value
-            if (-not $low.ContainsKey($sid)) { continue }
-            if (((ConvertTo-PlUInt32Long ([int]$ace.FileSystemRights)) -band $readMask) -ne 0) { $hits.Add(('{0}: {1} can read ({2})' -f $h, $low[$sid], $ace.FileSystemRights)) }
+            if (((ConvertTo-PlUInt32Long ([int]$ace.FileSystemRights)) -band $readMask) -eq 0 -or -not (Test-PlLowSid -Sid $sid)) { continue }
+            $who = [string]$script:PlLowSids[$sid]
+            if (-not $who) { $who = $sid; try { $who = (New-Object System.Security.Principal.SecurityIdentifier($sid)).Translate([System.Security.Principal.NTAccount]).Value } catch { } }
+            $hits.Add(('{0}: {1} can read ({2})' -f $h, $who, $ace.FileSystemRights))
         }
     }
     $shadows = $null
@@ -3065,10 +3598,25 @@ function Test-PlWsusTransport {
     $use = Get-PlRegValue -Path ($wu + '\AU') -Name 'UseWUServer'
     $srv = [string](Get-PlRegValue -Path $wu -Name 'WUServer' -Default '')
     $stat = [string](Get-PlRegValue -Path $wu -Name 'WUStatusServer' -Default '')
+    # Intune names the server in its own place (Policy CSP, Update/UpdateServiceUrl), without UseWUServer (1.35.0, R-501).
+    $mdm = [string](Get-PlRegValue -Path 'HKLM\SOFTWARE\Microsoft\PolicyManager\current\device\Update' -Name 'UpdateServiceUrl' -Default '')
+    if ($mdm -and ($null -eq $use -or [int]$use -ne 1 -or -not $srv)) { $use = 1; $srv = $mdm; $stat = '' }
     if ($null -eq $use -or [int]$use -ne 1 -or -not $srv) { return (New-PlEval 'N/A' 'No WSUS server configured (Microsoft Update is used)') }
     $detail = 'WUServer: {0}; WUStatusServer: {1}' -f $srv, $(if ($stat) { $stat } else { '(not set)' })
     $plain = @(@($srv, $stat) | Where-Object { $_ -and $_ -match '^(?i)http://' })
+    # 1.35.0 (R-546): three more values of the same policy loosen the connection to an HTTPS server. Sources: WindowsUpdate.admx
+    # (CorpWuURL) and Policy CSP Update, which gives 0 or absent as the default of each. They count only here, as Windows
+    # reads them only with a server of its own.
+    $loose = [System.Collections.Generic.List[string]]::new()
+    foreach ($x in @(
+            @{ Name = 'DoNotEnforceHTTPSForUpdateDetectionFromIntranetUpdateService'; Text = 'updates may be looked for over plain HTTP' },
+            @{ Name = 'DoNotEnforceEnterpriseTLSCertPinningForUpdateDetection'; Text = 'the certificates pinned for the server are not enforced' },
+            @{ Name = 'SetProxyBehaviorForUpdateDetection'; Text = 'the proxy a user has set is used when the one of the PC fails' })) {
+        if ([string](Get-PlRegValue -Path $wu -Name $x.Name -Default '') -eq '1') { $loose.Add($x.Name + ' = 1: ' + $x.Text) }
+    }
+    if ($loose.Count -gt 0) { $detail += "`r`n" + ($loose -join "`r`n") }
     if ($plain.Count -gt 0) { return (New-PlEval 'Fail' ('WSUS over plain HTTP: ' + ($plain -join ', ')) $detail 'Changed') }
+    if ($loose.Count -gt 0) { return (New-PlEval 'Warn' ('WSUS over HTTPS, loosened by policy: ' + (@($loose | ForEach-Object { ($_ -split ' = ')[0] }) -join ', ')) $detail 'Changed') }
     return (New-PlEval 'Pass' ('WSUS over HTTPS: ' + $srv) $detail 'Changed')
 }
 

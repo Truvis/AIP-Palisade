@@ -373,10 +373,66 @@ function Get-PlInventoryActionRows {
     return @($rows | Sort-Object -Property @{ Expression = 'SevRank'; Descending = $true }, 'Kind', 'Name', 'Action')
 }
 
+function Get-PlOverwriteProblem {
+    <#
+    .SYNOPSIS
+        Says which file a run would write over although it reads it, or returns an empty text.
+    .DESCRIPTION
+        Pure. -Profile mine.json -OutputPath mine.json replaced the profile with the table of its plan, and with
+        -JournalPath the change file that a restore was to be made from (1.35.0, R-521). The export of a journal
+        has a check of its own that also sees through links (Export-PlJournalSlice).
+    .PARAMETER Write
+        The files that are written: parameter name to full path.
+    .PARAMETER Read
+        The files that are read, in the same form. A value that is no full path (the name of a profile) is left out.
+    #>
+    param($Write, $Read)
+    foreach ($w in @($Write.Keys | Sort-Object)) {
+        foreach ($r in @($Read.Keys | Sort-Object)) {
+            if (-not [System.IO.Path]::IsPathRooted([string]$Read[$r])) { continue }
+            if ([string]::Equals([System.IO.Path]::GetFullPath([string]$Write[$w]), [System.IO.Path]::GetFullPath([string]$Read[$r]), [StringComparison]::OrdinalIgnoreCase)) {
+                return ('{0} and {1} are the same file, {2}: it would be replaced. Give another file to write.' -f $w, $r, $Write[$w])
+            }
+        }
+    }
+    return ''
+}
+
+function Test-PlOutputPlace {
+    <#
+    .SYNOPSIS
+        Tries whether a file or folder can be written, and returns why not, or an empty text.
+    .DESCRIPTION
+        Makes the folder when it is missing. A file that exists is opened for writing and left as it is; for a new
+        one, and for a folder, a file is made that Windows deletes when it is closed (FileOptions.DeleteOnClose).
+        Trying is the only sure answer: rights, a read-only share, controlled folder access and an open file all count.
+    .PARAMETER Path
+        Full path of the file or folder.
+    .PARAMETER Folder
+        The path is a folder that files are written to.
+    #>
+    param([string]$Path, [switch]$Folder)
+    try {
+        $dir = $Path
+        if (-not $Folder) { $dir = [System.IO.Path]::GetDirectoryName($Path) }
+        if ($dir -and -not (Test-Path -LiteralPath $dir -PathType Container)) { New-Item -ItemType Directory -Path $dir -Force -ErrorAction Stop | Out-Null }
+        $file = $Path
+        if ($Folder) { $file = Join-Path $Path ('palisade-' + [guid]::NewGuid().ToString('N') + '.tmp') }
+        if ([System.IO.File]::Exists($file)) { [System.IO.File]::Open($file, 'Open', 'Write', 'ReadWrite, Delete').Dispose() }
+        else { [System.IO.FileStream]::new($file, [System.IO.FileMode]::CreateNew, [System.IO.FileAccess]::Write, [System.IO.FileShare]::None, 16, [System.IO.FileOptions]::DeleteOnClose).Dispose() }
+        return ''
+    }
+    catch { return [string]$_.Exception.GetBaseException().Message }
+}
+
 function Resolve-PlInventoryActionSpec {
     <#
     .SYNOPSIS
         Turns 'key=action' strings into inventory actions; the action may be left out when only one exists.
+    .DESCRIPTION
+        powershell.exe -File hands a list over as one text, 'A=x,B=y' (about_PowerShell_exe: with -File, arguments
+        are strings). The other lists of Palisade are split at each comma; a key can hold one, so this text is only
+        split where the next key begins, "Kind|", and only when it is no key as a whole (1.35.0, R-525).
     .PARAMETER Specs
         Strings such as 'Service|FOOSVC=Stop and disable service'.
     .PARAMETER Rows
@@ -384,7 +440,11 @@ function Resolve-PlInventoryActionSpec {
     #>
     param([string[]]$Specs, [object[]]$Rows)
     $acts = New-Object System.Collections.Generic.List[object]
-    foreach ($spec in @($Specs | Where-Object { [string]$_ -ne '' })) {
+    $list = foreach ($s in @($Specs | Where-Object { [string]$_ -ne '' })) {
+        $parts = @([regex]::Split($s, ',\s*(?=[A-Za-z]+\|)') | Where-Object { $_ })
+        if ($parts.Count -gt 1 -and @(Find-PlByKey -Rows $Rows -Text $s).Count -eq 0) { $parts } else { $s }
+    }
+    foreach ($spec in @($list)) {
         $key = $spec; $label = ''
         # A key can contain '=' (a Run value named A=B), so the whole string is tried as a key first.
         $exact = @(Find-PlByKey -Rows $Rows -Text $spec)
@@ -451,6 +511,10 @@ function Invoke-PlCliJournal {
     $j = Read-PlJournal -Path $JournalPath
     if (-not $j.Exists) {
         if ($ExportPath) { throw ('No journal at ' + $j.Path + ': nothing was exported.') }
+        # A file that was named and is not there is a wrong name, not an empty journal: exit code 1, as for every
+        # other input that is missing (1.35.0, R-526). A PC on which nothing was changed yet has no journal, and that
+        # is no error.
+        if ($JournalPath) { throw ('There is no change file at ' + $j.Path + '.') }
         Write-Warning ('No journal at ' + $j.Path)
         return
     }

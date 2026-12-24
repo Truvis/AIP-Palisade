@@ -14,8 +14,8 @@ function Clear-PlCache {
     if (-not $Kind) { $script:Pl.Cache = (New-PlMap); return }
     $map = @{
         MpPref = @('MpPref', 'MpStatus'); MpAsr = @('MpPref', 'MpStatus'); FwProfile = @('FwActive', 'FwLocal')
-        Smb = @('SmbServer', 'SmbClient'); Feature = @('Features', 'FeaturesIncomplete', 'Capabilities', 'CapabilityOrder', 'DismRun:Features', 'DismRun:Capabilities')
-        Audit = @('Audit'); SecPol = @('SecPol')
+        Smb = @('SmbServer', 'SmbClient'); NetProto = @('NetProtoIPv4', 'NetProtoIPv6'); Feature = @('Features', 'FeaturesIncomplete', 'Capabilities', 'CapabilityOrder', 'DismRun:Features', 'DismRun:Capabilities')
+        Audit = @('Audit'); SecPol = @('SecPol'); FwRule = @('FwRules')
         Service = @('Services'); LocalUser = @('LocalUsers')
     }
     if ($Kind -eq 'Appx') {
@@ -23,6 +23,28 @@ function Clear-PlCache {
         return
     }
     if ($map.ContainsKey($Kind)) { foreach ($k in $map[$Kind]) { $script:Pl.Cache.Remove($k); $script:Pl.Cache.Remove($k + '!error') } }
+}
+
+function Clear-PlCacheAfter {
+    <#
+    .SYNOPSIS
+        Forgets the cached reads a change to a setting can have made wrong.
+    .DESCRIPTION
+        Those of its own kind, and for a registry value those of the part of Windows that reads the value: a policy
+        of Defender or the firewall, the parameters of SMB or a service are also read with cmdlets, whose answer from
+        before the change was taken for the state of the next setting of the batch (1.35.0, R-504).
+    .PARAMETER Target
+        The target that was written.
+    #>
+    param($Target)
+    $kind = [string](Get-PlField $Target 'kind')
+    Clear-PlCache -Kind $kind
+    if ($kind -ne 'Registry') { return }
+    $path = [string](Get-PlField $Target 'path')
+    if ($path -match '(?i)\\Windows Defender(?:\\|$)|\\Microsoft Antimalware(?:\\|$)') { Clear-PlCache -Kind 'MpPref' }
+    if ($path -match '(?i)\\WindowsFirewall(?:\\|$)|\\FirewallPolicy(?:\\|$)') { Clear-PlCache -Kind 'FwProfile'; Clear-PlCache -Kind 'FwRule' }
+    if ($path -match '(?i)\\Lanman(?:Server|Workstation)(?:\\|$)') { Clear-PlCache -Kind 'Smb' }
+    if ($path -match '(?i)\\Services\\') { Clear-PlCache -Kind 'Service' }
 }
 
 function Get-PlCachedValue {
@@ -410,7 +432,10 @@ function Set-PlServiceState {
         The state to apply: Exists plus the fields of the target kind (Data, Start, Enabled and so on).
     #>
     param([string]$Name, $Desired)
-    if ($Name -notmatch '^[A-Za-z0-9_.\-$ ]+$') { throw "Refusing unusual service name '$Name'." }
+    # Windows allows every character but the two slashes in the name of a service (CreateService), 256 at most. Refused
+    # besides them (1.35.0, R-511; before, "Intel(R) TPM Provisioning Service" was refused too): quotes and control
+    # characters, which do not belong on a command line, and * ? [ ] `, which Stop-Service takes for a pattern.
+    if ($Name -notmatch '^[^\\/"\x00-\x1F*?\[\]`]{1,256}$') { throw "Refusing unusual service name '$Name'." }
     $map = @{ Automatic = 'auto'; AutomaticDelayed = 'delayed-auto'; Manual = 'demand'; Disabled = 'disabled'; Boot = 'boot'; System = 'system' }
     $start = [string](Get-PlField $Desired 'Start')
     $status = [string](Get-PlField $Desired 'Status')
@@ -617,13 +642,27 @@ function Get-PlExactFwRule {
         Get-NetFirewallRule -Name takes a wildcard pattern, so a name from a change file such as * would
         select every rule, and a name with [ ] other rules than the one meant. The result is filtered by exact
         comparison; a name that contains wildcard characters is looked up in the full rule list instead.
+        One lookup takes nearly a second and the whole list about two (measured on Windows 11 26H2), so from the third
+        rule on they come from the list, which a change makes Palisade read again (1.35.0, R-508). Only the answer
+        "not found" means there is no such rule: with the firewall service stopped every rule was missing before.
     .PARAMETER Name
         Firewall rule name (not the display name).
     #>
     param([string]$Name)
     if (-not $Name) { return $null }
-    if ($Name -match '[*?`\[\]]') { $found = @(Get-NetFirewallRule -ErrorAction SilentlyContinue) }
-    else { $found = @(Get-NetFirewallRule -Name $Name -ErrorAction SilentlyContinue) }
+    $c = $script:Pl.Cache
+    $c['FwRuleReads'] = 1 + [int]$c['FwRuleReads']
+    if ($Name -match '[*?`\[\]]' -or $c.ContainsKey('FwRules') -or [int]$c['FwRuleReads'] -gt 2) {
+        $found = @((Get-PlCachedValue -Key 'FwRules' -Fetch {
+                    $m = (New-PlMap)
+                    foreach ($r in @(Get-NetFirewallRule -ErrorAction Stop)) { $k = ([string]$r.Name).ToUpperInvariant(); if ($m.ContainsKey($k)) { $m[$k] = @($m[$k]) + $r } else { $m[$k] = $r } }
+                    $m
+                })[$Name.ToUpperInvariant()] | Where-Object { $null -ne $_ })
+    }
+    else {
+        try { $found = @(Get-NetFirewallRule -Name $Name -ErrorAction Stop) }
+        catch { if ($_.CategoryInfo.Category -ne [System.Management.Automation.ErrorCategory]::ObjectNotFound) { throw }; $found = @() }
+    }
     $exact = @($found | Where-Object { [string]::Equals([string]$_.Name, $Name, [StringComparison]::OrdinalIgnoreCase) })
     if ($exact.Count -eq 1) { return $exact[0] }
     return $null
@@ -693,6 +732,82 @@ function Set-PlSmbState {
     $splat = @{ Force = $true; Confirm = $false; ErrorAction = 'Stop' }
     $splat[$Prop] = Get-PlField $Desired 'Value'
     if ($Side -eq 'Server') { Set-SmbServerConfiguration @splat } else { Set-SmbClientConfiguration @splat }
+}
+#endregion
+
+#region ---- IP protocol
+# Source routing and redirects of IPv4 and IPv6 (1.35.0, R-470 and R-564). Windows has a running and a stored setting of each
+# (netsh interface ipv4 set global, Microsoft Learn: store=active lasts until the next boot, store=persistent is kept).
+# Seen on Windows 11 26H2, 26300.10251:
+# - IPv4: the stored setting is DisableIPSourceRouting and EnableICMPRedirect under Tcpip\Parameters, the values the baselines
+#   name: written by hand, "netsh interface ipv4 show global store=persistent" shows them, and the running setting stays.
+# - IPv6: the stored setting is a binary value under Control\Nsi, which Set-NetIPv6Protocol writes. DisableIPSourceRouting
+#   under Tcpip6\Parameters changes neither setting; it stays for the tools that audit it.
+# So a check that reads the registry alone passes while Windows goes on accepting such packets until a restart.
+$script:PlTcpKey = 'HKLM\SYSTEM\CurrentControlSet\Services\Tcpip\Parameters'
+# What Set-NetIPv4Protocol was seen to write there: the two stored settings, and two texts that hold no address.
+$script:PlTcpStored = @('DisableIPSourceRouting', 'EnableICMPRedirect', 'IPAutoconfigurationMask', 'IPAutoconfigurationSubnet')
+
+function Get-PlNetProtoState {
+    <#
+    .SYNOPSIS
+        Reads one global setting of IPv4 or IPv6 as a state object.
+    .PARAMETER Family
+        IPv4 or IPv6.
+    .PARAMETER Prop
+        Property of Get-NetIPv4Protocol or Get-NetIPv6Protocol: SourceRoutingBehavior or IcmpRedirects.
+    #>
+    param([ValidateSet('IPv4', 'IPv6')][string]$Family, [string]$Prop)
+    $c = Get-PlCachedValue -Key ('NetProto' + $Family) -Fetch {
+        if ($Family -eq 'IPv4') { Get-NetIPv4Protocol -ErrorAction Stop } else { Get-NetIPv6Protocol -ErrorAction Stop }
+    }
+    $pp = $c.PSObject.Properties[$Prop]
+    if ($null -eq $pp) { return [pscustomobject]@{ Exists = $false; Value = $null } }
+    return [pscustomobject]@{ Exists = $true; Value = [string]$pp.Value }
+}
+
+function Set-PlNetProtoState {
+    <#
+    .SYNOPSIS
+        Sets one global setting of IPv4 or IPv6 in the running network stack.
+    .DESCRIPTION
+        IPv6: Set-NetIPv6Protocol changes the running and the stored setting, and nothing else has the stored one.
+        IPv4: only the running setting is changed here, as the stored one is a registry value with a row and a journal
+        entry of its own. Set-NetIPv4Protocol writes both, and that broke the undo (R-564, found by applying and undoing
+        on a real PC): the row of the registry value found it written already, so the journal did not have it, and the
+        undo left the value behind. It also adds two texts without a meaning, and it fails with "Element not found" where
+        no setting is stored. So a stored setting is there while it runs, and afterwards each value is what it was.
+        Not netsh with store=active, which does the same in one step: netsh loads the helper DLLs registered on the PC
+        (ATT&CK T1546.007, PERS-NETSH), and Palisade would start them as administrator.
+    .PARAMETER Family
+        IPv4 or IPv6.
+    .PARAMETER Prop
+        SourceRoutingBehavior or IcmpRedirects.
+    .PARAMETER Desired
+        The state to apply: Value holds Forward, DontForward or Drop, or Enabled or Disabled.
+    #>
+    param([string]$Family, [string]$Prop, $Desired)
+    # The settings, their documented values, and the number of each in the stored setting of IPv4.
+    $allowed = @{ SourceRoutingBehavior = @{ Forward = 0; DontForward = 1; Drop = 2 }; IcmpRedirects = @{ Disabled = 0; Enabled = 1 } }
+    $v = [string](Get-PlField $Desired 'Value')
+    # A change file can name anything: only these two settings and their documented values reach the cmdlet.
+    if (-not $allowed.ContainsKey($Prop) -or -not $allowed[$Prop].ContainsKey($v)) { throw ("'{0}' is not a value of {1} {2} that Palisade sets." -f $v, $Family, $Prop) }
+    $splat = @{ Confirm = $false; ErrorAction = 'Stop' }
+    $splat[$Prop] = $v
+    if ($Family -eq 'IPv6') { Set-NetIPv6Protocol @splat; return }
+    if ($Family -ne 'IPv4') { throw ("'{0}' is no IP protocol." -f $Family) }
+    $stored = 'EnableICMPRedirect'
+    if ($Prop -eq 'SourceRoutingBehavior') { $stored = 'DisableIPSourceRouting' }
+    $was = (New-PlOrderedMap)
+    foreach ($n in $script:PlTcpStored) { $was[$n] = Get-PlRegState -Path $script:PlTcpKey -Name $n }
+    try {
+        Set-PlRegState -Path $script:PlTcpKey -Name $stored -Desired ([pscustomobject]@{ Exists = $true; Type = 'DWord'; Data = $allowed[$Prop][$v] })
+        Set-NetIPv4Protocol @splat
+    }
+    finally {
+        # Also after an error and Ctrl+C. Taking the values away does not change the running setting (26H2).
+        foreach ($n in $script:PlTcpStored) { Set-PlRegState -Path $script:PlTcpKey -Name $n -Desired $was[$n] }
+    }
 }
 #endregion
 
@@ -1154,7 +1269,10 @@ function Set-PlAuditState {
     #>
     param([string]$Guid, $Desired)
     if ($Guid -notmatch '^\{[0-9A-Fa-f-]{36}\}$') { throw "Invalid audit subcategory GUID '$Guid'." }
-    $v = [int](Get-PlField $Desired 'Value')
+    # 0 switches auditing off, and a change file without a number read as 0 (1.35.0, R-509).
+    $v = ConvertTo-PlNumber (Get-PlField $Desired 'Value')
+    if ($null -eq $v -or @(0, 1, 2, 3) -notcontains [int]$v) { throw ("The audit setting is a number from 0 to 3; '{0}' is not one." -f [string](Get-PlField $Desired 'Value')) }
+    $v = [int]$v
     $succ = 'disable'; if (($v -band 1) -ne 0) { $succ = 'enable' }
     $fail = 'disable'; if (($v -band 2) -ne 0) { $fail = 'enable' }
     $r = Invoke-PlNative -FilePath (Get-PlSystemTool 'auditpol.exe') -Arguments @('/set', ('/subcategory:' + $Guid), ('/success:' + $succ), ('/failure:' + $fail))
@@ -1579,7 +1697,11 @@ function Get-PlExactTask {
     param([string]$TaskPath, [string]$TaskName)
     if (-not $TaskName -or -not $TaskPath) { return $null }
     if (($TaskPath + $TaskName) -match '[*?`\[\]]') { $found = @(Get-ScheduledTask -ErrorAction SilentlyContinue) }
-    else { $found = @(Get-ScheduledTask -TaskPath $TaskPath -TaskName $TaskName -ErrorAction SilentlyContinue) }
+    else {
+        # As for the firewall rules: any other error is not "there is no such task" (1.35.0, R-508).
+        try { $found = @(Get-ScheduledTask -TaskPath $TaskPath -TaskName $TaskName -ErrorAction Stop) }
+        catch { if ($_.CategoryInfo.Category -ne [System.Management.Automation.ErrorCategory]::ObjectNotFound) { throw }; $found = @() }
+    }
     $exact = @($found | Where-Object {
             [string]::Equals([string]$_.TaskName, $TaskName, [StringComparison]::OrdinalIgnoreCase) -and [string]::Equals([string]$_.TaskPath, $TaskPath, [StringComparison]::OrdinalIgnoreCase)
         })
@@ -2595,6 +2717,7 @@ function Get-PlTargetKey {
     if ($kind -eq 'FwProfile') { return ('FwProfile|' + (& $f 'profile') + '|' + (& $f 'prop')) }
     if ($kind -eq 'FwRule') { return ('FwRule|' + (& $f 'name')) }
     if ($kind -eq 'Smb') { return ('Smb|' + (& $f 'side') + '|' + (& $f 'prop')) }
+    if ($kind -eq 'NetProto') { return ('NetProto|' + (& $f 'family') + '|' + (& $f 'prop')) }
     if ($kind -eq 'Feature') { return ('Feature|' + (& $f 'name')) }
     if ($kind -eq 'Audit') { return ('Audit|' + (& $f 'guid')) }
     if ($kind -eq 'SecPol') { return ('SecPol|' + (& $f 'key')) }
@@ -2665,6 +2788,7 @@ function Get-PlTargetLabelText {
     if ($kind -eq 'FwProfile') { return ('Firewall ' + (& $g 'profile') + ' profile ' + (& $g 'prop')) }
     if ($kind -eq 'FwRule') { return ('Firewall rule ' + (& $g 'name')) }
     if ($kind -eq 'Smb') { return ('SMB ' + (& $g 'side') + ' ' + (& $g 'prop')) }
+    if ($kind -eq 'NetProto') { return ((& $g 'family') + ' protocol ' + (& $g 'prop')) }
     if ($kind -eq 'Feature') {
         if (Test-PlCapabilityName (& $g 'name')) { return ('Feature on demand ' + (& $g 'name')) }
         return ('Optional feature ' + (& $g 'name'))
@@ -2719,6 +2843,7 @@ function Get-PlTargetState {
     if ($kind -eq 'FwProfile') { return (Get-PlFwProfileState -Profile (& $g 'profile') -Prop (& $g 'prop')) }
     if ($kind -eq 'FwRule') { return (Get-PlFwRuleState -Name (& $g 'name')) }
     if ($kind -eq 'Smb') { return (Get-PlSmbState -Side (& $g 'side') -Prop (& $g 'prop')) }
+    if ($kind -eq 'NetProto') { return (Get-PlNetProtoState -Family (& $g 'family') -Prop (& $g 'prop')) }
     if ($kind -eq 'Feature') { return (Get-PlFeatureState -Name (& $g 'name')) }
     if ($kind -eq 'Audit') { return (Get-PlAuditState -Guid (& $g 'guid')) }
     if ($kind -eq 'SecPol') { return (Get-PlSecPolState -Key (& $g 'key')) }
@@ -2733,7 +2858,7 @@ function Get-PlTargetState {
     throw "Unknown target kind '$kind'."
 }
 
-$script:PlScalarKinds = @('MpPref', 'Smb', 'SecPol', 'EventLog', 'Audit', 'FwProfile')
+$script:PlScalarKinds = @('MpPref', 'Smb', 'NetProto', 'SecPol', 'EventLog', 'Audit', 'FwProfile')
 
 function Set-PlTargetState {
     <#
@@ -2761,6 +2886,7 @@ function Set-PlTargetState {
     if ($kind -eq 'FwProfile') { Set-PlFwProfileState -Profile (& $g 'profile') -Prop (& $g 'prop') -Desired $Desired; return }
     if ($kind -eq 'FwRule') { Set-PlFwRuleState -Name (& $g 'name') -Desired $Desired; return }
     if ($kind -eq 'Smb') { Set-PlSmbState -Side (& $g 'side') -Prop (& $g 'prop') -Desired $Desired; return }
+    if ($kind -eq 'NetProto') { Set-PlNetProtoState -Family (& $g 'family') -Prop (& $g 'prop') -Desired $Desired; return }
     if ($kind -eq 'Feature') { Set-PlFeatureState -Name (& $g 'name') -Desired $Desired; return }
     if ($kind -eq 'Audit') { Set-PlAuditState -Guid (& $g 'guid') -Desired $Desired; return }
     if ($kind -eq 'SecPol') { Set-PlSecPolState -Key (& $g 'key') -Desired $Desired; return }
@@ -2822,7 +2948,8 @@ function Format-PlState {
             if (ConvertTo-PlBool (Get-PlField $State 'Value')) { return 'Enabled' }
             return 'Disabled'
         }
-        return ('{0:N0} KB' -f ([long](Get-PlField $State 'Value') / 1024))
+        # Written alike in every language of Windows (1.35.0): a snapshot compares this text, and 20.480 is not 20,480.
+        return (([long](Get-PlField $State 'Value') / 1024).ToString('N0', [System.Globalization.CultureInfo]::InvariantCulture) + ' KB')
     }
     if ($kind -eq 'LocalUser') {
         if (-not $exists) { return '(no such account)' }
@@ -2864,7 +2991,7 @@ function Format-PlState {
     if ($kind -eq 'StartupFile') {
         if ([string](Get-PlField $State 'State') -ne 'Present') { return 'Not in the Startup folder' }
         $h = [string](Get-PlField $State 'Sha256' '')
-        if ($h.Length -ge 12) { return ('In the Startup folder ({0:N0} bytes, SHA-256 {1}...)' -f [long](Get-PlField $State 'Length' 0), $h.Substring(0, 12)) }
+        if ($h.Length -ge 12) { return ('In the Startup folder ({0} bytes, SHA-256 {1}...)' -f ([long](Get-PlField $State 'Length' 0)).ToString('N0', [System.Globalization.CultureInfo]::InvariantCulture), $h.Substring(0, 12)) }
         return 'In the Startup folder'
     }
     if (-not $exists) { return '(not set)' }
@@ -3042,7 +3169,7 @@ function Get-PlEffectiveValue {
         }
         $fn = [string]$Target.unsetFn
         if ($fn) {
-            $v = & $fn
+            $v = & $fn -Target $Target
             if ($null -ne $v) { return $v }
         }
         return (Get-PlTargetEff $Target)
@@ -3107,12 +3234,33 @@ function Test-PlRegTypeFits {
     #>
     param($Target, $State)
     if ([string]$Target.kind -ne 'Registry' -or -not [bool]$State.Exists) { return $true }
+    # anyType (1.35.0): Microsoft says of this setting that the type does not matter (EXEC-CERTPAD).
+    if ([bool](Get-PlField $Target 'anyType' $false)) { return $true }
     $have = [string]$State.Type
     if (-not $have) { return $true }
     $want = [string]$Target.type
     if (-not $want) { $want = 'DWord' }
     if ($have -eq $want) { return $true }
     return ($have -in @('String', 'ExpandString') -and $want -in @('String', 'ExpandString'))
+}
+
+function Get-PlLogSizePolicy {
+    <#
+    .SYNOPSIS
+        Returns the size in KB that a policy sets for an event log, or $null when none does.
+    .DESCRIPTION
+        The policy "Specify the maximum log file size (KB)" exists for the Application, Security, Setup and System log.
+        Windows takes it over the size set on the PC (EventLog.adml), but the running service goes on reporting its own
+        until it starts again (docs/REVIEW.md, R-537).
+    .PARAMETER Log
+        Event log name.
+    #>
+    param([string]$Log)
+    if (@('Application', 'Security', 'Setup', 'System') -notcontains $Log) { return $null }
+    $v = Get-PlRegValue -Path ('HKLM\SOFTWARE\Policies\Microsoft\Windows\EventLog\' + $Log) -Name 'MaxSize' -Default $null
+    $kb = [long]0
+    if ($null -eq $v -or -not [long]::TryParse([string]$v, [ref]$kb) -or $kb -le 0) { return $null }
+    return $kb
 }
 
 function Get-PlPolicyOver {
@@ -3131,8 +3279,10 @@ function Get-PlPolicyOver {
     #>
     param($Target)
     if ($null -eq $Target.policy) { return $null }
+    # The recommendation per release goes along (1.35.0, R-543): LSA protection with the value 2 means nothing before Windows
+    # 11 22H2, by policy as little as by the local value.
     $own = [pscustomobject]@{ kind = 'Registry'; path = [string]$Target.policy.path; name = [string]$Target.policy.name
-        type = $Target.type; rec = $Target.rec; cmp = $Target.cmp; ok = $Target.ok }
+        type = $Target.type; rec = $Target.rec; cmp = $Target.cmp; ok = $Target.ok; recRules = $Target.recRules }
     $state = Get-PlTargetState $own
     if ([bool]$state.Exists -and (Test-PlTargetPass -Target $own -State $state) -eq 'Pass') { return $state }
     return $null

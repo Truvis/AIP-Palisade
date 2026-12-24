@@ -127,7 +127,7 @@ Describe 'Command-line model (differential corpus from tests/cli_harness.py)' {
         $i = -1
         $rows = @(foreach ($r in @($script:C.specRows)) { $i++; [pscustomobject]@{ Key = [string]$r.Key; Action = [string]$r.Action; ActionObject = [pscustomobject]@{ Idx = $i } } })
         $fails = foreach ($k in @($script:C.specs)) {
-            try { $got = [string](@(Resolve-PlInventoryActionSpec -Specs @([string]$k.spec) -Rows $rows)[0].Idx) }
+            try { $got = (@(Resolve-PlInventoryActionSpec -Specs @([string]$k.spec) -Rows $rows) | ForEach-Object { $_.Idx }) -join ',' }
             catch { $got = 'error ' + (Get-TestErrorKind $_.Exception.Message) }
             if ($k.PSObject.Properties['error']) { $want = 'error ' + [string]$k.error } else { $want = [string]$k.index }
             if ($got -cne $want) { '{0} => {1}, model {2}' -f $k.spec, $got, $want }
@@ -213,6 +213,8 @@ Describe 'Regressions fixed in 1.3.1 (docs/REVIEW.md R-34 onward)' {
         @((Get-PlRunMode -Bound @{ ListToggles = [System.Management.Automation.SwitchParameter]::new($true); ProfileName = 'False' }).Ignored) | Should -Be @('ProfileName')
         (Get-PlRunMode -Bound @{ Apply = [System.Management.Automation.SwitchParameter]::new($false); Profile = 'x' }).Ignored | Should -BeNullOrEmpty
         (Get-PlRunMode -Bound @{ Check = [string[]]@('', '') }).Mode | Should -Be 'Gui'
+        # The mode says what is not given; since 1.35.0 the run ends there, with an error (R-519).
+        (Get-PlRunMode -Bound @{ Check = [string[]]@('', '') }).Error | Should -Match '-Check'
     }
     It "R-39: '*' ticks what Select all ticks, never items that start unticked for safety" {
         $mk = { param($n, $note) [pscustomobject]@{ CheckId = $n; Key = 'K|' + $n; Note = $note; Include = $false; CanApply = $true; Blocked = $false; Override = $false; Trusted = $true } }

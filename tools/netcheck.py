@@ -91,6 +91,10 @@ EXTRA_METHODS = {
                  'Invoke-PlSignaturePrefetch and Stop-PlSignatureAhead [VERIFIED by reflection in Windows PowerShell 5.1.19041 and PowerShell 7.7.1, 2026-12-11]',
     'beginclose': 'System.Management.Automation.Runspaces.RunspacePool.BeginClose(AsyncCallback, Object), in Stop-PlSignatureAhead, where the pool is cast to that type '
                   '[VERIFIED by reflection in PowerShell 7.4.6, 2026-12-22; it ran in Windows PowerShell 5.1 in the same function since 1.13.0]',
+    'addargument': 'System.Management.Automation.PowerShell.AddArgument(Object), where the window starts its worker '
+                   '[VERIFIED: https://learn.microsoft.com/en-us/dotnet/api/system.management.automation.powershell.addargument, 2026-12-23]',
+    'closeasync': 'System.Management.Automation.Runspaces.Runspace.CloseAsync(), in Stop-PlWorkerForClose, on the runspace of the window that did not stop in time '
+                  '[VERIFIED by reflection in Windows PowerShell 5.1.26100.10248 and PowerShell 7.7.1, 2026-12-23]',
     'windows': 'Shell.Windows(), the COM object Shell.Application, in Get-PlDesktopShell [VERIFIED: https://learn.microsoft.com/en-us/windows/win32/shell/shell-windows, 2026-12-23]',
     'createshortcut': 'WshShell.CreateShortcut(strPathname), the COM object WScript.Shell, in Get-PlShortcutTarget [VERIFIED by calling it in Windows PowerShell 5.1 and PowerShell 7.7.1, 2026-12-23]',
     'namespace': 'Shell.NameSpace(vDir), the COM object Shell.Application, in Get-PlShortcutTarget '

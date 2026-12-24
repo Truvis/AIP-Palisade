@@ -3,6 +3,7 @@
     Removes Palisade that Install-Palisade.ps1 installed.
 .DESCRIPTION
     Removes the installed folder, the Start menu shortcut and the entry in Settings > Apps > Installed apps.
+    Profiles somebody put in the profiles folder of the install are moved to %ProgramData%\Palisade\Profiles.
 
     What Palisade changed on this PC stays as it is: to put a change back, use Restore in Palisade's Changes
     tab, or -Restore, before uninstalling. The data folder %ProgramData%\Palisade stays too, with the journal
@@ -15,8 +16,9 @@
     open); 3 not run as an administrator. A program that has the folder open, such as a PowerShell window that is
     in it, keeps Windows from deleting the folder itself: it is then left empty, and the output says so.
 .PARAMETER RemoveData
-    Also deletes %ProgramData%\Palisade, the journal included. Without the journal, the changes Palisade made
-    can no longer be put back from it. The folders that runs without elevation keep under each user's
+    Also deletes %ProgramData%\Palisade: the journal, the reports and logs, the profiles saved there and the
+    Quarantine folder, which holds the files that Palisade moved out of the way. Without the journal, the changes
+    Palisade made can no longer be put back from it, nor can a file in quarantine. The folders that runs without elevation keep under each user's
     %LOCALAPPDATA%\Palisade are left as they are.
 .PARAMETER NoElevate
     Exits with code 3 instead of asking to restart elevated.
@@ -42,6 +44,41 @@ function Remove-Tree {
     param([string]$Path)
     if (([int][IO.File]::GetAttributes($Path) -band [int][IO.FileAttributes]::ReparsePoint) -ne 0) { [IO.Directory]::Delete($Path, $false) }
     else { Remove-Item -LiteralPath $Path -Recurse -Force -ErrorAction Stop }
+}
+
+function Copy-OwnProfile {
+    # Copies the profiles somebody made in the profiles folder of an install, and returns their names. Palisade lists
+    # the files of that folder (README, "Profiles"), so it is a place to keep them, and until 1.34.0 an update and an
+    # uninstall deleted them with the folder (R-515).
+    # An own profile is a .json file there that the SHA256SUMS of that install does not list, or lists with another
+    # hash. A file of the same name in the new place is never replaced: the copy gets a number. A link is left out.
+    # The same function is in Install-Palisade.ps1 and Uninstall-Palisade.ps1, as each runs without the other.
+    param([string]$From, [string]$To)
+    $dir = Join-Path $From 'profiles'
+    $sums = Join-Path $From 'SHA256SUMS'
+    if (-not (Test-Path -LiteralPath $dir -PathType Container) -or -not (Test-Path -LiteralPath $sums -PathType Leaf)) { return }
+    if (([int][IO.File]::GetAttributes($dir) -band [int][IO.FileAttributes]::ReparsePoint) -ne 0) { return }
+    $listed = New-Object 'System.Collections.Generic.Dictionary[string,string]' ([StringComparer]::OrdinalIgnoreCase)
+    foreach ($line in [IO.File]::ReadAllLines($sums)) {
+        if ($line -match '^([0-9a-fA-F]{64}) [ *](.+)$') { $listed[($Matches[2] -replace '/', '\')] = $Matches[1] }
+    }
+    foreach ($f in @(Get-ChildItem -LiteralPath $dir -Filter '*.json' -File -Force)) {
+        if (([int]$f.Attributes -band [int][IO.FileAttributes]::ReparsePoint) -ne 0) { continue }
+        $hash = (Get-FileHash -LiteralPath $f.FullName -Algorithm SHA256).Hash
+        $was = ''
+        if ($listed.TryGetValue(('profiles\' + $f.Name), [ref]$was) -and $was -eq $hash) { continue }
+        New-Item -ItemType Directory -Force -Path $To | Out-Null
+        $name = $f.Name
+        $n = 1
+        $same = $false
+        while (Test-Path -LiteralPath (Join-Path $To $name)) {
+            if ((Get-FileHash -LiteralPath (Join-Path $To $name) -Algorithm SHA256).Hash -eq $hash) { $same = $true; break }
+            $n++
+            $name = $f.BaseName + '-' + $n + '.json'
+        }
+        if (-not $same) { Copy-Item -LiteralPath $f.FullName -Destination (Join-Path $To $name) }
+        $name
+    }
 }
 
 function Get-LastFile {
@@ -132,10 +169,24 @@ if (Test-Path -LiteralPath $key) { $location = [string](Get-ItemProperty -Litera
 if (-not $location) { $location = Join-Path $env:ProgramFiles 'Palisade' }
 $location = [IO.Path]::GetFullPath($location)
 
+$data = Join-Path ([Environment]::GetFolderPath('CommonApplicationData')) 'Palisade'
 $removed = New-Object System.Collections.Generic.List[string]
+$own = @()
 $left = $false
 if (Test-Path -LiteralPath $location -PathType Container) {
     if (-not (Test-InstalledFolder -Path $location)) { Stop-Uninstall 1 ($location + ' is not a folder that Install-Palisade.ps1 made. Nothing was removed.') }
+    # The profiles somebody made go where Palisade keeps those saved in the window, before anything is deleted
+    # (R-515). With -RemoveData they are deleted with that folder, as asked.
+    if (-not $RemoveData) {
+        $keep = Join-Path $data 'Profiles'
+        try {
+            foreach ($d in @($data, $keep)) {
+                if ((Test-Path -LiteralPath $d) -and ([int][IO.File]::GetAttributes($d) -band [int][IO.FileAttributes]::ReparsePoint) -ne 0) { throw ($d + ' is a link to another place.') }
+            }
+            $own = @(Copy-OwnProfile -From $location -To $keep)
+        }
+        catch { Stop-Uninstall 1 ('Your own profiles in ' + $location + '\profiles could not be copied to ' + $keep + ': ' + $_.Exception.Message + ' Nothing was removed. Move them away, or uninstall with -RemoveData.') }
+    }
     try { $left = -not (Remove-InstalledFolder -Path $location) }
     catch { Stop-Uninstall 1 ('Not every file in ' + $location + ' could be deleted (is one open?): ' + $_.Exception.Message + ' The Start menu shortcut and the entry in Settings > Apps are kept: run the uninstaller again.') }
     if ($left) { $removed.Add('the files in ' + $location) } else { $removed.Add($location) }
@@ -149,7 +200,6 @@ if (Test-Path -LiteralPath $key) {
     Remove-Item -LiteralPath $key -Recurse -Force
     $removed.Add('the entry in Settings > Apps')
 }
-$data = Join-Path ([Environment]::GetFolderPath('CommonApplicationData')) 'Palisade'
 if ($RemoveData -and (Test-Path -LiteralPath $data)) {
     Remove-Tree -Path $data
     $removed.Add($data + ', the journal included')
@@ -158,6 +208,7 @@ if ($RemoveData -and (Test-Path -LiteralPath $data)) {
 if ($removed.Count -eq 0) { Write-Output 'Palisade was not installed here: nothing to remove.' }
 else { Write-Output ('Removed: ' + ($removed -join '; ') + '.') }
 if ($left) { Write-Output ('Left: the empty folder ' + $location + '. A program has it open, such as a Palisade window or a PowerShell prompt that is in it. Delete the folder when that program is closed.') }
+if ($own.Count) { Write-Output ('Kept: your own profiles (' + ($own -join ', ') + ') in ' + $data + '\Profiles.') }
 if (-not $RemoveData -and (Test-Path -LiteralPath $data)) {
     Write-Output ('Kept: ' + $data + ', with the journal that Restore needs, the reports and the logs.')
 }

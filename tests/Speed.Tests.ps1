@@ -794,8 +794,15 @@ Describe 'What Windows says of the updates' -Tag 'Windows' -Skip:($env:OS -ne 'W
 Describe 'The files verified ahead' -Tag 'Windows' -Skip:($env:OS -ne 'Windows_NT') {
     It 'are most of those that processes, services and drivers run, and have the answers of a single look' {
         $script:Pl.SigCache.Clear()
-        Start-PlSignatureAhead -Areas @('Processes', 'Services', 'Drivers')
-        foreach ($a in @('Processes', 'Services', 'Drivers')) { Receive-PlSignatureAhead -Area $a }
+        # A PC under load (the other suites beside this one) can need more than the 5 seconds for one large file, after which the
+        # thread is given up. That is right in a scan, and not what is asked here (1.35.0).
+        $wait = $script:PlSigAheadWaitMs
+        try {
+            $script:PlSigAheadWaitMs = 60000
+            Start-PlSignatureAhead -Areas @('Processes', 'Services', 'Drivers')
+            foreach ($a in @('Processes', 'Services', 'Drivers')) { Receive-PlSignatureAhead -Area $a }
+        }
+        finally { $script:PlSigAheadWaitMs = $wait }
         $script:Pl.Cache.ContainsKey('AheadSig') | Should -BeFalse -Because 'all three have ended'
         $script:Pl.SigCache.Count | Should -BeGreaterThan 150
         $sys = @(Get-CimInstance -ClassName Win32_SystemDriver | ForEach-Object { Get-PlExecutablePath -Command ([string]$_.PathName) } | Where-Object { $_ -and (Get-PlSigKey -Path $_) } | Select-Object -Unique)

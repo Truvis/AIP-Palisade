@@ -76,9 +76,9 @@ Where Palisade and another list read the same registry value and both values are
 The 26H2 baseline changes four things relative to 25H2 (version 3.0 of the post, October 2026). Palisade still generates its checks from the 25H2 transcription and takes the changed values on top of it. [VERIFIED: https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-26h2-security-baseline/4560382]
 
 - Printer: Configure Windows Ready Print driver ranking, Enabled. NET-WPRANK since 1.24.0: the Policy CSP lists the policy (1, Enabled, is its default) but no registry value, which `Printing.admx` of Windows 11 26H2 gives. [VERIFIED: Printing.admx, ConfigureWindowsReadyPrintDriverRanking, `UseWindowsReadyPrintDriverRankingGroupPolicy`]
-- "Turn off encryption support" allows only TLS 1.2 and TLS 1.3. MSB-10815 accepts 10240 (0x2800) as well as the 25H2 value 2560. [VERIFIED: inetres.admx, item Protocols_TLS12_TLS13 = 10240]
+- "Turn off encryption support" allows only TLS 1.2 and TLS 1.3. MSB-10815 recommends 10240 (0x2800) on Windows 11 since 1.35.0, as TLS 1.3 is there since build 22000 and the 25H2 value 2560 switches TLS 1.1 on; a PC with 2560 still passes. [VERIFIED: inetres.admx, item Protocols_TLS12_TLS13 = 10240; "Protocols in TLS/SSL (Schannel SSP)", Microsoft Learn]
 - Administrator protection: "Configure type of Admin Approval Mode" (curated check PRIV-ADMINPROT).
-- "Behavior of the elevation prompt for administrators running with Administrator protection": prompt for credentials on the secure desktop (1, the Policy CSP default). MSB-10232 recommends 1 since 1.19.0 and still accepts the 2 of the 25H2 transcription. [VERIFIED: Policy CSP LocalPoliciesSecurityOptions; the value name ConsentPromptBehaviorEnhancedAdmin is in `wsecedit.dll` and `appinfo.dll` of Windows 11 26H2 (1.24.0), beside TypeOfAdminApprovalMode]
+- "Behavior of the elevation prompt for administrators running with Administrator protection": prompt for credentials on the secure desktop (1, the Policy CSP default). MSB-10232 recommends 1 since 1.19.0. Since 1.35.0 only 1 passes: the policy files of the 24H2 and 25H2 baselines both have 1, and only the transcription has 2, which asks for a click and no credentials. [VERIFIED: Policy CSP LocalPoliciesSecurityOptions; the value name ConsentPromptBehaviorEnhancedAdmin is in `wsecedit.dll` and `appinfo.dll` of Windows 11 26H2 (1.24.0), beside TypeOfAdminApprovalMode]
 
 ## Seeing what is not default
 
@@ -224,7 +224,7 @@ Profiles also became files in 1.3 (see README "Profiles"): nine ship with the sc
 These are real Windows risk areas that Palisade does not score, so nobody reads the posture score as covering them:
 
 - TLS cipher suite order and 3DES. Windows 11 still enables TLS_RSA_WITH_3DES_EDE_CBC_SHA by default, but Microsoft says cipher suites should be managed through the cipher suite order and that editing the undocumented Schannel cipher keys is not recommended, so Palisade does not write them. [VERIFIED: Learn, TLS registry settings] Use the "SSL Cipher Suite Order" policy or Disable-TlsCipherSuite.
-- Microsoft Store automatic app updates (UPD-STORE). The CSP names the AutoDownload value, but the meaning of its numbers could not be confirmed against a Microsoft page, so no check ships.
+- Microsoft Store automatic app updates: left out until 1.35.0, because no page gave the numbers of AutoDownload. `WindowsStore.admx`, which is part of Windows, does (2 off, 4 on), so `UPD-STOREAPPS` ships. The setting made in the Store itself is still not read: no page names its place.
 - WMIC. Already removed from supported Windows 11 releases, so there is nothing left to remove. [VERIFIED: KB5067470]
 - CIS Level 2 and privacy rows (telemetry, advertising ID, consumer features, many service disables). They are mostly privacy or attack-surface preferences with real usability costs; the CIS gap list is reproducible with `measure_coverage.py --missing`.
 

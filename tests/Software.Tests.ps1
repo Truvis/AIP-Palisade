@@ -479,7 +479,7 @@ Describe 'A check for a setting that only newer Windows has does not apply to ol
         @{ Id = 'MSB-10932'; Build = 26200; Ubr = 1; Applies = $true; Match = '' }
         @{ Id = 'EXEC-WMIC'; Build = 19045; Applies = $false; Match = 'build 22621\) or later; this PC runs build 19045\. On this release wmic\.exe is part of Windows and cannot be removed' }
         @{ Id = 'PLAT-SAC'; Build = 19045; Applies = $false; Match = 'Smart App Control is part of Windows 11 22H2 and later only' }
-        @{ Id = 'PLAT-VDB'; Build = 19045; Applies = $false; Match = 'enforced only while memory integrity \(HVCI\) is on' }
+        @{ Id = 'PLAT-VDB'; Build = 19045; Applies = $false; Match = 'enforced only while memory integrity \(HVCI\) or S mode is on' }
         @{ Id = 'AV-CFA'; Build = 15063; Applies = $false; Match = 'Requires Windows 10 1709 \(build 16299\) or later' }
         @{ Id = 'ACCT-SECQUESTIONS'; Build = 17763; Applies = $false; Match = 'build 18362' }
         @{ Id = 'ASR-WMIPERSIST'; Build = 17763; Applies = $false; Match = 'Requires Windows 10 1903 \(build 18362\) or later; this PC runs build 17763' }
@@ -506,7 +506,9 @@ Describe 'A check for a setting that only newer Windows has does not apply to ol
     It 'gives every setting of the first-build table a check that carries the condition' {
         # Since 1.24.0: RA-RDPLOCKDISC moved from 22621 to 22000 (the May 2024 update reached 21H2 too, KB5037770),
         # and NET-WPRANK came on 26100. 1.34.0 added four on 26100.
-        $want = @{ 22000 = 2; 22621 = 27; 26100 = 31 }
+        # 1.35.0: Windows 10 has RA-RDPLOCKDISC too (R-459), and five new checks are for
+        # Windows 11 22H2 (AV-DEVDRIVE, EXEC-MSIXUNSIGNED) and 24H2 (NET-LDAPSEAL, NET-SAMRPWCHANGE, PRIV-ADMINPROTREMOTE).
+        $want = @{ 22000 = 1; 22621 = 29; 26100 = 34 }
         foreach ($b in $want.Keys) {
             @((Get-PlCatalog).checks | Where-Object { [int](Get-PlField (Get-PlField $_ 'applies') 'minBuild' 0) -eq $b }).Count | Should -Be $want[$b] -Because ('build ' + $b)
         }

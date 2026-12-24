@@ -4,6 +4,97 @@ Scope: every feature of Palisade 1.0 (then called Bulwark) and every combination
 
 Tags follow the project convention: [VERIFIED: source], [INFERENCE: basis], [ASSUMPTION: basis], [SPECULATION].
 
+## 1.35.0: everything taken for wrong until a source or a test proves it
+
+Asked for: a second pass over the whole of Palisade after 1.34.0, on the Windows 11 test PC, that takes everything for wrong, supports each statement with a source or a proof, and writes findings, sources and decisions beside the code. Windows 10 was read about and not run.
+
+**How the statements were tested.** The 312 curated checks of 1.34.0 were taken apart into 816 claims (key, value, type, default, first release, effect, ATT&CK technique). Each was compared with a page of Microsoft, a policy file or program of Windows 11 26H2, or a query on the test PC. 572 held; 91 held only partly, 72 were wrong, and for 81 no source was found or the proof was not enough. What came of it stands above each check in `tools/catalog_src.py`, wrong ones included ("was wrong in 1.34.0"). The 338 baseline checks were compared with Microsoft's own policy files. The entries below have their source and decision in the same words beside the code.
+
+### What changed: checks that answered wrongly
+
+- R-441 (`EXEC-WSH`), R-476 (`EXEC-SCRIPTASSOC`), R-536 (`EXEC-MOTW`). Settings of the user and of the PC compete. The script hosts take `Enabled` of the user first, and a file type of the user wins over the one of the PC, so any program of the user could undo both protections unseen. For the mark of the web it is the other way round. [VERIFIED: tried on 26H2 with private registry hives]
+- R-442 (`PLAT-CLFS`). The policy alone was read. Not set only means "use the setting of the PC", which is under `Services\CLFS\Authentication`. [VERIFIED: KB5056852; Policy CSP FileSystem] The secret in the same key is never read.
+- R-443 (`FW-PUBLICSHIELD`), R-444 (`NET-TEREDO`), R-445 (`NET-MDNS`), R-477 (`NET-WPP`), R-457 (`NET-WPRANK`). A second place decides as well: the default action of the firewall, the state Windows gives Teredo by itself, the policy for mDNS, and two switches in Settings.
+- R-446 (`CRED-URA`, a right of the baseline). An untouched 26H2 got a warning for an account Windows itself gives the right to impersonate, `RESTRICTED SERVICES\PrintSpoolerService`. [VERIFIED: defltbase.inf]
+- R-447 to R-455 (baseline). `MSB-10232` passes with 1 only and `MSB-10815` recommends 10240 on Windows 11; stricter values than the baseline pass and are no longer replaced by weaker ones; values the baseline deletes pass when they are absent; settings that wait for a restart say so; eight settings of a domain do not count outside one, nor the DSRM password outside a domain controller; SmartScreen's phishing protection and EDR in block mode are judged with another antivirus too.
+- R-456 (`NET-TDI`), R-458 (`NET-IPPCERT`), R-459 (`RA-RDPLOCKDISC`), R-461 (`DATA-RECALL`), R-535 (`RA-RDPFILEWARN`), R-460 (`EXEC-IE11`). The release or the update that brought the setting was wrong or not asked for, so a PC without the protection passed, or one that has the setting was N/A.
+- R-462 to R-466. `CRED-CREDSSP`, `NET-NAMERELEASE` and `EXEC-CERTPAD` need a restart; `EXEC-CERTPAD` takes any type with data that is not zero; `PLAT-SEHOP` is on by default for 64-bit programs only; `RA-RDPTLS` knows what the listener of 24H2 comes with.
+- R-467 to R-469 (`NET-SMBGUEST`, `NET-REMOTESAM`, `NET-TLSLEGACY`). Pro for Workstations blocks guest logons since 1709; a rule for remote SAM written in another way is the same rule; `Enabled` = 0 alone switches a protocol off.
+- R-470 (`NET-SRCROUTE`, `MSB` source routing). The check passed while Windows accepted such packets: the running network stack of 26H2 does not follow the two registry values. `Set-NetIPv4Protocol` and `Set-NetIPv6Protocol` change it at once, and Palisade reads and writes that. [VERIFIED: both values written and read back on the test PC]
+- R-564 (fault in R-470, found by applying and undoing on the test PC). The undo left four values under `Tcpip\Parameters` that were not there before, two with the default of Windows and two with rubbish. `Set-NetIPv4Protocol` writes them: the two registry values of the baselines are where Windows stores the IPv4 setting, so their rows found them written already and the journal did not have them. For IPv4 Palisade changes the running setting only and leaves the values as they were; the stored one is the row of the registry value. The cmdlet also fails with "Element not found" where nothing is stored. [VERIFIED on 26H2: `netsh interface ipv4 show global store=persistent` shows the registry values; Microsoft Learn, netsh interface, `store`] For IPv6 the cmdlet stores the setting itself.
+- R-471 to R-475, R-478 to R-481. `CRED-DENYNET` also denies Remote Desktop, as it said; `PRIV-DEVMODE` says what the value does; `LOCK-SHELLEXT` does nothing on 24H2 and later and is N/A there; Office for business ignores the policies for macros; `EXEC-WSLLEGACY` applies to the WSL of Windows; `SVC-WU` looks at Update Orchestrator too; Tamper Protection is not called off while Defender for Endpoint locks the settings; a crash dump with full memory counts however it is asked for; `CRED-RESTRICTDELEG` can be set.
+- R-483, R-479, R-501, R-546, R-557, R-543 (`AV-EXCL`, `AV-TAMPER`, `UPD-WSUS`, `CRED-LAPS`, `CRED-LSAPPL`). Exclusions of whole public folders, drives and every process are findings; Intune names its update server in a place of its own; three policy values that loosen the connection to an update server, and a LAPS policy weaker than the defaults of Windows, give a warning; the policy value of LSA protection decides over the local one.
+- R-528. About 70 more texts: defaults, releases, effects and links that did not match their source.
+
+### What changed: detection
+
+- R-482, R-561 (firewall). A rule in a group of Windows was passed over whatever it allowed. Rules set by Group Policy or a management service were not read at all, as `Get-NetFirewallRule` shows the local ones only. Both are rated now, and a local rule that a policy puts out of force says so and is no finding. [VERIFIED: a rule under `Policies\Microsoft\WindowsFirewall\FirewallRules` was in Windows' own RSOP store at once, and not in the plain listing]
+- R-484, R-540 (permissions). Five groups were taken for "standard users"; "Local account", the users of a domain and others are among them now. On a PC whose accounts are all administrators, the list of ordinary accounts came back as nothing and stopped the check that asked.
+- R-485 to R-487, R-494, R-496 (commands; ATT&CK T1027.010). Quotes and carets inside a command, short folder names (`C:\PROGRA~3`), accounts created without a password, groups with a name in another language, and a script in a stream of a program named without a folder were rated too low. A long run of blanks could hold the pattern up.
+- R-488, R-489, R-490, R-493, R-499 (what cannot be read). A task Task Scheduler does not list, a folder that keeps administrators out, start options that an entry inherits, and a registry key with a huge number of values are reported or read; a folder on another computer is not opened.
+- R-491, R-492, R-495, R-497, R-498, R-500, R-529, R-530, R-534 (false alarms and gaps). Streams with a well-known name are read as well; three more folders of Windows that a standard user can write to; a share with a name of Windows on another folder; `hosts.ics` beside `hosts`; the 32-bit copies of two programs; a variable no runtime reads; the end of Mixed Reality Portal.
+- R-531 to R-533, R-538, R-539, R-559, R-560 (places). The answer file named in the registry, Setup scripts in `SetupConfig.ini`, two more places of Word's template, the modules of Windows Error Reporting, Control Panel items, link handlers of the Event Viewer, EAP methods, disk cleanup handlers, sub-authentication packages, and plug-ins of WinRM. The startup locations are 101, from 92.
+
+### New checks
+
+Each has its source and decision above it in `tools/catalog_src.py`. All are for values that switch a protection of Windows off, or for rights that lead around it.
+
+| Check | What it finds | Source |
+|---|---|---|
+| `PRIV-SVCPERM` (R-540, T1574.011) | A standard user can change a service or its registry keys | Service security and access rights; `sc.exe sdshow` equal to the registry in 20 of 20 |
+| `NET-CERTAUTOUPDATE` (R-541) | The lists of trusted and blocked root certificates are not updated | Configure trusted roots and disallowed certificates |
+| `ACCT-PRIVGROUPS` (R-542) | Members of Backup Operators, Hyper-V Administrators and the like | Active Directory security groups |
+| `PRIV-ADMINPROTREMOTE` (R-544) | Administrator protection does not hold for remote sign-ins | Policy CSP LocalPoliciesSecurityOptions |
+| `NET-LDAPSEAL` (R-545) | LDAP traffic is not encrypted | The security editor of Windows 11 26H2 [INFERENCE: no page names the value] |
+| `PRIV-PROFILEPATH` (R-547) | Profile folders keep unsafe permissions | UserProfiles.admx |
+| `AV-NOTIFY` (R-548, T1685.003) | Warnings of Windows Security are hidden | WindowsDefenderSecurityCenter.admx |
+| `RA-WINRMCRED` (R-549) | CredSSP, a trusted host "*", or no channel binding in WinRM | WindowsRemoteManagement.admx; the names of the local settings from WsmSvc.dll [INFERENCE] |
+| `RA-RDPSERVERAUTH` (R-551) | Remote Desktop connects to a server it cannot verify | TerminalServer.admx |
+| `NET-SAMRPWCHANGE` (R-552) | Password changes with weak methods are allowed | sam.admx |
+| `NET-REVOCATION` (R-553) | Revoked certificates are accepted for Kerberos or SMB | Kerberos.admx, LanmanWorkstation.admx |
+| `EXEC-MSIXUNSIGNED` (R-554) | Unsigned app packages may be installed | AppxPackageManager.admx |
+| `AV-DEVDRIVE` (R-555) | Antivirus is kept off Dev Drives | refs.admx |
+| `UPD-STOREAPPS` (R-556) | Store apps are not updated | WindowsStore.admx |
+
+`PERS-POLICY` knows five more loosening values (R-550), and `EXEC-WINGET` the certificate of the Store (R-558).
+
+### What changed: applying and undoing
+
+- R-502, R-503. "Restore everything" undid a per-user change under one name and then wrote a state in between under another, so the setting ended hardened again. Services that needed a restored one stayed stopped.
+- R-504, R-505, R-507. What Windows has now is read before each change, not what the plan saw minutes ago. Ctrl+C between a change and its journal line left a change in no journal. A full disk or a second Palisade could cost the journal its last lines.
+- R-506, R-512. The rule of the own Remote Desktop session is found by its port, and starting a service that lets others in counts as lowering protection.
+- R-508 to R-511. A stopped firewall or task service is not "there is no such rule"; a change file without a number is refused; a key whose name ends with a blank is a key of its own; every service name Windows allows is accepted, without the characters that mean something on a command line.
+
+### What changed: window, command line, installer, tests on GitHub
+
+- R-519 (fault). An empty value counted as not given: `-Restore -JournalPath '' -Apply` undid the last batch of this PC. It ends the run with an error.
+- R-521 to R-526. An export cannot replace the file it was made from; `$WhatIfPreference` is followed; places to write to are tried before the scan; `-WhatIf` writes no file; inventory keys with a bar in them are taken whole; a journal file that is not there is an error, exit code 1.
+- R-520, R-562 (speed). The lists of the command line load no module of Windows they do not need (3 of 6.6 seconds of `-ListToggles`). The scan judges startup content that comes again once: 2.5 seconds less in Windows PowerShell 5.1, with the same items.
+- R-513, R-517, R-518, R-563 (window). Two Palisade processes share the log without losing lines; the window closes while a slow read is running; the column "Setting" of the review had 60 pixels at the size the window opens with, and has 260.
+- R-514 to R-516 (installer; ATT&CK T1574.010). A repair from the installed folder left the owner and the rights of single files as they were, so the former owner could change them. An update and an uninstall deleted the profiles somebody had made in the folder: an update keeps them, an uninstall copies them away first. A destination with a backslash at its end works in Windows PowerShell 5.1.
+- R-527. The workflow on GitHub builds first and fails when `dist/` is not what the sources give.
+
+### Decided
+
+- **A value no source names is not written.** Where a statement rests on the names in a program of Windows or on how a setting works, `basis` says INFERENCE.
+- **Not added, with the reason.** Relaxing it or being strict breaks common setups, and the audit checks there are say what would break: incoming NTLM refused, strict checking of the domain controller's certificate, only Microsoft-signed code in `svchost.exe`, links on file shares, Hello keys that need a TPM. The change cannot be undone, or stops old recovery media: revoking the boot certificate of 2011 and the rollback policy of virtualization-based security; `PLAT-SBCERT` stays the check for that. The default without a policy has no source, or differs by edition: Delivery Optimization with Internet peers, cross-device features, links on shares. A feature somebody uses on purpose: the PIN for Miracast, Ctrl+Alt+Del sent by support tools, access of apps to passkeys, sensors for Hello outside the isolated channel, encrypted DNS. Rare or without a safe value to compare with: the BitLocker method of drives already encrypted, a Wi-Fi password kept for Quick Machine Recovery, and the mitigation of Branch History Injection, which counts only together with other bits.
+- **No attempt was made to weaken WinRM on the test PC** (trusted host "*", CredSSP) to see how Windows stores it. `RA-WINRMCRED` says INFERENCE for that part.
+
+### Checked
+
+**On the Windows 11 test PC** (Windows 11 Enterprise 26H2, build 26300.10251, x64, a VM), in Windows PowerShell 5.1 and PowerShell 7.7.1. Windows 10 was left out, as asked.
+
+- The fifteen Pester suites, elevated: 8,218 passed, 0 failed, 10 skipped in Windows PowerShell 5.1, and 8,222 passed, 0 failed, 6 skipped in PowerShell 7. In the run before it nine failed in each. One was a fault of the code: a slip in the name of a report section left an empty folder behind (R-523). Seven asked for what this release had changed on purpose, and one, about signatures read ahead, gave up its thread while the PC was under load.
+- `tools/build.py`: exit 0, 664 checks, 836 functions and 0 findings from every check and harness. The two builds have the same syntax tree (848,302 nodes). `tests/combo_harness.py`: 513,600 combinations, 344,068 round trips, 0 problems.
+- Full scans, elevated and as a standard user: both PowerShells give the same status for each of the 664 checks. As a standard user `PERS-IFEO` and `PERS-REGHIDE` have no answer, as before: Windows denies reading keys of Defender, and each names them.
+- Of the 650 checks 1.34.0 has as well, 15 answer differently on this PC, elevated. Nine are settings of a domain (N/A in a workgroup). `LOCK-SHELLEXT` is N/A, as no program of 24H2 and later reads its policy. `MSB-11006`, `NET-TEREDO` and `CRED-URA` complained about an untouched Windows. `PLAT-CLFS` (now Warn) and `PLAT-SEHOP` (now Fail) had passed with nothing set.
+- The time of a scan in Windows PowerShell 5.1, elevated, one run each and nothing beside it: 57 seconds with 1.34.0 and 57 with 1.35.0, which has 14 checks more.
+- Settings applied and undone, elevated, in both PowerShells: 450 settings of 386 checks, without Remote Desktop and Remote Assistance, the accounts and the rules for passwords, lockout and sign-in, `AV-RTP`, `PRIV-ADMINPROT`, Windows features and apps. 446 were applied and 4 were set already; 384 of the 386 checks passed, and `PLAT-CG` and `PLAT-HVCI` said that they wait for a restart. The undo put back all 446. After it every one of the 664 checks read as before, and so did a record of about 80,000 lines made without Palisade, but for what Windows writes itself. The first time found R-564; the numbers are those of the second.
+- `NET-SRCROUTE` and `NET-ICMPREDIR` by themselves, in both PowerShells: the running and the stored setting of IPv4 and IPv6 changed, and nothing was left after the undo. A PC that routes keeps `IPEnableRouter`.
+- The window, without elevation, used by a program: a scan, every tab, both searches, the details of a check, About, the export dialog and another theme. It closes in 0.6 seconds, and asks first while a scan runs.
+
+**Not done:** a restart with the settings applied, so whether Windows takes the stored IPv4 setting at the start rests on what `netsh` shows and on Microsoft's page; the settings the test left out; Windows 10; a PC in a domain or managed by Intune; a language other than English; and Windows 11 on ARM64, which the workflow on GitHub covers once there is a pull request.
+
 ## 1.34.0: a review of every feature on Windows 11, run on the PC
 
 Asked for: a review of the whole script on the Windows 11 test PC: that every feature works, comments, cleanliness, speed, security, what is missing for the many releases of Windows 10 and 11, and how settings act on each other. It builds on 1.33.0.
@@ -182,7 +273,7 @@ Asked for: "change reports dont seem to generate", and a check of all the code f
 
 - R-378 (`NET-NTLMSIGN`, `NET-NTLMSIGNSRV`; ATT&CK T1557.001). Since the update of November 10, 2026 (CVE-2026-118737) Windows offers message signing on every NTLM connection it makes. `ClientAllowUnsignedNtlm` = 1 switches that off again. `ServerRequireNtlmSign` = 1 refuses clients that do not sign, which Microsoft announced as the default of servers for May 2027. [VERIFIED: https://support.microsoft.com/en-us/help/5135557]
 - R-379 (`PLAT-REFSREMOVABLE`; ATT&CK T1091). Since the update of October 13, 2026 Windows can refuse to mount ReFS volumes on removable disks. [VERIFIED: https://support.microsoft.com/servicing/os/windows/docs/2026/10/hardening-changes-for-refs-volumes-on-removable-media]
-- R-380 (`PERS-USERTOOLS`; ATT&CK T1112). Task Manager and the registry editor are not blocked for the user, which malware does without administrator rights. [VERIFIED: https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-admx-ctrlaltdel] In no profile, as a kiosk blocks them on purpose.
+- R-380 (`PERS-USERTOOLS`; ATT&CK T1112). Task Manager and the registry editor are not blocked for the user, which malware does. (Corrected in 1.35.0: this said "without administrator rights". The user can only read the `Policies` key, so writing there takes them.) [VERIFIED: https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-admx-ctrlaltdel] In no profile, as a kiosk blocks them on purpose.
 - R-381 (`AV-PRIMARY`; ATT&CK T1685). Windows believes what an antivirus says of itself, and switches Defender off for one that does not exist. A product that is registered as on and whose program is missing, not signed or part of Windows gives a warning. [INFERENCE: Microsoft does not document the property that names the program]
 
 ### What changed: what the scan finds
@@ -1641,14 +1732,14 @@ The request was "is there any windows 11 security checks, detections, baseline p
 - R-186 (changed). PLAT-MITIGATIONS also reads heap validation (`Heap.TerminateOnError`), one of the six system-level mitigations in Customize exploit protection, and is now VERIFIED against that page.
 - R-187 (changed). LOG-AUTOLOGGER also reads `Start` of the DefenderApiLogger and DefenderAuditLogger sessions (1 on Windows 11 24H2; a missing session reads as Info). LOG-CHANNELS keeps Microsoft-Windows-Windows Defender/Operational on (enabled on this PC), which ransomware switches off.
 - R-188 (changed). EXEC-WINGET also reads `EnableLocalManifestFiles` (Policy CSP DesktopAppInstaller: not configured lets users install from local manifests; Windows 11 22H2 and later).
-- R-189 (changed). Baseline values that moved after the 25H2 transcription. MSB-10232 recommends 1 (prompt for credentials), which the 26H2 baseline, the refreshed 24H2 and 25H2 baselines and the Policy CSP default all use; 2 is still accepted. MSB-10815 accepts 10240 (TLS 1.2 and 1.3, the 26H2 value) as well as 2560. `MSB_ACCEPT` takes a `rec` for this; the generated text says which baseline the value comes from.
-- R-190 (fixed). Default texts that did not match Microsoft: NET-NBTNS (not set is off on public networks, per the DnsClient ADMX, not "Allowed (1)"), CRED-LSAPPL (on by default only for new installs that are joined and can run memory integrity, not "on all devices from 24H2"), PLAT-CG (the overview says domain-joined), EXEC-WMIC (removed from 24H2 in August 2026), and the basis of NET-NTLMV2 (KB5066470 is about `BlockNtlmv1SSO`, not `LmCompatibilityLevel`). PRIV-ADMINPROT now cites the Policy CSP and its note says that Microsoft does not recommend it for LAPS-managed devices, Cloud PCs and devices that depend on Hyper-V.
+- R-189 (changed). Baseline values that moved after the 25H2 transcription. MSB-10232 recommends 1 (prompt for credentials), which the 26H2 baseline, the refreshed 24H2 and 25H2 baselines and the Policy CSP default all use; 2 is still accepted (until 1.35.0). MSB-10815 accepts 10240 (TLS 1.2 and 1.3, the 26H2 value) as well as 2560. `MSB_ACCEPT` takes a `rec` for this; the generated text says which baseline the value comes from.
+- R-190 (fixed). Default texts that did not match Microsoft: NET-NBTNS (not set is off on public networks, per the DnsClient ADMX, not "Allowed (1)"), CRED-LSAPPL (on by default only for new installs that are joined and can run memory integrity, not "on all devices from 24H2"; corrected in 1.35.0: from 24H2 on, Windows also turns it on by itself after a time of testing, which the test PC, a workgroup PC, shows), PLAT-CG (the overview says domain-joined), EXEC-WMIC (removed from 24H2 in August 2026), and the basis of NET-NTLMV2 (KB5066470 is about `BlockNtlmv1SSO`, not `LmCompatibilityLevel`). PRIV-ADMINPROT now cites the Policy CSP and its note says that Microsoft does not recommend it for LAPS-managed devices, Cloud PCs and devices that depend on Hyper-V.
 
 ### Decided
 
-- Not added, as no Microsoft page gives the registry value: the 26H2 Windows Ready Print driver ranking, the Administrator protection remote-logon policies, Firewall audit mode (`EnableAuditMode`, 26100.7019), the Cryptography CSP minimum TLS overrides, the BitLocker encryption method and stronger crypto policies, `ConfigureLsaProtectedProcess`, the NTLM incoming-traffic restrictions, and the ASR warn-mode admin-unblock setting.
+- Not added, as no Microsoft page gives the registry value: the 26H2 Windows Ready Print driver ranking, the Administrator protection remote-logon policies, Firewall audit mode (`EnableAuditMode`, 26100.7019), the Cryptography CSP minimum TLS overrides, the BitLocker encryption method and stronger crypto policies, `ConfigureLsaProtectedProcess`, the NTLM incoming-traffic restrictions, and the ASR warn-mode admin-unblock setting. (1.35.0: the policy files of Windows give the values of `ConfigureLsaProtectedProcess` and of the remote-logon policy of Administrator protection, so both are read now: R-543, R-544.)
 - Not added: a task hidden by `Index` = 0 under `TaskCache\Tree` (Qualys, SigmaHQ). More than twenty stock tasks on the Windows 11 24H2 test PC have `Index` 0, so the rule would flag stock Windows.
-- Not added: Dev Drive with antivirus filters detached. The value SigmaHQ watches (`FltmgrDevDriveAllowAntivirusFilter`) is on no Microsoft page, and the FilterManager key does not exist on the test PC.
+- Not added: Dev Drive with antivirus filters detached. The value SigmaHQ watches (`FltmgrDevDriveAllowAntivirusFilter`) is on no Microsoft page, and the FilterManager key does not exist on the test PC. (1.35.0: `refs.admx` of Windows documents the value, so `AV-DEVDRIVE` reads it: R-555.)
 - Not changed: MSB-10210 and MSB-10212 still fail when `RequireSecuritySignature` is not set, although Windows 11 24H2 Pro, Enterprise and Education require SMB signing by default. Generated checks pass only when the policy is set, as Policy Analyzer compares a baseline; NET-SMBSIGNSRV and NET-SMBSIGNCLI judge the effective state and pass.
 - Kept for a later batch, with sources in the research notes: Windows Sandbox and WSL policies and configuration files, Windows Terminal start-up settings, WebView2 overrides, AppX debugger and packaged-app shell hijacks (HKCU), the WSL install location, accessibility AT registrations, provisioning commands, push-button reset scripts, persistent WFP filters against security products, `HVCIDisallowedImages`, the Sysmon driver altitude, Defender threat default actions and the ASR and controlled folder access allow-lists in AV-EXCL, mandatory ASLR, Credential delegation (`RestrictedRemoteAdministration`), Kerberos armoring, and a runtime check of System Guard and kernel stack protection from `SecurityServicesRunning`.
 
@@ -1672,7 +1763,7 @@ The request was "if 11 has more things we need to bring those in". Each setting 
 
 ### Decided
 
-- Not added, as Microsoft does not document the value: Dev Drive's antivirus filter (the Policy CSP gives `FsEnableDevDrive` and `FltmgrDevDriveAttachPolicy` without saying how a list is stored, and `fsutil devdrv` sets the filter per volume); `BlockNtlmv1SSO` (KB5127648 changes its default in October 2026, but no page read gives its registry path); whether the NTLM operational log is off by default.
+- Not added, as Microsoft does not document the value: Dev Drive's antivirus filter (the Policy CSP gives `FsEnableDevDrive` and `FltmgrDevDriveAttachPolicy` without saying how a list is stored, and `fsutil devdrv` sets the filter per volume); `BlockNtlmv1SSO` (KB5127648 changes its default in October 2026, but no page read gives its registry path); whether the NTLM operational log is off by default. (1.35.0: `refs.admx` of Windows documents the value, so `AV-DEVDRIVE` reads it: R-555.)
 - `ConfigureIppTlsCertificatePolicy` (whether an IPPS printer's certificate errors are ignored, which they are by default) is named in the note of NET-IPPS and not checked: the Policy CSP page read did not list its values.
 - DATA-DEVENC does not write the value back to 0: the page documents only 1.
 

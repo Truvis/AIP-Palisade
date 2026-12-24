@@ -63,6 +63,26 @@ function ConvertTo-PlNormalizedCommand {
     return ([regex]::Replace($t, '\s+', ' ')).Trim()
 }
 
+function ConvertTo-PlBareCommand {
+    <#
+    .SYNOPSIS
+        Takes the characters out of a command line that change nothing for the program that reads it.
+    .DESCRIPTION
+        PowerShell drops a backtick in front of a letter (i`ex) and joins 'ie'+'x', and quotes inside a word are
+        dropped by PowerShell and by the command line rules of Windows (po"we"rshell). The rules read text, so each of
+        these kept a command off the list (1.35.0, R-486; T1027.010). Get-PlArgHits tests both texts, the one as it is and
+        this one: a quote between two letters can also part two words (powershell -c"iex ...), so neither text alone will do.
+    .PARAMETER Text
+        Command line, normalized (ConvertTo-PlNormalizedCommand).
+    #>
+    param([string]$Text)
+    if ($Text -notmatch '[`"'']') { return $Text }
+    $t = [regex]::Replace($Text, '(["'']) ?\+ ?\1', '')
+    $t = [regex]::Replace($t, '`(?=\S)', '')
+    $t = [regex]::Replace($t, '(?<=[A-Za-z-])(["''])([A-Za-z]+)\1', '$2')
+    return [regex]::Replace($t, '(?<=[A-Za-z])["''](?=[A-Za-z])', '')
+}
+
 function Get-PlArgHits {
     <#
     .SYNOPSIS
@@ -87,21 +107,31 @@ function Get-PlArgHits {
     $norm = ConvertTo-PlNormalizedCommand -Text $text
     $before = [int]$script:Pl.RegexTimeouts
     $sw = [System.Diagnostics.Stopwatch]::StartNew()
-    # One test of all the patterns first: a command line no rule fits skips the 24 tests (Test-PlRuleUnion).
-    $tryRules = @()
-    if (Test-PlRuleUnion -Name 'argRules' -Text $norm) { $tryRules = @($rules.argRules) }
-    foreach ($r in $tryRules) {
-        $ctx = [string](Get-PlField $r 'ctx' '')
-        if (-not $ctx -or (Test-PlRegex -Text $norm -Pattern $ctx)) {
-            if (Test-PlRegex -Text $norm -Pattern ([string]$r.re)) { $r }
+    $forms = @($norm)
+    $bare = ConvertTo-PlBareCommand -Text $norm
+    if (-not [string]::Equals($bare, $norm, [StringComparison]::Ordinal)) { $forms += $bare }
+    $told = @()
+    $late = $false
+    foreach ($form in $forms) {
+        # One test of all the patterns first: a command line no rule fits skips the 24 tests (Test-PlRuleUnion).
+        $tryRules = @()
+        if (Test-PlRuleUnion -Name 'argRules' -Text $form) { $tryRules = @($rules.argRules) }
+        foreach ($r in $tryRules) {
+            if ($told -contains [string]$r.id) { continue }
+            $ctx = [string](Get-PlField $r 'ctx' '')
+            if (-not $ctx -or (Test-PlRegex -Text $form -Pattern $ctx)) {
+                if (Test-PlRegex -Text $form -Pattern ([string]$r.re)) { $told += [string]$r.id; $r }
+            }
+            if ([int]$script:Pl.RegexTimeouts -gt $before -or $sw.ElapsedMilliseconds -gt $script:PlArgRuleBudgetMs) {
+                # A rule ran into the match timeout, or the rules together used up the budget for one command line:
+                # ordinary command lines do neither. The remaining rules are skipped and the item is flagged
+                # instead of passing.
+                [pscustomobject]@{ id = 'slowmatch'; w = 35; why = 'Command text built so that pattern matching takes very long; not every rule was applied' }
+                $late = $true
+                break
+            }
         }
-        if ([int]$script:Pl.RegexTimeouts -gt $before -or $sw.ElapsedMilliseconds -gt $script:PlArgRuleBudgetMs) {
-            # A rule ran into the match timeout, or the rules together used up the budget for one command line:
-            # ordinary command lines do neither. The remaining rules are skipped and the item is flagged
-            # instead of passing.
-            [pscustomobject]@{ id = 'slowmatch'; w = 35; why = 'Command text built so that pattern matching takes very long; not every rule was applied' }
-            break
-        }
+        if ($late) { break }
     }
     if ($sw.ElapsedMilliseconds -gt 100) { $script:Pl.SlowMatchMs = [long]$script:Pl.SlowMatchMs + $sw.ElapsedMilliseconds }
     foreach ($c in @($rules.countRules)) {
@@ -332,12 +362,16 @@ function ConvertTo-PlPlainPath {
         C:/Users/Public/x.exe and C:\Windows\System32\..\..\Users\Public\x.exe had the class of another folder,
         or none. Only a path with a drive letter or a leading double backslash is changed; an address such as
         https://host/a is not a path and stays as it is.
+        One thing does need the disk (1.35.0, R-487): C:\PROGRA~3 is C:\ProgramData, and which folder a short name stands
+        for is known to the file system only. GetFullPath writes such a name out in both PowerShells, as far as the
+        folders exist. A script started from C:\PROGRA~3 was rated 15 instead of 60, and a Defender program named by its
+        short path counted as moved. Paths on other computers are not asked for.
     .PARAMETER Path
         The path, as read from the machine.
     #>
     param([string]$Path)
     if ([string]::IsNullOrEmpty($Path)) { return $Path }
-    if ($Path -notmatch '[/]|\\\.|^\\|.\\\\') { return $Path }
+    if ($Path -notmatch '[/~]|\\\.|^\\|.\\\\') { return $Path }
     $p = $Path
     if ($p -match '^(?:[A-Za-z]:|[\\/]{2}|\\\?\?\\)') { $p = $p.Replace('/', '\') }
     if ($p -match '^\\(?:\\[?.]|\?\?)\\') {
@@ -345,6 +379,7 @@ function ConvertTo-PlPlainPath {
         if ($rest -match '^(?i)UNC\\') { $p = '\\' + $rest.Substring(4) }
         elseif ($rest -match '^[A-Za-z]:\\') { $p = $rest }
     }
+    if ($p -match '^[A-Za-z]:\\.*~\d') { try { $p = [System.IO.Path]::GetFullPath($p) } catch { } }
     if ($p -notmatch '^[A-Za-z]:\\' -or $p -notmatch '\\\.{0,2}\\|\\\.{1,2}$') { return $p }
     $keep = [System.Collections.Generic.List[string]]::new()
     foreach ($seg in $p.Substring(3).Split('\')) {
@@ -1577,6 +1612,9 @@ function Measure-PlInvItem {
     if ($null -eq $rules) { $rules = Get-PlRules }
     $path = [string]$Item.Path
     $alias = $false
+    # Here, not where the program is rated (1.35.0, R-496): a program named without a folder skips that part, and the script it
+    # was given in a stream (pwsh.exe -File readme.txt:a.ps1) went unnoticed.
+    $ads = $rules.ads
     # A text direction control in a name, a path or a command line (ATT&CK T1036.002): what a grid or Explorer
     # shows then differs from what runs. Scored once, wherever it sits.
     $bidi = $rules.bidi
@@ -1599,7 +1637,6 @@ function Measure-PlInvItem {
         $Item.Publisher = $pf.Sig.Signer
         $Item.Company = $pf.Sig.Company
         if ($pf.SigWeight -gt 0) { Add-PlReason $Item $pf.SigWeight $pf.SigWhy }
-        $ads = $rules.ads
         if ($null -ne $ads -and $pf.Stream) { Add-PlReason $Item ([int]$ads.w) ([string]$ads.why) }
         $Item.PathClass = $pf.Class
         if ($pf.Weight -gt 0) { Add-PlReason $Item $pf.Weight ('Runs from ' + $pf.Folder) }
@@ -2633,7 +2670,7 @@ function Get-PlTaskFileCommand {
 function Get-PlHiddenTaskItems {
     <#
     .SYNOPSIS
-        Lists scheduled tasks that are registered but hidden from Task Scheduler: no security descriptor.
+        Lists scheduled tasks that are registered but that Task Scheduler does not list.
     .DESCRIPTION
         Every task has a key under TaskCache\Tree with the values Id, Index and SD. A task whose SD value was
         deleted is no longer listed by Task Scheduler or schtasks; Microsoft described this for the Tarrask
@@ -2641,7 +2678,17 @@ function Get-PlHiddenTaskItems {
         When the tree cannot be read as administrator, the tasks check is marked as not fully evaluated. Without
         elevation Windows 11 keeps the tree from standard users; the tasks check then says so in its answer,
         which is about what a standard user can see (Get-PlInventory, 1.24.2).
+        A missing SD is one way to hide a task; permissions that keep administrators out are another, and there may be
+        more. So a task that is registered, has its definition file and is not in the list is reported as well (1.35.0,
+        R-488). The file makes the difference: Windows 11 26H2 has 37 registrations that Task Scheduler does not list,
+        leftovers under \Microsoft\ without a file, which cannot run.
+    .PARAMETER Listed
+        The full names Task Scheduler lists; without it only the missing SD is looked for.
     #>
+    param([string[]]$Listed)
+    $known = $null
+    if ($script:Pl.IsAdmin -and @($Listed).Count -gt 0) { $known = [System.Collections.Generic.HashSet[string]]::new([string[]]@($Listed), [StringComparer]::OrdinalIgnoreCase) }
+    $tasksDir = Get-PlSystemTool 'Tasks'
     $tree = 'HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Schedule\TaskCache\Tree'
     if (-not (Test-PlRegKey $tree)) {
         if ($script:Pl.IsAdmin) { Add-PlInvError -CheckIds @('PERS-TASKS') -Message 'The task registrations in the registry could not be opened, so tasks hidden from Task Scheduler were not looked for.' }
@@ -2663,16 +2710,27 @@ function Get-PlHiddenTaskItems {
             $stack.Push($child)
             $key = $tree + $child
             $hidden = $false
-            try { $hidden = ((Get-PlRegState -Path $key -Name 'Id').Exists -and -not (Get-PlRegState -Path $key -Name 'SD').Exists) }
+            $unlisted = $false
+            try {
+                if ((Get-PlRegState -Path $key -Name 'Id').Exists) {
+                    $hidden = -not (Get-PlRegState -Path $key -Name 'SD').Exists
+                    if (-not $hidden -and $null -ne $known -and -not $known.Contains($child) -and [System.IO.File]::Exists($tasksDir + $child)) {
+                        # Asked for by name before it is reported: Windows makes tasks at any time, also since the list was read.
+                        $cut = $child.LastIndexOf('\', [StringComparison]::Ordinal)
+                        $unlisted = ($null -eq (Get-ScheduledTask -TaskPath ($child.Substring(0, $cut + 1)) -TaskName ($child.Substring($cut + 1)) -ErrorAction SilentlyContinue))
+                    }
+                }
+            }
             catch { $unread++ }
-            if (-not $hidden) { continue }
+            if (-not $hidden -and -not $unlisted) { continue }
             $cmd = Get-PlTaskFileCommand -TaskPath $child
             $exe = ''
             if ($cmd) { $exe = Resolve-PlBarePath (Get-PlExecutablePath -Command (Expand-PlEnv $cmd)) }
             $it = New-PlInvItem -Kind 'Task' -Name $child -Path $exe -Command $cmd -Location $key
             $it.State = 'Hidden'
             Measure-PlInvItem -Item $it -Persistence
-            Set-PlInvMinSeverity $it 'High' 'Registered without a security descriptor, so Task Scheduler and schtasks do not list this task (the hiding method of the Tarrask malware)'
+            if ($unlisted) { Set-PlInvMinSeverity $it 'Medium' 'Registered, with a definition file, but Task Scheduler does not list this task: its permissions keep administrators out, or its registration is damaged' }
+            else { Set-PlInvMinSeverity $it 'High' 'Registered without a security descriptor, so Task Scheduler and schtasks do not list this task (the hiding method of the Tarrask malware)' }
             Add-PlFinding $it 'PERS-TASKS'
             $it.Detail = 'Treat this as a sign of compromise until it is explained. Task Scheduler cannot show or disable the task; its registration is the key under Location and its definition, when it still exists, is the file of the same name under System32\Tasks.'
             $it.NonDefault = $true
@@ -2739,7 +2797,8 @@ function Get-PlInvTasks {
     }
     # Read for the checks it can tag (1.24.2): a task registration that could not be read leaves PRIV-TASKACL,
     # which judges the tasks Task Scheduler lists, answered.
-    Invoke-PlReadFor -CheckIds @('PERS-TASKS', 'RA-RMM') -Body { Get-PlHiddenTaskItems }
+    $listedTasks = [string[]]@($tasks | ForEach-Object { [string]$_.TaskPath + [string]$_.TaskName })
+    Invoke-PlReadFor -CheckIds @('PERS-TASKS', 'RA-RMM') -Body { Get-PlHiddenTaskItems -Listed $listedTasks }
 }
 
 function Get-PlStartupApproved {
@@ -2934,7 +2993,9 @@ function Get-PlShortcutTarget {
         if ($all.Count -gt 1) {
             foreach ($t in $all) { if ((Test-PlNetworkPath -Path $t) -or (Test-PlOnDisk -Path $t) -or (Test-PlOnDisk -Path $t -Container)) { $res.Target = [string]$t; break } }
         }
-        $res.Padded = ($res.Arguments -match '\s{200}\s*\S')
+        # Not "\s{200}\s*\S": over a long run of blanks with nothing after it, that tried every start and every length
+        # (1.35.0, R-485). 200 blanks and then a character is the same question.
+        $res.Padded = ($res.Arguments -match '\s{200}\S')
         if ($res.Padded) { $res.Arguments = [regex]::Replace($res.Arguments, '\s{200,}', ' ') }
         $res.Arguments = $res.Arguments.Trim()
         $res.Unread = [bool]($res.Arguments -and -not $res.Target -and -not $res.App)
@@ -3050,7 +3111,14 @@ function Get-PlInvAutoruns {
         $hive = ''
         if ([string]::Equals([string]$f, $common, [StringComparison]::OrdinalIgnoreCase)) { $hive = 'HKLM' }
         elseif ([string]::Equals([string]$f, $mine, [StringComparison]::OrdinalIgnoreCase)) { $hive = 'HKCU' }
-        foreach ($file in @(Get-ChildItem -LiteralPath $f -File -Force -ErrorAction SilentlyContinue)) {
+        # A folder that is there and may not be listed is no empty folder (1.35.0, R-489): permissions that keep
+        # administrators out hid what starts from it.
+        $refused = $null
+        $inFolder = @(Get-ChildItem -LiteralPath $f -File -Force -ErrorAction SilentlyContinue -ErrorVariable refused)
+        if (@($refused | Where-Object { $_.Exception -is [System.UnauthorizedAccessException] }).Count -gt 0) {
+            Add-PlInvError -CheckIds @('PERS-RUNKEYS') -Message ('The Startup folder {0} may not be listed by this account; what starts from it was not checked.' -f $f)
+        }
+        foreach ($file in $inFolder) {
             if ([string]::Equals([string]$file.Name, 'desktop.ini', [StringComparison]::OrdinalIgnoreCase)) { continue }
             $exe = $file.FullName; $cmd = $file.FullName
             $padded = $false
@@ -3120,7 +3188,7 @@ function Get-PlWatchedVerdict {
         the target. A location with trust "none" flags any content. With trust "windows" or "signed", a target
         with the right signature that scores below 15 is expected; so is a target that is missing from a folder
         only administrators can write to, because nothing runs and nobody without those rights can put a file
-        there. When the target is a script host or another LOLBin, the file it loads has to pass the same test:
+        there, and one that is missing anywhere for a row marked "missingOk" (1.35.0). When the target is a script host or another LOLBin, the file it loads has to pass the same test:
         a Windows program that runs an unsigned script is not expected content. A signed target that is not a
         Windows component is still flagged, at the lower severity, when the row has one.
         tests/asep_harness.py holds the same rule in Python and the corpus both are run on.
@@ -3151,6 +3219,11 @@ function Get-PlWatchedVerdict {
     $sev = [string]$Entry.sev
     $higher = [string](Get-PlField $Entry 'sevWritable' '')
     if ($higher -and $Writable) { $sev = $higher }
+    # A file that is not there loads nothing, and in a row marked "missingOk" that ends the matter. The score is no part
+    # of it (1.35.0, R-538): a missing file has 10 points and a folder of the user adds more, so with the score asked
+    # first (15 and more is never trusted) the mark had no effect for the one place it was made for, below AppData.
+    # Found by the model (tests/asep_harness.py), "left behind by an app that is gone".
+    if ($Origin -eq 'Missing' -and [bool](Get-PlField $Entry 'missingOk' $false)) { return [pscustomobject]@{ Flag = $false; Severity = ''; Why = '' } }
     $trust = [string]$Entry.trust
     $trusted = $false
     if ($trust -ne 'none' -and $Score -lt 15) {
@@ -3572,6 +3645,25 @@ function Get-PlWatchedContent {
     }
 }
 
+function Get-PlWatchedTargetOnce {
+    <#
+    .SYNOPSIS
+        Resolve-PlWatchedTarget, once for each different content of a row.
+    .DESCRIPTION
+        1.35.0 (R-562): 400 of the 886 values the rows read on Windows 11 26H2 are the signature and trust providers, which
+        name about ten DLLs over and over. Of the key only three things count (see Resolve-PlWatchedTarget): whether it is one of the
+        32-bit view, whether it is one of the computer, and the "stock" pairs of the row, so a row with those is not remembered,
+        nor is a value that is not text.
+    .PARAMETER Known
+        What this row gave so far; filled here.
+    #>
+    param($Entry, [string]$Key, $Data, [switch]$AsDll, $Known)
+    if ($Data -isnot [string] -or $null -ne (Get-PlField $Entry 'stock')) { return (Resolve-PlWatchedTarget -Entry $Entry -Key $Key -Data $Data -AsDll:$AsDll) }
+    $id = '{0}|{1}|{2}|{3}' -f [bool]$AsDll, ($Key -match '(?i)\\WOW6432Node\\'), $Key.StartsWith('HKLM\', [StringComparison]::OrdinalIgnoreCase), $Data
+    if (-not $Known.ContainsKey($id)) { $Known[$id] = Resolve-PlWatchedTarget -Entry $Entry -Key $Key -Data $Data -AsDll:$AsDll }
+    return $Known[$id]
+}
+
 function Get-PlWatchedItems {
     <#
     .SYNOPSIS
@@ -3585,8 +3677,12 @@ function Get-PlWatchedItems {
         the signatures of those files are verified together (Invoke-PlSignaturePrefetch), and the second builds
         the items in the order the values were read. One by one, the signatures took a quarter of the time of the
         Persistence part (261 files, 4.3 s, on Windows 11 26H2 in Windows PowerShell 5.1, 1.26.0).
+        A row marked "hideStock" leaves out what is a component of Windows. Content that was left out once is left out again
+        without being judged anew (1.35.0, R-562). The name of the item is part of that judgement (a remote access tool, a text
+        direction control), so the name counts too, without the class ids in it, which can name nothing.
     #>
     $limit = 2000
+    $guid = '\{[0-9A-Fa-f]{8}(?:-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}\}'
     $readFor = $script:Pl.ReadFor
     $work = [System.Collections.Generic.List[object]]::new()
     try {
@@ -3597,6 +3693,7 @@ function Get-PlWatchedItems {
             # part (1.24.1): the verifier DLLs of Image File Execution Options are read for PERS-ASEP alone.
             $script:Pl.ReadFor = @([string]$e.check)
             $spec = Get-PlWatchedSpec -Entry $e
+            $known = New-PlMap
             foreach ($key in @($e.keys)) {
                 $pl = Get-PlWatchedPlaces -Entry $e -Key ([string]$key) -Limit $limit
                 $over = [bool]$pl.Over
@@ -3613,12 +3710,12 @@ function Get-PlWatchedItems {
                                 $dll = ([string](Get-PlRegValue -Path ([string]$c.Key) -Name $dllName -Default '')).Trim()
                                 if ($dll) {
                                     $work.Add(@{ Entry = $e; Key = [string]$c.Key; Name = $dllName; Type = 'String'; Data = $dll; Suffix = [string]$c.Suffix; AsDll = $true
-                                            Resolved = (Resolve-PlWatchedTarget -Entry $e -Key ([string]$c.Key) -Data $dll -AsDll) })
+                                            Resolved = (Get-PlWatchedTargetOnce -Entry $e -Key ([string]$c.Key) -Data $dll -AsDll -Known $known) })
                                     continue
                                 }
                             }
                             $work.Add(@{ Entry = $e; Key = [string]$c.Key; Name = [string]$c.Name; Type = [string]$c.Type; Data = $c.Data; Suffix = [string]$c.Suffix; AsDll = $false
-                                    Resolved = (Resolve-PlWatchedTarget -Entry $e -Key ([string]$c.Key) -Data $c.Data) })
+                                    Resolved = (Get-PlWatchedTargetOnce -Entry $e -Key ([string]$c.Key) -Data $c.Data -Known $known) })
                             continue
                         }
                         $from = [string]$c.Key + ' [' + [string]$c.Name + ']'
@@ -3626,7 +3723,7 @@ function Get-PlWatchedItems {
                             $sfx = [string]$c.Suffix
                             if ($sfx) { $sfx += ': ' }
                             $work.Add(@{ Entry = $e; Key = [string]$c.Key; Name = [string]$c.Name; Type = [string]$c.Type; Data = $part; Suffix = ($sfx + $part); AsDll = $false
-                                    Resolved = (Resolve-PlWatchedTarget -Entry $e -Key ([string]$c.Key) -Data $part) })
+                                    Resolved = (Get-PlWatchedTargetOnce -Entry $e -Key ([string]$c.Key) -Data $part -Known $known) })
                         }
                     }
                     if ($over) { break }
@@ -3637,10 +3734,17 @@ function Get-PlWatchedItems {
             }
         }
         Invoke-PlSignaturePrefetch -Paths @(foreach ($w in $work) { if ($null -ne $w.Resolved -and $w.Resolved.Path) { [string]$w.Resolved.Path } })
+        $left = New-PlMap
         foreach ($w in $work) {
             if ($null -eq $w.Resolved) { continue }
             $script:Pl.ReadFor = @([string]$w.Entry.check)
-            New-PlWatchedItem -Entry $w.Entry -Key $w.Key -Name $w.Name -Type $w.Type -Data $w.Data -Suffix $w.Suffix -AsDll:([bool]$w.AsDll) -Resolved $w.Resolved
+            $same = ''
+            if ([bool](Get-PlField $w.Entry 'hideStock' $false)) {
+                $same = @([string]$w.Entry.id, [string]$w.Resolved.Kind, [string]$w.Resolved.Path, [string]$w.Resolved.Text, ([regex]::Replace([string]$w.Suffix, $guid, ''))) -join "`n"
+                if ($left.ContainsKey($same)) { continue }
+            }
+            $it = New-PlWatchedItem -Entry $w.Entry -Key $w.Key -Name $w.Name -Type $w.Type -Data $w.Data -Suffix $w.Suffix -AsDll:([bool]$w.AsDll) -Resolved $w.Resolved
+            if ($null -ne $it) { $it } elseif ($same) { $left[$same] = $true }
         }
     }
     finally { $script:Pl.ReadFor = $readFor }
@@ -3830,7 +3934,7 @@ function Get-PlUserFileStarts {
             if ($l -match '^\[([^\]]+)\]') { $sect = $Matches[1].Trim().ToLowerInvariant(); continue }
             if ($sect -ne 'wsl2' -or $l -notmatch '^(?i)(kernel|kernelModules|kernelCommandLine)\s*=\s*(.*)$') { continue }
             $key = $Matches[1]
-            $val = ($Matches[2] -replace '\s+#.*$', '').Trim().Trim('"')
+            $val = ($Matches[2] -replace '\s#.*$', '').Trim().Trim('"')
             if (-not $val) { continue }
             $it = New-PlInvItem -Kind 'Persistence' -Name ('WSL 2 ' + $key + ': ' + $val) -Command $val -Location ($wc + ' [wsl2] ' + $key)
             if ($key -ieq 'kernelCommandLine') { Set-PlInvMinSeverity $it 'Low' 'WSL 2 starts its Linux kernel with options of this user' }
@@ -4340,9 +4444,15 @@ function Get-PlInvPersistence {
     Get-PlUserFileStarts
 
     # Unattend / sysprep answer files left on disk
-    foreach ($raw in @($rules.unattendPaths)) {
-        $p = Expand-PlEnv ([string]$raw)
-        if (-not (Test-Path -LiteralPath $p -PathType Leaf)) { continue }
+    # 1.35.0 (R-531): Windows Setup asks for the file named in HKLM\SYSTEM\Setup [UnattendFile] first. A file on another
+    # computer is not opened (Test-PlOnDisk), as that would sign in there.
+    $answers = [System.Collections.Generic.List[string]]::new()
+    foreach ($raw in @(@($rules.unattendPaths) + [string](Get-PlRegValue -Path 'HKLM\SYSTEM\Setup' -Name 'UnattendFile' -Default ''))) {
+        $p = (Expand-PlEnv ([string]$raw)).Trim().Trim([char]34)
+        if ($p -and -not ($answers -contains $p)) { $answers.Add($p) }
+    }
+    foreach ($p in $answers) {
+        if (-not (Test-PlOnDisk -Path $p)) { continue }
         # An answer file that cannot be read (access denied without elevation, or far larger than any answer
         # file) has not been searched: that is an unanswered check, not "no password found".
         $txt = ''; $unread = ''
@@ -4540,17 +4650,66 @@ function Test-PlStockFwRule {
         Whether an inbound firewall rule is one of Windows: in a group of Windows, for a program of Windows (1.32.0).
     .DESCRIPTION
         Windows names its groups by a resource (@FirewallAPI.dll,-32752), and before 1.32.0 every rule with such a
-        group was left out. Any program that adds a rule can write that text, so the program decides too: none,
-        System, or a file in the Windows folders. A rule in such a group that names no program stays left out.
+        group was left out. Any program that adds a rule can write that text, so the program decides too: System, or
+        a file in the Windows folders that is not a tool which runs whatever it is given (powershell.exe, mshta.exe).
+        A rule that names no program is one of Windows only when it is tied to an app package or a service. Checked on
+        Windows 11 26H2: of its 251 inbound rules none lacks all three, and none is for such a tool (1.35.0, R-482);
+        before, any program could open every port with a rule of that kind and stay off the list.
     .PARAMETER Group
         The group of the rule.
     .PARAMETER Program
         The program of the rule, expanded.
+    .PARAMETER Tied
+        The rule admits one app package or one service only.
     #>
-    param([string]$Group, [string]$Program)
+    param([string]$Group, [string]$Program, [bool]$Tied = $false)
     if (-not $Group.StartsWith('@', [StringComparison]::Ordinal)) { return $false }
-    if (-not $Program -or @('Any', 'System') -contains $Program) { return $true }
-    return (@('System', 'Windows') -contains (Get-PlPathClass -Path $Program))
+    if ($Program -eq 'System') { return $true }
+    if (-not $Program -or $Program -eq 'Any') { return $Tied }
+    if (@('System', 'Windows') -notcontains (Get-PlPathClass -Path $Program)) { return $false }
+    return (@((Get-PlRules).lolbins) -notcontains (Get-PlLeafName -Path $Program).ToLowerInvariant())
+}
+
+function ConvertFrom-PlFwRuleText {
+    <#
+    .SYNOPSIS
+        Takes a firewall rule apart that stands in the registry as text; $null when the text is no rule.
+    .DESCRIPTION
+        Pure (1.35.0, R-561, taken out of Get-PlFwRuleText). "v2.33|Action=Allow|Active=TRUE|Dir=In|Protocol=6|LPort=80|
+        RA4=LocalSubnet|App=...|Name=...|", where a field that is missing means any and several of one kind mean each of
+        them ([MS-GPFAS], The Firewall Rule and the Firewall Rule Grammar Rule). Protocol, ports and addresses come in the
+        words of the firewall cmdlets. An ICMP rule has no ports; the cmdlets say RPC there, and so does this, since "Any"
+        would read as open on every port. Odd is set when there is a field for ports or addresses that is not known here.
+    .PARAMETER Text
+        The data of the value.
+    #>
+    param([string]$Text)
+    if (-not $Text.StartsWith('v2.', [StringComparison]::OrdinalIgnoreCase)) { return $null }
+    $protos = @{ '1' = 'ICMPv4'; '6' = 'TCP'; '17' = 'UDP'; '58' = 'ICMPv6' }
+    $words = @{ 'RPC-EPMap' = 'RPCEPMap'; 'IPTLSIn' = 'IPHTTPSIn'; 'IPHTTPSIn' = 'IPHTTPSIn'; 'Ply2Disc' = 'PlayToDiscovery' }
+    $r = @{ Action = ''; Active = $true; Dir = ''; App = ''; Svc = ''; Name = ''; Package = ''; Odd = $false }
+    $proto = 'Any'
+    $lp = [System.Collections.Generic.List[string]]::new()
+    $ra = [System.Collections.Generic.List[string]]::new()
+    $pr = [System.Collections.Generic.List[string]]::new()
+    foreach ($part in $Text.Split('|')) {
+        $cut = $part.IndexOf('=', [StringComparison]::Ordinal)
+        if ($cut -lt 1) { continue }
+        $n = $part.Substring(0, $cut); $d = $part.Substring($cut + 1)
+        if ($n -eq 'Protocol') { $proto = $d; if ($protos.ContainsKey($d)) { $proto = $protos[$d] } }
+        elseif ($n -match '^LPort(?:2_\d+)?$') { if ($words.ContainsKey($d)) { $d = $words[$d] }; if (-not $lp.Contains($d)) { $lp.Add($d) } }
+        elseif ($n -match '^RA(?:4|6|42|62)$') { if (-not $ra.Contains($d)) { $ra.Add($d) } }
+        elseif ($n -match '^(?:LPort|RA\d)') { $r.Odd = $true }
+        elseif ($n -eq 'Profile') { $pr.Add($d) }
+        elseif ($n -eq 'Active') { $r.Active = ($d -eq 'TRUE') }
+        elseif (@('Action', 'Dir', 'App', 'Svc', 'Name') -contains $n) { $r[$n] = $d }
+        elseif (@('PFN', 'AppPkgId') -contains $n) { $r.Package = $d }
+    }
+    if ($lp.Count -eq 0) { $lp.Add($(if ($proto -like 'ICMP*') { 'RPC' } else { 'Any' })) }
+    if ($ra.Count -eq 0) { $ra.Add('Any') }
+    if ($pr.Count -eq 0) { $pr.Add('Any') }
+    $r.Protocol = $proto; $r.LocalPort = $lp.ToArray(); $r.RemoteAddress = $ra.ToArray(); $r.Profile = $pr -join ', '
+    return [pscustomobject]$r
 }
 
 function Get-PlFwRuleText {
@@ -4559,36 +4718,63 @@ function Get-PlFwRuleText {
         Reads protocol, local ports and remote addresses of the local firewall rules from the registry, by rule name,
         in the words of the firewall cmdlets.
     .DESCRIPTION
-        Each rule is a value "v2.33|Action=Allow|Active=TRUE|Dir=In|Protocol=6|LPort=80|RA4=LocalSubnet|...", where a
-        field that is missing means any. An ICMP rule has no ports; the cmdlets say RPC there, and so does this, since
-        "Any" would read as open on every port. A rule with a field Palisade does not know for ports or addresses is
-        left out, and is read by the cmdlets.
+        A rule with a field Palisade does not know for ports or addresses is left out, and is read by the cmdlets.
     #>
     $t = New-PlMap
-    $protos = @{ '1' = 'ICMPv4'; '6' = 'TCP'; '17' = 'UDP'; '58' = 'ICMPv6' }
-    $words = @{ 'RPC-EPMap' = 'RPCEPMap'; 'IPTLSIn' = 'IPHTTPSIn'; 'IPHTTPSIn' = 'IPHTTPSIn'; 'Ply2Disc' = 'PlayToDiscovery' }
     foreach ($v in @(Get-PlRegValues -Path 'HKLM\SYSTEM\CurrentControlSet\Services\SharedAccess\Parameters\FirewallPolicy\FirewallRules')) {
-        $text = [string]$v.Data
-        if (-not $text.StartsWith('v2.', [StringComparison]::OrdinalIgnoreCase)) { continue }
-        $proto = 'Any'
-        $lp = [System.Collections.Generic.List[string]]::new()
-        $ra = [System.Collections.Generic.List[string]]::new()
-        $odd = $false
-        foreach ($part in $text.Split('|')) {
-            $cut = $part.IndexOf('=', [StringComparison]::Ordinal)
-            if ($cut -lt 1) { continue }
-            $n = $part.Substring(0, $cut); $d = $part.Substring($cut + 1)
-            if ($n -eq 'Protocol') { $proto = $d; if ($protos.ContainsKey($d)) { $proto = $protos[$d] } }
-            elseif ($n -match '^LPort(?:2_\d+)?$') { if ($words.ContainsKey($d)) { $d = $words[$d] }; if (-not $lp.Contains($d)) { $lp.Add($d) } }
-            elseif ($n -match '^RA(?:4|6|42|62)$') { if (-not $ra.Contains($d)) { $ra.Add($d) } }
-            elseif ($n -match '^(?:LPort|RA\d)') { $odd = $true }
-        }
-        if ($odd) { continue }
-        if ($lp.Count -eq 0) { if ($proto -like 'ICMP*') { $lp.Add('RPC') } else { $lp.Add('Any') } }
-        if ($ra.Count -eq 0) { $ra.Add('Any') }
-        $t[[string]$v.Name] = [pscustomobject]@{ Protocol = $proto; LocalPort = $lp.ToArray(); RemoteAddress = $ra.ToArray() }
+        $r = ConvertFrom-PlFwRuleText -Text ([string]$v.Data)
+        if ($null -eq $r -or $r.Odd) { continue }
+        $t[[string]$v.Name] = [pscustomobject]@{ Protocol = $r.Protocol; LocalPort = $r.LocalPort; RemoteAddress = $r.RemoteAddress }
     }
     return $t
+}
+
+function Get-PlFwPolicyRules {
+    <#
+    .SYNOPSIS
+        Lists the inbound rules that Group Policy or a management service sets and that let connections in.
+    .DESCRIPTION
+        1.35.0 (R-561): Get-NetFirewallRule without a store reads the local rules only (New-NetFirewallRule, Microsoft Learn:
+        PersistentStore is the default), so a rule set by policy, which counts just the same, was not seen. An attacker with
+        administrator rights can write there too, and the firewall window does not show such a rule among those of the PC.
+        Places: SOFTWARE\Policies\Microsoft\WindowsFirewall\FirewallRules ([MS-GPFAS]) and FirewallPolicy\Mdm\FirewallRules, where
+        Intune puts its rules (named in Microsoft's guidance on finding faults in Intune firewall rules). The text is
+        the one of the local rules.
+    #>
+    foreach ($p in @(
+            @{ Key = 'HKLM\SOFTWARE\Policies\Microsoft\WindowsFirewall\FirewallRules'; By = 'Group Policy' }
+            @{ Key = 'HKLM\SYSTEM\CurrentControlSet\Services\SharedAccess\Parameters\FirewallPolicy\Mdm\FirewallRules'; By = 'device management' })) {
+        foreach ($v in @(Get-PlRegValues -Path $p.Key)) {
+            $r = ConvertFrom-PlFwRuleText -Text ([string]$v.Data)
+            if ($null -eq $r -or -not $r.Active -or $r.Action -ne 'Allow' -or $r.Dir -ne 'In') { continue }
+            $r | Add-Member -NotePropertyName 'By' -NotePropertyValue $p.By
+            $r | Add-Member -NotePropertyName 'Location' -NotePropertyValue ($p.Key + ' [' + [string]$v.Name + ']')
+            if (-not $r.Name) { $r.Name = [string]$v.Name }
+            $r
+        }
+    }
+}
+
+function Add-PlFwRuleReasons {
+    <#
+    .SYNOPSIS
+        Rates what an inbound allow rule lets in: the same for a rule of the PC and one set by policy.
+    .PARAMETER Item
+        The inventory item of the rule.
+    .PARAMETER Program
+        The program of the rule: a path, Any, System, Unknown or App package <name>.
+    .PARAMETER Port
+        The local ports, separated by commas.
+    .PARAMETER Address
+        The remote addresses, separated by commas.
+    #>
+    param($Item, [string]$Program, [string]$Port, [string]$Address)
+    $rules = Get-PlRules
+    if ($Program -eq 'Any' -and $Port -eq 'Any' -and $Address -eq 'Any') { Add-PlReason $Item 35 'Allows any program on any port from any address' }
+    if ((@($rules.userWritableClasses) -contains $Item.PathClass)) { Add-PlReason $Item 25 'Allows inbound connections to a program in a user-writable folder' }
+    # Windows has no such rule of its own (see Test-PlStockFwRule), and a listener in one of these tools is
+    # somebody's script.
+    if ($Item.Path -and @('System', 'Windows') -contains $Item.PathClass -and @($rules.lolbins) -contains (Get-PlLeafName -Path ([string]$Item.Path)).ToLowerInvariant()) { Add-PlReason $Item 25 'Allows inbound connections to a Windows tool that runs whatever script or program it is given' }
 }
 
 function Get-PlInvNetwork {
@@ -4642,10 +4828,12 @@ function Get-PlInvNetwork {
 
     # SMB shares
     try {
-        $broad = @('S-1-1-0', 'S-1-5-11', 'S-1-5-32-545', 'S-1-5-32-546', 'S-1-5-7')
         foreach ($s in @(Get-SmbShare -ErrorAction Stop)) {
             $name = [string]$s.Name
-            if ([bool]$s.Special -or (Test-PlRegex -Text $name -Pattern ([string]$rules.defaultSharesRe))) { continue }
+            # A name of Windows on another folder is no share of Windows (1.35.0, R-495): print$ belongs to the folder of the
+            # printer drivers, and the others are marked Special, which only Windows does.
+            $home0 = [string]$s.Path
+            if ([bool]$s.Special -or ((Test-PlRegex -Text $name -Pattern ([string]$rules.defaultSharesRe)) -and (-not $home0 -or [string]::Equals($home0.TrimEnd('\'), (Get-PlSystemTool 'spool\drivers'), [StringComparison]::OrdinalIgnoreCase)))) { continue }
             $it = New-PlInvItem -Kind 'Share' -Name $name -Path ([string]$s.Path) -Location ('\\' + $env:COMPUTERNAME + '\' + $name) -Detail ([string]$s.Description)
             $it.Origin = 'Share'
             $acc = @(Get-SmbShareAccess -Name $name -ErrorAction SilentlyContinue)
@@ -4656,10 +4844,10 @@ function Get-PlInvNetwork {
                 if ([string]$a.AccessControlType -ne 'Allow') { continue }
                 $sid = ''
                 try { $sid = (New-Object System.Security.Principal.NTAccount([string]$a.AccountName)).Translate([System.Security.Principal.SecurityIdentifier]).Value } catch { }
-                if ($broad -contains $sid -and [string]$a.AccessRight -in @('Full', 'Change')) { $worst = 'Medium' }
+                if ((Test-PlLowSid -Sid $sid) -and [string]$a.AccessRight -in @('Full', 'Change')) { $worst = 'Medium' }
             }
             $it.State = ($txt -join '; ')
-            if ($worst -eq 'Medium') { Set-PlInvMinSeverity $it 'Medium' 'Share grants write access to a broad group (Everyone / Users / Authenticated Users / Guests)' }
+            if ($worst -eq 'Medium') { Set-PlInvMinSeverity $it 'Medium' 'Share grants write access to a broad group or an account without administrator rights' }
             else { Set-PlInvMinSeverity $it 'Low' 'Non-default file share' }
             Add-PlFinding $it 'NET-SHARES'
             $it.NonDefault = $true
@@ -4688,6 +4876,12 @@ function Get-PlInvNetwork {
         try { foreach ($f in @(Get-NetFirewallApplicationFilter -All -ErrorAction Stop)) { $apps[[string]$f.InstanceID] = $f } } catch { Write-PlLog ('Firewall program filters not read at once: ' + $_.Exception.Message) 'Warn' }
         try { foreach ($f in @(Get-NetFirewallPortFilter -All -ErrorAction Stop)) { $ports[[string]$f.InstanceID] = $f } } catch { Write-PlLog ('Firewall port filters not read at once: ' + $_.Exception.Message) 'Warn' }
         try { foreach ($f in @(Get-NetFirewallAddressFilter -All -ErrorAction Stop)) { $addrs[[string]$f.InstanceID] = $f } } catch { Write-PlLog ('Firewall address filters not read at once: ' + $_.Exception.Message) 'Warn' }
+        # Where the policy AllowLocalPolicyMerge (AllowLocalFirewallRules) is off for a network type, Windows ignores the rules
+        # of this PC there. Such a rule stays listed, since it counts again once the policy goes, but lets nobody in now
+        # and is no finding (1.35.0, R-561; Set-NetFirewallProfile, Microsoft Learn).
+        $merged = New-PlMap
+        try { $fwp = Get-PlFwProfileTable -Store 'Active'; foreach ($n in @('Domain', 'Private', 'Public')) { $merged[$n] = ((ConvertTo-PlFwText -Prop 'AllowLocalFirewallRules' -Value (Get-PlField $fwp[$n] 'AllowLocalFirewallRules' '')) -ne 'False') } }
+        catch { Write-PlLog ('Firewall profiles not read for the rules: ' + $_.Exception.Message) 'Info' }
         $unreadRules = 0
         # Windows 11 refuses a standard user the ports and addresses of all rules at once and gives them rule by rule,
         # half a second each. The same is in the registry as text (1.34.0).
@@ -4706,7 +4900,22 @@ function Get-PlInvNetwork {
             $stock = ([string]$r.Group).StartsWith('@', [StringComparison]::Ordinal)
             $af = $apps[$id]
             # Without its program, a rule in a group of Windows counts as one of Windows, as before.
-            if ($stock -and ($null -eq $af -or (Test-PlStockFwRule -Group ([string]$r.Group) -Program (ConvertTo-PlPlainPath -Path (Expand-PlEnv ([string]$af.Program)))))) { continue }
+            if ($stock) {
+                if ($null -eq $af) { continue }
+                $fwProg = ConvertTo-PlPlainPath -Path (Expand-PlEnv ([string]$af.Program))
+                # What else a rule without a program is tied to. The service is asked for rule by rule, and only where
+                # nothing else decides: on Windows 11 that is a handful of rules.
+                $tied = $false
+                if (-not $fwProg -or $fwProg -eq 'Any') {
+                    $tied = [bool](([string](Get-PlField $r 'PackageFamilyName' '')).Trim() -or [string](Get-PlField $af 'Package' ''))
+                    if (-not $tied) {
+                        $sf = $r | Get-NetFirewallServiceFilter -ErrorAction SilentlyContinue
+                        # A filter that could not be read leaves the rule with Windows, as before.
+                        $tied = ($null -eq $sf -or ([string]$sf.Service -and [string]$sf.Service -ne 'Any'))
+                    }
+                }
+                if (Test-PlStockFwRule -Group ([string]$r.Group) -Program $fwProg -Tied $tied) { continue }
+            }
             if ($null -eq $af) { $af = $r | Get-NetFirewallApplicationFilter -ErrorAction SilentlyContinue }
             $pf = $ports[$id]; if ($null -eq $pf -and $null -ne $fromText) { $pf = $fromText[$id] }
             if ($null -eq $pf) { $pf = $r | Get-NetFirewallPortFilter -ErrorAction SilentlyContinue }
@@ -4730,15 +4939,18 @@ function Get-PlInvNetwork {
             $it = New-PlInvItem -Kind 'FirewallRule' -Name ([string]$r.DisplayName) -Path $path -Location ('Profile: ' + $r.Profile) -Detail ('{0} port {1} from {2}; program {3}' -f $proto, $lport, $raddr, $prog)
             $it.State = 'Inbound allow'
             Measure-PlInvItem -Item $it
-            if ($prog -eq 'Any' -and $lport -eq 'Any' -and $raddr -eq 'Any') { Add-PlReason $it 35 'Allows any program on any port from any address' }
-            if ((@($rules.userWritableClasses) -contains $it.PathClass)) { Add-PlReason $it 25 'Allows inbound connections to a program in a user-writable folder' }
+            Add-PlFwRuleReasons -Item $it -Program $prog -Port $lport -Address $raddr
             if ($stock) {
                 # A group name of this form is a resource of Windows, but any program can write it. A program under
                 # Program Files that is rated as nothing is listed no more than before.
                 if ($it.Score -lt 15) { continue }
-                $it.ReasonList.Add('The rule is in a group of Windows (' + [string]$r.Group + '), but its program is not part of Windows')
+                $it.ReasonList.Add('The rule is in a group of Windows (' + [string]$r.Group + '), but it is not one of the rules Windows has')
             }
-            if ($it.Score -ge 15) { Add-PlFinding $it 'FW-RULES' }
+            $types = @(([string]$r.Profile) -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+            if ($types.Count -eq 0 -or $types -contains 'Any') { $types = @('Domain', 'Private', 'Public') }
+            $idle = (@($types | Where-Object { -not $merged.ContainsKey($_) -or $merged[$_] }).Count -eq 0)
+            if ($idle) { $it.State = 'Inbound allow, not in force: a policy makes Windows ignore the firewall rules of this PC' }
+            if ($it.Score -ge 15 -and -not $idle) { Add-PlFinding $it 'FW-RULES' }
             $it.NonDefault = $true
             $t = [pscustomobject]@{ kind = 'FwRule'; name = [string]$r.Name }
             $it.Actions = @([pscustomobject]@{ Label = 'Disable firewall rule'; Target = $t; Desired = [pscustomobject]@{ Exists = $true; Enabled = $false }; CheckId = 'FW-RULES'; Title = 'Disable firewall rule ' + $r.DisplayName; Note = '' })
@@ -4758,6 +4970,28 @@ function Get-PlInvNetwork {
         }
         else { Add-PlInvError -CheckIds @('FW-RULES') -Message ('Firewall rules could not be read: ' + $_.Exception.Message) }
     }
+    # The rules set by policy, from the registry: a read of its own, so that one failing leaves the other.
+    try {
+        foreach ($r in @(Get-PlFwPolicyRules)) {
+            $prog = 'Any'
+            if ($r.App) { $prog = ConvertTo-PlPlainPath -Path (Expand-PlEnv ([string]$r.App)) }
+            elseif ($r.Package) { $prog = 'App package ' + [string]$r.Package }
+            elseif ($r.Svc -and $r.Svc -ne '*') { $prog = 'Service ' + [string]$r.Svc }
+            $path = ''; if ($r.App -and $prog -ne 'System') { $path = $prog }
+            $lport = @($r.LocalPort) -join ','; $raddr = @($r.RemoteAddress) -join ','
+            $it = New-PlInvItem -Kind 'FirewallRule' -Name ([string]$r.Name) -Path $path -Location ([string]$r.Location) -Detail ('{0} port {1} from {2}; program {3}; network {4}. Set by {5}: it is changed there, and comes back if it is only deleted here.' -f $r.Protocol, $lport, $raddr, $prog, $r.Profile, $r.By)
+            $it.State = 'Inbound allow, set by ' + $r.By
+            Measure-PlInvItem -Item $it
+            # A field this version does not know could be a limit, so such a rule is not called open to everything.
+            if ($r.Odd) { $raddr = 'Unknown' }
+            Add-PlFwRuleReasons -Item $it -Program $prog -Port $lport -Address $raddr
+            if ($it.Score -ge 15) { Add-PlFinding $it 'FW-RULES' }
+            $it.NonDefault = $true
+            [void](Complete-PlInvItem $it)
+            $it
+        }
+    }
+    catch { Add-PlInvError -CheckIds @('FW-RULES') -Message ('The firewall rules set by policy could not be read: ' + $_.Exception.Message) }
 }
 
 function Get-PlEolFinding {
