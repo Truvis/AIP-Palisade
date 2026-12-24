@@ -281,7 +281,7 @@
     Show the version, the build, the SHA-256 of the file and where the journal and the reports are kept.
 
 .NOTES
-    Version : 1.35.0
+    Version : 1.35.1
     Copyright (c) 2026 TRUValue Information Security
     License : MIT License
     Website : https://truv.is
@@ -474,7 +474,7 @@ if ($PSVersionTable.PSEdition -ne 'Core' -and $env:PSModulePath) {
     if ($plModulePath -ne $env:PSModulePath) { $script:PlModulePathWas = $env:PSModulePath; $env:PSModulePath = $plModulePath }
 }
 
-$script:PlVersion = '1.35.0'
+$script:PlVersion = '1.35.1'
 $script:PlToolName = 'Palisade'
 # Who holds the copyright and where to find the company and the project, written as the About box of the AIP
 # Linux Control Panel writes them: the About window, -About and the script help say the same.
@@ -28296,6 +28296,38 @@ function Get-PlPidOrder {
     return @(@($Keys) | Sort-Object -Property @{ Expression = { $n = [long]-1; [void][long]::TryParse([string]$_, [ref]$n); $n } }, @{ Expression = { [string]$_ } })
 }
 
+function Get-PlConnectionOwner {
+    <#
+    .SYNOPSIS
+        Returns the ids of the processes that hold a TCP connection or a UDP endpoint, each with one of them as
+        text ("TCP 0.0.0.0:445"), without the connections Windows is closing.
+    .DESCRIPTION
+        Get-PlHideRootkit reads this twice, and both reads have to leave the same states out, so they are named
+        here once.
+    #>
+    # Finding (1.35.1, R-565; since 1.15.0): a program that closed its connection and ended was reported as a hidden
+    # process, High, until the other side had closed too or Windows gave up waiting. closesocket returns at once and
+    # Windows closes the connection in the background, also when the program is gone; it keeps the id of the program.
+    # Source: closesocket, and Graceful Shutdown, Linger Options, and Socket Closure
+    #   [https://learn.microsoft.com/en-us/windows/win32/api/winsock/nf-winsock-closesocket ;
+    #   https://learn.microsoft.com/en-us/windows/win32/winsock/graceful-shutdown-linger-options-and-socket-closure-2].
+    #   No page says what becomes of the process id, so each state was made on Windows 11 build 26300, on 127.0.0.1,
+    #   by a program that then ended: FinWait1, FinWait2, Closing and LastAck stayed with the id of the ended program,
+    #   FinWait2 for about two minutes. A TimeWait connection has the process id 0 there.
+    # Decision: these states are left out, and DeleteTCB, a connection being deleted, with them [INFERENCE: its
+    #   description in MIB_TCPROW_OWNER_PID; it could not be made]. CloseWait stays in: there the other side has closed
+    #   and Windows waits for this program, and when the program ended the connection was gone within a second. So were
+    #   Established, Listen, SynSent and UDP.
+    # Not covered: a process that is hidden and holds nothing but closing connections; and a socket that a child process
+    #   inherited stays open, in any state, with the id of the ended parent, so it is still reported. Seen on the same PC;
+    #   Windows does not say who holds such a socket.
+    $closing = @('FinWait1', 'FinWait2', 'Closing', 'LastAck', 'TimeWait', 'DeleteTCB')
+    $m = (New-PlMap)
+    foreach ($c in @(Get-NetTCPConnection -ErrorAction Stop)) { if ($closing -notcontains [string]$c.State) { $m[[string]$c.OwningProcess] = ('TCP {0}:{1}' -f $c.LocalAddress, $c.LocalPort) } }
+    foreach ($c in @(Get-NetUDPEndpoint -ErrorAction Stop)) { $m[[string]$c.OwningProcess] = ('UDP {0}:{1}' -f $c.LocalAddress, $c.LocalPort) }
+    return $m
+}
+
 function Get-PlHideRootkit {
     <#
     .SYNOPSIS
@@ -28361,16 +28393,12 @@ function Get-PlHideRootkit {
         [void](Complete-PlInvItem $it)
         $it
     }
-    $owners = (New-PlMap)
-    foreach ($c in @(Get-NetTCPConnection -ErrorAction Stop)) { if ([string]$c.State -ne 'TimeWait') { $owners[[string]$c.OwningProcess] = ('TCP {0}:{1}' -f $c.LocalAddress, $c.LocalPort) } }
-    foreach ($c in @(Get-NetUDPEndpoint -ErrorAction Stop)) { $owners[[string]$c.OwningProcess] = ('UDP {0}:{1}' -f $c.LocalAddress, $c.LocalPort) }
+    $owners = Get-PlConnectionOwner
     $odd = @(Get-PlPidOrder $owners.Keys | Where-Object { @('0', '4') -notcontains $_ -and -not ($w1.ContainsKey($_) -or $w2.ContainsKey($_) -or $g1.ContainsKey($_) -or $g2.ContainsKey($_)) })
     if ($odd.Count -gt 0) {
         $g3 = Get-PlProcessIdSet -Source 'Process'
         $w3 = Get-PlProcessIdSet -Source 'Wmi'
-        $again = (New-PlMap)
-        foreach ($c in @(Get-NetTCPConnection -ErrorAction Stop)) { if ([string]$c.State -ne 'TimeWait') { $again[[string]$c.OwningProcess] = $true } }
-        foreach ($c in @(Get-NetUDPEndpoint -ErrorAction Stop)) { $again[[string]$c.OwningProcess] = $true }
+        $again = Get-PlConnectionOwner
         foreach ($procId in $odd) {
             if (-not $again.ContainsKey($procId) -or $g3.ContainsKey($procId) -or $w3.ContainsKey($procId)) { continue }
             $it = New-PlInvItem -Kind 'Rootkit' -Name ('Network connection of PID {0}' -f $procId) -Location $owners[$procId]

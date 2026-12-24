@@ -4,6 +4,51 @@ Scope: every feature of Palisade 1.0 (then called Bulwark) and every combination
 
 Tags follow the project convention: [VERIFIED: source], [INFERENCE: basis], [ASSUMPTION: basis], [SPECULATION].
 
+## 1.35.1: a connection Windows is still closing is no hidden process
+
+Asked for: an end to a false alarm of `PERS-ROOTKIT` that 1.35.0 named as a known issue, and a GitHub job kept away from its time limit.
+
+### What changed
+
+- R-565 (false alarm, since 1.15.0, `PERS-ROOTKIT`). The rootkit cross-checks report a TCP connection whose process neither WMI nor PowerShell lists, High. A program that closed its connection and ended was reported that way: `closesocket` returns at once, Windows closes the connection in the background, and the connection keeps the id of the ended program until the other side has closed too or Windows gives up. [VERIFIED: Microsoft Learn, closesocket, and Graceful Shutdown, Linger Options, and Socket Closure, for the closing in the background; no page says what becomes of the process id, so that was tried, see below] Only `TimeWait` was left out, which has the process id 0 anyway.
+  - `Get-PlConnectionOwner` reads the owners now, for the first and the second read alike, and leaves out `FinWait1`, `FinWait2`, `Closing`, `LastAck`, `TimeWait` and `DeleteTCB`.
+- R-566 (tests on GitHub). "Standard user (powershell, windows-11-arm)" ran fourteen suites and a scan in one job and took 63 to 73 of its 75 minutes in the runs of 1.34.0 and 1.35.0. It is three jobs now, for each machine and PowerShell: `Palisade` (30 minutes of the 73), `Watched` (27), and the scan with every other suite. A new suite falls into the last one by itself. `tools/ci_windows.ps1` takes `-Suite` and `-Except` for it. The limit stays.
+
+### What was tried
+
+On Windows 11 Enterprise 26H2, build 26300, over 127.0.0.1. A program (Windows PowerShell 5.1) made each connection and ended; `Get-NetTCPConnection` and `Get-NetUDPEndpoint` were read 1, 10 and 30 seconds later, with both process lists.
+
+| How the program ended | What was left with its process id |
+|---|---|
+| It closed the connection, or shut down its sending side; the other side stayed | `FinWait2`, gone between 95 and 120 seconds later |
+| The same with data the other side did not take | `FinWait1` |
+| The same, and the other side then closed its sending side | `Closing` |
+| The other side had closed its sending side first, with data not taken | `LastAck` |
+| It ended or was killed without closing (`Established`), or the other side had closed first (`CloseWait`) | nothing |
+| `Listen`, `SynSent`, UDP | nothing |
+| `Listen`, `Established`, `CloseWait`, UDP, and a child process had inherited the socket | the same state, for as long as the child ran |
+
+### Decided
+
+- **`CloseWait` is still reported.** There the other side has closed and Windows waits for this program. When the program ends, Windows closes its socket and the connection is gone, so a `CloseWait` connection has somebody who holds it.
+- **`DeleteTCB` is left out without a test.** [INFERENCE: MIB_TCPROW_OWNER_PID describes it as a connection being deleted; it could not be made on the test PC]
+- **An inherited socket is still reported** (known limitation). It is open and somebody holds it, but Windows names the ended program and not the holder. Leaving such connections out would leave out what a hidden process holds too: the two look the same.
+- **What is lost:** a hidden process that holds nothing but closing connections is not found by them any more. One that listens, is connected or uses UDP is.
+
+### Checked
+
+On the Windows 11 test PC (Windows 11 Enterprise 26H2, build 26300.10251, x64, a VM), elevated, in Windows PowerShell 5.1 and PowerShell 7.7.1.
+
+- The false alarm, live: a program closed its connection and ended while the other side stayed. 1.35.0 reports the process id as High, in both PowerShells; 1.35.1 reports nothing.
+- What has to stay, live: a program that listened, one that held a connection and one with a UDP endpoint were taken out of both process lists, as a rootkit would do. 1.35.1 reports each of the three as High, in both PowerShells.
+- Twelve new Pester tests in `tests/Hiding.Tests.ps1`: six closing states, each also as the state of the second read; `Established`, `Listen`, `CloseWait` and `SynSent` beside a closing connection of the same process; UDP; and the names of the states against those of `Get-NetTCPConnection`. Nine of them fail with the code of 1.35.0.
+- `tools/build.py`: exit 0, 664 checks, 837 functions and 0 findings from every check and harness. The two builds have the same syntax tree (848,169 nodes). `tests/combo_harness.py`: 0 problems.
+- The fifteen Pester suites: 8,230 passed, 0 failed, 10 skipped in Windows PowerShell 5.1, and 8,234 passed, 0 failed, 6 skipped in PowerShell 7. That is the 8,228 tests of 1.35.0 and the twelve new ones.
+- Full scans with 1.35.0 and 1.35.1 at the same time, in both PowerShells: the same status, current value and findings for each of the 664 checks. Once more in PowerShell 7 while three programs that had ended left connections in `FinWait2`: `PERS-ROOTKIT` is Fail with three findings in 1.35.0 and Pass in 1.35.1, and nothing else differs.
+- On GitHub, on Windows Server 2025 (x64) and Windows 11 (ARM64), in Windows PowerShell 5.1 and PowerShell 7.6.11: 8,240 tests elevated and 5,465 as the standard user in each, none failed. 5,465 is the sum over the three parts of R-566, and the 5,453 of 1.35.0 with the twelve new ones, so the split leaves none out. The slowest of the parts took 22 minutes. All eight scans, elevated and as the standard user, answer as before the change.
+
+**Not done:** Windows 10; the states over a real network, where the other side is another PC; and a scan as a standard user on the test PC, which the workflow on GitHub covers.
+
 ## 1.35.0: everything taken for wrong until a source or a test proves it
 
 Asked for: a second pass over the whole of Palisade after 1.34.0, on the Windows 11 test PC, that takes everything for wrong, supports each statement with a source or a proof, and writes findings, sources and decisions beside the code. Windows 10 was read about and not run.
