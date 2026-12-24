@@ -281,7 +281,7 @@
     Show the version, the build, the SHA-256 of the file and where the journal and the reports are kept.
 
 .NOTES
-    Version : 1.35.0
+    Version : 1.35.1
     Copyright (c) 2026 TRUValue Information Security
     License : MIT License
     Website : https://truv.is
@@ -404,7 +404,7 @@ if ($PSVersionTable.PSEdition -ne 'Core' -and $env:PSModulePath) {
     $plModulePath = Get-PlDesktopModulePath -Path $env:PSModulePath -ShellHome $PSHOME
     if ($plModulePath -ne $env:PSModulePath) { $script:PlModulePathWas = $env:PSModulePath; $env:PSModulePath = $plModulePath }
 }
-$script:PlVersion = '1.35.0'
+$script:PlVersion = '1.35.1'
 $script:PlToolName = 'Palisade'
 $script:PlCompany = 'TRUValue Information Security'
 $script:PlCopyrightYear = '2026'
@@ -20375,6 +20375,13 @@ function Get-PlPidOrder {
     param($Keys)
     return @(@($Keys) | Sort-Object -Property @{ Expression = { $n = [long]-1; [void][long]::TryParse([string]$_, [ref]$n); $n } }, @{ Expression = { [string]$_ } })
 }
+function Get-PlConnectionOwner {
+    $closing = @('FinWait1', 'FinWait2', 'Closing', 'LastAck', 'TimeWait', 'DeleteTCB')
+    $m = (New-PlMap)
+    foreach ($c in @(Get-NetTCPConnection -ErrorAction Stop)) { if ($closing -notcontains [string]$c.State) { $m[[string]$c.OwningProcess] = ('TCP {0}:{1}' -f $c.LocalAddress, $c.LocalPort) } }
+    foreach ($c in @(Get-NetUDPEndpoint -ErrorAction Stop)) { $m[[string]$c.OwningProcess] = ('UDP {0}:{1}' -f $c.LocalAddress, $c.LocalPort) }
+    return $m
+}
 function Get-PlHideRootkit {
     $cfg = 'HKLM\SOFTWARE\$77config'
     if (Test-PlRegKey -Path $cfg) {
@@ -20427,16 +20434,12 @@ function Get-PlHideRootkit {
         [void](Complete-PlInvItem $it)
         $it
     }
-    $owners = (New-PlMap)
-    foreach ($c in @(Get-NetTCPConnection -ErrorAction Stop)) { if ([string]$c.State -ne 'TimeWait') { $owners[[string]$c.OwningProcess] = ('TCP {0}:{1}' -f $c.LocalAddress, $c.LocalPort) } }
-    foreach ($c in @(Get-NetUDPEndpoint -ErrorAction Stop)) { $owners[[string]$c.OwningProcess] = ('UDP {0}:{1}' -f $c.LocalAddress, $c.LocalPort) }
+    $owners = Get-PlConnectionOwner
     $odd = @(Get-PlPidOrder $owners.Keys | Where-Object { @('0', '4') -notcontains $_ -and -not ($w1.ContainsKey($_) -or $w2.ContainsKey($_) -or $g1.ContainsKey($_) -or $g2.ContainsKey($_)) })
     if ($odd.Count -gt 0) {
         $g3 = Get-PlProcessIdSet -Source 'Process'
         $w3 = Get-PlProcessIdSet -Source 'Wmi'
-        $again = (New-PlMap)
-        foreach ($c in @(Get-NetTCPConnection -ErrorAction Stop)) { if ([string]$c.State -ne 'TimeWait') { $again[[string]$c.OwningProcess] = $true } }
-        foreach ($c in @(Get-NetUDPEndpoint -ErrorAction Stop)) { $again[[string]$c.OwningProcess] = $true }
+        $again = Get-PlConnectionOwner
         foreach ($procId in $odd) {
             if (-not $again.ContainsKey($procId) -or $g3.ContainsKey($procId) -or $w3.ContainsKey($procId)) { continue }
             $it = New-PlInvItem -Kind 'Rootkit' -Name ('Network connection of PID {0}' -f $procId) -Location $owners[$procId]

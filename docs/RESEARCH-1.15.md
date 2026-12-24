@@ -107,7 +107,7 @@ A user-mode rootkit hides by changing what the programs it has entered see. What
 
 - The configuration key of r77, HKLM\SOFTWARE\$77config, Critical; when the key opens by name but is missing from the list of HKLM\SOFTWARE, the detail says the rootkit is active. [VERIFIED: the r77 project page, https://github.com/bytecode77/r77-rootkit: the $77 prefix hides files, processes and keys, and its configuration lives in that key]
 - The process lists of WMI and of this PowerShell, each read twice: a process that one sees both times and the other misses both times, High.
-- The owners of TCP connections and UDP endpoints: a process that no list shows, read again to rule out one that just started, High.
+- The owners of TCP connections and UDP endpoints: a process that no list shows, read again to rule out one that just started, High. Since 1.35.1 without the connections Windows is still closing, which keep the id of a program that has ended (R-565 in docs/REVIEW.md).
 - The options the running kernel started with (SystemStartOptions): TESTSIGNING or the integrity checks off, High; kernel debugging, Medium. [VERIFIED: Microsoft Learn, the TESTSIGNING boot option: "By default, Windows doesn't load test-signed kernel-mode drivers."]
 - A driver that runs and whose file is not on disk, Medium (in the Drivers part; Process Explorer and some other tools do this too).
 

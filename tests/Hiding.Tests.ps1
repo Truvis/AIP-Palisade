@@ -197,6 +197,57 @@ Describe 'Hiding places: what each part judges (1.15.0)' {
         $items.Count | Should -Be 1
         $items[0].Location | Should -Be 'TCP 0.0.0.0:4444'
     }
+    It 'does not report a connection Windows is still closing for a program that has ended: <_>' -ForEach @('FinWait1', 'FinWait2', 'Closing', 'LastAck', 'TimeWait', 'DeleteTCB') {
+        # 1.35.1, R-565: such a connection keeps the id of the ended program until the other side is done.
+        $script:TcpState = $_; $script:TcpReads = 0
+        Mock Test-PlRegKey { $false }
+        Mock Get-PlRegValue { '' } -ParameterFilter { $Name -eq 'SystemStartOptions' }
+        Mock Get-PlProcessIdSet { $m = New-PlMap; $m['100'] = 'svchost.exe'; $m }
+        Mock Get-NetTCPConnection { [pscustomobject]@{ State = $script:TcpState; OwningProcess = 4242; LocalAddress = '10.0.0.2'; LocalPort = 50001 } }
+        Mock Get-NetUDPEndpoint { return }
+        @(Get-PlHideRootkit).Count | Should -Be 0
+        # The second read leaves the same states out: the program was there in the first read and ended before it.
+        Mock Get-NetTCPConnection {
+            $script:TcpReads++
+            [pscustomobject]@{ State = $(if ($script:TcpReads -eq 1) { 'Established' } else { $script:TcpState }); OwningProcess = 4242; LocalAddress = '10.0.0.2'; LocalPort = 50001 }
+        }
+        @(Get-PlHideRootkit).Count | Should -Be 0
+        $script:TcpReads | Should -Be 2
+    }
+    It 'still reports a connection that a process no list shows holds: <_>' -ForEach @('Established', 'Listen', 'CloseWait', 'SynSent') {
+        $script:TcpState = $_
+        Mock Test-PlRegKey { $false }
+        Mock Get-PlRegValue { '' } -ParameterFilter { $Name -eq 'SystemStartOptions' }
+        Mock Get-PlProcessIdSet { $m = New-PlMap; $m['100'] = 'svchost.exe'; $m }
+        # A closing connection of the same process comes last and neither hides the open one nor takes its place.
+        Mock Get-NetTCPConnection {
+            [pscustomobject]@{ State = $script:TcpState; OwningProcess = 4242; LocalAddress = '10.0.0.2'; LocalPort = 50001 }
+            [pscustomobject]@{ State = 'FinWait2'; OwningProcess = 4242; LocalAddress = '10.0.0.2'; LocalPort = 50002 }
+        }
+        Mock Get-NetUDPEndpoint { return }
+        $items = @(Get-PlHideRootkit)
+        $items.Count | Should -Be 1
+        $items[0].Severity | Should -Be 'High'
+        $items[0].FindingText | Should -Be 'PERS-ROOTKIT'
+        $items[0].Location | Should -Be 'TCP 10.0.0.2:50001'
+    }
+    It 'still reports a UDP endpoint that a process no list shows holds' {
+        Mock Test-PlRegKey { $false }
+        Mock Get-PlRegValue { '' } -ParameterFilter { $Name -eq 'SystemStartOptions' }
+        Mock Get-PlProcessIdSet { $m = New-PlMap; $m['100'] = 'svchost.exe'; $m }
+        Mock Get-NetTCPConnection { return }
+        Mock Get-NetUDPEndpoint { [pscustomobject]@{ OwningProcess = 4242; LocalAddress = '0.0.0.0'; LocalPort = 5353 } }
+        $items = @(Get-PlHideRootkit)
+        $items.Count | Should -Be 1
+        $items[0].Severity | Should -Be 'High'
+        $items[0].Location | Should -Be 'UDP 0.0.0.0:5353'
+    }
+    It 'names a state of a connection as Get-NetTCPConnection does' -Skip:(-not $script:OnWindows) {
+        # A name spelled another way would leave nothing out, and no other test would show it.
+        Import-Module NetTCPIP
+        $known = [Enum]::GetNames([Microsoft.PowerShell.Cmdletization.GeneratedTypes.NetTCPConnection.State])
+        foreach ($s in @('FinWait1', 'FinWait2', 'Closing', 'LastAck', 'TimeWait', 'DeleteTCB', 'Established', 'Listen', 'CloseWait', 'SynSent')) { $known | Should -Contain $s }
+    }
     It 'names the Sigma rule and its authors on each pipe it flags, and leaves stock pipe names alone' {
         $stock = @('InitShutdown', 'lsass', 'ntsvcs', 'scerpc', 'wkssvc', 'spoolss', 'srvsvc', 'epmapper', 'LSM_API_service', 'eventlog', 'atsvc',
             'Winsock2\CatalogChangeListener-3a0-0', 'mojo.5688.1234.123456789012345678', 'PIPE_EVENTROOT\CIMV2SCM EVENT PROVIDER', 'GoogleCrashServices\S-1-5-18',

@@ -19,7 +19,8 @@
                another Program Files, and the uninstaller: alone, while a file of the install is open, and while a
                program runs in its folder.
       Suites   every Pester suite but Combinations, which asks nothing of Windows. Only with -StandardUser: the jobs
-               of the workflow run them all as an administrator.
+               of the workflow run them all as an administrator. -Suite and -Except take a part of them, so the
+               parts can run at the same time (1.35.1).
 .PARAMETER Part
     Scan, Links, Report, Install or Suites.
 .PARAMETER Now
@@ -34,6 +35,10 @@
     the scan meets keys and files this user may not read.
 .PARAMETER UserShell
     With -StandardUser, the PowerShell to run the part in, powershell or pwsh.
+.PARAMETER Suite
+    With -Part Suites, only these suites, as tools/vm_pester.ps1 takes them.
+.PARAMETER Except
+    With -Part Suites, every suite but these and Combinations.
 #>
 param(
     [Parameter(Mandatory = $true)][ValidateSet('Scan', 'Links', 'Report', 'Install', 'Suites')][string]$Part,
@@ -41,9 +46,13 @@ param(
     [string]$Before = '',
     [Parameter(Mandatory = $true)][string]$Work,
     [switch]$StandardUser,
-    [ValidateSet('powershell', 'pwsh')][string]$UserShell = 'powershell'
+    [ValidateSet('powershell', 'pwsh')][string]$UserShell = 'powershell',
+    [string]$Suite = '',
+    [string]$Except = ''
 )
 $ErrorActionPreference = 'Stop'
+if (($Suite -or $Except) -and $Part -ne 'Suites') { throw '-Suite and -Except go with -Part Suites.' }
+if ($Suite -and $Except) { throw 'Give -Suite or -Except, not both.' }
 if ($StandardUser -ne ($Part -eq 'Suites') -and $Part -ne 'Scan') { throw '-Part Suites goes with -StandardUser, and -StandardUser with Scan or Suites.' }
 # Started by this script as the standard user: the variables of the administrator who started it may have come along.
 $script:IsAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
@@ -209,7 +218,8 @@ function Test-Scan {
 }
 
 function Test-Suites {
-    $r = Invoke-Script -File (Join-Path $PSScriptRoot 'vm_pester.ps1') -Arguments @('-Repo', ('"' + (Split-Path -Parent $PSScriptRoot) + '"'), '-Out', ('"' + (Join-Path $Work 'pester.txt') + '"'), '-Except', 'Combinations')
+    $which = if ($Suite) { @('-Suite', $Suite) } else { @('-Except', ((@('Combinations') + @($Except -split ',' | Where-Object { $_ })) -join ',')) }
+    $r = Invoke-Script -File (Join-Path $PSScriptRoot 'vm_pester.ps1') -Arguments (@('-Repo', ('"' + (Split-Path -Parent $PSScriptRoot) + '"'), '-Out', ('"' + (Join-Path $Work 'pester.txt') + '"')) + $which)
     Test-That 'the suites pass' ($r.Code -eq 0) ('exit code ' + $r.Code)
 }
 
@@ -236,6 +246,8 @@ function Start-AsStandardUser {
     if ($LASTEXITCODE -ne 0) { throw ('icacls ended with ' + $LASTEXITCODE) }
     $list = '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "{0}\tools\ci_windows.ps1" -Part {1} -StandardUser -Work "{2}"' -f $repo, $Part, $Work
     if ($Part -eq 'Scan') { $list += ' -Before "{0}\before" -Now "{0}\now"' -f $Work }
+    if ($Suite) { $list += ' -Suite "{0}"' -f $Suite }
+    if ($Except) { $list += ' -Except "{0}"' -f $Except }
     $out = Join-Path $Work 'user.out.txt'; $err = Join-Path $Work 'user.err.txt'
     $p = Start-Process -FilePath (Get-Command -Name $UserShell -CommandType Application | Select-Object -First 1).Source -ArgumentList $list -WorkingDirectory $Work -PassThru -LoadUserProfile -RedirectStandardOutput $out -RedirectStandardError $err -Credential $user.Credential
     $null = $p.Handle

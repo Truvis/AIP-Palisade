@@ -105,7 +105,7 @@ jobs:
         run: ${{ matrix.shell }} -NoProfile -ExecutionPolicy Bypass -File tools\ci_windows.ps1 -Part Install -Before "%RUNNER_TEMP%\before" -Now "%RUNNER_TEMP%\now" -Work "%RUNNER_TEMP%\install"
 
   user:
-    name: Standard user (${{ matrix.shell }}, ${{ matrix.os }})
+    name: Standard user ${{ matrix.suites.name }} (${{ matrix.shell }}, ${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 75
     strategy:
@@ -113,6 +113,13 @@ jobs:
       matrix:
         os: [windows-2025, windows-11-arm]
         shell: [powershell, pwsh]
+        # One job ran them all until 1.35.0 and took up to 73 of its 75 minutes in Windows PowerShell on ARM64: 30 for
+        # Palisade, 27 for Watched, 11 for the others and the rest for the scan (run 51579213409; 1.35.1, R-566).
+        suites:
+          - { name: Palisade, args: '-Suite Palisade' }
+          - { name: Watched, args: '-Suite Watched' }
+          # Every other suite, so a new one is run without a change here; and the scan, once for each PowerShell.
+          - { name: scan and others, args: '-Except Palisade,Watched', scan: true }
     env:
       BASE: ${{ github.event.pull_request.base.sha || github.event.before || 'main' }}
     steps:
@@ -120,14 +127,18 @@ jobs:
         with:
           persist-credentials: false
       - name: Fetch the version to compare with
+        if: ${{ matrix.suites.scan }}
         run: git fetch --depth=1 origin "%BASE%"
       - name: Package that version
+        if: ${{ matrix.suites.scan }}
         run: python tools\make_package.py --out "%RUNNER_TEMP%\before" --ref FETCH_HEAD
       - name: Package this version
+        if: ${{ matrix.suites.scan }}
         run: python tools\make_package.py --out "%RUNNER_TEMP%\now"
       # The script makes the user, and starts itself again as that user in the PowerShell named here.
       - name: Scan with both, and compare the answers
+        if: ${{ matrix.suites.scan }}
         run: powershell -NoProfile -ExecutionPolicy Bypass -File tools\ci_windows.ps1 -Part Scan -StandardUser -UserShell ${{ matrix.shell }} -Before "%RUNNER_TEMP%\before" -Now "%RUNNER_TEMP%\now" -Work "%SystemDrive%\standard-scan"
       - name: Run the suites
         if: ${{ !cancelled() }}
-        run: powershell -NoProfile -ExecutionPolicy Bypass -File tools\ci_windows.ps1 -Part Suites -StandardUser -UserShell ${{ matrix.shell }} -Work "%SystemDrive%\standard-suites"
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File tools\ci_windows.ps1 -Part Suites ${{ matrix.suites.args }} -StandardUser -UserShell ${{ matrix.shell }} -Work "%SystemDrive%\standard-suites"
