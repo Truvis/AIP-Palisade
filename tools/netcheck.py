@@ -273,6 +273,7 @@ class File:
         self.text = text
         self.src = text.encode('ascii', 'replace')
         self.tree = compact._parse(text)
+        self.variables = {}                                # where a function starts -> its typed_variables
 
     def add(self, node, rule, msg):
         FINDINGS.append((self.path, node.start_point[0] + 1, rule, msg))
@@ -335,7 +336,6 @@ class File:
         return ''
 
     def run(self):
-        cache = {}
         for n in walk(self.tree.root_node):
             if n.type == 'type_literal':
                 raw = txt(self.src, n)
@@ -394,12 +394,20 @@ class File:
                         self.add(n, 'N2', '%s::%s: %s %s' % (txt(self.src, target), name, full, why))
                     continue
                 fn = self.function_of(n)
-                key = id(fn)
-                if key not in cache:
-                    cache[key] = self.typed_variables(fn)
-                rtype = self.receiver_type(target, cache[key])
+                # Finding (after 1.35.1, R-567; since 1.10.0 or before): the key was id(fn), and the same files gave 0 findings in one
+                # run and "no type in the tables has a method AddScript" in another, on a line nobody had touched.
+                # Source: tree-sitter makes a new Python object each time a node is asked for, and Python gives the id of an
+                # object that is gone to a later one (https://docs.python.org/3/library/functions.html#id). So one function had
+                # many keys, and now and then a function was judged with the variables of another: 13 to 22 times in a run.
+                # Decision: the key is where the function starts in the file. No two functions start at the same place, and
+                # it is the same in every run. None stands for code outside every function.
+                key = fn.start_byte if fn is not None else None
+                if key not in self.variables:
+                    self.variables[key] = self.typed_variables(fn)
+                typed = self.variables[key]
+                rtype = self.receiver_type(target, typed)
                 root = re.match(r'^\$(?:script:|global:)?(\w+)', txt(self.src, target).strip())
-                if rtype == '?' or (root and (root.group(1).lower() in PS_ROOTS or cache[key].get(root.group(1).lower()) == '?')):
+                if rtype == '?' or (root and (root.group(1).lower() in PS_ROOTS or typed.get(root.group(1).lower()) == '?')):
                     STATS['outside'] = STATS.get('outside', 0) + 1
                     continue
                 if rtype:
@@ -428,6 +436,14 @@ SEEDS = [
     ('N4', 'a method name no type has', "function T { param($x) $x.SubString2(1) }", "function T { param($x) $x.Substring(1) }"),
     ('N4', 'an event no type has', "function T { param($b) $b.Add_Clicked({ }) }", "function T { param($b) $b.Add_Click({ 1 }) }"),
 ]
+# Text without a defect, and how many functions it has: the variables are worked out once for each (R-567). A key that is not
+# the same for every use in one function gives the first text two entries, in every run: the node of the first use is still
+# held when that of the second is made, so their ids differ. A key two functions share gives the second text one entry.
+# A mix-up itself is no test: it hangs on what the memory held before, and 300 small functions in a row never showed one.
+FUNCTIONS = [
+    ('one function with two uses', "function T { param([string]$Name) $Name.Trim(); $Name.Length }", 1),
+    ('two functions on one line', "function T { param([string]$x) $x.Trim() } function U { param($x) $x.Push('a') }", 2),
+]
 
 
 def selftest():
@@ -443,12 +459,19 @@ def selftest():
             if not want and FINDINGS:
                 bad += 1
                 print('SELFTEST %s: the clean twin of "%s" is reported: %s' % (rule, what, [(f[2], f[3]) for f in FINDINGS]))
+    for what, text, functions in FUNCTIONS:
+        del FINDINGS[:]
+        seed = File('seed', text)
+        seed.run()
+        if len(seed.variables) != functions or FINDINGS:
+            bad += 1
+            print('SELFTEST variables: %s: worked out for %d function(s) instead of %d (findings: %s)' % (what, len(seed.variables), functions, [(f[2], f[3]) for f in FINDINGS]))
     del FINDINGS[:]
     for k in STATS:
         STATS[k] = 0
     SEEN_TYPES.clear()
     rules = sorted({s[0] for s in SEEDS})
-    print('netcheck selftest: %d seeded defects over %d rules (%s), %s' % (len(SEEDS), len(rules), ', '.join(rules), 'each caught and each clean twin passed' if not bad else '%d FAILED' % bad))
+    print('netcheck selftest: %d seeded defects over %d rules (%s), %s' % (len(SEEDS), len(rules), ', '.join(rules), 'each caught and each clean twin passed; variables worked out once per function' if not bad else '%d FAILED' % bad))
     return bad
 
 
