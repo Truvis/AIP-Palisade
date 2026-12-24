@@ -250,6 +250,7 @@ $script:PlMainXaml = @'
             <TextBlock Text="Status" VerticalAlignment="Center" Margin="0,4,6,4"/>
             <ComboBox x:Name="CmbStatus" AutomationProperties.Name="Status" ToolTip="Show only the checks with this status." Width="110" Margin="0,4,12,4"/>
             <CheckBox x:Name="ChkChanged" ToolTip="Show only the checks whose current value differs from the Windows default." Content="Changed from Windows default" VerticalAlignment="Center" Margin="0,4,12,4"/>
+            <CheckBox x:Name="ChkOtherWin" Visibility="Collapsed" ToolTip="List the checks too whose setting only another version of Windows has. They are N/A on this PC and nothing can be changed there. A search and the status N/A list them in any case." Content="Other Windows versions" VerticalAlignment="Center" Margin="0,4,12,4"/>
           </WrapPanel>
           <WrapPanel Grid.Row="1" Margin="0,0,0,8">
             <Button x:Name="BtnHarden" ToolTip="Plan the recommended value for the selected checks. A review shows before, after and side effects; nothing changes until you approve." AutomationProperties.Name="Harden selected..." Style="{StaticResource Primary}"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE72E;"/><TextBlock Text="Harden selected..." VerticalAlignment="Center"/></StackPanel></Button>
@@ -298,6 +299,7 @@ $script:PlMainXaml = @'
           <WrapPanel Grid.Row="0" Margin="0,-4,0,0">
             <TextBlock Text="Search" VerticalAlignment="Center" Margin="0,4,6,4"/>
             <TextBox x:Name="TxtToggleSearch" AutomationProperties.Name="Search the switches" ToolTip="Finds switches by name, check id, status, severity or current value. Several check ids, separated by commas or spaces, find each of them." Width="180" Margin="0,4,12,4" VerticalContentAlignment="Center"/>
+            <CheckBox x:Name="ChkToggleOther" Visibility="Collapsed" ToolTip="List the switches too whose setting only another version of Windows has. They are N/A on this PC and nothing can be changed there. A search lists them in any case." Content="Other Windows versions" VerticalAlignment="Center" Margin="0,4,12,4"/>
           </WrapPanel>
           <TextBlock Grid.Row="1" Style="{StaticResource Hint}" Margin="0,0,0,12"
             Text="Each box shows the last scan. Tick it for the hardened value; untick it for the Windows default, or to switch the feature back on (Remote Desktop, for example). Review and apply, in the bar at the bottom, shows every ticked change in one before/after review, and the Changes tab can undo each one. A greyed box says why when you point at it; a double-click or Enter opens a row."/>
@@ -1370,7 +1372,10 @@ function Test-PlToggleFilter {
     #>
     param($Item)
     $terms = @(Get-PlUiSearchTerms -Text ([string]$script:Ui.C.TxtToggleSearch.Text))
-    if ($terms.Count -eq 0) { return $true }
+    if ($terms.Count -eq 0) {
+        $other = $script:Ui.OtherIds
+        return ($null -eq $other -or $other.Count -eq 0 -or [bool]$script:Ui.C.ChkToggleOther.IsChecked -or -not $other.ContainsKey([string]$Item.CheckId))
+    }
     return (Test-PlSearchMatch -Text (Get-PlSearchText -Item $Item -Fields $script:PlToggleSearchFields) -Terms $terms)
 }
 
@@ -1395,7 +1400,43 @@ function Test-PlCheckFilter {
     if ($st -eq 'Fail + Warn') { if ($Item.Status -notin @('Fail', 'Warn')) { return $false } }
     elseif ($st -and $st -ne 'All' -and $Item.Status -ne $st) { return $false }
     if ($c.ChkChanged.IsChecked -and $Item.DefaultState -ne 'Changed') { return $false }
+    # Windows 10: a setting only another Windows has is listed when it is asked for (Set-PlOtherWindowsView).
+    $other = $script:Ui.OtherIds
+    if ($null -ne $other -and $other.Count -gt 0 -and $terms.Count -eq 0 -and $st -ne 'N/A' -and -not $c.ChkOtherWin.IsChecked -and $other.ContainsKey([string]$Item.Id)) { return $false }
     return $true
+}
+
+function Set-PlOtherWindowsView {
+    <#
+    .SYNOPSIS
+        On Windows 10, finds the checks whose setting only another version of Windows has, and shows the boxes that
+        list them (1.36.0).
+    .DESCRIPTION
+        66 of the checks are not for Windows 10 22H2, nearly all of them for Windows 11. There they stood between
+        the others, greyed and N/A, and nothing on the PC could change that. The lists leave them out until the box
+        is ticked, a search finds them or the status N/A is chosen. Reports keep every row. On Windows 11 nothing
+        is found, no box is shown, and the lists are what they were.
+    #>
+    $c = $script:Ui.C
+    $ids = (New-PlMap)
+    $sw = 0
+    $build = Get-PlBuildNumber
+    if ($build -gt 0 -and $build -lt $script:PlFirstWindows11) {
+        foreach ($k in @((Get-PlCatalog).checks)) {
+            if ($null -eq $k.applies -or -not (Test-PlOtherWindows -Check $k -Build $build)) { continue }
+            $ids[[string]$k.id] = $true
+            if ([string](Get-PlField $k 'toggle' '')) { $sw++ }
+        }
+    }
+    $script:Ui.OtherIds = $ids
+    if ($ids.Count -gt 0) {
+        $c.ChkOtherWin.Content = ('Other Windows versions ({0})' -f $ids.Count)
+        $c.ChkOtherWin.Visibility = [System.Windows.Visibility]::Visible
+    }
+    if ($sw -gt 0) {
+        $c.ChkToggleOther.Content = ('Other Windows versions ({0})' -f $sw)
+        $c.ChkToggleOther.Visibility = [System.Windows.Visibility]::Visible
+    }
 }
 
 function Test-PlInvFilter {
@@ -2872,6 +2913,7 @@ function Select-PlCheckRow {
         $c.CmbCat.SelectedIndex = 0
         $c.CmbStatus.SelectedIndex = 0
         $c.ChkChanged.IsChecked = $false
+        if ($null -ne $script:Ui.OtherIds -and $script:Ui.OtherIds.ContainsKey([string]$r.Id)) { $c.ChkOtherWin.IsChecked = $true }
         if ($null -ne $script:Ui.CheckSearchTimer) { $script:Ui.CheckSearchTimer.Stop() }
         if ($null -ne $script:Ui.CheckView) { $script:Ui.CheckView.Refresh() }
     }
@@ -4020,6 +4062,11 @@ function Connect-PlUiEvents {
     $c.CmbCat.Add_SelectionChanged({ if ($null -ne $script:Ui.CheckView) { $script:Ui.CheckView.Refresh() } })
     $c.CmbStatus.Add_SelectionChanged({ if ($null -ne $script:Ui.CheckView) { $script:Ui.CheckView.Refresh() } })
     $c.ChkChanged.Add_Click({ if ($null -ne $script:Ui.CheckView) { $script:Ui.CheckView.Refresh() } })
+    # Checked and Unchecked, not Click: a screen reader turns the box without a click.
+    $c.ChkOtherWin.Add_Checked({ if ($null -ne $script:Ui.CheckView) { $script:Ui.CheckView.Refresh() } })
+    $c.ChkOtherWin.Add_Unchecked({ if ($null -ne $script:Ui.CheckView) { $script:Ui.CheckView.Refresh() } })
+    $c.ChkToggleOther.Add_Checked({ if ($null -ne $script:Ui.ToggleView) { $script:Ui.ToggleView.Refresh() } })
+    $c.ChkToggleOther.Add_Unchecked({ if ($null -ne $script:Ui.ToggleView) { $script:Ui.ToggleView.Refresh() } })
     # A few dozen switches: filtered at once, with no timer.
     $c.TxtToggleSearch.Add_TextChanged({
             try {
@@ -4076,10 +4123,11 @@ function New-PlMainWindow {
         WorkerRs = $null; CheckSearchTimer = $null; InvSearchTimer = $null; LogBuffer = (New-Object System.Text.StringBuilder); LogLines = 0
         Drift = @(); DriftView = $null; DriftSummary = ''; DriftSearchTimer = $null; ExtraProfiles = $null
         ItemOpen = $false; ItemChoice = $null; ItemText = ''; MenuRow = $null; MenuMouse = $false; AboutOpen = $false; AboutText = ''; QuickNote = ''; SearchNote = ''; SearchBefore = ''; CloseWhenDone = $false; BoxOpen = 0; FocusBack = ''
-        Ticks = (New-PlOrderedMap)
+        Ticks = (New-PlOrderedMap); OtherIds = (New-PlMap)
         ReportOpen = $false; ReportLast = $null; ReportC = $null; ReportBase = ''
     }
     $c = $script:Ui.C
+    try { Set-PlOtherWindowsView } catch { Write-PlLog ('Could not tell which checks are for another version of Windows: ' + $_.Exception.Message) 'Warn' }
     try { $script:PlAbsentRoutes = Get-PlAbsentRoutes } catch { Write-PlLog ('Could not tell which consoles this edition has: ' + $_.Exception.Message) 'Warn' }
     Set-PlResultsView -Items @()
     $c.CmbCat.ItemsSource = @('All categories') + @(@((Get-PlCatalog).categories) | ForEach-Object { [string]$_.name })

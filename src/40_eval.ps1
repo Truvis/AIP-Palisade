@@ -187,6 +187,72 @@ function Get-PlMissingMpPrefs {
     return $gone
 }
 
+function Test-PlPolicyKnown {
+    <#
+    .SYNOPSIS
+        Tells whether a policy file of this PC (an ADMX file under Windows\PolicyDefinitions) names a value (1.36.0).
+    .DESCRIPTION
+        Monthly updates bring new policies together with their ADMX files, so the file tells whether this Windows
+        has one without a list of revisions. A file that is missing or cannot be read says nothing: the answer is
+        then yes, and the check is judged as before. Kept for the scan.
+    .PARAMETER File
+        Name of the ADMX file.
+    .PARAMETER Name
+        Name of the registry value the policy writes.
+    #>
+    param([string]$File, [string]$Name)
+    try {
+        $text = Get-PlCachedValue -Key ('Admx:' + $File) -Fetch { Read-PlPolicyFile -File $File }
+    }
+    catch {
+        Write-PlLog ('The policy file {0} could not be read: {1}' -f $File, $_.Exception.GetBaseException().Message) 'Info'
+        return $true
+    }
+    if (-not $text) { return $true }
+    return ($text.IndexOf(('"' + $Name + '"'), [StringComparison]::OrdinalIgnoreCase) -ge 0)
+}
+
+function Read-PlPolicyFile {
+    <#
+    .SYNOPSIS
+        Returns the text of an ADMX file of this PC.
+    .PARAMETER File
+        Name of the file under Windows\PolicyDefinitions.
+    #>
+    param([string]$File)
+    return [System.IO.File]::ReadAllText((Join-Path (Join-Path $env:SystemRoot 'PolicyDefinitions') $File))
+}
+
+function Test-PlOtherWindows {
+    <#
+    .SYNOPSIS
+        Tells on Windows 10 whether a check is about a setting that only another version of Windows has (1.36.0).
+    .DESCRIPTION
+        Such a check shows N/A whatever is done on the PC, so the lists of the window leave it out until it is
+        asked for, and -ListToggles does not offer it. A setting that an update of this release brings is not
+        meant: that the update is missing is worth knowing. On Windows 11 the answer is always no.
+    .PARAMETER Check
+        The catalog check.
+    .PARAMETER Build
+        Windows build number; that of this PC when left out.
+    #>
+    param($Check, [int]$Build = 0)
+    if ($Build -eq 0) { $Build = Get-PlBuildNumber }
+    if ($Build -eq 0 -or $Build -ge $script:PlFirstWindows11) { return $false }
+    $applies = Get-PlField $Check 'applies'
+    if ($null -eq $applies) { return $false }
+    $r = Get-PlFieldMap $applies
+    if ($null -ne $r['win10']) { $r = Get-PlFieldMap $r['win10'] }
+    if ($null -ne $r['minBuild'] -and $Build -lt [int]$r['minBuild']) { return $true }
+    if ($null -ne $r['maxBuild'] -and $Build -gt [int]$r['maxBuild']) { return $true }
+    if ($null -ne $r['minUpdate']) {
+        $has = @(Get-PlList (Get-PlField $r['minUpdate'] 'builds') | ForEach-Object { [int](Get-PlField $_ 'build' 0) })
+        if ($has -notcontains $Build -and $Build -lt ($has | Measure-Object -Maximum).Maximum) { return $true }
+    }
+    $pf = $r['policy']
+    return ($null -ne $pf -and -not (Test-PlPolicyKnown -File ([string](Get-PlField $pf 'file')) -Name ([string](Get-PlField $pf 'name'))))
+}
+
 function Test-PlApplies {
     <#
     .SYNOPSIS
@@ -201,10 +267,15 @@ function Test-PlApplies {
     # Every condition read at once (Get-PlFieldMap): a missing one reads as $null.
     $a = Get-PlFieldMap $applies
     $os = Get-PlOsInfo
+    # A setting can come to Windows 10 with another update than to Windows 11, or not at all, while the check names the
+    # release of Windows 11 it was made for. Its win10 entry then stands for the conditions on the release (minBuild,
+    # maxBuild, minUpdate, why) on every build before Windows 11, which never reads it (1.36.0).
+    $r = $a
+    if ($null -ne $a['win10'] -and $os.Build -lt $script:PlFirstWindows11) { $r = Get-PlFieldMap $a['win10'] }
     # What this release or edition does instead, said after the reason (WMIC is part of Windows 10, for example).
-    $why = [string]$a['why']
+    $why = [string]$r['why']
     if ($why) { $why = ' ' + $why }
-    $min = $a['minBuild']
+    $min = $r['minBuild']
     if ($null -ne $min -and $os.Build -lt [int]$min) {
         # Named as the release people know, with the build this PC runs: "Requires build 22621" alone says little.
         $rel = Get-PlReleaseInfo -Build ([int]$min)
@@ -213,24 +284,28 @@ function Test-PlApplies {
         return @{ Applies = $false; Reason = ('Requires {0} or later; this PC runs build {1}.{2}' -f $what, $os.Build, $why) }
     }
     # minUbr: the setting came with a cumulative update of the release minBuild names; later builds have it.
-    $mu = $a['minUbr']
+    $mu = $r['minUbr']
     if ($null -ne $mu -and $null -ne $min -and $os.Build -eq [int]$min -and [int]$os.Ubr -lt [int]$mu) {
         $rel = Get-PlReleaseInfo -Build ([int]$min)
         $what = ''
         if ($null -ne $rel) { $what = ', an update of ' + [string]$rel.Name }
         return @{ Applies = $false; Reason = ('Requires build {0}.{1} or later{2}; this PC runs build {0}.{3}.{4}' -f $min, $mu, $what, $os.Ubr, $why) }
     }
-    $max = $a['maxBuild']
+    $max = $r['maxBuild']
     if ($null -ne $max -and $os.Build -gt [int]$max) {
         $rel = Get-PlReleaseInfo -Build ([int]$max)
         $what = 'build ' + [string]$max
         if ($null -ne $rel) { $what = ('{0} (build {1})' -f [string]$rel.Name, $max) }
         return @{ Applies = $false; Reason = ('Applies up to {0}; this PC runs build {1}.{2}' -f $what, $os.Build, $why) }
     }
-    $mu = $a['minUpdate']
+    $mu = $r['minUpdate']
     if ($null -ne $mu) {
         $u = Test-PlMinUpdate -Condition $mu -Build ([int]$os.Build) -Ubr ([int]$os.Ubr)
         if (-not $u.Ok) { return @{ Applies = $false; Reason = ([string]$u.Reason + '.' + $why) } }
+    }
+    $pf = $r['policy']
+    if ($null -ne $pf -and -not (Test-PlPolicyKnown -File ([string](Get-PlField $pf 'file')) -Name ([string](Get-PlField $pf 'name')))) {
+        return @{ Applies = $false; Reason = ('Windows 10 on this PC does not have this policy: {0} is not in its policy file {1}. The check applies once a Windows update brings it.{2}' -f (Get-PlField $pf 'name'), (Get-PlField $pf 'file'), $why) }
     }
     $fams = @(Get-PlList $a['families'])
     if ($fams.Count -gt 0 -and $fams -notcontains $os.Family) { return @{ Applies = $false; Reason = ('Applies to ' + ($fams -join '/') + ' editions only; this PC runs ' + [string]$os.EditionId + '.' + $why) } }
@@ -861,9 +936,10 @@ function Get-PlEsuEvidence {
           Updates, the evidence a passing result needs;
         - an activated ESU license (SoftwareLicensingProduct; the commercial MAK keys are named ESU-Year1 to
           ESU-Year3, those of the LTSC editions "Win10 2016 LTSB ESU Year1", and each year has its own end);
-        - what Windows keeps about consumer ESU for the signed-in user (ConsumerESU\ESUEligibility: 2 eligible,
+        - what Windows keeps about consumer ESU for the people signed in (ConsumerESU\ESUEligibility: 2 eligible,
           3 enrolled for the device, 5 enrolled with a Microsoft account; these meanings come from public analyses,
-          not from Microsoft) and Windows 365 eligibility.
+          not from Microsoft) and Windows 365 eligibility. It is kept per person, so it is read for everybody signed
+          in: as SYSTEM, only the hive of SYSTEM was read before 1.36.0, which nobody enrolls.
         Returns Updates, Enrolled and Eligible (booleans), End (the last day the coverage found lasts, or $null)
         and Notes (sentences for the detail).
     .PARAMETER Release
@@ -914,20 +990,25 @@ function Get-PlEsuEvidence {
     }
     catch { $notes.Add('The ESU licenses could not be read: ' + $_.Exception.Message) }
     if (-not $Ltsc) {
-        $ce = Get-PlRegValue -Path 'HKCU\Software\Microsoft\Windows NT\CurrentVersion\Windows\ConsumerESU' -Name 'ESUEligibility'
+        $key = '\Software\Microsoft\Windows NT\CurrentVersion\Windows\ConsumerESU'
         $cEnd = [string]$Release['EsuConsumerEnd']
-        if ($null -ne $ce) {
+        $people = @(@{ Hive = 'HKCU'; Who = '' }) + @(Get-PlOtherUserSids | ForEach-Object { @{ Hive = 'HKU\' + [string]$_; Who = [string]$_ } })
+        foreach ($p in $people) {
+            $ce = Get-PlRegValue -Path ($p.Hive + $key) -Name 'ESUEligibility'
+            if ($null -eq $ce) { continue }
             $v = [int]$ce
+            $who = ''
+            if ($p.Who) { $who = ' for ' + (Get-PlSidAccountName -Sid $p.Who) }
             if ($v -eq 3 -or $v -eq 5) {
                 $res.Enrolled = $true
                 if ($cEnd) { $ends.Add([datetime]::ParseExact($cEnd, 'yyyy-MM-dd', $inv)) }
-                $notes.Add(('Consumer ESU: enrolled (ESUEligibility {0}); consumer ESU covers updates until {1}.' -f $v, $cEnd))
+                $notes.Add(('Consumer ESU{0}: enrolled (ESUEligibility {1}); consumer ESU covers updates until {2}.' -f $who, $v, $cEnd))
             }
             elseif ($v -eq 2) {
                 $res.Eligible = $true
-                $notes.Add('Consumer ESU: eligible but not enrolled (ESUEligibility 2). Enroll in Settings > Update & Security > Windows Update.')
+                $notes.Add(('Consumer ESU{0}: eligible but not enrolled (ESUEligibility 2). Enroll in Settings > Update & Security > Windows Update.' -f $who))
             }
-            else { $notes.Add(('Consumer ESU state for the signed-in user: ESUEligibility {0}.' -f $v)) }
+            else { $notes.Add(('Consumer ESU state{0}: ESUEligibility {1}.' -f $(if ($who) { $who } else { ' for the signed-in user' }), $v)) }
         }
         $w365 = Get-PlRegValue -Path 'HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\SoftwareProtectionPlatform\ESU' -Name 'Win10CommercialW365ESUEligible'
         if ($null -ne $w365 -and [int]$w365 -eq 1) {

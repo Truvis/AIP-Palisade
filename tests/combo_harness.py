@@ -787,6 +787,9 @@ def applies(check, os):
     a = check.get('applies')
     if not a:
         return True
+    # On Windows 10 the win10 entry stands for the conditions on the release. A policy it names is taken as there.
+    if a.get('win10') and os['build'] < 22000:
+        a = dict({k: v for k, v in a.items() if k not in ('minBuild', 'maxBuild', 'minUbr', 'minUpdate')}, **a['win10'])
     if a.get('minBuild') is not None and os['build'] < a['minBuild']:
         return False
     # minUbr: an update of the release minBuild names. The PowerShell replays run as build x.TEST_UBR.

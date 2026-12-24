@@ -1,6 +1,6 @@
 # Palisade risk catalog
 
-Palisade 1.35.1. 664 checks across 17 categories. Severity reflects the risk of the insecure state; Impact reflects the likelihood that the recommended setting breaks something. Technique IDs are validated against MITRE Enterprise ATT&CK v20.1.
+Palisade 1.36.0. 664 checks across 17 categories. Severity reflects the risk of the insecure state; Impact reflects the likelihood that the recommended setting breaks something. Technique IDs are validated against MITRE Enterprise ATT&CK v20.1.
 
 | Category | Checks |
 |---|---|
@@ -4177,7 +4177,7 @@ Palisade 1.35.1. 664 checks across 17 categories. Severity reflects the risk of 
 
 **ATT&CK:** T1611 Escape to Host
 
-**Basis:** VERIFIED: Policy CSP WindowsSandbox AllowVGPU (0 not allowed, 1 allowed, default 1; Pro, Enterprise, Education; Windows 11 21H2 and later)
+**Basis:** VERIFIED: Policy CSP WindowsSandbox AllowVGPU (0 not allowed, 1 allowed, default 1; Pro, Enterprise, Education; Windows 11 21H2 and later, Windows 10 2004 and later from revision 4950) and WindowsSandbox.admx of Windows 10 22H2
 - https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-windowssandbox
 - https://attack.mitre.org/techniques/T1611/
 
@@ -7796,10 +7796,11 @@ Palisade 1.35.1. 664 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package; first Windows build VERIFIED: Policy CSP LanmanServer lists it for Windows 11, version 24H2 and later
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package; first Windows build VERIFIED: Policy CSP LanmanServer lists it for Windows 11, version 24H2 and later; VERIFIED: KB5066913 (the audit of SMB clients without signing came to the supported releases of Windows 10 with the updates of September 9, 2025) and LanmanServer.admx of Windows 10 22H2
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 - https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-lanmanserver
+- https://support.microsoft.com/help/5066913
 
 ### MSB-10712 - Lanman Server: Audit insecure guest logon
 

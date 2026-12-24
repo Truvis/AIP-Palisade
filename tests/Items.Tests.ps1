@@ -439,6 +439,8 @@ function Show-PlMessage { param([string]$Text, [string]$Title = 'Palisade', [str
 New-PlMainWindow
 $script:Pl.IsAdmin = $true
 $c = $script:Ui.C
+# The corpus has rows of Windows 11, which the list leaves out on Windows 10 (1.36.0); there is no such box on Windows 11.
+$c.ChkOtherWin.IsChecked = $true
 $modes = @{ Harden = 'Recommended'; Default = 'Default'; Off = 'Off' }
 function Invoke-TestClick {
     param($Grid, $Row)
@@ -692,6 +694,64 @@ Show-PlCategory -Name ([string]$r1.CategoryName)
 if ([int]$c.Tabs.SelectedIndex -ne 1 -or $null -eq $c.GridChecks.SelectedItem -or [string]$c.GridChecks.SelectedItem.CategoryName -cne [string]$r1.CategoryName) { 'a category was not listed with its first row selected' }
 if ([string]$c.TxtStatus.Text -notlike ('Showing the 1 check(s) of ' + [string]$r1.CategoryName + '.*')) { 'after a category the status bar says [' + $c.TxtStatus.Text + ']' }
 $script:Ui.Window.Close()
+'done'
+'@
+        ($out -join "`n") | Should -Be 'done'
+    }
+
+    It 'leaves the settings of another Windows out of the lists on Windows 10 until they are asked for, and changes nothing on Windows 11 (1.36.0)' {
+        $out = Invoke-InSta -Body @'
+function Show-PlMessage { param([string]$Text) return 'OK' }
+function Read-PlPolicyFile { param([string]$File) return '<policyDefinitions />' }
+$ids = @('NET-LLMNR', 'PLAT-VDB', 'NET-NBTNS', 'DATA-RECALL', 'LOCK-SHELLEXT')
+function Get-Shown { param($Grid, [string]$Field) return ((@($Grid.Items) | ForEach-Object { [string]$_.$Field } | Sort-Object) -join ',') }
+foreach ($build in @(19045, 22000, 26200)) {
+    Initialize-PlState
+    $script:Pl.Os = [pscustomobject]@{ ComputerName = 'T'; Build = $build; Ubr = 6466; DisplayVersion = ''; EditionId = 'Professional'; Family = 'Pro'; Caption = 'T'; ProductType = 1; Arch = 'AMD64'; DomainJoined = $false; Domain = ''; EntraJoined = $false; MdmEnrolled = $false; ConsoleUser = ''; CurrentUser = 'T\a'; CurrentUserSid = 'S-1-5-21-1-2-3-1001'; RemoteDesktop = $false; RemotePS = $false; IsAdmin = $true; PSVersion = '5.1'; PSEdition = 'Desktop'; LastBoot = $null; FactErrors = ''; Release = (Get-PlReleaseInfo -Build $build) }
+    New-PlMainWindow
+    $c = $script:Ui.C
+    $rows = foreach ($id in $ids) { $r = New-PlResult -Check (Get-PlCheckById $id); Set-PlResultStatus $r $(if ($id -eq 'NET-LLMNR') { 'Fail' } else { 'N/A' }); $r }
+    Set-PlResultsView -Items @($rows)
+    Update-PlToggles
+    $all = (@($ids | Sort-Object) -join ',')
+    $sw = 'NET-LLMNR,NET-NBTNS,PLAT-VDB'
+    $seen = [string]$c.ChkOtherWin.Visibility + '/' + [string]$c.ChkToggleOther.Visibility
+    if ($build -ge 22000) {
+        if ($script:Ui.OtherIds.Count -ne 0) { '{0}: {1} checks count as those of another Windows' -f $build, $script:Ui.OtherIds.Count }
+        if ($seen -ne 'Collapsed/Collapsed') { '{0}: the boxes are {1}' -f $build, $seen }
+        if ((Get-Shown $c.GridChecks 'Id') -ne $all) { '{0}: the list shows {1}' -f $build, (Get-Shown $c.GridChecks 'Id') }
+        if ((Get-Shown $c.GridToggles 'CheckId') -ne $sw) { '{0}: the switches are {1}' -f $build, (Get-Shown $c.GridToggles 'CheckId') }
+        $script:Ui.Window.Close()
+        continue
+    }
+    if ($seen -ne 'Visible/Visible') { 'the boxes are ' + $seen }
+    if ([string]$c.ChkOtherWin.Content -ne ('Other Windows versions ({0})' -f $script:Ui.OtherIds.Count) -or [string]$c.ChkToggleOther.Content -ne 'Other Windows versions (2)') { 'the boxes say {0} and {1}' -f $c.ChkOtherWin.Content, $c.ChkToggleOther.Content }
+    if ((Get-Shown $c.GridChecks 'Id') -ne 'NET-LLMNR') { 'the list shows ' + (Get-Shown $c.GridChecks 'Id') }
+    if ((Get-Shown $c.GridToggles 'CheckId') -ne 'NET-LLMNR') { 'the switches are ' + (Get-Shown $c.GridToggles 'CheckId') }
+    # Every row stays in the results, which is what a report and the score are made of.
+    if (@($script:Ui.Results).Count -ne $ids.Count) { 'rows were lost' }
+    $c.CmbStatus.SelectedItem = 'N/A'
+    if ((Get-Shown $c.GridChecks 'Id') -ne (@($ids | Where-Object { $_ -ne 'NET-LLMNR' } | Sort-Object) -join ',')) { 'the status N/A shows ' + (Get-Shown $c.GridChecks 'Id') }
+    $c.CmbStatus.SelectedIndex = 0
+    $c.TxtCheckSearch.Text = 'PLAT-VDB'
+    $script:Ui.CheckView.Refresh()
+    if ((Get-Shown $c.GridChecks 'Id') -ne 'PLAT-VDB') { 'a search finds ' + (Get-Shown $c.GridChecks 'Id') }
+    $c.TxtToggleSearch.Text = 'blocklist'
+    if ((Get-Shown $c.GridToggles 'CheckId') -ne 'PLAT-VDB') { 'a search of the switches finds ' + (Get-Shown $c.GridToggles 'CheckId') }
+    $c.TxtToggleSearch.Text = ''
+    $c.TxtCheckSearch.Text = ''
+    $script:Ui.CheckView.Refresh()
+    if ((Get-Shown $c.GridChecks 'Id') -ne 'NET-LLMNR') { 'after the search the list shows ' + (Get-Shown $c.GridChecks 'Id') }
+    $c.ChkOtherWin.IsChecked = $true
+    if ((Get-Shown $c.GridChecks 'Id') -ne $all) { 'with the box ticked the list shows ' + (Get-Shown $c.GridChecks 'Id') }
+    $c.ChkToggleOther.IsChecked = $true
+    if ((Get-Shown $c.GridToggles 'CheckId') -ne $sw) { 'with the box ticked the switches are ' + (Get-Shown $c.GridToggles 'CheckId') }
+    # Show in Security settings: a check the list leaves out is shown and selected all the same.
+    $c.ChkOtherWin.IsChecked = $false
+    Select-PlCheckRow -Id 'PLAT-VDB'
+    if ($null -eq $c.GridChecks.SelectedItem -or [string]$c.GridChecks.SelectedItem.Id -ne 'PLAT-VDB') { 'Show in Security settings did not select a check the list leaves out' }
+    $script:Ui.Window.Close()
+}
 'done'
 '@
         ($out -join "`n") | Should -Be 'done'

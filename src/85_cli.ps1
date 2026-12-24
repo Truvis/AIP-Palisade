@@ -486,9 +486,29 @@ function Invoke-PlCliList {
         }
     }
     if ($Toggles) {
+        $other = New-Object System.Collections.Generic.List[string]
         foreach ($c in @((Get-PlCatalog).checks | Where-Object { [string](Get-PlField $_ 'toggle' '') })) {
+            # Windows 10 only: a switch of another Windows could do nothing here (1.36.0).
+            if (Test-PlOtherWindows -Check $c) { $other.Add(('{0} ({1})' -f [string]$c.toggle, [string]$c.id)); continue }
             [pscustomobject]@{ Toggle = [string]$c.toggle; CheckId = [string]$c.id; Title = [string]$c.title; SideEffects = [string](Get-PlField $c 'effects' '') }
         }
+        if ($other.Count -gt 0) { Write-Host ('Not listed, because this version of Windows does not have the setting: {0}.' -f ($other -join ', ')) }
+    }
+}
+
+function Write-PlCliOtherWindows {
+    <#
+    .SYNOPSIS
+        On Windows 10, warns about each check asked for by name whose setting only another Windows has (1.36.0).
+    .DESCRIPTION
+        The plan leaves such a check out, and without this "Nothing to apply" read as if the setting were in place.
+    .PARAMETER Ids
+        Check ids.
+    #>
+    param([string[]]$Ids)
+    foreach ($id in $Ids) {
+        $chk = Get-PlCheckById $id
+        if (Test-PlOtherWindows -Check $chk) { Write-Warning ('{0} is left out. {1}' -f $id, [string](Test-PlApplies -Check $chk).Reason) }
     }
 }
 
@@ -566,6 +586,7 @@ function New-PlCliPlan {
         if ($bad.Count) { throw ('Unknown check id(s): ' + ($bad -join ', ') + '. -ListChecks lists them.') }
         $mode = [string](& $g 'Mode'); if (-not $mode) { $mode = 'Recommended' }
         $ids = @($ids | ForEach-Object { [string](Get-PlCheckById $_).id })
+        Write-PlCliOtherWindows -Ids $ids
         $label = @{ Recommended = 'Harden selected'; Default = 'Revert to defaults'; Off = 'Turn off' }[$mode]
         return @{ Items = @(New-PlPlan -CheckIds $ids -Mode $mode -Source ('Command line: ' + $label)); Title = $label; Label = $label }
     }
@@ -574,6 +595,7 @@ function New-PlCliPlan {
         if (-not $t) { continue }
         $chk = @((Get-PlCatalog).checks | Where-Object { [string]::Equals([string](Get-PlField $_ 'toggle' ''), $t, [StringComparison]::OrdinalIgnoreCase) }) | Select-Object -First 1
         if ($null -eq $chk) { throw "Unknown toggle '$t'. -ListToggles lists them." }
+        Write-PlCliOtherWindows -Ids @([string]$chk.id)
         $on = ($n -eq 'Toggle')
         $verb = 'off'; if ($on) { $verb = 'on' }
         return @{ Items = @(New-PlTogglePlan -Toggle ([string]$chk.toggle) -On $on); Title = ('Turn {0}: {1}' -f $verb, $chk.toggle); Label = ('Toggle ' + $verb + ': ' + $chk.toggle) }

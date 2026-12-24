@@ -3400,3 +3400,156 @@ Describe 'Startup content that comes again (1.35.0)' {
         (Get-PlWatchedTargetOnce -Entry $e -Key 'HKLM\SOFTWARE\c' -Data 'palisade-none' -Known $known).Path | Should -Match 'System32\\palisade-none\.dll$'
     }
 }
+
+Describe 'What Windows 10 has and does not have (1.36.0)' {
+    BeforeAll {
+        function script:Set-TestRelease {
+            param([int]$Build, [int]$Ubr = 99999, [string]$Family = 'Pro')
+            Initialize-PlState
+            $script:Pl.IsAdmin = $true
+            $script:Pl.Os = [pscustomobject]@{
+                ComputerName = 'TESTPC'; Build = $Build; Ubr = $Ubr; DisplayVersion = ''; EditionId = $Family; Family = $Family
+                Caption = 'Test'; ProductType = 1; Arch = 'AMD64'; DomainJoined = $false; Domain = ''; EntraJoined = $false
+                MdmEnrolled = $false; ConsoleUser = ''; CurrentUser = 'TESTPC\admin'; CurrentUserSid = 'S-1-5-21-11-22-33-1001'
+                RemoteDesktop = $false; RemotePS = $false; IsAdmin = $true; PSVersion = '5.1'; PSEdition = 'Desktop'; LastBoot = $null
+                FactErrors = ''; Release = (Get-PlReleaseInfo -Build $Build)
+            }
+        }
+    }
+    AfterAll { Initialize-PlState }
+
+    # R-568: two settings that Windows 10 has too were left out there.
+    It '<Id> applies on <Build>.<Ubr>: <Want>' -ForEach @(
+        @{ Id = 'EXEC-SANDBOXVGPU'; Build = 19045; Ubr = 6466; Want = $true; Why = '' }
+        @{ Id = 'EXEC-SANDBOXVGPU'; Build = 19041; Ubr = 4950; Want = $true; Why = '' }
+        @{ Id = 'EXEC-SANDBOXVGPU'; Build = 19045; Ubr = 4949; Want = $false; Why = 'Requires the update of 2024-09-24 \(19045\.4950, KB5043131\)' }
+        @{ Id = 'EXEC-SANDBOXVGPU'; Build = 17763; Ubr = 99999; Want = $false; Why = 'Requires Windows 10 2004 .*this PC runs build 17763' }
+        @{ Id = 'EXEC-SANDBOXVGPU'; Build = 22000; Ubr = 1; Want = $true; Why = '' }
+        @{ Id = 'MSB-10711'; Build = 19045; Ubr = 6332; Want = $true; Why = '' }
+        @{ Id = 'MSB-10711'; Build = 19045; Ubr = 6331; Want = $false; Why = 'Requires the update of 2025-09-09 \(19045\.6332, KB5065429\)' }
+        @{ Id = 'MSB-10711'; Build = 14393; Ubr = 8422; Want = $true; Why = '' }
+        @{ Id = 'MSB-10711'; Build = 22631; Ubr = 99999; Want = $false; Why = 'Requires Windows 11 24H2' }
+        @{ Id = 'MSB-10711'; Build = 26100; Ubr = 1; Want = $true; Why = '' }
+        @{ Id = 'MSB-10710'; Build = 19045; Ubr = 99999; Want = $false; Why = 'Requires Windows 11 24H2' }
+        # R-569: a lock that no program of Windows 10 2004 and later reads.
+        @{ Id = 'LOCK-SHELLEXT'; Build = 19045; Ubr = 6466; Want = $false; Why = 'up to Windows 10 1909 .*No program of Windows 10 2004 and later reads this policy' }
+        @{ Id = 'LOCK-SHELLEXT'; Build = 18363; Ubr = 1; Want = $true; Why = '' }
+        @{ Id = 'LOCK-SHELLEXT'; Build = 22631; Ubr = 1; Want = $true; Why = '' }
+        @{ Id = 'LOCK-SHELLEXT'; Build = 26100; Ubr = 1; Want = $false; Why = 'No program of Windows 11 24H2 and later reads this policy' }
+    ) {
+        Set-TestRelease -Build $Build -Ubr $Ubr
+        $a = Test-PlApplies -Check (Get-PlCheckById $Id)
+        [bool]$a.Applies | Should -Be $Want
+        if ($Why) { [string]$a.Reason | Should -Match $Why }
+    }
+
+    # R-569: two policies that the Windows 10 of the test PC does not have. Its own policy file tells.
+    It '<Id> on <Build>, policy file <Case>: applies is <Want>' -ForEach @(
+        foreach ($c in @(@('PLAT-WINRETRUST', 'DisableWinRETrust'), @('PRIV-PROFILEPATH', 'AllowNonStandardUserProfilePaths'))) {
+            @{ Id = $c[0]; Build = 19045; Case = 'without the name'; Text = '<policy valueName="Other" />'; Want = $false; Reads = 1 }
+            @{ Id = $c[0]; Build = 19045; Case = 'with a longer name only'; Text = ('<policy valueName="{0}2" />' -f $c[1]); Want = $false; Reads = 1 }
+            @{ Id = $c[0]; Build = 19045; Case = 'with the name'; Text = ('<policy valueName="{0}" />' -f $c[1]); Want = $true; Reads = 1 }
+            @{ Id = $c[0]; Build = 19045; Case = 'that cannot be read'; Text = $null; Want = $true; Reads = 1 }
+            @{ Id = $c[0]; Build = 22000; Case = 'without the name'; Text = '<policy valueName="Other" />'; Want = $true; Reads = 0 }
+            @{ Id = $c[0]; Build = 26200; Case = 'without the name'; Text = '<policy valueName="Other" />'; Want = $true; Reads = 0 }
+        }
+    ) {
+        Set-TestRelease -Build $Build
+        $script:AdmxText = $Text
+        Mock Read-PlPolicyFile { if ($null -eq $script:AdmxText) { throw 'no such file' }; return $script:AdmxText }
+        $chk = Get-PlCheckById $Id
+        $a = Test-PlApplies -Check $chk
+        [bool]$a.Applies | Should -Be $Want
+        if (-not $Want) { [string]$a.Reason | Should -Match '^Windows 10 on this PC does not have this policy: \w+ is not in its policy file \w+\.admx\.' }
+        # Read once a scan, and on Windows 11 not at all.
+        [void](Test-PlApplies -Check $chk)
+        Should -Invoke Read-PlPolicyFile -Times $Reads -Exactly
+    }
+
+    It 'plans no value that this Windows 10 does not have' {
+        Set-TestRelease -Build 19045 -Ubr 6466
+        Mock Read-PlPolicyFile { return '<policyDefinitions />' }
+        @(New-PlPlan -CheckIds @('PLAT-WINRETRUST', 'PRIV-PROFILEPATH', 'LOCK-SHELLEXT')).Count | Should -Be 0
+    }
+
+    # R-571: what the lists of the window leave out on Windows 10, and that Windows 11 is not asked.
+    It 'counts <Id> as a setting of another Windows on <Build>: <Want>' -ForEach @(
+        @{ Id = 'PLAT-VDB'; Build = 19045; Want = $true }
+        @{ Id = 'NET-NBTNS'; Build = 19045; Want = $true }
+        @{ Id = 'PRIV-ADMINPROT'; Build = 19045; Want = $true }
+        @{ Id = 'LOCK-SHELLEXT'; Build = 19045; Want = $true }
+        @{ Id = 'PLAT-WINRETRUST'; Build = 19045; Want = $true }
+        @{ Id = 'EXEC-SANDBOXVGPU'; Build = 19045; Want = $false }
+        @{ Id = 'MSB-10711'; Build = 19045; Want = $false }
+        @{ Id = 'NET-LLMNR'; Build = 19045; Want = $false }
+        @{ Id = 'MSB-10701'; Build = 19045; Want = $false }
+        @{ Id = 'MSB-10701'; Build = 18362; Want = $true }
+        @{ Id = 'LOCK-SHELLEXT'; Build = 26100; Want = $false }
+        @{ Id = 'PLAT-SAC'; Build = 22000; Want = $false }
+    ) {
+        Set-TestRelease -Build $Build -Ubr 1
+        Mock Read-PlPolicyFile { return '<policyDefinitions />' }
+        Test-PlOtherWindows -Check (Get-PlCheckById $Id) | Should -Be $Want
+    }
+    It 'agrees with Test-PlApplies for every check: nothing that can apply on <_> is left out' -ForEach @(14393, 17763, 19045) {
+        Mock Read-PlPolicyFile { return '<policyDefinitions />' }
+        foreach ($fam in @('Home', 'Enterprise')) {
+            Set-TestRelease -Build $_ -Family $fam
+            Mock Get-PlThirdPartyAv { return '' }
+            Mock Get-PlThirdPartyFirewall { return '' }
+            foreach ($c in @((Get-PlCatalog).checks | Where-Object { $null -ne $_.applies })) {
+                if ((Test-PlOtherWindows -Check $c) -and (Test-PlApplies -Check $c).Applies) { throw ('{0} applies on {1} and is left out of the lists' -f $c.id, $script:Pl.Os.Build) }
+            }
+        }
+    }
+    It 'lists the switches this Windows has on <Build>, and names the others: <Left>' -ForEach @(
+        @{ Build = 19045; Left = 2 }
+        @{ Build = 26200; Left = 0 }
+    ) {
+        Set-TestRelease -Build $Build
+        $script:Said = ''
+        Mock Write-Host { $script:Said = [string]$Object }
+        $all = @((Get-PlCatalog).checks | Where-Object { [string](Get-PlField $_ 'toggle' '') }).Count
+        $got = @(Invoke-PlCliList -Toggles)
+        $got.Count | Should -Be ($all - $Left)
+        if ($Left) {
+            $got.CheckId | Should -Not -Contain 'PLAT-VDB'
+            $script:Said | Should -Match 'NET-NBTNS.*PLAT-VDB'
+        }
+        else { $script:Said | Should -BeExactly '' }
+    }
+    It 'says why a check named on the command line is left out on Windows 10, and says nothing on Windows 11' {
+        Mock Write-Warning { $script:Warned.Add([string]$Message) }
+        $script:Warned = New-Object System.Collections.Generic.List[string]
+        Set-TestRelease -Build 19045
+        @((New-PlCliPlan -Bound @{ Check = @('PLAT-VDB') }).Items).Count | Should -Be 0
+        @((New-PlCliPlan -Bound @{ Toggle = 'Vulnerable driver blocklist on' }).Items).Count | Should -Be 0
+        $script:Warned.Count | Should -Be 2
+        $script:Warned[0] | Should -Match '^PLAT-VDB is left out\. Requires Windows 11 22H2'
+        $script:Warned.Clear()
+        Set-TestRelease -Build 22000
+        [void](New-PlCliPlan -Bound @{ Check = @('PLAT-VDB') })
+        $script:Warned.Count | Should -Be 0
+    }
+
+    # R-570: the state of consumer ESU is kept for each person.
+    It 'reads consumer ESU for everybody signed in: <Case>' -ForEach @(
+        @{ Case = 'as SYSTEM, one person enrolled'; Mine = $null; Other = 3; Enrolled = $true; Eligible = $false; Note = 'Consumer ESU for TESTPC\\other: enrolled \(ESUEligibility 3\)' }
+        @{ Case = 'as SYSTEM, one person eligible'; Mine = $null; Other = 2; Enrolled = $false; Eligible = $true; Note = 'Consumer ESU for TESTPC\\other: eligible but not enrolled' }
+        @{ Case = 'this user eligible, another enrolled'; Mine = 2; Other = 5; Enrolled = $true; Eligible = $true; Note = 'Consumer ESU for TESTPC\\other: enrolled \(ESUEligibility 5\)' }
+        @{ Case = 'this user alone'; Mine = 3; Other = $null; Enrolled = $true; Eligible = $false; Note = 'Consumer ESU: enrolled \(ESUEligibility 3\); consumer ESU covers updates until 2027-10-12' }
+        @{ Case = 'nobody'; Mine = $null; Other = $null; Enrolled = $false; Eligible = $false; Note = 'no ESU update is installed' }
+    ) {
+        Set-TestRelease -Build 19045 -Ubr 6466
+        $script:EsuMine = $Mine; $script:EsuOther = $Other
+        Mock Get-CimInstance { return } -ParameterFilter { $ClassName -eq 'SoftwareLicensingProduct' }
+        Mock Get-PlOtherUserSids { return @('S-1-5-21-1-2-3-1002') }
+        Mock Get-PlSidAccountName { return 'TESTPC\other' }
+        Mock Get-PlRegValue { return $null }
+        Mock Get-PlRegValue { if ($Path -like 'HKU\S-1-5-21-1-2-3-1002\*') { return $script:EsuOther }; return $script:EsuMine } -ParameterFilter { $Name -eq 'ESUEligibility' }
+        $e = Get-PlEsuEvidence -Release (Get-PlReleaseInfo -Build 19045)
+        [bool]$e.Enrolled | Should -Be $Enrolled
+        [bool]$e.Eligible | Should -Be $Eligible
+        ($e.Notes -join "`n") | Should -Match $Note
+    }
+}

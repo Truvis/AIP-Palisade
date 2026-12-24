@@ -7690,7 +7690,14 @@
     }
    ],
    "applies": {
-    "minBuild": 19041
+    "minBuild": 19041,
+    "win10": {
+     "minBuild": 19041,
+     "policy": {
+      "file": "UserProfiles.admx",
+      "name": "AllowNonStandardUserProfilePaths"
+     }
+    }
    },
    "does": "Accepts only standard folder paths for user profiles.",
    "effects": "Nothing visible on an ordinary PC. A program that stores profiles under an unusual path cannot load them any more.",
@@ -14010,6 +14017,14 @@
      "cmp": "eq"
     }
    ],
+   "applies": {
+    "win10": {
+     "policy": {
+      "file": "VolumeEncryption.admx",
+      "name": "DisableWinRETrust"
+     }
+    }
+   },
    "does": "Makes the Windows recovery environment ask for the BitLocker recovery key before it can open the Windows drive.",
    "effects": "Startup Repair, Quick Machine Recovery, Reset this PC and a wipe started by a management service wait for the recovery key or fail. Without the key at hand, a PC that does not start cannot be repaired this way.",
    "effBasis": "INFERENCE",
@@ -14490,7 +14505,7 @@
    ],
    "reboot": false,
    "admin": false,
-   "basis": "VERIFIED: Policy CSP WindowsSandbox AllowVGPU (0 not allowed, 1 allowed, default 1; Pro, Enterprise, Education; Windows 11 21H2 and later)",
+   "basis": "VERIFIED: Policy CSP WindowsSandbox AllowVGPU (0 not allowed, 1 allowed, default 1; Pro, Enterprise, Education; Windows 11 21H2 and later, Windows 10 2004 and later from revision 4950) and WindowsSandbox.admx of Windows 10 22H2",
    "refs": [
     "https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-windowssandbox",
     "https://attack.mitre.org/techniques/T1611/"
@@ -14511,7 +14526,40 @@
     "notFamilies": [
      "Home"
     ],
-    "minBuild": 22000
+    "minBuild": 22000,
+    "win10": {
+     "minBuild": 19041,
+     "minUpdate": {
+      "date": "2024-09-24",
+      "builds": [
+       {
+        "build": 19041,
+        "ubr": 4950,
+        "kb": "KB5043131"
+       },
+       {
+        "build": 19042,
+        "ubr": 4950,
+        "kb": "KB5043131"
+       },
+       {
+        "build": 19043,
+        "ubr": 4950,
+        "kb": "KB5043131"
+       },
+       {
+        "build": 19044,
+        "ubr": 4950,
+        "kb": "KB5043131"
+       },
+       {
+        "build": 19045,
+        "ubr": 4950,
+        "kb": "KB5043131"
+       }
+      ]
+     }
+    }
    },
    "does": "Stops Windows Sandbox from sharing the graphics card of the PC (AllowVGPU = 0).",
    "effects": "Graphics in the sandbox are drawn in software: slower, and some 3D programs do not run. Takes effect the next time Windows Sandbox starts.",
@@ -17503,7 +17551,11 @@
    ],
    "applies": {
     "maxBuild": 22631,
-    "why": "No program of Windows 11 24H2 and later reads this policy, so it would lock nothing."
+    "why": "No program of Windows 11 24H2 and later reads this policy, so it would lock nothing.",
+    "win10": {
+     "maxBuild": 18363,
+     "why": "No program of Windows 10 2004 and later reads this policy, so it would lock nothing."
+    }
    },
    "does": "Makes Explorer run only the shell extensions that are on the approved list of the computer or of the user.",
    "effects": "Context menu entries, icon overlays and property pages of software that is not on an approved list are no longer shown. A program can still add an extension to the approved list of its own user.",
@@ -21189,11 +21241,12 @@
    ],
    "reboot": false,
    "admin": false,
-   "basis": "INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package; first Windows build VERIFIED: Policy CSP LanmanServer lists it for Windows 11, version 24H2 and later",
+   "basis": "INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package; first Windows build VERIFIED: Policy CSP LanmanServer lists it for Windows 11, version 24H2 and later; VERIFIED: KB5066913 (the audit of SMB clients without signing came to the supported releases of Windows 10 with the updates of September 9, 2025) and LanmanServer.admx of Windows 10 22H2",
    "refs": [
     "https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231",
     "https://github.com/scipag/HardeningKitty/tree/master/lists",
-    "https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-lanmanserver"
+    "https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-lanmanserver",
+    "https://support.microsoft.com/help/5066913"
    ],
    "targets": [
     {
@@ -21213,7 +21266,34 @@
     "notFamilies": [
      "Home"
     ],
-    "minBuild": 26100
+    "minBuild": 26100,
+    "win10": {
+     "minUpdate": {
+      "date": "2025-09-09",
+      "builds": [
+       {
+        "build": 14393,
+        "ubr": 8422,
+        "kb": "KB5065427"
+       },
+       {
+        "build": 17763,
+        "ubr": 7792,
+        "kb": "KB5065428"
+       },
+       {
+        "build": 19044,
+        "ubr": 6332,
+        "kb": "KB5065429"
+       },
+       {
+        "build": 19045,
+        "ubr": 6332,
+        "kb": "KB5065429"
+       }
+      ]
+     }
+    }
    },
    "does": "Logs an event when an SMB client that cannot sign connects to this PC.",
    "effects": "Audit only: events in the SMB server log show which clients would fail if signing were required.",

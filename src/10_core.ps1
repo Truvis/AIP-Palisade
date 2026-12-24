@@ -1588,6 +1588,23 @@ function Test-PlMinUpdate {
     return @{ Ok = $false; Reason = ('Requires the update of {0} ({1}) or later; this PC runs {2}.{3}' -f $date, $what, $Build, $Ubr) }
 }
 
+# The first build of Windows 11. Everything below it is Windows 10 (or a Windows Server of its time).
+$script:PlFirstWindows11 = 22000
+
+function Get-PlBuildNumber {
+    <#
+    .SYNOPSIS
+        Returns the build number of the running Windows, or 0 on another operating system.
+    .DESCRIPTION
+        One registry value: -ListToggles needs no more, and the facts of Get-PlOsInfo take WMI questions.
+    #>
+    if ($null -ne $script:Pl.Os) { return [int]$script:Pl.Os.Build }
+    if (-not $script:Pl.IsWindows) { return 0 }
+    $build = 0
+    [void][int]::TryParse([string](Get-PlRegValue -Path 'HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion' -Name 'CurrentBuildNumber' -Default '0'), [ref]$build)
+    return $build
+}
+
 function Get-PlOsInfo {
     <#
     .SYNOPSIS
