@@ -48,7 +48,7 @@ It changes no setting of Windows, and it leaves Palisade's data folder (`%Progra
 | Exit code | Meaning |
 |---|---|
 | 0 | Installed. |
-| 1 | A file is missing or does not match `SHA256SUMS`, the destination holds other files or is a link, or the files could not be copied or put in place. Nothing was installed, and an earlier install is as it was. |
+| 1 | A file is missing or does not match `SHA256SUMS`, the destination holds other files or is a link, or the files could not be copied or put in place. Nothing was installed, and an earlier install is as it was. Or the entry in Settings could not be written: the message then says that the files are in place, and the installer can be run again. |
 | 3 | Not run as an administrator. |
 
 From a 32-bit PowerShell on 64-bit Windows, which some deployment agents start, the installer hands over to the 64-bit Windows PowerShell. Palisade then lands in the 64-bit Program Files either way.
@@ -96,7 +96,7 @@ In a PowerShell window, run the script itself instead, as `& 'C:\Program Files\P
 
 | Exit code | Meaning |
 |---|---|
-| 0 | Done, including a preview, or nothing to apply. |
+| 0 | Done, including a preview, nothing to apply, or No to the confirmation. |
 | 1 | A usage or input error. |
 | 2 | A change failed, did not take effect, was skipped or could not be written to the journal. |
 | 3 | `-Apply` without administrator rights. |
@@ -112,7 +112,7 @@ Before you apply a profile from a tool:
 
 These are Microsoft's defaults that matter for Palisade, as Microsoft's pages for Intune and Configuration Manager gave them in November 2026.
 
-- **A platform script** (Devices > Scripts) must be less than 200 KB. `Palisade.ps1` is about 2.4 MB, so it cannot be one: install the package as a Win32 app, and make the script a short one that runs the installed copy, as the detection script below does. "Run this script using the logged on credentials" is Yes by default: set it to No to run as SYSTEM. "Enforce script signature check" is Yes by default: set it to No for a script you did not sign.
+- **A platform script** (Devices > Scripts) must be less than 200 KB. `Palisade.ps1` is about 2.7 MB, so it cannot be one: install the package as a Win32 app, and make the script a short one that runs the installed copy, as the detection script below does. "Run this script using the logged on credentials" is Yes by default: set it to No to run as SYSTEM. "Enforce script signature check" is Yes by default: set it to No for a script you did not sign.
 - **The 64-bit host.** Platform scripts and remediations run in the 32-bit PowerShell unless "Run script in 64-bit PowerShell" is Yes. From 1.26.5 Palisade starts again in the 64-bit Windows PowerShell by itself. In a 32-bit PowerShell, `%ProgramFiles%` is `C:\Program Files (x86)`: name the installed copy with `%ProgramW6432%`, which is the 64-bit Program Files in both.
 - **Remediations** run the remediation script only when the detection script ends with exit code 1, and keep at most 2,048 characters of output. A scan with `-FailOn` ends with 4 when it finds what it should, and its last line names the failed checks. This detection script turns the 4 into the 1, writes that line, and ends with 2 when Palisade itself could not run, which does not start the remediation:
 
@@ -137,6 +137,8 @@ exit 0
 Use Settings > Apps > Installed apps > Palisade > Uninstall, or the uninstall command above. The uninstaller asks to restart elevated when it needs to. It removes the installed folder, the Start menu shortcut and the entry in Settings.
 
 What Palisade changed on the PC stays as it is. To put a change back, use Restore in Palisade before you uninstall. The data folder `%ProgramData%\Palisade` stays too, with the journal that Restore needs. `-RemoveData` deletes it as well, and then the changes can no longer be put back from it.
+
+Exit codes: 0 removed, or nothing was installed; 1 the folder is not one the installer made, or a file in it could not be deleted (run it again); 3 not run as an administrator. While a program runs in the folder, Windows does not delete it: the empty folder is left, and the output says so.
 
 ## Signed scripts
 

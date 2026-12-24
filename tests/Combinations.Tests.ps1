@@ -121,6 +121,7 @@ Describe 'Every catalog check through plan, apply, verify, journal, restore and 
         foreach ($fn in @('Test-PlOfficeInstalled', 'Test-PlPwsh7Installed', 'Test-PlEdgeInstalled', 'Test-PlWslStoreInstalled', 'Test-PlMdeOnboarded', 'Test-PlServiceInstalled', 'Test-PlRecallInstalled', 'Test-PlChromeInstalled', 'Test-PlIntelAmtPresent')) { Mock $fn { $true } }
         Mock Get-PlMissingMpPrefs { @() }
         Mock Get-PlRunningDependents { @() }
+        Mock Test-PlOtherAdmin { $true }
         Mock Get-PlDeviceGuard { [pscustomobject]@{ SecurityServicesRunning = @(1, 2); VirtualizationBasedSecurityStatus = 2 } }
         # Nothing listens on the Intel AMT ports (PLAT-AMT), whatever runs on the test PC.
         Mock Get-PlAmtListeners { [pscustomobject]@{ Lines = @() } }
@@ -431,6 +432,147 @@ Describe 'Every catalog check through plan, apply, verify, journal, restore and 
         Test-PlTargetPass -Target $t -State ([pscustomobject]@{ Exists = $true; KeyExists = $true; Type = 'DWord'; Data = 1 }) | Should -Be 'Pass'
     }
 
+    It 'does not pass a value stored with another registry type, and hardening writes the right one: <Id>' -TestCases @(
+        @{ Id = 'NET-LLMNR'; Name = 'EnableMulticast'; Have = 'String'; Data = '0'; Want = 'DWord'; Says = 'REG_DWORD' }
+        @{ Id = 'MSB-10202'; Name = ''; Have = 'String'; Data = '1'; Want = 'DWord'; Says = 'REG_DWORD' }
+        @{ Id = 'MSB-10978'; Name = ''; Have = 'DWord'; Data = 1; Want = 'String'; Says = 'REG_SZ' }
+        @{ Id = 'MSB-10908'; Name = ''; Have = 'DWord'; Data = 1; Want = 'String'; Says = 'REG_SZ' }
+    ) {
+        param($Id, $Name, $Have, $Data, $Want, $Says)
+        Reset-TestEnv -Name 'regtype'
+        $chk = Get-PlCheckById $Id
+        $t = @(Get-PlCheckTargets -Check $chk | Where-Object { -not $Name -or $_.name -eq $Name })[0]
+        $key = 'Registry|' + $t.path + '|' + $t.name
+        Write-TestState $key ([pscustomobject]@{ Exists = $true; KeyExists = $true; Type = $Have; Data = $Data })
+        Test-PlTargetPass -Target $t -State (Get-PlTargetState $t) | Should -Be 'Warn' -Because 'a program that asks for one type gets an error for another'
+        $row = @((Invoke-PlCheck -Check $chk -Inventory $null).Targets | Where-Object { $_.Key -eq (Get-PlTargetKey $t) })[0]
+        $row.Status | Should -Be 'Warn'
+        $row.Current | Should -Match ('stored with another type than the ' + $Says + ' this setting is')
+        $plan = @(New-PlPlan -CheckIds @($Id) -Mode Recommended | Where-Object { $_.Key -eq (Get-PlTargetKey $t) })
+        $plan.Count | Should -Be 1
+        $plan[0].Include | Should -BeTrue -Because 'the right data in the wrong type is no choice somebody made'
+        $s = Invoke-PlPlan -Items $plan -Label 'type'
+        $s.Applied | Should -Be 1
+        (Get-PlTargetState $t).Type | Should -Be $Want
+        Test-PlTargetPass -Target $t -State (Get-PlTargetState $t) | Should -Be 'Pass'
+        # Undo puts the value back with the type it had.
+        $undo = @(New-PlPlanFromJournal -Records (Read-PlJournal -Path $script:Pl.JournalPath).Records -Mode Restore)
+        foreach ($i in $undo) { $i.Include = $true }
+        (Invoke-PlPlan -Items $undo -Label 'undo').Failed | Should -Be 0
+        (Get-PlTargetState $t).Type | Should -Be $Have
+    }
+
+    Context 'a setting with a policy value and a local one: Windows takes the policy when it is set (1.33.0)' {
+        BeforeAll {
+            function Set-TestReg {
+                param($Target, $Value)
+                $s = [pscustomobject]@{ Exists = $false; KeyExists = $true; Type = $null; Data = $null }
+                if ($null -ne $Value) { $s = [pscustomobject]@{ Exists = $true; KeyExists = $true; Type = 'DWord'; Data = $Value } }
+                Write-TestState (Get-PlTargetKey $Target) $s
+            }
+            function Get-TestPair {
+                param([string]$Id)
+                $ts = @((Get-PlCheckById $Id).targets)
+                foreach ($l in $ts) {
+                    if ($null -eq (Get-PlField $l 'policy')) { continue }
+                    $p = @($ts | Where-Object { $null -ne (Get-PlField $_ 'local') -and $_.path -eq $l.policy.path -and $_.name -eq $l.policy.name })[0]
+                    return @{ Local = $l; Policy = $p }
+                }
+            }
+        }
+
+        It '<Id>: a weak policy fails the check whatever the local setting says, one row corrects it, and undo brings it back' -ForEach @(
+            @{ Id = 'RA-RDP' }, @{ Id = 'RA-RDPNLA' }, @{ Id = 'RA-ASSIST' }, @{ Id = 'NET-NBTNS' }) {
+            Reset-TestEnv -Name ($Id + '-policy-weak')
+            $chk = Get-PlCheckById $Id
+            $pair = Get-TestPair -Id $Id
+            $good = [int]$pair.Local.rec
+            Set-TestReg $pair.Local $good
+            Set-TestReg $pair.Policy (1 - $good)
+            (Invoke-PlCheck -Check $chk -Inventory $null).Status | Should -Not -Be 'Pass' -Because 'Windows follows the policy, and the policy is weak'
+            $plan = @(New-PlPlan -CheckIds @($Id) -Mode Recommended | Where-Object { $_.Target.kind -eq 'Registry' })
+            $rows = @($plan | Where-Object { $_.Key -in @((Get-PlTargetKey $pair.Local), (Get-PlTargetKey $pair.Policy)) })
+            $rows.Count | Should -Be 1 -Because 'a row for the local value would change nothing'
+            $rows[0].Key | Should -Be (Get-PlTargetKey $pair.Policy)
+            $sum = Invoke-PlPlan -Items $plan -Label 'policy'
+            $sum.Failed + $sum.NotEffective | Should -Be 0
+            [int](Get-PlTargetState $pair.Policy).Data | Should -Be $good
+            (Invoke-PlCheck -Check $chk -Inventory $null).Status | Should -Be 'Pass'
+            $back = @(New-PlPlanFromJournal -Records (Read-PlJournal -Path $script:Pl.JournalPath).Records -Mode Restore | Where-Object { $_.Key -eq (Get-PlTargetKey $pair.Policy) })
+            $back.Count | Should -Be 1
+            $back[0].Note | Should -Match '^LOWERS PROTECTION: '
+            (Invoke-PlPlan -Items $back -Label 'undo').NotEffective | Should -Be 0
+            [int](Get-PlTargetState $pair.Policy).Data | Should -Be (1 - $good)
+        }
+
+        It '<Id>: a policy that is right passes the check with a weak local setting, and nothing is planned' -ForEach @(
+            @{ Id = 'RA-RDP' }, @{ Id = 'RA-RDPNLA' }, @{ Id = 'RA-ASSIST' }, @{ Id = 'NET-NBTNS' }) {
+            Reset-TestEnv -Name ($Id + '-policy-good')
+            $chk = Get-PlCheckById $Id
+            $pair = Get-TestPair -Id $Id
+            foreach ($t in @($chk.targets)) { Set-TestReg $t ([int]$t.rec) }
+            Set-TestReg $pair.Local (1 - [int]$pair.Local.rec)
+            Set-TestReg $pair.Policy ([int]$pair.Local.rec)
+            $row = Invoke-PlCheck -Check $chk -Inventory $null
+            $row.Status | Should -Be 'Pass'
+            @($row.Targets | Where-Object { $_.Current -match 'a policy decides instead' }).Count | Should -Be 1 -Because 'the local row says why its value is no failure'
+            @(New-PlPlan -CheckIds @($Id) -Mode Recommended).Count | Should -Be 0
+        }
+
+        It '<Id>: without the policy only the local setting is judged and written, and the policy is never added' -ForEach @(
+            @{ Id = 'RA-RDP' }, @{ Id = 'RA-RDPNLA' }, @{ Id = 'RA-ASSIST' }, @{ Id = 'NET-NBTNS' }) {
+            Reset-TestEnv -Name ($Id + '-policy-none')
+            $chk = Get-PlCheckById $Id
+            $pair = Get-TestPair -Id $Id
+            Set-TestReg $pair.Local (1 - [int]$pair.Local.rec)
+            Set-TestReg $pair.Policy $null
+            (Invoke-PlCheck -Check $chk -Inventory $null).Status | Should -Not -Be 'Pass'
+            $plan = @(New-PlPlan -CheckIds @($Id) -Mode Recommended)
+            @($plan | Where-Object { $_.Key -eq (Get-PlTargetKey $pair.Local) }).Count | Should -Be 1
+            @($plan | Where-Object { $_.Key -eq (Get-PlTargetKey $pair.Policy) }).Count | Should -Be 0
+            [void](Invoke-PlPlan -Items $plan -Label 'local')
+            (Invoke-PlCheck -Check $chk -Inventory $null).Status | Should -Be 'Pass'
+            [bool](Get-PlTargetState $pair.Policy).Exists | Should -BeFalse
+        }
+
+        It 'RA-RDP: over Remote Desktop, removing the policy that allows it starts unticked when the local setting is off' {
+            Reset-TestEnv -Name 'rdp-default'
+            $script:Pl.Os.RemoteDesktop = $true
+            $pair = Get-TestPair -Id 'RA-RDP'
+            Set-TestReg $pair.Policy 0
+            foreach ($case in @(@{ Local = 1; Include = $false }, @{ Local = 0; Include = $true })) {
+                Set-TestReg $pair.Local $case.Local
+                $row = @(New-PlPlan -CheckIds @('RA-RDP') -Mode Default | Where-Object { $_.Key -eq (Get-PlTargetKey $pair.Policy) })
+                $row.Count | Should -Be 1
+                [bool]$row[0].Include | Should -Be $case.Include -Because ('without the policy the local value {0} decides' -f $case.Local)
+                if (-not $case.Include) { $row[0].Note | Should -Match '^LOCKOUT RISK, not selected: You are connected over Remote Desktop' }
+            }
+        }
+
+        It 'RA-RDP: a weak policy over a weak local setting gets both corrected' {
+            Reset-TestEnv -Name 'rdp-both-weak'
+            $pair = Get-TestPair -Id 'RA-RDP'
+            Set-TestReg $pair.Local 0
+            Set-TestReg $pair.Policy 0
+            $plan = @(New-PlPlan -CheckIds @('RA-RDP') -Mode Recommended)
+            $plan.Count | Should -Be 2
+            foreach ($it in $plan) { $it.Include = $true }
+            [void](Invoke-PlPlan -Items $plan -Label 'both')
+            (Invoke-PlCheck -Check (Get-PlCheckById 'RA-RDP') -Inventory $null).Status | Should -Be 'Pass'
+        }
+    }
+
+    It 'reads REG_SZ and REG_EXPAND_SZ alike, and keeps a wrong value a failure whatever its type' {
+        $text = [pscustomobject]@{ kind = 'Registry'; path = 'HKLM\SOFTWARE\X'; name = 'V'; type = 'String'; rec = '1'; cmp = 'eq' }
+        Test-PlTargetPass -Target $text -State ([pscustomobject]@{ Exists = $true; Type = 'ExpandString'; Data = '1' }) | Should -Be 'Pass'
+        $num = [pscustomobject]@{ kind = 'Registry'; path = 'HKLM\SOFTWARE\X'; name = 'V'; type = 'DWord'; rec = 1; cmp = 'eq' }
+        Test-PlTargetPass -Target $num -State ([pscustomobject]@{ Exists = $true; Type = 'String'; Data = '0' }) | Should -Be 'Fail'
+        Test-PlTargetPass -Target $num -State ([pscustomobject]@{ Exists = $true; Type = 'DWord'; Data = 1 }) | Should -Be 'Pass'
+        # A text value keeps its REG_EXPAND_SZ when a REG_SZ is written over it; nothing else keeps a wrong type.
+        (Resolve-PlDesiredType -Target $text -Before ([pscustomobject]@{ Exists = $true; Type = 'ExpandString'; Data = '0' }) -Desired ([pscustomobject]@{ Exists = $true; Type = 'String'; Data = '1' })).Type | Should -Be 'ExpandString'
+        (Resolve-PlDesiredType -Target $num -Before ([pscustomobject]@{ Exists = $true; Type = 'String'; Data = '0' }) -Desired ([pscustomobject]@{ Exists = $true; Type = 'DWord'; Data = 1 })).Type | Should -Be 'DWord'
+    }
+
     It 'keeps the operator connected: disabling Remote Desktop from an RDP session starts unticked' {
         Reset-TestEnv -Name 'rdp'
         $script:Pl.Os.RemoteDesktop = $true
@@ -495,6 +637,50 @@ Describe 'Every catalog check through plan, apply, verify, journal, restore and 
         $rs.Failed | Should -Be 0
         $rs.NotEffective | Should -Be 0
         for ($i = 0; $i -lt 3; $i++) { [int](Read-TestState -Key ('SecPol|' + $keys[$i]) -Kind 'SecPol').Value | Should -Be $From[$i] -Because ('restored ' + $keys[$i]) }
+    }
+
+    It 'puts a lockout back and forth from a threshold of 0, and leaves a stored duration that is long enough (1.34.0)' {
+        Reset-TestEnv -Name 'lockout0'
+        # What Windows does: with a threshold of 0 the other two are neither shown nor taken, and stay stored.
+        Mock Get-PlSecPolState {
+            if ($Key -like 'Lockout[DR]*' -or $Key -eq 'ResetLockoutCount') { if ([int](Read-TestState -Key 'SecPol|LockoutBadCount' -Kind 'SecPol').Value -eq 0) { return [pscustomobject]@{ Exists = $false; Value = $null } } }
+            Read-TestState -Key ('SecPol|' + $Key) -Kind 'SecPol'
+        }
+        Mock Set-PlSecPolState {
+            $v = [int](Get-PlField $Desired 'Value')
+            if ($Key -ne 'LockoutBadCount') {
+                if ([int](Read-TestState -Key 'SecPol|LockoutBadCount' -Kind 'SecPol').Value -eq 0) { return }
+                $d = [int](Read-TestState -Key 'SecPol|LockoutDuration' -Kind 'SecPol').Value
+                $r = [int](Read-TestState -Key 'SecPol|ResetLockoutCount' -Kind 'SecPol').Value
+                if ($Key -eq 'LockoutDuration' -and $v -lt $r) { return }
+                if ($Key -eq 'ResetLockoutCount' -and $v -gt $d) { return }
+            }
+            Write-TestState ('SecPol|' + $Key) ([pscustomobject]@{ Exists = $true; Value = $v })
+        }
+        $keys = @('LockoutBadCount', 'LockoutDuration', 'ResetLockoutCount')
+        function script:Set-TestLockout([int[]]$To) { for ($i = 0; $i -lt 3; $i++) { Write-TestState ('SecPol|' + $keys[$i]) ([pscustomobject]@{ Exists = $true; Value = $To[$i] }) } }
+        function script:Get-TestLockout { (@($keys | ForEach-Object { [int](Read-TestState -Key ('SecPol|' + $_) -Kind 'SecPol').Value }) -join ',') }
+        # 30 minutes stored: hardening turns the lockout on and does not shorten it to 15.
+        Set-TestLockout @(0, 30, 30)
+        Mock Get-PlStoredLockoutDuration { [long]30 }
+        $s = Invoke-PlPlan -Items @(New-PlPlan -CheckIds @('ACCT-LOCKOUT') -Mode Recommended) -Label 'harden'
+        $s.Failed + $s.NotEffective | Should -Be 0
+        Get-TestLockout | Should -BeExactly '10,30,30'
+        # 5 minutes stored: raised, turned off again by the restore, and on again by the restore of that.
+        Reset-TestEnv -Name 'lockout5'
+        Set-TestLockout @(0, 5, 5)
+        Mock Get-PlStoredLockoutDuration { [long]5 }
+        $s = Invoke-PlPlan -Items @(New-PlPlan -CheckIds @('ACCT-LOCKOUT') -Mode Recommended) -Label 'harden'
+        $s.Failed + $s.NotEffective | Should -Be 0
+        Get-TestLockout | Should -BeExactly '10,15,15'
+        foreach ($want in @('0,5,5', '10,15,15')) {
+            $j = Read-PlJournal -Path $script:Pl.JournalPath
+            $r = @(New-PlPlanFromJournal -Records @(Select-PlJournalRecords -Records $j.Records -Batch @('last')) -Mode Restore)
+            foreach ($it in $r) { $it.Include = $true }
+            $s = Invoke-PlPlan -Items $r -Label 'restore'
+            $s.Failed + $s.NotEffective | Should -Be 0
+            Get-TestLockout | Should -BeExactly $want
+        }
     }
 
     It 'refuses to start a batch when the journal cannot be written, and changes nothing' {

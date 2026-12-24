@@ -57,7 +57,7 @@ Describe 'Catalog' {
         $names = foreach ($c in @((Get-PlCatalog).checks)) {
             foreach ($k in @('eval', 'runtimeFn', 'targetsFn')) { if ($c.$k) { $c.$k } }
             if ($c.applies -and $c.applies.requiresFn) { $c.applies.requiresFn }
-            foreach ($t in @($c.targets)) { if ($t -and $t.fn) { $t.fn } }
+            foreach ($t in @($c.targets)) { if ($t -and $t.fn) { $t.fn }; if ($t -and $t.unsetFn) { $t.unsetFn } }
         }
         foreach ($n in @($names | Select-Object -Unique)) { Get-Command -Name $n -CommandType Function -ErrorAction SilentlyContinue | Should -Not -BeNullOrEmpty -Because $n }
     }
@@ -670,6 +670,24 @@ Describe 'Providers added in 1.3 (features on demand, event log enablement, TPM+
         ($l | ForEach-Object { $_.Name + '=' + $_.State }) -join ',' | Should -Be 'TFTP=Disabled,SMB1Protocol=DisabledWithPayloadRemoved,NetFx3=EnablePending,SNMP.Client~~~~0.0.1.0=NotPresent'
         Mock Invoke-PlNative { [pscustomobject]@{ ExitCode = 740; Output = @('Error: 740', 'Elevated permissions are required to run DISM.') } }
         { Get-PlDismList -Kind Capabilities } | Should -Throw '*exit code 740*'
+    }
+    It 'lists the optional features with the cmdlet in Windows PowerShell, and with dism.exe when that fails or without elevation (1.34.0)' {
+        $admin = $script:Pl.IsAdmin
+        try {
+            $script:Pl.IsAdmin = $true
+            $script:CmdletCode = 0
+            Mock Get-PlSystemTool { $Name }
+            Mock Invoke-PlNative { if ($FilePath -like '*powershell.exe') { [pscustomobject]@{ ExitCode = $script:CmdletCode; Output = @('Recall | DisabledWithPayloadRemoved', 'TFTP | Disabled') } } else { [pscustomobject]@{ ExitCode = 0; Output = @('TFTP | Disabled') } } }
+            (@(Get-PlDismList -Kind Features) | ForEach-Object { $_.Name + '=' + $_.State }) -join ',' | Should -BeExactly 'Recall=DisabledWithPayloadRemoved,TFTP=Disabled'
+            Should -Invoke Invoke-PlNative -Times 1 -Exactly
+            $script:CmdletCode = 1
+            (@(Get-PlDismList -Kind Features) | ForEach-Object { $_.Name + '=' + $_.State }) -join ',' | Should -BeExactly 'TFTP=Disabled'
+            $script:Pl.IsAdmin = $false
+            $null = Get-PlDismList -Kind Features
+            Should -Invoke Invoke-PlNative -Times 2 -Exactly -ParameterFilter { $FilePath -like '*powershell.exe' }
+            Should -Invoke Invoke-PlNative -Times 2 -Exactly -ParameterFilter { $FilePath -eq 'dism.exe' }
+        }
+        finally { $script:Pl.IsAdmin = $admin }
     }
     It 'reads a feature with dism.exe when the DISM cmdlets fail elevated, and does not call it absent' {
         # Seen with PowerShell 7.7 from the Microsoft Store: every cmdlet failed with "Class not registered".
@@ -2033,9 +2051,12 @@ Describe 'Reads that fail are said, never taken as safe (1.13.0)' {
         @{ Path = 'HKLM\SOFTWARE\Policies\Microsoft\Windows Defender\Exclusions\Paths'; Want = $true }
         @{ Path = 'HKLM\SOFTWARE\Policies\Microsoft\WindowsFirewall\DomainProfile\Logging'; Want = $true }
         @{ Path = 'hklm\software\policies\microsoft\windows\windowsupdate\au'; Want = $true }
-        # Below a key a rule names, and a name that only starts like one: taken as judged, the safe side.
-        @{ Path = 'HKLM\SOFTWARE\Policies\Microsoft\Windows Defender\Spynet\Sub'; Want = $true }
-        @{ Path = 'HKLM\SOFTWARE\Policies\Microsoft\Windows Defender Security Center'; Want = $true }
+        @{ Path = 'HKLM\SOFTWARE\Policies\Microsoft\Windows Defender\Spynet'; Want = $true }
+        # Below a key a rule names to its end, and a name that only starts like one: the rule fits neither. Up to
+        # 1.33.0 both were taken as judged; Defender locks Policy Manager for administrators as well (1.34.0).
+        @{ Path = 'HKLM\SOFTWARE\Policies\Microsoft\Windows Defender\Policy Manager'; Want = $false }
+        @{ Path = 'HKLM\SOFTWARE\Policies\Microsoft\Windows Defender\Spynet\Sub'; Want = $false }
+        @{ Path = 'HKLM\SOFTWARE\Policies\Microsoft\Windows Defender Security Center'; Want = $false }
         # Outside the two roots the walk reads.
         @{ Path = 'HKLM\SOFTWARE\WOW6432Node\Policies\Vendor'; Want = $true }
         @{ Path = 'HKLM\SOFTWARE\PoliciesX\Vendor'; Want = $true }
@@ -2045,7 +2066,9 @@ Describe 'Reads that fail are said, never taken as safe (1.13.0)' {
         @{ Path = 'hklm\software\policies\microsoft\windows advanced threat protection\task'; Want = $false }
         @{ Path = 'HKLM\SOFTWARE\Policies\Microsoft\Windows Advanced Threat Protection'; Want = $false }
         @{ Path = 'HKLM\SOFTWARE\Policies\Microsoft\WindowsStore'; Want = $false }
-        @{ Path = 'HKCU\SOFTWARE\Policies\Google\Chrome'; Want = $false }
+        @{ Path = 'HKCU\SOFTWARE\Policies\Mozilla\Firefox'; Want = $false }
+        # App-Bound Encryption of the browser has a rule since 1.33.0.
+        @{ Path = 'HKCU\SOFTWARE\Policies\Google\Chrome'; Want = $true }
     ) {
         param($Path, $Want)
         Test-PlPolicyKeyJudged -Path $Path | Should -Be $Want
@@ -2058,7 +2081,14 @@ Describe 'Reads that fail are said, never taken as safe (1.13.0)' {
         Test-PlPolicyKeyJudged -Path 'HKLM\SOFTWARE\Policies\Microsoft\Windows Advanced Threat Protection\Task' | Should -BeTrue
         Mock Get-PlRules { [pscustomobject]@{ policyWeak = @([pscustomobject]@{ keyRe = '(?i)\\policies\\vendor$' }) } }
         Test-PlPolicyKeyJudged -Path 'HKLM\SOFTWARE\Policies\Microsoft\Windows Advanced Threat Protection\Task' | Should -BeFalse
-        Test-PlPolicyKeyJudged -Path 'HKLM\SOFTWARE\Policies\Vendor\Sub' | Should -BeTrue
+        Test-PlPolicyKeyJudged -Path 'HKLM\SOFTWARE\Policies\Vendor' | Should -BeTrue
+        Test-PlPolicyKeyJudged -Path 'HKLM\SOFTWARE\Policies\Vendor\Sub' | Should -BeFalse
+        # A pattern that does not end there fits the keys below: without an end, with one more part, with \$ as a letter.
+        foreach ($c in @(@('(?i)\\policies\\vendor', 'Vendor\Sub'), @('(?i)\\policies\\vendor\\', 'Vendor\Sub'), @('(?i)\\policies\\vendor(\\sub)?$', 'Vendor\Sub'), @('(?i)\\policies\\vendor\$', 'Vendor$\Sub'))) {
+            $script:OneRule = $c[0]
+            Mock Get-PlRules { [pscustomobject]@{ policyWeak = @([pscustomobject]@{ keyRe = $script:OneRule }) } }
+            Test-PlPolicyKeyJudged -Path ('HKLM\SOFTWARE\Policies\' + $c[1]) | Should -BeTrue -Because $c[0]
+        }
     }
     It 'passes PERS-POLICY with a note when the only key it could not read is one no rule looks at (1.24.1)' {
         $task = 'HKLM\SOFTWARE\Policies\Microsoft\Windows Advanced Threat Protection\Task'
@@ -2293,7 +2323,8 @@ Describe 'Reads that fail are said, never taken as safe (1.13.0)' {
         @{ Id = 'EXEC-EDGEPUA'; Value = 1; Status = 'Pass' }
         @{ Id = 'RA-RDPLOCKDISC'; Value = $null; Status = 'NotPass' }
         @{ Id = 'RA-RDPLOCKDISC'; Value = 1; Status = 'Pass' }
-        @{ Id = 'NET-NTLMV1SSO'; Value = $null; Status = 'Info' }
+        # Before the update of October 13, 2026, as the PC of this test: audit only while it is not set (1.33.0).
+        @{ Id = 'NET-NTLMV1SSO'; Value = $null; Status = 'Warn' }
         @{ Id = 'NET-NTLMV1SSO'; Value = 0; Status = 'NotPass' }
         @{ Id = 'NET-NTLMV1SSO'; Value = 1; Status = 'Pass' }
         @{ Id = 'LOG-AUTOLOGGER'; Value = 1; Status = 'Pass' }
@@ -2645,7 +2676,7 @@ Describe 'A key a part could not read leaves only the checks it was read for (1.
         $script:HideParts = @('Get-PlHideBits', 'Get-PlHidePsProfiles', 'Get-PlHideShortcuts', 'Get-PlHideBrowserExt', 'Get-PlHidePortProxy', 'Get-PlHideAccounts',
             'Get-PlHideRemote', 'Get-PlHideStreams', 'Get-PlHideOffice', 'Get-PlHideEarlyBoot', 'Get-PlHideEvasion', 'Get-PlHidePhantomDlls', 'Get-PlHidePipes',
             'Get-PlHideRegistry', 'Get-PlHideRootkit')
-        $script:Seen = 'Without elevation, scheduled tasks and command lines of other accounts are not visible. Run Palisade as administrator for a complete answer.'
+        $script:Seen = 'Without elevation, scheduled tasks, program files and command lines of other accounts are not visible. Run Palisade as administrator for a complete answer.'
     }
     BeforeEach {
         Initialize-PlState
@@ -3042,6 +3073,31 @@ Describe 'Reads that hang have a limit, a read that failed is read once, and a s
         $h.Severity | Should -Be 'High'
         [string]$h.FindingText | Should -Match 'PERS-SERVICES'
         (@($h.ReasonList) -join ' | ') | Should -Match 'hides from this account by its permissions'
+    }
+    It 'does not judge a hidden service whose DLL this account may not read, and leaves PERS-SERVICES unanswered (1.34.0): <What>' -TestCases @(
+        @{ What = 'as a standard user'; Admin = $false; Scm = 'Known'; Denied = $true; Sev = 'Info'; Finding = $false }
+        @{ What = 'as an administrator it stays High'; Admin = $true; Scm = 'Known'; Denied = $true; Sev = 'High'; Finding = $true }
+        @{ What = 'one the service manager does not know stays High'; Admin = $false; Scm = 'NotInstalled'; Denied = $true; Sev = 'High'; Finding = $true }
+        @{ What = 'one that was read and names no DLL stays High'; Admin = $false; Scm = 'Known'; Denied = $false; Sev = 'High'; Finding = $true }
+    ) {
+        param($What, $Admin, $Scm, $Denied, $Sev, $Finding)
+        $script:DllDenied = $Denied
+        $script:Pl.IsAdmin = $Admin
+        Mock Get-PlServiceTable { $t = New-PlMap; return $t }
+        Mock Get-PlUnlistedServices { [pscustomobject]@{ Name = 'Hidden'; Key = 'HKLM\SYSTEM\CurrentControlSet\Services\Hidden'; Image = 'C:\Windows\system32\svchost.exe -k hidden -p'; Type = 16; Start = 'Manual' } }
+        Mock Get-PlServiceDll { if ($script:DllDenied) { Add-PlRegUnread -Path 'HKLM\SYSTEM\CurrentControlSet\Services\Hidden\Parameters' -ErrorRecord $null }; return '' }
+        Mock Invoke-PlSignaturePrefetch { return }
+        Mock Add-PlWritableChecks { return }
+        Mock Get-PlSignatureInfo { [pscustomobject]@{ Origin = 'Windows'; Signer = 'Microsoft Windows'; Status = 'Valid'; Company = 'Microsoft Corporation' } }
+        Mock Get-PlServiceManagerState { $Scm }
+        $inv = @(Get-PlInventory -Only 'Services')
+        $h = $inv | Where-Object Name -eq 'Hidden (not listed by the service manager)'
+        $h.Severity | Should -Be $Sev
+        ([string]$h.FindingText -match 'PERS-SERVICES') | Should -Be $Finding
+        if (-not $Finding) { $h.Detail | Should -Match 'run Palisade as administrator' }
+        # Never a Pass: with no finding the check says that it could not be answered.
+        $r = Test-PlInventoryFinding -Check (Get-PlCheckById 'PERS-SERVICES') -Inventory $inv
+        $r.Status | Should -Be $(if ($Finding) { 'Fail' } else { 'Error' })
     }
     It 'asks sc.exe and reads its exit code: 0 a service the service manager shows, 5 one it knows and hides, 1060 one it does not know, anything else unknown' -TestCases @(
         @{ Code = 0; Want = 'Shown' }, @{ Code = 5; Want = 'Known' }, @{ Code = 1060; Want = 'NotInstalled' }, @{ Code = 1722; Want = 'Unknown' }
@@ -3568,6 +3624,8 @@ Describe 'What a check needs that this Windows 11 may not have: N/A with the rea
         # Without the list of optional features of an elevated scan (1.26.0), which answers without WMI.
         Clear-PlCache -Kind Feature
         [void]$script:Pl.Cache.Remove('RecallFeature')
+        Mock Get-PlRegValue { $Default }
+        Mock Get-PlRegSubKeyNames { @() }
         Mock Get-CimInstance { @() } -ParameterFilter { $ClassName -eq 'Win32_OptionalFeature' }
         Test-PlRecallInstalled | Should -BeFalse
         Test-PlRecallInstalled | Should -BeFalse
@@ -3579,6 +3637,31 @@ Describe 'What a check needs that this Windows 11 may not have: N/A with the rea
         Mock Get-CimInstance { throw 'WMI is broken' } -ParameterFilter { $ClassName -eq 'Win32_OptionalFeature' }
         Test-PlRecallInstalled | Should -BeTrue
         [void]$script:Pl.Cache.Remove('RecallFeature')
+    }
+    It 'takes Recall for not installed only when that is known: <Case> (1.34.0)' -TestCases @(
+        @{ Case = 'listed, files removed'; List = 'DisabledWithPayloadRemoved'; Noted = ''; Npu = $true; Want = $false }
+        @{ Case = 'listed and off'; List = 'Disabled'; Noted = ''; Npu = $false; Want = $true }
+        @{ Case = 'not in a list that is complete'; List = '-'; Noted = ''; Npu = $true; Want = $false }
+        @{ Case = 'not in the list of dism.exe, a neural processor'; List = '?'; Noted = ''; Npu = $true; Want = $true }
+        @{ Case = 'without elevation, a neural processor'; List = ''; Noted = ''; Npu = $true; Want = $true }
+        @{ Case = 'without elevation, noted as turned on'; List = ''; Noted = 'Selection'; Npu = $false; Want = $true }
+        @{ Case = 'without elevation, noted as removed'; List = ''; Noted = 'Removed'; Npu = $true; Want = $false }
+        @{ Case = 'without elevation, nothing known'; List = ''; Noted = ''; Npu = $false; Want = $false }
+    ) {
+        param($Case, $List, $Noted, $Npu, $Want)
+        Clear-PlCache -Kind Feature
+        [void]$script:Pl.Cache.Remove('RecallFeature')
+        $script:Noted = $Noted; $script:Npu = $Npu
+        Mock Get-CimInstance { @() } -ParameterFilter { $ClassName -eq 'Win32_OptionalFeature' }
+        Mock Get-PlRegValue { if ($Name -eq $script:Noted) { return 1 }; return $Default }
+        Mock Get-PlRegSubKeyNames { if ($script:Npu) { '0000' }; 'Properties' }
+        try {
+            if ($List -in @('-', '?')) { $script:Pl.Cache['Features'] = @{ TFTP = 'Disabled' } }
+            elseif ($List) { $script:Pl.Cache['Features'] = @{ RECALL = $List } }
+            if ($List -eq '?') { $script:Pl.Cache['FeaturesIncomplete'] = $true }
+            Test-PlRecallInstalled | Should -Be $Want
+        }
+        finally { Clear-PlCache -Kind Feature; [void]$script:Pl.Cache.Remove('RecallFeature') }
     }
     It 'says what an older Windows 11 does instead: <Id> on <Build>' -TestCases @(
         @{ Id = 'EXEC-VBSCRIPT'; Build = 22631; Like = '*VBScript is part of Windows and cannot be removed*' }
@@ -3736,14 +3819,14 @@ Describe 'A scan does less work for the same answers (1.26.0)' {
             $script:Pl.IsAdmin = $true; [void]$script:Pl.Remove('DismFailed'); Clear-PlCache -Kind Feature
             Mock Start-PlNative { [pscustomobject]@{ Process = $null; Out = $null; Err = $null; FilePath = $FilePath; Line = ($Arguments -join ' ') } }
             Mock Wait-PlNative {
-                if ([string]$Run.Line -like '*/Get-Features*') { [pscustomobject]@{ ExitCode = 0; Output = @('Feature Name | State', 'TelnetClient | Enabled', 'Recall | Disabled') } }
+                if ([string]$Run.Line -like '*Get-WindowsOptionalFeature*') { [pscustomobject]@{ ExitCode = 0; Output = @('Feature Name | State', 'TelnetClient | Enabled', 'Recall | Disabled') } }
                 else { [pscustomobject]@{ ExitCode = 0; Output = @('Capability Identity | State', 'SNMP.Client~~~~0.0.1.0 | Installed') } }
             }
             Mock Invoke-PlNative { throw 'not called' }
             Mock Get-WindowsOptionalFeature { throw 'not called' }
             Mock Get-WindowsCapability { throw 'not called' }
             Start-PlDismPrefetch -Kinds @('Features', 'Capabilities')
-            Should -Invoke Start-PlNative -Times 2 -Exactly -ParameterFilter { ($Arguments -join ' ') -match '^/English /Online /Get-(Features|Capabilities) /Format:Table$' }
+            Should -Invoke Start-PlNative -Times 2 -Exactly -ParameterFilter { ($Arguments -join ' ') -match '^/English /Online /Get-Capabilities /Format:Table$|^-NoProfile .*Modules''; .*Get-WindowsOptionalFeature -Online \|' }
             (Get-PlFeatureState -Name 'TelnetClient').State | Should -BeExactly 'Enabled'
             (Get-PlFeatureState -Name 'SMB1Protocol').Exists | Should -BeFalse
             (Get-PlFeatureState -Name 'SNMP.Client~~~~').State | Should -BeExactly 'Enabled'
@@ -3762,7 +3845,7 @@ Describe 'A scan does less work for the same answers (1.26.0)' {
             Mock Get-WindowsOptionalFeature { @([pscustomobject]@{ FeatureName = 'TelnetClient'; State = 'Disabled' }) }
             Start-PlDismPrefetch -Kinds @('Features')
             (Get-PlFeatureState -Name 'TelnetClient').State | Should -BeExactly 'Disabled'
-            Should -Invoke Write-PlLog -ParameterFilter { $Message -like 'The optional features dism.exe listed for this scan could not be read, so they are read again: *exit code 740*' }
+            Should -Invoke Write-PlLog -ParameterFilter { $Message -like 'The optional features listed for this scan could not be read, so they are read again: *exit code 740*' }
             # A kind it does not know starts nothing.
             Start-PlDismPrefetch -Kinds @('Packages')
             Should -Invoke Start-PlNative -Times 3 -Exactly
@@ -4116,7 +4199,8 @@ Describe 'The user whose settings Palisade reads and changes, and -FailOn (1.28.
 
     It 'takes the folders of the account Palisade runs as from Windows when that account is the user' {
         Get-PlUserFolder -Name ApplicationData | Should -BeExactly ([Environment]::GetFolderPath('ApplicationData').TrimEnd('\'))
-        Get-PlUserFolder -Name Startup | Should -BeExactly ([Environment]::GetFolderPath('Startup').TrimEnd('\'))
+        # DoNotVerify: where the folder belongs, whether it is there or not. A new account has no Startup folder yet.
+        Get-PlUserFolder -Name Startup | Should -BeExactly ([Environment]::GetFolderPath('Startup', 'DoNotVerify').TrimEnd('\'))
         Expand-PlUserEnv -Text '%APPDATA%\x.exe' | Should -BeExactly '%APPDATA%\x.exe'
         Expand-PlEnv '%APPDATA%\x.exe' | Should -BeExactly ([Environment]::ExpandEnvironmentVariables('%APPDATA%\x.exe'))
     }
@@ -4842,6 +4926,223 @@ Describe 'ACCT-PWREQ sets the password-required flag of each enabled local accou
             $script:PwUsers[0].PasswordRequired | Should -BeTrue -Because 'the other account was not changed'
         }
         finally { $script:Pl.JournalPath = $savedJournal; $script:Pl.IsAdmin = $savedAdmin }
+    }
+}
+
+Describe 'Checks judge what Windows really does (1.33.0)' {
+    BeforeAll {
+        $script:SavedOs = $script:Pl.Os
+        function Set-TestOs {
+            param([int]$Build = 26100, [int]$Ubr = 4946, [string]$Family = 'Pro')
+            $script:TruthOs = [pscustomobject]@{ Build = $Build; Ubr = $Ubr; Family = $Family; EditionId = $Family; DomainJoined = $false; EntraJoined = $false; MdmEnrolled = $false; FactErrors = ''; IsAdmin = $true; ProductType = 1; IsVirtualMachine = $false }
+        }
+    }
+    BeforeEach {
+        Clear-PlCache
+        $script:Pl.IsAdmin = $true
+        Mock Write-PlLog { return }
+        Set-TestOs
+        Mock Get-PlOsInfo { $script:TruthOs }
+        # 'path|name' or the name alone -> data; what is not listed is not set. Text is REG_SZ, a number REG_DWORD.
+        $script:TruthReg = @{}
+        Mock Get-PlRegState {
+            $v = $null
+            if ($script:TruthReg.ContainsKey($Path + '|' + $Name)) { $v = $script:TruthReg[$Path + '|' + $Name] }
+            elseif ($script:TruthReg.ContainsKey($Name)) { $v = $script:TruthReg[$Name] }
+            if ($null -eq $v) { return [pscustomobject]@{ Exists = $false; KeyExists = $true; Type = $null; Data = $null } }
+            [pscustomobject]@{ Exists = $true; KeyExists = $true; Type = $(if ($v -is [string]) { 'String' } else { 'DWord' }); Data = $v }
+        }
+    }
+    AfterAll { $script:Pl.Os = $script:SavedOs; Clear-PlCache }
+
+    It 'AV-EXCL does not call hidden exclusions none: <Case>' -TestCases @(
+        @{ Case = 'hidden, nothing else'; Asr = $null; Hidden = $true; Status = 'Warn'; Current = 'Not checked: the exclusions are hidden from administrators' }
+        @{ Case = 'hidden, and a broad one that is shown'; Asr = 'C:\*'; Hidden = $true; Status = 'Fail'; Current = '1 exclusion(s)' }
+        @{ Case = 'shown, none'; Asr = $null; Hidden = $false; Status = 'Pass'; Current = 'No exclusions' }
+    ) {
+        param($Case, $Asr, $Hidden, $Status, $Current)
+        $x = $null; if ($Hidden) { $x = @('N/A: Administrators are not allowed to view exclusions') }
+        $script:TruthMp = [pscustomobject]@{ ExclusionPath = $x; ExclusionExtension = $x; ExclusionProcess = $x; ExclusionIpAddress = $x; AttackSurfaceReductionOnlyExclusions = $Asr }
+        Mock Get-PlMpPreference { $script:TruthMp }
+        $r = Test-PlDefenderExclusions -Check (Get-PlCheckById 'AV-EXCL') -Inventory $null
+        $r.Status | Should -Be $Status
+        $r.Current | Should -BeExactly $Current
+        if ($Hidden) { $r.Detail | Should -Match 'MpCmdRun\.exe -CheckExclusion' }
+    }
+
+    It 'PLAT-SBCERT goes by UEFICA2023Status, not by the value kept for reference: <Case>' -TestCases @(
+        @{ Case = 'Updated, nothing else'; State = 'Updated'; Err = $null; Capable = $null; Status = 'Pass' }
+        @{ Case = 'Updated, capable 1'; State = 'Updated'; Err = 0; Capable = 1; Status = 'Pass' }
+        @{ Case = 'Updated, capable 2'; State = 'Updated'; Err = 0; Capable = 2; Status = 'Pass' }
+        @{ Case = 'Updated, with an error'; State = 'Updated'; Err = 5; Capable = 2; Status = 'Fail' }
+        @{ Case = 'in progress'; State = 'InProgress'; Err = 0; Capable = 1; Status = 'Warn' }
+        @{ Case = 'no status, capable 2'; State = $null; Err = $null; Capable = 2; Status = 'Warn' }
+        @{ Case = 'not started'; State = 'NotStarted'; Err = 0; Capable = 0; Status = 'Fail' }
+    ) {
+        param($Case, $State, $Err, $Capable, $Status)
+        $script:TruthSb = @{ UEFISecureBootEnabled = 1; UEFICA2023Status = $State; UEFICA2023Error = $Err; WindowsUEFICA2023Capable = $Capable }
+        Mock Get-PlRegValue { $v = $script:TruthSb[$Name]; if ($null -eq $v) { return $Default }; $v }
+        (Test-PlSecureBootCerts -Check (Get-PlCheckById 'PLAT-SBCERT') -Inventory $null).Status | Should -Be $Status
+    }
+
+    It 'passes a protection that runs without its value, and only then: <Id>, <Case>' -TestCases @(
+        @{ Id = 'PLAT-HVCI'; Case = 'not set, running'; Reg = @{}; Runs = $true; Status = 'Pass' }
+        @{ Id = 'PLAT-HVCI'; Case = 'set by the maker of the PC without the VBS value, running'; Reg = @{ Enabled = 1 }; Runs = $true; Status = 'Pass' }
+        @{ Id = 'PLAT-HVCI'; Case = 'not set, not running'; Reg = @{}; Runs = $false; Status = 'NotPass' }
+        @{ Id = 'PLAT-HVCI'; Case = 'switched off, running until the restart'; Reg = @{ Enabled = 0 }; Runs = $true; Status = 'NotPass' }
+        @{ Id = 'CRED-LSAPPL'; Case = 'not set, running'; Reg = @{}; Runs = $true; Status = 'Pass' }
+        @{ Id = 'CRED-LSAPPL'; Case = 'not set, not running'; Reg = @{}; Runs = $false; Status = 'NotPass' }
+        @{ Id = 'CRED-LSAPPL'; Case = 'switched off, running until the restart'; Reg = @{ RunAsPPL = 0 }; Runs = $true; Status = 'NotPass' }
+    ) {
+        param($Id, $Case, $Reg, $Runs, $Status)
+        $script:TruthReg = $Reg
+        $script:TruthRuns = $Runs
+        Mock Get-PlDeviceGuard { [pscustomobject]@{ SecurityServicesRunning = @(if ($script:TruthRuns) { 2 }); VirtualizationBasedSecurityStatus = 2 } }
+        Mock Get-PlLsaPplRuntime { if ($script:TruthRuns) { return @{ Status = 'Pass'; Detail = 'LSASS runs as a protected process.' } }; @{ Status = 'Fail'; Detail = 'LSASS does not run as a protected process.' } }
+        $r = Invoke-PlCheck -Check (Get-PlCheckById $Id) -Inventory $null
+        if ($Status -eq 'NotPass') { $r.Status | Should -BeIn @('Warn', 'Fail') } else { $r.Status | Should -Be $Status; $r.Detail | Should -Match 'or the maker of the PC or a policy did' }
+    }
+
+    It 'judges the Defender settings when Defender is the one that runs: mode <Mode>, another antivirus <Other>' -TestCases @(
+        @{ Mode = 'Normal'; Other = 'Norton 360'; Applies = $true }
+        @{ Mode = 'Normal'; Other = $null; Applies = $true }
+        @{ Mode = 'Passive Mode'; Other = 'Norton 360'; Applies = $false }
+        @{ Mode = 'Passive Mode'; Other = $null; Applies = $false }
+        @{ Mode = 'throw'; Other = 'Norton 360'; Applies = $false }
+        @{ Mode = 'throw'; Other = $null; Applies = $true }
+    ) {
+        param($Mode, $Other, $Applies)
+        $script:TruthMode = $Mode; $script:TruthAv = $Other
+        Mock Get-PlThirdPartyAv { $script:TruthAv }
+        Mock Get-PlMissingMpPrefs { @() }
+        Mock Get-PlMpStatus { if ($script:TruthMode -eq 'throw') { throw 'The service cannot be started' }; [pscustomobject]@{ AMRunningMode = $script:TruthMode } }
+        (Test-PlApplies -Check (Get-PlCheckById 'AV-RTP')).Applies | Should -Be $Applies
+    }
+
+    It 'passes a value the vendor describes as at least as strict as the baseline: <Id> <Value>' -TestCases @(
+        @{ Id = 'MSB-11044'; Value = '1'; Status = 'Pass' }
+        @{ Id = 'MSB-11044'; Value = '2'; Status = 'Pass' }
+        @{ Id = 'MSB-11044'; Value = '0'; Status = 'NotPass' }
+        @{ Id = 'MSB-10697'; Value = 2; Status = 'Pass' }
+        @{ Id = 'MSB-10697'; Value = 0; Status = 'NotPass' }
+        @{ Id = 'MSB-10675'; Value = 3; Status = 'Pass' }
+        @{ Id = 'MSB-10675'; Value = 0; Status = 'NotPass' }
+        @{ Id = 'MSB-10667'; Value = 0; Status = 'Pass' }
+        @{ Id = 'MSB-10667'; Value = 2; Status = 'NotPass' }
+        @{ Id = 'MSB-10664'; Value = 1; Status = 'Pass' }
+        @{ Id = 'MSB-10209'; Value = '2'; Status = 'Pass' }
+        @{ Id = 'MSB-10209'; Value = '0'; Status = 'NotPass' }
+        @{ Id = 'MSB-10717'; Value = 5000; Status = 'Pass' }
+        @{ Id = 'MSB-10717'; Value = 1000; Status = 'NotPass' }
+        @{ Id = 'MSB-10759'; Value = 1; Status = 'Pass' }
+        @{ Id = 'MSB-10680'; Value = 1; Status = 'Pass' }
+        @{ Id = 'MSB-10680'; Value = 8; Status = 'Pass' }
+        @{ Id = 'MSB-10680'; Value = 7; Status = 'NotPass' }
+    ) {
+        param($Id, $Value, $Status)
+        $t = @((Get-PlCheckById $Id).targets)[0]
+        $s = Test-PlTargetPass -Target $t -State ([pscustomobject]@{ Exists = $true; KeyExists = $true; Type = $(if ($Value -is [string]) { 'String' } else { 'DWord' }); Data = $Value })
+        if ($Status -eq 'NotPass') { $s | Should -Not -Be 'Pass' } else { $s | Should -Be 'Pass' }
+    }
+
+    It 'EXEC-SMARTSCREEN counts the switch in Windows Security while no policy is set: policy <Policy>, switch <Switch>' -TestCases @(
+        @{ Policy = $null; Switch = 'Off'; Status = 'NotPass' }
+        @{ Policy = $null; Switch = 'Warn'; Status = 'Pass' }
+        @{ Policy = $null; Switch = $null; Status = 'Pass' }
+        @{ Policy = 1; Switch = 'Off'; Status = 'Pass' }
+        @{ Policy = 0; Switch = 'Warn'; Status = 'NotPass' }
+    ) {
+        param($Policy, $Switch, $Status)
+        $script:TruthReg = @{ EnableSmartScreen = $Policy; SmartScreenEnabled = $Switch }
+        $r = Invoke-PlCheck -Check (Get-PlCheckById 'EXEC-SMARTSCREEN') -Inventory $null
+        if ($Status -eq 'NotPass') { $r.Status | Should -BeIn @('Warn', 'Fail') } else { $r.Status | Should -Be $Status }
+    }
+
+    It 'NET-SMBGUEST counts the setting of the SMB client while no policy is set: policy <Policy>, client <Client>' -TestCases @(
+        @{ Policy = $null; Client = $true; Family = 'Pro'; Status = 'NotPass' }
+        @{ Policy = $null; Client = $false; Family = 'Pro'; Status = 'Pass' }
+        @{ Policy = $null; Client = 'throw'; Family = 'Pro'; Status = 'Pass' }
+        @{ Policy = $null; Client = $true; Family = 'Home'; Status = 'NotPass' }
+        @{ Policy = 0; Client = $true; Family = 'Pro'; Status = 'Pass' }
+        @{ Policy = 1; Client = $false; Family = 'Pro'; Status = 'NotPass' }
+    ) {
+        param($Policy, $Client, $Family, $Status)
+        Set-TestOs -Family $Family
+        $script:TruthReg = @{ AllowInsecureGuestAuth = $Policy }
+        $script:TruthSmb = $Client
+        Mock Get-PlSmbState { if ([string]$script:TruthSmb -eq 'throw') { throw 'The service is stopped' }; [pscustomobject]@{ Exists = $true; Value = $script:TruthSmb } }
+        $r = Invoke-PlCheck -Check (Get-PlCheckById 'NET-SMBGUEST') -Inventory $null
+        if ($Status -eq 'NotPass') { $r.Status | Should -BeIn @('Warn', 'Fail') } else { $r.Status | Should -Be $Status }
+    }
+
+    It 'AV-CFA passes only the mode that protects the folders: <Value>' -TestCases @(
+        @{ Value = 0; Status = 'NotPass' }, @{ Value = 1; Status = 'Pass' }, @{ Value = 2; Status = 'NotPass' }, @{ Value = 3; Status = 'NotPass' }, @{ Value = 4; Status = 'NotPass' }
+    ) {
+        param($Value, $Status)
+        $t = @((Get-PlCheckById 'AV-CFA').targets)[0]
+        $s = Test-PlTargetPass -Target $t -State ([pscustomobject]@{ Exists = $true; Value = $Value })
+        if ($Status -eq 'NotPass') { $s | Should -Not -Be 'Pass' } else { $s | Should -Be 'Pass' }
+    }
+
+    It 'reads values of Windows as their pages state: <Id> <Name> <Value> on <Build>.<Ubr> is <Status>' -TestCases @(
+        @{ Id = 'UPD-POLICY'; Name = 'AUOptions'; Value = 1; Build = 26100; Ubr = 4946; Status = 'NotPass' }
+        @{ Id = 'UPD-POLICY'; Name = 'AUOptions'; Value = 2; Build = 26100; Ubr = 4946; Status = 'Pass' }
+        @{ Id = 'UPD-POLICY'; Name = 'AUOptions'; Value = 4; Build = 26100; Ubr = 4946; Status = 'Pass' }
+        @{ Id = 'UPD-POLICY'; Name = 'AUOptions'; Value = $null; Build = 26100; Ubr = 4946; Status = 'Pass' }
+        @{ Id = 'NET-NTLMV1SSO'; Name = 'BlockNtlmv1SSO'; Value = $null; Build = 26200; Ubr = 9710; Status = 'Warn' }
+        @{ Id = 'NET-NTLMV1SSO'; Name = 'BlockNtlmv1SSO'; Value = $null; Build = 26200; Ubr = 9711; Status = 'Pass' }
+        @{ Id = 'NET-NTLMV1SSO'; Name = 'BlockNtlmv1SSO'; Value = 0; Build = 26200; Ubr = 9711; Status = 'NotPass' }
+        @{ Id = 'NET-NTLMSIGN'; Name = 'ClientAllowUnsignedNtlm'; Value = $null; Build = 26200; Ubr = 9973; Status = 'N/A' }
+        @{ Id = 'NET-NTLMSIGN'; Name = 'ClientAllowUnsignedNtlm'; Value = $null; Build = 26200; Ubr = 9974; Status = 'Pass' }
+        @{ Id = 'NET-NTLMSIGN'; Name = 'ClientAllowUnsignedNtlm'; Value = 0; Build = 19045; Ubr = 7846; Status = 'Pass' }
+        @{ Id = 'NET-NTLMSIGN'; Name = 'ClientAllowUnsignedNtlm'; Value = 1; Build = 19045; Ubr = 7846; Status = 'NotPass' }
+        @{ Id = 'NET-NTLMSIGNSRV'; Name = 'ServerRequireNtlmSign'; Value = $null; Build = 28000; Ubr = 3501; Status = 'NotPass' }
+        @{ Id = 'NET-NTLMSIGNSRV'; Name = 'ServerRequireNtlmSign'; Value = 1; Build = 28000; Ubr = 3501; Status = 'Pass' }
+        @{ Id = 'NET-NTLMSIGNSRV'; Name = 'ServerRequireNtlmSign'; Value = 1; Build = 28000; Ubr = 3500; Status = 'N/A' }
+        @{ Id = 'PLAT-REFSREMOVABLE'; Name = 'HKLM\SYSTEM\CurrentControlSet\Control\FileSystem|RefsRemovableDeviceMountPolicy'; Value = $null; Build = 26100; Ubr = 9711; Status = 'Info' }
+        @{ Id = 'PLAT-REFSREMOVABLE'; Name = 'HKLM\SYSTEM\CurrentControlSet\Control\FileSystem|RefsRemovableDeviceMountPolicy'; Value = 2; Build = 26100; Ubr = 9711; Status = 'Pass' }
+        @{ Id = 'PLAT-REFSREMOVABLE'; Name = 'HKLM\SYSTEM\CurrentControlSet\Control\FileSystem|RefsRemovableDeviceMountPolicy'; Value = 1; Build = 26100; Ubr = 9711; Status = 'NotPass' }
+        @{ Id = 'PLAT-REFSREMOVABLE'; Name = 'HKLM\SYSTEM\CurrentControlSet\Policies|RefsRemovableDeviceMountPolicy'; Value = 2; Build = 26100; Ubr = 9711; Status = 'Pass' }
+        @{ Id = 'PLAT-REFSREMOVABLE'; Name = 'HKLM\SYSTEM\CurrentControlSet\Policies|RefsRemovableDeviceMountPolicy'; Value = 0; Build = 26100; Ubr = 9711; Status = 'NotPass' }
+        @{ Id = 'PLAT-REFSREMOVABLE'; Name = 'HKLM\SYSTEM\CurrentControlSet\Control\FileSystem|RefsRemovableDeviceMountPolicy'; Value = 2; Build = 22621; Ubr = 6060; Status = 'N/A' }
+        @{ Id = 'PERS-USERTOOLS'; Name = 'DisableTaskMgr'; Value = $null; Build = 26100; Ubr = 4946; Status = 'Pass' }
+        @{ Id = 'PERS-USERTOOLS'; Name = 'DisableTaskMgr'; Value = 0; Build = 26100; Ubr = 4946; Status = 'Pass' }
+        @{ Id = 'PERS-USERTOOLS'; Name = 'DisableTaskMgr'; Value = 1; Build = 26100; Ubr = 4946; Status = 'NotPass' }
+        @{ Id = 'PERS-USERTOOLS'; Name = 'DisableRegistryTools'; Value = 2; Build = 26100; Ubr = 4946; Status = 'NotPass' }
+    ) {
+        param($Id, $Name, $Value, $Build, $Ubr, $Status)
+        Set-TestOs -Build $Build -Ubr $Ubr
+        $script:TruthReg = @{ $Name = $Value }
+        $r = Invoke-PlCheck -Check (Get-PlCheckById $Id) -Inventory $null
+        if ($Status -eq 'NotPass') { $r.Status | Should -BeIn @('Warn', 'Fail') } else { $r.Status | Should -Be $Status }
+        @((Get-PlCheckById $Id).refs) | Should -Not -BeNullOrEmpty
+    }
+
+    It 'AV-PRIMARY does not take a product without a program of its own for an antivirus: <Case>' -TestCases @(
+        @{ Case = 'a signed program of its maker'; File = 'C:\Program Files\Norton\nav.exe'; Origin = 'ThirdParty'; Status = 'Pass'; Match = '' }
+        @{ Case = 'signed by Microsoft for its maker'; File = 'C:\Program Files\Norton\nav.exe'; Origin = 'Microsoft'; Status = 'Pass'; Match = '' }
+        @{ Case = 'signed as Windows, in the folder of its maker'; File = 'C:\Program Files\Norton\nav.exe'; Origin = 'Windows'; Status = 'Pass'; Match = '' }
+        @{ Case = 'the file is not there'; File = '%ProgramFiles%\Gone\av.exe'; Origin = 'Missing'; Status = 'Warn'; Match = 'its program is not there' }
+        @{ Case = 'not signed'; File = 'C:\Users\Public\av.exe'; Origin = 'Unsigned'; Status = 'Warn'; Match = 'its program is not signed' }
+        @{ Case = 'a program of Windows'; File = 'C:\Windows\System32\Taskmgr.exe'; Origin = 'Windows'; Status = 'Warn'; Match = 'its program is part of Windows' }
+        @{ Case = 'could not be verified'; File = 'C:\Program Files\Norton\nav.exe'; Origin = 'Unknown'; Status = 'Pass'; Match = '' }
+        @{ Case = 'names no path'; File = 'nav.exe'; Origin = 'Missing'; Status = 'Pass'; Match = '' }
+    ) {
+        param($Case, $File, $Origin, $Status, $Match)
+        $script:TruthOrigin = $Origin
+        $script:TruthProds = @([pscustomobject]@{ displayName = 'Norton 360'; productState = 0x061000; pathToSignedProductExe = $File },
+            [pscustomobject]@{ displayName = 'Windows Defender'; productState = 0x060100; pathToSignedProductExe = 'windowsdefender://' })
+        Mock Get-CimInstance { $script:TruthProds }
+        Mock Expand-PlEnv { $Text -replace '%ProgramFiles%', 'C:\Program Files' }
+        Mock Get-PlSignatureInfo { [pscustomobject]@{ Origin = $script:TruthOrigin; Signer = ''; Status = ''; Company = '' } }
+        $r = Test-PlAvProducts -Check (Get-PlCheckById 'AV-PRIMARY') -Inventory $null
+        $r.Status | Should -Be $Status
+        if ($Match) { $r.Detail | Should -Match ('Norton 360: ' + $Match) }
+    }
+    It 'AV-PRIMARY does not ask a product that is off, nor Microsoft Defender, for its program' {
+        Mock Get-CimInstance { [pscustomobject]@{ displayName = 'Old AV'; productState = 0x060100; pathToSignedProductExe = 'C:\Gone\av.exe' }; [pscustomobject]@{ displayName = 'Windows Defender'; productState = 0x061100; pathToSignedProductExe = 'windowsdefender://' } }
+        Mock Get-PlSignatureInfo { throw 'not asked' }
+        (Test-PlAvProducts -Check (Get-PlCheckById 'AV-PRIMARY') -Inventory $null).Status | Should -Be 'Pass'
     }
 }
 

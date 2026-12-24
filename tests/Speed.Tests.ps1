@@ -177,7 +177,7 @@ Describe 'Patterns, texts and files' {
             $t = ConvertTo-PlVisibleText -Text ([string]$Text) -KeepLines
             $t = $t.Replace('&', '&amp;').Replace('<', '&lt;').Replace('>', '&gt;')
             $t = [regex]::Replace($t, '([\\`*_\[\]|#!~])', '\$1')
-            $t = [regex]::Replace($t.Replace('://', '&#58;//'), '(?i)\b(www)\.', '$1&#46;')
+            $t = [regex]::Replace($t.Replace('://', '&#58;//').Replace('@', '&#64;'), '(?i)\b(www)\.', '$1&#46;')
             return [regex]::Replace($t, '\r\n?|\n', '<br>')
         }
         $bad = New-Object System.Collections.Generic.List[string]
@@ -405,8 +405,9 @@ Describe 'What a scan starts before it needs it' {
         $script:Started.Count | Should -Be 0
         $script:Pl.Cache.ContainsKey('AheadSig') | Should -BeFalse
     }
-    It 'reads the updates from the second runspace, and again here when that failed' {
-        Mock Get-HotFix { [pscustomobject]@{ HotFixID = 'KB1'; InstalledOn = [datetime]'2026-01-01'; Description = 'Update' } }
+    It 'reads the updates from the second runspace, and once more when that failed, with a limit on the time' {
+        $script:Again = '[pscustomobject]@{ HotFixID = ''KB1''; InstalledOn = [datetime]''2026-01-01''; Description = ''Update'' }'
+        Mock Start-PlHotFixAhead { $again = [powershell]::Create(); [void]$again.AddScript($script:Again); $script:Pl.Cache['AheadHotFix'] = @{ PS = $again; Handle = $again.BeginInvoke() } }
         $ps = [powershell]::Create(); [void]$ps.AddScript('[pscustomobject]@{ HotFixID = ''KB2''; InstalledOn = [datetime]''2026-02-02''; Description = ''Security Update'' }')
         $script:Pl.Cache['AheadHotFix'] = @{ PS = $ps; Handle = $ps.BeginInvoke() }
         (Get-PlHotFixes).HotFixID | Should -BeExactly 'KB2'
@@ -414,7 +415,22 @@ Describe 'What a scan starts before it needs it' {
         $ps = [powershell]::Create(); [void]$ps.AddScript('throw ''no WMI''')
         $script:Pl.Cache['AheadHotFix'] = @{ PS = $ps; Handle = $ps.BeginInvoke() }
         (Get-PlHotFixes).HotFixID | Should -BeExactly 'KB1'
-        Should -Invoke Write-PlLog -Times 1 -Exactly -ParameterFilter { $Message -like '*read again: *no WMI*' }
+        Should -Invoke Write-PlLog -Times 1 -Exactly -ParameterFilter { $Message -like '*could not be read: no WMI' }
+        $script:Again = 'throw ''no WMI'''
+        { Get-PlHotFixes } | Should -Throw '*could not be read: no WMI*'
+        # One that never answers: given up after the limit, and not started a second time.
+        $script:Again = 'Start-Sleep -Seconds 60'
+        $was = $script:PlCimTimeoutSec
+        try {
+            $script:PlCimTimeoutSec = 1
+            $sw = [System.Diagnostics.Stopwatch]::StartNew()
+            { Get-PlHotFixes } | Should -Throw '*within 1 seconds*'
+            $sw.Elapsed.TotalSeconds | Should -BeLessThan 20
+            $script:PlCimTimeoutSec = 60
+            Mock Test-PlStopRequested { $true }
+            { Get-PlHotFixes } | Should -Throw '*the scan was stopped*'
+        }
+        finally { $script:PlCimTimeoutSec = $was }
     }
     It 'verifies the files of each part beside the scan, names each by the key the inventory uses, and opens none on another computer' {
         # The worker runs alone here, with functions in place of the cmdlets that only Windows has.
@@ -588,6 +604,140 @@ if ($Area -eq ''Services'') { Start-Sleep -Seconds 60; [pscustomobject]@{ Key = 
     }
 }
 
+Describe 'A tool whose output has no end (1.33.0)' {
+    BeforeAll {
+        # A shell that ends at once and leaves a program behind that holds its output: for 15 seconds, or for two.
+        $script:Shell = '/bin/sh'; $script:Long = @('-c', 'sleep 15 & echo now'); $script:Short = @('-c', '(sleep 2; echo late) & echo now; exit 3'); $script:Late = '^late$'
+        if ($env:OS -eq 'Windows_NT') {
+            $script:Shell = Join-Path ([Environment]::GetFolderPath('System')) 'cmd.exe'
+            $script:Long = @('/c', 'start /b ping -n 16 127.0.0.1& echo now')
+            $script:Short = @('/c', 'start /b ping -n 3 127.0.0.1& echo now& exit 3')
+            $script:Late = '127\.0\.0\.1'
+        }
+    }
+    It 'is given up after the time limit when a program the tool started keeps the output open' {
+        $sw = [System.Diagnostics.Stopwatch]::StartNew()
+        { Invoke-PlNative -FilePath $script:Shell -Arguments $script:Long -TimeoutSec 1 } | Should -Throw '*ended with exit code 0, but a program it started kept its output open, so what it wrote could not be read within 1 s.'
+        $sw.Elapsed.TotalSeconds | Should -BeLessThan 12 -Because 'the program left behind runs for 15 seconds'
+    }
+    It 'is read to its end when that comes within the limit' {
+        $r = Invoke-PlNative -FilePath $script:Shell -Arguments $script:Short -TimeoutSec 60
+        $r.ExitCode | Should -Be 3
+        @($r.Output | Where-Object { $_.Trim() -eq 'now' }).Count | Should -Be 1
+        @($r.Output | Where-Object { $_ -match $script:Late }).Count | Should -BeGreaterThan 0
+    }
+    It 'is not what a tool that itself runs too long is stopped for' {
+        $slow = @('-c', 'sleep 15'); if ($env:OS -eq 'Windows_NT') { $slow = @('/c', 'ping -n 16 127.0.0.1') }
+        { Invoke-PlNative -FilePath $script:Shell -Arguments $slow -TimeoutSec 1 } | Should -Throw '*did not finish within 1 s and was stopped.'
+    }
+}
+
+Describe 'The change journal is read a hundred entries at a time (1.33.0)' {
+    BeforeAll {
+        # Journal lines with the entries given, each a JSON text, chained as Palisade chains them.
+        function script:New-TestJournal([string[]]$Entries) {
+            $prev = $script:PlZeroHash
+            foreach ($e in $Entries) {
+                $h = Get-PlSha256Hex -Text ($prev + $e)
+                '{"hash":"' + $h + '","prev":"' + $prev + '","entry":' + $e + '}'
+                $prev = $h
+            }
+        }
+        # What Test-PlJournalText answered before 1.33.0, when each entry had its own call of the parser.
+        function script:Get-TestJournalAsBefore([string[]]$Lines) {
+            $records = New-Object System.Collections.Generic.List[object]
+            $prev = $script:PlZeroHash; $broken = $false; $firstBad = 0; $n = 0
+            foreach ($raw in $Lines) {
+                $n++; $line = ([string]$raw).Trim(); if (-not $line) { continue }
+                $m = [regex]::Match($line, $script:PlJournalLineRe)
+                if (-not $m.Success) { if (-not $broken) { $broken = $true; $firstBad = $n }; continue }
+                $h = $m.Groups[1].Value; $p = $m.Groups[2].Value; $ej = $m.Groups[3].Value
+                if (-not (($p -eq $prev) -and ((Get-PlSha256Hex -Text ($p + $ej)) -eq $h)) -and -not $broken) { $broken = $true; $firstBad = $n }
+                $prev = $h
+                try { $e = ConvertFrom-PlJson -Json $ej } catch { if (-not $broken) { $broken = $true; $firstBad = $n }; continue }
+                $records.Add([pscustomobject]@{ Line = $n; Trusted = ((-not $broken) -and -not [bool][string](Get-PlField $e 'untrustedSource' '')); Entry = $e; Hash = $h })
+            }
+            return [pscustomobject]@{ Records = $records.ToArray(); ChainOk = (-not $broken); FirstBadLine = $firstBad; Count = $records.Count }
+        }
+        # Everything a value is: its type too, or a number and the text of it would look the same.
+        function script:Get-TestShape($Value) {
+            if ($null -eq $Value) { return 'null' }
+            if ($Value -is [System.Management.Automation.PSCustomObject]) { return ('{' + (@(foreach ($p in $Value.PSObject.Properties) { $p.Name + '=' + (Get-TestShape $p.Value) }) -join ';') + '}') }
+            if ($Value -is [array]) { return ('[' + (@(foreach ($x in $Value) { Get-TestShape $x }) -join ';') + ']') }
+            if ($Value -is [datetime]) { return ('datetime:' + $Value.Ticks + $Value.Kind) }
+            if ($Value -is [double]) { return ('Double:' + $Value.ToString('R', [System.Globalization.CultureInfo]::InvariantCulture)) }
+            return ($Value.GetType().Name + ':' + [System.Convert]::ToString($Value, [System.Globalization.CultureInfo]::InvariantCulture))
+        }
+        function script:Get-TestJournalShape($Read) {
+            return ('{0} {1} {2}' -f $Read.ChainOk, $Read.FirstBadLine, $Read.Count) + "`n" + (@(foreach ($r in $Read.Records) { '{0} {1} {2} {3}' -f $r.Line, $r.Trusted, $r.Hash, (Get-TestShape $r.Entry) }) -join "`n")
+        }
+        $deep = { param($n) ('{"a":' * $n) + '1' + ('}' * $n) }
+        # Entries that come out of a parser in more than one way, and entries that are not one object.
+        $script:Odd = @(
+            '{"time":"2026-12-23T10:11:12.1234567Z","d":"2026-12-23","s":"\/Date(1700000000000)\/"}'
+            '{"n":[9007199254740993,9223372036854775807,-2147483649,2147483648,2147483647,0.1,1e3,-0.0,1.10]}'
+            '{"t":"tab\t nl\n q\" b\\ u\u00e9 \u0061 </script> \ud83d\ude00","e":"","x":null,"y":true,"z":false}'
+            '{"one":[1],"none":[],"nest":[[1],[[]],{}],"o":{}}'
+            '{}'
+            (& $deep 60), (& $deep 64), (& $deep 70)
+            '{"untrustedSource":"x","a":1}', '{"UntrustedSource":"x"}', '{"untrustedSource":""}'
+            '{"a":1,"A":2}'
+            '{"a":1} '
+            '[1]', '[{"a":1}]', '[]', '"text"', 'null', '7', 'true'
+            '{"a":1},{"b":2}', '{"a":1},', ',{"a":1}', '', '{"a":', '{"a":1}}', '{"a":"}', '{","b":1}', '{"a":1/*}', '{*/}', '{"a":1}/*', '*/{"b":1}', '{"a":1}//', "{'a':1}", '{a:1}'
+        )
+    }
+    It 'gives the same records as one entry at a time, for every kind of entry, alone and between others' {
+        $plain = '{"id":"i","time":"2026-01-01T00:00:00.0000000Z","before":{"Exists":false},"n":5}'
+        foreach ($o in $script:Odd) {
+            $lines = @(New-TestJournal @($plain, $o, $plain))
+            (Get-TestJournalShape (Test-PlJournalText -Lines $lines)) | Should -BeExactly (Get-TestJournalShape (Get-TestJournalAsBefore $lines)) -Because $o
+        }
+        $lines = @(New-TestJournal $script:Odd)
+        (Get-TestJournalShape (Test-PlJournalText -Lines $lines)) | Should -BeExactly (Get-TestJournalShape (Get-TestJournalAsBefore $lines))
+        # Two that swallow each other, with one that is two: the number of entries is right again, and none may move.
+        $lines = @(New-TestJournal @($plain, '{"a":"}', '{","b":1}', '{"c":1},{"d":2}', $plain))
+        $r = Test-PlJournalText -Lines $lines
+        (Get-TestJournalShape $r) | Should -BeExactly (Get-TestJournalShape (Get-TestJournalAsBefore $lines))
+        (@($r.Records | ForEach-Object { $_.Line }) -join ',') | Should -BeExactly '1,5'
+        $block = ConvertFrom-PlJournalBlock -Entries @('{"a":"}', '{","b":1}', '{"c":1},{"d":2}')
+        $null -eq $block | Should -BeTrue
+    }
+    It 'reads every good line around a bad one, and trusts none after it' {
+        $good = @(1..350 | ForEach-Object { '{"id":"' + $_ + '"}' })
+        $good[149] = '{"id":'
+        $lines = @(New-TestJournal $good)
+        $r = Test-PlJournalText -Lines $lines
+        $r.Count | Should -Be 349
+        $r.ChainOk | Should -BeFalse
+        $r.FirstBadLine | Should -Be 150
+        (@($r.Records | ForEach-Object { [string]$_.Entry.id }) -join ',') | Should -BeExactly ((@(1..149) + @(151..350)) -join ',')
+        @($r.Records | Where-Object { $_.Trusted }).Count | Should -Be 149
+        # One changed character, in the text of an entry that is still good JSON.
+        $lines = @(New-TestJournal @(1..350 | ForEach-Object { '{"id":"' + $_ + '"}' }))
+        $lines[199] = $lines[199].Replace('{"id":"200"}', '{"id":"201"}')
+        $r = Test-PlJournalText -Lines $lines
+        $r.Count | Should -Be 350
+        $r.FirstBadLine | Should -Be 200
+        # Empty lines and line ends count as lines, and what is not a journal line breaks the chain where it is.
+        $l = @(New-TestJournal @('{"a":1}', '{"a":2}'))
+        $r = Test-PlJournalText -Lines @('', ($l[0] + "`r"), '  ', ('  ' + $l[1]), 'noise')
+        (@($r.Records | ForEach-Object { '{0}:{1}' -f $_.Line, $_.Trusted }) -join ',') | Should -BeExactly '2:True,4:True'
+        $r.FirstBadLine | Should -Be 5
+        (Test-PlJournalText -Lines @()).ChainOk | Should -BeTrue
+        (Test-PlJournalText -Lines @('')).Count | Should -Be 0
+    }
+    It 'calls the parser once for a hundred entries' {
+        $script:RealParse = ${function:ConvertFrom-PlJson}
+        Mock ConvertFrom-PlJson { & $script:RealParse -Json $Json }
+        $r = Test-PlJournalText -Lines @(New-TestJournal @(1..250 | ForEach-Object { '{"id":"' + $_ + '","time":"2026-01-01T00:00:00Z"}' }))
+        $r.Count | Should -Be 250
+        $r.ChainOk | Should -BeTrue
+        [string]$r.Records[249].Entry.id | Should -BeExactly '250'
+        Should -Invoke ConvertFrom-PlJson -Times 3 -Exactly
+    }
+}
+
 Describe 'The Windows modules in PowerShell 7' -Skip:($PSVersionTable.PSEdition -ne 'Core') {
     BeforeEach {
         $script:Before = $env:PSModulePath
@@ -635,7 +785,7 @@ Describe 'What Windows says of the updates' -Tag 'Windows' -Skip:($env:OS -ne 'W
         $want = @(Get-HotFix | ForEach-Object { '{0} {1:yyyy-MM-dd} {2}' -f $_.HotFixID, $_.InstalledOn, $_.Description } | Sort-Object)
         Start-PlHotFixAhead
         $script:Pl.Cache.ContainsKey('AheadHotFix') | Should -BeTrue
-        Mock Get-HotFix { throw 'not called' }
+        Mock Get-CimInstance { throw 'not called' }
         $got = @(Get-PlHotFixes | ForEach-Object { '{0} {1:yyyy-MM-dd} {2}' -f $_.HotFixID, $_.InstalledOn, $_.Description } | Sort-Object)
         $got -join '|' | Should -BeExactly ($want -join '|')
     }

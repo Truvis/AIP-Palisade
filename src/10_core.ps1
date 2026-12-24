@@ -656,7 +656,8 @@ function ConvertFrom-PlJToken {
     .SYNOPSIS
         Converts a Newtonsoft JToken into the same shapes ConvertFrom-Json produces.
     .DESCRIPTION
-        Newtonsoft JToken -> the same shapes ConvertFrom-Json produces (PSCustomObject, object[], scalars).
+        Newtonsoft JToken -> the same shapes ConvertFrom-Json produces (PSCustomObject, object[], scalars). The single
+        values of an object, most of what there is, are taken without a call of their own (1.33.0).
     .PARAMETER Token
         The Newtonsoft JToken to convert.
     #>
@@ -665,7 +666,15 @@ function ConvertFrom-PlJToken {
     # Type tests instead of $Token.Type: JObject is a dictionary, so member access could hit a key named 'Type'.
     if ($Token -is [Newtonsoft.Json.Linq.JObject]) {
         $o = (New-PlOrderedMap)
-        foreach ($p in $Token.Properties()) { $o[$p.Name] = ConvertFrom-PlJToken -Token $p.Value }
+        foreach ($p in $Token.Properties()) {
+            $t = $p.Value
+            if ($t -is [Newtonsoft.Json.Linq.JValue]) {
+                $v = $t.Value
+                if ($v -is [long] -and $v -ge [int]::MinValue -and $v -le [int]::MaxValue) { $v = [int]$v }
+                $o[$p.Name] = $v
+            }
+            else { $o[$p.Name] = ConvertFrom-PlJToken -Token $t }
+        }
         return [pscustomobject]$o
     }
     if ($Token -is [Newtonsoft.Json.Linq.JArray]) {
@@ -802,7 +811,11 @@ function Get-PlLeafName {
 function Test-PlOnDisk {
     <#
     .SYNOPSIS
-        Returns $true when a file (or, with -Container, a folder) exists; $false for a path that cannot exist.
+        Returns $true when a file (or, with -Container, a folder) exists; $false for a path that cannot exist, and
+        for one on another computer.
+    .DESCRIPTION
+        Asking a server whether a file is there signs in to it with the account of the scan (Test-PlNetworkPath), so
+        such a path is not asked for (1.33.0). A caller that has to say so tests for it (Test-PlFolderAway).
     .PARAMETER Path
         The path, as read from the machine.
     .PARAMETER Container
@@ -816,6 +829,7 @@ function Test-PlOnDisk {
         if ($Container) { if ([System.IO.Directory]::Exists($Path)) { return $true } }
         elseif ([System.IO.File]::Exists($Path)) { return $true }
     }
+    if (Test-PlNetworkPath -Path $Path) { return $false }
     $type = 'Leaf'
     if ($Container) { $type = 'Container' }
     try { return [bool](Test-Path -LiteralPath $Path -PathType $type -ErrorAction Stop) } catch { return $false }
@@ -882,6 +896,66 @@ function ConvertTo-PlOutputLines {
     for ($i = 0; $i -lt $n; $i++) { $parts[$i] }
 }
 
+function Get-PlProtectedTemp {
+    <#
+    .SYNOPSIS
+        Returns the Temp folder for the tools an elevated Palisade starts, the one in its data folder, or '' when it
+        is not elevated or has none (1.33.0).
+    .DESCRIPTION
+        Every program of the user can write to the Temp folder of the user. DISM copies a part of itself, with its
+        DLLs, to a folder there and runs it, so on a release that does, such a program could put a DLL of its own in
+        its place (ATT&CK T1574). Only administrators can write to this one. The variable of Palisade itself stays as
+        it is: a Run entry with %TEMP% in it means the folder of the user.
+    #>
+    $t = [string]$script:Pl.TempDir
+    if (-not $script:Pl.IsAdmin -or -not $t -or -not [System.IO.Directory]::Exists($t)) { return '' }
+    return $t
+}
+
+function Invoke-PlInProtectedTemp {
+    <#
+    .SYNOPSIS
+        Runs a cmdlet of DISM, which works inside this process, with the Temp folder of Get-PlProtectedTemp, and puts
+        the variables back (1.33.0).
+    .PARAMETER Call
+        The call.
+    #>
+    param([scriptblock]$Call)
+    $plTemp = Get-PlProtectedTemp
+    if (-not $plTemp) { return (& $Call) }
+    $plWas = @($env:TEMP, $env:TMP)
+    try {
+        $env:TEMP = $plTemp; $env:TMP = $plTemp
+        return (& $Call)
+    }
+    finally { $env:TEMP = $plWas[0]; $env:TMP = $plWas[1] }
+}
+
+function Get-PlToolEncoding {
+    <#
+    .SYNOPSIS
+        Returns the encoding a console tool without a window writes in: the OEM code page of this Windows.
+    .DESCRIPTION
+        Such a tool gets a console of its own, which starts with the OEM code page whatever the console of Palisade is
+        set to. Read with the encoding of that one, letters outside ASCII came out wrong in a terminal set to UTF-8
+        (1.34.0). Where the user chose another code page for every console (CodePage under HKCU\Console), chcp.com is
+        asked, as it is started the same way. The encoding of the console when the code page cannot be read.
+    #>
+    if ($null -eq $script:PlToolEncoding) {
+        $script:PlToolEncoding = [Console]::OutputEncoding
+        try {
+            $cp = 0
+            if ([int]::TryParse([string](Get-PlRegValue -Path 'HKLM\SYSTEM\CurrentControlSet\Control\Nls\CodePage' -Name 'OEMCP' -Default ''), [ref]$cp) -and $cp -gt 0) { $script:PlToolEncoding = [System.Text.Encoding]::GetEncoding($cp) }
+            if ($null -ne [Microsoft.Win32.Registry]::GetValue('HKEY_CURRENT_USER\Console', 'CodePage', $null)) {
+                $r = Invoke-PlNative -FilePath (Get-PlSystemTool 'chcp.com') -Arguments @() -TimeoutSec 20
+                if ($r.ExitCode -eq 0 -and (@($r.Output) -join ' ') -match '(\d{3,5})\D*$') { $script:PlToolEncoding = [System.Text.Encoding]::GetEncoding([int]$Matches[1]) }
+            }
+        }
+        catch { Write-PlLog ('The code page of the console tools could not be read: ' + $_.Exception.Message) }
+    }
+    return $script:PlToolEncoding
+}
+
 function Start-PlNative {
     <#
     .SYNOPSIS
@@ -897,8 +971,10 @@ function Start-PlNative {
         Absolute path of the console tool.
     .PARAMETER Arguments
         Command-line arguments passed to the tool.
+    .PARAMETER Encoding
+        How the tool writes, when that is not the code page of its console (Get-PlToolEncoding).
     #>
-    param([string]$FilePath, [string[]]$Arguments)
+    param([string]$FilePath, [string[]]$Arguments, [System.Text.Encoding]$Encoding)
     # A missing tool must stop here with a clear error, not fail to start further down.
     if (-not (Test-Path -LiteralPath $FilePath -PathType Leaf)) { throw "Tool not found: $FilePath" }
     $psi = New-Object System.Diagnostics.ProcessStartInfo
@@ -910,8 +986,15 @@ function Start-PlNative {
     $psi.CreateNoWindow = $true
     $psi.RedirectStandardOutput = $true
     $psi.RedirectStandardError = $true
-    $psi.StandardOutputEncoding = [Console]::OutputEncoding
-    $psi.StandardErrorEncoding = [Console]::OutputEncoding
+    $enc = $Encoding
+    if ($null -eq $enc) { $enc = Get-PlToolEncoding }
+    $psi.StandardOutputEncoding = $enc
+    $psi.StandardErrorEncoding = $enc
+    $temp = Get-PlProtectedTemp
+    if ($temp) {
+        try { foreach ($n in @('TEMP', 'TMP')) { $psi.EnvironmentVariables[$n] = $temp } }
+        catch { Write-PlLog ('{0} uses the Temp folder of the user: {1}' -f [System.IO.Path]::GetFileName($FilePath), $_.Exception.GetBaseException().Message) 'Warn' }
+    }
     $p = [System.Diagnostics.Process]::Start($psi)
     try {
         $out = $p.StandardOutput.ReadToEndAsync()
@@ -931,22 +1014,28 @@ function Wait-PlNative {
         returned as lines: the output first, then the errors. A tool that has not ended TimeoutSec seconds after
         this call is stopped, and the call throws: a check then shows an error and a change fails, instead of a
         scan or an apply that never ends. A stuck WMI provider, a component store locked by servicing or a hung
-        service can hold a tool for ever.
+        service can hold a tool for ever. The limit covers its output too (1.33.0): a program the tool started can
+        outlive it and keep the pipes open, and the output then has no end as long as that program runs.
     .PARAMETER Run
         What Start-PlNative returned.
     .PARAMETER TimeoutSec
-        Seconds to wait for the tool.
+        Seconds to wait for the tool and for the end of its output. A tool that ended late still gets five
+        seconds for the output, which is in the pipes by then.
     #>
     param($Run, [int]$TimeoutSec = 120)
     $p = $Run.Process
+    $clock = [System.Diagnostics.Stopwatch]::StartNew()
     try {
         if (-not $p.WaitForExit($TimeoutSec * 1000)) {
             try { $p.Kill() } catch { }
             [void]$p.WaitForExit(5000)
             throw ('{0} did not finish within {1} s and was stopped.' -f [System.IO.Path]::GetFileName([string]$Run.FilePath), $TimeoutSec)
         }
-        # Without a time limit, this also waits until both pipes have been read to the end.
-        $p.WaitForExit()
+        # The pipes end when every program that holds them has ended, not when the tool has.
+        $left = [int][Math]::Max(5000, ($TimeoutSec * 1000) - $clock.ElapsedMilliseconds)
+        if (-not [System.Threading.Tasks.Task]::WaitAll([System.Threading.Tasks.Task[]]@($Run.Out, $Run.Err), $left)) {
+            throw ('{0} ended with exit code {1}, but a program it started kept its output open, so what it wrote could not be read within {2} s.' -f [System.IO.Path]::GetFileName([string]$Run.FilePath), $p.ExitCode, $TimeoutSec)
+        }
         $lines = @(ConvertTo-PlOutputLines -Text $Run.Out.Result) + @(ConvertTo-PlOutputLines -Text $Run.Err.Result)
         return [pscustomobject]@{ ExitCode = $p.ExitCode; Output = [string[]]$lines }
     }
@@ -1161,6 +1250,116 @@ function New-PlProtectedDirectory {
     else { [void][System.IO.Directory]::CreateDirectory($Path, $acl) }
 }
 
+function Get-PlFileAccess {
+    <#
+    .SYNOPSIS
+        Returns the permissions of a file or folder (the access part only), as .NET gives them (1.33.0).
+    .DESCRIPTION
+        Get-Acl reads the owner and the group as well and takes far longer for a folder with many files.
+    .PARAMETER Path
+        The file or folder.
+    #>
+    param([string]$Path)
+    $part = [System.Security.AccessControl.AccessControlSections]::Access
+    $core = ([string]$PSVersionTable.PSEdition -eq 'Core')
+    if ([System.IO.Directory]::Exists($Path)) {
+        if ($core) { return [System.IO.FileSystemAclExtensions]::GetAccessControl((New-Object System.IO.DirectoryInfo($Path)), $part) }
+        return [System.IO.Directory]::GetAccessControl($Path, $part)
+    }
+    if ($core) { return [System.IO.FileSystemAclExtensions]::GetAccessControl((New-Object System.IO.FileInfo($Path)), $part) }
+    return [System.IO.File]::GetAccessControl($Path, $part)
+}
+
+function Set-PlFileAccess {
+    <#
+    .SYNOPSIS
+        Writes permissions read with Get-PlFileAccess back to a file or folder (1.33.0).
+    .PARAMETER Path
+        The file or folder.
+    .PARAMETER Acl
+        The changed permissions.
+    #>
+    param([string]$Path, $Acl)
+    $core = ([string]$PSVersionTable.PSEdition -eq 'Core')
+    if ([System.IO.Directory]::Exists($Path)) {
+        if ($core) { [System.IO.FileSystemAclExtensions]::SetAccessControl((New-Object System.IO.DirectoryInfo($Path)), $Acl) }
+        else { [System.IO.Directory]::SetAccessControl($Path, $Acl) }
+        return
+    }
+    if ($core) { [System.IO.FileSystemAclExtensions]::SetAccessControl((New-Object System.IO.FileInfo($Path)), $Acl) }
+    else { [System.IO.File]::SetAccessControl($Path, $Acl) }
+}
+
+function Get-PlForeignRules {
+    <#
+    .SYNOPSIS
+        Returns the entries that let somebody other than SYSTEM, Administrators and TrustedInstaller into a file or
+        folder: for each the SID, whether it lets them change something, and whether it is inherited (1.33.0).
+    .PARAMETER Acl
+        Permissions from Get-PlFileAccess.
+    #>
+    param($Acl)
+    $trusted = @(Get-PlTrustedOwnerSids)
+    # WriteData, AppendData, WriteExtendedAttributes, DeleteSubdirectoriesAndFiles, WriteAttributes, Delete,
+    # ChangePermissions, TakeOwnership, and the generic rights GENERIC_ALL and GENERIC_WRITE.
+    $write = 0x2 -bor 0x4 -bor 0x10 -bor 0x40 -bor 0x100 -bor 0x10000 -bor 0x40000 -bor 0x80000 -bor 0x10000000 -bor 0x40000000
+    foreach ($r in @($Acl.GetAccessRules($true, $true, [System.Security.Principal.SecurityIdentifier]))) {
+        if ([string]$r.AccessControlType -ne 'Allow') { continue }
+        $sid = [string]$r.IdentityReference.Value
+        # Domain Admins and Enterprise Admins are administrators: a domain puts them into the Administrators group.
+        if ($trusted -contains $sid -or $sid -match '^S-1-5-21-\d+-\d+-\d+-(?:512|519)$') { continue }
+        [pscustomobject]@{ Sid = $sid; Write = (([int]$r.FileSystemRights -band $write) -ne 0); Inherited = [bool]$r.IsInherited }
+    }
+}
+
+function Repair-PlDataAccess {
+    <#
+    .SYNOPSIS
+        Takes away what lets somebody other than an administrator into the parts of the data folder, and returns the
+        accounts that could change something (1.33.0).
+    .DESCRIPTION
+        File Explorer runs without administrator rights. Opened on this folder it offers "Continue", and that gives
+        the account of the user Full Control of the folder and everything in it, for good, so every program of that
+        user could then change the journal and the files an elevated Palisade reads. The permissions of the data
+        folder are written at each start, but an entry on a folder or file inside it stayed.
+        A folder keeps an entry that only lets somebody read: an administrator can have added it on purpose. A file
+        loses that as well, as Palisade adds one to a report it opens in the browser (Grant-PlFileRead), which is
+        meant for that time only. The files in Quarantine keep theirs: they are put back with them.
+        On a file only the entries of a person's account go, and a link is left alone: a file put here while the
+        folder was open can be a second name of a file of Windows, whose entries for Users have to stay.
+    .PARAMETER Root
+        The data folder.
+    .PARAMETER Before
+        The entries of the data folder itself, read before its permissions were written.
+    #>
+    param([string]$Root, [object[]]$Before = @())
+    $who = New-Object System.Collections.Generic.List[string]
+    foreach ($r in @($Before)) { if ($null -ne $r -and $r.Write -and -not $who.Contains([string]$r.Sid)) { $who.Add([string]$r.Sid) } }
+    $todo = New-Object System.Collections.Generic.List[string]
+    foreach ($sub in @('Reports', 'Logs', 'Temp', 'Quarantine', 'Profiles')) {
+        $dir = Join-Path $Root $sub
+        if (-not [System.IO.Directory]::Exists($dir)) { continue }
+        $todo.Add($dir)
+        if ($sub -ne 'Quarantine') { foreach ($f in [System.IO.Directory]::GetFiles($dir)) { $todo.Add($f) } }
+    }
+    foreach ($f in [System.IO.Directory]::GetFiles($Root)) { $todo.Add($f) }
+    foreach ($p in $todo) {
+        try {
+            if (([int][System.IO.File]::GetAttributes($p) -band [int][System.IO.FileAttributes]::ReparsePoint) -ne 0) { continue }
+            $acl = Get-PlFileAccess -Path $p
+            $own = @(Get-PlForeignRules -Acl $acl | Where-Object { -not $_.Inherited })
+            if ([System.IO.Directory]::Exists($p)) { $own = @($own | Where-Object { $_.Write }) }
+            else { $own = @($own | Where-Object { Test-PlPersonSid -Sid $_.Sid }) }
+            if ($own.Count -eq 0) { continue }
+            foreach ($r in $own) { if ($r.Write -and -not $who.Contains([string]$r.Sid)) { $who.Add([string]$r.Sid) } }
+            foreach ($r in $own) { $acl.PurgeAccessRules((New-Object System.Security.Principal.SecurityIdentifier([string]$r.Sid))) }
+            Set-PlFileAccess -Path $p -Acl $acl
+        }
+        catch { $script:Pl.StartupNotes.Add(('The permissions of {0} could not be checked: {1}' -f $p, $_.Exception.GetBaseException().Message)) }
+    }
+    return $who.ToArray()
+}
+
 function Get-PlDataRoot {
     <#
     .SYNOPSIS
@@ -1195,6 +1394,8 @@ function Initialize-PlDataDir {
         if (-not (Test-Path -LiteralPath $root)) { New-PlProtectedDirectory -Path $root }
         # Read again: between the lines above another program can have put a folder of its own in this place.
         if (Test-PlFolderToMoveAside -Path $root) { throw ('Another program put a folder of its own at {0} while Palisade was creating it. Nothing was read or changed. Start Palisade again.' -f $root) }
+        $foreign = @()
+        try { $foreign = @(Get-PlForeignRules -Acl (Get-PlFileAccess -Path $root)) } catch { $script:Pl.StartupNotes.Add('The permissions of the data folder could not be read before they were written: ' + $_.Exception.GetBaseException().Message) }
         Protect-PlDirectory -Path $root
         # The permissions of the data folder do not reach a folder somebody made inside it before: its owner keeps
         # it, and can change the policy templates and reports an elevated Palisade writes there.
@@ -1208,6 +1409,10 @@ function Initialize-PlDataDir {
         if ((Test-Path -LiteralPath $journal) -and (Test-PlFolderToMoveAside -Path $journal)) {
             Rename-Item -LiteralPath $journal -NewName ('changes.untrusted-' + $stamp + '.jsonl')
             Write-Warning 'Existing change journal was a link or had an untrusted owner and was moved aside.'
+        }
+        $who = @(Repair-PlDataAccess -Root $root -Before $foreign)
+        if ($who.Count -gt 0) {
+            $script:Pl.StartupNotes.Add(('Programs of {0} without administrator rights could change the files in {1} until now: File Explorer gives an account that right when "Continue" is clicked on a folder it may not open. The permissions were put back. If nobody did that, look at the journal before restoring anything from it.' -f ((@($who | ForEach-Object { Get-PlSidAccountName -Sid $_ })) -join ', '), $root))
         }
         # Palisade was called Bulwark before 1.1. Carry an existing journal over once (a byte-for-byte copy,
         # so its hash chain stays valid) so changes made under the old name can still be restored.
@@ -1290,7 +1495,7 @@ function Get-PlOsArch {
 function Get-PlEditionFamily {
     <#
     .SYNOPSIS
-        Maps a Windows EditionID to the servicing family used by the release table (HomePro, EntEdu, Ltsc).
+        Maps a Windows EditionID to its servicing family: LTSC, Home, Pro, Enterprise, Education, Server or Other.
     .PARAMETER EditionId
         Windows EditionID from the registry.
     #>
@@ -1389,6 +1594,8 @@ function Get-PlOsInfo {
         CurrentUserSid = ''
         RemoteDesktop  = $false
         RemotePS       = ($null -ne (Get-Variable -Name PSSenderInfo -ValueOnly -ErrorAction SilentlyContinue))
+        # OpenSSH sets this for every session, also one that carries PowerShell remoting.
+        RemoteSSH      = [bool]$env:SSH_CONNECTION
         IsAdmin        = $script:Pl.IsAdmin
         PSVersion      = $PSVersionTable.PSVersion.ToString()
         PSEdition      = [string]$PSVersionTable.PSEdition
@@ -1552,6 +1759,8 @@ function Get-PlUserFolder {
         user come from the User Shell Folders key of their hive, read unexpanded with %USERPROFILE% their profile folder, then
         from the Shell Folders key Explorer keeps for them, then from where Windows puts them by default.
         A folder named with a variable of another account (%HOMEPATH%, %OneDrive%) is taken from Shell Folders.
+        The folder may not exist, and may be on another computer: neither is asked here, because that would open it
+        (DoNotVerify since 1.33.0, https://learn.microsoft.com/en-us/dotnet/api/system.environment.specialfolderoption).
         Kept for the session, per user.
     .PARAMETER Name
         ApplicationData, LocalApplicationData, Desktop, Programs, MyDocuments, Startup or UserProfile.
@@ -1559,7 +1768,7 @@ function Get-PlUserFolder {
     param([ValidateSet('ApplicationData', 'LocalApplicationData', 'Desktop', 'Programs', 'MyDocuments', 'Startup', 'UserProfile')][string]$Name)
     if (Test-PlNoUser) { return '' }
     $sid = [string]$script:Pl.TargetUserSid
-    if (-not $sid) { return ([string][Environment]::GetFolderPath($Name)).TrimEnd('\') }
+    if (-not $sid) { return ([string][Environment]::GetFolderPath($Name, 'DoNotVerify')).TrimEnd('\') }
     if ($null -eq $script:PlUserFolders) { $script:PlUserFolders = (New-PlMap) }
     $ck = $sid + '|' + $Name
     if ($script:PlUserFolders.ContainsKey($ck)) { return $script:PlUserFolders[$ck] }
@@ -1772,6 +1981,141 @@ function Get-PlShellOwnerSids {
         if ([int]$o.ReturnValue -eq 0 -and $o.Sid) { $out.Add(([string]$o.Sid).ToUpperInvariant()) }
     }
     return $out.ToArray()
+}
+
+function Get-PlDesktopUserSids {
+    <#
+    .SYNOPSIS
+        Returns the SID of the person whose desktop this is: the account Explorer runs as in the session Palisade
+        runs in, or the account of Palisade itself when there is no Explorer (1.33.0).
+    .DESCRIPTION
+        That is the account a browser runs as. It differs from the account of Palisade when another administrator
+        typed a password into the elevation prompt, and with Administrator protection, which elevates to an account
+        of its own. Only accounts of people are returned, never a service account or a group.
+    #>
+    $out = New-Object System.Collections.Generic.List[string]
+    try {
+        $here = [System.Diagnostics.Process]::GetCurrentProcess().SessionId
+        foreach ($p in @(Get-CimInstance -ClassName Win32_Process -Filter "Name = 'explorer.exe'" -OperationTimeoutSec $script:PlCimTimeoutSec -ErrorAction Stop)) {
+            if ([int]$p.SessionId -ne $here) { continue }
+            $o = $null
+            try { $o = Invoke-CimMethod -InputObject $p -MethodName GetOwnerSid -OperationTimeoutSec $script:PlCimTimeoutSec -ErrorAction Stop } catch { continue }
+            if ([int]$o.ReturnValue -eq 0 -and $o.Sid -and -not $out.Contains([string]$o.Sid)) { $out.Add([string]$o.Sid) }
+        }
+    }
+    catch { Write-PlLog ('The user of this desktop could not be read: ' + $_.Exception.Message) 'Warn' }
+    if ($out.Count -eq 0) { $out.Add([string](Get-PlOsInfo).CurrentUserSid) }
+    return @($out | Where-Object { Test-PlPersonSid -Sid $_ })
+}
+
+function Test-PlInDataDir {
+    <#
+    .SYNOPSIS
+        Returns $true for a file or folder inside Palisade's data folder, and for that folder itself (1.33.0).
+    .PARAMETER Path
+        The full path.
+    #>
+    param([string]$Path)
+    if (-not $Path -or -not $script:Pl.DataDir) { return $false }
+    try {
+        $full = [System.IO.Path]::GetFullPath($Path).TrimEnd('\', '/')
+        $root = [System.IO.Path]::GetFullPath([string]$script:Pl.DataDir).TrimEnd('\', '/')
+    }
+    catch { return $false }
+    if ([string]::Equals($full, $root, [StringComparison]::OrdinalIgnoreCase)) { return $true }
+    return $full.StartsWith($root + [System.IO.Path]::DirectorySeparatorChar, [StringComparison]::OrdinalIgnoreCase)
+}
+
+function Grant-PlFileRead {
+    <#
+    .SYNOPSIS
+        Lets the given accounts read one file of the data folder, and nothing else (1.33.0).
+    .DESCRIPTION
+        Only administrators may use the data folder, and a browser does not run as one: Edge and Chrome start
+        themselves again without administrator rights, and a page they may not read is reported as not found. Reading
+        needs an entry on the file alone, as Windows does not check the folders above it for a user who has the
+        right to bypass traverse checking, which everybody has unless a policy took it away. The folder still cannot
+        be listed and the file still cannot be changed. The next start takes the entry away (Repair-PlDataAccess).
+    .PARAMETER Path
+        The file, in the data folder.
+    .PARAMETER Sids
+        The accounts, as SIDs.
+    #>
+    param([string]$Path, [string[]]$Sids)
+    if (-not (Test-PlInDataDir -Path $Path) -or -not [System.IO.File]::Exists($Path)) { throw ('Not a file of the data folder: ' + $Path) }
+    $acl = Get-PlFileAccess -Path $Path
+    foreach ($s in @($Sids)) {
+        if (-not (Test-PlPersonSid -Sid $s)) { continue }
+        $acl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule((New-Object System.Security.Principal.SecurityIdentifier($s)), [System.Security.AccessControl.FileSystemRights]::Read, [System.Security.AccessControl.AccessControlType]::Allow)))
+    }
+    Set-PlFileAccess -Path $Path -Acl $acl
+}
+
+function Get-PlDesktopShell {
+    <#
+    .SYNOPSIS
+        Returns the object through which the Explorer that shows the desktop starts a program, or $null when there is
+        no desktop (1.33.0).
+    .DESCRIPTION
+        What Explorer starts runs as the person at the desktop, without administrator rights, as Raymond Chen
+        describes it: https://devblogs.microsoft.com/oldnewthing/20131118-00/?p=2643. 8 is SWC_DESKTOP, the desktop
+        window, and 1 is SWFO_NEEDDISPATCH, which asks for its object.
+    #>
+    $h = 0
+    $w = (New-Object -ComObject Shell.Application).Windows().FindWindowSW(0, 0, 8, [ref]$h, 1)
+    if ($null -eq $w) { return $null }
+    return $w.Document.Application
+}
+
+function Open-PlOnDesktop {
+    <#
+    .SYNOPSIS
+        Lets the desktop open a file, a program or a Settings page; returns $false when it could not be asked (1.33.0).
+    .DESCRIPTION
+        Two reasons not to open them from here when Palisade is elevated. Which program opens a file or a link is
+        looked up in the registry of the user, which every program of that user can write, and that program would run
+        with administrator rights (ATT&CK T1548.002). And a browser gives those rights up, so it runs as the person at
+        the desktop anyway. There is no way back to opening it elevated: the caller says what was not opened.
+    .PARAMETER File
+        What to open: the full path of a file or program, or an ms-settings: link.
+    .PARAMETER Arguments
+        Arguments for a program.
+    #>
+    param([string]$File, [string]$Arguments = '')
+    try {
+        $shell = Get-PlDesktopShell
+        if ($null -eq $shell) { Write-PlLog ('Not opened, as this session has no desktop: ' + $File) 'Warn'; return $false }
+        if ($Arguments) { [void]$shell.ShellExecute($File, $Arguments) } else { [void]$shell.ShellExecute($File) }
+        return $true
+    }
+    catch { Write-PlLog ('The desktop did not open {0}: {1}' -f $File, $_.Exception.Message) 'Warn'; return $false }
+}
+
+function Start-PlTool {
+    <#
+    .SYNOPSIS
+        Starts a program of Windows with a window, by its full path (1.33.0).
+    .DESCRIPTION
+        Start-Process asks the shell to start it, and the shell looks in the registry of the user first for how a
+        program is started. An elevated Palisade starts the file itself. Without administrator rights the shell is
+        asked, as it is what shows the elevation prompt of a program that needs one.
+    .PARAMETER FilePath
+        Full path of the program.
+    .PARAMETER Arguments
+        Its command line, quoted by the caller.
+    #>
+    param([string]$FilePath, [string]$Arguments = '')
+    if (-not $script:Pl.IsAdmin) {
+        if ($Arguments) { Start-Process -FilePath $FilePath -ArgumentList $Arguments } else { Start-Process -FilePath $FilePath }
+        return
+    }
+    $i = New-Object System.Diagnostics.ProcessStartInfo
+    $i.FileName = $FilePath
+    $i.Arguments = $Arguments
+    $i.UseShellExecute = $false
+    $i.WorkingDirectory = [Environment]::GetFolderPath('System')
+    $p = [System.Diagnostics.Process]::Start($i)
+    if ($null -ne $p) { $p.Dispose() }
 }
 
 function Get-PlOtherUserSids {

@@ -1,24 +1,24 @@
 # Palisade risk catalog
 
-Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of the insecure state; Impact reflects the likelihood that the recommended setting breaks something. Technique IDs are validated against MITRE Enterprise ATT&CK v20.1.
+Palisade 1.34.0. 650 checks across 17 categories. Severity reflects the risk of the insecure state; Impact reflects the likelihood that the recommended setting breaks something. Technique IDs are validated against MITRE Enterprise ATT&CK v20.1.
 
 | Category | Checks |
 |---|---|
-| Updates & Lifecycle | 6 |
+| Updates & Lifecycle | 7 |
 | Microsoft Defender Antivirus | 26 |
 | Attack Surface Reduction Rules | 18 |
 | Windows Firewall | 5 |
-| Network Protocols & Exposure | 53 |
-| Remote Access | 12 |
+| Network Protocols & Exposure | 58 |
+| Remote Access | 14 |
 | Credential Protection | 17 |
 | Local Accounts & Password Policy | 12 |
-| Privilege & UAC | 17 |
-| Execution & Content Trust | 26 |
+| Privilege & UAC | 18 |
+| Execution & Content Trust | 29 |
 | Logging & Visibility | 28 |
-| Platform & Boot Integrity | 18 |
+| Platform & Boot Integrity | 21 |
 | Data Protection | 6 |
 | Security Service Integrity | 7 |
-| Persistence & Tampering Indicators | 38 |
+| Persistence & Tampering Indicators | 39 |
 | Lockdown (opt-in) | 7 |
 | Microsoft Security Baseline | 338 |
 
@@ -28,9 +28,10 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 |---|---|---|---|---|---|---|---|
 | UPD-SUPPORT | Critical | Windows version still receives security updates | T1190, T1203, T1068 | Run a Windows 11 release inside its servicing window (Home/Pro 24 months, Enterprise/Education 36 months), or, where Microsoft sells them (Windows 10 22H2, LTSB 2016, LTSC 2021), take part in Extended Security Updates. | Depends on install date; Windows does not upgrade feature releases on managed devices automatically. | None |  |
 | UPD-RECENT | High | Latest quality update installed recently | T1190, T1203 | Newest installed cumulative update is less than 45 days old. | Windows Update installs monthly updates automatically unless deferred or blocked. | None |  |
-| UPD-POLICY | High | Windows Update not disabled by policy | T1685 | NoAutoUpdate and DisableWindowsUpdateAccess absent or 0. | Not configured (updates enabled). | Low | Essential, Strict |
+| UPD-POLICY | High | Windows Update not disabled by policy | T1685 | NoAutoUpdate and DisableWindowsUpdateAccess absent or 0; AUOptions absent or not 1. | Not configured (updates enabled). | Low | Essential, Strict |
 | UPD-PENDING | Low | Pending reboot to finish servicing |  | No pending reboot. | n/a | None |  |
 | UPD-WSUS | High | WSUS update source uses HTTPS | T1557, T1072 | WUServer and WUStatusServer use https:// (or WSUS is not used) | Not configured: updates come from Microsoft Update over HTTPS | None |  |
+| UPD-PAUSED | Medium | Updates are not paused | T1190 | No pause in effect | Not paused | None |  |
 | UPD-EOLSOFT | Medium | No installed software past its end of support | T1203, T1190 | No findings | n/a | None |  |
 
 ### UPD-SUPPORT - Windows version still receives security updates
@@ -73,7 +74,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Risk.** Policies that disable automatic updates or block access to Windows Update freeze the patch level. Malware and careless tuning scripts both set these values.
 
-**What it does.** Removes policy values that switch off or postpone Windows Update (NoAutoUpdate, DisableWindowsUpdateAccess and similar).
+**What it does.** Removes policy values that switch off or postpone Windows Update (NoAutoUpdate, DisableWindowsUpdateAccess, AUOptions 1 and similar).
 
 **Side effects (inferred).** Windows Update returns to its normal schedule, including automatic downloads and restarts outside active hours. On managed devices WSUS, Intune or Group Policy may set the values again at the next refresh.
 
@@ -81,7 +82,8 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **ATT&CK:** T1685 Disable or Modify Tools
 
-**Basis:** INFERENCE: Windows Update Group Policy registry values
+**Basis:** VERIFIED: NoAutoUpdate and AUOptions (1: Keep my computer up to date is disabled in Automatic Updates), Manage additional Windows Update settings; the other values of AUOptions are those WindowsUpdate.admx offers; INFERENCE: DisableWindowsUpdateAccess
+- https://learn.microsoft.com/en-us/windows/deployment/update/waas-wu-settings
 - https://www.cisa.gov/news-events/cybersecurity-advisories/aa23-278a
 - https://attack.mitre.org/techniques/T1685/
 
@@ -114,6 +116,24 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 - https://learn.microsoft.com/en-us/windows-server/administration/windows-server-update-services/deploy/2-configure-wsus
 - https://attack.mitre.org/techniques/T1557/
 - https://attack.mitre.org/techniques/T1072/
+
+### UPD-PAUSED - Updates are not paused
+
+**Risk.** While updates are paused, fixes for flaws that are being used right now do not arrive. A pause is one click in Settings, can be renewed, and is easily forgotten; malware and tuning scripts set it too.
+
+**What it does.** Looks for a pause of Windows Update, made in Settings or by policy.
+
+**Side effects (verified).** Read-only. Resuming in Settings, Windows Update installs what was held back, which can need a restart.
+
+- https://learn.microsoft.com/en-us/windows/deployment/update/waas-configure-wufb
+
+**Impact (None).** Read-only. Resume updates in Settings, Windows Update.
+
+**ATT&CK:** T1190 Exploit Public-Facing Application
+
+**Basis:** VERIFIED: Configure Windows Update client policies (PausedQualityStatus and PausedFeatureStatus: 0 not paused, 1 paused, 2 resumed by itself); INFERENCE: a pause made in Settings ends at PauseUpdatesExpiryTime under WindowsUpdate\UX\Settings, a value name of the Windows Update programs
+- https://learn.microsoft.com/en-us/windows/deployment/update/waas-configure-wufb
+- https://attack.mitre.org/techniques/T1190/
 
 ### UPD-EOLSOFT - No installed software past its end of support
 
@@ -168,11 +188,11 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 ### AV-PRIMARY - An antivirus product is active and up to date
 
-**Risk.** With no active real-time antivirus, commodity malware and ransomware run unchallenged. If a third-party AV is registered, Defender runs passive and the Defender checks in this tool become informational.
+**Risk.** With no active real-time antivirus, commodity malware and ransomware run unchallenged. If another antivirus is registered, Defender steps aside (disabled, or passive on a PC in Microsoft Defender for Endpoint or with Smart App Control on) and the Defender checks in this tool become informational.
 
-**What it does.** Confirms through Windows Security Center that an antivirus is registered, enabled and up to date.
+**What it does.** Confirms through Windows Security Center that an antivirus is registered, enabled and up to date, and that one of another maker has a signed program of its own.
 
-**Side effects (inferred).** Read-only. When a third-party antivirus is the active product, Defender runs in passive mode and several Defender checks report differently.
+**Side effects (inferred).** Read-only. When another antivirus is the active product, Windows disables Defender, or runs it passive on a PC in Microsoft Defender for Endpoint or with Smart App Control on, and the Defender checks do not apply.
 
 **Impact (None).** Read-only (Windows Security Center, client SKUs only).
 
@@ -415,7 +435,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 - https://learn.microsoft.com/en-us/defender-endpoint/network-protection
 
-**Impact (Low).** Rarely blocks low-reputation sites. Audit mode (2) is reported as Warn.
+**Impact (Low).** Rarely blocks low-reputation sites. Audit mode (2) only records what it would block, so it does not pass.
 
 **Quick toggle:** Network protection (block)
 
@@ -443,8 +463,9 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **ATT&CK:** T1486 Data Encrypted for Impact
 
-**Basis:** VERIFIED: Set-MpPreference (Disabled, Enabled, AuditMode)
+**Basis:** VERIFIED: Set-MpPreference (Disabled, Enabled, AuditMode); Policy CSP Defender (3 blocks writes to disk sectors only and lets untrusted apps change files in protected folders, so it does not pass)
 - https://learn.microsoft.com/en-us/powershell/module/defender/set-mppreference
+- https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-defender
 - https://attack.mitre.org/techniques/T1486/
 
 ### AV-TAMPER - Defender Tamper Protection on
@@ -484,7 +505,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **What it does.** Lists Defender exclusions, and those of attack surface reduction, controlled folder access, brute-force and remote encryption protection, that are broad (whole drives, user-writable folders, common file types) or look suspicious.
 
-**Side effects (inferred).** Read-only. Removing an exclusion a vendor asked for (databases, backup agents, build folders) can slow that workload or cause scan conflicts.
+**Side effects (inferred).** Read-only. Removing an exclusion a vendor asked for (databases, backup agents, build folders) can slow that workload or cause scan conflicts. When a policy hides the exclusions from administrators, the check cannot list them and warns.
 
 **Impact (None).** Read-only here; remove unneeded exclusions in Windows Security or with Remove-MpPreference after review.
 
@@ -502,9 +523,9 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **What it does.** Removes policy values that switch Defender or its components off (DisableAntiSpyware, DisableRealtimeMonitoring and similar).
 
-**Side effects (inferred).** Defender protection comes back. If another antivirus is meant to be primary, Defender returns to passive mode by itself; on managed devices the policy may be applied again.
+**Side effects (inferred).** Defender protection comes back. If another antivirus is meant to be primary, Windows switches Defender off by itself; on managed devices the policy may be applied again.
 
-**Impact (Low).** Removing these values has no downside unless an enterprise intentionally runs another AV, in which case Security Center handles Defender passive mode anyway.
+**Impact (Low).** Removing these values has no downside unless an enterprise intentionally runs another AV, in which case Windows switches Defender off by itself.
 
 **ATT&CK:** T1685 Disable or Modify Tools
 
@@ -1138,7 +1159,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 | NET-SMBGUEST | Medium | SMB insecure guest logons blocked | T1557, T1105 | AllowInsecureGuestAuth = 0 | Blocked on Enterprise/Education, and on Pro from 24H2; still allowed on Home | Medium | Essential, Strict, Baseline |
 | NET-NULLSESS | Medium | Anonymous (null session) access to shares and pipes restricted | T1135, T1087.001 | RestrictNullSessAccess = 1; NullSessionShares empty | Restricted | Low | Essential, Strict, Baseline |
 | NET-LLMNR | High | LLMNR (multicast name resolution) disabled | T1557.001 | EnableMulticast = 0 | Enabled (policy not configured) | Low | Essential, Strict, Baseline |
-| NET-NBTNS | High | NetBIOS name resolution disabled in the DNS client | T1557.001 | EnableNetbios = 0 | Not set: off on public networks, used on others (as 2) | Low | Essential, Strict |
+| NET-NBTNS | High | NetBIOS name resolution disabled in the DNS client | T1557.001 | EnableNetbios = 0, in the policy where one is set | Not set: off on public networks, used on others (as 2) | Low | Essential, Strict |
 | NET-NETBT | Medium | NetBIOS over TCP/IP disabled on every interface | T1557.001, T1046 | NetbiosOptions = 2 on every Tcpip_{GUID} interface | 0 (use DHCP setting) | Medium | Strict |
 | NET-NODETYPE | Low | NetBT node type P-node (no broadcasts) | T1557.001 | NodeType = 2 | Broadcast or hybrid (not configured) | Low | Essential, Strict, Baseline |
 | NET-MDNS | Medium | mDNS resolver disabled | T1557.001 | EnableMDNS = 0 | Enabled | Medium | Strict |
@@ -1155,11 +1176,11 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 | NET-IIS | Medium | IIS web server not running on this workstation | T1190, T1505.003 | W3SVC absent or disabled | Not installed | Medium | Strict |
 | NET-LEGACYFEAT | Low | Legacy network clients not installed (Telnet, TFTP, Simple TCP/IP) | T1105, T1048 | TelnetClient, TFTP, SimpleTCP features disabled | Not installed | Low | Essential, Strict |
 | NET-LPRFEAT | Low | Line printer (LPR and LPD) components not installed | T1210 | LPD Print Service and LPR Port Monitor features disabled | Not installed | Low |  |
-| NET-SNMPFEAT | Low | SNMP service not installed | T1602.001, T1040 | SNMP capability not installed | Not installed | Low |  |
+| NET-SNMPFEAT | Low | SNMP service not installed | T1602.001, T1040 | SNMP capability, or on Windows 10 1803 and older the SNMP feature, not installed | Not installed | Low |  |
 | NET-TLSLEGACY | Medium | TLS 1.0 and TLS 1.1 disabled (client and server) | T1557, T1040 | Enabled = 0 and DisabledByDefault = 1 for TLS 1.0/1.1 Client and Server | Enabled on in-market Windows 11 builds | Medium | Strict |
 | NET-SSL3 | Low | SSL 2.0 and SSL 3.0 disabled | T1557 | Enabled = 0 for SSL 2.0/3.0 Client and Server | Disabled on current Windows | Low | Essential, Strict |
 | NET-NTLMV2 | High | LAN Manager authentication: NTLMv2 only, refuse LM and NTLM | T1557.001, T1110.002 | LmCompatibilityLevel = 5 | Not defined (behaves as 3: send NTLMv2 only) | Low | Essential, Strict, Baseline |
-| NET-NTLMSEC | Medium | NTLM SSP minimum session security: NTLMv2 + 128-bit | T1557.001 | NTLMMinClientSec = NTLMMinServerSec = 537395200 | 536870912 (128-bit only) | Low | Essential, Strict, Baseline |
+| NET-NTLMSEC | Medium | NTLM SSP minimum session security: NTLMv2 + 128-bit | T1557.001 | NTLMMinClientSec and NTLMMinServerSec = 537395200, or with more requirements set | 536870912 (128-bit only) | Low | Essential, Strict, Baseline |
 | NET-NTLMAUDIT | Low | NTLM usage auditing enabled | T1557.001, T1550.002 | AuditReceivingNTLMTraffic = 2; RestrictSendingNTLMTraffic = 1 (audit) | Not configured | Low | Essential, Strict |
 | NET-ANON | Medium | Anonymous SAM account and share enumeration blocked | T1087.001, T1135 | RestrictAnonymousSAM = 1, RestrictAnonymous = 1, EveryoneIncludesAnonymous = 0 | SAM restricted; shares not restricted | Low | Essential, Strict, Baseline |
 | NET-REMOTESAM | Low | Remote SAM calls restricted to Administrators | T1087.001, T1087.002 | RestrictRemoteSAM = O:BAG:BAD:(A;;RC;;;BA) | Equivalent behavior by default since Windows 10 1607 | Low | Essential, Strict, Baseline |
@@ -1176,6 +1197,11 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 | NET-IPPS | Low | IPP printers installed only when they support IPPS | T1040, T1557 | RequireIpps = 1 | Not set (0): IPP printers without IPPS can be installed | Medium | Strict |
 | NET-TLSKEYMIN | Low | TLS clients refuse Diffie-Hellman and RSA keys shorter than 2048 bits | T1557 | ClientMinKeyBitLength >= 2048 for Diffie-Hellman and PKCS | Not set: 1024 bits minimum | Medium | Strict |
 | NET-NTLMV1SSO | Medium | NTLMv1 derived credentials blocked for single sign-on | T1557.001, T1003 | BlockNtlmv1SSO absent or 1 | Not set: enforced (1) from the October 13, 2026 update where Credential Guard is off | Low | Essential, Strict |
+| NET-NTLMSIGN | Medium | NTLM connections of this PC offer signing | T1557.001 | ClientAllowUnsignedNtlm absent or 0 | Not set: signing is offered | Low | Essential, Strict |
+| NET-NTLMSIGNSRV | Medium | Incoming NTLM connections must be signed | T1557.001, T1021 | ServerRequireNtlmSign = 1 | Not set (0): signed and unsigned clients are accepted | High | Strict |
+| NET-TDI | Medium | Unregistered network transports stay blocked | T1068 | AfdTdiUnknownProviderValidationLevel absent, 2 or 3 | Not set (2): unregistered transports are blocked and logged | Low | Essential, Strict |
+| NET-NTLMLOG | Low | Windows logs who still uses NTLM | T1557.001 | LogEnhancedAuditEvents absent or 1 | Not set: logged | Low | Essential, Strict |
+| NET-IPPCERT | Low | IPP printers must show a valid certificate | T1557 | SecurityFlagsBlockUnknownCA, BlockCertWrongUsage, BlockCertCNInvalid and BlockCertDateInvalid = 1 | Not set: certificate errors are ignored | High |  |
 | NET-KERBARMOR | Low | Kerberos client asks for claims, compound authentication and armoring | T1558, T1557 | EnableCbacAndArmor = 1 | Not configured: the client asks for neither | Low | Strict |
 | NET-RPCEPAUTH | Low | RPC clients authenticate to the endpoint mapper | T1046 | EnableAuthEpResolution = 1 | Disabled | Low | Strict |
 | NET-SSDP | Low | SSDP Discovery and UPnP Device Host off | T1046, T1210 | SSDPSRV and upnphost Disabled | Manual: started when a program asks | Low | Strict |
@@ -1273,7 +1299,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **ATT&CK:** T1557 Adversary-in-the-Middle; T1105 Ingress Tool Transfer
 
-**Basis:** VERIFIED: SMB insecure guest auth defaults (Enterprise and Education off from Windows 10 1709; Pro off from 24H2; Home still on)
+**Basis:** VERIFIED: SMB insecure guest auth defaults (Enterprise and Education off from Windows 10 1709; Pro off from 24H2; Home still on), and that Set-SmbClientConfiguration -EnableInsecureGuestLogons turns them on without the policy
 - https://learn.microsoft.com/en-us/windows-server/storage/file-server/enable-insecure-guest-logons-smb2-and-smb3
 - https://learn.microsoft.com/en-us/windows-server/storage/file-server/smb-security-hardening
 - https://attack.mitre.org/techniques/T1557/
@@ -1327,7 +1353,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **ATT&CK:** T1557.001 Name Resolution Poisoning and SMB Relay
 
-**Basis:** VERIFIED: Microsoft Networking blog (0 disabled, 1 allowed, 2 disabled on public networks; introduced in the Windows Insider builds of April 2022); Policy CSP ADMX_DnsClient DNS_Netbios (by default the DNS client disables NetBIOS name resolution on public networks; applicable OS: Windows Insider Preview only, read 2026-12-12); INFERENCE: first build 22621 (Windows 11 22H2), the release those Insider builds became, as neither page names a build
+**Basis:** VERIFIED: Microsoft Networking blog (0 disabled, 1 allowed, 2 disabled on public networks; introduced in the Windows Insider builds of April 2022); Policy CSP ADMX_DnsClient DNS_Netbios (by default the DNS client disables NetBIOS name resolution on public networks, and it uses the local setting only while the policy is not configured; applicable OS: Windows Insider Preview only, read 2026-12-12); the value name of the policy is in DnsClient.admx; INFERENCE: first build 22621 (Windows 11 22H2), the release those Insider builds became, as neither page names a build
 - https://techcommunity.microsoft.com/blog/networkingblog/aligning-on-mdns-ramping-down-netbios-name-resolution-and-llmnr/3290816
 - https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-admx-dnsclient
 - https://attack.mitre.org/techniques/T1557/001/
@@ -1491,7 +1517,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **ATT&CK:** T1068 Exploitation for Privilege Escalation
 
-**Basis:** VERIFIED: KB5005652 / KB5005010
+**Basis:** VERIFIED: KB5005652 / KB5005010; the builds from the page of each update of August 10, 2021
 - https://support.microsoft.com/help/5005652
 - https://support.microsoft.com/help/5005010
 - https://attack.mitre.org/techniques/T1068/
@@ -1603,7 +1629,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **ATT&CK:** T1602.001 SNMP (MIB Dump); T1040 Network Sniffing
 
-**Basis:** INFERENCE: Windows capability name; SNMP v1 and v2c send community strings unencrypted
+**Basis:** INFERENCE: Windows capability name, and the name of the optional feature it replaced in Windows 10 1809; SNMP v1 and v2c send community strings unencrypted
 - https://attack.mitre.org/techniques/T1602/001/
 - https://attack.mitre.org/techniques/T1040/
 
@@ -1820,7 +1846,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **ATT&CK:** T1557 Adversary-in-the-Middle
 
-**Basis:** VERIFIED: KB4599464 (REG_DWORD; 1 enforces, 0 not recommended; default 1 from the 2021-09-14 updates)
+**Basis:** VERIFIED: KB4599464 (REG_DWORD; 1 enforces, 0 not recommended; default 1 from the 2021-09-14 updates); the builds from the page of each of those updates
 - https://support.microsoft.com/help/4599464
 - https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-printers
 - https://attack.mitre.org/techniques/T1557/
@@ -1955,10 +1981,104 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **ATT&CK:** T1557.001 Name Resolution Poisoning and SMB Relay; T1003 OS Credential Dumping
 
-**Basis:** VERIFIED: KB5066470 (BlockNtlmv1SSO under HKLM\SYSTEM\CurrentControlSet\Control\Lsa\MSV1_0; 0 audit, 1 enforce; enforce becomes the default from the October 2026 security update on Windows 11 24H2 and later)
+**Basis:** VERIFIED: KB5066470 (BlockNtlmv1SSO under HKLM\SYSTEM\CurrentControlSet\Control\Lsa\MSV1_0; 0 audit, 1 enforce; a PC with the security update of October 13, 2026 or later enforces while the value is not set, one without it audits); the builds of that update from the Windows 11 release information
 - https://support.microsoft.com/help/5066470
+- https://learn.microsoft.com/en-us/windows/release-health/windows11-release-information
 - https://attack.mitre.org/techniques/T1557/001/
 - https://attack.mitre.org/techniques/T1003/
+
+### NET-NTLMSIGN - NTLM connections of this PC offer signing
+
+**Risk.** Since the update of November 10, 2026 Windows offers real message signing on every NTLM connection it makes, so that a sign-in passed on by an attacker in the middle (NTLM relay) can be refused. ClientAllowUnsignedNtlm = 1 switches that off again; Microsoft describes it for temporary compatibility only.
+
+**What it does.** Removes the value that stops Windows from offering message signing on its NTLM connections (ClientAllowUnsignedNtlm = 1).
+
+**Side effects (verified).** Windows offers signing again, as it does by default since the update of November 10, 2026. Sign-in through a proxy, a single sign-on product or a device that sends incomplete NTLM messages can fail until its maker fixes it. No restart is needed.
+
+- https://support.microsoft.com/en-us/help/5135557
+
+**Impact (Low).** Proxies, single sign-on products and older devices whose NTLM does not follow the specification may refuse the sign-in again; they need an update from their maker.
+
+**ATT&CK:** T1557.001 Name Resolution Poisoning and SMB Relay
+
+**Basis:** VERIFIED: KB5135557 (ClientAllowUnsignedNtlm under HKLM\SYSTEM\CurrentControlSet\Control\Lsa\MSV1_0, REG_DWORD, 0 default, 1 for temporary compatibility; no restart); the builds from the page of each update of November 10, 2026
+- https://support.microsoft.com/en-us/help/5135557
+- https://learn.microsoft.com/en-us/windows/release-health/windows11-release-information
+- https://attack.mitre.org/techniques/T1557/001/
+
+### NET-NTLMSIGNSRV - Incoming NTLM connections must be signed
+
+**Risk.** A PC that accepts NTLM sign-ins without signing (file sharing, remote management) can be the target of a relay: an attacker passes on the sign-in of someone else and acts in their name. With ServerRequireNtlmSign = 1 Windows refuses clients that do not sign. Microsoft announced this as the default of servers for May 2027.
+
+**What it does.** Makes this PC refuse incoming NTLM sign-ins that are not signed (ServerRequireNtlmSign = 1).
+
+**Side effects (verified).** Clients and devices that do not offer NTLM signing can no longer reach shares or other services of this PC that use NTLM. The events 4023 in the log Microsoft-Windows-NTLM/Operational show them beforehand. No restart is needed.
+
+- https://support.microsoft.com/en-us/help/5135557
+
+**Impact (High).** Clients and devices without NTLM signing can no longer sign in to this PC. Look first at the events 4023 of the log Microsoft-Windows-NTLM/Operational, which show the clients that do not sign.
+
+**ATT&CK:** T1557.001 Name Resolution Poisoning and SMB Relay; T1021 Remote Services
+
+**Basis:** VERIFIED: KB5135557 (ServerRequireNtlmSign under HKLM\SYSTEM\CurrentControlSet\Control\Lsa\MSV1_0, REG_DWORD, 0 default, 1 rejects unsigned clients, recommended once auditing confirms readiness; no restart); the builds from the page of each update of November 10, 2026
+- https://support.microsoft.com/en-us/help/5135557
+- https://learn.microsoft.com/en-us/windows/release-health/windows11-release-information
+- https://attack.mitre.org/techniques/T1557/001/
+- https://attack.mitre.org/techniques/T1021/
+
+### NET-TDI - Unregistered network transports stay blocked
+
+**Risk.** A transport driver for the old TDI interface that never registered with it can be used to attack the socket driver of Windows (afd.sys). Since the update of July 14, 2026 Windows blocks such transports. AfdTdiUnknownProviderValidationLevel = 0 or 1 lets them through again.
+
+**What it does.** Removes a value that lets network transport drivers through that never registered with Windows.
+
+**Side effects (verified).** Sockets of software with such an old driver stop working. Event 16003 of AFD in the System log names the driver, once per start of Windows.
+
+- https://support.microsoft.com/help/5106257
+
+**Impact (Low).** Software with an old network driver, such as some VPN clients, can lose its connections. The System log names the driver in event 16003 of AFD.
+
+**ATT&CK:** T1068 Exploitation for Privilege Escalation
+
+**Basis:** VERIFIED: KB5106257 (the key, the value name, REG_DWORD; 0 ignore, 1 log only, 2 block unregistered providers, the default, 3 block all; Microsoft recommends 2 or higher); INFERENCE: the driver reads the value when Windows starts
+- https://support.microsoft.com/help/5106257
+- https://attack.mitre.org/techniques/T1068/
+
+### NET-NTLMLOG - Windows logs who still uses NTLM
+
+**Risk.** From Windows 11 24H2 on Windows writes an event for each NTLM sign-in with the program, the account and the reason Kerberos was not used. That list is what NTLM can be switched off with later, and it shows a relay or a hash in use. LogEnhancedAuditEvents = 0 stops it.
+
+**What it does.** Removes the value that stops Windows from logging NTLM sign-ins in detail.
+
+**Side effects (verified).** The log Microsoft-Windows-NTLM/Operational fills with one event for each NTLM sign-in. Nothing else changes.
+
+- https://support.microsoft.com/en-us/servicing/os/windows/2025/07/overview-of-ntlm-auditing-enhancements-in-windows-11-version-24h2-and-windows-server-2025
+
+**Impact (Low).** Events only, in the log Microsoft-Windows-NTLM/Operational.
+
+**ATT&CK:** T1557.001 Name Resolution Poisoning and SMB Relay
+
+**Basis:** VERIFIED: Overview of NTLM auditing enhancements in Windows 11, version 24H2 (on by default) and Ntlm.admx (key, value name, enabled 1, disabled 0)
+- https://support.microsoft.com/en-us/servicing/os/windows/2025/07/overview-of-ntlm-auditing-enhancements-in-windows-11-version-24h2-and-windows-server-2025
+- https://attack.mitre.org/techniques/T1557/001/
+
+### NET-IPPCERT - IPP printers must show a valid certificate
+
+**Risk.** Printing over IPPS encrypts the connection, but unless told otherwise Windows accepts any certificate, so a PC in between can pose as the printer and read what is printed.
+
+**What it does.** Makes Windows refuse IPP printers whose TLS certificate is unknown, expired, for another name or for another use.
+
+**Side effects (verified).** Most network printers come with a certificate they signed themselves. Printing to them over IPPS fails until each has a certificate from an authority this PC trusts, issued for the name it is reached by.
+
+- https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-printers
+
+**Impact (High).** Printers with a certificate they signed themselves, which is most of them, stop printing over IPPS until they get one this PC trusts.
+
+**ATT&CK:** T1557 Adversary-in-the-Middle
+
+**Basis:** VERIFIED: Policy CSP Printers ConfigureIppTlsCertificatePolicy (Windows 11 24H2 and later) and Printing.admx (the four value names, each 1 to block, 0 not to)
+- https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-printers
+- https://attack.mitre.org/techniques/T1557/
 
 ### NET-KERBARMOR - Kerberos client asks for claims, compound authentication and armoring
 
@@ -2116,11 +2236,11 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 | ID | Severity | Check | ATT&CK | Recommended | Windows default | Impact | Profiles |
 |---|---|---|---|---|---|---|---|
-| RA-RDP | High | Remote Desktop disabled | T1021.001, T1133 | fDenyTSConnections = 1 | Disabled (1) | High | Strict |
-| RA-RDPNLA | High | Remote Desktop requires Network Level Authentication | T1021.001, T1110 | UserAuthentication = 1 | Required (1) | Low | Essential, Strict |
-| RA-RDPTLS | Low | Remote Desktop uses TLS and high encryption | T1557, T1021.001 | Policy SecurityLayer = 2, MinEncryptionLevel = 3 | Negotiate | Low | Essential, Strict, Baseline |
+| RA-RDP | High | Remote Desktop disabled | T1021.001, T1133 | fDenyTSConnections = 1, in the policy where one is set | Disabled (1) | High | Strict |
+| RA-RDPNLA | High | Remote Desktop requires Network Level Authentication | T1021.001, T1110 | UserAuthentication = 1, in the policy where one is set | Required (1) | Low | Essential, Strict |
+| RA-RDPTLS | Low | Remote Desktop uses TLS and high encryption | T1557, T1021.001 | SecurityLayer = 2, MinEncryptionLevel = 3 or higher, by policy or in the settings of the listener | Negotiate | Low | Essential, Strict, Baseline |
 | RA-RDPPORT | Info | Remote Desktop listening port (review) | T1021.001, T1571 | Port documented | 3389 | None |  |
-| RA-ASSIST | Medium | Remote Assistance disabled | T1219, T1021 | fAllowToGetHelp = 0; fAllowUnsolicited = 0 | Solicited Remote Assistance allowed | Low | Essential, Strict |
+| RA-ASSIST | Medium | Remote Assistance disabled | T1219, T1021 | fAllowToGetHelp = 0, in the policy where one is set; fAllowUnsolicited = 0 | Solicited Remote Assistance allowed | Low | Essential, Strict |
 | RA-WINRM | Medium | WinRM (PowerShell remoting) service not running | T1021.006 | WinRM disabled and stopped | Manual (stopped) on client SKUs | High | Strict |
 | RA-WINRMAUTH | Medium | WinRM disallows Basic auth and unencrypted traffic | T1021.006, T1557 | Client and Service AllowBasic = 0, AllowUnencryptedTraffic = 0; Service DisableRunAs = 1 | Client Basic allowed | Low | Essential, Strict, Baseline |
 | RA-SSHD | Medium | OpenSSH server not running | T1021.004 | sshd absent or disabled | Not installed | High | Strict |
@@ -2128,6 +2248,8 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 | RA-QUICKASSIST | Medium | Quick Assist removed (if not used) | T1219.002, T1566.004 | Quick Assist app not installed (Store app and the Windows 10 capability) | Installed (Store app; on Windows 10 also the App.Support.QuickAssist capability) | Medium | Strict |
 | RA-RMM | Medium | Remote access / RMM / tunneling tools present (review) | T1219, T1572 | Only sanctioned remote access tools | None | None |  |
 | RA-RDPLOCKDISC | Low | A locked Remote Desktop session is disconnected | T1021.001, T1563.002 | fDisconnectOnLockLegacy = 1 | Not set: the remote lock screen is shown | Low | Strict |
+| RA-RDPFILEWARN | High | The warning before an .rdp file connects is not switched back | T1566.001, T1204.002 | RedirectionWarningDialogVersion absent or not 1 | Not set: the new dialog | Low | Essential, Strict |
+| RA-RDPUNSIGNED | Medium | Unsigned .rdp files are blocked | T1566.001, T1204.002 | AllowUnsignedFiles = 0 | Not set: unsigned files open after a warning | Medium | Strict |
 
 ### RA-RDP - Remote Desktop disabled
 
@@ -2143,7 +2265,9 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **ATT&CK:** T1021.001 Remote Desktop Protocol; T1133 External Remote Services
 
-**Basis:** INFERENCE: Terminal Server fDenyTSConnections
+**Basis:** VERIFIED: fDenyTSConnections (0 turns Remote Desktop on, 1 off; RDP troubleshooting page), and that Remote Desktop uses the setting of the PC only while the policy "Allow users to connect remotely by using Remote Desktop Services" is not configured (Policy CSP RemoteDesktopServices; the value name of the policy is in TerminalServer.admx)
+- https://learn.microsoft.com/en-us/troubleshoot/windows-server/remote/rdp-error-general-troubleshooting
+- https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-remotedesktopservices
 - https://attack.mitre.org/techniques/T1021/001/
 - https://attack.mitre.org/techniques/T1133/
 
@@ -2159,7 +2283,8 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **ATT&CK:** T1021.001 Remote Desktop Protocol; T1110 Brute Force
 
-**Basis:** INFERENCE: RDP-Tcp UserAuthentication
+**Basis:** VERIFIED: Policy CSP ADMX_TerminalServer (UserAuthentication under the Terminal Services policy key; the local setting is enforced only while the policy is not configured); INFERENCE: RDP-Tcp UserAuthentication, the local setting
+- https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-admx-terminalserver
 - https://attack.mitre.org/techniques/T1021/001/
 - https://attack.mitre.org/techniques/T1110/
 
@@ -2177,7 +2302,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **ATT&CK:** T1557 Adversary-in-the-Middle; T1021.001 Remote Desktop Protocol
 
-**Basis:** INFERENCE: CIS Remote Desktop Services security settings; VERIFIED: Remote Desktop host needs Pro, Enterprise or Education
+**Basis:** INFERENCE: CIS Remote Desktop Services security settings; the values of the same names under WinStations\RDP-Tcp, which count while the policy is not configured; 4 (FIPS) is stricter than 3; VERIFIED: Remote Desktop host needs Pro, Enterprise or Education
 - https://attack.mitre.org/techniques/T1557/
 - https://attack.mitre.org/techniques/T1021/001/
 
@@ -2211,7 +2336,8 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **ATT&CK:** T1219 Remote Access Tools; T1021 Remote Services
 
-**Basis:** INFERENCE: Remote Assistance registry values
+**Basis:** VERIFIED: Policy CSP RemoteAssistance (fAllowToGetHelp and fAllowUnsolicited under the Terminal Services policy key; users decide in System Properties only while the solicited policy is not configured); INFERENCE: fAllowToGetHelp under Control\Remote Assistance, the local setting
+- https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-remoteassistance
 - https://attack.mitre.org/techniques/T1219/
 - https://attack.mitre.org/techniques/T1021/
 
@@ -2246,7 +2372,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **ATT&CK:** T1021.006 Windows Remote Management; T1557 Adversary-in-the-Middle
 
-**Basis:** INFERENCE: CIS/STIG WinRM policy values
+**Basis:** INFERENCE: CIS/STIG WinRM policy values; auth_basic and allow_unencrypted under CurrentVersion\WSMAN, where winrm set keeps the setting of the PC (both names are in WsmSvc.dll)
 - https://attack.mitre.org/techniques/T1021/006/
 - https://attack.mitre.org/techniques/T1557/
 
@@ -2339,6 +2465,45 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 - https://attack.mitre.org/techniques/T1021/001/
 - https://attack.mitre.org/techniques/T1563/002/
 
+### RA-RDPFILEWARN - The warning before an .rdp file connects is not switched back
+
+**Risk.** An .rdp file from a message can connect this PC to a server of an attacker and hand it the drives, the clipboard and the smart cards of the user. Since the update of April 14, 2026 Windows shows who made the file and leaves every such redirection off until the user allows it. RedirectionWarningDialogVersion = 1 brings the old dialog back.
+
+**What it does.** Removes the value that brings back the old dialog for .rdp files (RedirectionWarningDialogVersion = 1).
+
+**Side effects (verified).** Opening an .rdp file shows who made it, and drives, clipboard and other devices are shared only after the user ticks them. Files signed by a publisher this PC trusts are not held up.
+
+- https://learn.microsoft.com/en-us/windows-server/remote/remote-desktop-services/remotepc/understanding-security-warnings
+
+**Impact (Low).** Users see the new dialog and tick what a connection may use. Microsoft calls the value temporary and may remove it.
+
+**ATT&CK:** T1566.001 Spearphishing Attachment; T1204.002 Malicious File
+
+**Basis:** VERIFIED: Understanding security warnings when opening Remote Desktop files (the key, the value name, REG_DWORD, 1 for the previous dialog, meant to be temporary); INFERENCE: any other value leaves the new dialog on
+- https://learn.microsoft.com/en-us/windows-server/remote/remote-desktop-services/remotepc/understanding-security-warnings
+- https://attack.mitre.org/techniques/T1566/001/
+- https://attack.mitre.org/techniques/T1204/002/
+
+### RA-RDPUNSIGNED - Unsigned .rdp files are blocked
+
+**Risk.** Phishing with .rdp files needs no exploit: the user opens the file and confirms. With this policy Remote Desktop Connection refuses a file that nobody signed or whose signer Windows does not trust. Microsoft recommends it to every organization whose environment allows it.
+
+**What it does.** Makes Remote Desktop Connection refuse .rdp files that are not signed by a publisher this PC trusts.
+
+**Side effects (verified).** An unsigned file, also one the user saved, ends with the message that the publisher has been blocked. Typing the name of the PC into Remote Desktop Connection still works. Files you hand out have to be signed (rdpsign.exe).
+
+- https://learn.microsoft.com/en-us/windows-server/remote/remote-desktop-services/remotepc/manage-rdp-file-security-settings-with-group-policy
+
+**Impact (Medium).** Saved .rdp files that are not signed stop opening, also ones the user made. Connections typed into Remote Desktop Connection still work. Sign the files you hand out with rdpsign.exe.
+
+**ATT&CK:** T1566.001 Spearphishing Attachment; T1204.002 Malicious File
+
+**Basis:** VERIFIED: Manage RDP file security settings with Group Policy ("Allow .rdp files from unknown publishers", disabled in the configuration for high security) and TerminalServer.admx (AllowUnsignedFiles, enabled 1, disabled 0)
+- https://learn.microsoft.com/en-us/windows-server/remote/remote-desktop-services/remotepc/manage-rdp-file-security-settings-with-group-policy
+- https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-admx-terminalserver
+- https://attack.mitre.org/techniques/T1566/001/
+- https://attack.mitre.org/techniques/T1204/002/
+
 ## Credential Protection
 
 | ID | Severity | Check | ATT&CK | Recommended | Windows default | Impact | Profiles |
@@ -2377,8 +2542,9 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **ATT&CK:** T1003.001 LSASS Memory
 
-**Basis:** VERIFIED: Configure added LSA protection (RunAsPPL 1 with UEFI lock, 2 without, which is enforced only on Windows 11 22H2 and later; on by default for new installs of Windows 11 22H2 and later that are joined to a domain or Microsoft Entra ID and can run memory integrity)
+**Basis:** VERIFIED: Configure added LSA protection (RunAsPPL 1 with UEFI lock, 2 without, which is enforced only on Windows 11 22H2 and later; on by default for new installs of Windows 11 22H2 and later that are joined to a domain or Microsoft Entra ID and can run memory integrity); Policy CSP LocalSecurityAuthority (the policy writes to another key, so a PC it protects can have no RunAsPPL here); the event 12 of Wininit that says LSASS started as a protected process
 - https://learn.microsoft.com/en-us/windows-server/security/credentials-protection-and-management/configuring-additional-lsa-protection
+- https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-lsa
 - https://attack.mitre.org/techniques/T1003/001/
 
 ### CRED-WDIGEST - WDigest cleartext credential caching disabled
@@ -2906,6 +3072,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 | PRIV-DEVMODE | Low | Developer mode / unsigned app sideloading off | T1553 | AllowDevelopmentWithoutDevLicense = 0 | Off | Low | Strict |
 | PRIV-SUDO | Medium | Sudo for Windows disabled or limited to a new window | T1548.002 | Policy Enabled = 0 (disabled) or 1 (force new window) | Not configured: users can turn sudo on in Settings, including inline mode | Low | Essential, Strict, Baseline |
 | PRIV-UIADESKTOP | Medium | UIAccess programs cannot switch off the secure desktop for elevation | T1548.002 | EnableUIADesktopToggle = 0 | Disabled (0) | Low | Essential, Strict |
+| PRIV-MSIREPAIR | High | Repairing an installed program asks for administrator rights | T1548.002, T1068 | DisableLUAInRepair absent or 0 | Not set: Windows asks | Medium | Essential, Strict |
 | PRIV-SECLOGON | Low | Secondary Logon service disabled | T1134.002 | seclogon Disabled | Manual | Medium |  |
 
 ### PRIV-UAC - User Account Control enabled
@@ -3022,11 +3189,11 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 - https://learn.microsoft.com/en-us/windows/security/application-security/application-control/administrator-protection
 - https://blogs.windows.com/windowsdeveloper/2025/05/19/enhance-your-application-security-with-administrator-protection/
 
-**Impact (Medium).** Every elevation needs Windows Hello or credential authorization, and a program run as administrator runs as a separate account with its own profile, without the user's settings and sign-ins. Microsoft does not recommend it for devices managed with Windows LAPS, Cloud PCs or devices that depend on Hyper-V; test app compatibility first. Restart required.
+**Impact (Medium).** Every elevation needs Windows Hello or credential authorization, and a program run as administrator runs as a separate account with its own profile, without the user's settings and sign-ins. Microsoft does not recommend it for devices managed with Windows LAPS, Cloud PCs, Azure Virtual Desktop session hosts or devices that depend on Hyper-V; test app compatibility first. On a PC people reach over Remote Desktop, install the updates of October 28, 2026 first: before them, users who are no administrators were refused (0xC000000D). Restart required.
 
 **ATT&CK:** T1548.002 Bypass User Account Control
 
-**Basis:** VERIFIED: Policy CSP LocalPoliciesSecurityOptions UserAccountControl_TypeOfAdminApprovalMode (1 default legacy, 2 Administrator protection); Windows 11 26H2 security baseline; Administrator protection (Microsoft Learn): available with KB5120998 (26100.9278 and 26200.9278, August 27, 2026), off by default, on Home, Pro, Enterprise and Education; INFERENCE: registry value name from the 24H2 baseline GPO as quoted on the baseline post
+**Basis:** VERIFIED: Policy CSP LocalPoliciesSecurityOptions UserAccountControl_TypeOfAdminApprovalMode (1 default legacy, 2 Administrator protection); Windows 11 26H2 security baseline; Administrator protection (Microsoft Learn): available with KB5120998 (26100.9278 and 26200.9278, August 27, 2026), off by default, and on 26H1 with KB5124006 (28000.3086, September 22, 2026), whose page also names the Remote Desktop problem and KB5127653 that ends it, on Home, Pro, Enterprise and Education; INFERENCE: registry value name from the 24H2 baseline GPO as quoted on the baseline post
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-26h2-security-baseline/4560382
 - https://learn.microsoft.com/en-us/windows/security/application-security/application-control/administrator-protection
 - https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-localpoliciessecurityoptions
@@ -3177,6 +3344,27 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 - https://learn.microsoft.com/en-us/windows/security/application-security/application-control/user-account-control/settings-and-configuration
 - https://attack.mitre.org/techniques/T1548/002/
 
+### PRIV-MSIREPAIR - Repairing an installed program asks for administrator rights
+
+**Risk.** A repair of an installed MSI package runs parts of it as SYSTEM, and any user can start one. Flaws in such packages gave users administrator rights (CVE-2025-50173 among them). Since the update of September 2024 Windows asks for administrator credentials first. DisableLUAInRepair = 1 takes that prompt away.
+
+**What it does.** Removes the value that takes away the administrator prompt for repairs of installed programs (DisableLUAInRepair = 1).
+
+**Side effects (verified).** A program that repairs itself when a user starts it can show a prompt for administrator credentials, in the worst case at each start. Its maker or the exemption list of Microsoft solves that for the one program.
+
+- https://support.microsoft.com/help/5043080
+- https://support.microsoft.com/en-us/servicing/os/windows/docs/2025/08/unexpected-uac-prompts-when-running-msi-repair-operations-after-installing-the-august-2025-windows-s
+
+**Impact (Medium).** Programs that repair themselves for users without administrator rights show the prompt again. Microsoft offers a list of exempted products for those (SecureRepairPolicy = 2), which keeps the prompt for everything else.
+
+**ATT&CK:** T1548.002 Bypass User Account Control; T1068 Exploitation for Privilege Escalation
+
+**Basis:** VERIFIED: KB5043080 (the prompt, and DisableLUAInRepair = 1 to turn it off) and Unexpected UAC prompts when running MSI repair operations (CVE-2025-50173, the list of exempted products)
+- https://support.microsoft.com/help/5043080
+- https://support.microsoft.com/en-us/servicing/os/windows/docs/2025/08/unexpected-uac-prompts-when-running-msi-repair-operations-after-installing-the-august-2025-windows-s
+- https://attack.mitre.org/techniques/T1548/002/
+- https://attack.mitre.org/techniques/T1068/
+
 ### PRIV-SECLOGON - Secondary Logon service disabled
 
 **Risk.** Secondary Logon starts programs under another account (Run as different user, runas.exe, CreateProcessWithLogonW). With stolen credentials it starts a program as that account without signing out; the DISA STIG requires it disabled.
@@ -3203,7 +3391,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 | EXEC-PSV2 | High | PowerShell 2.0 engine removed | T1689, T1059.001 | MicrosoftWindowsPowerShellV2Root disabled or absent | Removed on 24H2+; optional feature on older builds | Low | Essential, Strict |
 | EXEC-WSH | High | Windows Script Host disabled | T1059.005, T1059.007, T1204.002 | Enabled = 0 | Enabled | Medium | Strict |
 | EXEC-SCRIPTASSOC | Medium | Script file types open in Notepad when double-clicked | T1204.002, T1059.005, T1218.005 | Shell\Open\Command for JSFile, JSEFile, VBSFile, VBEFile, WSFFile, WSHFile, htafile = notepad | wscript.exe / mshta.exe | Medium | Strict |
-| EXEC-SMARTSCREEN | High | SmartScreen for apps and files enabled | T1204.002, T1553.005 | EnableSmartScreen = 1 | On (warn) when not configured | Low | Essential, Strict, Baseline |
+| EXEC-SMARTSCREEN | High | SmartScreen for apps and files enabled | T1204.002, T1553.005 | EnableSmartScreen = 1, or no policy and "Check apps and files" on in Windows Security | On (warn) when not configured | Low | Essential, Strict, Baseline |
 | EXEC-SMARTSCREENBLOCK | Medium | SmartScreen warnings cannot be bypassed | T1204.002 | ShellSmartScreenLevel = Block | Warn | Medium | Strict, Baseline |
 | EXEC-EDGESS | Medium | Microsoft Edge SmartScreen enforced | T1189, T1566.002 | Edge SmartScreenEnabled = 1, PreventSmartScreenPromptOverride = 1 | On, override allowed | Low | Essential, Strict |
 | EXEC-MOTW | High | Downloaded files keep Mark-of-the-Web zone information | T1553.005 | SaveZoneInformation absent or 2 (HKCU and HKLM) | Preserve (absent) | Low | Essential, Strict |
@@ -3217,6 +3405,9 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 | EXEC-EDGEPUA | Low | Microsoft Edge SmartScreen blocks potentially unwanted apps | T1204.002 | SmartScreenPuaEnabled = 1 | Not set: users choose, off unless they turn it on | Low | Essential, Strict |
 | EXEC-EDGEEXT | Medium | Microsoft Edge loads no extension that other software installs, and no unpacked one | T1176.001 | BlockExternalExtensions = 1, ExtensionDeveloperModeSettings = 1 (Disallow) | Not set: both allowed | Low | Strict |
 | EXEC-CHROMEEXT | Medium | Google Chrome loads no extension that other software installs, and no unpacked one | T1176.001 | BlockExternalExtensions = 1, ExtensionDeveloperModeSettings = 1 (Disallow) | Not set: both allowed | Low | Strict |
+| EXEC-REMOTEICON | Medium | Explorer does not load icons from other PCs or write outside a drop folder | T1187, T1204.002 | EnableShellShortcutIconRemotePath and AllowAllCopyFGDDestinations absent or 0 | Not set: both protections on | Low | Essential, Strict |
+| EXEC-MSIXSS | Medium | SmartScreen checks app packages from the internet | T1204.002, T1553.005 | EnableMsixSmartScreenCheck absent or 1 | Not set: checked | Low | Essential, Strict |
+| EXEC-BATCHLOCK | Low | A batch file cannot be changed while it runs | T1059.003 | LockBatchFilesWhenInUse = 1 | Off (0) | Low | Strict |
 | EXEC-WSLKERNEL | Low | WSL users cannot load their own kernel or debug the WSL virtual machine | T1202, T1564.006 | AllowKernelUserSetting, AllowKernelCommandLineUserSetting, AllowKernelDebugUserSetting and AllowDebugShell = 0 | Not configured: allowed | Low | Strict |
 | EXEC-WSLLEGACY | Low | Only WSL from the Microsoft Store runs, and only WSL 2 | T1202, T1564.006 | AllowWSL1 = 0, AllowInboxWSL = 0 | Not configured: both allowed | Low | Strict |
 | EXEC-WSLCONFIG | Low | WSL users cannot change the networking, firewall, nesting or system distribution of WSL | T1202, T1564.006 | AllowNetworkingModeUserSetting, AllowFirewallUserSetting, AllowNestedVirtualization and AllowSystemDistroUserSetting = 0 | Not configured: allowed | Low | Strict |
@@ -3250,7 +3441,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Risk.** wscript/cscript execute .vbs/.js/.wsf payloads from phishing archives and are a staple of initial-access loaders.
 
-**What it does.** Disables Windows Script Host, so .vbs and .js files cannot run through wscript or cscript.
+**What it does.** Disables Windows Script Host, the 64-bit and the 32-bit one, so .vbs and .js files cannot run through wscript or cscript.
 
 **Side effects (inferred).** Legacy logon scripts, some installers and vendor tools that use VBScript fail with a message that Windows Script Host access is disabled.
 
@@ -3260,7 +3451,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **ATT&CK:** T1059.005 Visual Basic; T1059.007 JavaScript; T1204.002 Malicious File
 
-**Basis:** INFERENCE: WSH Settings Enabled value
+**Basis:** INFERENCE: WSH Settings Enabled value; the 32-bit script host in SysWOW64 reads the same key under WOW6432Node, which Windows keeps apart (1.34.0)
 - https://www.cisa.gov/news-events/cybersecurity-advisories/aa23-278a
 - https://attack.mitre.org/techniques/T1059/005/
 - https://attack.mitre.org/techniques/T1059/007/
@@ -3296,7 +3487,9 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **ATT&CK:** T1204.002 Malicious File; T1553.005 Mark-of-the-Web Bypass
 
-**Basis:** INFERENCE: Windows Defender SmartScreen policy
+**Basis:** VERIFIED: EnableSmartScreen, and that users decide while the policy is not configured (Policy CSP SmartScreen, available SmartScreen settings); INFERENCE: the switch "Check apps and files" of Windows Security is SmartScreenEnabled under SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer, and Off there is off
+- https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-smartscreen
+- https://learn.microsoft.com/en-us/windows/security/operating-system-security/virus-and-threat-protection/microsoft-defender-smartscreen/available-settings
 - https://learn.microsoft.com/en-us/windows/security/operating-system-security/virus-and-threat-protection/microsoft-defender-smartscreen/
 - https://attack.mitre.org/techniques/T1204/002/
 - https://attack.mitre.org/techniques/T1553/005/
@@ -3536,6 +3729,63 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 - https://chromium.googlesource.com/chromium/src/+/main/components/policy/resources/templates/policy_definitions/Extensions/BlockExternalExtensions.yaml
 - https://chromium.googlesource.com/chromium/src/+/main/components/policy/resources/templates/policy_definitions/Extensions/ExtensionDeveloperModeSettings.yaml
 - https://attack.mitre.org/techniques/T1176/001/
+
+### EXEC-REMOTEICON - Explorer does not load icons from other PCs or write outside a drop folder
+
+**Risk.** A shortcut or a desktop.ini file whose icon lies on a server of an attacker makes Explorer sign in to that server as soon as the folder is shown, which hands over an NTLM response. Windows blocks such icons, since June 2026 also those of folders from the internet, and refuses file names in dropped or pasted files that lead out of the chosen folder. Two policies switch these protections off.
+
+**What it does.** Removes two policy values: one lets Explorer load icons from other PCs, the other lets dropped or pasted files be written outside the chosen folder.
+
+**Side effects (verified).** Shortcuts and folders on servers that are neither in the intranet nor in the trusted zone show standard icons and names. Access to the files does not change.
+
+- https://support.microsoft.com/en-us/servicing/os/windows/docs/2026/06/custom-folder-icons-or-localized-folder-names-might-not-appear-after-installing-the-june-2026-window
+
+**Impact (Low).** Shortcuts and folders on servers outside the trusted and intranet zones show standard icons and names. Adding a server you manage to Trusted Sites is the narrower way to get them back.
+
+**ATT&CK:** T1187 Forced Authentication; T1204.002 Malicious File
+
+**Basis:** VERIFIED: Custom folder icons or localized folder names might not appear after installing the June 2026 update (the first policy restores the earlier behaviour); WindowsExplorer.admx of Windows 11 26H2 (both value names, enabled 1, disabled 0, and what each does)
+- https://support.microsoft.com/en-us/servicing/os/windows/docs/2026/06/custom-folder-icons-or-localized-folder-names-might-not-appear-after-installing-the-june-2026-window
+- https://attack.mitre.org/techniques/T1187/
+- https://attack.mitre.org/techniques/T1204/002/
+
+### EXEC-MSIXSS - SmartScreen checks app packages from the internet
+
+**Risk.** MSIX packages opened from a web page install a program with a few clicks, and signed ones have carried malware. Windows asks SmartScreen about the address of a package first. EnableMsixSmartScreenCheck = 0 leaves that out.
+
+**What it does.** Removes the policy value that lets app packages from the internet install without a SmartScreen check.
+
+**Side effects (verified).** Installing a package from a web page sends its address to SmartScreen, which can warn or block. Packages from the Microsoft Store and from this PC are not affected.
+
+- https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-applicationmanagement
+
+**Impact (Low).** No package that SmartScreen knows as safe is affected.
+
+**ATT&CK:** T1204.002 Malicious File; T1553.005 Mark-of-the-Web Bypass
+
+**Basis:** VERIFIED: Policy CSP ApplicationManagement and AppxPackageManager.admx (EnableMsixSmartScreenCheck, Windows 11 24H2 and later, enabled 1 or not configured checks, 0 does not)
+- https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-applicationmanagement
+- https://attack.mitre.org/techniques/T1204/002/
+- https://attack.mitre.org/techniques/T1553/005/
+
+### EXEC-BATCHLOCK - A batch file cannot be changed while it runs
+
+**Risk.** The command prompt reads a batch file line by line while it runs, so another program that may write to the file can put commands into a script that runs with higher rights, after App Control has approved it. LockBatchFilesWhenInUse = 1 keeps the file locked until it ends.
+
+**What it does.** Keeps a batch file locked while the command prompt runs it.
+
+**Side effects (verified).** A batch file that changes or deletes itself while it runs, as some installers and updaters do at their end, reports that the file is in use.
+
+- https://support.microsoft.com/help/5083631
+
+**Impact (Low).** Batch files that rewrite or delete themselves while they run fail.
+
+**ATT&CK:** T1059.003 Windows Command Shell
+
+**Basis:** VERIFIED: KB5083631 (April 30, 2026) and KB5089570 (May 26, 2026, Windows 11 26H1): the key, the value name, DWORD 0 disabled, 1 enabled; the value is there as 0 on Windows 11 26H2
+- https://support.microsoft.com/help/5083631
+- https://support.microsoft.com/help/5089570
+- https://attack.mitre.org/techniques/T1059/003/
 
 ### EXEC-WSLKERNEL - WSL users cannot load their own kernel or debug the WSL virtual machine
 
@@ -4039,11 +4289,12 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Side effects (inferred).** Informational. Installing Sysmon adds a driver and an event volume that depends on its configuration.
 
-**Impact (None).** Informational.
+**Impact (None).** Informational. Windows 11 24H2 and later have Sysmon as an optional feature, off by default (Enable-WindowsOptionalFeature -Online -FeatureName Sysmon, then sysmon -i). Remove the download from Sysinternals first: the two do not run beside each other.
 
 **ATT&CK:** T1059 Command and Scripting Interpreter; T1055 Process Injection
 
-**Basis:** INFERENCE: Sysmon service/driver names
+**Basis:** INFERENCE: Sysmon service/driver names; VERIFIED: How to enable Sysmon (the optional feature, off by default, and that the standalone version has to go first)
+- https://learn.microsoft.com/en-us/windows/security/operating-system-security/sysmon/how-to-enable-sysmon
 - https://learn.microsoft.com/en-us/sysinternals/downloads/sysmon
 - https://attack.mitre.org/techniques/T1059/
 - https://attack.mitre.org/techniques/T1055/
@@ -4273,10 +4524,13 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 | PLAT-MITIGATIONS | High | System-wide exploit mitigations not disabled | T1211, T1068 | No system mitigation set to OFF | NOTSET/ON | None |  |
 | PLAT-SEHOP | Low | SEHOP enabled | T1211 | DisableExceptionChainValidation = 0 | On | Low | Essential, Strict, Baseline |
 | PLAT-APPCONTROL | Info | Application control (App Control for Business / AppLocker) | T1204.002, T1218 | An enforced App Control or AppLocker policy | None | None |  |
-| PLAT-SBCERT | High | Secure Boot trusts the 2023 Microsoft certificates | T1542.003 | UEFICA2023Status = Updated and WindowsUEFICA2023Capable = 2 (2023 certificates in DB and booting the 2023-signed boot manager) | Rolled out by Windows Update in phases; some devices need an OEM firmware update first | None |  |
+| PLAT-SBCERT | High | Secure Boot trusts the 2023 Microsoft certificates | T1542.003 | UEFICA2023Status = Updated, and UEFICA2023Error absent or 0 | Rolled out by Windows Update in phases; some devices need an OEM firmware update first | None |  |
 | PLAT-SBOPTOUT | Medium | Windows is not kept from updating the Secure Boot certificates | T1542.003 | HighConfidenceOptOut absent or 0 | Not set: in the automatic rollout | Medium | Strict |
+| PLAT-REFSREMOVABLE | Low | ReFS volumes on removable disks are not mounted | T1091 | RefsRemovableDeviceMountPolicy = 2 (block) | Not set: 1, audit only; Microsoft announced blocking as the default for January 2027 | Low | Strict |
 | PLAT-DMA | Medium | Kernel DMA Protection blocks incompatible external devices | T1200 | DeviceEnumerationPolicy = 0 (block all incompatible devices) | 1: incompatible devices start only after sign-in or unlock | Medium | Strict, Baseline |
 | PLAT-SPECEXEC | High | Spectre/Meltdown kernel mitigations not disabled | T1212, T1068 | FeatureSettingsOverride bits 0 and 1 clear (or the values absent) | Absent: mitigations on for client Windows | None |  |
+| PLAT-CLFS | Medium | Common log files are checked before Windows reads them | T1068 | ClfsAuthenticationChecking absent or 1 | Not set: the setting of the PC, on by default | Low | Essential, Strict |
+| PLAT-WINRETRUST | Medium | BitLocker does not open the drive for the recovery environment | T1006, T1200 | DisableWinRETrust = 1 | Not set: the recovery environment is trusted | High |  |
 | PLAT-SECSVC | Medium | Configured VBS security services are running | T1068, T1014, T1542 | Every service from 3 to 7 in SecurityServicesConfigured is also in SecurityServicesRunning (Credential Guard and memory integrity have checks of their own) | None configured on most PCs | None |  |
 | PLAT-BLPIN | Medium | BitLocker asks for a PIN before Windows starts (TPM+PIN) | T1006, T1200 | OS drive has a TPM And PIN (or TPM And PIN And Startup Key) protector | TPM only | None |  |
 | PLAT-AMT | Medium | Intel AMT local management service (LMS) off | T1068, T1219, T1542.002 | LMS Disabled and stopped, nothing listening on the Intel AMT ports (16992 to 16995, 623, 664); AMT unprovisioned first where it is provisioned | Installed with the Intel Management Engine software: Automatic, running | Low | Strict |
@@ -4346,8 +4600,10 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **ATT&CK:** T1068 Exploitation for Privilege Escalation; T1014 Rootkit; T1543.003 Windows Service
 
-**Basis:** VERIFIED: Enable memory integrity (registry method)
+**Basis:** VERIFIED: Enable memory integrity (registry method); OEM enablement (a PC that comes with it on has Enabled = 1 and no EnableVirtualizationBasedSecurity) and the Windows IT Pro blog (updates turn it on from October 2026), so a PC where it runs passes when a value is only not set
 - https://learn.microsoft.com/en-us/windows/security/hardware-security/enable-virtualization-based-protection-of-code-integrity
+- https://learn.microsoft.com/en-us/windows-hardware/design/device-experiences/oem-hvci-enablement
+- https://techcommunity.microsoft.com/blog/windows-itpro-blog/expanding-memory-integrity-protection-across-windows-devices/4551984
 - https://attack.mitre.org/techniques/T1068/
 - https://attack.mitre.org/techniques/T1014/
 - https://attack.mitre.org/techniques/T1543/003/
@@ -4402,12 +4658,13 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Side effects (inferred).** Informational. When Smart App Control is on it blocks apps that lack a known good reputation or a trusted signature.
 
-**Impact (None).** Informational.
+**Impact (None).** Informational. It is switched in Windows Security, App & browser control. With the updates from March 26, 2026 on, Windows 11 24H2 and 25H2 can turn it on again without a new installation.
 
 **ATT&CK:** T1204.002 Malicious File
 
 **Basis:** VERIFIED: Smart App Control is available on Windows 11 22H2 and later; INFERENCE: CI\Policy VerifiedAndReputablePolicyState (0 off, 1 on, 2 evaluation)
 - https://learn.microsoft.com/en-us/windows/apps/develop/smart-app-control/overview
+- https://support.microsoft.com/help/5079391
 - https://attack.mitre.org/techniques/T1204/002/
 
 ### PLAT-BCD - Boot configuration not weakened (signing, debug, recovery)
@@ -4491,7 +4748,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **ATT&CK:** T1542.003 Bootkit
 
-**Basis:** VERIFIED: KB5062710 and KB5079373 (expiry dates and impact); KB5068202 (Servicing registry values)
+**Basis:** VERIFIED: KB5062710 and KB5079373 (expiry dates and impact); KB5068202 (Servicing registry values: UEFICA2023Status is Updated once all new keys and the new boot manager are in place; WindowsUEFICA2023Capable is for reference only and not to be used for the status)
 - https://support.microsoft.com/help/5062710
 - https://support.microsoft.com/help/5079373
 - https://support.microsoft.com/help/5068202
@@ -4514,6 +4771,25 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 **Basis:** VERIFIED: KB5068202 (HighConfidenceOptOut = 1 opts out of the automatic deployment through updates) and SecureBoot.admx of Windows (key SYSTEM\CurrentControlSet\Control\SecureBoot, enabled 1, disabled 0; the policy is named for the deployment, its value opts out)
 - https://support.microsoft.com/help/5068202
 - https://attack.mitre.org/techniques/T1542/003/
+
+### PLAT-REFSREMOVABLE - ReFS volumes on removable disks are not mounted
+
+**Risk.** Windows reads the file system of a disk in its core as soon as the disk is connected, so a disk with a manipulated file system is a way in. ReFS on a removable disk is no supported configuration, and since the update of October 13, 2026 Windows can refuse to mount it.
+
+**What it does.** Makes Windows refuse to mount ReFS volumes on USB disks and other external disks (RefsRemovableDeviceMountPolicy = 2).
+
+**Side effects (verified).** An external disk formatted with ReFS can no longer be opened on this PC, so copy its data to a supported disk first. Disks with NTFS, exFAT or FAT work as before. Takes effect after a restart.
+
+- https://support.microsoft.com/servicing/os/windows/docs/2026/10/hardening-changes-for-refs-volumes-on-removable-media
+
+**Impact (Low).** ReFS volumes on USB disks and other external disks can no longer be opened on this PC; copy their data to a supported disk first. NTFS, exFAT and FAT disks are not affected. A restart is needed.
+
+**ATT&CK:** T1091 Replication Through Removable Media
+
+**Basis:** VERIFIED: KB5130741 (RefsRemovableDeviceMountPolicy, DWORD, 0 off, 1 audit, 2 block; the Group Policy value under HKLM\SYSTEM\CurrentControlSet\Policies wins over the one under Control\FileSystem; restart needed); the builds from the page of each update of October 13, 2026
+- https://support.microsoft.com/servicing/os/windows/docs/2026/10/hardening-changes-for-refs-volumes-on-removable-media
+- https://learn.microsoft.com/en-us/windows/release-health/windows11-release-information
+- https://attack.mitre.org/techniques/T1091/
 
 ### PLAT-DMA - Kernel DMA Protection blocks incompatible external devices
 
@@ -4550,6 +4826,43 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 - https://attack.mitre.org/techniques/T1212/
 - https://attack.mitre.org/techniques/T1068/
 
+### PLAT-CLFS - Common log files are checked before Windows reads them
+
+**Risk.** The Common Log File System driver has been used again and again to get SYSTEM rights with a crafted log file, also by ransomware groups. Windows 11 now signs these files with a key of the PC and refuses one that was changed outside the driver. The policy ClfsAuthenticationChecking = 0 turns that off.
+
+**What it does.** Removes the policy value that stops Windows from checking common log files before it reads them.
+
+**Side effects (verified).** A program that moves such a log file from one PC to another cannot open it until an administrator runs fsutil clfs authenticate. Opening large log files reads them once in full.
+
+- https://support.microsoft.com/help/5056852
+
+**Impact (Low).** A log file moved here from another PC opens only after fsutil clfs authenticate. Whether the driver is still learning, enforcing or off is in the value Mode under Services\CLFS\Authentication, which only administrators can read.
+
+**ATT&CK:** T1068 Exploitation for Privilege Escalation
+
+**Basis:** VERIFIED: Policy CSP FileSystem ClfsAuthenticationChecking (Windows 11 24H2 and later), KB5056852 (what it protects, Mode 0 enforced, 1 learning, 2 off by an administrator, 3 off by Windows) and FileSys.admx (key and value name)
+- https://support.microsoft.com/help/5056852
+- https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-filesystem
+- https://attack.mitre.org/techniques/T1068/
+
+### PLAT-WINRETRUST - BitLocker does not open the drive for the recovery environment
+
+**Risk.** With a TPM-only protector the Windows recovery environment opens the encrypted drive without the recovery key. A person with the PC in hand can use a flaw in that environment to reach the files, as CVE-2026-45585 showed in 2026. DisableWinRETrust = 1 makes every such access ask for the recovery key.
+
+**What it does.** Makes the Windows recovery environment ask for the BitLocker recovery key before it can open the Windows drive.
+
+**Side effects (inferred).** Startup Repair, Quick Machine Recovery, Reset this PC and a wipe started by a management service wait for the recovery key or fail. Without the key at hand, a PC that does not start cannot be repaired this way.
+
+**Impact (High).** Startup Repair, Quick Machine Recovery, Reset this PC and a remote wipe stop at the prompt for the BitLocker recovery key. Keep that key at hand before you turn this on. A startup PIN (PLAT-BLPIN) covers the same flaw.
+
+**ATT&CK:** T1006 Direct Volume Access; T1200 Hardware Additions
+
+**Basis:** VERIFIED: VolumeEncryption.admx of Windows 11 26H2 (DisableWinRETrust, enabled 1, what it stops, and that it counts only with BitLocker or device encryption on; Windows 8.1 and later) and MSRC, CVE-2026-45585
+- https://msrc.microsoft.com/update-guide/vulnerability/CVE-2026-45585
+- https://learn.microsoft.com/en-us/windows/security/operating-system-security/data-protection/bitlocker/
+- https://attack.mitre.org/techniques/T1006/
+- https://attack.mitre.org/techniques/T1200/
+
 ### PLAT-SECSVC - Configured VBS security services are running
 
 **Risk.** A service of virtualization-based security that is configured but not running (System Guard Secure Launch, SMM firmware measurement, kernel-mode stack protection, hypervisor-enforced paging translation) protects nothing, and the policy that asked for it still reads as compliant. Firmware, missing hardware support or an incompatible driver are the usual reasons.
@@ -4573,7 +4886,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 ### PLAT-BLPIN - BitLocker asks for a PIN before Windows starts (TPM+PIN)
 
-**Risk.** With a TPM-only protector the disk unlocks by itself at power-on, so a stolen laptop is exposed to DMA, bus sniffing and memory attacks against a running or sleeping system. A startup PIN keeps the key locked until the user types it.
+**Risk.** With a TPM-only protector the disk unlocks by itself at power-on, so a stolen laptop is exposed to DMA, bus sniffing and memory attacks against a running or sleeping system. A startup PIN keeps the key locked until the user types it. It also holds against the way through the recovery environment that was made public in 2026 (CVE-2026-45585), which opened TPM-only drives.
 
 **What it does.** Checks that the OS drive has a BitLocker protector that needs a startup PIN together with the TPM.
 
@@ -4585,9 +4898,10 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **ATT&CK:** T1006 Direct Volume Access; T1200 Hardware Additions
 
-**Basis:** VERIFIED: BitLocker countermeasures (preboot authentication) and Win32_EncryptableVolume GetKeyProtectors (types 4 and 6)
+**Basis:** VERIFIED: BitLocker countermeasures (preboot authentication) and Win32_EncryptableVolume GetKeyProtectors (types 4 and 6); MSRC, CVE-2026-45585 (TPM+PIN is not affected)
 - https://learn.microsoft.com/en-us/windows/security/operating-system-security/data-protection/bitlocker/countermeasures
 - https://learn.microsoft.com/en-us/windows/win32/secprov/getkeyprotectors-win32-encryptablevolume
+- https://msrc.microsoft.com/update-guide/vulnerability/CVE-2026-45585
 - https://attack.mitre.org/techniques/T1006/
 - https://attack.mitre.org/techniques/T1200/
 
@@ -4861,6 +5175,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 | ID | Severity | Check | ATT&CK | Recommended | Windows default | Impact | Profiles |
 |---|---|---|---|---|---|---|---|
+| PERS-USERTOOLS | Medium | Task Manager and the registry editor are not blocked | T1112, T1685 | DisableTaskMgr and DisableRegistryTools absent or 0 | Not set: both can be started | Low |  |
 | PERS-DRIFT | Medium | Settings Palisade applied still hold (no drift) | T1685, T1112 | Every setting is still as Palisade left it | n/a | None |  |
 | PERS-IFEO | Critical | No Image File Execution Options debugger or SilentProcessExit hijacks | T1546.012 | No findings | n/a | None |  |
 | PERS-ACCESSIBILITY | Critical | Accessibility binaries are genuine (sticky keys backdoor) | T1546.008 | No findings | n/a | None |  |
@@ -4899,6 +5214,28 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 | PERS-REGHIDE | High | No program or script is stored in the registry | T1027.011, T1112 | No findings | n/a | None |  |
 | PERS-VULNDRV | High | No known vulnerable or malicious driver is installed | T1068, T1014, T1543.003 | No findings | n/a | None |  |
 | PERS-ROOTKIT | Critical | No sign of a rootkit | T1014, T1553.006 | No findings | n/a | None |  |
+
+### PERS-USERTOOLS - Task Manager and the registry editor are not blocked
+
+**Risk.** Malware switches off Task Manager and the registry editor for the user, so that nobody ends its process or removes its start entry. Two policy values of the user do it without administrator rights. On a school PC or a kiosk whoever manages the PC may have set them.
+
+**What it does.** Removes the policy values that keep the user from starting Task Manager and the registry editor (DisableTaskMgr, DisableRegistryTools).
+
+**Side effects (verified).** Both programs start again for this user. On a kiosk or a school PC that is what whoever manages it wanted to prevent, so leave the values there. Where malware set them, look for the program that did it before you rely on this fix.
+
+- https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-admx-ctrlaltdel
+- https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-admx-shellcommandpromptregedittools
+
+**Impact (Low).** The user can start Task Manager and the registry editor again. Leave the values where whoever manages this PC blocked them on purpose.
+
+**ATT&CK:** T1112 Modify Registry; T1685 Disable or Modify Tools
+
+**Basis:** VERIFIED: Policy CSP ADMX_CtrlAltDel DisableTaskMgr (value and key), ADMX_ShellCommandPromptRegEditTools DisableRegedit (key), and the policy files of Windows 11 25H2 (CtrlAltDel.admx: DisableTaskMgr 1; Shell-CommandPrompt-RegEditTools.admx: DisableRegistryTools 1, or 2 to stop silent use as well)
+- https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-admx-ctrlaltdel
+- https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-admx-shellcommandpromptregedittools
+- https://www.microsoft.com/en-us/download/details.aspx?id=108428
+- https://attack.mitre.org/techniques/T1112/
+- https://attack.mitre.org/techniques/T1685/
 
 ### PERS-DRIFT - Settings Palisade applied still hold (no drift)
 
@@ -5183,7 +5520,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 ### PERS-ROOTCA - No unexpected trusted root certificates
 
-**Risk.** A rogue root CA lets an attacker intercept TLS silently and sign code that the machine trusts.
+**Risk.** A rogue root CA lets an attacker intercept TLS silently and sign code that the machine trusts. Every root that is not on Microsoft's list of trusted roots is shown; one your organization, an antivirus or an inspection product added is expected.
 
 **What it does.** Lists trusted root certificates that are not part of Microsoft's root program.
 
@@ -5228,7 +5565,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 ### PERS-UNATTEND - No unattend/sysprep files with stored credentials
 
-**Risk.** Leftover Unattend.xml/sysprep files often contain local admin passwords (base64, not encrypted).
+**Risk.** Leftover Unattend.xml/sysprep files often contain local admin passwords (in clear text or base64, not encrypted).
 
 **What it does.** Looks for unattend and sysprep answer files that contain credentials.
 
@@ -5357,7 +5694,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 ### PERS-REMOTE - No unknown doors for signing in from elsewhere
 
-**Risk.** An SSH key in an authorized_keys file signs in without a password, a changed DefaultShell or a ForceCommand in sshd_config runs a program at each SSH sign-in, a replaced Remote Desktop service DLL (RDP Wrapper) and shadowing without consent let others into sessions. None of them is a program that a list of startup entries shows.
+**Risk.** An SSH key in an authorized_keys file signs in without a password, so does a certificate of an authority named by TrustedUserCAKeys, a changed DefaultShell or a ForceCommand in sshd_config runs a program at each SSH sign-in, a Subsystem line starts any program for a client that asks for it, a replaced Remote Desktop service DLL (RDP Wrapper) and shadowing without consent let others into sessions. None of them is a program that a list of startup entries shows.
 
 **What it does.** Lists SSH keys that sign in without a password, the shell and the ForceCommand of the SSH server, the DLL of the Remote Desktop service and shadowing without consent.
 
@@ -5498,7 +5835,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 ### PERS-REGHIDE - No program or script is stored in the registry
 
-**Risk.** Fileless malware keeps its code in a registry value (a program, a program in base64, a script) and starts it with a short command elsewhere, and gives values names with a NUL that regedit cannot show. No file on disk holds it.
+**Risk.** Fileless malware keeps its code in a registry value (a program, a program in base64, a script) and starts it with a short command elsewhere, and gives values names with a NUL that regedit cannot show. No file on disk holds it. Binary data among the console settings (HKCU\Console) is where the remote-access trojan ValleyRAT keeps its settings and plug-ins.
 
 **What it does.** Walks the registry for values that hold a program or a script and for names regedit cannot show.
 
@@ -5508,7 +5845,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **ATT&CK:** T1027.011 Fileless Storage; T1112 Modify Registry
 
-**Basis:** VERIFIED: MITRE ATT&CK T1027.011 and T1112; INFERENCE: the parts of the registry walked and the markers of a program or a script
+**Basis:** VERIFIED: MITRE ATT&CK T1027.011 and T1112; Splunk and Malwarebytes on ValleyRAT; INFERENCE: the parts of the registry walked and the markers of a program or a script
 - https://attack.mitre.org/techniques/T1027/011/
 - https://attack.mitre.org/techniques/T1112/
 
@@ -5703,10 +6040,10 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 | MSB-10204 | Medium | Domain member: Digitally sign secure channel data (when possible) |  | SignSecureChannel = 1 | Not configured (effective 1) | Medium | Baseline |
 | MSB-10205 | Medium | Domain member: Disable machine account password changes |  | DisablePasswordChange = 0 | Not configured (effective 0) | Medium | Baseline |
 | MSB-10207 | Medium | Domain member: Require strong (Windows 2000 or later) session key |  | RequireStrongKey = 1 | Not configured (effective 1) | Medium | Baseline |
-| MSB-10209 | Low | Interactive logon: Smart card removal behavior |  | ScRemoveOption = 1 | Not configured (effective 0) | Medium | Baseline |
-| MSB-10210 | Medium | Microsoft network client: Digitally sign communications (always) |  | RequireSecuritySignature = 1 | Not configured (effective 0) | Medium | Baseline |
+| MSB-10209 | Low | Interactive logon: Smart card removal behavior |  | ScRemoveOption = 1 (also accepted: 1, 2) | Not configured (effective 0) | Medium | Baseline |
+| MSB-10210 | Medium | Microsoft network client: Digitally sign communications (always) |  | RequireSecuritySignature = 1 | Not configured | Medium | Baseline |
 | MSB-10211 | Medium | Microsoft network client: Send unencrypted password to third-party SMB servers |  | EnablePlainTextPassword = 0 | Not configured (effective 0) | Medium | Baseline |
-| MSB-10212 | Medium | Microsoft network server: Digitally sign communications (always) |  | RequireSecuritySignature = 1 | Not configured (effective 0) | Medium | Baseline |
+| MSB-10212 | Medium | Microsoft network server: Digitally sign communications (always) |  | RequireSecuritySignature = 1 | Not configured | Medium | Baseline |
 | MSB-10213 | Medium | Network access: Allow anonymous SID/Name translation |  | System Access\LSAAnonymousNameLookup = 0 | Not configured (effective 0) | Medium | Baseline |
 | MSB-10218 | Medium | Network security: Allow LocalSystem NULL session fallback |  | allownullsessionfallback = 0 | Not configured (effective 0) | Medium | Baseline |
 | MSB-10224 | Medium | System objects: Strengthen default permissions of internal system objects (e.g. Symbolic Links) |  | ProtectionMode = 1 | Not configured (effective 1) | Medium | Baseline |
@@ -5773,7 +6110,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 | MSB-10714 | Medium | Lanman Server: Enable remote mailslots |  | EnableMailslots = 0 | Not configured (effective 1) | Medium | Baseline |
 | MSB-10715 | Medium | Lanman Server: Mandate the maximum version of SMB |  | MaxSmb2Dialect = 785 | Not configured | Medium | Baseline |
 | MSB-10716 | Medium | Lanman Server: Mandate the minimum version of SMB |  | MinSmb2Dialect = 768 or higher | Not configured | Medium | Baseline |
-| MSB-10717 | Medium | Lanman Server: Set authentication rate limiter delay (milliseconds) |  | InvalidAuthenticationDelayTimeInMs = 2000 | Not configured | Medium | Baseline |
+| MSB-10717 | Medium | Lanman Server: Set authentication rate limiter delay (milliseconds) |  | InvalidAuthenticationDelayTimeInMs = 2000 or higher | Not configured | Medium | Baseline |
 | MSB-10720 | Medium | Lanman Workstation: Audit insecure guest logon |  | AuditInsecureGuestLogon = 1 | Not configured (effective 0) | Medium | Baseline |
 | MSB-10721 | Medium | Lanman Workstation: Audit server does not support encryption |  | AuditServerDoesNotSupportEncryption = 1 | Not configured (effective 0) | Medium | Baseline |
 | MSB-10722 | Medium | Lanman Workstation: Audit server does not support signing |  | AuditServerDoesNotSupportSigning = 1 | Not configured (effective 0) | Medium | Baseline |
@@ -5786,21 +6123,21 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 | MSB-10656 | Medium | WLAN Service: WLAN Settings: Allow Windows to automatically connect to suggested open hotspots, to networks shared by contacts, and to ho... |  | AutoConnectAllowedOEM = 0 | Not configured (effective 1) | Medium | Baseline |
 | MSB-10660 | Medium | Configure Redirection Guard |  | RedirectionGuardPolicy = 1 | Not configured | Medium | Baseline |
 | MSB-10661 | Medium | Configure RPC connection settings (RpcUseNamedPipeProtocol) |  | RpcUseNamedPipeProtocol = 0 | Not configured | Medium | Baseline |
-| MSB-10662 | Medium | Configure RPC connection settings (RpcAuthentication) |  | RpcAuthentication = 0 | Not configured | Medium | Baseline |
+| MSB-10662 | Medium | Configure RPC connection settings (RpcAuthentication) |  | RpcAuthentication = 0 (also accepted: 1) | Not configured | Medium | Baseline |
 | MSB-10663 | Medium | Configure RPC listener settings (RpcProtocols) |  | RpcProtocols = 5 | Not configured | Medium | Baseline |
-| MSB-10664 | Medium | Configure RPC listener settings (ForceKerberosForRpc) |  | ForceKerberosForRpc = 0 | Not configured | Medium | Baseline |
+| MSB-10664 | Medium | Configure RPC listener settings (ForceKerberosForRpc) |  | ForceKerberosForRpc = 0 (also accepted: 1) | Not configured | Medium | Baseline |
 | MSB-10665 | Medium | Configure RPC over TCP port |  | RpcTcpPort = 0 | Not configured | Medium | Baseline |
-| MSB-10667 | Medium | Manage processing of Queue-specific files |  | CopyFilesPolicy = 1 | Not configured | Medium | Baseline |
+| MSB-10667 | Medium | Manage processing of Queue-specific files |  | CopyFilesPolicy = 1 (also accepted: 0) | Not configured | Medium | Baseline |
 | MSB-10671 | Medium | Credentials Delegation: Remote host allows delegation of non-exportable credentials |  | AllowProtectedCreds = 1 | Not configured (effective 0) | Medium | Baseline |
 | MSB-10672 | Medium | Device Guard: Turn On Virtualization Based Security (Policy) |  | EnableVirtualizationBasedSecurity = 1 | Not configured | Medium | Baseline |
 | MSB-10673 | Medium | Device Guard: Virtualization Based Protection of Code Integrity (Policy) |  | HypervisorEnforcedCodeIntegrity = 1 | Not configured | Medium | Baseline |
 | MSB-10674 | Medium | Device Guard: Credential Guard Configuration (Policy) |  | LsaCfgFlags = 1 | Not configured | Medium | Baseline |
 | MSB-10698 | Medium | Device Guard: Kernel-mode Hardware-enforced Stack Protection (Policy) |  | ConfigureKernelShadowStacksLaunch = 1 | Not configured | Medium | Baseline |
-| MSB-10675 | Medium | Device Guard: Select Platform Security Level (Policy) |  | RequirePlatformSecurityFeatures = 1 | Not configured | Medium | Baseline |
+| MSB-10675 | Medium | Device Guard: Select Platform Security Level (Policy) |  | RequirePlatformSecurityFeatures = 1 (also accepted: 3) | Not configured | Medium | Baseline |
 | MSB-10676 | Medium | Device Guard: Secure Launch Configuration (Policy) |  | ConfigureSystemGuardLaunch = 1 | Not configured (effective 0) | Medium | Baseline |
 | MSB-10677 | Medium | Device Guard: Require UEFI Memory Attributes Table (Policy) |  | HVCIMATRequired = 1 | Not configured | Medium | Baseline |
 | MSB-10678 | Medium | Device Installation: Device Installation Restrictions: Prevent installation of devices using drivers that match an device setup class (Re... |  | DenyDeviceClassesRetroactive = 1 | Not configured (effective 0) | Medium | Baseline |
-| MSB-10680 | Medium | Early Launch Antimalware: Boot-Start Driver Initialization Policy |  | DriverLoadPolicy = 3 | Not configured (effective 0) | Medium | Baseline |
+| MSB-10680 | Medium | Early Launch Antimalware: Boot-Start Driver Initialization Policy |  | DriverLoadPolicy = 3 (also accepted: 1, 8) | Not configured (effective 3) | Medium | Baseline |
 | MSB-10683 | Medium | Internet Communication Management: Internet Communication settings: Turn off downloading of print drivers over HTTP |  | DisableWebPnPDownload = 1 | Not configured (effective 0) | Medium | Baseline |
 | MSB-10684 | Medium | Internet Communication Management: Internet Communication settings: Turn off Internet download for Web publishing and online ordering wiz... |  | NoWebServices = 1 | Not configured (effective 0) | Medium | Baseline |
 | MSB-10730 | Medium | KDC: Configure hash algorithms for certificate logon |  | PKINITHashAlgorithmConfigurationEnabled = 1 | Not configured | Medium | Baseline |
@@ -5821,17 +6158,17 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 | MSB-10687 | Medium | Logon: Turn on convenience PIN sign-in |  | AllowDomainPINLogon = 0 | Not configured (effective 1) | Medium | Baseline |
 | MSB-10688 | Medium | Sleep Settings: Allow standby states (S1-S3) when sleeping (on battery) |  | DCSettingIndex = 0 | Not configured (effective 1) | Medium | Baseline |
 | MSB-10689 | Medium | Sleep Settings: Allow standby states (S1-S3) when sleeping (plugged in) |  | ACSettingIndex = 0 | Not configured (effective 1) | Medium | Baseline |
-| MSB-10690 | Medium | Sleep Settings: Require a password when a computer wakes (on battery) |  | DCSettingIndex = 1 | Not configured (effective 0) | Medium | Baseline |
-| MSB-10691 | Medium | Sleep Settings: Require a password when a computer wakes (plugged in) |  | ACSettingIndex = 1 | Not configured (effective 0) | Medium | Baseline |
+| MSB-10690 | Medium | Sleep Settings: Require a password when a computer wakes (on battery) |  | DCSettingIndex = 1 | Not configured (effective 1) | Medium | Baseline |
+| MSB-10691 | Medium | Sleep Settings: Require a password when a computer wakes (plugged in) |  | ACSettingIndex = 1 | Not configured (effective 1) | Medium | Baseline |
 | MSB-10692 | Medium | Remote Assistance: Configure Solicited Remote Assistance |  | fAllowToGetHelp = 0 | Not configured (effective 1) | Medium | Baseline |
-| MSB-10697 | Medium | Remote Procedure Call: Restrict Unauthenticated RPC clients |  | RestrictRemoteClients = 1 | Not configured (effective 0) | Medium | Baseline |
+| MSB-10697 | Medium | Remote Procedure Call: Restrict Unauthenticated RPC clients |  | RestrictRemoteClients = 1 (also accepted: 2) | Not configured (effective 0) | Medium | Baseline |
 | MSB-10750 | Medium | App Privacy: Let Windows apps activate with voice while the system is locked |  | LetAppsActivateWithVoiceAboveLock = 2 | Not configured (effective 0) | Medium | Baseline |
 | MSB-10751 | Medium | App runtime: Allow Microsoft accounts to be optional |  | MSAOptional = 1 | Not configured (effective 0) | Medium | Baseline |
 | MSB-10755 | Medium | Biometrics: Facial Features: Configure enhanced anti-spoofing |  | EnhancedAntiSpoofing = 1 | Not configured | Medium | Baseline |
 | MSB-10756 | Medium | BitLocker Drive Encryption: Disable new DMA devices when this computer is locked |  | DisableExternalDMAUnderLock = 1 | Not configured (effective 0) | Medium | Baseline |
 | MSB-10757 | Medium | BitLocker Drive Encryption: Operating System Drives: Allow enhanced PINs for startup |  | UseEnhancedPin = 1 | Not configured (effective 0) | Medium | Baseline |
 | MSB-10758 | Medium | BitLocker Drive Encryption: Removable Data Drives: Deny write access to removable drives not protected by BitLocker |  | RDVDenyWriteAccess = 1 | Not configured | Medium | Baseline |
-| MSB-10759 | Medium | BitLocker Drive Encryption: Removable Data Drives: Do not allow write access to devices configured in another organization |  | RDVDenyCrossOrg = 0 | Not configured | Medium | Baseline |
+| MSB-10759 | Medium | BitLocker Drive Encryption: Removable Data Drives: Do not allow write access to devices configured in another organization |  | RDVDenyCrossOrg = 0 (also accepted: 1) | Not configured | Medium | Baseline |
 | MSB-10760 | Medium | Cloud Content: Turn off Microsoft consumer experiences |  | DisableWindowsConsumerFeatures = 1 | Not configured (effective 0) | Medium | Baseline |
 | MSB-10762 | Medium | Credential User Interface: Enumerate administrator accounts on elevation |  | EnumerateAdministrators = 0 | Not configured (effective 1) | Medium | Baseline |
 | MSB-10763 | Medium | Event Log Service: Application: Specify the maximum log file size (KB) |  | MaxSize = 32768 or higher | Not configured (effective 4096) | Medium | Baseline |
@@ -5994,7 +6331,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 | MSB-10991 | Medium | Microsoft Defender Antivirus: Microsoft Defender Exploit Guard: ASR: Block Adobe Reader from creating child processes (Policy) |  | 7674ba52-37eb-4a4f-a9a1-f0f9a1619a2c = 1 | Not configured (effective 0) | Medium | Baseline |
 | MSB-10992 | Medium | Microsoft Defender Antivirus: Microsoft Defender Exploit Guard: ASR: Block persistence through WMI event subscription (Policy) |  | e6db77e5-3df2-4cf1-b95a-636979351e5b = 1 | Not configured (effective 0) | Medium | Baseline |
 | MSB-11032 | Medium | Microsoft Defender Antivirus: Microsoft Defender Exploit Guard: ASR: Block abuse of exploited vulnerable signed drivers (Policy) |  | 56a863a9-875e-4185-98a7-b882c64b5ce5 = 1 | Not configured (effective 0) | Medium | Baseline |
-| MSB-11044 | Medium | Microsoft Defender Antivirus: Microsoft Defender Exploit Guard: ASR: Block process creations originating from PSExec and WMI commands (Po... |  | d1e49aac-8f56-4280-b9ba-993a6d77406c = 2 | Not configured (effective 0) | Medium | Baseline |
+| MSB-11044 | Medium | Microsoft Defender Antivirus: Microsoft Defender Exploit Guard: ASR: Block process creations originating from PSExec and WMI commands (Po... |  | d1e49aac-8f56-4280-b9ba-993a6d77406c = 2 (also accepted: 1, 2) | Not configured (effective 0) | Medium | Baseline |
 | MSB-10993 | Medium | Microsoft Defender Antivirus: Microsoft Defender Exploit Guard: Network Protection: Prevent users and apps from accessing dangerous websites |  | EnableNetworkProtection = 1 | Not configured | Medium | Baseline |
 | MSB-11062 | Medium | Microsoft Defender Antivirus: MpEngine: Configure extended cloud check |  | MpBafsExtendedTimeout = 50 | Not configured (effective 0) | Medium | Baseline |
 | MSB-10999 | Medium | Microsoft Defender Antivirus: MpEngine: Select cloud protection level |  | MpCloudBlockLevel = 2 or higher | Not configured (effective 0) | Medium | Baseline |
@@ -6019,7 +6356,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 | MSB-11001 | Low | Windows Ink Workspace: Allow Windows Ink Workspace |  | AllowWindowsInkWorkspace = 1 or lower | Not configured (effective 2) | Medium | Baseline |
 | MSB-11034 | Medium | Windows Logon Options: Configure the transmission of the user's password in the content of MPR notifications sent by winlogon |  | EnableMPR = 0 | Not configured | Medium | Baseline |
 | MSB-11006 | Low | Windows PowerShell: Turn on PowerShell Script Block Logging (Invocation) |  | EnableScriptBlockInvocationLogging = 0 | Not configured (effective 0) | Medium | Baseline |
-| MSB-11009 | Medium | WinRM Client: Disallow Digest authentication |  | AllowDigest = 0 | Not configured (effective 0) | Medium | Baseline |
+| MSB-11009 | Medium | WinRM Client: Disallow Digest authentication |  | AllowDigest = 0 | Not configured (effective 1) | Medium | Baseline |
 | MSB-11050 | Medium | Xbox Accessory Management Service (XboxGipSvc) |  | Start = 4 | Not configured (effective 3) | Medium | Baseline |
 | MSB-11051 | Medium | Xbox Accessory Management Service (XboxGipSvc) (Service Startup type) |  | XboxGipSvc = Disabled | Not configured (effective Manual) | Medium | Baseline |
 | MSB-11052 | Medium | Xbox Live Auth Manager (XblAuthManager) |  | Start = 4 | Not configured (effective 3) | Medium | Baseline |
@@ -6044,7 +6381,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value; VERIFIED: KB5020282 (account lockout for the built-in Administrator, from the updates of October 11, 2022)
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); VERIFIED: KB5020282 (account lockout for the built-in Administrator, from the updates of October 11, 2022)
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 - https://support.microsoft.com/help/5020282
@@ -6059,7 +6396,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source)
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -6073,7 +6410,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source)
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -6087,7 +6424,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -6101,7 +6438,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -6115,7 +6452,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -6129,7 +6466,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -6143,13 +6480,13 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
 ### MSB-10209 - Interactive logon: Smart card removal behavior
 
-**Risk.** Part of the Microsoft Security Baseline for Windows 11, version 25H2: Microsoft recommends ScRemoveOption = 1 (Security Options).
+**Risk.** Part of the Microsoft Security Baseline for Windows 11, version 25H2: Microsoft recommends ScRemoveOption = 1 (Security Options). Palisade also accepts stricter values: 2 signs the user out when the smart card is removed, 1 locks the PC.
 
 **What it does.** Locks the session when the smart card is removed.
 
@@ -6157,9 +6494,11 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package; stricter values accepted per Microsoft documentation
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
+- https://www.microsoft.com/en-us/download/details.aspx?id=55319
+- https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-localpoliciessecurityoptions
 
 ### MSB-10210 - Microsoft network client: Digitally sign communications (always)
 
@@ -6173,7 +6512,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -6187,7 +6526,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -6203,7 +6542,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -6217,7 +6556,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source)
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -6231,7 +6570,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -6245,7 +6584,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -6259,7 +6598,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value; recommended value from a later Microsoft baseline; first Windows build INFERENCE: a setting of administrator protection, which the Policy CSP lists for build 26100 (preview)
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package; recommended value from a later Microsoft baseline; first Windows build INFERENCE: a setting of administrator protection, which the Policy CSP lists for build 26100 (preview)
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-26h2-security-baseline/4560382
@@ -6277,7 +6616,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -6291,7 +6630,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -6307,7 +6646,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -6455,7 +6794,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Risk.** Part of the Microsoft Security Baseline for Windows 11, version 25H2: Microsoft limits "Deny access to this computer from the network" (SeDenyNetworkLogonRight) to NT AUTHORITY\Local account.
 
-**What it does.** Denies network logon to local accounts ("Local account") and Guests.
+**What it does.** Denies network logon to local accounts ("Local account").
 
 **Side effects (verified).** Read-only in Palisade. Applied by Group Policy, local accounts can no longer use file shares, WMI or other network access to this PC, which ends workgroup sharing and remote administration with local accounts.
 
@@ -6471,7 +6810,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Risk.** Part of the Microsoft Security Baseline for Windows 11, version 25H2: Microsoft limits "Deny log on through Remote Desktop Services" (SeDenyRemoteInteractiveLogonRight) to NT AUTHORITY\Local account.
 
-**What it does.** Denies Remote Desktop logon to local accounts ("Local account") and Guests.
+**What it does.** Denies Remote Desktop logon to local accounts ("Local account").
 
 **Side effects (verified).** Read-only in Palisade. Applied by Group Policy, nobody can connect to this PC over Remote Desktop with a local account; use domain or Entra ID accounts.
 
@@ -6517,7 +6856,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **What it does.** Lets a service impersonate a client after authentication.
 
-**Side effects (inferred).** Read-only in Palisade. This matches the Windows default assignment, so it only matters if software or an admin granted the right to others.
+**Side effects (inferred).** Read-only in Palisade. This is the default assignment of current Windows 11, where RESTRICTED SERVICES\PrintSpoolerService holds the right too; older releases do not have that account and are not asked for it. It only matters if software or an admin granted the right to others.
 
 **Impact (None).** Read-only in Palisade: change user rights in Local Security Policy (secpol.msc) or Group Policy, because a wrong grant can lock every account out.
 
@@ -6647,7 +6986,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source)
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -6663,7 +7002,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -6679,7 +7018,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -6695,7 +7034,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -6711,7 +7050,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -6727,7 +7066,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -6741,7 +7080,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -6755,7 +7094,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -6771,7 +7110,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -6787,7 +7126,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -6803,7 +7142,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -6819,7 +7158,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -6835,7 +7174,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -6849,7 +7188,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -6863,7 +7202,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -6879,7 +7218,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -6895,7 +7234,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -6911,7 +7250,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -6927,7 +7266,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -6944,7 +7283,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -6960,7 +7299,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -6976,7 +7315,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -6990,7 +7329,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -7004,7 +7343,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -7018,7 +7357,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -7032,7 +7371,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -7046,7 +7385,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value; VERIFIED: SMBv1 is not installed by default from Windows 10 1709 on (the page says which editions keep the client and for how long); INFERENCE: the driver is registered only while the SMB 1.0/CIFS client feature is installed
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package; VERIFIED: SMBv1 is not installed by default from Windows 10 1709 on (the page says which editions keep the client and for how long); INFERENCE: the driver is registered only while the SMB 1.0/CIFS client feature is installed
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 - https://learn.microsoft.com/en-us/windows-server/storage/file-server/troubleshoot/smbv1-not-installed-by-default-in-windows
@@ -7061,7 +7400,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -7075,7 +7414,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value; first Windows build VERIFIED: Microsoft Networking blog, a setting of the Windows 11 DNS client brought in with the Insider builds of April 2022, after Windows 11 21H2 (22000) was released; Policy CSP ADMX_DnsClient lists DNS_Netbios for Windows Insider Preview only; INFERENCE: from Windows 11 22H2, the first release whose ADMX has it
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package; first Windows build VERIFIED: Microsoft Networking blog, a setting of the Windows 11 DNS client brought in with the Insider builds of April 2022, after Windows 11 21H2 (22000) was released; Policy CSP ADMX_DnsClient lists DNS_Netbios for Windows Insider Preview only; INFERENCE: from Windows 11 22H2, the first release whose ADMX has it
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 - https://techcommunity.microsoft.com/blog/networkingblog/aligning-on-mdns-ramping-down-netbios-name-resolution-and-llmnr/3290816
@@ -7092,7 +7431,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value; first Windows build VERIFIED: Policy CSP LanmanServer lists it for Windows 11, version 24H2 and later
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package; first Windows build VERIFIED: Policy CSP LanmanServer lists it for Windows 11, version 24H2 and later
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 - https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-lanmanserver
@@ -7109,7 +7448,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value; first Windows build VERIFIED: Policy CSP LanmanServer lists it for Windows 11, version 24H2 and later
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package; first Windows build VERIFIED: Policy CSP LanmanServer lists it for Windows 11, version 24H2 and later
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 - https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-lanmanserver
@@ -7126,7 +7465,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value; first Windows build VERIFIED: Policy CSP LanmanServer lists it for Windows 11, version 24H2 and later
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package; first Windows build VERIFIED: Policy CSP LanmanServer lists it for Windows 11, version 24H2 and later
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 - https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-lanmanserver
@@ -7143,7 +7482,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value; first Windows build VERIFIED: Policy CSP LanmanServer lists it for Windows 11, version 24H2 and later
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package; first Windows build VERIFIED: Policy CSP LanmanServer lists it for Windows 11, version 24H2 and later
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 - https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-lanmanserver
@@ -7160,7 +7499,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value; first Windows build VERIFIED: Policy CSP LanmanServer EnableMailslots, Windows 11, version 24H2 and later
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package; first Windows build VERIFIED: Policy CSP LanmanServer EnableMailslots, Windows 11, version 24H2 and later
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 - https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-lanmanserver
@@ -7175,7 +7514,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value; first Windows build VERIFIED: Policy CSP LanmanServer lists it for Windows 11, version 24H2 and later
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package; first Windows build VERIFIED: Policy CSP LanmanServer lists it for Windows 11, version 24H2 and later
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 - https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-lanmanserver
@@ -7192,7 +7531,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value; stricter values accepted per Microsoft documentation; first Windows build VERIFIED: Policy CSP LanmanServer lists it for Windows 11, version 24H2 and later
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package; stricter values accepted per Microsoft documentation; first Windows build VERIFIED: Policy CSP LanmanServer lists it for Windows 11, version 24H2 and later
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 - https://learn.microsoft.com/en-us/windows-server/storage/file-server/smb-security-hardening
@@ -7200,7 +7539,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 ### MSB-10717 - Lanman Server: Set authentication rate limiter delay (milliseconds)
 
-**Risk.** Part of the Microsoft Security Baseline for Windows 11, version 25H2: Microsoft recommends InvalidAuthenticationDelayTimeInMs = 2000 (Administrative Templates: Network).
+**Risk.** Part of the Microsoft Security Baseline for Windows 11, version 25H2: Microsoft recommends InvalidAuthenticationDelayTimeInMs = 2000 (Administrative Templates: Network). Palisade also accepts stricter values: A longer delay after a failed sign-in (up to 10000) slows password guessing more.
 
 **What it does.** Sets the delay after each failed SMB authentication to 2000 ms.
 
@@ -7210,9 +7549,10 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value; first Windows build VERIFIED: Policy CSP LanmanServer lists it for Windows 11, version 24H2 and later
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package; stricter values accepted per Microsoft documentation; first Windows build VERIFIED: Policy CSP LanmanServer lists it for Windows 11, version 24H2 and later
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
+- https://learn.microsoft.com/en-us/windows-server/storage/file-server/configure-smb-authentication-rate-limiter
 - https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-lanmanserver
 
 ### MSB-10720 - Lanman Workstation: Audit insecure guest logon
@@ -7227,7 +7567,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value; first Windows build VERIFIED: Policy CSP LanmanWorkstation lists it for Windows 11, version 24H2 and later
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package; first Windows build VERIFIED: Policy CSP LanmanWorkstation lists it for Windows 11, version 24H2 and later
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 - https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-lanmanworkstation
@@ -7244,7 +7584,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value; first Windows build VERIFIED: Policy CSP LanmanWorkstation lists it for Windows 11, version 24H2 and later
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package; first Windows build VERIFIED: Policy CSP LanmanWorkstation lists it for Windows 11, version 24H2 and later
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 - https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-lanmanworkstation
@@ -7261,7 +7601,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value; first Windows build VERIFIED: Policy CSP LanmanWorkstation lists it for Windows 11, version 24H2 and later
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package; first Windows build VERIFIED: Policy CSP LanmanWorkstation lists it for Windows 11, version 24H2 and later
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 - https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-lanmanworkstation
@@ -7278,7 +7618,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value; first Windows build VERIFIED: Policy CSP LanmanWorkstation EnableMailslots, Windows 11, version 24H2 and later
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package; first Windows build VERIFIED: Policy CSP LanmanWorkstation EnableMailslots, Windows 11, version 24H2 and later
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 - https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-lanmanworkstation
@@ -7293,7 +7633,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value; first Windows build VERIFIED: Policy CSP LanmanWorkstation lists it for Windows 11, version 24H2 and later
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package; first Windows build VERIFIED: Policy CSP LanmanWorkstation lists it for Windows 11, version 24H2 and later
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 - https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-lanmanworkstation
@@ -7310,7 +7650,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value; stricter values accepted per Microsoft documentation; first Windows build VERIFIED: Policy CSP LanmanWorkstation lists it for Windows 11, version 24H2 and later
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package; stricter values accepted per Microsoft documentation; first Windows build VERIFIED: Policy CSP LanmanWorkstation lists it for Windows 11, version 24H2 and later
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 - https://learn.microsoft.com/en-us/windows-server/storage/file-server/smb-security-hardening
@@ -7328,7 +7668,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value; stricter values accepted per Microsoft documentation; first Windows build VERIFIED: Policy CSP LanmanWorkstation lists it for Windows 11, version 24H2 and later
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package; stricter values accepted per Microsoft documentation; first Windows build VERIFIED: Policy CSP LanmanWorkstation lists it for Windows 11, version 24H2 and later
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 - https://learn.microsoft.com/en-us/windows-server/storage/file-server/smb-security-hardening
@@ -7344,7 +7684,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -7358,7 +7698,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -7372,7 +7712,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -7386,7 +7726,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -7402,14 +7742,14 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value; first Windows build VERIFIED: the print RPC settings are described for Windows 11, version 22H2 and later (RpcAuthentication, an option of the same policy, is INFERENCE)
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package; first Windows build VERIFIED: the print RPC settings are described for Windows 11, version 22H2 and later (RpcAuthentication, an option of the same policy, is INFERENCE)
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 - https://learn.microsoft.com/en-us/troubleshoot/windows-client/printing/windows-11-rpc-connection-updates-for-print
 
 ### MSB-10662 - Configure RPC connection settings (RpcAuthentication)
 
-**Risk.** Part of the Microsoft Security Baseline for Windows 11, version 25H2: Microsoft recommends RpcAuthentication = 0 (Administrative Templates: Printers).
+**Risk.** Part of the Microsoft Security Baseline for Windows 11, version 25H2: Microsoft recommends RpcAuthentication = 0 (Administrative Templates: Printers). Palisade also accepts stricter values: 1 always authenticates the connection to the print server, 0 is the default, which does so in a domain; 2 never does.
 
 **What it does.** Uses the default authentication for outgoing print RPC connections.
 
@@ -7417,9 +7757,10 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value; first Windows build VERIFIED: the print RPC settings are described for Windows 11, version 22H2 and later (RpcAuthentication, an option of the same policy, is INFERENCE)
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package; stricter values accepted per Microsoft documentation; first Windows build VERIFIED: the print RPC settings are described for Windows 11, version 22H2 and later (RpcAuthentication, an option of the same policy, is INFERENCE)
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
+- https://learn.microsoft.com/en-us/troubleshoot/windows-client/printing/windows-11-rpc-connection-updates-for-print
 - https://learn.microsoft.com/en-us/troubleshoot/windows-client/printing/windows-11-rpc-connection-updates-for-print
 
 ### MSB-10663 - Configure RPC listener settings (RpcProtocols)
@@ -7434,14 +7775,14 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value; first Windows build VERIFIED: the print RPC settings are described for Windows 11, version 22H2 and later (RpcAuthentication, an option of the same policy, is INFERENCE)
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package; first Windows build VERIFIED: the print RPC settings are described for Windows 11, version 22H2 and later (RpcAuthentication, an option of the same policy, is INFERENCE)
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 - https://learn.microsoft.com/en-us/troubleshoot/windows-client/printing/windows-11-rpc-connection-updates-for-print
 
 ### MSB-10664 - Configure RPC listener settings (ForceKerberosForRpc)
 
-**Risk.** Part of the Microsoft Security Baseline for Windows 11, version 25H2: Microsoft recommends ForceKerberosForRpc = 0 (Administrative Templates: Printers).
+**Risk.** Part of the Microsoft Security Baseline for Windows 11, version 25H2: Microsoft recommends ForceKerberosForRpc = 0 (Administrative Templates: Printers). Palisade also accepts stricter values: 1 takes Kerberos only, 0 also NTLM.
 
 **What it does.** Lets incoming print RPC use Negotiate (Kerberos or NTLM).
 
@@ -7449,9 +7790,10 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value; first Windows build VERIFIED: the print RPC settings are described for Windows 11, version 22H2 and later (RpcAuthentication, an option of the same policy, is INFERENCE)
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package; stricter values accepted per Microsoft documentation; first Windows build VERIFIED: the print RPC settings are described for Windows 11, version 22H2 and later (RpcAuthentication, an option of the same policy, is INFERENCE)
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
+- https://learn.microsoft.com/en-us/troubleshoot/windows-client/printing/windows-11-rpc-connection-updates-for-print
 - https://learn.microsoft.com/en-us/troubleshoot/windows-client/printing/windows-11-rpc-connection-updates-for-print
 
 ### MSB-10665 - Configure RPC over TCP port
@@ -7466,14 +7808,14 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value; first Windows build VERIFIED: the print RPC settings are described for Windows 11, version 22H2 and later (RpcAuthentication, an option of the same policy, is INFERENCE)
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package; first Windows build VERIFIED: the print RPC settings are described for Windows 11, version 22H2 and later (RpcAuthentication, an option of the same policy, is INFERENCE)
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 - https://learn.microsoft.com/en-us/troubleshoot/windows-client/printing/windows-11-rpc-connection-updates-for-print
 
 ### MSB-10667 - Manage processing of Queue-specific files
 
-**Risk.** Part of the Microsoft Security Baseline for Windows 11, version 25H2: Microsoft recommends CopyFilesPolicy = 1 (Administrative Templates: Printers).
+**Risk.** Part of the Microsoft Security Baseline for Windows 11, version 25H2: Microsoft recommends CopyFilesPolicy = 1 (Administrative Templates: Printers). Palisade also accepts stricter values: 0 allows no queue-specific files at all, 1 color profiles only.
 
 **What it does.** Limits the print queue-specific files that are processed to color profiles.
 
@@ -7481,9 +7823,10 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value; VERIFIED: the Windows 10 22H2 security baseline (setting added in September 2021); INFERENCE: the update of September 14, 2021
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package; stricter values accepted per Microsoft documentation; VERIFIED: the Windows 10 22H2 security baseline (setting added in September 2021); INFERENCE: the update of September 14, 2021
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
+- https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-printers
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-10-version-22h2-security-baseline/3655724
 
 ### MSB-10671 - Credentials Delegation: Remote host allows delegation of non-exportable credentials
@@ -7496,7 +7839,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value; first Windows build VERIFIED: supportedOn of AllowProtectedCreds in CredSsp.admx of Windows 10 22H2, "At least Windows Server 2016, Windows 10 Version 1703" (the Policy CSP, which sets it by MDM, lists 1803)
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package; first Windows build VERIFIED: supportedOn of AllowProtectedCreds in CredSsp.admx of Windows 10 22H2, "At least Windows Server 2016, Windows 10 Version 1703" (the Policy CSP, which sets it by MDM, lists 1803)
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 - https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-credentialsdelegation
@@ -7511,7 +7854,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -7528,7 +7871,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -7545,7 +7888,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value; VERIFIED: Configure Credential Guard (Enterprise and Education only)
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package; VERIFIED: Configure Credential Guard (Enterprise and Education only)
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 - https://learn.microsoft.com/en-us/windows/security/identity-protection/credential-guard/configure
@@ -7562,14 +7905,14 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value; first Windows build VERIFIED: Kernel-mode Hardware-enforced Stack Protection needs the Windows 11 2022 update or newer
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package; first Windows build VERIFIED: Kernel-mode Hardware-enforced Stack Protection needs the Windows 11 2022 update or newer
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 - https://learn.microsoft.com/en-us/windows-server/security/kernel-mode-hardware-stack-protection
 
 ### MSB-10675 - Device Guard: Select Platform Security Level (Policy)
 
-**Risk.** Part of the Microsoft Security Baseline for Windows 11, version 25H2: Microsoft recommends RequirePlatformSecurityFeatures = 1 (Administrative Templates: System).
+**Risk.** Part of the Microsoft Security Baseline for Windows 11, version 25H2: Microsoft recommends RequirePlatformSecurityFeatures = 1 (Administrative Templates: System). Palisade also accepts stricter values: 3 asks for Secure Boot and DMA protection, 1 for Secure Boot only.
 
 **What it does.** Requires Secure Boot for virtualization-based security.
 
@@ -7577,9 +7920,10 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package; stricter values accepted per Microsoft documentation
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
+- https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-deviceguard
 
 ### MSB-10676 - Device Guard: Secure Launch Configuration (Policy)
 
@@ -7591,7 +7935,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -7607,7 +7951,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -7615,19 +7959,19 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Risk.** Part of the Microsoft Security Baseline for Windows 11, version 25H2: Microsoft recommends DenyDeviceClassesRetroactive = 1 (Administrative Templates: System).
 
-**What it does.** Blocks installing devices in the IEEE 1394 SBP-2 (FireWire storage) setup class and removes ones already installed.
+**What it does.** Makes a list of blocked device setup classes count for devices that are installed already.
 
-**Side effects (inferred).** FireWire storage devices stop working.
+**Side effects (inferred).** Nothing by itself: the list, which the baseline fills with the IEEE 1394 SBP-2 class (FireWire storage), is a policy Palisade does not write. Where a list is set, devices of its classes stop working.
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
 ### MSB-10680 - Early Launch Antimalware: Boot-Start Driver Initialization Policy
 
-**Risk.** Part of the Microsoft Security Baseline for Windows 11, version 25H2: Microsoft recommends DriverLoadPolicy = 3 (Administrative Templates: System).
+**Risk.** Part of the Microsoft Security Baseline for Windows 11, version 25H2: Microsoft recommends DriverLoadPolicy = 3 (Administrative Templates: System). Palisade also accepts stricter values: 8 starts good drivers only and 1 good and unknown ones, while 3 also starts bad ones that Windows needs to boot (the numbers are in EarlyLaunchAM.admx).
 
 **What it does.** Lets Early Launch Antimalware load good, unknown and bad-but-critical boot drivers.
 
@@ -7635,9 +7979,10 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package; stricter values accepted per Microsoft documentation
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
+- https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-system
 
 ### MSB-10683 - Internet Communication Management: Internet Communication settings: Turn off downloading of print drivers over HTTP
 
@@ -7649,7 +7994,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -7663,7 +8008,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -7677,7 +8022,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value; first Windows build INFERENCE: the domain controller half of the Kerberos setting the Policy CSP lists for Windows 11, version 22H2 and later
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package; first Windows build INFERENCE: the domain controller half of the Kerberos setting the Policy CSP lists for Windows 11, version 22H2 and later
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 - https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-kerberos
@@ -7692,7 +8037,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value; first Windows build INFERENCE: the domain controller half of the Kerberos setting the Policy CSP lists for Windows 11, version 22H2 and later
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package; first Windows build INFERENCE: the domain controller half of the Kerberos setting the Policy CSP lists for Windows 11, version 22H2 and later
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 - https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-kerberos
@@ -7707,7 +8052,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value; first Windows build INFERENCE: the domain controller half of the Kerberos setting the Policy CSP lists for Windows 11, version 22H2 and later
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package; first Windows build INFERENCE: the domain controller half of the Kerberos setting the Policy CSP lists for Windows 11, version 22H2 and later
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 - https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-kerberos
@@ -7722,7 +8067,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value; first Windows build INFERENCE: the domain controller half of the Kerberos setting the Policy CSP lists for Windows 11, version 22H2 and later
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package; first Windows build INFERENCE: the domain controller half of the Kerberos setting the Policy CSP lists for Windows 11, version 22H2 and later
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 - https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-kerberos
@@ -7737,7 +8082,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value; first Windows build INFERENCE: the domain controller half of the Kerberos setting the Policy CSP lists for Windows 11, version 22H2 and later
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package; first Windows build INFERENCE: the domain controller half of the Kerberos setting the Policy CSP lists for Windows 11, version 22H2 and later
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 - https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-kerberos
@@ -7752,7 +8097,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value; first Windows build VERIFIED: Policy CSP Kerberos PKInitHashAlgorithm settings, Windows 11, version 22H2 and later
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package; first Windows build VERIFIED: Policy CSP Kerberos PKInitHashAlgorithm settings, Windows 11, version 22H2 and later
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 - https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-kerberos
@@ -7767,7 +8112,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value; first Windows build VERIFIED: Policy CSP Kerberos PKInitHashAlgorithm settings, Windows 11, version 22H2 and later
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package; first Windows build VERIFIED: Policy CSP Kerberos PKInitHashAlgorithm settings, Windows 11, version 22H2 and later
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 - https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-kerberos
@@ -7782,7 +8127,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value; first Windows build VERIFIED: Policy CSP Kerberos PKInitHashAlgorithm settings, Windows 11, version 22H2 and later
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package; first Windows build VERIFIED: Policy CSP Kerberos PKInitHashAlgorithm settings, Windows 11, version 22H2 and later
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 - https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-kerberos
@@ -7797,7 +8142,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value; first Windows build VERIFIED: Policy CSP Kerberos PKInitHashAlgorithm settings, Windows 11, version 22H2 and later
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package; first Windows build VERIFIED: Policy CSP Kerberos PKInitHashAlgorithm settings, Windows 11, version 22H2 and later
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 - https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-kerberos
@@ -7812,7 +8157,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value; first Windows build VERIFIED: Policy CSP Kerberos PKInitHashAlgorithm settings, Windows 11, version 22H2 and later
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package; first Windows build VERIFIED: Policy CSP Kerberos PKInitHashAlgorithm settings, Windows 11, version 22H2 and later
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 - https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-kerberos
@@ -7829,7 +8174,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value; first Windows build VERIFIED: Windows LAPS overview: Windows 10 and Windows Server 2019 from the update of April 11, 2023 on (see MSB_CONDITIONS for the update); VERIFIED: Windows LAPS overview and the April 11, 2023 release notes (Windows LAPS arrived with that update; 20H2 and 21H1 Enterprise were the only Windows 10 releases left out)
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package; first Windows build VERIFIED: Windows LAPS overview: Windows 10 and Windows Server 2019 from the update of April 11, 2023 on (see MSB_CONDITIONS for the update); VERIFIED: Windows LAPS overview and the April 11, 2023 release notes (Windows LAPS arrived with that update; 20H2 and 21H1 Enterprise were the only Windows 10 releases left out)
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 - https://learn.microsoft.com/en-us/windows-server/identity/laps/laps-overview
@@ -7846,7 +8191,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value; first Windows build VERIFIED: Windows LAPS overview: Windows 10 and Windows Server 2019 from the update of April 11, 2023 on (see MSB_CONDITIONS for the update); VERIFIED: Windows LAPS overview and the April 11, 2023 release notes (Windows LAPS arrived with that update; 20H2 and 21H1 Enterprise were the only Windows 10 releases left out)
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package; first Windows build VERIFIED: Windows LAPS overview: Windows 10 and Windows Server 2019 from the update of April 11, 2023 on (see MSB_CONDITIONS for the update); VERIFIED: Windows LAPS overview and the April 11, 2023 release notes (Windows LAPS arrived with that update; 20H2 and 21H1 Enterprise were the only Windows 10 releases left out)
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 - https://learn.microsoft.com/en-us/windows-server/identity/laps/laps-overview
@@ -7863,7 +8208,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value; first Windows build VERIFIED: Windows LAPS overview: Windows 10 and Windows Server 2019 from the update of April 11, 2023 on (see MSB_CONDITIONS for the update); VERIFIED: Windows LAPS overview and the April 11, 2023 release notes (Windows LAPS arrived with that update; 20H2 and 21H1 Enterprise were the only Windows 10 releases left out)
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package; first Windows build VERIFIED: Windows LAPS overview: Windows 10 and Windows Server 2019 from the update of April 11, 2023 on (see MSB_CONDITIONS for the update); VERIFIED: Windows LAPS overview and the April 11, 2023 release notes (Windows LAPS arrived with that update; 20H2 and 21H1 Enterprise were the only Windows 10 releases left out)
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 - https://learn.microsoft.com/en-us/windows-server/identity/laps/laps-overview
@@ -7878,7 +8223,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value; first Windows build VERIFIED: LocalSecurityAuthority Policy CSP, AllowCustomSSPsAPs: Windows 11, version 22H2 [10.0.22621] and later
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package; first Windows build VERIFIED: LocalSecurityAuthority Policy CSP, AllowCustomSSPsAPs: Windows 11, version 22H2 [10.0.22621] and later
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 - https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-lsa
@@ -7895,7 +8240,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -7909,7 +8254,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -7925,7 +8270,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -7941,7 +8286,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -7957,7 +8302,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -7973,7 +8318,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -7987,13 +8332,13 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
 ### MSB-10697 - Remote Procedure Call: Restrict Unauthenticated RPC clients
 
-**Risk.** Part of the Microsoft Security Baseline for Windows 11, version 25H2: Microsoft recommends RestrictRemoteClients = 1 (Administrative Templates: System).
+**Risk.** Part of the Microsoft Security Baseline for Windows 11, version 25H2: Microsoft recommends RestrictRemoteClients = 1 (Administrative Templates: System). Palisade also accepts stricter values: 2 refuses clients that are not authenticated without exceptions, 1 lets interfaces ask for an exception.
 
 **What it does.** Requires RPC clients to authenticate, except for interfaces that explicitly allow anonymous calls.
 
@@ -8001,9 +8346,10 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package; stricter values accepted per Microsoft documentation
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
+- https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-remoteprocedurecall
 
 ### MSB-10750 - App Privacy: Let Windows apps activate with voice while the system is locked
 
@@ -8015,7 +8361,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value; first Windows build VERIFIED: Policy CSP Privacy LetAppsActivateWithVoiceAboveLock, Windows 10 1903 and later
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package; first Windows build VERIFIED: Policy CSP Privacy LetAppsActivateWithVoiceAboveLock, Windows 10 1903 and later
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 - https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-privacy
@@ -8030,7 +8376,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -8044,7 +8390,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -8058,7 +8404,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value; first Windows build VERIFIED: supportedOn of DisableExternalDMAUnderLock_Name in VolumeEncryption.admx of Windows 10 22H2, "At least Windows Server 2016, Windows 10 Version 1703"; the BitLocker settings page lists it as a Group Policy setting with no CSP
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package; first Windows build VERIFIED: supportedOn of DisableExternalDMAUnderLock_Name in VolumeEncryption.admx of Windows 10 22H2, "At least Windows Server 2016, Windows 10 Version 1703"; the BitLocker settings page lists it as a Group Policy setting with no CSP
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 - https://learn.microsoft.com/en-us/windows/security/operating-system-security/data-protection/bitlocker/configure
@@ -8073,7 +8419,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -8089,13 +8435,13 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
 ### MSB-10759 - BitLocker Drive Encryption: Removable Data Drives: Do not allow write access to devices configured in another organization
 
-**Risk.** Part of the Microsoft Security Baseline for Windows 11, version 25H2: Microsoft recommends RDVDenyCrossOrg = 0 (Administrative Templates: Windows Components).
+**Risk.** Part of the Microsoft Security Baseline for Windows 11, version 25H2: Microsoft recommends RDVDenyCrossOrg = 0 (Administrative Templates: Windows Components). Palisade also accepts stricter values: 1 also denies writing to removable drives that another organization encrypted.
 
 **What it does.** Does not restrict writing to drives that another organization encrypted.
 
@@ -8105,9 +8451,10 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package; stricter values accepted per Microsoft documentation
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
+- https://learn.microsoft.com/en-us/windows/client-management/mdm/bitlocker-csp
 
 ### MSB-10760 - Cloud Content: Turn off Microsoft consumer experiences
 
@@ -8119,7 +8466,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value; VERIFIED: Policy CSP Experience AllowWindowsConsumerFeatures (Enterprise and Education only)
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package; VERIFIED: Policy CSP Experience AllowWindowsConsumerFeatures (Enterprise and Education only)
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 - https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-experience
@@ -8134,7 +8481,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -8148,7 +8495,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -8162,7 +8509,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -8176,7 +8523,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -8190,7 +8537,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -8206,7 +8553,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value; first Windows build VERIFIED: added to Windows 11 24H2 with the update of August 29, 2025 (KB5064081); Windows 10 has no such policy; VERIFIED: KB5064081 (24H2 revision 5074 adds the policy)
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package; first Windows build VERIFIED: added to Windows 11 24H2 with the update of August 29, 2025 (KB5064081); Windows 10 has no such policy; VERIFIED: KB5064081 (24H2 revision 5074 adds the policy)
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 - https://support.microsoft.com/help/5064081
@@ -8224,7 +8571,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -8241,7 +8588,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -8258,7 +8605,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -8275,7 +8622,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -8292,7 +8639,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -8309,7 +8656,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -8326,7 +8673,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -8343,7 +8690,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -8360,7 +8707,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -8377,7 +8724,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -8394,7 +8741,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -8411,7 +8758,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -8428,7 +8775,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -8445,9 +8792,10 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
+- https://www.microsoft.com/en-us/download/details.aspx?id=55319
 
 ### MSB-10814 - Internet Explorer: Internet Control Panel: Advanced Page: Do not allow ActiveX controls to run in Protected Mode when Enhanced Protected ...
 
@@ -8462,7 +8810,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -8479,7 +8827,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value; stricter values accepted per Microsoft documentation
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package; stricter values accepted per Microsoft documentation
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-26h2-security-baseline/4560382
@@ -8497,7 +8845,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -8514,9 +8862,10 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
+- https://www.microsoft.com/en-us/download/details.aspx?id=55319
 
 ### MSB-10818 - Internet Explorer: Internet Control Panel: Security Page: Intranet Sites: Include all network paths (UNCs)
 
@@ -8531,7 +8880,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -8548,7 +8897,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -8565,7 +8914,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -8582,7 +8931,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -8599,7 +8948,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -8616,7 +8965,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -8633,7 +8982,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -8650,7 +8999,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -8667,7 +9016,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -8684,7 +9033,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -8701,7 +9050,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -8718,7 +9067,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -8735,7 +9084,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -8752,7 +9101,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -8769,7 +9118,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -8786,7 +9135,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -8803,7 +9152,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -8820,7 +9169,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -8837,7 +9186,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -8854,7 +9203,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -8871,7 +9220,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -8888,7 +9237,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -8905,7 +9254,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -8922,7 +9271,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -8939,7 +9288,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -8956,7 +9305,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -8973,7 +9322,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -8990,7 +9339,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -9007,7 +9356,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -9024,7 +9373,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -9041,7 +9390,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -9058,7 +9407,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -9075,7 +9424,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -9092,7 +9441,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -9109,7 +9458,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -9126,7 +9475,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -9143,7 +9492,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -9160,7 +9509,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -9177,7 +9526,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -9194,7 +9543,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -9211,7 +9560,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -9228,7 +9577,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -9245,7 +9594,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -9262,7 +9611,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -9279,7 +9628,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -9296,7 +9645,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -9313,7 +9662,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -9330,7 +9679,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -9347,7 +9696,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -9364,7 +9713,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -9381,7 +9730,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -9398,7 +9747,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -9415,7 +9764,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -9432,7 +9781,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -9449,7 +9798,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -9466,7 +9815,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -9483,7 +9832,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -9500,7 +9849,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -9517,7 +9866,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -9534,7 +9883,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -9551,7 +9900,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -9568,7 +9917,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -9585,7 +9934,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -9602,7 +9951,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -9619,7 +9968,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -9636,7 +9985,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -9653,7 +10002,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -9670,7 +10019,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -9687,7 +10036,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -9704,7 +10053,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -9721,7 +10070,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -9738,7 +10087,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -9755,7 +10104,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -9772,7 +10121,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -9789,7 +10138,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -9806,7 +10155,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -9823,7 +10172,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -9840,7 +10189,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -9857,7 +10206,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -9874,7 +10223,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -9891,7 +10240,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -9908,7 +10257,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -9925,7 +10274,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -9942,7 +10291,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -9959,7 +10308,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -9976,7 +10325,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -9993,7 +10342,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -10010,7 +10359,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -10027,7 +10376,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -10044,7 +10393,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -10061,9 +10410,10 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
+- https://www.microsoft.com/en-us/download/details.aspx?id=55319
 
 ### MSB-10909 - Internet Explorer: Security Features: Consistent Mime Handling: Internet Explorer Processes explorer.exe
 
@@ -10077,9 +10427,10 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
+- https://www.microsoft.com/en-us/download/details.aspx?id=55319
 
 ### MSB-10910 - Internet Explorer: Security Features: Consistent Mime Handling: Internet Explorer Processes (Reserved)
 
@@ -10094,9 +10445,10 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
+- https://www.microsoft.com/en-us/download/details.aspx?id=55319
 
 ### MSB-10911 - Internet Explorer: Security Features: Mime Sniffing Safety Feature: Internet Explorer Processes iexplore.exe
 
@@ -10111,9 +10463,10 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
+- https://www.microsoft.com/en-us/download/details.aspx?id=55319
 
 ### MSB-10912 - Internet Explorer: Security Features: Mime Sniffing Safety Feature: Internet Explorer Processes explore.exe
 
@@ -10128,9 +10481,10 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
+- https://www.microsoft.com/en-us/download/details.aspx?id=55319
 
 ### MSB-10913 - Internet Explorer: Security Features: Mime Sniffing Safety Feature: Internet Explorer Processes (Reserved)
 
@@ -10145,9 +10499,10 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
+- https://www.microsoft.com/en-us/download/details.aspx?id=55319
 
 ### MSB-10914 - Internet Explorer: Security Features: MK Protocol Security Restriction: Internet Explorer Processes iexplore.exe
 
@@ -10162,9 +10517,10 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
+- https://www.microsoft.com/en-us/download/details.aspx?id=55319
 
 ### MSB-10915 - Internet Explorer: Security Features: MK Protocol Security Restriction: Internet Explorer Processes explorer.exe
 
@@ -10178,9 +10534,10 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
+- https://www.microsoft.com/en-us/download/details.aspx?id=55319
 
 ### MSB-10916 - Internet Explorer: Security Features: MK Protocol Security Restriction: Internet Explorer Processes (Reserved)
 
@@ -10195,9 +10552,10 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
+- https://www.microsoft.com/en-us/download/details.aspx?id=55319
 
 ### MSB-10917 - Internet Explorer: Security Features: Notification bar: Internet Explorer Processes iexplore.exe
 
@@ -10212,9 +10570,10 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
+- https://www.microsoft.com/en-us/download/details.aspx?id=55319
 
 ### MSB-10918 - Internet Explorer: Security Features: Notification bar: Internet Explorer Processes explorer.exe
 
@@ -10228,9 +10587,10 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
+- https://www.microsoft.com/en-us/download/details.aspx?id=55319
 
 ### MSB-10919 - Internet Explorer: Security Features: Notification bar: Internet Explorer Processes (Reserved)
 
@@ -10245,9 +10605,10 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
+- https://www.microsoft.com/en-us/download/details.aspx?id=55319
 
 ### MSB-10920 - Internet Explorer: Security Features: Protection From Zone Elevation: Internet Explorer Processes iexplore.exe
 
@@ -10262,9 +10623,10 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
+- https://www.microsoft.com/en-us/download/details.aspx?id=55319
 
 ### MSB-10921 - Internet Explorer: Security Features: Protection From Zone Elevation: Internet Explorer Processes explorer.exe
 
@@ -10278,9 +10640,10 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
+- https://www.microsoft.com/en-us/download/details.aspx?id=55319
 
 ### MSB-10922 - Internet Explorer: Security Features: Protection From Zone Elevation: Internet Explorer Processes (Reserved)
 
@@ -10295,9 +10658,10 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
+- https://www.microsoft.com/en-us/download/details.aspx?id=55319
 
 ### MSB-10923 - Internet Explorer: Security Features: Restrict ActiveX Install: Internet Explorer Processes iexplore.exe
 
@@ -10312,9 +10676,10 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
+- https://www.microsoft.com/en-us/download/details.aspx?id=55319
 
 ### MSB-10924 - Internet Explorer: Security Features: Restrict ActiveX Install: Internet Explorer Processes explorer.exe
 
@@ -10328,9 +10693,10 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
+- https://www.microsoft.com/en-us/download/details.aspx?id=55319
 
 ### MSB-10925 - Internet Explorer: Security Features: Restrict ActiveX Install: Internet Explorer Processes (Reserved)
 
@@ -10345,9 +10711,10 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
+- https://www.microsoft.com/en-us/download/details.aspx?id=55319
 
 ### MSB-10926 - Internet Explorer: Security Features: Restrict File Download: Internet Explorer Processes iexplore.exe
 
@@ -10362,9 +10729,10 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
+- https://www.microsoft.com/en-us/download/details.aspx?id=55319
 
 ### MSB-10927 - Internet Explorer: Security Features: Restrict File Download: Internet Explorer Processes explorer.exe
 
@@ -10378,9 +10746,10 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
+- https://www.microsoft.com/en-us/download/details.aspx?id=55319
 
 ### MSB-10928 - Internet Explorer: Security Features: Restrict File Download: Internet Explorer Processes (Reserved)
 
@@ -10395,9 +10764,10 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
+- https://www.microsoft.com/en-us/download/details.aspx?id=55319
 
 ### MSB-10929 - Internet Explorer: Security Features: Scripted Window Security Restrictions: Internet Explorer Processes iexplore.exe
 
@@ -10412,9 +10782,10 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
+- https://www.microsoft.com/en-us/download/details.aspx?id=55319
 
 ### MSB-10930 - Internet Explorer: Security Features: Scripted Window Security Restrictions: Internet Explorer Processes explorer.exe
 
@@ -10428,9 +10799,10 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
+- https://www.microsoft.com/en-us/download/details.aspx?id=55319
 
 ### MSB-10931 - Internet Explorer: Security Features: Scripted Window Security Restrictions: Internet Explorer Processes (Reserved)
 
@@ -10445,9 +10817,10 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
+- https://www.microsoft.com/en-us/download/details.aspx?id=55319
 
 ### MSB-10972 - Microsoft Defender Antivirus: Configure detection for potentially unwanted applications
 
@@ -10461,7 +10834,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value; comparison corrected per Microsoft documentation
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package; comparison corrected per Microsoft documentation
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 - https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-defender#puaprotection
@@ -10476,7 +10849,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -10490,7 +10863,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -10504,7 +10877,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -10518,7 +10891,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -10535,7 +10908,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value; comparison corrected per Microsoft documentation
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package; comparison corrected per Microsoft documentation
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 - https://learn.microsoft.com/en-us/powershell/module/defender/set-mppreference
@@ -10554,7 +10927,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -10570,7 +10943,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value; INFERENCE: the Windows 10 22H2 security baseline as transcribed by HardeningKitty sets Send safe samples (1); Policy CSP Defender offers 3 from Windows 10 1507
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package; INFERENCE: the Windows 10 22H2 security baseline as transcribed by HardeningKitty sets Send safe samples (1); Policy CSP Defender offers 3 from Windows 10 1507
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-10-version-22h2-security-baseline/3655724
@@ -10587,7 +10960,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value; first Windows build VERIFIED: supportedOn of ExploitGuard_ASR_Rules in WindowsDefender.admx of Windows 10 22H2, "At least Windows Server 2016, Windows 10 Version 1709"; Policy CSP Defender AttackSurfaceReductionRules
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package; first Windows build VERIFIED: supportedOn of ExploitGuard_ASR_Rules in WindowsDefender.admx of Windows 10 22H2, "At least Windows Server 2016, Windows 10 Version 1709"; Policy CSP Defender AttackSurfaceReductionRules
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 - https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-defender
@@ -10604,9 +10977,10 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value; first Windows build the first Windows 10 version of the rule in the ASR rules reference, as for ASR-EMAILEXE
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package; first Windows build the first Windows 10 version of the rule in the ASR rules reference, as for ASR-EMAILEXE
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
+- https://www.microsoft.com/en-us/download/details.aspx?id=55319
 - https://learn.microsoft.com/en-us/defender-endpoint/attack-surface-reduction-rules-reference
 
 ### MSB-10979 - Microsoft Defender Antivirus: Microsoft Defender Exploit Guard: ASR: Block all Office applications from creating child processes (Policy)
@@ -10621,9 +10995,10 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value; first Windows build the first Windows 10 version of the rule in the ASR rules reference, as for ASR-OFFICECHILD
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package; first Windows build the first Windows 10 version of the rule in the ASR rules reference, as for ASR-OFFICECHILD
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
+- https://www.microsoft.com/en-us/download/details.aspx?id=55319
 - https://learn.microsoft.com/en-us/defender-endpoint/attack-surface-reduction-rules-reference
 
 ### MSB-10980 - Microsoft Defender Antivirus: Microsoft Defender Exploit Guard: ASR: Block Office applications from creating executable content (Policy)
@@ -10638,9 +11013,10 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value; first Windows build the first Windows 10 version of the rule in the ASR rules reference, as for ASR-OFFICEEXE
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package; first Windows build the first Windows 10 version of the rule in the ASR rules reference, as for ASR-OFFICEEXE
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
+- https://www.microsoft.com/en-us/download/details.aspx?id=55319
 - https://learn.microsoft.com/en-us/defender-endpoint/attack-surface-reduction-rules-reference
 
 ### MSB-10981 - Microsoft Defender Antivirus: Microsoft Defender Exploit Guard: ASR: Block Office applications from injecting code into other processes (...
@@ -10656,9 +11032,10 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value; first Windows build the first Windows 10 version of the rule in the ASR rules reference, as for ASR-OFFICEINJ
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package; first Windows build the first Windows 10 version of the rule in the ASR rules reference, as for ASR-OFFICEINJ
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
+- https://www.microsoft.com/en-us/download/details.aspx?id=55319
 - https://learn.microsoft.com/en-us/defender-endpoint/attack-surface-reduction-rules-reference
 
 ### MSB-10982 - Microsoft Defender Antivirus: Microsoft Defender Exploit Guard: ASR: Block JavaScript or VBScript from launching downloaded executable co...
@@ -10674,9 +11051,10 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value; first Windows build the first Windows 10 version of the rule in the ASR rules reference, as for ASR-JSVBSDL
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package; first Windows build the first Windows 10 version of the rule in the ASR rules reference, as for ASR-JSVBSDL
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
+- https://www.microsoft.com/en-us/download/details.aspx?id=55319
 - https://learn.microsoft.com/en-us/defender-endpoint/attack-surface-reduction-rules-reference
 
 ### MSB-10983 - Microsoft Defender Antivirus: Microsoft Defender Exploit Guard: ASR: Block execution of potentially obfuscated scripts (Policy)
@@ -10691,9 +11069,10 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value; first Windows build the first Windows 10 version of the rule in the ASR rules reference, as for ASR-OBFUSCATED
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package; first Windows build the first Windows 10 version of the rule in the ASR rules reference, as for ASR-OBFUSCATED
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
+- https://www.microsoft.com/en-us/download/details.aspx?id=55319
 - https://learn.microsoft.com/en-us/defender-endpoint/attack-surface-reduction-rules-reference
 
 ### MSB-10984 - Microsoft Defender Antivirus: Microsoft Defender Exploit Guard: ASR: Block Win32 API calls from Office macros (Policy)
@@ -10708,9 +11087,10 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value; first Windows build the first Windows 10 version of the rule in the ASR rules reference, as for ASR-WIN32API
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package; first Windows build the first Windows 10 version of the rule in the ASR rules reference, as for ASR-WIN32API
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
+- https://www.microsoft.com/en-us/download/details.aspx?id=55319
 - https://learn.microsoft.com/en-us/defender-endpoint/attack-surface-reduction-rules-reference
 
 ### MSB-10986 - Microsoft Defender Antivirus: Microsoft Defender Exploit Guard: ASR: Use advanced protection against ransomware (Policy)
@@ -10725,9 +11105,10 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value; first Windows build the first Windows 10 version of the rule in the ASR rules reference, as for ASR-RANSOM
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package; first Windows build the first Windows 10 version of the rule in the ASR rules reference, as for ASR-RANSOM
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
+- https://www.microsoft.com/en-us/download/details.aspx?id=55319
 - https://learn.microsoft.com/en-us/defender-endpoint/attack-surface-reduction-rules-reference
 
 ### MSB-10987 - Microsoft Defender Antivirus: Microsoft Defender Exploit Guard: ASR: Block credential stealing from the Windows local security authority ...
@@ -10743,9 +11124,10 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value; first Windows build the first Windows 10 version of the rule in the ASR rules reference, as for ASR-LSASS
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package; first Windows build the first Windows 10 version of the rule in the ASR rules reference, as for ASR-LSASS
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
+- https://www.microsoft.com/en-us/download/details.aspx?id=55319
 - https://learn.microsoft.com/en-us/defender-endpoint/attack-surface-reduction-rules-reference
 
 ### MSB-10989 - Microsoft Defender Antivirus: Microsoft Defender Exploit Guard: ASR: Block untrusted and unsigned processes that run from USB (Policy)
@@ -10760,9 +11142,10 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value; first Windows build the first Windows 10 version of the rule in the ASR rules reference, as for ASR-USB
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package; first Windows build the first Windows 10 version of the rule in the ASR rules reference, as for ASR-USB
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
+- https://www.microsoft.com/en-us/download/details.aspx?id=55319
 - https://learn.microsoft.com/en-us/defender-endpoint/attack-surface-reduction-rules-reference
 
 ### MSB-10990 - Microsoft Defender Antivirus: Microsoft Defender Exploit Guard: ASR: Block Office communication application from creating child processes...
@@ -10777,9 +11160,10 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value; first Windows build the first Windows 10 version of the rule in the ASR rules reference, as for ASR-OFFICECOMM
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package; first Windows build the first Windows 10 version of the rule in the ASR rules reference, as for ASR-OFFICECOMM
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
+- https://www.microsoft.com/en-us/download/details.aspx?id=55319
 - https://learn.microsoft.com/en-us/defender-endpoint/attack-surface-reduction-rules-reference
 
 ### MSB-10991 - Microsoft Defender Antivirus: Microsoft Defender Exploit Guard: ASR: Block Adobe Reader from creating child processes (Policy)
@@ -10794,9 +11178,10 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value; first Windows build the first Windows 10 version of the rule in the ASR rules reference, as for ASR-ADOBECHILD
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package; first Windows build the first Windows 10 version of the rule in the ASR rules reference, as for ASR-ADOBECHILD
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
+- https://www.microsoft.com/en-us/download/details.aspx?id=55319
 - https://learn.microsoft.com/en-us/defender-endpoint/attack-surface-reduction-rules-reference
 
 ### MSB-10992 - Microsoft Defender Antivirus: Microsoft Defender Exploit Guard: ASR: Block persistence through WMI event subscription (Policy)
@@ -10811,9 +11196,10 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value; first Windows build the first Windows 10 version of the rule in the ASR rules reference, as for ASR-WMIPERSIST
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package; first Windows build the first Windows 10 version of the rule in the ASR rules reference, as for ASR-WMIPERSIST
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
+- https://www.microsoft.com/en-us/download/details.aspx?id=55319
 - https://learn.microsoft.com/en-us/defender-endpoint/attack-surface-reduction-rules-reference
 
 ### MSB-11032 - Microsoft Defender Antivirus: Microsoft Defender Exploit Guard: ASR: Block abuse of exploited vulnerable signed drivers (Policy)
@@ -10828,14 +11214,15 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value; first Windows build the first Windows 10 version of the rule in the ASR rules reference, as for ASR-VULNDRV
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package; first Windows build the first Windows 10 version of the rule in the ASR rules reference, as for ASR-VULNDRV
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
+- https://www.microsoft.com/en-us/download/details.aspx?id=55319
 - https://learn.microsoft.com/en-us/defender-endpoint/attack-surface-reduction-rules-reference
 
 ### MSB-11044 - Microsoft Defender Antivirus: Microsoft Defender Exploit Guard: ASR: Block process creations originating from PSExec and WMI commands (Po...
 
-**Risk.** Part of the Microsoft Security Baseline for Windows 11, version 25H2: Microsoft recommends d1e49aac-8f56-4280-b9ba-993a6d77406c = 2 (Administrative Templates: Windows Components).
+**Risk.** Part of the Microsoft Security Baseline for Windows 11, version 25H2: Microsoft recommends d1e49aac-8f56-4280-b9ba-993a6d77406c = 2 (Administrative Templates: Windows Components). Palisade also accepts stricter values: 1 blocks what 2, audit mode, only records.
 
 **What it does.** Group Policy form of the ASR rule: blocks processes started through PsExec or WMI, the usual routes for remote execution and lateral movement.
 
@@ -10845,9 +11232,11 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value; first Windows build the first Windows 10 version of the rule in the ASR rules reference, as for ASR-PSEXECWMI
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package; stricter values accepted per Microsoft documentation; first Windows build the first Windows 10 version of the rule in the ASR rules reference, as for ASR-PSEXECWMI
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
+- https://www.microsoft.com/en-us/download/details.aspx?id=55319
+- https://learn.microsoft.com/en-us/defender-endpoint/attack-surface-reduction-rules-reference
 - https://learn.microsoft.com/en-us/defender-endpoint/attack-surface-reduction-rules-reference
 
 ### MSB-10993 - Microsoft Defender Antivirus: Microsoft Defender Exploit Guard: Network Protection: Prevent users and apps from accessing dangerous websites
@@ -10862,7 +11251,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value; first Windows build VERIFIED: supportedOn of ExploitGuard_EnableNetworkProtection in WindowsDefender.admx of Windows 10 22H2, "At least Windows Server 2016, Windows 10 Version 1709"; Policy CSP Defender EnableNetworkProtection
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package; first Windows build VERIFIED: supportedOn of ExploitGuard_EnableNetworkProtection in WindowsDefender.admx of Windows 10 22H2, "At least Windows Server 2016, Windows 10 Version 1709"; Policy CSP Defender EnableNetworkProtection
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 - https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-defender
@@ -10879,7 +11268,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -10895,7 +11284,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -10911,7 +11300,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -10927,7 +11316,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -10941,7 +11330,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -10955,7 +11344,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -10969,7 +11358,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -10983,7 +11372,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -10997,7 +11386,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -11013,7 +11402,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -11029,7 +11418,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -11045,7 +11434,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -11061,7 +11450,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -11075,7 +11464,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -11089,7 +11478,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -11105,7 +11494,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value; first Windows build VERIFIED: Policy CSP WebThreatDefense, Windows 11, version 22H2 and later
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package; first Windows build VERIFIED: Policy CSP WebThreatDefense, Windows 11, version 22H2 and later
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 - https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-webthreatdefense
@@ -11122,7 +11511,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value; first Windows build VERIFIED: Policy CSP WebThreatDefense, Windows 11, version 22H2 and later
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package; first Windows build VERIFIED: Policy CSP WebThreatDefense, Windows 11, version 22H2 and later
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 - https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-webthreatdefense
@@ -11139,7 +11528,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value; first Windows build VERIFIED: Policy CSP WebThreatDefense, Windows 11, version 22H2 and later
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package; first Windows build VERIFIED: Policy CSP WebThreatDefense, Windows 11, version 22H2 and later
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 - https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-webthreatdefense
@@ -11156,7 +11545,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value; first Windows build VERIFIED: Policy CSP WebThreatDefense, Windows 11, version 22H2 and later
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package; first Windows build VERIFIED: Policy CSP WebThreatDefense, Windows 11, version 22H2 and later
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 - https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-webthreatdefense
@@ -11171,7 +11560,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -11185,7 +11574,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value; stricter values accepted per Microsoft documentation
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package; stricter values accepted per Microsoft documentation
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 - https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-windowsinkworkspace
@@ -11202,7 +11591,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value; first Windows build VERIFIED: Policy CSP WindowsLogon EnableMPRNotifications, Windows 11, version 22H2 and later
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package; first Windows build VERIFIED: Policy CSP WindowsLogon EnableMPRNotifications, Windows 11, version 22H2 and later
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 - https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-windowslogon
@@ -11217,7 +11606,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -11233,7 +11622,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -11247,7 +11636,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value; INFERENCE: a service that is not installed has no start type to set (editions without the Xbox apps may not have it)
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package; INFERENCE: a service that is not installed has no start type to set (editions without the Xbox apps may not have it)
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 - https://learn.microsoft.com/en-us/windows-server/security/windows-services/security-guidelines-for-disabling-system-services-in-windows-server
@@ -11262,7 +11651,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value; INFERENCE: a service that is not installed has no start type to set (editions without the Xbox apps may not have it)
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); INFERENCE: a service that is not installed has no start type to set (editions without the Xbox apps may not have it)
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 - https://learn.microsoft.com/en-us/windows-server/security/windows-services/security-guidelines-for-disabling-system-services-in-windows-server
@@ -11277,7 +11666,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value; INFERENCE: a service that is not installed has no start type to set (editions without the Xbox apps may not have it)
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package; INFERENCE: a service that is not installed has no start type to set (editions without the Xbox apps may not have it)
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 - https://learn.microsoft.com/en-us/windows-server/security/windows-services/security-guidelines-for-disabling-system-services-in-windows-server
@@ -11292,7 +11681,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value; INFERENCE: a service that is not installed has no start type to set (editions without the Xbox apps may not have it)
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); INFERENCE: a service that is not installed has no start type to set (editions without the Xbox apps may not have it)
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 - https://learn.microsoft.com/en-us/windows-server/security/windows-services/security-guidelines-for-disabling-system-services-in-windows-server
@@ -11307,7 +11696,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value; INFERENCE: a service that is not installed has no start type to set (editions without the Xbox apps may not have it)
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package; INFERENCE: a service that is not installed has no start type to set (editions without the Xbox apps may not have it)
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 - https://learn.microsoft.com/en-us/windows-server/security/windows-services/security-guidelines-for-disabling-system-services-in-windows-server
@@ -11322,7 +11711,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value; INFERENCE: a service that is not installed has no start type to set (editions without the Xbox apps may not have it)
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); INFERENCE: a service that is not installed has no start type to set (editions without the Xbox apps may not have it)
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 - https://learn.microsoft.com/en-us/windows-server/security/windows-services/security-guidelines-for-disabling-system-services-in-windows-server
@@ -11337,7 +11726,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value; INFERENCE: a service that is not installed has no start type to set (editions without the Xbox apps may not have it)
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package; INFERENCE: a service that is not installed has no start type to set (editions without the Xbox apps may not have it)
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 - https://learn.microsoft.com/en-us/windows-server/security/windows-services/security-guidelines-for-disabling-system-services-in-windows-server
@@ -11352,7 +11741,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value; INFERENCE: a service that is not installed has no start type to set (editions without the Xbox apps may not have it)
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); INFERENCE: a service that is not installed has no start type to set (editions without the Xbox apps may not have it)
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 - https://learn.microsoft.com/en-us/windows-server/security/windows-services/security-guidelines-for-disabling-system-services-in-windows-server
@@ -11367,7 +11756,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -11381,7 +11770,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -11398,9 +11787,10 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
+- https://www.microsoft.com/en-us/download/details.aspx?id=55319
 
 ### MSB-U10003 - Internet Explorer: Turn on the auto-complete feature for user names and passwords on forms (Control Panel)
 
@@ -11415,7 +11805,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
 
@@ -11432,6 +11822,7 @@ Palisade 1.32.0. 634 checks across 17 categories. Severity reflects the risk of 
 
 **Impact (Medium).** Microsoft Security Baseline setting, designed for managed enterprise devices. Review before applying on personal or special-purpose machines.
 
-**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type inferred from the value
+**Basis:** INFERENCE: Microsoft Security Baseline for Windows 11, version 25H2 as transcribed in the HardeningKitty finding list (secondary source); registry type as in the policy files of the baseline package
 - https://techcommunity.microsoft.com/blog/microsoft-security-baselines/windows-11-version-25h2-security-baseline/4456231
 - https://github.com/scipag/HardeningKitty/tree/master/lists
+- https://www.microsoft.com/en-us/download/details.aspx?id=55319

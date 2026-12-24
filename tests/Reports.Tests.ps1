@@ -350,6 +350,105 @@ Describe 'The five formats' {
     }
 }
 
+Describe 'A report names what of the inventory could not be read (1.33.0)' {
+    BeforeAll {
+        # Every format of one scan and scope, as text; the CSV files hold rows only.
+        function script:Get-TestReports($Scan, $Scope) {
+            $base = Join-Path $TestDrive ([guid]::NewGuid().ToString('N'))
+            $r = @{}
+            foreach ($f in @(Export-PlReport -Scan $Scan -BasePath $base -Formats @('Html', 'Markdown', 'Text', 'Json') -Scope $Scope)) { $r[[System.IO.Path]::GetExtension($f)] = [System.IO.File]::ReadAllText($f) }
+            return $r
+        }
+        # The test scan without the items of some parts, and with the reasons they are missing for.
+        function script:New-TestUnreadScan([hashtable]$Errors, [string[]]$Gone) {
+            $s = New-TestScan
+            $s.Inventory = @($s.Inventory | Where-Object { $Gone -notcontains [string]$_.Collector })
+            Add-Member -InputObject $s -NotePropertyName 'InventoryErrors' -NotePropertyValue $Errors
+            return $s
+        }
+        $script:Services = 'It stopped with an error: <b>Access</b> | denied.'
+        $script:Audit = 'It stopped with an error: auditpol /backup failed (1314).'
+        $script:Broken = New-TestUnreadScan -Errors @{ AuditPolicy = $script:Audit; Services = $script:Services } -Gone @('Services', 'AuditPolicy')
+    }
+    It 'keeps the reasons by the name of the collector, also for a part no check reads' {
+        Mock Write-PlLog { return }
+        Mock Add-PlOtherUsersNote { return }
+        Mock Get-PlInvServices { New-PlInvItem -Kind 'Service' -Name 'first'; throw "Access is`r`ndenied" }
+        Mock Get-PlInvAuditPolicy { throw 'auditpol /backup failed (1314)' }
+        Mock Get-PlInvSoftware { Add-PlRegUnread -Path 'HKLM\SOFTWARE\Denied' -ErrorRecord $null; New-PlInvItem -Kind 'Software' -Name 'Tool' }
+        Mock Get-PlInvNetwork { Add-PlInvError -CheckIds @('FW-RULES') -Message 'Firewall rules could not be read: no'; Add-PlInvNeedsAdmin -CheckIds @('NET-SHARES') -Message 'Only administrators may.' }
+        Mock Get-PlInvTasks { New-PlInvItem -Kind 'Task' -Name 'T' }
+        $items = @(Get-PlInventory -Only @('Services', 'AuditPolicy', 'Software', 'Network', 'Tasks'))
+        (@($items | ForEach-Object { $_.Name }) -join ',') | Should -BeExactly 'first,T,Tool' -Because 'what a part listed before it stopped is kept'
+        $e = $script:Pl.InvPartErrors
+        (@($e.Keys | Sort-Object) -join ',') | Should -BeExactly 'AuditPolicy,Network,Services,Software'
+        $e['Services'] | Should -BeExactly 'It stopped with an error: Access is denied.'
+        $e['AuditPolicy'] | Should -BeExactly 'It stopped with an error: auditpol /backup failed (1314).'
+        $e['Software'] | Should -BeExactly '1 registry key(s) could not be read, for example HKLM\SOFTWARE\Denied: error.'
+        $e['Network'] | Should -BeExactly 'Firewall rules could not be read: no. Only administrators may.'
+        # Every name is a part a report can hold, and the names of the parts are those of the collectors.
+        (@($script:PlInvFeeds.Keys) -join ',') | Should -BeExactly (@($script:PlReportAreas.Keys) -join ',')
+        Mock Get-PlInvServices { New-PlInvItem -Kind 'Service' -Name 'first' }
+        $null = @(Get-PlInventory -Only @('Services'))
+        $script:Pl.InvPartErrors.Count | Should -Be 0 -Because 'a new read starts anew'
+    }
+    It 'gives them to the scan, and to the window with the parts of a re-check' {
+        Mock Get-PlOsInfo { [pscustomobject]@{ ComputerName = 'TESTPC'; EditionId = 'Professional'; Build = 26100; Ubr = 1; PSEdition = 'Desktop' } }
+        Mock Write-PlLog { return }
+        Mock Get-PlInvAuditPolicy { throw 'no auditpol' }
+        $s = Invoke-PlScan -NoChecks -Collectors @('AuditPolicy')
+        $s.InventoryErrors['AuditPolicy'] | Should -BeExactly 'It stopped with an error: no auditpol.'
+        $s = Invoke-PlScan -NoChecks -Collectors @()
+        $null -eq $s.Inventory | Should -BeTrue
+        $s.InventoryErrors.Count | Should -Be 0 -Because 'an earlier scan is not this one'
+        Mock Send-PlMessage { return }
+        Mock Add-PlOtherUsersNote { return }
+        Mock Get-PlInvPersistence { throw 'no WMI' }
+        Invoke-PlWorkerJob -Job 'Recheck' -JobArgs @{ CheckIds = @('PERS-WMI') }
+        Should -Invoke Send-PlMessage -Times 1 -Exactly -ParameterFilter { $Type -eq 'InventoryPart' -and [string]$Data.InventoryErrors['Persistence'] -ceq 'It stopped with an error: no WMI.' }
+    }
+    It 'says it at the head and in the section of the part, in every format' {
+        $r = Get-TestReports $script:Broken (Resolve-PlReportScope -Names @('Services', 'Tasks', 'AuditPolicy'))
+        $r['.html'] | Should -Match '<b>Not read in full:</b> Services: It stopped with an error: &lt;b&gt;Access&lt;/b&gt; \| denied\.</p>'
+        $r['.html'] | Should -Match '<h2>Services \(0 items\)</h2><p class="muted">Could not be read: It stopped with an error: &lt;b&gt;'
+        $r['.html'] | Should -Match '<h2>Audit policy \(0 subcategories\)</h2><p class="muted">Could not be read: It stopped with an error: auditpol /backup failed \(1314\)\.</p>'
+        $r['.md'] | Should -Match '(?m)^\| Not read in full \| Services: It stopped with an error: &lt;b&gt;Access&lt;/b&gt; \\\| denied\. \|$'
+        $r['.md'] | Should -Match '(?m)^## Services \(0 items\)\n\nCould not be read: It stopped'
+        $r['.md'] | Should -Match '(?m)^## Audit policy \(0 subcategories\)\n\nCould not be read: It stopped with an error: auditpol'
+        $r['.txt'] | Should -Match '(?m)^Incomplete: Services: It stopped with an error: <b>Access</b> \| denied\.\r$'
+        $r['.txt'] | Should -Match '(?m)^SERVICES \(0 ITEMS\)\r\n-+\r\nCould not be read: It stopped'
+        $r['.txt'] | Should -Match '(?m)^AUDIT POLICY \(0 SUBCATEGORIES\)\r\n-+\r\nCould not be read: It stopped with an error: auditpol'
+        $j = $r['.json'] | ConvertFrom-Json
+        (@($j.inventoryErrors.PSObject.Properties.Name) -join ',') | Should -BeExactly 'Services,AuditPolicy'
+        $j.inventoryErrors.Services | Should -BeExactly $script:Services
+        foreach ($k in @('.html', '.md', '.txt')) { $r[$k] | Should -Not -Match 'Nothing was listed\.' -Because $k }
+    }
+    It 'says it in the full report, and not in a report of other parts' {
+        $r = Get-TestReports $script:Broken (Resolve-PlReportScope -Names @())
+        foreach ($k in @('.html', '.md', '.txt', '.json')) { $r[$k] | Should -Match 'auditpol /backup failed \(1314\)' -Because $k }
+        $r['.html'] | Should -Not -Match '<h2>Audit policy' -Because 'the full report has no section for a part with nothing in it'
+        $r = Get-TestReports $script:Broken (Resolve-PlReportScope -Names @('Tasks', 'CRED'))
+        foreach ($k in @('.html', '.md', '.txt', '.json')) { $r[$k] | Should -Not -Match 'It stopped with an error' -Because $k }
+    }
+    It 'says of a part with items that it was not read in full, and of one without either that nothing was listed' {
+        $s = New-TestUnreadScan -Errors @{ Tasks = '3 task registration(s) could not be read.' } -Gone @('Services')
+        $r = Get-TestReports $s (Resolve-PlReportScope -Names @('Services', 'Tasks'))
+        foreach ($k in @('.html', '.md', '.txt')) {
+            $r[$k] | Should -Match 'Not read in full: 3 task registration\(s\) could not be read\.' -Because $k
+            $r[$k] | Should -Match 'Nothing was listed\.' -Because $k
+        }
+    }
+    It 'says in every format that the inventory was not part of the scan, also in the sections' {
+        $s = New-TestScan; $s.Inventory = $null
+        $r = Get-TestReports $s (Resolve-PlReportScope -Names @('CRED', 'Services', 'AuditPolicy'))
+        foreach ($k in @('.html', '.md', '.txt')) {
+            @([regex]::Matches($r[$k], 'Not read in this scan\.')).Count | Should -Be 2 -Because $k
+            $r[$k] | Should -Not -Match 'Nothing was listed\.' -Because $k
+        }
+        ($r['.json'] | ConvertFrom-Json).inventoryRead | Should -BeFalse
+    }
+}
+
 Describe 'Which file of a report the window opens' {
     It 'opens the HTML report, else the text, else the Markdown, else the first file' {
         Get-PlReportToOpen -Paths @('C:\r\a.csv', 'C:\r\a.txt', 'C:\r\a.html') | Should -BeExactly 'C:\r\a.html'

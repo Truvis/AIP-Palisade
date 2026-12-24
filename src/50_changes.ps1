@@ -196,9 +196,13 @@ function Test-PlReversible {
         The target definition: its kind plus the location fields of that kind.
     .PARAMETER Desired
         The state to apply: Exists plus the fields of the target kind (Data, Start, Enabled and so on).
+    .PARAMETER Before
+        The state now, which an undo has to write.
     #>
-    param($Target, $Desired)
+    param($Target, $Desired, $Before)
     $kind = [string](Get-PlField $Target 'kind')
+    # A registry type that .NET has no name for can be read and deleted, and not written.
+    if ($kind -eq 'Registry' -and [string](Get-PlField $Before 'Type') -eq 'Unknown') { return $false }
     if ($script:PlOnceKinds -contains $kind) { return $false }
     if (-not [bool](Get-PlField $Target 'reversible' $true)) { return $false }
     if ([bool](Get-PlField $Target 'sensitive' $false)) { return $false }
@@ -270,13 +274,16 @@ function Get-PlPlanGuard {
         $path = [string](Get-PlField $Target 'path')
         $name = [string](Get-PlField $Target 'name')
         $data = ConvertTo-PlNumber (Get-PlField $Desired 'Data')
+        # Without the policy value the local one decides (field local of the target).
+        if ($null -ne $Target.local -and -not [bool](Get-PlField $Desired 'Exists' $true)) { $data = ConvertTo-PlNumber (Get-PlEffectiveValue -Target $Target -State $Desired) }
         if ($path -match '(?i)\\Terminal Serv(?:er|ices)$' -and $name -eq 'fDenyTSConnections' -and $data -eq 1) {
             return 'You are connected over Remote Desktop: this disconnects you and blocks reconnecting.'
         }
     }
     # A firewall profile that ignores its allow rules (shields up, or a policy that drops the local rules) also
     # drops the rule a remote session came in on, whenever the connection runs over a network of that profile.
-    if ($os.RemoteDesktop -or $os.RemotePS) {
+    $ssh = [bool](Get-PlField $os 'RemoteSSH' $false)
+    if ($os.RemoteDesktop -or $os.RemotePS -or $ssh) {
         $shield = ''
         if ($kind -eq 'FwProfile' -and [string](Get-PlField $Target 'prop') -eq 'AllowInboundRules' -and [string](Get-PlField $Desired 'Local') -eq 'False') {
             $shield = [string](Get-PlField $Target 'profile')
@@ -289,7 +296,7 @@ function Get-PlPlanGuard {
         }
         if ($shield) {
             $how = 'over Remote Desktop'
-            if (-not $os.RemoteDesktop) { $how = 'over PowerShell remoting' }
+            if (-not $os.RemoteDesktop) { $how = 'over PowerShell remoting'; if ($ssh) { $how = 'over SSH' } }
             return ('You are connected {0}: on a network of the {1} profile Windows then ignores the rule that lets your connection in, which ends the session and blocks reconnecting.' -f $how, $shield)
         }
     }
@@ -298,12 +305,18 @@ function Get-PlPlanGuard {
         $stopping = ([string](Get-PlField $Desired 'Status') -eq 'Stopped' -or [string](Get-PlField $Desired 'Start') -eq 'Disabled')
         if ($stopping -and $os.RemoteDesktop -and $n -in @('TermService', 'UmRdpService', 'SessionEnv')) { return 'You are connected over Remote Desktop: stopping this service ends your session.' }
         if ($stopping -and $os.RemotePS -and $n -eq 'WinRM') { return 'This session runs over PowerShell remoting: stopping WinRM ends it.' }
+        if ($stopping -and $ssh -and $n -eq 'sshd') { return 'You are connected over SSH: once this service is stopped you cannot connect again.' }
     }
     if ($kind -eq 'LocalUser' -and -not [string](Get-PlField $Target 'prop') -and -not (ConvertTo-PlBool (Get-PlField $Desired 'Enabled'))) {
         $u = $null
         try { $u = Get-PlLocalUserState -Rid ([int](Get-PlField $Target 'rid')) } catch { }
         if ($null -ne $u -and $u.Exists -and $os.CurrentUserSid -and $u.Sid -eq $os.CurrentUserSid) {
             return 'You are signed in with this account: disabling it can lock you out once you sign off.'
+        }
+        if ($null -ne $u -and $u.Exists -and [bool]$u.Enabled -and [string](Get-PlField $Target 'rid') -eq '500') {
+            $other = Test-PlOtherAdmin
+            if ($null -eq $other) { return 'Palisade could not read whether another administrator account is left. Without one, nobody can administer this PC any more.' }
+            if (-not $other) { return 'No other enabled account is in the Administrators group: nobody could administer this PC any more. Make another administrator first.' }
         }
     }
     return ''
@@ -317,7 +330,8 @@ function Get-PlConfiguredNote {
     .DESCRIPTION
         Non-empty when hardening a generated baseline setting would overwrite a value that someone set: the
         value exists and is not the Windows default. It may be stricter than the baseline (for example from
-        CIS or a STIG), and a Group Policy or Intune value is reapplied anyway.
+        CIS or a STIG), and a Group Policy or Intune value is reapplied anyway. The right data stored with another
+        registry type than the setting has is no such choice: Palisade wrote 40 of them so up to 1.32.0.
     .PARAMETER Check
         The catalog check, as parsed from the embedded catalog JSON.
     .PARAMETER Target
@@ -333,6 +347,7 @@ function Get-PlConfiguredNote {
     if (-not [bool](Get-PlField $Before 'Exists' $false)) { return '' }
     $def = Get-PlDefaultEffective $Target
     if ($null -ne $def -and (Test-PlValueEqual (Get-PlField $Before 'Data') $def)) { return '' }
+    if (-not (Test-PlRegTypeFits -Target $Target -State $Before) -and (Test-PlTargetPass -Target $Target -State $Before) -eq 'Warn') { return '' }
     return 'This value was set by an administrator, a script, Group Policy or Intune, and it may be stricter than the baseline value.'
 }
 
@@ -362,8 +377,12 @@ function Get-PlWeakeningNote {
     .SYNOPSIS
         Returns a warning when a restore or replay would lower protection compared with now.
     .DESCRIPTION
-        Non-empty when a restore/replay item would lower protection: a catalog setting that passes now would
-        fail, or a removed/disabled autostart entry, service, task or firewall rule comes back.
+        Non-empty when an item would lower protection: a catalog setting that passes now would fail, or a
+        removed/disabled autostart entry, service, task or firewall rule comes back.
+        With FromFile also when the result does not pass, whatever the setting is now, when a service or task
+        that runs now would be switched off, when a value Windows needs would be deleted, and when a value would be
+        written with another registry type than the setting has. Those are choices the user of this PC made when they
+        come from its own list or journal, and somebody else's when they come from a file.
     .PARAMETER Target
         The target definition: its kind plus the location fields of that kind.
     .PARAMETER Before
@@ -372,8 +391,10 @@ function Get-PlWeakeningNote {
         The state to apply: Exists plus the fields of the target kind (Data, Start, Enabled and so on).
     .PARAMETER CheckId
         Catalog check of the journal entry, when known.
+    .PARAMETER FromFile
+        The change comes from a change file or from a profile file, not from this PC.
     #>
-    param($Target, $Before, $Desired, [string]$CheckId)
+    param($Target, $Before, $Desired, [string]$CheckId, [switch]$FromFile)
     if ($null -eq $Before -or $null -eq $Desired) { return '' }
     $kind = [string](Get-PlField $Target 'kind')
     $tk = Get-PlTargetKey $Target
@@ -412,13 +433,20 @@ function Get-PlWeakeningNote {
     if ($null -ne $ref) {
         $now = Test-PlTargetPass -Target $ref -State $Before
         $then = Test-PlTargetPass -Target $ref -State (Get-PlStateForEval -Target $ref -Before $Before -Desired $Desired)
+        if ($FromFile) { $typeNote = Get-PlFileTypeNote -Target $ref -Desired $Desired; if ($typeNote) { return $typeNote } }
         if ($now -eq 'Pass' -and $then -ne 'Pass') { return ($CheckId + ' passes now and would not afterwards.') }
+        if ($FromFile -and $then -ne 'Pass') { return ($CheckId + ' would not pass after this change.') }
         return ''
     }
     $eb = [bool](Get-PlField $Before 'Exists' $false)
     $ed = [bool](Get-PlField $Desired 'Exists' $true)
     if ($kind -eq 'Registry') {
-        if (-not $ed) { return '' }
+        if (-not $ed) {
+            # Deleting an autostart entry lowers nothing. These four are values Windows has and works with: without
+            # Shell and Userinit nobody gets a desktop, and the other two say where the Startup folders are.
+            if ($FromFile -and $eb -and (Test-PlRegex -Text ([string](Get-PlField $Target 'path') + '\' + [string](Get-PlField $Target 'name')) -Pattern $script:PlNeededValueRe)) { return 'Deletes a value that Windows needs when somebody signs in.' }
+            return ''
+        }
         # Values outside the catalog are either persistence locations (Run keys, Winlogon, IFEO, AppInit and so
         # on), where the data is a command, or per-interface settings. Writing a command is flagged whether it
         # creates the value or replaces one: a change file could otherwise point an existing autostart entry at
@@ -435,6 +463,12 @@ function Get-PlWeakeningNote {
     if ($kind -eq 'Service' -and $eb) {
         $sb = [string](Get-PlField $Before 'Start'); $sd = [string](Get-PlField $Desired 'Start')
         if ($sb -eq 'Disabled' -and $sd -and $sd -ne 'Disabled') { return 'Re-enables a service that was disabled.' }
+        if ($FromFile) {
+            # A change file that stops the security software or the logging of a PC looks like hardening of a service.
+            if ($sd -eq 'Disabled' -and $sb -ne 'Disabled') { return 'Disables a service that is enabled now.' }
+            if ($sd -eq 'Manual' -and $sb -and $sb -ne 'Manual') { return 'Stops a service from starting with Windows.' }
+            if ([string](Get-PlField $Desired 'Status') -eq 'Stopped' -and [string](Get-PlField $Before 'Status') -eq 'Running') { return 'Stops a service that is running now.' }
+        }
     }
     if ($kind -eq 'StartupFile' -and [string](Get-PlField $Desired 'State') -eq 'Present' -and [string](Get-PlField $Before 'State') -ne 'Present') {
         return 'Puts a file back into a Startup folder, where Windows starts it at every sign-in.'
@@ -444,6 +478,7 @@ function Get-PlWeakeningNote {
         $to = ConvertTo-PlBool (Get-PlField $Desired 'Enabled')
         if ($kind -eq 'Task') {
             if (-not $on -and $to) { return 'Re-enables a scheduled task that was disabled.' }
+            if ($FromFile -and $on -and -not $to) { return 'Disables a scheduled task that is enabled now.' }
             return ''
         }
         if ($on -eq $to) { return '' }
@@ -456,13 +491,38 @@ function Get-PlWeakeningNote {
     # 1.32.0: what the PC records. A change file that switches a log or auditing off hides what comes after it
     # (ATT&CK T1685.001), and until then its row started ticked, without a word.
     if ($kind -eq 'EventLog' -and [string](Get-PlField $Target 'prop') -eq 'Enabled') {
-        if ((ConvertTo-PlBool (Get-PlField $Before 'Enabled')) -and -not (ConvertTo-PlBool (Get-PlField $Desired 'Enabled'))) { return 'Switches off an event log that records now.' }
+        if ((ConvertTo-PlBool (Get-PlField $Before 'Value')) -and -not (ConvertTo-PlBool (Get-PlField $Desired 'Value'))) { return 'Switches off an event log that records now.' }
     }
     if ($kind -eq 'Audit') {
         $lost = @(Get-PlAuditLost -Before (Get-PlField $Before 'Value') -Desired (Get-PlField $Desired 'Value'))
         if ($lost.Count -gt 0) { return ('Stops auditing the ' + ($lost -join ' and ') + ' events of this subcategory.') }
     }
     return ''
+}
+
+# Winlogon starts these two when somebody signs in, and the two shell folders are the Startup folders. In HKCU only the
+# Startup folder of the user is one that Windows itself writes.
+$script:PlNeededValueRe = '(?i)^(?:HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Winlogon\\(?:Shell|Userinit)|HK(?:LM|CU)\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Explorer\\User Shell Folders\\(?:Common )?Startup)$'
+
+function Get-PlFileTypeNote {
+    <#
+    .SYNOPSIS
+        Returns a warning when a file would write a registry setting with another value type than the setting has.
+    .DESCRIPTION
+        Windows can ignore a value whose type it does not expect (RegGetValue with a type restriction fails for it),
+        and the check reads the number in it all the same (Test-PlRegTypeFits). A file that names no type is no
+        better.
+    .PARAMETER Target
+        The catalog target.
+    .PARAMETER Desired
+        The state the file asks for.
+    #>
+    param($Target, $Desired)
+    if ([string](Get-PlField $Target 'kind') -ne 'Registry' -or -not [bool](Get-PlField $Desired 'Exists' $true)) { return '' }
+    $got = [string](Get-PlField $Desired 'Type' '')
+    if ($got -and (Test-PlRegTypeFits -Target $Target -State $Desired)) { return '' }
+    if (-not $got) { $got = 'none' }
+    return ('The file writes this setting with the registry type {0}, and its type is {1}, so Windows may ignore the value.' -f $got, [string](Get-PlField $Target 'type' 'DWord'))
 }
 
 function Test-PlFwRuleBlocks {
@@ -475,7 +535,8 @@ function Test-PlFwRuleBlocks {
     param([string]$Name)
     try {
         $r = Get-PlExactFwRule -Name $Name
-        return ($null -ne $r -and [string]$r.Action -eq 'Block')
+        # As a number where the firewall module runs in the compatibility layer of PowerShell 7.
+        return ($null -ne $r -and (ConvertTo-PlFwText -Prop 'Action' -Value $r.Action -Rule) -eq 'Block')
     }
     catch { return $false }
 }
@@ -549,7 +610,7 @@ function New-PlPlanItem {
         AfterText    = (Format-PlState -Target $Target -State $Desired)
         Impact       = $Impact
         Reboot       = $Reboot
-        Reversible   = (Test-PlReversible -Target $Target -Desired $Desired)
+        Reversible   = (Test-PlReversible -Target $Target -Desired $Desired -Before $Before)
         Sensitive    = [bool](Get-PlField $Target 'sensitive' $false)
         Source       = $Source
         Note         = $Note
@@ -628,14 +689,19 @@ function New-PlPlan {
     .PARAMETER Considered
         Optional hashtable that receives the key of every setting these checks own, including the ones left
         out because they already pass, so a caller can keep later plans off them.
+    .PARAMETER FromFile
+        The checks and the mode come from a profile file that does not ship with Palisade: a row that lowers
+        protection starts unticked. Otherwise the user asked for exactly that, and the row only says so.
     #>
     param(
         [string[]]$CheckIds,
         [ValidateSet('Recommended', 'Default', 'Off')]
         [string]$Mode = 'Recommended',
         [string]$Source = 'Manual',
-        [hashtable]$Considered
+        [hashtable]$Considered,
+        [switch]$FromFile
     )
+    $harden = ($Mode -eq 'Recommended')
     $items = New-Object System.Collections.Generic.List[object]
     $action = @{ Recommended = 'Harden'; Default = 'Default'; Off = 'Off' }[$Mode]
     $planned = (New-PlMap)
@@ -657,7 +723,7 @@ function New-PlPlan {
             $planned[$tk] = $true
             $before = $null; $err = ''
             try { $before = Get-PlTargetState $t } catch { $err = $_.Exception.Message }
-            # The baseline transcription does not record value types; an existing value's type wins.
+            # The type is that of the catalog. A text value that is expandable now stays so.
             $desired = Resolve-PlDesiredType -Target $t -Before $before -Desired $desired
             # A service that is not installed is left as it is in every mode: Palisade does not install services, so
             # a plan to give it a start type (RA-SSHD at the Windows default without OpenSSH Server) could only fail.
@@ -666,13 +732,26 @@ function New-PlPlan {
                 if ($Mode -eq 'Recommended') { if ((Test-PlTargetPass -Target $t -State $before) -eq 'Pass') { continue } }
                 elseif (Test-PlStateEqual -Target $t -A $before -B $desired) { continue }
             }
-            $item = New-PlPlanItem -Target $t -Before $before -Desired $desired -Action $action -CheckId $id -Title $title -Source $Source -Note (Get-PlPlanNote -Check $chk -Target $t -Desired $desired) -Impact $impact -Reboot $reboot -Does ([string](Get-PlField $chk 'does' '')) -SideEffects ([string](Get-PlField $chk 'effects' '')) -Advice (Get-PlCheckAdvice -Check $chk)
+            # The note, the side effects and the advice of a check describe its recommended setting ("Remote Desktop
+            # into this PC stops working"). On a row that takes that setting back they would say the opposite.
+            $of = $null; $effects = ''; $advice = ''
+            if ($harden) { $of = $chk; $effects = [string](Get-PlField $chk 'effects' ''); $advice = Get-PlCheckAdvice -Check $chk }
+            else {
+                $effects = 'Puts the Windows default back.'
+                if ($Mode -eq 'Off') { $effects = 'Sets the state this check has for "off".' }
+                if ((Test-PlTargetPass -Target $t -State (Get-PlStateForEval -Target $t -Before $before -Desired $desired)) -ne 'Pass') { $effects += ' What the recommended setting protects against applies again, and its side effects go away.' }
+            }
+            $item = New-PlPlanItem -Target $t -Before $before -Desired $desired -Action $action -CheckId $id -Title $title -Source $Source -Note (Get-PlPlanNote -Check $of -Target $t -Desired $desired) -Impact $impact -Reboot $reboot -Does ([string](Get-PlField $chk 'does' '')) -SideEffects $effects -Advice $advice
             if ($err) { $item.Include = $false; $item.Note = 'Current state unreadable: ' + $err }
             else {
                 $g = Get-PlPlanGuard -Target $t -Desired $desired
                 $cfg = Get-PlConfiguredNote -Check $chk -Target $t -Before $before -Mode $Mode
+                $w = ''
+                if (-not $harden) { $w = Get-PlWeakeningNote -Target $t -Before $before -Desired $desired -CheckId $id -FromFile:$FromFile }
                 if ($g) { $item.Include = $false; $item.Note = ('LOCKOUT RISK, not selected: ' + $g + ' ' + $item.Note).Trim() }
                 elseif ($cfg) { $item.Include = $false; $item.Note = ('ALREADY CONFIGURED, not selected: ' + $cfg + ' Tick it to apply anyway. ' + $item.Note).Trim() }
+                elseif ($w -and $FromFile) { $item.Include = $false; $item.Note = ('LOWERS PROTECTION, not selected: ' + $w + ' Tick it to apply anyway. ' + $item.Note).Trim() }
+                elseif ($w) { $item.Note = ('LOWERS PROTECTION: ' + $w + ' ' + $item.Note).Trim() }
             }
             $items.Add($item)
         }
@@ -787,10 +866,8 @@ function Get-PlNotEffectiveHint {
         AV).
     .PARAMETER Kind
         Target kind.
-    .PARAMETER Path
-        Registry path of the target, used to spot policy keys.
     #>
-    param([string]$Kind, [string]$Path)
+    param([string]$Kind)
     if ($Kind -eq 'MpPref' -or $Kind -eq 'MpAsr') { return 'Defender did not keep the new value. Tamper Protection, Intune/Group Policy, or a third-party AV (Defender passive) can block local changes.' }
     if ($Kind -eq 'FwProfile') { return 'Local value changed but Group Policy firewall settings may take precedence.' }
     if ($Kind -eq 'Service') { return 'Start type changed but the service did not reach the requested status (dependent services, or the service is protected).' }
@@ -872,7 +949,7 @@ function Get-PlJournalTailFromStream {
     <#
     .SYNOPSIS
         Returns the hash of the last journal line of an open journal stream: the zero hash for an empty journal,
-        $null when the last line is not a journal line.
+        $null when the last line is not a whole journal line whose hash fits its text.
     .DESCRIPTION
         Reads backwards from the end instead of the whole file: every append needs only the last line, and a
         full read made a batch of n changes cost n reads of a journal that only grows. The window grows until
@@ -902,8 +979,10 @@ function Get-PlJournalTailFromStream {
         $nl = $text.LastIndexOf([char]10)
         if ($text.Length -gt 0 -and ($nl -ge 0 -or $start -eq 0)) {
             $last = $text.Substring($nl + 1).Trim()
-            $m = [regex]::Match($last, '^\{"hash":"([0-9a-f]{64})"')
-            if ($m.Success) { return $m.Groups[1].Value }
+            # A line cut short (the PC lost power while it was written) still starts with its hash. An entry that
+            # continued from it would be read as untrusted, and so would every entry after it.
+            $m = [regex]::Match($last, $script:PlJournalLineRe)
+            if ($m.Success -and (Get-PlSha256Hex -Text ($m.Groups[2].Value + $m.Groups[3].Value)) -eq $m.Groups[1].Value) { return $m.Groups[1].Value }
             return $null
         }
         if ($start -eq 0) { return $script:PlZeroHash }
@@ -949,8 +1028,11 @@ function Read-PlSharedLines {
         while the worker appended a change made that append fail. This read shares the file for writing.
     .PARAMETER Path
         File to read (UTF-8, with or without a byte order mark).
+    .PARAMETER About
+        Optional hashtable that receives, as Security, the owner and the permissions of the file. They are read
+        through the handle the lines come from: a second look by path could find another file there.
     #>
-    param([string]$Path)
+    param([string]$Path, [hashtable]$About)
     $share = [System.IO.FileShare]::ReadWrite -bor [System.IO.FileShare]::Delete
     $fs = [System.IO.File]::Open($Path, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, $share)
     try {
@@ -963,9 +1045,94 @@ function Read-PlSharedLines {
             if ($null -eq $line) { break }
             $list.Add($line)
         }
+        if ($null -ne $About) { $About['Security'] = Get-PlStreamSecurity -Stream $fs }
         return , $list.ToArray()
     }
     finally { $fs.Dispose() }
+}
+
+function Get-PlStreamSecurity {
+    <#
+    .SYNOPSIS
+        Returns the owner and the permissions of the file behind an open stream, or $null when they cannot be read.
+    .PARAMETER Stream
+        The open file.
+    #>
+    param([System.IO.FileStream]$Stream)
+    if (-not $script:Pl.IsWindows) { return $null }
+    try {
+        if ([string]$PSVersionTable.PSEdition -eq 'Core') { return [System.IO.FileSystemAclExtensions]::GetAccessControl($Stream) }
+        return $Stream.GetAccessControl()
+    }
+    catch {
+        Write-PlLog ('The permissions of {0} could not be read: {1}' -f $Stream.Name, $_.Exception.GetBaseException().Message)
+        return $null
+    }
+}
+
+# What lets an account change the content of a file, or give itself that right: WriteData, AppendData,
+# ChangePermissions, TakeOwnership, GENERIC_ALL, GENERIC_WRITE (the rights Test-PlUserWritable looks for).
+$script:PlFileWriteMask = 0x2 -bor 0x4 -bor 0x40000 -bor 0x80000 -bor 0x10000000 -bor 0x40000000
+
+function Get-PlForeignWriter {
+    <#
+    .SYNOPSIS
+        Names the first account that may change a file and is neither an administrator nor Windows; '' when there
+        is none.
+    .DESCRIPTION
+        Accepts Administrators, SYSTEM and TrustedInstaller, the rights of the owner (the caller checks who that
+        is), and Domain Admins and Enterprise Admins, which a domain puts into the Administrators group. Everyone
+        else counts, the account that runs Palisade too: what runs as that person without elevation has the
+        rights of that account and could change the file.
+    .PARAMETER Security
+        Permissions as Get-PlStreamSecurity returns them.
+    .PARAMETER OwnRules
+        Look only at the permissions set on the file itself, not at those it takes over from its folder.
+    #>
+    param($Security, [switch]$OwnRules)
+    $ok = Get-PlTrustedOwnerSids
+    foreach ($r in @($Security.GetAccessRules($true, (-not $OwnRules), [System.Security.Principal.SecurityIdentifier]))) {
+        if ($null -eq $r -or [string]$r.AccessControlType -ne 'Allow') { continue }
+        if (([int]$r.FileSystemRights -band $script:PlFileWriteMask) -eq 0) { continue }
+        # A rule that only files below would take over does not apply to the file itself.
+        if (([int]$r.PropagationFlags -band [int][System.Security.AccessControl.PropagationFlags]::InheritOnly) -ne 0) { continue }
+        $sid = [string]$r.IdentityReference.Value
+        if ($ok -contains $sid -or $sid -eq 'S-1-3-4' -or $sid -match '^S-1-5-21-\d+-\d+-\d+-(?:512|519)$') { continue }
+        return (Get-PlSidAccountName -Sid $sid)
+    }
+    return ''
+}
+
+function Get-PlJournalDoubt {
+    <#
+    .SYNOPSIS
+        Says why the entries of a journal or change file cannot be trusted because of who owns the file or may
+        change it; '' when only administrators and Windows can.
+    .DESCRIPTION
+        The hash chain has no key, so whoever can write the file can write a chain that fits. The owner alone does
+        not tell: a change file an elevated Palisade saves on the desktop belongs to Administrators, and every
+        program of that user can change it.
+        The journal itself lies in the data folder, whose permissions Palisade sets at every start. For it, only
+        permissions set on the file count on top of the owner, and permissions that cannot be read are no doubt.
+    .PARAMETER Path
+        The file.
+    .PARAMETER Security
+        Its owner and permissions, read through the handle its lines came from; $null when they cannot be read.
+    .PARAMETER Own
+        The file is this computer's own journal.
+    #>
+    param([string]$Path, $Security, [switch]$Own)
+    $owner = 'the file is not owned by Administrators, SYSTEM or TrustedInstaller'
+    try {
+        if ($Own) { if (-not (Test-PlTrustedOwner -Path $Path)) { return $owner } }
+        elseif ($null -eq $Security) { return 'the owner and the permissions of the file cannot be read' }
+        elseif ((Get-PlTrustedOwnerSids) -notcontains [string]$Security.GetOwner([System.Security.Principal.SecurityIdentifier]).Value) { return $owner }
+        if ($null -eq $Security) { return '' }
+        $who = Get-PlForeignWriter -Security $Security -OwnRules:$Own
+        if ($who) { return ('{0} can change the file, not only administrators' -f $who) }
+        return ''
+    }
+    catch { return ('the permissions of the file cannot be read (' + $_.Exception.GetBaseException().Message + ')') }
 }
 
 function Add-PlJournalEntry {
@@ -990,12 +1157,14 @@ function Add-PlJournalEntry {
     try {
         $prev = Get-PlJournalTailFromStream -Stream $fs
         if ($null -eq $prev) {
-            # The last line is not a journal line. Keep the file as evidence and start a new chain.
+            # The last line is not a whole journal line. Keep the file as evidence and start a new chain.
             $fs.Dispose()
             $fs = $null
             $aside = $Path + '.corrupt-' + (Get-Date -Format 'yyyyMMdd-HHmmss')
-            Move-Item -LiteralPath $Path -Destination $aside -Force
-            Write-PlLog ('Change journal tail was malformed; moved to ' + $aside + ' and started a new journal.') 'Warn'
+            # Never over a file kept earlier: two Palisade processes can come here in the same second.
+            if (Test-Path -LiteralPath $aside) { $aside += '-' + [guid]::NewGuid().ToString('N').Substring(0, 8) }
+            Move-Item -LiteralPath $Path -Destination $aside
+            Write-PlLog ('Change journal tail was malformed; moved to ' + $aside + ' and started a new journal. "Open change file" on the Changes tab, or -JournalPath, still reads the entries in it.') 'Warn'
             $fs = Open-PlJournalStream -Path $Path -TimeoutSeconds $TimeoutSeconds
             $prev = $script:PlZeroHash
         }
@@ -1015,41 +1184,106 @@ function Add-PlJournalEntry {
     finally { if ($null -ne $fs) { $fs.Dispose() } }
 }
 
+function ConvertFrom-PlJournalBlock {
+    <#
+    .SYNOPSIS
+        Parses the entries of some journal lines with one call of the parser; returns one object per entry, or
+        $null when they have to be read one by one.
+    .DESCRIPTION
+        Pure (1.33.0). A call for each entry was most of the time a journal takes to read. Here the entries stand in
+        one JSON array, each followed by a text made up for this call, and the answer counts only when every one of
+        these texts is at its place: an entry that is not one whole object by itself (two objects, an open string, a
+        comment that goes on) moves or swallows one of them, and nobody can write one that looks right. The parser
+        is ConvertFrom-PlJson, as for a single entry, so the values are the same.
+    .PARAMETER Entries
+        The JSON text of each entry, as the hash of its line covers it.
+    #>
+    param([string[]]$Entries)
+    $mark = [guid]::NewGuid().ToString('N')
+    $n = $Entries.Length
+    $parts = New-Object string[] (2 * $n)
+    for ($i = 0; $i -lt $n; $i++) {
+        # An array or a single value may not come out of a list as it comes alone.
+        if ($Entries[$i].Length -eq 0 -or [int]$Entries[$i][0] -ne 0x7B) { return $null }
+        $parts[2 * $i] = $Entries[$i]
+        $parts[2 * $i + 1] = '"' + $mark + $i + '"'
+    }
+    try { $all = @(ConvertFrom-PlJson -Json ('[' + [string]::Join(',', $parts) + ']')) } catch { return $null }
+    if ($all.Length -ne 2 * $n) { return $null }
+    $out = New-Object object[] $n
+    for ($i = 0; $i -lt $n; $i++) {
+        $m = $all[2 * $i + 1]
+        if ($m -isnot [string] -or -not [string]::Equals($m, $mark + $i, [StringComparison]::Ordinal)) { return $null }
+        $out[$i] = $all[2 * $i]
+    }
+    return , $out
+}
+
 function Test-PlJournalText {
     <#
     .SYNOPSIS
         Verifies the hash chain of journal lines and returns each record with its trust status.
     .DESCRIPTION
-        Pure: verifies a sequence of journal lines. Returns records @{ Line; Trusted; Entry; Hash } plus
-        chain status.
+        Pure: verifies a sequence of journal lines. Returns records @{ Line; Trusted; Entry; Hash; File; Seq;
+        Doubt } plus chain status. Seq orders the records of a journal, which only grows at its end; it is 0 for a
+        change file, whose lines can stand in any order. The hash of each line is
+        taken over the text of that line. The entries are parsed a hundred at a time (ConvertFrom-PlJournalBlock), and
+        one by one where that has no answer, so one bad line leaves the others as they are.
     .PARAMETER Lines
         Text lines to parse.
+    .PARAMETER File
+        Path of the file the lines came from, kept in each record.
+    .PARAMETER InOrder
+        The lines stand in the order they were written, as in the journal.
     #>
-    param([string[]]$Lines)
+    param([string[]]$Lines, [string]$File = '', [switch]$InOrder)
     $records = New-Object System.Collections.Generic.List[object]
     $prev = $script:PlZeroHash
     $broken = $false
     $firstBad = 0
     $n = 0
     $rx = New-Object System.Text.RegularExpressions.Regex($script:PlJournalLineRe)
-    foreach ($raw in $Lines) {
-        $n++
-        $line = ([string]$raw).Trim()
-        if (-not $line) { continue }
-        $m = $rx.Match($line)
-        if (-not $m.Success) {
-            if (-not $broken) { $broken = $true; $firstBad = $n }
-            continue
+    # As Get-PlSha256Hex does it, without a call for each line.
+    $sha = [System.Security.Cryptography.SHA256]::Create()
+    $utf8 = [System.Text.Encoding]::UTF8
+    # Of each line that is not empty: its number, whether its hash holds, that hash, and the text of its entry
+    # ($null when it is not a journal line).
+    $rows = New-Object System.Collections.Generic.List[object]
+    try {
+        foreach ($raw in $Lines) {
+            $n++
+            $line = ([string]$raw).Trim()
+            if (-not $line) { continue }
+            $m = $rx.Match($line)
+            if (-not $m.Success) { $rows.Add(@($n, $false, '', $null)); continue }
+            $h = $m.Groups[1].Value; $p = $m.Groups[2].Value; $ej = $m.Groups[3].Value
+            $ok = ($p -eq $prev) -and ([System.BitConverter]::ToString($sha.ComputeHash($utf8.GetBytes($p + $ej))).Replace('-', '') -eq $h)
+            $rows.Add(@($n, $ok, $h, $ej))
+            $prev = $h
         }
-        $h = $m.Groups[1].Value; $p = $m.Groups[2].Value; $ej = $m.Groups[3].Value
-        $ok = ($p -eq $prev) -and ((Get-PlSha256Hex -Text ($p + $ej)) -eq $h)
-        if (-not $ok -and -not $broken) { $broken = $true; $firstBad = $n }
-        $prev = $h
-        $e = $null
-        try { $e = ConvertFrom-PlJson -Json $ej } catch { if (-not $broken) { $broken = $true; $firstBad = $n }; continue }
-        # An entry exported from an untrusted record stays untrusted, whatever its new chain and file owner say.
-        $marked = [bool][string](Get-PlField $e 'untrustedSource' '')
-        $records.Add([pscustomobject]@{ Line = $n; Trusted = ((-not $broken) -and -not $marked); Entry = $e; Hash = $h })
+    }
+    finally { $sha.Dispose() }
+    $texts = New-Object System.Collections.Generic.List[string]
+    for ($from = 0; $from -lt $rows.Count; $from += 100) {
+        $to = [Math]::Min($from + 100, $rows.Count)
+        $texts.Clear()
+        for ($i = $from; $i -lt $to; $i++) { if ($null -ne $rows[$i][3]) { $texts.Add([string]$rows[$i][3]) } }
+        $entries = $null
+        if ($texts.Count -gt 0) { $entries = ConvertFrom-PlJournalBlock -Entries $texts.ToArray() }
+        $k = 0
+        for ($i = $from; $i -lt $to; $i++) {
+            $n, $ok, $h, $ej = $rows[$i]
+            if (-not $ok -and -not $broken) { $broken = $true; $firstBad = $n }
+            if ($null -eq $ej) { continue }
+            $e = $null
+            if ($null -ne $entries) { $e = $entries[$k]; $k++ }
+            else { try { $e = ConvertFrom-PlJson -Json $ej } catch { if (-not $broken) { $broken = $true; $firstBad = $n }; continue } }
+            # An entry exported from an untrusted record stays untrusted, whatever its new chain and file owner say.
+            $marked = $false
+            if ($null -ne $e) { $u = $e.PSObject.Properties['untrustedSource']; if ($null -ne $u) { $marked = [bool][string]$u.Value } }
+            $seq = 0; if ($InOrder) { $seq = $n }
+            $records.Add([pscustomobject]@{ Line = $n; Trusted = ((-not $broken) -and -not $marked); Entry = $e; Hash = $h; File = $File; Seq = $seq; Doubt = '' })
+        }
     }
     return [pscustomobject]@{ Records = $records.ToArray(); ChainOk = (-not $broken); FirstBadLine = $firstBad; Count = $records.Count }
 }
@@ -1058,16 +1292,21 @@ function Read-PlJournal {
     <#
     .SYNOPSIS
         Reads and verifies the change journal (or a change file).
+    .DESCRIPTION
+        OwnerTrusted is $false, and no record is trusted, when somebody else than an administrator or Windows owns
+        the file or may change it; Doubt then says who (Get-PlJournalDoubt).
     .PARAMETER Path
         Journal or change file path; the default journal when empty.
     #>
     param([string]$Path)
     if (-not $Path) { $Path = Get-PlJournalPath }
-    if (-not (Test-Path -LiteralPath $Path)) { return [pscustomobject]@{ Path = $Path; Records = @(); ChainOk = $true; FirstBadLine = 0; Count = 0; OwnerTrusted = $true; Exists = $false } }
-    $res = Test-PlJournalText -Lines (Read-PlSharedLines -Path $Path)
-    $owner = Test-PlTrustedOwner -Path $Path
-    if (-not $owner) { foreach ($r in $res.Records) { $r.Trusted = $false } }
-    return [pscustomobject]@{ Path = $Path; Records = $res.Records; ChainOk = $res.ChainOk; FirstBadLine = $res.FirstBadLine; Count = $res.Count; OwnerTrusted = $owner; Exists = $true }
+    if (-not (Test-Path -LiteralPath $Path)) { return [pscustomobject]@{ Path = $Path; Records = @(); ChainOk = $true; FirstBadLine = 0; Count = 0; OwnerTrusted = $true; Doubt = ''; Exists = $false } }
+    $own = Test-PlOwnJournal -Path $Path
+    $about = (New-PlMap)
+    $res = Test-PlJournalText -Lines (Read-PlSharedLines -Path $Path -About $about) -File $Path -InOrder:$own
+    $doubt = Get-PlJournalDoubt -Path $Path -Security $about['Security'] -Own:$own
+    if ($doubt) { foreach ($r in $res.Records) { $r.Trusted = $false; $r.Doubt = $doubt } }
+    return [pscustomobject]@{ Path = $Path; Records = $res.Records; ChainOk = $res.ChainOk; FirstBadLine = $res.FirstBadLine; Count = $res.Count; OwnerTrusted = (-not $doubt); Doubt = $doubt; Exists = $true }
 }
 
 function Export-PlJournalSlice {
@@ -1075,14 +1314,24 @@ function Export-PlJournalSlice {
     .SYNOPSIS
         Writes selected entries to a new, independently chained change file for replay elsewhere.
     .DESCRIPTION
-        Writes selected entries to a new, independently chained JSONL file (portable for replay elsewhere).
+        Writes selected entries to a new, independently chained JSONL file (portable for replay elsewhere). It is
+        written to a temporary file next to the target, which takes its place when it is complete. The journal of
+        this computer and the file the entries were read from are refused as the target: the export would leave
+        only the selected entries there, in a chain that looks intact.
     .PARAMETER Records
         Journal records as returned by Read-PlJournal.
     .PARAMETER Path
         Path of the change file to create.
     #>
     param([object[]]$Records, [string]$Path)
-    if (Test-Path -LiteralPath $Path) { Remove-Item -LiteralPath $Path -Force }
+    if (-not $Path) { throw 'No file to export to.' }
+    $Path = [System.IO.Path]::GetFullPath($Path)
+    if (Test-PlOwnJournal -Path $Path) { throw ('{0} is the change journal of this PC. Choose another file: the export would replace the whole journal with the selected entries.' -f $Path) }
+    $sources = (New-PlMap)
+    foreach ($r in @($Records)) { $f = [string](Get-PlField $r 'File' ''); if ($f) { $sources[$f] = $true } }
+    foreach ($f in @($sources.Keys)) {
+        if ([string]::Equals([System.IO.Path]::GetFullPath($f), $Path, [StringComparison]::OrdinalIgnoreCase)) { throw ('{0} is the file these entries were read from. Choose another file: the export would replace it with the selected entries.' -f $Path) }
+    }
     $prev = $script:PlZeroHash
     $sb = New-Object System.Text.StringBuilder
     foreach ($r in @($Records)) {
@@ -1099,7 +1348,24 @@ function Export-PlJournalSlice {
         [void]$sb.Append('{"hash":"' + $hash + '","prev":"' + $prev + '","entry":' + $json + "}`n")
         $prev = $hash
     }
-    [System.IO.File]::WriteAllText($Path, $sb.ToString(), $script:Pl.Utf8NoBom)
+    $temp = $Path + '.' + [guid]::NewGuid().ToString('N') + '.tmp'
+    $guards = New-Object System.Collections.Generic.List[object]
+    try {
+        [System.IO.File]::WriteAllText($temp, $sb.ToString(), $script:Pl.Utf8NoBom)
+        if (Test-Path -LiteralPath $Path) {
+            # Another spelling of the same file (a junction, a short name, a share) passes the comparison above.
+            # Windows does not delete a file that is open without FileShare.Delete, whatever path names it.
+            foreach ($f in (@($sources.Keys) + @([string]$script:Pl.JournalPath))) {
+                if ($f -and [System.IO.File]::Exists($f)) { $guards.Add([System.IO.File]::Open($f, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::ReadWrite)) }
+            }
+            Remove-Item -LiteralPath $Path -Force -ErrorAction Stop
+        }
+        [System.IO.File]::Move($temp, $Path)
+    }
+    finally {
+        foreach ($g in $guards) { $g.Dispose() }
+        if ([System.IO.File]::Exists($temp)) { try { [System.IO.File]::Delete($temp) } catch { } }
+    }
 }
 
 function Get-PlJournalBatches {
@@ -1139,6 +1405,7 @@ function Get-PlJournalBatches {
         $worst = 'Applied'
         if ($failed -gt 0) { $worst = 'Failed' } elseif ($notEffective -gt 0) { $worst = 'NotEffective' }
         [pscustomobject]@{
+            Seq          = [int](Get-PlField $g.Group[0] 'Seq' 0)
             # Shown text: a change file is written by somebody else. Records keeps the entries as they are.
             Batch        = (ConvertTo-PlVisibleText -Text ([string]$g.Name))
             Time         = (ConvertTo-PlVisibleText -Text ([string]$first.time))
@@ -1155,7 +1422,8 @@ function Get-PlJournalBatches {
             Records      = $g.Group
         }
     }
-    return @($out | Sort-Object -Property Time -Descending)
+    # Newest first: by the place in the journal, and by time for a change file (New-PlPlanFromJournal says why).
+    return @($out | Sort-Object -Property Seq, Time -Descending)
 }
 
 function Test-PlOwnJournal {
@@ -1173,13 +1441,24 @@ function Test-PlOwnJournal {
     catch { return $false }
 }
 
+function Test-PlEntryWithoutEffect {
+    <#
+    .SYNOPSIS
+        Returns $true for a journal entry of a change that failed and left the setting as it was.
+    .PARAMETER Entry
+        The entry of a journal record.
+    #>
+    param($Entry)
+    return ([string](Get-PlField $Entry 'result' '') -eq 'Failed' -and -not [bool](Get-PlField $Entry 'changed' $false))
+}
+
 function New-PlPlanFromJournal {
     <#
     .SYNOPSIS
         Plans a restore (back to the before values) or a replay (the after values again) of journal entries.
     .DESCRIPTION
-        Restore: return each target to the BEFORE state of the earliest selected entry. Replay: apply the
-        AFTER state of the latest selected entry. Rows that would lower protection keep a warning; they start
+        Restore: return each target to the BEFORE state of the earliest selected entry that changed it. Replay:
+        apply the AFTER state of the latest selected entry. Rows that would lower protection keep a warning; they start
         ticked for trusted entries of this computer's own journal (SourceFile empty or the journal itself) and
         unticked for a change file.
     .PARAMETER Records
@@ -1201,7 +1480,10 @@ function New-PlPlanFromJournal {
         [switch]$AllowUntrusted,
         [string]$SourceFile = ''
     )
-    $ordered = @($Records | Sort-Object -Property @{ Expression = { [string]$_.Entry.time } }, 'Line')
+    # The journal only grows at its end, so its lines are in order whatever the clock said when they were written: a
+    # clock set back made a later entry the "earliest", and a restore then wrote back the wrong value. The lines of a
+    # change file can stand in the order somebody selected them, so there the time decides (Seq is 0).
+    $ordered = @($Records | Sort-Object -Property 'Seq', @{ Expression = { [string]$_.Entry.time } }, 'Line')
     $byKey = (New-PlOrderedMap)
     foreach ($r in $ordered) {
         $k = [string]$r.Entry.key
@@ -1209,7 +1491,11 @@ function New-PlPlanFromJournal {
         # 1.28.0: a per-user setting is a setting of each user it was changed for, so each keeps its own entry.
         $us = [string](Get-PlField $r.Entry 'userSid' '')
         if ($us) { $k += '|' + $us.ToUpperInvariant() }
-        if ($Mode -eq 'Restore') { if (-not $byKey.Contains($k)) { $byKey[$k] = $r } }
+        if ($Mode -eq 'Restore') {
+            # An attempt that failed and changed nothing has nothing to restore, so it gives way to the first entry
+            # that did change the setting. It stays when there is no other, and its row says why.
+            if (-not $byKey.Contains($k) -or ((Test-PlEntryWithoutEffect -Entry $byKey[$k].Entry) -and -not (Test-PlEntryWithoutEffect -Entry $r.Entry))) { $byKey[$k] = $r }
+        }
         else { $byKey[$k] = $r }
     }
     $fileName = ''
@@ -1229,6 +1515,9 @@ function New-PlPlanFromJournal {
         if ($shortId.Length -gt 8) { $shortId = $shortId.Substring(0, 8) }
         $src = '{0} of entry {1} ({2}, {3})' -f $Mode, $shortId, [string](Get-PlField $e 'computer' ''), [string](Get-PlField $e 'time' '')
         if ($fileName) { $src += ' from ' + $fileName }
+        $src = ConvertTo-PlVisibleText -Text $src
+        # An intact entry of this computer's own journal: what Palisade itself recorded here.
+        $ownEntry = ($own -and [bool]$r.Trusted -and [string]::Equals([string](Get-PlField $e 'computer' ''), [string](Get-PlOsInfo).ComputerName, [StringComparison]::OrdinalIgnoreCase))
         $block = ''
         $allowed = @{ Allowed = $false; Reason = 'Entry has no target definition'; Target = $jt; CheckId = '' }
         if ($null -ne $jt) { $allowed = Test-PlTargetAllowed -Target $jt }
@@ -1244,6 +1533,8 @@ function New-PlPlanFromJournal {
         if (-not $allowed.Allowed) { $block = 'Blocked: ' + $allowed.Reason }
         elseif (-not $r.Trusted) {
             $block = 'Journal integrity check failed at or before this line'
+            $doubt = [string](Get-PlField $r 'Doubt' '')
+            if ($doubt) { $block = 'Journal integrity cannot be relied on: ' + $doubt }
             if ([string](Get-PlField $e 'untrustedSource' '')) { $block = 'Journal integrity check failed before this entry was exported' }
         }
         $before = $null
@@ -1251,8 +1542,18 @@ function New-PlPlanFromJournal {
         $item = $null
         try {
             if ($null -eq $desired) { $desired = [pscustomobject]@{ Exists = $false } }
-            $jid = [string](Get-PlField $e 'checkId' $allowed.CheckId)
+            # The check id picks rows (-Include on the command line) and names the row. In a file it is text somebody
+            # else wrote: it counts when that check has this very setting, and otherwise the setting says which it is.
+            $jid = [string]$allowed.CheckId
+            $said = [string](Get-PlField $e 'checkId' '')
+            if ($ownEntry -and $said) { $jid = $said }
+            elseif ($said -and $said -ne $jid) {
+                $jc = Get-PlCheckById $said
+                if ($null -ne $jc -and @(Get-PlCheckTargets -Check $jc | Where-Object { (Get-PlTargetKey $_) -eq (Get-PlTargetKey $t) }).Count -gt 0) { $jid = [string]$jc.id }
+            }
             $jchk = $null; if ($jid) { $jchk = Get-PlCheckById $jid }
+            $jtitle = [string](Get-PlField $e 'title' '')
+            if (-not $ownEntry -and $null -ne $jchk) { $jtitle = [string]$jchk.title }
             # The effects of a check describe its hardened setting, so they are quoted as the effects of the change
             # only for a change that hardened. Restoring a Default, Off, restore or replay entry lifts no protection,
             # and replaying one does not bring those effects.
@@ -1265,15 +1566,12 @@ function New-PlPlanFromJournal {
                 elseif ($Mode -eq 'Replay') { $jeff += ' Its side effects: ' + [string]$jchk.effects }
                 else { $jeff += ' The original change''s side effects go away: ' + [string]$jchk.effects }
             }
-            $item = New-PlPlanItem -Target $t -Before $before -Desired $desired -Action $Mode -CheckId $jid -Title ([string](Get-PlField $e 'title' '')) -Source $src -Does ([string](Get-PlField $jchk 'does' '')) -SideEffects $jeff
+            $item = New-PlPlanItem -Target $t -Before $before -Desired $desired -Action $Mode -CheckId $jid -Title $jtitle -Source $src -Does ([string](Get-PlField $jchk 'does' '')) -SideEffects $jeff
         }
         catch { $left++; continue }
         $item.EntryId = [string]$e.id
         $item.Trusted = [bool]$r.Trusted
         $kind = [string](Get-PlField $t 'kind')
-        $res = [string](Get-PlField $e 'result' '')
-        # An intact entry of this computer's own journal: what Palisade itself recorded here.
-        $ownEntry = ($own -and [bool]$r.Trusted -and [string]::Equals([string](Get-PlField $e 'computer' ''), [string](Get-PlOsInfo).ComputerName, [StringComparison]::OrdinalIgnoreCase))
         $skip = ''
         $tus = Get-PlUserTargetSid -Target $t
         if ($Mode -eq 'Restore' -and $us -and (Test-PlUserTarget -Target $t) -and -not [string]::Equals($us, $hiveSid, [StringComparison]::OrdinalIgnoreCase)) {
@@ -1290,7 +1588,7 @@ function New-PlPlanFromJournal {
             $skip = ('A per-user setting of {0}. Run Palisade elevated to change the settings of another person' -f (Get-PlSidAccountName -Sid $tus))
         }
         elseif ($Mode -eq 'Restore' -and -not [bool](Get-PlField $e 'reversible' $true)) { $skip = 'Original change is not reversible' }
-        elseif ($Mode -eq 'Restore' -and $res -eq 'Failed' -and -not [bool](Get-PlField $e 'changed' $false)) { $skip = 'Original change failed; nothing to restore' }
+        elseif ($Mode -eq 'Restore' -and (Test-PlEntryWithoutEffect -Entry $e)) { $skip = 'Original change failed; nothing to restore' }
         elseif ([string](Get-PlField $desired 'Data') -eq '<redacted>') { $skip = 'Value was redacted in the journal' }
         elseif (($kind -in @('Service', 'Task', 'FwRule', 'LocalUser', 'Feature')) -and -not [bool](Get-PlField $desired 'Exists' $true)) { $skip = "Palisade cannot create or delete a $kind" }
         elseif (($script:PlScalarKinds -contains $kind) -and -not [bool](Get-PlField $desired 'Exists' $true)) { $skip = "The recorded state is 'not set', which Palisade cannot write back for a $kind setting; use Default or set it manually" }
@@ -1310,14 +1608,13 @@ function New-PlPlanFromJournal {
             $item.Note = (Get-PlPlanNote -Check $null -Target $t -Desired $desired)
             if ($block) { $item.Override = $true; $item.Note = ('OVERRIDE: ' + $block + '. ' + $item.Note).Trim() }
             $g = Get-PlPlanGuard -Target $t -Desired $desired
-            $w = Get-PlWeakeningNote -Target $t -Before $before -Desired $desired -CheckId $item.CheckId
+            $w = Get-PlWeakeningNote -Target $t -Before $before -Desired $desired -CheckId $item.CheckId -FromFile:(-not $ownEntry)
             if ($g) { $item.Include = $false; $item.Note = ('LOCKOUT RISK, not selected: ' + $g + ' ' + $item.Note).Trim() }
             elseif ($w) {
                 # Undoing or redoing a change of this computer's own, trusted journal lowers protection by design:
                 # the row stays ticked and keeps the warning, and applying still asks once. From a change file the
                 # same row starts unticked, because the file decides what "before" was.
-                $expected = ($own -and [bool]$r.Trusted -and -not $block -and [string]::Equals([string](Get-PlField $e 'computer' ''), [string](Get-PlOsInfo).ComputerName, [StringComparison]::OrdinalIgnoreCase))
-                if ($expected) { $item.Note = ('LOWERS PROTECTION: ' + $w + ' ' + $item.Note).Trim() }
+                if ($ownEntry -and -not $block) { $item.Note = ('LOWERS PROTECTION: ' + $w + ' ' + $item.Note).Trim() }
                 else { $item.Include = $false; $item.Note = ('LOWERS PROTECTION, not selected: ' + $w + ' Tick it to apply anyway. ' + $item.Note).Trim() }
             }
         }
@@ -1385,39 +1682,194 @@ function Get-PlLockoutMinutes {
     return $n
 }
 
+function Get-PlStoredLockoutDuration {
+    <#
+    .SYNOPSIS
+        Returns the account lockout duration Windows holds, in minutes, also while the lockout threshold is 0.
+    .DESCRIPTION
+        secedit leaves the duration and the reset window out while accounts are never locked. net accounts shows
+        them: nine lines with a colon and a value in every language, the seventh of which is the duration (a word for
+        "never" when it has no end). 30, the default of Windows before 11 22H2, when that cannot be read.
+    #>
+    try {
+        $r = Invoke-PlNative -FilePath (Get-PlSystemTool 'net.exe') -Arguments @('accounts')
+        $n = @($r.Output | Where-Object { [string]$_ -match ':\s*\S' })
+        if ($r.ExitCode -eq 0 -and $n.Count -eq 9) {
+            if ([string]$n[6] -match '(\d+)\s*$') { return [long]$Matches[1] }
+            return [long]100000
+        }
+    }
+    catch { Write-PlLog ('The account lockout duration could not be read: ' + $_.Exception.Message) }
+    return [long]30
+}
+
 function Set-PlApplyOrder {
     <#
     .SYNOPSIS
-        Puts the plan items to apply in an order Windows accepts: as planned, except for the account lockout
-        duration and the lockout reset window.
+        Puts the plan items to apply in an order Windows accepts: as planned, except for the account lockout values
+        and services that need each other.
     .DESCRIPTION
         Windows refuses a lockout duration shorter than the current "Reset account lockout counter after" window,
         and a window longer than the current duration. So a lower duration is written after the window, and a
         higher one before it. For any start and end where the window fits the duration, that order always works;
         in catalog order a lower duration (Default mode after hardening, or hardening from 30 minutes to 15) was
-        refused and read back unchanged. The list is changed in place: the two items swap places, nothing else
-        moves.
+        refused and read back unchanged. With a threshold of 0 the plan does not know the duration there is, so it
+        is read here, and a threshold that goes to 0 is written last, because it hides the other two, and any other
+        threshold first, because Windows does not take them before it (1.34.0).
+        Services: see Set-PlServiceOrder. Defender: see Set-PlDefenderOrder. The list is changed in place; nothing
+        else moves.
     .PARAMETER Items
         The plan items to apply, in plan order.
     #>
     param([System.Collections.Generic.List[object]]$Items)
-    $dur = -1; $rst = -1
+    Set-PlDefenderOrder -Items $Items
+    Set-PlServiceOrder -Items $Items
+    $at = @{ LockoutBadCount = -1; LockoutDuration = -1; ResetLockoutCount = -1 }
     $n = @($Items).Count
     for ($i = 0; $i -lt $n; $i++) {
         if ([string]$Items[$i].Kind -ne 'SecPol') { continue }
         $k = [string](Get-PlField $Items[$i].Target 'key' '')
-        if ([string]::Equals($k, 'LockoutDuration', [StringComparison]::OrdinalIgnoreCase)) { $dur = $i }
-        elseif ([string]::Equals($k, 'ResetLockoutCount', [StringComparison]::OrdinalIgnoreCase)) { $rst = $i }
+        if ($at.ContainsKey($k)) { $at[$k] = $i }
     }
-    if ($dur -lt 0 -or $rst -lt 0) { return }
-    $from = Get-PlLockoutMinutes -Value (Get-PlField $Items[$dur].Before 'Value')
-    $to = Get-PlLockoutMinutes -Value (Get-PlField $Items[$dur].After 'Value')
-    if ($null -eq $from -or $null -eq $to -or $from -eq $to) { return }
-    $windowFirst = ($to -lt $from)
-    if ($windowFirst -eq ($rst -lt $dur)) { return }
-    $swap = $Items[$dur]
-    $Items[$dur] = $Items[$rst]
-    $Items[$rst] = $swap
+    $dur = $at['LockoutDuration']; $rst = $at['ResetLockoutCount']; $bad = $at['LockoutBadCount']
+    if ($dur -ge 0 -and $rst -ge 0) {
+        $to = Get-PlLockoutMinutes -Value (Get-PlField $Items[$dur].After 'Value')
+        $from = Get-PlLockoutMinutes -Value (Get-PlField $Items[$dur].Before 'Value')
+        if ($null -ne $to -and $null -eq $from) { $from = Get-PlStoredLockoutDuration }
+        if ($null -ne $to -and $from -ne $to -and ($to -lt $from) -ne ($rst -lt $dur)) {
+            $swap = $Items[$dur]
+            $Items[$dur] = $Items[$rst]
+            $Items[$rst] = $swap
+        }
+    }
+    if ($bad -lt 0 -or ($dur -lt 0 -and $rst -lt 0)) { return }
+    # Where the threshold belongs: behind the other two when it goes to 0, before them when it does not.
+    $to = $bad
+    if ([string](Get-PlField $Items[$bad].After 'Value' '') -eq '0') { $to = [Math]::Max($bad, [Math]::Max($dur, $rst)) }
+    else { foreach ($i in @($dur, $rst)) { if ($i -ge 0 -and $i -lt $to) { $to = $i } } }
+    if ($to -ne $bad) {
+        $it = $Items[$bad]
+        $Items.RemoveAt($bad)
+        $Items.Insert($to, $it)
+    }
+}
+
+function Set-PlDefenderOrder {
+    <#
+    .SYNOPSIS
+        Moves the rows that take a Defender policy away before the rows that write a preference of Defender.
+    .DESCRIPTION
+        While a policy is set, Defender uses and reports its value, whatever the preference says. Undoing a batch
+        that had set both wrote the preferences first, read the policy back and reported 21 changes as not
+        effective that were (1.34.0). Defender follows a policy value within a second. A policy that is written
+        stays behind the preferences, for the same reason. A value that has a second row in the plan is not moved:
+        the order of the two decides what is left.
+    .PARAMETER Items
+        The plan items to apply, in plan order.
+    #>
+    param([System.Collections.Generic.List[object]]$Items)
+    $at = -1
+    $n = @($Items).Count
+    for ($i = 0; $i -lt $n; $i++) { if (@('MpPref', 'MpAsr') -contains [string]$Items[$i].Kind) { $at = $i; break } }
+    if ($at -lt 0) { return }
+    for ($i = $at + 1; $i -lt $n; $i++) {
+        $it = $Items[$i]
+        if ([string]$it.Kind -ne 'Registry' -or [bool](Get-PlField $it.After 'Exists' $true)) { continue }
+        if ([string](Get-PlField $it.Target 'path' '') -notmatch '(?i)^HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows Defender(\\|$)') { continue }
+        $key = [string](Get-PlField $it 'Key' '')
+        if (@($Items | Where-Object { [string](Get-PlField $_ 'Key' '') -eq $key }).Count -gt 1) { continue }
+        $Items.RemoveAt($i)
+        $Items.Insert($at, $it)
+        $at++
+    }
+}
+
+function Set-PlServiceOrder {
+    <#
+    .SYNOPSIS
+        Orders the services of a plan by what they need: stopped before the service they need, started after it.
+    .DESCRIPTION
+        Stopping a service stops the ones that need it. When one of those came later in the same plan, its row found
+        it stopped and the journal said it had been so, and undoing the batch left it stopped (UPnP Device Host after
+        SSDP Discovery, 1.34.0). The other way round, Windows cannot start a service while one it needs is disabled.
+        The services change places among themselves; everything else stays where it is.
+    .PARAMETER Items
+        The plan items to apply, in plan order.
+    #>
+    param([System.Collections.Generic.List[object]]$Items)
+    $slots = [System.Collections.Generic.List[int]]::new()
+    $byName = New-PlMap
+    for ($i = 0; $i -lt @($Items).Count; $i++) {
+        if ([string]$Items[$i].Kind -ne 'Service') { continue }
+        $slots.Add($i)
+        $byName[([string](Get-PlField $Items[$i].Target 'name' '')).ToUpperInvariant()] = $i
+    }
+    if ($slots.Count -lt 2) { return }
+    # For each service of the plan, the services of the plan whose rows come first.
+    $first = [System.Collections.Generic.Dictionary[int, object]]::new()
+    foreach ($i in $slots) {
+        $first[$i] = @()
+        $st = [string](Get-PlField $Items[$i].After 'Status' '')
+        if ($st -ne 'Stopped' -and $st -ne 'Running') { continue }
+        $name = [string](Get-PlField $Items[$i].Target 'name' '')
+        $first[$i] = @(Get-PlServiceLinks -Name $name -Needs:($st -eq 'Running') | ForEach-Object { $byName[([string]$_).ToUpperInvariant()] } | Where-Object { $null -ne $_ -and $_ -ne $i })
+    }
+    $left = [System.Collections.Generic.List[int]]::new($slots)
+    $order = [System.Collections.Generic.List[object]]::new()
+    while ($left.Count -gt 0) {
+        $next = $left[0]
+        foreach ($i in $left) {
+            if (@($first[$i] | Where-Object { $left.Contains([int]$_) }).Count -eq 0) { $next = $i; break }
+        }
+        $order.Add($Items[$next])
+        [void]$left.Remove($next)
+    }
+    for ($i = 0; $i -lt $slots.Count; $i++) { $Items[$slots[$i]] = $order[$i] }
+}
+
+function Write-PlBatchReport {
+    <#
+    .SYNOPSIS
+        Writes the report (HTML), the table (CSV) and the change file (JSONL) of a batch that was just applied.
+    .DESCRIPTION
+        Each file is written on its own, so one that cannot be written does not cost the others. Sets ReportPath,
+        SlicePath and ReportNote of the summary. ReportNote stays empty when all three were written.
+    .PARAMETER Summary
+        The summary object of Invoke-PlPlan, with its Records.
+    .PARAMETER Label
+        Name of the batch, used in the title of the report.
+    #>
+    param($Summary, [string]$Label)
+    if (@($Summary.Records).Count -eq 0) {
+        # Only NoChange and Skipped rows: nothing was written to the PC, and nothing to the journal.
+        $why = 'nothing was changed; the result of each row says why.'
+        if ($Summary.NoChange -gt 0 -and ($Summary.NoChange -eq $Summary.Total)) { $why = 'every selected setting already had the requested value, so nothing had to be changed.' }
+        $Summary.ReportNote = 'There is no change report for this batch: ' + $why
+        return
+    }
+    $lost = New-Object System.Collections.Generic.List[string]
+    if (-not $script:Pl.ReportDir) { $lost.Add('the change report, because this session has no folder for reports') }
+    else {
+        $base = Join-Path $script:Pl.ReportDir ('changes-' + (Get-Date -Format 'yyyyMMdd-HHmmss') + '-' + ([string]$Summary.Batch).Substring(0, 8))
+        try {
+            New-PlChangeReport -Records $Summary.Records -Path ($base + '.html') -Title ($Label + ' - change report')
+            $Summary.ReportPath = $base + '.html'
+        }
+        catch { $lost.Add('the change report ' + $base + '.html (' + $_.Exception.GetBaseException().Message + ')') }
+        try { Export-PlChangeCsv -Records $Summary.Records -Path ($base + '.csv') }
+        catch { $lost.Add('the table ' + $base + '.csv (' + $_.Exception.GetBaseException().Message + ')') }
+        try {
+            Export-PlJournalSlice -Records $Summary.Records -Path ($base + '.jsonl')
+            $Summary.SlicePath = $base + '.jsonl'
+        }
+        catch { $lost.Add('the change file ' + $base + '.jsonl (' + $_.Exception.GetBaseException().Message + ')') }
+    }
+    if ($lost.Count -eq 0) { return }
+    $Summary.ReportNote = 'Palisade could not write ' + ($lost -join ', and ') + '.'
+    if (-not $Summary.JournalFailed) { $Summary.ReportNote += ' The changes themselves are in the change journal.' }
+    # The command line prints the note itself; a warning in the log would show it there a second time.
+    $lvl = 'Info'; if ($null -ne $script:Pl.Sync) { $lvl = 'Warn' }
+    Write-PlLog $Summary.ReportNote $lvl
 }
 
 function Invoke-PlPlan {
@@ -1426,7 +1878,10 @@ function Invoke-PlPlan {
         Applies the selected plan items, verifies each by reading it back and journals every attempt.
     .DESCRIPTION
         Applies included plan items, verifies each by reading it back, journals every attempt and writes a
-        per-batch change report. Returns a summary object.
+        per-batch change report. Returns a summary object. Its ReportNote is empty when the report, the table and
+        the change file of the batch were all written, and otherwise says in one sentence why not. The window
+        stops a batch between two changes by setting StopApply in $script:Pl.Sync: what is left is Skipped, and
+        the journal, the report and the summary are written as for any batch.
     .PARAMETER Items
         Plan items; only those with Include set are applied.
     .PARAMETER RestorePoint
@@ -1442,7 +1897,7 @@ function Invoke-PlPlan {
     if (-not $script:Pl.IsAdmin) { throw 'Applying changes requires an elevated Palisade session.' }
     $ticked = @($Items | Where-Object { $_.Include })
     $batch = [guid]::NewGuid().ToString()
-    $summary = [pscustomobject]@{ Batch = $batch; Total = $ticked.Count; Applied = 0; NotEffective = 0; Failed = 0; NoChange = 0; Skipped = 0; JournalFailed = $false; Reboot = $false; ReportPath = ''; SlicePath = ''; Records = @() }
+    $summary = [pscustomobject]@{ Batch = $batch; Total = $ticked.Count; Applied = 0; NotEffective = 0; Failed = 0; NoChange = 0; Skipped = 0; JournalFailed = $false; Reboot = $false; ReportPath = ''; SlicePath = ''; ReportNote = ''; Records = @() }
     # Enforced here, not only in the review window and the command line: an item the plan ruled out (a redacted
     # value, an allowlist or integrity failure without an override) is never applied, however it got ticked.
     $todo = New-Object System.Collections.Generic.List[object]
@@ -1454,7 +1909,10 @@ function Invoke-PlPlan {
         Write-PlLog ('Not applied (ruled out by the plan): {0} | {1}' -f $it.Location, $it.Note) 'Warn'
         Send-PlMessage -Type 'ApplyResult' -Data $it
     }
-    if ($todo.Count -eq 0) { return $summary }
+    if ($todo.Count -eq 0) {
+        $summary.ReportNote = 'There is no change report for this batch: nothing was selected that could be applied, so nothing was changed.'
+        return $summary
+    }
     Set-PlApplyOrder -Items $todo
     try { Test-PlJournalWritable }
     catch { throw ('The change journal cannot be written, so nothing was changed: ' + $_.Exception.Message) }
@@ -1466,14 +1924,37 @@ function Invoke-PlPlan {
     $os = Get-PlOsInfo
     $user = [Environment]::UserDomainName + '\' + [Environment]::UserName
     $records = New-Object System.Collections.Generic.List[object]
+    $featuresWere = $null
     $i = 0
     foreach ($it in $todo) {
+        # Closing the window ends the batch here, between two changes. Stopping the task instead could end it after a
+        # setting was written and before its journal entry was.
+        if ($null -ne $script:Pl.Sync -and $true -eq $script:Pl.Sync['StopApply']) {
+            foreach ($rest in @($todo | Select-Object -Skip $i)) {
+                $rest.Status = 'Skipped'
+                $rest.Message = 'Not applied: Palisade was closed before this change was made.'
+                $summary.Skipped++
+                Send-PlMessage -Type 'ApplyResult' -Data $rest
+            }
+            Write-PlLog ('The batch was stopped before change {0} of {1}, as Palisade was closed.' -f ($i + 1), $todo.Count) 'Warn'
+            break
+        }
         $i++
         Send-PlMessage -Type 'Progress' -Data @{ Done = $i; Total = $todo.Count; Text = ('Applying {0} of {1}: {2}' -f $i, $todo.Count, $it.Location) }
         $t = $it.Target
         $kind = [string]$it.Kind
         $before = $null; $after = $null; $result = 'Failed'; $msg = ''
         try { $before = Get-PlTargetState $t } catch { $msg = 'Could not read current state: ' + $_.Exception.Message }
+        # Windows can switch a feature together with another one. A feature that is in the requested state only since
+        # this batch changed another feature is a change of this batch: without an entry of its own in the journal,
+        # a restore of the batch left it as it was. What it was before the batch is what the entry records.
+        $withOther = $false
+        if ($kind -eq 'Feature' -and $null -ne $before -and $null -ne $featuresWere) {
+            $had = $featuresWere[[string]$it.Key]
+            if ($null -ne $had -and (Test-PlStateEqual -Target $t -A $before -B $it.After) -and -not (Test-PlStateEqual -Target $t -A $had -B $it.After)) {
+                $withOther = $true; $after = $before; $before = $had
+            }
+        }
         # A review can stay open for minutes, and a command-line run waits at its confirmation. The journal gets
         # what is there now (before, and now its text too), and the result says that it differs from the plan.
         $drift = ''
@@ -1501,9 +1982,21 @@ function Invoke-PlPlan {
         if ($null -ne $before -and (Test-PlStateEqual -Target $t -A $before -B $it.After)) {
             $result = 'NoChange'; $after = $before; $msg = 'Already in the requested state'
         }
+        elseif ($kind -eq 'SecPol' -and [string]$it.Action -eq 'Harden' -and $null -ne $before -and [bool](Get-PlField $before 'Exists') -and $null -ne $it.Before -and -not [bool](Get-PlField $it.Before 'Exists' $true) -and (Test-PlTargetPass -Target $t -State $before) -eq 'Pass') {
+            # The lockout duration that a threshold of 0 kept out of sight, 30 minutes on many PCs, came back with the new
+            # threshold. It meets the recommendation, and writing the recommended 15 would shorten it.
+            $result = 'NoChange'; $after = $before; $msg = 'What Windows had stored for this setting meets the recommendation, so it was left as it is.'
+        }
+        elseif ($withOther) { $result = 'Applied'; $msg = 'Windows made this change together with that of another feature in this batch.' }
         elseif ($null -ne $before) {
+            if ($kind -eq 'Feature' -and $null -eq $featuresWere) {
+                $featuresWere = (New-PlMap)
+                foreach ($f in $todo) { if ([string]$f.Kind -eq 'Feature') { try { $featuresWere[[string]$f.Key] = Get-PlTargetState $f.Target } catch { } } }
+            }
+            $written = $false
             try {
                 Set-PlTargetState -Target $t -Desired $it.After
+                $written = $true
                 Clear-PlCache -Kind $kind
                 $after = Get-PlTargetState $t
                 if (Test-PlStateEqual -Target $t -A $after -B $it.After) {
@@ -1519,6 +2012,7 @@ function Invoke-PlPlan {
             }
             catch {
                 $result = 'Failed'; $msg = $_.Exception.Message
+                if ($written) { $msg = 'Windows accepted the change, but the setting could not be read back: ' + $msg }
                 $root = $_.Exception.GetBaseException()
                 if ($kind -eq 'Registry' -and ($root -is [System.Security.SecurityException] -or $root -is [System.UnauthorizedAccessException])) {
                     $why = Get-PlRegRefusedHint -Path ([string](Get-PlField $t 'path'))
@@ -1552,7 +2046,9 @@ function Invoke-PlPlan {
             Send-PlMessage -Type 'ApplyResult' -Data $it
             continue
         }
-        $changed = $false
+        # A setting that could not be read back may have been written. It counts as changed, so that a restore offers
+        # it; if it was not written after all, the restore finds it in that state already and does nothing.
+        $changed = ($null -ne $before)
         if ($null -ne $before -and $null -ne $after) { $changed = -not (Test-PlStateEqual -Target $t -A $after -B $before) }
         $entry = [ordered]@{
             v            = 1
@@ -1598,6 +2094,9 @@ function Invoke-PlPlan {
         catch {
             $it.Message = ($it.Message + ' JOURNAL WRITE FAILED: ' + $_.Exception.Message).Trim()
             Write-PlLog ('Journal write failed for ' + $it.Location + ': ' + $_.Exception.Message + ' The batch stops here so that no change goes unrecorded.') 'Error'
+            # The report and the change file are then the only record of this change, so it is in them, and says so.
+            $entry['message'] = ('NOT IN THE CHANGE JOURNAL, only in this report and its change file. ' + $it.Message).Trim()
+            $records.Add([pscustomobject]@{ Line = 0; Trusted = $true; Entry = [pscustomobject]$entry; Hash = '' })
             $journalFailed = $true
             $summary.JournalFailed = $true
         }
@@ -1618,18 +2117,7 @@ function Invoke-PlPlan {
         }
     }
     $summary.Records = $records.ToArray()
-    if ($records.Count -gt 0 -and $script:Pl.ReportDir) {
-        $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
-        $base = Join-Path $script:Pl.ReportDir ('changes-' + $stamp + '-' + $batch.Substring(0, 8))
-        try {
-            New-PlChangeReport -Records $summary.Records -Path ($base + '.html') -Title ($Label + ' - change report')
-            Export-PlChangeCsv -Records $summary.Records -Path ($base + '.csv')
-            Export-PlJournalSlice -Records $summary.Records -Path ($base + '.jsonl')
-            $summary.ReportPath = $base + '.html'
-            $summary.SlicePath = $base + '.jsonl'
-        }
-        catch { Write-PlLog ('Change report failed: ' + $_.Exception.Message) 'Warn' }
-    }
+    Write-PlBatchReport -Summary $summary -Label $Label
     Write-PlLog ('Batch {0}: {1} applied, {2} not effective, {3} failed, {4} already compliant, {5} skipped.' -f $batch.Substring(0, 8), $summary.Applied, $summary.NotEffective, $summary.Failed, $summary.NoChange, $summary.Skipped)
     return $summary
 }

@@ -51,7 +51,12 @@ BeforeAll {
         foreach ($k in @($Case.reg) + @(Get-PlField $Case 'regExtra' @())) {
             if ($null -eq $k) { continue }
             $vals = New-Object System.Collections.Generic.List[object]
-            foreach ($v in @($k.values)) { $vals.Add([pscustomobject]@{ Name = [string]$v[0]; Type = [string]$v[1]; Data = $v[2] }) }
+            foreach ($v in @($k.values)) {
+                # The readers this stands for end a text at its first NUL (1.33.0).
+                $data = $v[2]
+                if ($data -is [string]) { $data = $data.Split([char]0)[0] }
+                $vals.Add([pscustomobject]@{ Name = [string]$v[0]; Type = [string]$v[1]; Data = $data })
+            }
             $keys.Add([pscustomobject]@{ Key = [string]$k.key; Values = $vals })
         }
         $gen = Get-PlField $Case 'gen'
@@ -115,6 +120,8 @@ BeforeAll {
     function Get-FakeSig {
         param([string]$Path)
         $none = [pscustomobject]@{ Origin = 'Missing'; Signer = ''; Status = 'Missing'; Company = '' }
+        # A file on another computer is not opened, so nothing is known about it.
+        if (Test-PlNetworkPath -Path $Path) { return [pscustomobject]@{ Origin = 'Unknown'; Signer = ''; Status = 'NotOpened'; Company = '' } }
         if (-not (Test-PlPathChars -Path $Path) -or $Path -notmatch '^(?:[A-Za-z]:|[\\/])') { return $none }
         $s = Get-PlField $script:FakeSigs (Get-PlLeafName -Path $Path).ToLowerInvariant()
         if ($null -eq $s) { return $none }
@@ -458,11 +465,12 @@ Describe 'The readers behind the rows added in 1.10.0' {
         ConvertFrom-PlPackedPath -Type 'Binary' -Data '' | Should -Be ''
     }
 
-    It 'splits a list value into its elements, each once, and no more than 64' {
+    It 'splits a list value into its elements, each once, and no more than 1,000' {
         (@(Split-PlWatchedList -Data 'credssp.dll, evil.dll,CREDSSP.DLL, ' -Separators ', ') -join '|') | Should -Be 'credssp.dll|evil.dll'
         (@(Split-PlWatchedList -Data @('a.dll', 'b.dll,c.dll') -Separators ',') -join '|') | Should -Be 'a.dll|b.dll|c.dll'
         @(Split-PlWatchedList -Data '' -Separators ',').Count | Should -Be 0
-        @(Split-PlWatchedList -Data ((1..100 | ForEach-Object { 'd{0}.dll' -f $_ }) -join ',') -Separators ',').Count | Should -Be 64
+        @(Split-PlWatchedList -Data ((1..100 | ForEach-Object { 'd{0}.dll' -f $_ }) -join ',') -Separators ',').Count | Should -Be 100
+        @(Split-PlWatchedList -Data ((1..1100 | ForEach-Object { 'd{0}.dll' -f $_ }) -join ',') -Separators ',').Count | Should -Be 1000
     }
 
     It 'does not flag a Microsoft-signed program in the user profile on where it lies alone' {

@@ -59,10 +59,16 @@ def target_key(t):
     return 'Registry|' + t['path'].upper() + '|' + t['name'].upper()
 
 
+def set_targets(check):
+    """Port of Get-PlCheckTargets: a policy value that decides instead of a local one (field local) is a target only
+    while it is set, and no operation here sets one (tests/Combinations.Tests.ps1 covers it)."""
+    return [t for t in ch.check_targets(check) if not t.get('local')]
+
+
 TARGETS = {}
 for _cid in CHECKS:
-    for _t in ch.check_targets(BY_ID[_cid]):
-        assert _t['kind'] == 'Registry' and _t.get('type', 'DWord') == 'DWord' and not _t.get('readonly') and not _t.get('inferType'), _cid
+    for _t in set_targets(BY_ID[_cid]):
+        assert _t['kind'] == 'Registry' and _t.get('type', 'DWord') == 'DWord' and not _t.get('readonly'), _cid
         TARGETS[target_key(_t)] = (_cid, _t)
 KEYS = sorted(TARGETS)
 
@@ -101,7 +107,7 @@ class Engine:
             chk = BY_ID[cid]
             if not ch.applies(chk, OS):
                 continue
-            for t in ch.check_targets(chk):
+            for t in set_targets(chk):
                 desired = ch.desired_state(t, mode, OS)
                 if desired is None:
                     continue
@@ -118,8 +124,12 @@ class Engine:
                         continue
                 elif ch.state_equal(t, before, desired):
                     continue
-                items.append({'Key': k, 'Target': t, 'CheckId': cid, 'Action': action, 'Before': before, 'After': desired,
-                              'Include': True, 'CanApply': True, 'Note': '', 'Class': 'PLAIN'})
+                it = {'Key': k, 'Target': t, 'CheckId': cid, 'Action': action, 'Before': before, 'After': desired,
+                      'Include': True, 'CanApply': True, 'Note': '', 'Class': 'PLAIN'}
+                if mode != 'Recommended' and passes(t, before) and not passes(t, desired):
+                    # Asked for by the user, so it stays ticked, and says that it lowers protection.
+                    it.update(Note='LOWERS PROTECTION: ', Class='LOWERS')
+                items.append(it)
         return items
 
     # ---- Invoke-PlPlan
@@ -177,7 +187,10 @@ class Engine:
                 if self.variant == 'restore-latest':
                     by_key[e['key']] = e
                 else:
-                    by_key.setdefault(e['key'], e)
+                    # A failed attempt that changed nothing gives way to the first entry that did change the setting.
+                    idle = lambda x: x['result'] == 'Failed' and not x['changed']  # noqa: E731
+                    if e['key'] not in by_key or (idle(by_key[e['key']]) and not idle(e)):
+                        by_key[e['key']] = e
             else:
                 by_key[e['key']] = e
         items = []
@@ -196,8 +209,9 @@ class Engine:
                 skip = 'Already in this state'
             if skip:
                 it.update(CanApply=False, Include=False, Note=skip, Class='SKIP')
-            elif passes(t, before) and not passes(t, desired):
-                # Get-PlWeakeningNote: a catalog setting that passes now and would not afterwards.
+            elif not passes(t, desired) and (passes(t, before) or not own):
+                # Get-PlWeakeningNote: a catalog setting that passes now and would not afterwards; from a change
+                # file any setting that would not pass afterwards.
                 if own and self.variant != 'own-unticked':
                     it.update(Note='LOWERS PROTECTION: ', Class='LOWERS')
                 else:

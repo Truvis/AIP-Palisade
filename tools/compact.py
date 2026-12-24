@@ -45,6 +45,28 @@ def _protected_rows(tree):
     return rows
 
 
+def _first_line(pieces):
+    """The text up to the first line end of a stack of pieces, whose last one comes first."""
+    line = []
+    for p in reversed(pieces):
+        n = p.find('\n')
+        if n >= 0:
+            line.append(p[:n])
+            break
+        line.append(p)
+    return ''.join(line)
+
+
+def _drop_first_line(pieces):
+    """Takes the text up to and with the first line end off a stack of pieces."""
+    while pieces:
+        p = pieces.pop()
+        n = p.find('\n')
+        if n >= 0:
+            pieces.append(p[n + 1:])
+            return
+
+
 def strip(text):
     """Returns text without comments (except the leading help block) and without blank lines."""
     tree = _parse(text)
@@ -62,20 +84,22 @@ def strip(text):
     if spans and text[:spans[0][0]].strip() == '' and text[spans[0][0]:spans[0][1]].startswith('<#'):
         head_end = spans[0][1]
         spans = spans[1:]
-    out = text
+    # From the last comment to the first. What stays behind a comment is kept as a stack of pieces, its first line
+    # on top, so removing one costs what it touches and not a copy of the whole script.
+    rest, end = [], len(text)
     for s, e in reversed(spans):
-        ls = out.rfind('\n', 0, s) + 1
-        le = out.find('\n', e)
-        if le < 0:
-            le = len(out)
-        prefix, suffix = out[ls:s], out[e:le]
-        if not prefix.strip() and not suffix.strip():
-            out = out[:ls] + out[le + 1:]                      # the whole line(s) are comment
+        rest.append(text[e:end])
+        ls = text.rfind('\n', 0, s) + 1
+        suffix = _first_line(rest)
+        if not text[ls:s].strip() and not suffix.strip():
+            _drop_first_line(rest)                               # the whole line(s) are comment
+            end = ls
         elif not suffix.strip():
-            out = out[:s].rstrip(' ') + out[e:]                  # trailing comment
+            end = len(text[ls:s].rstrip(' ')) + ls               # trailing comment
         else:
-            sep = '\n' if '\n' in out[s:e] else ' '              # code continues after a block comment
-            out = out[:s] + sep + out[e:]
+            rest.append('\n' if '\n' in text[s:e] else ' ')      # code continues after a block comment
+            end = s
+    out = text[:end] + ''.join(reversed(rest))
     tree = _parse(out)
     keep = _protected_rows(tree)
     lines = out.split('\n')
@@ -98,11 +122,13 @@ def strip(text):
 def signature(text):
     """Syntax tree without comments: (type, leaf text) pairs in document order."""
     tree = _parse(text)
+    # Encoded once: node offsets are bytes, and encoding the script again for every leaf took minutes.
+    data = text.encode('ascii')
     sig = []
     for n in _walk(tree.root_node):
         if n.type == 'comment':
             continue
-        sig.append((n.type, text.encode('ascii')[n.start_byte:n.end_byte].decode('ascii') if n.child_count == 0 else ''))
+        sig.append((n.type, data[n.start_byte:n.end_byte].decode('ascii') if n.child_count == 0 else ''))
     return sig, tree.root_node.has_error
 
 

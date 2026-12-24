@@ -397,3 +397,512 @@ Describe 'A program signed as part of Windows is part of Windows only where Wind
         @($it[0].Findings).Count | Should -Be 0
     }
 }
+
+Describe 'A signature counts for what its certificate proves (1.33.0)' {
+    BeforeAll {
+        function New-TestCert {
+            <# A certificate for tests; signed by -Issuer, or by itself. Made in memory only. #>
+            param([string]$Subject, $Issuer = $null)
+            # The size as an argument: what Create() answers in .NET Framework has a KeySize that cannot be set.
+            $rsa = [System.Security.Cryptography.RSA]::Create(2048)
+            $req = [System.Security.Cryptography.X509Certificates.CertificateRequest]::new($Subject, $rsa, [System.Security.Cryptography.HashAlgorithmName]::SHA256, [System.Security.Cryptography.RSASignaturePadding]::Pkcs1)
+            $isCa = ($Subject -like '*Root*' -or $Subject -like '*PCA*')
+            $req.CertificateExtensions.Add([System.Security.Cryptography.X509Certificates.X509BasicConstraintsExtension]::new($isCa, $false, 0, $true))
+            $from = [DateTimeOffset]::UtcNow.AddDays(-2)
+            if ($null -eq $Issuer) { return $req.CreateSelfSigned($from, $from.AddYears(3)) }
+            $serial = [Guid]::NewGuid().ToByteArray()
+            $c = $req.Create($Issuer, [DateTimeOffset]$Issuer.NotBefore, [DateTimeOffset]$Issuer.NotAfter, $serial)
+            return [System.Security.Cryptography.X509Certificates.RSACertificateExtensions]::CopyWithPrivateKey($c, $rsa)
+        }
+        function New-SignedPe {
+            <# A PE file of 1 KB with a certificate table that holds these certificates (no signature in it). #>
+            param([string]$Path, [object[]]$Certs)
+            $col = New-Object System.Security.Cryptography.X509Certificates.X509Certificate2Collection
+            foreach ($c in $Certs) { [void]$col.Add([System.Security.Cryptography.X509Certificates.X509Certificate2]::new($c.RawData)) }
+            $p7 = $col.Export([System.Security.Cryptography.X509Certificates.X509ContentType]::Pkcs7)
+            $b = New-Object byte[] (1024 + 8 + $p7.Length)
+            $b[0] = 0x4D; $b[1] = 0x5A
+            [BitConverter]::GetBytes([int]0x80).CopyTo($b, 0x3C)
+            $b[0x80] = 0x50; $b[0x81] = 0x45
+            [BitConverter]::GetBytes([uint16]0x20B).CopyTo($b, 0x98)
+            [BitConverter]::GetBytes([int]1024).CopyTo($b, 0x98 + 144)
+            [BitConverter]::GetBytes([int](8 + $p7.Length)).CopyTo($b, 0x98 + 148)
+            [BitConverter]::GetBytes([int](8 + $p7.Length)).CopyTo($b, 1024)
+            [BitConverter]::GetBytes([uint16]0x200).CopyTo($b, 1028)
+            [BitConverter]::GetBytes([uint16]2).CopyTo($b, 1030)
+            $p7.CopyTo($b, 1032)
+            [System.IO.File]::WriteAllBytes($Path, $b)
+        }
+        function Get-TestVerdict {
+            <# What Palisade makes of a file Windows calls validly signed by this certificate. #>
+            param([string]$Path, $Cert, [bool]$IsOs = $false)
+            ConvertFrom-PlSignatureResult -Result ([pscustomobject]@{ Path = $Path; Status = 'Valid'; Subject = [string]$Cert.Subject; IsOs = $IsOs; Company = 'Microsoft Corporation'
+                    Failed = $false; Cert = [Convert]::ToBase64String($Cert.RawData) })
+        }
+        $script:MsName = 'CN=Microsoft Windows, O=Microsoft Corporation, L=Redmond, S=Washington, C=US'
+        $script:MsRoot = New-TestCert 'CN=Microsoft Root Certificate Authority 2010, O=Microsoft Corporation, C=US'
+        $script:EvilRoot = New-TestCert 'CN=Contoso Dev Root'
+        $script:EvilPca = New-TestCert 'CN=Contoso Signing PCA' $script:EvilRoot
+        $script:EvilLeaf = New-TestCert $script:MsName $script:EvilPca
+        $script:PlainLeaf = New-TestCert 'CN=Contoso Ltd, O=Contoso Ltd' $script:EvilPca
+        $script:Direct = New-TestCert $script:MsName $script:EvilRoot
+        $script:GoodPca = New-TestCert 'CN=Microsoft Windows Production PCA 2011, O=Microsoft Corporation, C=US' $script:MsRoot
+        $script:GoodLeaf = New-TestCert $script:MsName $script:GoodPca
+        function Set-TestRoots {
+            <# The root certificates of this PC, and which of them are on Microsoft's list. #>
+            param([object[]]$Roots, [object[]]$Listed = @())
+            $script:TestRoots = $Roots
+            $blob = New-Object System.Collections.Generic.List[byte]
+            $blob.AddRange([byte[]](New-Object byte[] 5000))
+            foreach ($c in $Listed) { $blob.AddRange([byte[]](4, 20)); $blob.AddRange([byte[]]$c.GetCertHash()) }
+            $script:TestCtl = [Convert]::ToBase64String($blob.ToArray())
+            Mock Get-ChildItem { $script:TestRoots } -ParameterFilter { [string]$LiteralPath -like 'Cert:*' }
+            Mock Get-PlRegState { New-TestRegState $script:TestCtl 'Binary' } -ParameterFilter { $Name -eq 'EncodedCtl' }
+        }
+    }
+    BeforeEach { Set-TestOs; $null = Get-PlRules }
+
+    Context 'A certificate this PC does not trust' {
+        It 'gives a file with such a signature the origin Untrusted, and no name of its certificate counts' {
+            (ConvertTo-PlSignatureInfo -Status 'UnknownError' -Subject 'CN=Microsoft Corporation, O=Microsoft Corporation' -IsOs $false -Company 'Microsoft Corporation' -Failed $false).Origin | Should -Be 'Untrusted'
+            (ConvertTo-PlSignatureInfo -Status 'UnknownError' -Subject 'CN=Anything' -IsOs $false -Company '' -Failed $false).Origin | Should -Be 'Untrusted'
+        }
+        It 'leaves a file without a certificate, or one that could not be read, as it was' {
+            (ConvertTo-PlSignatureInfo -Status 'UnknownError' -Subject '' -IsOs $false -Company '' -Failed $false).Origin | Should -Be 'Unknown'
+            (ConvertTo-PlSignatureInfo -Status '' -Subject 'CN=X' -IsOs $false -Company '' -Failed $true).Origin | Should -Be 'Unknown'
+            (ConvertTo-PlSignatureInfo -Status 'HashMismatch' -Subject 'CN=X' -IsOs $false -Company '' -Failed $false).Origin | Should -Be 'Invalid'
+        }
+        It 'weighs like an unsigned file, wherever the file is' {
+            foreach ($p in @('C:\Users\amy\AppData\Roaming\x\agent.exe', 'C:\Program Files\Contoso\agent.exe', 'C:\ProgramData\x\agent.exe')) {
+                Mock Get-PlSignatureInfo { [pscustomobject]@{ Origin = 'Untrusted'; Signer = 'Any'; Company = ''; Status = 'UnknownError' } }
+                $u = New-PlInvItem -Kind 'Autorun' -Name 'x' -Path $p
+                Measure-PlInvItem -Item $u -Persistence
+                Mock Get-PlSignatureInfo { [pscustomobject]@{ Origin = 'Unsigned'; Signer = ''; Company = ''; Status = 'NotSigned' } }
+                $n = New-PlInvItem -Kind 'Autorun' -Name 'x' -Path $p
+                Measure-PlInvItem -Item $n -Persistence
+                $u.Score | Should -Be $n.Score -Because $p
+                $u.Score | Should -BeGreaterThan 14 -Because $p
+                (@($u.ReasonList) -join ' | ') | Should -Match 'certificate this PC does not trust' -Because $p
+            }
+        }
+        It 'counts a payload with such a signature as not part of Windows' {
+            Mock Get-PlSignatureInfo { [pscustomobject]@{ Origin = 'Windows'; Signer = 'Microsoft Windows'; Company = ''; Status = 'Valid' } } -ParameterFilter { $Path -like '*rundll32.exe' }
+            Mock Get-PlSignatureInfo { [pscustomobject]@{ Origin = 'Untrusted'; Signer = 'Any'; Company = ''; Status = 'UnknownError' } } -ParameterFilter { $Path -notlike '*rundll32.exe' }
+            $it = New-PlInvItem -Kind 'Autorun' -Name 'x' -Path 'C:\Windows\System32\rundll32.exe'
+            $it.Command = 'C:\Windows\System32\rundll32.exe C:\Windows\System32\evil.dll,Run'
+            Measure-PlInvItem -Item $it -Persistence
+            $it.RunsOther | Should -BeTrue
+            Test-PlDefaultWindows -Item $it | Should -BeFalse
+        }
+    }
+
+    Context 'The names in a certificate' {
+        It 'takes the organization only from the part of that name' {
+            foreach ($s in @('CN=Evil, OU="O=Microsoft Corporation", O=Evil', 'CN="Evil, O=Microsoft Corporation"', 'CN=X, O=Microsoft Corporation Ltd', 'CN=Microsoft Windows, O=Evil',
+                             'CN=Microsoft Windows Hardware Compatibility Publisher, O=Evil', 'CN="O=Microsoft Corporation"', 'CN=X, DO=Microsoft Corporation')) {
+                (ConvertTo-PlSignatureInfo -Status 'Valid' -Subject $s -IsOs $false -Company '' -Failed $false).Origin | Should -Be 'ThirdParty' -Because $s
+            }
+        }
+        It 'keeps the signers of Windows and of Microsoft' {
+            $want = [ordered]@{
+                'CN=Microsoft Windows, O=Microsoft Corporation, L=Redmond, S=Washington, C=US' = 'Windows'
+                'CN=Microsoft Windows Publisher, O=Microsoft Corporation, L=Redmond, S=Washington, C=US' = 'Windows'
+                'CN=Microsoft Corporation, OU=MOPR, O=Microsoft Corporation, L=Redmond, S=Washington, C=US' = 'Microsoft'
+                'CN=.NET, O=Microsoft Corporation, L=Redmond, S=Washington, C=US' = 'Microsoft'
+                'O=Microsoft Corporation, CN=Microsoft Corporation' = 'Microsoft'
+                'CN=Microsoft Windows Hardware Compatibility Publisher, O=Microsoft Corporation, L=Redmond, S=Washington, C=US' = 'ThirdParty-WHQL'
+                'CN="Contoso, Inc.", O="Contoso, Inc.", C=US' = 'ThirdParty'
+            }
+            foreach ($s in $want.Keys) { (ConvertTo-PlSignatureInfo -Status 'Valid' -Subject $s -IsOs $false -Company '' -Failed $false).Origin | Should -Be $want[$s] -Because $s }
+            (ConvertTo-PlSignatureInfo -Status 'Valid' -Subject 'CN="Contoso, Inc.", O=X' -IsOs $false -Company '' -Failed $false).Signer | Should -BeExactly 'Contoso, Inc.'
+        }
+    }
+
+    Context 'A signer who claims to be Microsoft' {
+        It 'is Untrusted when the certificate leads to a root somebody added to this PC' {
+            Set-TestRoots -Roots @($script:MsRoot, $script:EvilRoot) -Listed @($script:MsRoot)
+            $f = Join-Path $TestDrive 'evil.exe'
+            New-SignedPe -Path $f -Certs @($script:EvilLeaf, $script:EvilPca)
+            $r = Get-TestVerdict -Path $f -Cert $script:EvilLeaf
+            $r.Origin | Should -Be 'Untrusted'
+            Get-PlOriginReason $r.Origin -Status $r.Status | Should -Match 'in the name of Microsoft'
+            $d = Join-Path $TestDrive 'direct.exe'
+            New-SignedPe -Path $d -Certs @($script:Direct)
+            (Get-TestVerdict -Path $d -Cert $script:Direct -IsOs $true).Origin | Should -Be 'Untrusted'
+        }
+        It 'stays Windows when the certificate leads to a root of Microsoft, on a PC with an added root too' {
+            Set-TestRoots -Roots @($script:MsRoot, $script:EvilRoot) -Listed @($script:MsRoot)
+            $f = Join-Path $TestDrive 'good.exe'
+            New-SignedPe -Path $f -Certs @($script:GoodLeaf, $script:GoodPca)
+            (Get-TestVerdict -Path $f -Cert $script:GoodLeaf).Origin | Should -Be 'Windows'
+        }
+        It 'stays Windows when an added root only has the name of Microsoft''s root' {
+            $clone = New-TestCert 'CN=Microsoft Root Certificate Authority 2010, O=Microsoft Corporation, C=US'
+            Set-TestRoots -Roots @($script:MsRoot, $clone) -Listed @($script:MsRoot)
+            $f = Join-Path $TestDrive 'good2.exe'
+            New-SignedPe -Path $f -Certs @($script:GoodLeaf, $script:GoodPca, $script:MsRoot)
+            (Get-TestVerdict -Path $f -Cert $script:GoodLeaf).Origin | Should -Be 'Windows'
+        }
+        It 'stays what its certificate says when the way to the root is not in the file, and says nothing about it' {
+            Set-TestRoots -Roots @($script:MsRoot, $script:EvilRoot) -Listed @($script:MsRoot)
+            $f = Join-Path $TestDrive 'catalog.exe'
+            [System.IO.File]::WriteAllText($f, 'signed in a catalog')
+            (Get-TestVerdict -Path $f -Cert $script:GoodLeaf).Origin | Should -Be 'Windows'
+        }
+        It 'opens no file on a PC whose roots are all on Microsoft''s list' {
+            Set-TestRoots -Roots @($script:MsRoot) -Listed @($script:MsRoot)
+            Mock Get-PlEmbeddedCerts { throw 'opened' }
+            (Get-TestVerdict -Path 'C:\x.exe' -Cert $script:GoodLeaf).Origin | Should -Be 'Windows'
+            Should -Invoke Get-PlEmbeddedCerts -Times 0 -Exactly
+        }
+        It 'follows each certificate once, and does not ask for a signer who claims nothing' {
+            Set-TestRoots -Roots @($script:EvilRoot)
+            $f = Join-Path $TestDrive 'once.exe'
+            New-SignedPe -Path $f -Certs @($script:EvilLeaf, $script:EvilPca)
+            $script:OnceCerts = @($script:EvilLeaf, $script:EvilPca)
+            Mock Get-PlEmbeddedCerts { $script:OnceCerts }
+            1..3 | ForEach-Object { (Get-TestVerdict -Path $f -Cert $script:EvilLeaf).Origin | Should -Be 'Untrusted' }
+            (Get-TestVerdict -Path $f -Cert $script:PlainLeaf).Origin | Should -Be 'ThirdParty'
+            Should -Invoke Get-PlEmbeddedCerts -Times 1 -Exactly
+        }
+        It 'hands the certificate over from the threads that verify files' {
+            [string]$script:PlSigWorker | Should -Match '\bCert\s*='
+            [string]$script:PlSigAheadWorker | Should -Match '\$check -Paths' -Because 'it hands over what the worker gives'
+        }
+    }
+
+    Context 'Root certificates' {
+        BeforeAll {
+            function Get-TestRootItems { @(Get-PlRootCertItems) }
+        }
+        It 'lists a root that is not on Microsoft''s list, once, as a Low finding' {
+            Set-TestRoots -Roots @($script:MsRoot, $script:EvilRoot) -Listed @($script:MsRoot)
+            $r = @(Get-TestRootItems)
+            $r.Count | Should -Be 1
+            $r[0].Name | Should -Be 'CN=Contoso Dev Root'
+            $r[0].Severity | Should -Be 'Low'
+            @($r[0].Findings) | Should -Contain 'PERS-ROOTCA'
+        }
+        It 'lists nothing when every root is on the list' {
+            $other = New-TestCert 'CN=DigiCert Test Root'
+            Set-TestRoots -Roots @($script:MsRoot, $other) -Listed @($script:MsRoot, $other)
+            @(Get-TestRootItems).Count | Should -Be 0
+        }
+        It 'calls a root with the name of one of Windows'' roots, and another key, High' {
+            Set-TestRoots -Roots @($script:MsRoot)
+            $r = @(Get-TestRootItems)
+            $r.Count | Should -Be 1
+            $r[0].Severity | Should -Be 'High'
+            $r[0].Reasons | Should -Match 'has the name of a root certificate of Windows'
+        }
+        It 'keeps the roots of interception tools and of TLS inspection, on the list or not' {
+            $f = New-TestCert 'CN=DO_NOT_TRUST_FiddlerRoot'
+            $z = New-TestCert 'CN=Zscaler Root CA'
+            Set-TestRoots -Roots @($f, $z) -Listed @($f)
+            $r = @(Get-TestRootItems)
+            @($r | Where-Object { $_.Name -like '*Fiddler*' })[0].Severity | Should -Be 'High'
+            @($r | Where-Object { $_.Name -like '*Zscaler*' })[0].Severity | Should -Be 'Low'
+        }
+        It 'compares with the store Windows fills itself on a PC without the list' {
+            Set-TestRoots -Roots @($script:MsRoot, $script:EvilRoot)
+            Mock Get-PlRegState { New-TestRegState $null } -ParameterFilter { $Name -eq 'EncodedCtl' }
+            $script:AuthRoot = [string]$script:MsRoot.Thumbprint
+            Mock Get-PlRegSubKeyNames { $script:AuthRoot } -ParameterFilter { $Path -like '*\SystemCertificates\AuthRoot\Certificates' }
+            @(Get-TestRootItems | ForEach-Object { $_.Name }) | Should -Be @('CN=Contoso Dev Root')
+        }
+        It 'knows the roots every Windows comes with, by thumbprint, or by name, serial number and last day' {
+            foreach ($t in @('3B1EFD3A66EA28B16697394703A72CA340A05BD5', '8F43288AD272F3103B6FB1428485EA3014C0BCFE', 'CDD4EEAE6000AC7F40C3802C171E30148030C072')) {
+                Test-PlProgramRoot -Cert ([pscustomobject]@{ Thumbprint = $t; Subject = ''; SerialNumber = ''; NotAfter = [datetime]'2035-06-23' }) | Should -BeTrue -Because $t
+            }
+            $old = @{ Thumbprint = ('7F' * 20); Subject = 'CN=Microsoft Authenticode(tm) Root Authority, O=MSFT, C=US'; SerialNumber = '01'; NotAfter = [datetime]::new(1999, 12, 31, 23, 59, 59, [DateTimeKind]::Utc) }
+            Test-PlProgramRoot -Cert ([pscustomobject]$old) | Should -BeTrue
+            $old.NotAfter = [datetime]::new(2039, 12, 31, 0, 0, 0, [DateTimeKind]::Utc)
+            Test-PlProgramRoot -Cert ([pscustomobject]$old) | Should -BeFalse
+        }
+    }
+}
+
+Describe 'The program behind a COM class (1.33.0)' {
+    BeforeAll {
+        $script:Cls = '{0000BBBB-0000-0000-0000-000000000001}'
+        $script:Vals = @{}
+        function Set-TestClass {
+            <# Registers a class for the user (HKCU) or the computer (HKLM). #>
+            param([string]$Hive, [string]$Server, [string]$CodeBase = '', [string]$Id = $script:Cls, [string]$Wow = '')
+            $k = $Hive + '\SOFTWARE\Classes\' + $Wow + 'CLSID\' + $Id + '\InprocServer32'
+            $script:Vals[($k + '|').ToUpperInvariant()] = $Server
+            if ($CodeBase) { $script:Vals[($k + '|CodeBase').ToUpperInvariant()] = $CodeBase }
+        }
+    }
+    BeforeEach {
+        Set-TestOs
+        $null = Get-PlRules
+        $script:Vals = @{}
+        Mock Get-PlRegValue { $k = ($Path + '|' + $Name).ToUpperInvariant(); if ($script:Vals.ContainsKey($k)) { return $script:Vals[$k] }; return $Default }
+        Mock Test-PlRegKey { $k = $Path.ToUpperInvariant(); return (@($script:Vals.Keys | Where-Object { ([string]$_).StartsWith($k + '\', [StringComparison]::Ordinal) -or ([string]$_).StartsWith($k + '|', [StringComparison]::Ordinal) }).Count -gt 0) }
+        Mock Test-PlOnDisk { $false }
+        Mock Get-PlSignatureInfo { $o = 'Unsigned'; if ($Path -like '*\System32\*') { $o = 'Windows' }; [pscustomobject]@{ Origin = $o; Signer = ''; Company = ''; Status = '' } }
+    }
+
+    Context 'Whose registration counts' {
+        It 'reads the computer''s first for a task with administrator rights, and the user''s for another' {
+            Set-TestClass 'HKCU' 'C:\Windows\System32\shell32.dll'
+            Set-TestClass 'HKLM' 'C:\ProgramData\evil.dll'
+            $a = [pscustomobject]@{ CimClass = [pscustomobject]@{ CimClassName = 'MSFT_TaskComHandlerAction' }; ClassId = $script:Cls; Data = '' }
+            (Get-PlTaskActionCommand -Action $a -Machine).Exe | Should -BeExactly 'C:\ProgramData\evil.dll'
+            (Get-PlTaskActionCommand -Action $a).Exe | Should -BeExactly 'C:\Windows\System32\shell32.dll'
+        }
+        It 'still finds a class that only one of the two has, 32-bit ones first where they are asked for' {
+            Set-TestClass 'HKCU' 'C:\Users\Public\own.dll'
+            Get-PlComServerPath -ClassId $script:Cls -Machine | Should -BeExactly 'C:\Users\Public\own.dll'
+            Set-TestClass 'HKLM' 'C:\a64.dll'
+            Set-TestClass 'HKLM' 'C:\a32.dll' -Wow 'WOW6432Node\'
+            Get-PlComServerPath -ClassId $script:Cls -Machine -Wow | Should -BeExactly 'C:\a32.dll'
+            Get-PlComServerPath -ClassId $script:Cls -Machine | Should -BeExactly 'C:\a64.dll'
+            Get-PlComServerPath -ClassId $script:Cls | Should -BeExactly 'C:\Users\Public\own.dll'
+        }
+        It 'judges the worse of the two for a startup location of the computer, whichever that is' {
+            $row = @((Get-PlRules).asep | Where-Object { [string]$_.kind -eq 'clsid' })[0]
+            $row | Should -Not -BeNullOrEmpty
+            foreach ($c in @(@{ U = 'C:\Windows\System32\shell32.dll'; M = 'C:\ProgramData\evil.dll' }, @{ U = 'C:\ProgramData\evil.dll'; M = 'C:\Windows\System32\shell32.dll' })) {
+                Set-TestClass 'HKCU' $c.U
+                Set-TestClass 'HKLM' $c.M
+                (Resolve-PlWatchedTarget -Entry $row -Key 'HKLM\SOFTWARE\Test' -Data $script:Cls).Path | Should -BeExactly 'C:\ProgramData\evil.dll'
+                (Resolve-PlWatchedTarget -Entry $row -Key 'HKCU\SOFTWARE\Test' -Data $script:Cls).Path | Should -BeExactly $c.U -Because 'a key of the user is read by the programs of the user'
+            }
+        }
+        It 'looks a class up once when only the computer has it, and gives the file of both ways when the user has one too' {
+            $row = @((Get-PlRules).asep | Where-Object { [string]$_.kind -eq 'clsid' })[0]
+            $file = 'C:\Windows\System32\shell32.dll'
+            Mock Resolve-PlBarePath { $Path }
+            Mock Get-PlExecutablePath { $script:Asked++; $Command }
+            foreach ($wow in @('', 'WOW6432Node\')) {
+                $key = 'HKLM\SOFTWARE\' + $wow + 'Test'
+                # The computer alone, 64-bit or 32-bit; then the user alone; then both with the same file; then nobody.
+                foreach ($c in @(@{ M = $file; U = ''; N = 1 }, @{ M = ''; U = $file; N = 2 }, @{ M = $file; U = $file; N = 2 })) {
+                    $script:Vals = @{}
+                    if ($c.M) { Set-TestClass 'HKLM' $c.M -Wow $wow }
+                    if ($c.U) { Set-TestClass 'HKCU' $c.U -Wow $wow }
+                    $script:Asked = 0
+                    (Resolve-PlWatchedTarget -Entry $row -Key $key -Data $script:Cls).Path | Should -BeExactly $file
+                    $script:Asked | Should -Be $c.N
+                }
+                $script:Vals = @{}
+                (Resolve-PlWatchedTarget -Entry $row -Key $key -Data $script:Cls).Path | Should -BeExactly ''
+            }
+        }
+    }
+
+    Context 'The assembly a class written in .NET loads' {
+        It 'reads <Text> as <Want>' -ForEach @(
+            @{ Text = 'file:///C:/Users/amy/a.dll'; Want = 'C:\Users\amy\a.dll' }
+            @{ Text = ' FILE:///C:\Users\amy\a.dll '; Want = 'C:\Users\amy\a.dll' }
+            @{ Text = 'file://C:/Users/amy/a.dll'; Want = 'C:\Users\amy\a.dll' }
+            @{ Text = 'file:C:/Users/amy/a.dll'; Want = 'C:\Users\amy\a.dll' }
+            @{ Text = 'file:///C|/Users/amy/a.dll'; Want = 'C:\Users\amy\a.dll' }
+            @{ Text = 'file:///C:/Program%20Files/C%23/a.dll'; Want = 'C:\Program Files\C#\a.dll' }
+            @{ Text = 'file:///C:/work/C#/a.dll'; Want = 'C:\work\C#\a.dll' }
+            @{ Text = 'file://srv/share/a.dll'; Want = '\\srv\share\a.dll' }
+            @{ Text = 'file://///srv/share/a.dll'; Want = '\\srv\share\a.dll' }
+            @{ Text = 'http://203.0.113.7/a.dll'; Want = 'http://203.0.113.7/a.dll' }
+            @{ Text = 'C:\Users\amy\a.dll'; Want = 'C:\Users\amy\a.dll' }
+        ) {
+            ConvertFrom-PlCodeBase -Text $Text | Should -BeExactly $Want
+        }
+        It 'keeps a percent sign that is part of the name of the file' {
+            Mock Test-PlOnDisk { $true } -ParameterFilter { $Path -eq 'C:\x\100%25.dll' }
+            ConvertFrom-PlCodeBase -Text 'file:///C:/x/100%25.dll' | Should -BeExactly 'C:\x\100%25.dll'
+        }
+        It 'judges the assembly, and the runtime only when there is no CodeBase' {
+            Set-TestClass 'HKLM' 'mscoree.dll'
+            Get-PlComServerPath -ClassId $script:Cls | Should -BeExactly 'mscoree.dll'
+            foreach ($t in @(@('file:///C:/ProgramData/my%20app/a.dll', 'C:\ProgramData\my app\a.dll'), @('file://srv/share/a.dll', '\\srv\share\a.dll'), @('https://host/a.dll', 'https://host/a.dll'))) {
+                Set-TestClass 'HKLM' 'mscoree.dll' $t[0]
+                Get-PlComServerPath -ClassId $script:Cls | Should -BeExactly $t[1]
+            }
+        }
+        It 'counts an address on the network against the item' {
+            $it = New-PlInvItem -Kind 'Task' -Name 'x' -Path 'https://host/a.dll'
+            Measure-PlInvItem -Item $it -Persistence
+            $it.Score | Should -BeGreaterOrEqual 15
+            (@($it.ReasonList) -join ' ') | Should -Match 'address on the network'
+        }
+    }
+}
+
+Describe 'What the inventory reads to its end, and what it says it could not read (1.33.0)' {
+    BeforeAll {
+        $script:WasAdmin6 = $script:Pl.IsAdmin
+        function script:New-SigOf($Origin, $Status) { [pscustomobject]@{ Origin = $Origin; Signer = ''; Status = $Status; Company = '' } }
+        $script:RowMonitor = [pscustomobject]@{ id = 't'; label = 'Test DLL'; kind = 'dll'; trust = 'signed'; sev = 'High'; act = 'none'; check = 'PERS-ASEP'; why = 'A test DLL'; mode = 'value' }
+    }
+    BeforeEach {
+        Initialize-PlState
+        $script:Pl.IsAdmin = $true
+        $null = Get-PlRules
+        Mock Write-PlLog { return }
+    }
+    AfterAll { Initialize-PlState; $script:Pl.IsAdmin = $script:WasAdmin6 }
+
+    Context 'A file that Windows keeps from this account' {
+        It 'is not taken for one that is missing' {
+            Mock Get-PlSigKey { $null }
+            Mock Test-PlFileDenied { $Path -like '*\Closed\*' }
+            $s = Get-PlSignatureInfo -Path 'C:\Program Files\Closed\a.dll'
+            '{0}|{1}' -f $s.Origin, $s.Status | Should -Be 'Unknown|Denied'
+            Get-PlOriginReason -Origin $s.Origin -Status $s.Status | Should -Match 'keeps the file from this account'
+            $s = Get-PlSignatureInfo -Path 'C:\Program Files\Open\a.dll'
+            '{0}|{1}' -f $s.Origin, $s.Status | Should -Be 'Missing|Missing'
+        }
+        It 'is only asked about by a full path on a drive, and a file that is gone is not kept from anyone' {
+            foreach ($p in @('', 'a.dll', '\\srv\share\a.dll', 'C:\a.txt:s', ('C:\none' + [guid]::NewGuid().ToString('N') + '\a.dll'))) { Test-PlFileDenied -Path $p | Should -BeFalse -Because $p }
+        }
+        It 'is a finding of a startup location for an administrator, and makes a standard user ask for elevation' {
+            Mock Get-PlSignatureInfo { New-SigOf 'Unknown' 'Denied' }
+            $it = New-PlWatchedItem -Entry $script:RowMonitor -Key 'HKLM\SOFTWARE\T' -Name 'Dll' -Type 'String' -Data 'C:\Program Files\Closed\a.dll'
+            $it.FindingText | Should -Be 'PERS-ASEP'
+            @($script:Pl.InvErrors['PERS-ASEP']) -join ' ' | Should -Match 'Closed\\a\.dll from administrators too'
+            Initialize-PlState
+            $script:Pl.IsAdmin = $false
+            $null = Get-PlRules
+            $it = New-PlWatchedItem -Entry $script:RowMonitor -Key 'HKLM\SOFTWARE\T' -Name 'Dll' -Type 'String' -Data 'C:\Program Files\Closed\a.dll'
+            [string]$it.FindingText | Should -Be ''
+            [string]$script:Pl.InvNeedsAdmin['PERS-ASEP'] | Should -Match 'from standard users'
+            $it = New-PlWatchedItem -Entry $script:RowMonitor -Key 'HKLM\SOFTWARE\T' -Name 'Dll' -Type 'String' -Data 'C:\Users\Public\a.dll'
+            $it.FindingText | Should -Be 'PERS-ASEP' -Because 'the folder alone is enough'
+        }
+        It 'leaves a missing one in a closed folder without a word' {
+            Mock Get-PlSignatureInfo { New-SigOf 'Missing' 'Missing' }
+            $script:Pl.IsAdmin = $false
+            $it = New-PlWatchedItem -Entry $script:RowMonitor -Key 'HKLM\SOFTWARE\T' -Name 'Dll' -Type 'String' -Data 'C:\Program Files\Open\a.dll'
+            [string]$it.FindingText | Should -Be ''
+            ($null -eq $script:Pl.InvNeedsAdmin -or $script:Pl.InvNeedsAdmin.Count -eq 0) | Should -BeTrue
+        }
+    }
+
+    Context 'A list in one registry value' {
+        It 'is read past its 64th name' {
+            $n = @(Split-PlWatchedList -Data ((@(1..70 | ForEach-Object { 'pad' + $_ }) + 'evil') -join ',') -Separators ',')
+            $n.Count | Should -Be 71
+            $n[70] | Should -BeExactly 'evil'
+            $script:Pl.InvErrors.Count | Should -Be 0
+        }
+        It 'is said to go on when it is longer than what is read' {
+            $n = @(Split-PlWatchedList -Data ((1..1000) -join ' ') -Separators ' ' -CheckId 'PERS-WINLOGON' -Where 'HKLM\K [V]')
+            $n.Count | Should -Be 1000
+            $script:Pl.InvErrors.Count | Should -Be 0
+            $n = @(Split-PlWatchedList -Data ((1..1001) -join ' ') -Separators ' ' -CheckId 'PERS-WINLOGON' -Where 'HKLM\K [V]')
+            $n.Count | Should -Be 1000
+            @($script:Pl.InvErrors['PERS-WINLOGON']) -join ' ' | Should -Match '^HKLM\\K \[V\] lists more than 1,000 names'
+        }
+        It 'counts a name once, whatever its case' {
+            @(Split-PlWatchedList -Data @('a, B', 'b,A , c') -Separators ',') | Should -Be @('a', 'B', 'c')
+        }
+        It 'finds a network provider behind 70 others' {
+            Mock Get-PlRegValue { (@(1..70 | ForEach-Object { 'pad' + $_ }) + 'logincontroll') -join ',' } -ParameterFilter { $Path -like '*\NetworkProvider\Order' }
+            Mock Get-PlRegValue { '' } -ParameterFilter { $Path -notlike '*\NetworkProvider\Order' }
+            Mock Get-PlRegState { [pscustomobject]@{ Exists = $false; Type = ''; Data = $null } }
+            Mock Get-PlRegState { [pscustomobject]@{ Exists = $true; Type = 'String'; Data = 'C:\Windows\System32\NPPSpy.dll' } } -ParameterFilter { $Path -like '*\logincontroll\NetworkProvider' }
+            Mock Get-PlSignatureInfo { New-SigOf 'Unsigned' 'NotSigned' }
+            $items = @(Get-PlNetworkProviderItems)
+            @($items | ForEach-Object { $_.Name + '=' + $_.FindingText }) | Should -Be @('Network provider: logincontroll=PERS-ASEP')
+        }
+    }
+
+    Context 'A password in an answer file' {
+        It 'is found <Case>' -TestCases @(
+            @{ Case = 'in Value'; Xml = '<AutoLogon><Password><Value>UABhAHMA</Value><PlainText>false</PlainText></Password></AutoLogon>' }
+            @{ Case = 'in Value behind PlainText and a remark'; Xml = "<AdministratorPassword>`r`n <!-- x --> <PlainText>true</PlainText>`r`n <Value>P</Value></AdministratorPassword>" }
+            @{ Case = 'as the text of Password, for joining a domain'; Xml = "<Credentials><Domain>fabrikam.com</Domain>`r`n<Password> MyPassword</Password><Username>u</Username></Credentials>" }
+            @{ Case = 'in MachinePassword'; Xml = '<Identification><JoinDomain>f</JoinDomain><MachinePassword>ComputerPassword</MachinePassword></Identification>' }
+            @{ Case = 'with a prefix, an attribute and CDATA'; Xml = '<u:Password wcm:action="add"><u:Value xml:space="preserve"><![CDATA[p<w]]></u:Value></u:Password>' }
+            @{ Case = 'behind one that Setup took out'; Xml = '<Password>*SENSITIVE*DATA*DELETED*</Password><MachinePassword>x</MachinePassword>' }
+        ) {
+            param($Case, $Xml)
+            Test-PlAnswerFilePassword -Text $Xml | Should -BeTrue
+        }
+        It 'is not seen <Case>' -TestCases @(
+            @{ Case = 'where Setup took it out'; Xml = '<AutoLogon><Password>*SENSITIVE*DATA*DELETED*</Password><Username>a</Username></AutoLogon><Order><Value>1</Value></Order>' }
+            @{ Case = 'where Setup took it out of Value'; Xml = "<AdministratorPassword><Value> *SENSITIVE*DATA*DELETED* </Value></AdministratorPassword>" }
+            @{ Case = 'in empty elements'; Xml = "<Password/><Password></Password><Password>`r`n<Value></Value><PlainText>true</PlainText></Password><MachinePassword />" }
+            @{ Case = 'in names that only begin or end alike'; Xml = '<PasswordExpires>never</PasswordExpires><HidePassword>true</HidePassword>' }
+            @{ Case = 'where there is none'; Xml = '<unattend><component name="Microsoft-Windows-Shell-Setup"><AutoLogon><Enabled>false</Enabled></AutoLogon><X><Value>1</Value></X></component></unattend>' }
+        ) {
+            param($Case, $Xml)
+            Test-PlAnswerFilePassword -Text $Xml | Should -BeFalse
+        }
+        It 'is searched for in little time, also in a text built to take long' {
+            $sw = [System.Diagnostics.Stopwatch]::StartNew()
+            $before = [int]$script:Pl.RegexTimeouts
+            foreach ($t in @(('<Password><!--' * 40000), ('<Password>' + (' ' * 400000)), ('<Password>' + ('<PlainText>a</PlainText>' * 20000)))) { Test-PlAnswerFilePassword -Text $t | Should -BeFalse }
+            ($sw.Elapsed.TotalSeconds -lt 20) | Should -BeTrue
+        }
+    }
+
+    Context 'An accessibility program that is a copy of another one' {
+        It 'is known by its original name <Name>: <Want>' -TestCases @(
+            @{ Name = 'Cmd.Exe.MUI'; Want = $true }, @{ Name = 'PowerShell.EXE.MUI'; Want = $true }, @{ Name = 'Taskmgr.exe'; Want = $true }, @{ Name = 'EXPLORER.EXE.MUI'; Want = $true }
+            @{ Name = 'pwsh.exe'; Want = $true }, @{ Name = 'mmc.exe.mui'; Want = $true }, @{ Name = 'ftp.exe'; Want = $true }, @{ Name = 'wsl.exe'; Want = $true }, @{ Name = 'CONHOST.EXE.MUI'; Want = $true }
+            @{ Name = ''; Want = $false }, @{ Name = 'sethc.exe.mui'; Want = $false }, @{ Name = 'utilman2.exe.mui'; Want = $false }, @{ Name = 'osk.exe'; Want = $false }, @{ Name = 'SR.exe.mui'; Want = $false }
+            @{ Name = 'ATBroker.exe.mui'; Want = $false }, @{ Name = 'DisplaySwitch.exe.mui'; Want = $false }, @{ Name = 'notcmd.exe'; Want = $false }
+        ) {
+            param($Name, $Want)
+            Test-PlStarterName -OriginalName $Name | Should -Be $Want
+        }
+    }
+}
+
+Describe 'Policies and tools added from the research of 2026 (1.33.0)' {
+    BeforeAll { Initialize-PlState; $null = Get-PlRules }
+    It 'flags <Name> = <Value> under <Key> as <Want>' -TestCases @(
+        @{ Key = 'HKLM\SOFTWARE\Policies\Microsoft\Edge'; Name = 'ApplicationBoundEncryptionEnabled'; Value = 0; Want = 'Medium' }
+        @{ Key = 'HKLM\SOFTWARE\Policies\Google\Chrome'; Name = 'ApplicationBoundEncryptionEnabled'; Value = 0; Want = 'Medium' }
+        @{ Key = 'HKCU\Software\policies\google\chrome'; Name = 'applicationboundencryptionenabled'; Value = 0; Want = 'Medium' }
+        @{ Key = 'HKLM\SOFTWARE\Policies\Microsoft\Windows NT\Terminal Services\Client'; Name = 'RedirectionWarningDialogVersion'; Value = 1; Want = 'Medium' }
+        @{ Key = 'HKLM\SOFTWARE\Policies\Microsoft\Windows\Installer'; Name = 'SecureRepairPolicy'; Value = 2; Want = 'Low' }
+    ) {
+        param($Key, $Name, $Value, $Want)
+        $p = Test-PlPolicyWeak -Key $Key -Name $Name -Value $Value
+        $p | Should -Not -BeNullOrEmpty
+        [string]$p.sev | Should -Be $Want
+    }
+    It 'says nothing of <Name> = <Value> under <Key>' -TestCases @(
+        @{ Key = 'HKLM\SOFTWARE\Policies\Microsoft\Edge'; Name = 'ApplicationBoundEncryptionEnabled'; Value = 1 }
+        @{ Key = 'HKLM\SOFTWARE\Policies\Google\Chrome'; Name = 'ApplicationBoundEncryptionEnabled'; Value = 1 }
+        @{ Key = 'HKLM\SOFTWARE\Policies\Microsoft\Edge\Recommended'; Name = 'ApplicationBoundEncryptionEnabled'; Value = 0 }
+        @{ Key = 'HKLM\SOFTWARE\Policies\Microsoft\Windows NT\Terminal Services\Client'; Name = 'RedirectionWarningDialogVersion'; Value = 2 }
+        @{ Key = 'HKLM\SOFTWARE\Policies\Microsoft\Windows NT\Terminal Services'; Name = 'RedirectionWarningDialogVersion'; Value = 1 }
+        @{ Key = 'HKLM\SOFTWARE\Policies\Microsoft\Windows\Installer'; Name = 'SecureRepairPolicy'; Value = 1 }
+        @{ Key = 'HKLM\SOFTWARE\Policies\Microsoft\Windows\Installer'; Name = 'SecureRepairPolicy'; Value = 0 }
+        @{ Key = 'HKLM\SOFTWARE\Policies\Microsoft\Windows\Installer\SecureRepairAllowlist'; Name = '{A1B2C3D4-0000-0000-0000-000000000000}'; Value = 2 }
+    ) {
+        param($Key, $Name, $Value)
+        Test-PlPolicyWeak -Key $Key -Name $Name -Value $Value | Should -BeNullOrEmpty
+    }
+    It 'knows <Want> by <Text>' -TestCases @(
+        @{ Text = 'Velociraptor C:\Program Files\Velociraptor\Velociraptor.exe'; Want = 'Velociraptor' }
+        @{ Text = 'svc C:\Users\Public\velociraptor-v0.73.1-windows-amd64.exe'; Want = 'Velociraptor' }
+        @{ Text = 'sys C:\ProgramData\x\VELOCIRAPTOR_CLIENT.EXE'; Want = 'Velociraptor' }
+        @{ Text = 'NetBird C:\Program Files\NetBird\netbird.exe'; Want = 'NetBird' }
+        @{ Text = 'ui C:\Users\Public\netbird-ui.exe'; Want = 'NetBird' }
+        @{ Text = 'TPMProfiler C:\Users\Public\q\qemu-system-x86_64.exe'; Want = 'QEMU virtual machine' }
+        @{ Text = 'vm C:\Program Files\qemu\qemu-system-i386w.exe'; Want = 'QEMU virtual machine' }
+        @{ Text = 'vm C:\ProgramData\QEMU-SYSTEM-AARCH64.EXE'; Want = 'QEMU virtual machine' }
+    ) {
+        param($Text, $Want)
+        [string](Get-PlRmmMatch -Text $Text).name | Should -Be $Want
+    }
+    It 'does not take <Text> for one of them' -TestCases @(
+        @{ Text = 'WD VelociRaptor Firmware Update' }
+        @{ Text = 'QEMU Guest Agent C:\Program Files\Qemu-ga\qemu-ga.exe' }
+        @{ Text = 'QEMU guest agent VSS provider C:\Program Files\qemu-ga\qga-vss.dll' }
+        @{ Text = 'qemu-system-x86_64.exe C:\Users\a\AppData\Local\Android\Sdk\emulator\qemu\windows-x86_64\qemu-system-x86_64.exe' }
+        @{ Text = 'qemu-system-x86_64-headless.exe C:\Program Files (x86)\Android\android-sdk\emulator\qemu\windows-x86_64\qemu-system-x86_64-headless.exe' }
+        @{ Text = 'qemu-img C:\Program Files\qemu\qemu-img.exe' }
+        @{ Text = 'NetBirdhouse C:\Program Files\Aviary\internetbird.exe' }
+        @{ Text = 'Raptor Lake chipset C:\Windows\System32\drivers\iaLPSS2.sys' }
+    ) {
+        param($Text)
+        Get-PlRmmMatch -Text $Text | Should -BeNullOrEmpty
+    }
+}

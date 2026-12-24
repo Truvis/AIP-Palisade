@@ -58,6 +58,10 @@ U_DEFCFGCSP = 'https://learn.microsoft.com/en-us/windows/client-management/mdm/d
 U_MPPREF119 = 'https://learn.microsoft.com/en-us/powershell/module/defender/set-mppreference'
 U_RDSCSP = 'https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-remotedesktopservices'
 U_KB5066470 = 'https://support.microsoft.com/help/5066470'
+U_KB5135557 = 'https://support.microsoft.com/en-us/help/5135557'
+U_KB5130741 = 'https://support.microsoft.com/servicing/os/windows/docs/2026/10/hardening-changes-for-refs-volumes-on-removable-media'
+U_CADCSP = 'https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-admx-ctrlaltdel'
+U_REGEDITCSP = 'https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-admx-shellcommandpromptregedittools'
 U_CREDSSPCSP = 'https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-admx-credssp'
 U_KERBCSP = 'https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-kerberos'
 U_WSLPOL = 'https://learn.microsoft.com/en-us/windows/wsl/intune'
@@ -110,7 +114,7 @@ I('UPD-SUPPORT', 'Checks that this Windows release is still inside Microsoft\'s 
   'Read-only. Fixing it means a feature update to a newer release: a long restart, possible driver or app compatibility changes, and some settings that the upgrade resets.')
 I('UPD-RECENT', 'Checks that a cumulative (quality) update was installed recently.',
   'Read-only. Installing the pending update restarts the PC; on rare occasions an update changes a driver or app behavior, and Update history lets you uninstall the latest one.')
-I('UPD-POLICY', 'Removes policy values that switch off or postpone Windows Update (NoAutoUpdate, DisableWindowsUpdateAccess and similar).',
+I('UPD-POLICY', 'Removes policy values that switch off or postpone Windows Update (NoAutoUpdate, DisableWindowsUpdateAccess, AUOptions 1 and similar).',
   'Windows Update returns to its normal schedule, including automatic downloads and restarts outside active hours. On managed devices WSUS, Intune or Group Policy may set the values again at the next refresh.')
 I('UPD-PENDING', 'Detects servicing work that is waiting for a restart (updates, component store, pending file renames).',
   'Read-only. Until the PC restarts some fixes are not active, and further updates may refuse to install.')
@@ -118,8 +122,8 @@ I('UPD-WSUS', 'Checks that a WSUS update source is reached over HTTPS rather tha
   'Read-only. Switching the policy to HTTPS needs a WSUS certificate the PC trusts; otherwise updates stop arriving.')
 
 # ---- Defender Antivirus
-I('AV-PRIMARY', 'Confirms through Windows Security Center that an antivirus is registered, enabled and up to date.',
-  'Read-only. When a third-party antivirus is the active product, Defender runs in passive mode and several Defender checks report differently.')
+I('AV-PRIMARY', 'Confirms through Windows Security Center that an antivirus is registered, enabled and up to date, and that one of another maker has a signed program of its own.',
+  'Read-only. When another antivirus is the active product, Windows disables Defender, or runs it passive on a PC in Microsoft Defender for Endpoint or with Smart App Control on, and the Defender checks do not apply.')
 V('AV-DEFACTIVE', 'Reads which antivirus is on in Windows Security Center and the running mode Defender reports, and warns when Defender is not the active antivirus.',
   'Read-only. With another antivirus active, the Defender checks of Palisade are N/A, and this check says what does not run instead: attack surface reduction rules, network protection, controlled folder access, cloud-delivered protection and PUA protection.',
   'https://learn.microsoft.com/en-us/defender-endpoint/microsoft-defender-antivirus-compatibility', 'https://learn.microsoft.com/en-us/defender-endpoint/microsoft-defender-passive-mode')
@@ -162,9 +166,9 @@ I('AV-TAMPER', 'Reports whether Tamper Protection is on; it stops tools and malw
 I('AV-SIGAGE', 'Checks that Defender\'s security intelligence (definitions) is recent.',
   'Read-only. Updating downloads new definitions in the background and needs no restart.')
 I('AV-EXCL', 'Lists Defender exclusions, and those of attack surface reduction, controlled folder access, brute-force and remote encryption protection, that are broad (whole drives, user-writable folders, common file types) or look suspicious.',
-  'Read-only. Removing an exclusion a vendor asked for (databases, backup agents, build folders) can slow that workload or cause scan conflicts.')
+  'Read-only. Removing an exclusion a vendor asked for (databases, backup agents, build folders) can slow that workload or cause scan conflicts. When a policy hides the exclusions from administrators, the check cannot list them and warns.')
 I('AV-POLICYOFF', 'Removes policy values that switch Defender or its components off (DisableAntiSpyware, DisableRealtimeMonitoring and similar).',
-  'Defender protection comes back. If another antivirus is meant to be primary, Defender returns to passive mode by itself; on managed devices the policy may be applied again.')
+  'Defender protection comes back. If another antivirus is meant to be primary, Windows switches Defender off by itself; on managed devices the policy may be applied again.')
 I('AV-AMSIPROV', 'Checks that an AMSI provider, which lets antivirus scan scripts in memory, is registered with its DLL on disk.',
   'Read-only. A missing provider can point to tampering; the usual fix is reinstalling the security product. An unsigned provider is listed under PERS-EVASION.')
 I('AV-AMSIWSH', 'Removes the value that turns AMSI off for Windows Script Host (VBScript and JScript).',
@@ -442,7 +446,7 @@ I('PRIV-SUDO', 'Disables Sudo for Windows, or limits it to opening a new elevate
 # ---- script and code execution
 I('EXEC-PSV2', 'Removes the PowerShell 2.0 engine, which lacks AMSI and modern logging.',
   'Software that starts "powershell -Version 2" (some old installers and tools) fails; current PowerShell is unaffected.')
-I('EXEC-WSH', 'Disables Windows Script Host, so .vbs and .js files cannot run through wscript or cscript.',
+I('EXEC-WSH', 'Disables Windows Script Host, the 64-bit and the 32-bit one, so .vbs and .js files cannot run through wscript or cscript.',
   'Legacy logon scripts, some installers and vendor tools that use VBScript fail with a message that Windows Script Host access is disabled.')
 I('EXEC-SCRIPTASSOC', 'Makes script file types such as VBScript, JScript and HTA open in Notepad when double-clicked.',
   'Double-clicking these files no longer runs them; scripts started explicitly (wscript file.vbs, scheduled tasks) still work.')
@@ -537,6 +541,9 @@ I('PLAT-APPCONTROL', 'Reports App Control for Business (WDAC) and AppLocker poli
   'Informational. Enforced application control blocks everything the policy does not allow, so deploy in audit mode first.')
 I('PLAT-SBCERT', 'Checks that Secure Boot trusts Microsoft\'s 2023 certificates, which replace the 2011 ones that expired during 2026.',
   'Read-only. The update comes through Windows Update and firmware; some devices need a firmware update first, and boot media signed only with the old certificate may stop booting later.')
+V('PLAT-REFSREMOVABLE', 'Makes Windows refuse to mount ReFS volumes on USB disks and other external disks (RefsRemovableDeviceMountPolicy = 2).',
+  'An external disk formatted with ReFS can no longer be opened on this PC, so copy its data to a supported disk first. Disks with NTFS, exFAT or FAT work as before. Takes effect after a restart.',
+  U_KB5130741)
 V('PLAT-DMA', 'Sets Kernel DMA Protection to block all external devices whose drivers do not support DMA remapping.',
   'By default such Thunderbolt or USB4 devices start only after sign-in or unlock; with this setting they never start, so older docks, eGPUs and capture devices stop working until the vendor updates the driver.',
   U_DMA)
@@ -649,6 +656,49 @@ V('RA-RDPLOCKDISC', 'Disconnects a remote session signed in with a password when
 V('NET-NTLMV1SSO', 'Blocks single sign-on with credentials derived for NTLMv1 (BlockNtlmv1SSO = 1).',
   'Apps that sign in with NTLMv1 derived credentials, such as MS-CHAPv2 VPN and Wi-Fi connections on PCs without Credential Guard, ask for credentials or fail. From the October 2026 update this is the default when the value is not set.',
   U_KB5066470)
+V('NET-NTLMSIGN', 'Removes the value that stops Windows from offering message signing on its NTLM connections (ClientAllowUnsignedNtlm = 1).',
+  'Windows offers signing again, as it does by default since the update of November 10, 2026. Sign-in through a proxy, a single sign-on product or a device that sends incomplete NTLM messages can fail until its maker fixes it. No restart is needed.',
+  U_KB5135557)
+V('NET-NTLMSIGNSRV', 'Makes this PC refuse incoming NTLM sign-ins that are not signed (ServerRequireNtlmSign = 1).',
+  'Clients and devices that do not offer NTLM signing can no longer reach shares or other services of this PC that use NTLM. The events 4023 in the log Microsoft-Windows-NTLM/Operational show them beforehand. No restart is needed.',
+  U_KB5135557)
+U_RDPWARN = 'https://learn.microsoft.com/en-us/windows-server/remote/remote-desktop-services/remotepc/understanding-security-warnings'
+U_RDPFILEGP = 'https://learn.microsoft.com/en-us/windows-server/remote/remote-desktop-services/remotepc/manage-rdp-file-security-settings-with-group-policy'
+V('RA-RDPFILEWARN', 'Removes the value that brings back the old dialog for .rdp files (RedirectionWarningDialogVersion = 1).',
+  'Opening an .rdp file shows who made it, and drives, clipboard and other devices are shared only after the user ticks them. Files signed by a publisher this PC trusts are not held up.',
+  U_RDPWARN)
+V('RA-RDPUNSIGNED', 'Makes Remote Desktop Connection refuse .rdp files that are not signed by a publisher this PC trusts.',
+  'An unsigned file, also one the user saved, ends with the message that the publisher has been blocked. Typing the name of the PC into Remote Desktop Connection still works. Files you hand out have to be signed (rdpsign.exe).',
+  U_RDPFILEGP)
+V('PRIV-MSIREPAIR', 'Removes the value that takes away the administrator prompt for repairs of installed programs (DisableLUAInRepair = 1).',
+  'A program that repairs itself when a user starts it can show a prompt for administrator credentials, in the worst case at each start. Its maker or the exemption list of Microsoft solves that for the one program.',
+  'https://support.microsoft.com/help/5043080', 'https://support.microsoft.com/en-us/servicing/os/windows/docs/2025/08/unexpected-uac-prompts-when-running-msi-repair-operations-after-installing-the-august-2025-windows-s')
+V('NET-TDI', 'Removes a value that lets network transport drivers through that never registered with Windows.',
+  'Sockets of software with such an old driver stop working. Event 16003 of AFD in the System log names the driver, once per start of Windows.',
+  'https://support.microsoft.com/help/5106257')
+V('EXEC-REMOTEICON', 'Removes two policy values: one lets Explorer load icons from other PCs, the other lets dropped or pasted files be written outside the chosen folder.',
+  'Shortcuts and folders on servers that are neither in the intranet nor in the trusted zone show standard icons and names. Access to the files does not change.',
+  'https://support.microsoft.com/en-us/servicing/os/windows/docs/2026/06/custom-folder-icons-or-localized-folder-names-might-not-appear-after-installing-the-june-2026-window')
+V('PLAT-CLFS', 'Removes the policy value that stops Windows from checking common log files before it reads them.',
+  'A program that moves such a log file from one PC to another cannot open it until an administrator runs fsutil clfs authenticate. Opening large log files reads them once in full.',
+  'https://support.microsoft.com/help/5056852')
+V('EXEC-MSIXSS', 'Removes the policy value that lets app packages from the internet install without a SmartScreen check.',
+  'Installing a package from a web page sends its address to SmartScreen, which can warn or block. Packages from the Microsoft Store and from this PC are not affected.',
+  'https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-applicationmanagement')
+V('EXEC-BATCHLOCK', 'Keeps a batch file locked while the command prompt runs it.',
+  'A batch file that changes or deletes itself while it runs, as some installers and updaters do at their end, reports that the file is in use.',
+  'https://support.microsoft.com/help/5083631')
+V('NET-NTLMLOG', 'Removes the value that stops Windows from logging NTLM sign-ins in detail.',
+  'The log Microsoft-Windows-NTLM/Operational fills with one event for each NTLM sign-in. Nothing else changes.',
+  'https://support.microsoft.com/en-us/servicing/os/windows/2025/07/overview-of-ntlm-auditing-enhancements-in-windows-11-version-24h2-and-windows-server-2025')
+V('NET-IPPCERT', 'Makes Windows refuse IPP printers whose TLS certificate is unknown, expired, for another name or for another use.',
+  'Most network printers come with a certificate they signed themselves. Printing to them over IPPS fails until each has a certificate from an authority this PC trusts, issued for the name it is reached by.',
+  U_PRINTERSCSP)
+I('PLAT-WINRETRUST', 'Makes the Windows recovery environment ask for the BitLocker recovery key before it can open the Windows drive.',
+  'Startup Repair, Quick Machine Recovery, Reset this PC and a wipe started by a management service wait for the recovery key or fail. Without the key at hand, a PC that does not start cannot be repaired this way.')
+V('UPD-PAUSED', 'Looks for a pause of Windows Update, made in Settings or by policy.',
+  'Read-only. Resuming in Settings, Windows Update installs what was held back, which can need a restart.',
+  'https://learn.microsoft.com/en-us/windows/deployment/update/waas-configure-wufb')
 V('NET-IPPS', 'Allows only IPP printers that support IPPS (IPP over TLS) to be installed.',
   'Adding an IPP printer that does not support IPPS fails. The policy page says nothing about printers installed before. A related policy, Configure IPP TLS certificate policy, decides whether certificate errors of an IPPS printer are ignored, which they are by default.',
   U_PRINTERSCSP)
@@ -755,6 +805,9 @@ V('CRED-RESTRICTEDADMIN', 'Checks that this PC does not accept Restricted Admin 
   'https://learn.microsoft.com/en-us/windows/security/identity-protection/remote-credential-guard')
 I('CRED-LSADUMP', 'Looks for crash reporting and silent process exit settings that write a memory dump of lsass.exe.',
   'Read-only. Deleting these keys stops the dumps; dump files already written stay where they are until deleted.')
+V('PERS-USERTOOLS', 'Removes the policy values that keep the user from starting Task Manager and the registry editor (DisableTaskMgr, DisableRegistryTools).',
+  'Both programs start again for this user. On a kiosk or a school PC that is what whoever manages it wanted to prevent, so leave the values there. Where malware set them, look for the program that did it before you rely on this fix.',
+  U_CADCSP, U_REGEDITCSP)
 I('PERS-DRIFT', 'Compares each setting Palisade changed on this PC, as read back after the change, with its state now.',
   'Read-only. Applying a setting again that Group Policy or MDM manages lasts only until their next refresh; change it there instead.')
 I('PRIV-SECLOGON', 'Stops and disables the Secondary Logon service.',
@@ -961,10 +1014,13 @@ def _right(it, check):
     if priv in ('SeDenyNetworkLogonRight', 'SeDenyRemoteInteractiveLogonRight'):
         return None
     removed = [d for d in dflt if d.lower() not in {e.lower() for e in exp}]
+    since = data.get('since') or {}
     if removed and loss:
         eff = 'Read-only in Palisade. Compared with the Windows default, %s lose this right if it is applied by Group Policy, so %s.' % (', '.join(removed), loss)
     elif removed:
         eff = 'Read-only in Palisade. Compared with the Windows default, %s lose this right if it is applied by Group Policy; little software depends on that.' % ', '.join(removed)
+    elif since:
+        eff = 'Read-only in Palisade. This is the default assignment of current Windows 11, where %s holds the right too; older releases do not have that account and are not asked for it. It only matters if software or an admin granted the right to others.' % ', '.join(since)
     else:
         eff = 'Read-only in Palisade. This matches the Windows default assignment, so it only matters if software or an admin granted the right to others.'
     return {'does': what, 'effects': eff, 'effBasis': INFERENCE, 'effRefs': []}
@@ -979,11 +1035,11 @@ def msb_note(it, check, asr_by_guid):
     if it['Method'] == 'accesschk':
         priv = it['MethodArgument']
         if priv == 'SeDenyNetworkLogonRight':
-            return {'does': 'Denies network logon to local accounts ("Local account") and Guests.',
+            return {'does': 'Denies network logon to local accounts ("Local account").',
                     'effects': 'Read-only in Palisade. Applied by Group Policy, local accounts can no longer use file shares, WMI or other network access to this PC, which ends workgroup sharing and remote administration with local accounts.',
                     'effBasis': VERIFIED, 'effRefs': [U_LOCALACCT]}
         if priv == 'SeDenyRemoteInteractiveLogonRight':
-            return {'does': 'Denies Remote Desktop logon to local accounts ("Local account") and Guests.',
+            return {'does': 'Denies Remote Desktop logon to local accounts ("Local account").',
                     'effects': 'Read-only in Palisade. Applied by Group Policy, nobody can connect to this PC over Remote Desktop with a local account; use domain or Entra ID accounts.',
                     'effBasis': VERIFIED, 'effRefs': [U_LOCALACCT]}
         return _right(it, check)
@@ -1152,7 +1208,7 @@ MSB_SIMPLE = {
     'RequirePlatformSecurityFeatures': _s('Requires Secure Boot for virtualization-based security.', 'Nothing visible on modern PCs with Secure Boot on; without it, VBS features do not start.'),
     'ConfigureSystemGuardLaunch': _s('Turns on System Guard Secure Launch, which measures the boot with the CPU\'s dynamic root of trust.', 'Needs supported hardware and firmware; other PCs ignore it.'),
     'HVCIMATRequired': _s('Requires the UEFI Memory Attributes Table for memory integrity.', 'On older firmware without the table, memory integrity may not start.', VERIFIED, U_VBSCSP),
-    'DenyDeviceClassesRetroactive': _s('Blocks installing devices in the IEEE 1394 SBP-2 (FireWire storage) setup class and removes ones already installed.', 'FireWire storage devices stop working.'),
+    'DenyDeviceClassesRetroactive': _s('Makes a list of blocked device setup classes count for devices that are installed already.', 'Nothing by itself: the list, which the baseline fills with the IEEE 1394 SBP-2 class (FireWire storage), is a policy Palisade does not write. Where a list is set, devices of its classes stop working.'),
     'DriverLoadPolicy': _s('Lets Early Launch Antimalware load good, unknown and bad-but-critical boot drivers.', 'Nothing visible; only boot drivers that antimalware marks bad and not critical are skipped.'),
     'DisableWebPnPDownload': _s('Stops downloading print drivers over HTTP.', 'Adding printers that rely on HTTP driver download (Internet Printing) needs drivers installed another way.'),
     'NoWebServices': _s('Turns off internet downloads for the legacy web publishing and online ordering wizards.', 'Nothing visible for most users.'),

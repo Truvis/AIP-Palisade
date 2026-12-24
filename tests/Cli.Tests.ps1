@@ -312,6 +312,34 @@ Describe 'Command-line exit codes (runs the built script; read-only)' -Tag 'Wind
         $null = & $script:Exe -NoProfile -ExecutionPolicy Bypass -File $script:Script -ListToggles 2>&1
         $LASTEXITCODE | Should -Be 0
     }
+    It 'prints the rows of a list mode started with -File: <Mode> (1.34.0)' -ForEach @(@{ Mode = '-ListToggles'; Want = 'CRED-LSAPPL' }, @{ Mode = '-ListProfiles'; Want = 'gaming' }) {
+        $ErrorActionPreference = 'Continue'
+        $out = & $script:Exe -NoProfile -ExecutionPolicy Bypass -File $script:Script $Mode 2>&1
+        $LASTEXITCODE | Should -Be 0
+        (@($out | ForEach-Object { [string]$_ }) -join "`n") | Should -Match $Want
+    }
+    It 'previews with -WhatIf without a "What if" line of its own (1.34.0)' {
+        $ErrorActionPreference = 'Continue'
+        $out = & $script:Exe -NoProfile -ExecutionPolicy Bypass -File $script:Script -Check EXEC-WSH -WhatIf 2>&1
+        $LASTEXITCODE | Should -Be 0
+        (@($out | ForEach-Object { [string]$_ }) -join "`n") | Should -Not -Match 'What if:.*Alias'
+    }
+    It 'refuses before it scans: <Case> (1.34.0)' -ForEach @(
+        @{ Case = 'a journal export that its own report would replace'; Line = @('-ExportJournal', '{0}\x.html'); Want = 'an export is a change file' }
+        @{ Case = 'a snapshot over the one to compare with'; Line = @('-Snapshot', '{0}\s.json', '-CompareTo', '{0}\S.json'); Want = 'name the same file' }
+        @{ Case = 'a change file without a change'; Line = @('-Restore', '-JournalPath', '{0}\empty.jsonl', '-Batch', 'all'); Want = 'holds no change' }
+        @{ Case = 'a drive that is not there'; Line = @('-Snapshot', 'NoSuchDrive:\s.json'); Want = 'NoSuchDrive' }
+        @{ Case = 'a value without a name'; Line = @('CRED-LSAPPL'); Want = 'positional parameter' }
+    ) {
+        $ErrorActionPreference = 'Continue'
+        [System.IO.File]::WriteAllText((Join-Path $TestDrive 'empty.jsonl'), 'no change' + "`n")
+        $folder = (Get-Item -LiteralPath $TestDrive).FullName
+        $a = @($Line | ForEach-Object { $_.Replace('{0}', $folder) })
+        $out = & $script:Exe -NoProfile -ExecutionPolicy Bypass -File $script:Script @a 2>&1
+        $LASTEXITCODE | Should -Be 1
+        ((@($out | ForEach-Object { [string]$_ }) -join ' ') -replace '\s+', ' ') | Should -Match $Want
+        Test-Path -LiteralPath (Join-Path $TestDrive 'x.html') | Should -BeFalse
+    }
 }
 
 Describe 'R-46: profile mode precedence holds over settings that already pass' {
@@ -339,18 +367,23 @@ Describe 'R-46: profile mode precedence holds over settings that already pass' {
 Describe 'Performance changes keep behavior (1.3.1)' {
     BeforeAll { Initialize-PlState }
     It 'reads the journal tail from the end with the same answer as reading every line' {
-        $h1 = 'a' * 64; $h2 = 'b' * 64; $z = '0' * 64
+        # The hash of a line has to fit its text: a last line whose hash does not is one that was cut short.
+        $z = '0' * 64
+        $hash = { param($pad) Get-PlSha256Hex -Text ($z + '{"t":"' + $pad + '"}') }
         $line = { param($h, $pad) '{"hash":"' + $h + '","prev":"' + $z + '","entry":{"t":"' + $pad + '"}}' }
+        $h1 = & $hash ''; $h2 = & $hash 'b'; $long = 'x' * 50000; $h3 = & $hash $long
         $cases = @(
             @{ Text = ''; Want = $z }
             @{ Text = " `n`t`r`n"; Want = $z }
             @{ Text = (& $line $h1 ''); Want = $h1 }
             @{ Text = ([char]0xFEFF + (& $line $h1 '') + "`n"); Want = $h1 }
-            @{ Text = ((& $line $h1 '') + "`r`n" + (& $line $h2 '') + "`r`n`r`n  `n"); Want = $h2 }
-            @{ Text = ((& $line $h1 '') + "`n" + (& $line $h2 ('x' * 50000)) + "`n"); Want = $h2 }
+            @{ Text = ((& $line $h1 '') + "`r`n" + (& $line $h2 'b') + "`r`n`r`n  `n"); Want = $h2 }
+            @{ Text = ((& $line $h1 '') + "`n" + (& $line $h3 $long) + "`n"); Want = $h3 }
             @{ Text = ((& $line $h1 '') + "`n" + ' ' * 30000 + "`n"); Want = $h1 }
             @{ Text = ((& $line $h1 '') + "`n" + 'not a journal line'); Want = $null }
-            @{ Text = ('   ' + (& $line $h2 '') + "`n"); Want = $h2 }
+            @{ Text = ('   ' + (& $line $h2 'b') + "`n"); Want = $h2 }
+            @{ Text = ((& $line $h1 '') + "`n" + (& $line $h1 'b') + "`n"); Want = $null }
+            @{ Text = ((& $line $h1 '') + "`n" + (& $line $h2 'b').Substring(0, 150)); Want = $null }
         )
         $i = 0
         foreach ($c in $cases) {

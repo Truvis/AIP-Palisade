@@ -305,7 +305,7 @@ Describe 'Windows releases and their end of security updates' {
         @{ Build = 19045; Family = 'Pro'; EditionId = 'Professional'; Status = 'Fail'; Match = 'unsupported since 2025-10-14; not enrolled in ESU' }
         @{ Build = 19045; Family = 'Enterprise'; EditionId = 'ServerRdsh'; Status = 'Fail'; Match = 'unsupported since 2025-10-14; not enrolled in ESU' }
         @{ Build = 14393; Family = 'LTSC'; EditionId = 'EnterpriseS'; Status = 'Fail'; Match = 'unsupported since 2026-10-13; not enrolled in ESU' }
-        @{ Build = 14393; Family = 'LTSC'; EditionId = 'IoTEnterpriseS'; Status = 'Fail'; Match = 'unsupported since 2026-10-13$' }
+        @{ Build = 14393; Family = 'LTSC'; EditionId = 'IoTEnterpriseS'; Status = 'Fail'; Match = 'unsupported since 2026-10-13; not enrolled in ESU' }
         @{ Build = 10586; Family = 'Education'; EditionId = 'Education'; Status = 'Fail'; Match = 'unsupported since 2018-04-10$' }
         @{ Build = 18363; Family = 'Home'; EditionId = 'Core'; Status = 'Fail'; Match = 'Windows 10 1909.*unsupported since 2021-05-11' }
         @{ Build = 18363; Family = 'Enterprise'; EditionId = 'Enterprise'; Status = 'Fail'; Match = 'unsupported since 2022-05-10' }
@@ -361,6 +361,19 @@ Describe 'Windows releases and their end of security updates' {
         $r = Test-PlOsSupport -Check $null -Inventory $null
         $r.Status | Should -Be 'Pass'
         $r.Detail | Should -Match 'later than 14393\.9612'
+    }
+
+    It 'takes the end of an ESU year of LTSC from the columns of LTSC, and sells no ESU to IoT LTSC 2021 (1.34.0)' {
+        Mock Get-CimInstance { [pscustomobject]@{ Name = 'Windows(R), Client-ESU-Year2 add-on for Client'; LicenseStatus = 1 } } -ParameterFilter { $ClassName -eq 'SoftwareLicensingProduct' }
+        Set-TestOs -Build 14393 -Family 'LTSC' -EditionId 'IoTEnterpriseS' -Ubr 9700
+        $r = Test-PlOsSupport -Check $null -Inventory $null
+        $r.Status | Should -Be 'Pass'
+        $r.Current | Should -Match 'covered by Extended Security Updates until 2028-10-10'
+        Mock Get-Date { [datetime]'2032-02-01T10:00:00' }
+        Set-TestOs -Build 19044 -Family 'LTSC' -EditionId 'IoTEnterpriseS' -Ubr 6466
+        $r = Test-PlOsSupport -Check $null -Inventory $null
+        $r.Status | Should -Be 'Fail'
+        $r.Current | Should -Match 'unsupported since 2032-01-13$'
     }
 
     It 'says a build above the newest release is newer than it knows, and another unknown build is not a release' {
@@ -424,7 +437,7 @@ Describe 'The date of the last cumulative update' {
                 default { $Default }
             }
         }
-        Mock Get-HotFix { [pscustomobject]@{ HotFixID = 'KB5126256'; InstalledOn = [datetime]'2026-11-23'; Description = 'Update' } }
+        Mock Get-PlHotFixes { [pscustomobject]@{ HotFixID = 'KB5126256'; InstalledOn = [datetime]'2026-11-23'; Description = 'Update' } }
         $lcu = Get-PlLastCumulativeUpdate
         $lcu.Kb | Should -Be 'KB5071959'
         $lcu.Version | Should -Be '19041.6466'
@@ -438,7 +451,7 @@ Describe 'The date of the last cumulative update' {
     It 'falls back to the newest update of any kind when the store has no cumulative update' {
         Mock Get-Date { [datetime]'2026-12-03T10:00:00' }
         Mock Get-PlRegSubKeyNames { @() }
-        Mock Get-HotFix { [pscustomobject]@{ HotFixID = 'KB5000001'; InstalledOn = [datetime]'2026-11-20'; Description = 'Security Update' } }
+        Mock Get-PlHotFixes { [pscustomobject]@{ HotFixID = 'KB5000001'; InstalledOn = [datetime]'2026-11-20'; Description = 'Security Update' } }
         $r = Test-PlPatchRecency -Check $null -Inventory $null
         $r.Status | Should -Be 'Pass'
         $r.Current | Should -Match '^KB5000001 installed 2026-11-20'
@@ -492,8 +505,8 @@ Describe 'A check for a setting that only newer Windows has does not apply to ol
 
     It 'gives every setting of the first-build table a check that carries the condition' {
         # Since 1.24.0: RA-RDPLOCKDISC moved from 22621 to 22000 (the May 2024 update reached 21H2 too, KB5037770),
-        # and NET-WPRANK came on 26100.
-        $want = @{ 22000 = 2; 22621 = 27; 26100 = 27 }
+        # and NET-WPRANK came on 26100. 1.34.0 added four on 26100.
+        $want = @{ 22000 = 2; 22621 = 27; 26100 = 31 }
         foreach ($b in $want.Keys) {
             @((Get-PlCatalog).checks | Where-Object { [int](Get-PlField (Get-PlField $_ 'applies') 'minBuild' 0) -eq $b }).Count | Should -Be $want[$b] -Because ('build ' + $b)
         }

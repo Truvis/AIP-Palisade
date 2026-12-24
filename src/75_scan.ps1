@@ -62,6 +62,9 @@ function Invoke-PlScan {
         at its place in the catalog the first of them stopped the scan for most of that. The check of the installed
         updates, which Windows takes a second to list, waits with them. The results are in the order of the catalog
         either way.
+        InventoryErrors of the scan holds what of the inventory could not be read (1.33.0): the name of the
+        collector ($script:PlInvFeeds) and why, as one line of text. It is empty when all of it was read, and when
+        there was no inventory.
     .PARAMETER SkipInventory
         Skip the running and persistence inventory.
     .PARAMETER CheckIds
@@ -89,12 +92,12 @@ function Invoke-PlScan {
     $order += @($checks | Where-Object { [string](Get-PlField $_ 'stage' '') -eq 'Post' })
     $total = $order.Length
     $arr = New-Object object[] $total
-    # Where in that order the checks sit that wait for a list of dism.exe, or for the installed updates.
+    # Where in that order the checks sit that wait for a list of DISM, or for the installed updates.
     $late = (New-PlMap)
     for ($i = 0; $i -lt $total; $i++) { if ([string]$order[$i].eval -eq 'Test-PlPatchRecency') { $late[$i] = $true } }
     if (-not (Test-PlStopRequested) -and $script:Pl.IsAdmin) {
-        # One DISM list of each kind instead of one query per feature target, read by dism.exe while the first
-        # checks run (Start-PlDismPrefetch): the first check that reads a feature waits for what is left.
+        # One DISM list of each kind instead of one query per feature target, read by processes of their own while the
+        # first checks run (Start-PlDismPrefetch): the first check that reads a feature waits for what is left.
         $lists = (New-PlMap)
         for ($i = 0; $i -lt $total; $i++) {
             foreach ($t in @(Get-PlList $order[$i].targets)) {
@@ -118,6 +121,7 @@ function Invoke-PlScan {
     # returns nothing: a part of a scan is not a scan, and the window keeps the last whole one.
     $stopped = $false
     $inv = $null
+    $script:Pl.InvPartErrors = (New-PlMap)
     $some = $PSBoundParameters.ContainsKey('Collectors')
     $runInv = ($firstPost -lt $total)
     if ($some) { $runInv = (@($Collectors | Where-Object { $_ }).Count -gt 0) }
@@ -167,6 +171,7 @@ function Invoke-PlScan {
         IsAdmin   = $script:Pl.IsAdmin
         Results   = $arr
         Inventory = $inv
+        InventoryErrors = $script:Pl.InvPartErrors
         Score     = (Get-PlPostureScore -Results $arr)
     }
     $counts = Get-PlScanCounts -Results $arr
@@ -261,14 +266,15 @@ function Invoke-PlHeadless {
     if (-not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
     $base = Join-Path $dir ('Palisade-{0}-{1}' -f $env:COMPUTERNAME, (Get-Date -Format 'yyyyMMdd-HHmmss'))
     $written = @(Export-PlReport -Scan $scan -BasePath $base -Formats $Formats -Scope $Scope)
-    $c = Get-PlScanCounts -Results $scan.Results
+    $msb = (-not $Scope.Full -and @($Scope.Categories) -contains 'MSB')
+    $c = Get-PlScanCounts -Results $scan.Results -IncludeBaseline:$msb
     if (@($scan.Results).Count -eq 0) { Write-Host ('Palisade {0}: {1} inventory items read; no check is in this report.' -f $script:PlVersion, @($scan.Inventory | Where-Object { $null -ne $_ }).Count) }
     else { Write-Host ('Palisade {0}: score {1}; {2} fail, {3} warn, {4} pass, {5} need admin.' -f $script:PlVersion, $scan.Score, $c['Fail'], $c['Warn'], $c['Pass'], $c['NeedsAdmin']) }
     $bl = Get-PlReportBaseline -Full ([bool]$Scope.Full) -Results $scan.Results
     if ($null -ne $bl -and $null -ne $bl.Percent) { Write-Host ('{0}: {1}% ({2} of {3} evaluated settings compliant).' -f $bl.Name, $bl.Percent, $bl.Pass, $bl.Total) }
     if (-not $Scope.Full) { Write-Host ('The report holds ' + ($Scope.Label -replace '^Parts: ', '') + '.') }
     Write-Host ('Reports in {0}: {1}' -f $dir, (@($written | ForEach-Object { [System.IO.Path]::GetFileName($_) }) -join ', '))
-    $top = @($scan.Results | Where-Object { $_.Status -eq 'Fail' -and [string]$_.Category -ne 'MSB' } | Sort-Object -Property @{ Expression = 'SevRank'; Descending = $true } | Select-Object -First 15)
+    $top = @($scan.Results | Where-Object { $_.Status -eq 'Fail' -and ($msb -or [string]$_.Category -ne 'MSB') } | Sort-Object -Property @{ Expression = 'SevRank'; Descending = $true } | Select-Object -First 15)
     foreach ($r in $top) { Write-Host ('  [{0}] {1} {2}: {3}' -f $r.Severity, $r.Id, $r.Title, $r.Current) }
     return $scan
 }

@@ -25,6 +25,7 @@ $script:PlStylesStock = @'
     </Style>
     <Style x:Key="PlToolTip" TargetType="ToolTip"/>
     <Style x:Key="PlGridCheck" TargetType="CheckBox">
+      <Setter Property="AutomationProperties.Name" Value="{Binding Column.Header, RelativeSource={RelativeSource AncestorType=DataGridCell}}"/>
       <Setter Property="IsHitTestVisible" Value="False"/>
       <Setter Property="Focusable" Value="False"/>
       <Setter Property="HorizontalAlignment" Value="Center"/>
@@ -61,6 +62,7 @@ $script:PlStylesStock = @'
       <Setter Property="Padding" Value="12,6"/>
     </Style>
     <Style x:Key="PlMarkCell" TargetType="DataGridCell" BasedOn="{StaticResource {x:Type DataGridCell}}">
+      <Setter Property="AutomationProperties.Name" Value="{Binding Column.Header, RelativeSource={RelativeSource Self}}"/>
       <Setter Property="ToolTip" Value="{Binding Column.(ToolTipService.ToolTip), RelativeSource={RelativeSource Self}}"/>
       <Setter Property="ToolTipService.ShowDuration" Value="60000"/>
     </Style>
@@ -171,6 +173,7 @@ $script:PlStylesOwn = @'
       </Setter>
     </Style>
     <Style x:Key="PlGridCheck" TargetType="CheckBox">
+      <Setter Property="AutomationProperties.Name" Value="{Binding Column.Header, RelativeSource={RelativeSource AncestorType=DataGridCell}}"/>
       <Setter Property="IsHitTestVisible" Value="False"/>
       <Setter Property="Focusable" Value="False"/>
       <Setter Property="HorizontalAlignment" Value="Center"/>
@@ -380,6 +383,7 @@ $script:PlStylesOwn = @'
       </Style.Triggers>
     </Style>
     <Style x:Key="PlMarkCell" TargetType="DataGridCell" BasedOn="{StaticResource {x:Type DataGridCell}}">
+      <Setter Property="AutomationProperties.Name" Value="{Binding Column.Header, RelativeSource={RelativeSource Self}}"/>
       <Setter Property="ToolTip" Value="{Binding Column.(ToolTipService.ToolTip), RelativeSource={RelativeSource Self}}"/>
       <Setter Property="ToolTipService.ShowDuration" Value="60000"/>
     </Style>
@@ -1030,6 +1034,8 @@ function Test-PlMotion {
     try {
         if (-not [System.Windows.SystemParameters]::ClientAreaAnimation) { return $false }
         if ([System.Windows.SystemParameters]::IsRemoteSession) { return $false }
+        # Drawn in software (Initialize-PlWpf), whatever the tier says: every step of an animation costs processor time.
+        if ([System.Windows.Media.RenderOptions]::ProcessRenderMode -eq [System.Windows.Interop.RenderMode]::SoftwareOnly) { return $false }
         return (([int][System.Windows.Media.RenderCapability]::Tier -shr 16) -gt 0)
     }
     catch { return $false }

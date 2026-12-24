@@ -11433,6 +11433,255 @@
    ]
   },
   {
+   "label": "network provider: NPPSpy behind 70 names without a registration (1.33.0)",
+   "cls": "variation",
+   "src": "",
+   "admin": true,
+   "reg": [
+    {
+     "key": "HKLM\\SYSTEM\\CurrentControlSet\\Control\\NetworkProvider\\Order",
+     "values": [
+      [
+       "ProviderOrder",
+       "String",
+       "RDPNP,LanmanWorkstation,webclient,pad0,pad1,pad2,pad3,pad4,pad5,pad6,pad7,pad8,pad9,pad10,pad11,pad12,pad13,pad14,pad15,pad16,pad17,pad18,pad19,pad20,pad21,pad22,pad23,pad24,pad25,pad26,pad27,pad28,pad29,pad30,pad31,pad32,pad33,pad34,pad35,pad36,pad37,pad38,pad39,pad40,pad41,pad42,pad43,pad44,pad45,pad46,pad47,pad48,pad49,pad50,pad51,pad52,pad53,pad54,pad55,pad56,pad57,pad58,pad59,pad60,pad61,pad62,pad63,pad64,pad65,pad66,pad67,pad68,pad69,logincontroll"
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SYSTEM\\CurrentControlSet\\Control\\NetworkProvider\\HwOrder",
+     "values": [
+      [
+       "ProviderOrder",
+       "String",
+       "RDPNP,LanmanWorkstation,webclient"
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SYSTEM\\CurrentControlSet\\Services\\RDPNP\\NetworkProvider",
+     "values": [
+      [
+       "Name",
+       "String",
+       "Microsoft Terminal Services"
+      ],
+      [
+       "ProviderPath",
+       "ExpandString",
+       "%SystemRoot%\\System32\\drprov.dll"
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SYSTEM\\CurrentControlSet\\Services\\LanmanWorkstation\\NetworkProvider",
+     "values": [
+      [
+       "Name",
+       "String",
+       "Microsoft Windows Network"
+      ],
+      [
+       "ProviderPath",
+       "ExpandString",
+       "%SystemRoot%\\System32\\ntlanman.dll"
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SYSTEM\\CurrentControlSet\\Services\\webclient\\NetworkProvider",
+     "values": [
+      [
+       "Name",
+       "String",
+       "Web Client Network"
+      ],
+      [
+       "ProviderPath",
+       "ExpandString",
+       "%SystemRoot%\\System32\\davclnt.dll"
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SYSTEM\\CurrentControlSet\\Services\\logincontroll\\NetworkProvider",
+     "values": [
+      [
+       "ProviderPath",
+       "ExpandString",
+       "%SystemRoot%\\System32\\NPPSpy.dll"
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows\\Defrag",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows\\Defrag\\ScheduledDefrag",
+     "values": [
+      [
+       "Id",
+       "String",
+       "{2E1D1D5A-0001-4000-8000-000000000001}"
+      ],
+      [
+       "Index",
+       "DWord",
+       3
+      ],
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\GoogleUpdateTaskMachineCore",
+     "values": [
+      [
+       "Id",
+       "String",
+       "{2E1D1D5A-0002-4000-8000-000000000002}"
+      ],
+      [
+       "Index",
+       "DWord",
+       2
+      ],
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    }
+   ],
+   "sigs": {
+    "drprov.dll": [
+     "Windows",
+     "Microsoft Windows",
+     "Microsoft Corporation"
+    ],
+    "ntlanman.dll": [
+     "Windows",
+     "Microsoft Windows",
+     "Microsoft Corporation"
+    ],
+    "davclnt.dll": [
+     "Windows",
+     "Microsoft Windows",
+     "Microsoft Corporation"
+    ],
+    "nppspy.dll": [
+     "Unsigned",
+     "",
+     ""
+    ]
+   },
+   "tasks": [],
+   "errors": [],
+   "items": [
+    {
+     "Kind": "Persistence",
+     "Name": "Network provider: RDPNP",
+     "Location": "HKLM\\SYSTEM\\CurrentControlSet\\Services\\RDPNP\\NetworkProvider [ProviderPath]",
+     "Command": "%SystemRoot%\\System32\\drprov.dll",
+     "State": "",
+     "Score": 0,
+     "Severity": "Info",
+     "FindingText": "",
+     "ActionText": "",
+     "Origin": "Windows",
+     "PathClass": "System",
+     "NonDefault": false,
+     "Action": null
+    },
+    {
+     "Kind": "Persistence",
+     "Name": "Network provider: LanmanWorkstation",
+     "Location": "HKLM\\SYSTEM\\CurrentControlSet\\Services\\LanmanWorkstation\\NetworkProvider [ProviderPath]",
+     "Command": "%SystemRoot%\\System32\\ntlanman.dll",
+     "State": "",
+     "Score": 0,
+     "Severity": "Info",
+     "FindingText": "",
+     "ActionText": "",
+     "Origin": "Windows",
+     "PathClass": "System",
+     "NonDefault": false,
+     "Action": null
+    },
+    {
+     "Kind": "Persistence",
+     "Name": "Network provider: webclient",
+     "Location": "HKLM\\SYSTEM\\CurrentControlSet\\Services\\webclient\\NetworkProvider [ProviderPath]",
+     "Command": "%SystemRoot%\\System32\\davclnt.dll",
+     "State": "",
+     "Score": 0,
+     "Severity": "Info",
+     "FindingText": "",
+     "ActionText": "",
+     "Origin": "Windows",
+     "PathClass": "System",
+     "NonDefault": false,
+     "Action": null
+    },
+    {
+     "Kind": "Persistence",
+     "Name": "Network provider: logincontroll",
+     "Location": "HKLM\\SYSTEM\\CurrentControlSet\\Services\\logincontroll\\NetworkProvider [ProviderPath]",
+     "Command": "%SystemRoot%\\System32\\NPPSpy.dll",
+     "State": "",
+     "Score": 25,
+     "Severity": "High",
+     "FindingText": "PERS-ASEP",
+     "ActionText": "",
+     "Origin": "Unsigned",
+     "PathClass": "System",
+     "NonDefault": true,
+     "Action": null
+    }
+   ]
+  },
+  {
    "label": "network provider: signed, of virtual machine software",
    "cls": "review",
    "src": "",
@@ -20608,6 +20857,374 @@
    "items": []
   },
   {
+   "label": "security providers: a DLL behind 70 names that are not there (1.33.0)",
+   "cls": "variation",
+   "src": "T1547.005",
+   "admin": true,
+   "reg": [
+    {
+     "key": "HKLM\\SYSTEM\\CurrentControlSet\\Control\\SecurityProviders",
+     "values": [
+      [
+       "SecurityProviders",
+       "String",
+       "pad0.dll, pad1.dll, pad2.dll, pad3.dll, pad4.dll, pad5.dll, pad6.dll, pad7.dll, pad8.dll, pad9.dll, pad10.dll, pad11.dll, pad12.dll, pad13.dll, pad14.dll, pad15.dll, pad16.dll, pad17.dll, pad18.dll, pad19.dll, pad20.dll, pad21.dll, pad22.dll, pad23.dll, pad24.dll, pad25.dll, pad26.dll, pad27.dll, pad28.dll, pad29.dll, pad30.dll, pad31.dll, pad32.dll, pad33.dll, pad34.dll, pad35.dll, pad36.dll, pad37.dll, pad38.dll, pad39.dll, pad40.dll, pad41.dll, pad42.dll, pad43.dll, pad44.dll, pad45.dll, pad46.dll, pad47.dll, pad48.dll, pad49.dll, pad50.dll, pad51.dll, pad52.dll, pad53.dll, pad54.dll, pad55.dll, pad56.dll, pad57.dll, pad58.dll, pad59.dll, pad60.dll, pad61.dll, pad62.dll, pad63.dll, pad64.dll, pad65.dll, pad66.dll, pad67.dll, pad68.dll, pad69.dll, credssp.dll, evilssp.dll"
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows\\Defrag",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows\\Defrag\\ScheduledDefrag",
+     "values": [
+      [
+       "Id",
+       "String",
+       "{2E1D1D5A-0001-4000-8000-000000000001}"
+      ],
+      [
+       "Index",
+       "DWord",
+       3
+      ],
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\GoogleUpdateTaskMachineCore",
+     "values": [
+      [
+       "Id",
+       "String",
+       "{2E1D1D5A-0002-4000-8000-000000000002}"
+      ],
+      [
+       "Index",
+       "DWord",
+       2
+      ],
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    }
+   ],
+   "sigs": {
+    "credssp.dll": [
+     "Windows",
+     "Microsoft Windows",
+     "Microsoft Corporation"
+    ],
+    "evilssp.dll": [
+     "Unsigned",
+     "",
+     ""
+    ]
+   },
+   "tasks": [],
+   "errors": [],
+   "items": [
+    {
+     "Kind": "Persistence",
+     "Name": "Security provider: evilssp.dll",
+     "Location": "HKLM\\SYSTEM\\CurrentControlSet\\Control\\SecurityProviders [SecurityProviders]",
+     "Command": "evilssp.dll",
+     "State": "",
+     "Score": 25,
+     "Severity": "High",
+     "FindingText": "PERS-ASEP",
+     "ActionText": "",
+     "Origin": "Unsigned",
+     "PathClass": "System",
+     "NonDefault": true,
+     "Action": null
+    }
+   ]
+  },
+  {
+   "label": "security providers: more names than are read (1.33.0)",
+   "cls": "gap",
+   "src": "T1547.005",
+   "admin": true,
+   "reg": [
+    {
+     "key": "HKLM\\SYSTEM\\CurrentControlSet\\Control\\SecurityProviders",
+     "values": [
+      [
+       "SecurityProviders",
+       "String",
+       "pad0.dll, pad1.dll, pad2.dll, pad3.dll, pad4.dll, pad5.dll, pad6.dll, pad7.dll, pad8.dll, pad9.dll, pad10.dll, pad11.dll, pad12.dll, pad13.dll, pad14.dll, pad15.dll, pad16.dll, pad17.dll, pad18.dll, pad19.dll, pad20.dll, pad21.dll, pad22.dll, pad23.dll, pad24.dll, pad25.dll, pad26.dll, pad27.dll, pad28.dll, pad29.dll, pad30.dll, pad31.dll, pad32.dll, pad33.dll, pad34.dll, pad35.dll, pad36.dll, pad37.dll, pad38.dll, pad39.dll, pad40.dll, pad41.dll, pad42.dll, pad43.dll, pad44.dll, pad45.dll, pad46.dll, pad47.dll, pad48.dll, pad49.dll, pad50.dll, pad51.dll, pad52.dll, pad53.dll, pad54.dll, pad55.dll, pad56.dll, pad57.dll, pad58.dll, pad59.dll, pad60.dll, pad61.dll, pad62.dll, pad63.dll, pad64.dll, pad65.dll, pad66.dll, pad67.dll, pad68.dll, pad69.dll, pad70.dll, pad71.dll, pad72.dll, pad73.dll, pad74.dll, pad75.dll, pad76.dll, pad77.dll, pad78.dll, pad79.dll, pad80.dll, pad81.dll, pad82.dll, pad83.dll, pad84.dll, pad85.dll, pad86.dll, pad87.dll, pad88.dll, pad89.dll, pad90.dll, pad91.dll, pad92.dll, pad93.dll, pad94.dll, pad95.dll, pad96.dll, pad97.dll, pad98.dll, pad99.dll, pad100.dll, pad101.dll, pad102.dll, pad103.dll, pad104.dll, pad105.dll, pad106.dll, pad107.dll, pad108.dll, pad109.dll, pad110.dll, pad111.dll, pad112.dll, pad113.dll, pad114.dll, pad115.dll, pad116.dll, pad117.dll, pad118.dll, pad119.dll, pad120.dll, pad121.dll, pad122.dll, pad123.dll, pad124.dll, pad125.dll, pad126.dll, pad127.dll, pad128.dll, pad129.dll, pad130.dll, pad131.dll, pad132.dll, pad133.dll, pad134.dll, pad135.dll, pad136.dll, pad137.dll, pad138.dll, pad139.dll, pad140.dll, pad141.dll, pad142.dll, pad143.dll, pad144.dll, pad145.dll, pad146.dll, pad147.dll, pad148.dll, pad149.dll, pad150.dll, pad151.dll, pad152.dll, pad153.dll, pad154.dll, pad155.dll, pad156.dll, pad157.dll, pad158.dll, pad159.dll, pad160.dll, pad161.dll, pad162.dll, pad163.dll, pad164.dll, pad165.dll, pad166.dll, pad167.dll, pad168.dll, pad169.dll, pad170.dll, pad171.dll, pad172.dll, pad173.dll, pad174.dll, pad175.dll, pad176.dll, pad177.dll, pad178.dll, pad179.dll, pad180.dll, pad181.dll, pad182.dll, pad183.dll, pad184.dll, pad185.dll, pad186.dll, pad187.dll, pad188.dll, pad189.dll, pad190.dll, pad191.dll, pad192.dll, pad193.dll, pad194.dll, pad195.dll, pad196.dll, pad197.dll, pad198.dll, pad199.dll, pad200.dll, pad201.dll, pad202.dll, pad203.dll, pad204.dll, pad205.dll, pad206.dll, pad207.dll, pad208.dll, pad209.dll, pad210.dll, pad211.dll, pad212.dll, pad213.dll, pad214.dll, pad215.dll, pad216.dll, pad217.dll, pad218.dll, pad219.dll, pad220.dll, pad221.dll, pad222.dll, pad223.dll, pad224.dll, pad225.dll, pad226.dll, pad227.dll, pad228.dll, pad229.dll, pad230.dll, pad231.dll, pad232.dll, pad233.dll, pad234.dll, pad235.dll, pad236.dll, pad237.dll, pad238.dll, pad239.dll, pad240.dll, pad241.dll, pad242.dll, pad243.dll, pad244.dll, pad245.dll, pad246.dll, pad247.dll, pad248.dll, pad249.dll, pad250.dll, pad251.dll, pad252.dll, pad253.dll, pad254.dll, pad255.dll, pad256.dll, pad257.dll, pad258.dll, pad259.dll, pad260.dll, pad261.dll, pad262.dll, pad263.dll, pad264.dll, pad265.dll, pad266.dll, pad267.dll, pad268.dll, pad269.dll, pad270.dll, pad271.dll, pad272.dll, pad273.dll, pad274.dll, pad275.dll, pad276.dll, pad277.dll, pad278.dll, pad279.dll, pad280.dll, pad281.dll, pad282.dll, pad283.dll, pad284.dll, pad285.dll, pad286.dll, pad287.dll, pad288.dll, pad289.dll, pad290.dll, pad291.dll, pad292.dll, pad293.dll, pad294.dll, pad295.dll, pad296.dll, pad297.dll, pad298.dll, pad299.dll, pad300.dll, pad301.dll, pad302.dll, pad303.dll, pad304.dll, pad305.dll, pad306.dll, pad307.dll, pad308.dll, pad309.dll, pad310.dll, pad311.dll, pad312.dll, pad313.dll, pad314.dll, pad315.dll, pad316.dll, pad317.dll, pad318.dll, pad319.dll, pad320.dll, pad321.dll, pad322.dll, pad323.dll, pad324.dll, pad325.dll, pad326.dll, pad327.dll, pad328.dll, pad329.dll, pad330.dll, pad331.dll, pad332.dll, pad333.dll, pad334.dll, pad335.dll, pad336.dll, pad337.dll, pad338.dll, pad339.dll, pad340.dll, pad341.dll, pad342.dll, pad343.dll, pad344.dll, pad345.dll, pad346.dll, pad347.dll, pad348.dll, pad349.dll, pad350.dll, pad351.dll, pad352.dll, pad353.dll, pad354.dll, pad355.dll, pad356.dll, pad357.dll, pad358.dll, pad359.dll, pad360.dll, pad361.dll, pad362.dll, pad363.dll, pad364.dll, pad365.dll, pad366.dll, pad367.dll, pad368.dll, pad369.dll, pad370.dll, pad371.dll, pad372.dll, pad373.dll, pad374.dll, pad375.dll, pad376.dll, pad377.dll, pad378.dll, pad379.dll, pad380.dll, pad381.dll, pad382.dll, pad383.dll, pad384.dll, pad385.dll, pad386.dll, pad387.dll, pad388.dll, pad389.dll, pad390.dll, pad391.dll, pad392.dll, pad393.dll, pad394.dll, pad395.dll, pad396.dll, pad397.dll, pad398.dll, pad399.dll, pad400.dll, pad401.dll, pad402.dll, pad403.dll, pad404.dll, pad405.dll, pad406.dll, pad407.dll, pad408.dll, pad409.dll, pad410.dll, pad411.dll, pad412.dll, pad413.dll, pad414.dll, pad415.dll, pad416.dll, pad417.dll, pad418.dll, pad419.dll, pad420.dll, pad421.dll, pad422.dll, pad423.dll, pad424.dll, pad425.dll, pad426.dll, pad427.dll, pad428.dll, pad429.dll, pad430.dll, pad431.dll, pad432.dll, pad433.dll, pad434.dll, pad435.dll, pad436.dll, pad437.dll, pad438.dll, pad439.dll, pad440.dll, pad441.dll, pad442.dll, pad443.dll, pad444.dll, pad445.dll, pad446.dll, pad447.dll, pad448.dll, pad449.dll, pad450.dll, pad451.dll, pad452.dll, pad453.dll, pad454.dll, pad455.dll, pad456.dll, pad457.dll, pad458.dll, pad459.dll, pad460.dll, pad461.dll, pad462.dll, pad463.dll, pad464.dll, pad465.dll, pad466.dll, pad467.dll, pad468.dll, pad469.dll, pad470.dll, pad471.dll, pad472.dll, pad473.dll, pad474.dll, pad475.dll, pad476.dll, pad477.dll, pad478.dll, pad479.dll, pad480.dll, pad481.dll, pad482.dll, pad483.dll, pad484.dll, pad485.dll, pad486.dll, pad487.dll, pad488.dll, pad489.dll, pad490.dll, pad491.dll, pad492.dll, pad493.dll, pad494.dll, pad495.dll, pad496.dll, pad497.dll, pad498.dll, pad499.dll, pad500.dll, pad501.dll, pad502.dll, pad503.dll, pad504.dll, pad505.dll, pad506.dll, pad507.dll, pad508.dll, pad509.dll, pad510.dll, pad511.dll, pad512.dll, pad513.dll, pad514.dll, pad515.dll, pad516.dll, pad517.dll, pad518.dll, pad519.dll, pad520.dll, pad521.dll, pad522.dll, pad523.dll, pad524.dll, pad525.dll, pad526.dll, pad527.dll, pad528.dll, pad529.dll, pad530.dll, pad531.dll, pad532.dll, pad533.dll, pad534.dll, pad535.dll, pad536.dll, pad537.dll, pad538.dll, pad539.dll, pad540.dll, pad541.dll, pad542.dll, pad543.dll, pad544.dll, pad545.dll, pad546.dll, pad547.dll, pad548.dll, pad549.dll, pad550.dll, pad551.dll, pad552.dll, pad553.dll, pad554.dll, pad555.dll, pad556.dll, pad557.dll, pad558.dll, pad559.dll, pad560.dll, pad561.dll, pad562.dll, pad563.dll, pad564.dll, pad565.dll, pad566.dll, pad567.dll, pad568.dll, pad569.dll, pad570.dll, pad571.dll, pad572.dll, pad573.dll, pad574.dll, pad575.dll, pad576.dll, pad577.dll, pad578.dll, pad579.dll, pad580.dll, pad581.dll, pad582.dll, pad583.dll, pad584.dll, pad585.dll, pad586.dll, pad587.dll, pad588.dll, pad589.dll, pad590.dll, pad591.dll, pad592.dll, pad593.dll, pad594.dll, pad595.dll, pad596.dll, pad597.dll, pad598.dll, pad599.dll, pad600.dll, pad601.dll, pad602.dll, pad603.dll, pad604.dll, pad605.dll, pad606.dll, pad607.dll, pad608.dll, pad609.dll, pad610.dll, pad611.dll, pad612.dll, pad613.dll, pad614.dll, pad615.dll, pad616.dll, pad617.dll, pad618.dll, pad619.dll, pad620.dll, pad621.dll, pad622.dll, pad623.dll, pad624.dll, pad625.dll, pad626.dll, pad627.dll, pad628.dll, pad629.dll, pad630.dll, pad631.dll, pad632.dll, pad633.dll, pad634.dll, pad635.dll, pad636.dll, pad637.dll, pad638.dll, pad639.dll, pad640.dll, pad641.dll, pad642.dll, pad643.dll, pad644.dll, pad645.dll, pad646.dll, pad647.dll, pad648.dll, pad649.dll, pad650.dll, pad651.dll, pad652.dll, pad653.dll, pad654.dll, pad655.dll, pad656.dll, pad657.dll, pad658.dll, pad659.dll, pad660.dll, pad661.dll, pad662.dll, pad663.dll, pad664.dll, pad665.dll, pad666.dll, pad667.dll, pad668.dll, pad669.dll, pad670.dll, pad671.dll, pad672.dll, pad673.dll, pad674.dll, pad675.dll, pad676.dll, pad677.dll, pad678.dll, pad679.dll, pad680.dll, pad681.dll, pad682.dll, pad683.dll, pad684.dll, pad685.dll, pad686.dll, pad687.dll, pad688.dll, pad689.dll, pad690.dll, pad691.dll, pad692.dll, pad693.dll, pad694.dll, pad695.dll, pad696.dll, pad697.dll, pad698.dll, pad699.dll, pad700.dll, pad701.dll, pad702.dll, pad703.dll, pad704.dll, pad705.dll, pad706.dll, pad707.dll, pad708.dll, pad709.dll, pad710.dll, pad711.dll, pad712.dll, pad713.dll, pad714.dll, pad715.dll, pad716.dll, pad717.dll, pad718.dll, pad719.dll, pad720.dll, pad721.dll, pad722.dll, pad723.dll, pad724.dll, pad725.dll, pad726.dll, pad727.dll, pad728.dll, pad729.dll, pad730.dll, pad731.dll, pad732.dll, pad733.dll, pad734.dll, pad735.dll, pad736.dll, pad737.dll, pad738.dll, pad739.dll, pad740.dll, pad741.dll, pad742.dll, pad743.dll, pad744.dll, pad745.dll, pad746.dll, pad747.dll, pad748.dll, pad749.dll, pad750.dll, pad751.dll, pad752.dll, pad753.dll, pad754.dll, pad755.dll, pad756.dll, pad757.dll, pad758.dll, pad759.dll, pad760.dll, pad761.dll, pad762.dll, pad763.dll, pad764.dll, pad765.dll, pad766.dll, pad767.dll, pad768.dll, pad769.dll, pad770.dll, pad771.dll, pad772.dll, pad773.dll, pad774.dll, pad775.dll, pad776.dll, pad777.dll, pad778.dll, pad779.dll, pad780.dll, pad781.dll, pad782.dll, pad783.dll, pad784.dll, pad785.dll, pad786.dll, pad787.dll, pad788.dll, pad789.dll, pad790.dll, pad791.dll, pad792.dll, pad793.dll, pad794.dll, pad795.dll, pad796.dll, pad797.dll, pad798.dll, pad799.dll, pad800.dll, pad801.dll, pad802.dll, pad803.dll, pad804.dll, pad805.dll, pad806.dll, pad807.dll, pad808.dll, pad809.dll, pad810.dll, pad811.dll, pad812.dll, pad813.dll, pad814.dll, pad815.dll, pad816.dll, pad817.dll, pad818.dll, pad819.dll, pad820.dll, pad821.dll, pad822.dll, pad823.dll, pad824.dll, pad825.dll, pad826.dll, pad827.dll, pad828.dll, pad829.dll, pad830.dll, pad831.dll, pad832.dll, pad833.dll, pad834.dll, pad835.dll, pad836.dll, pad837.dll, pad838.dll, pad839.dll, pad840.dll, pad841.dll, pad842.dll, pad843.dll, pad844.dll, pad845.dll, pad846.dll, pad847.dll, pad848.dll, pad849.dll, pad850.dll, pad851.dll, pad852.dll, pad853.dll, pad854.dll, pad855.dll, pad856.dll, pad857.dll, pad858.dll, pad859.dll, pad860.dll, pad861.dll, pad862.dll, pad863.dll, pad864.dll, pad865.dll, pad866.dll, pad867.dll, pad868.dll, pad869.dll, pad870.dll, pad871.dll, pad872.dll, pad873.dll, pad874.dll, pad875.dll, pad876.dll, pad877.dll, pad878.dll, pad879.dll, pad880.dll, pad881.dll, pad882.dll, pad883.dll, pad884.dll, pad885.dll, pad886.dll, pad887.dll, pad888.dll, pad889.dll, pad890.dll, pad891.dll, pad892.dll, pad893.dll, pad894.dll, pad895.dll, pad896.dll, pad897.dll, pad898.dll, pad899.dll, pad900.dll, pad901.dll, pad902.dll, pad903.dll, pad904.dll, pad905.dll, pad906.dll, pad907.dll, pad908.dll, pad909.dll, pad910.dll, pad911.dll, pad912.dll, pad913.dll, pad914.dll, pad915.dll, pad916.dll, pad917.dll, pad918.dll, pad919.dll, pad920.dll, pad921.dll, pad922.dll, pad923.dll, pad924.dll, pad925.dll, pad926.dll, pad927.dll, pad928.dll, pad929.dll, pad930.dll, pad931.dll, pad932.dll, pad933.dll, pad934.dll, pad935.dll, pad936.dll, pad937.dll, pad938.dll, pad939.dll, pad940.dll, pad941.dll, pad942.dll, pad943.dll, pad944.dll, pad945.dll, pad946.dll, pad947.dll, pad948.dll, pad949.dll, pad950.dll, pad951.dll, pad952.dll, pad953.dll, pad954.dll, pad955.dll, pad956.dll, pad957.dll, pad958.dll, pad959.dll, pad960.dll, pad961.dll, pad962.dll, pad963.dll, pad964.dll, pad965.dll, pad966.dll, pad967.dll, pad968.dll, pad969.dll, pad970.dll, pad971.dll, pad972.dll, pad973.dll, pad974.dll, pad975.dll, pad976.dll, pad977.dll, pad978.dll, pad979.dll, pad980.dll, pad981.dll, pad982.dll, pad983.dll, pad984.dll, pad985.dll, pad986.dll, pad987.dll, pad988.dll, pad989.dll, pad990.dll, pad991.dll, pad992.dll, pad993.dll, pad994.dll, pad995.dll, pad996.dll, pad997.dll, pad998.dll, pad999.dll, pad1000.dll, evilssp.dll"
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows\\Defrag",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows\\Defrag\\ScheduledDefrag",
+     "values": [
+      [
+       "Id",
+       "String",
+       "{2E1D1D5A-0001-4000-8000-000000000001}"
+      ],
+      [
+       "Index",
+       "DWord",
+       3
+      ],
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\GoogleUpdateTaskMachineCore",
+     "values": [
+      [
+       "Id",
+       "String",
+       "{2E1D1D5A-0002-4000-8000-000000000002}"
+      ],
+      [
+       "Index",
+       "DWord",
+       2
+      ],
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    }
+   ],
+   "sigs": {
+    "evilssp.dll": [
+     "Unsigned",
+     "",
+     ""
+    ]
+   },
+   "tasks": [],
+   "errors": [
+    "PERS-ASEP"
+   ],
+   "items": []
+  },
+  {
+   "label": "security providers: a DLL in front of a NUL, which regedit shows with the stock one (1.33.0)",
+   "cls": "variation",
+   "src": "T1547.005",
+   "admin": true,
+   "reg": [
+    {
+     "key": "HKLM\\SYSTEM\\CurrentControlSet\\Control\\SecurityProviders",
+     "values": [
+      [
+       "SecurityProviders",
+       "String",
+       "evilssp.dll\u0000, credssp.dll"
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows\\Defrag",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows\\Defrag\\ScheduledDefrag",
+     "values": [
+      [
+       "Id",
+       "String",
+       "{2E1D1D5A-0001-4000-8000-000000000001}"
+      ],
+      [
+       "Index",
+       "DWord",
+       3
+      ],
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\GoogleUpdateTaskMachineCore",
+     "values": [
+      [
+       "Id",
+       "String",
+       "{2E1D1D5A-0002-4000-8000-000000000002}"
+      ],
+      [
+       "Index",
+       "DWord",
+       2
+      ],
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    }
+   ],
+   "sigs": {
+    "credssp.dll": [
+     "Windows",
+     "Microsoft Windows",
+     "Microsoft Corporation"
+    ],
+    "evilssp.dll": [
+     "Unsigned",
+     "",
+     ""
+    ]
+   },
+   "tasks": [],
+   "errors": [],
+   "items": [
+    {
+     "Kind": "Persistence",
+     "Name": "Security provider: evilssp.dll",
+     "Location": "HKLM\\SYSTEM\\CurrentControlSet\\Control\\SecurityProviders [SecurityProviders]",
+     "Command": "evilssp.dll",
+     "State": "",
+     "Score": 25,
+     "Severity": "High",
+     "FindingText": "PERS-ASEP",
+     "ActionText": "",
+     "Origin": "Unsigned",
+     "PathClass": "System",
+     "NonDefault": true,
+     "Action": null
+    }
+   ]
+  },
+  {
    "label": "security providers: a DLL added after the stock one",
    "cls": "positive",
    "src": "Autoruns LSA Providers; Sigma asep currentcontrolset",
@@ -29608,6 +30225,930 @@
    ]
   },
   {
+   "label": "Office add-in written in .NET: an assembly .NET downloads",
+   "cls": "variation",
+   "src": "",
+   "admin": true,
+   "reg": [
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Office\\Excel\\Addins\\Net.Connect",
+     "values": [
+      [
+       "LoadBehavior",
+       "DWord",
+       3
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Classes\\Net.Connect\\CLSID",
+     "values": [
+      [
+       "",
+       "String",
+       "{11111111-2222-3333-4444-555555555502}"
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Classes\\CLSID\\{11111111-2222-3333-4444-555555555502}\\InprocServer32",
+     "values": [
+      [
+       "",
+       "String",
+       "mscoree.dll"
+      ],
+      [
+       "CodeBase",
+       "String",
+       "http://203.0.113.7/addin.dll"
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows\\Defrag",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows\\Defrag\\ScheduledDefrag",
+     "values": [
+      [
+       "Id",
+       "String",
+       "{2E1D1D5A-0001-4000-8000-000000000001}"
+      ],
+      [
+       "Index",
+       "DWord",
+       3
+      ],
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\GoogleUpdateTaskMachineCore",
+     "values": [
+      [
+       "Id",
+       "String",
+       "{2E1D1D5A-0002-4000-8000-000000000002}"
+      ],
+      [
+       "Index",
+       "DWord",
+       2
+      ],
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    }
+   ],
+   "sigs": {
+    "mscoree.dll": [
+     "Windows",
+     "Microsoft Windows",
+     "Microsoft Corporation"
+    ]
+   },
+   "tasks": [],
+   "errors": [],
+   "items": [
+    {
+     "Kind": "Persistence",
+     "Name": "Office add-in: Net.Connect",
+     "Location": "HKLM\\SOFTWARE\\Microsoft\\Office\\Excel\\Addins\\Net.Connect [(default)]",
+     "Command": "Net.Connect",
+     "State": "",
+     "Score": 30,
+     "Severity": "Medium",
+     "FindingText": "PERS-ASEP",
+     "ActionText": "",
+     "Origin": "Unknown",
+     "PathClass": "Unknown",
+     "NonDefault": true,
+     "Action": null
+    }
+   ]
+  },
+  {
+   "label": "Office add-in written in .NET: an assembly on a share",
+   "cls": "variation",
+   "src": "",
+   "admin": true,
+   "reg": [
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Office\\Excel\\Addins\\Net.Connect",
+     "values": [
+      [
+       "LoadBehavior",
+       "DWord",
+       3
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Classes\\Net.Connect\\CLSID",
+     "values": [
+      [
+       "",
+       "String",
+       "{11111111-2222-3333-4444-555555555502}"
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Classes\\CLSID\\{11111111-2222-3333-4444-555555555502}\\InprocServer32",
+     "values": [
+      [
+       "",
+       "String",
+       "mscoree.dll"
+      ],
+      [
+       "CodeBase",
+       "String",
+       "file://203.0.113.7/pub/addin.dll"
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows\\Defrag",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows\\Defrag\\ScheduledDefrag",
+     "values": [
+      [
+       "Id",
+       "String",
+       "{2E1D1D5A-0001-4000-8000-000000000001}"
+      ],
+      [
+       "Index",
+       "DWord",
+       3
+      ],
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\GoogleUpdateTaskMachineCore",
+     "values": [
+      [
+       "Id",
+       "String",
+       "{2E1D1D5A-0002-4000-8000-000000000002}"
+      ],
+      [
+       "Index",
+       "DWord",
+       2
+      ],
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    }
+   ],
+   "sigs": {
+    "mscoree.dll": [
+     "Windows",
+     "Microsoft Windows",
+     "Microsoft Corporation"
+    ]
+   },
+   "tasks": [],
+   "errors": [],
+   "items": [
+    {
+     "Kind": "Persistence",
+     "Name": "Office add-in: Net.Connect",
+     "Location": "HKLM\\SOFTWARE\\Microsoft\\Office\\Excel\\Addins\\Net.Connect [(default)]",
+     "Command": "Net.Connect",
+     "State": "",
+     "Score": 30,
+     "Severity": "Medium",
+     "FindingText": "PERS-ASEP",
+     "ActionText": "",
+     "Origin": "Unknown",
+     "PathClass": "Network",
+     "NonDefault": true,
+     "Action": null
+    }
+   ]
+  },
+  {
+   "label": "Office add-in written in .NET: a signed assembly in a folder with a space",
+   "cls": "negative",
+   "src": "",
+   "admin": true,
+   "reg": [
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Office\\Excel\\Addins\\Net.Connect",
+     "values": [
+      [
+       "LoadBehavior",
+       "DWord",
+       3
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Classes\\Net.Connect\\CLSID",
+     "values": [
+      [
+       "",
+       "String",
+       "{11111111-2222-3333-4444-555555555502}"
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Classes\\CLSID\\{11111111-2222-3333-4444-555555555502}\\InprocServer32",
+     "values": [
+      [
+       "",
+       "String",
+       "mscoree.dll"
+      ],
+      [
+       "CodeBase",
+       "String",
+       "file:///C:/Program%20Files/Vendor/addin.dll"
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows\\Defrag",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows\\Defrag\\ScheduledDefrag",
+     "values": [
+      [
+       "Id",
+       "String",
+       "{2E1D1D5A-0001-4000-8000-000000000001}"
+      ],
+      [
+       "Index",
+       "DWord",
+       3
+      ],
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\GoogleUpdateTaskMachineCore",
+     "values": [
+      [
+       "Id",
+       "String",
+       "{2E1D1D5A-0002-4000-8000-000000000002}"
+      ],
+      [
+       "Index",
+       "DWord",
+       2
+      ],
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    }
+   ],
+   "sigs": {
+    "addin.dll": [
+     "ThirdParty",
+     "Vendor GmbH",
+     "Vendor GmbH"
+    ],
+    "mscoree.dll": [
+     "Windows",
+     "Microsoft Windows",
+     "Microsoft Corporation"
+    ]
+   },
+   "tasks": [],
+   "errors": [],
+   "items": [
+    {
+     "Kind": "Persistence",
+     "Name": "Office add-in: Net.Connect",
+     "Location": "HKLM\\SOFTWARE\\Microsoft\\Office\\Excel\\Addins\\Net.Connect [(default)]",
+     "Command": "Net.Connect",
+     "State": "",
+     "Score": 0,
+     "Severity": "Info",
+     "FindingText": "",
+     "ActionText": "",
+     "Origin": "ThirdParty",
+     "PathClass": "ProgramFiles",
+     "NonDefault": true,
+     "Action": null
+    }
+   ]
+  },
+  {
+   "label": "Office add-in for every user: a harmless class of one user in front of it",
+   "cls": "variation",
+   "src": "",
+   "admin": true,
+   "reg": [
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Office\\Outlook\\Addins\\Upd.Connect",
+     "values": [
+      [
+       "LoadBehavior",
+       "DWord",
+       3
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Classes\\Upd.Connect\\CLSID",
+     "values": [
+      [
+       "",
+       "String",
+       "{11111111-2222-3333-4444-555555555501}"
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Classes\\CLSID\\{11111111-2222-3333-4444-555555555501}\\InprocServer32",
+     "values": [
+      [
+       "",
+       "String",
+       "C:\\ProgramData\\x\\addin.dll"
+      ]
+     ]
+    },
+    {
+     "key": "HKCU\\Software\\Classes\\CLSID\\{11111111-2222-3333-4444-555555555501}\\InprocServer32",
+     "values": [
+      [
+       "",
+       "String",
+       "C:\\Windows\\System32\\shell32.dll"
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows\\Defrag",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows\\Defrag\\ScheduledDefrag",
+     "values": [
+      [
+       "Id",
+       "String",
+       "{2E1D1D5A-0001-4000-8000-000000000001}"
+      ],
+      [
+       "Index",
+       "DWord",
+       3
+      ],
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\GoogleUpdateTaskMachineCore",
+     "values": [
+      [
+       "Id",
+       "String",
+       "{2E1D1D5A-0002-4000-8000-000000000002}"
+      ],
+      [
+       "Index",
+       "DWord",
+       2
+      ],
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    }
+   ],
+   "sigs": {
+    "addin.dll": [
+     "Unsigned",
+     "",
+     ""
+    ],
+    "shell32.dll": [
+     "Windows",
+     "Microsoft Windows",
+     "Microsoft Corporation"
+    ]
+   },
+   "tasks": [],
+   "errors": [],
+   "items": [
+    {
+     "Kind": "Persistence",
+     "Name": "Office add-in: Upd.Connect",
+     "Location": "HKLM\\SOFTWARE\\Microsoft\\Office\\Outlook\\Addins\\Upd.Connect [(default)]",
+     "Command": "Upd.Connect",
+     "State": "",
+     "Score": 35,
+     "Severity": "High",
+     "FindingText": "PERS-ASEP",
+     "ActionText": "",
+     "Origin": "Unsigned",
+     "PathClass": "ProgramData",
+     "NonDefault": true,
+     "Action": null
+    }
+   ]
+  },
+  {
+   "label": "Office add-in for every user: its name leads one user to another class",
+   "cls": "variation",
+   "src": "",
+   "admin": true,
+   "reg": [
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Office\\Outlook\\Addins\\Good.Connect",
+     "values": [
+      [
+       "LoadBehavior",
+       "DWord",
+       3
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Classes\\Good.Connect\\CLSID",
+     "values": [
+      [
+       "",
+       "String",
+       "{11111111-2222-3333-4444-555555555503}"
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Classes\\CLSID\\{11111111-2222-3333-4444-555555555503}\\InprocServer32",
+     "values": [
+      [
+       "",
+       "String",
+       "C:\\Program Files\\Vendor\\wordaddin.dll"
+      ]
+     ]
+    },
+    {
+     "key": "HKCU\\Software\\Classes\\Good.Connect\\CLSID",
+     "values": [
+      [
+       "",
+       "String",
+       "{11111111-2222-3333-4444-555555555501}"
+      ]
+     ]
+    },
+    {
+     "key": "HKCU\\Software\\Classes\\CLSID\\{11111111-2222-3333-4444-555555555501}\\InprocServer32",
+     "values": [
+      [
+       "",
+       "String",
+       "C:\\Users\\alice\\AppData\\Roaming\\addin.dll"
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows\\Defrag",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows\\Defrag\\ScheduledDefrag",
+     "values": [
+      [
+       "Id",
+       "String",
+       "{2E1D1D5A-0001-4000-8000-000000000001}"
+      ],
+      [
+       "Index",
+       "DWord",
+       3
+      ],
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\GoogleUpdateTaskMachineCore",
+     "values": [
+      [
+       "Id",
+       "String",
+       "{2E1D1D5A-0002-4000-8000-000000000002}"
+      ],
+      [
+       "Index",
+       "DWord",
+       2
+      ],
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    }
+   ],
+   "sigs": {
+    "addin.dll": [
+     "Unsigned",
+     "",
+     ""
+    ],
+    "wordaddin.dll": [
+     "ThirdParty",
+     "Vendor GmbH",
+     "Vendor GmbH"
+    ]
+   },
+   "tasks": [],
+   "errors": [],
+   "items": [
+    {
+     "Kind": "Persistence",
+     "Name": "Office add-in: Good.Connect",
+     "Location": "HKLM\\SOFTWARE\\Microsoft\\Office\\Outlook\\Addins\\Good.Connect [(default)]",
+     "Command": "Good.Connect",
+     "State": "",
+     "Score": 40,
+     "Severity": "High",
+     "FindingText": "PERS-ASEP",
+     "ActionText": "",
+     "Origin": "Unsigned",
+     "PathClass": "UserAppData",
+     "NonDefault": true,
+     "Action": null
+    }
+   ]
+  },
+  {
+   "label": "Office add-in signed with a certificate this PC does not trust",
+   "cls": "variation",
+   "src": "",
+   "admin": true,
+   "reg": [
+    {
+     "key": "HKCU\\Software\\Microsoft\\Office\\Outlook\\Addins\\Upd.Connect",
+     "values": [
+      [
+       "LoadBehavior",
+       "DWord",
+       3
+      ]
+     ]
+    },
+    {
+     "key": "HKCU\\Software\\Classes\\Upd.Connect\\CLSID",
+     "values": [
+      [
+       "",
+       "String",
+       "{11111111-2222-3333-4444-555555555501}"
+      ]
+     ]
+    },
+    {
+     "key": "HKCU\\Software\\Classes\\CLSID\\{11111111-2222-3333-4444-555555555501}\\InprocServer32",
+     "values": [
+      [
+       "",
+       "String",
+       "C:\\Program Files\\x\\addin.dll"
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows\\Defrag",
+     "values": [
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\Microsoft\\Windows\\Defrag\\ScheduledDefrag",
+     "values": [
+      [
+       "Id",
+       "String",
+       "{2E1D1D5A-0001-4000-8000-000000000001}"
+      ],
+      [
+       "Index",
+       "DWord",
+       3
+      ],
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    },
+    {
+     "key": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree\\GoogleUpdateTaskMachineCore",
+     "values": [
+      [
+       "Id",
+       "String",
+       "{2E1D1D5A-0002-4000-8000-000000000002}"
+      ],
+      [
+       "Index",
+       "DWord",
+       2
+      ],
+      [
+       "SD",
+       "Binary",
+       "AQAEgA=="
+      ]
+     ]
+    }
+   ],
+   "sigs": {
+    "addin.dll": [
+     "Untrusted",
+     "Microsoft Corporation",
+     "Microsoft Corporation"
+    ]
+   },
+   "tasks": [],
+   "errors": [],
+   "items": [
+    {
+     "Kind": "Persistence",
+     "Name": "Office add-in: Upd.Connect",
+     "Location": "HKCU\\Software\\Microsoft\\Office\\Outlook\\Addins\\Upd.Connect [(default)]",
+     "Command": "Upd.Connect",
+     "State": "",
+     "Score": 25,
+     "Severity": "Medium",
+     "FindingText": "PERS-ASEP",
+     "ActionText": "",
+     "Origin": "Untrusted",
+     "PathClass": "ProgramFiles",
+     "NonDefault": true,
+     "Action": null
+    }
+   ]
+  },
+  {
    "label": "Office add-in of a signed product, and one whose class Windows cannot see",
    "cls": "negative",
    "src": "",
@@ -34015,6 +35556,14 @@
   {
    "cmd": "https://host/a.exe",
    "expect": "https://host/a.exe"
+  },
+  {
+   "cmd": "C:\\Users\\Public\\evil.exe\u0000 C:\\Windows\\notepad.exe",
+   "expect": "C:\\Users\\Public\\evil.exe"
+  },
+  {
+   "cmd": "C:\\Users\\Public\\evil\u0000.txt",
+   "expect": "C:\\Users\\Public\\evil"
   }
  ],
  "payloads": [

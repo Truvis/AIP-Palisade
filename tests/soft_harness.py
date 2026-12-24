@@ -257,8 +257,8 @@ def release_rows():
         if not line.startswith('@{'):
             continue
         row = {}
-        for m in re.finditer(r"(\w+) = (?:'([^']*)'|(\d+))", line):
-            row[m.group(1)] = m.group(2) if m.group(3) is None else int(m.group(3))
+        for m in re.finditer(r"(\w+) = (?:'([^']*)'|(\d+)|\$(true|false))", line):
+            row[m.group(1)] = m.group(4) == 'true' if m.group(4) else m.group(2) if m.group(3) is None else int(m.group(3))
         rows.append(row)
     return rows
 
@@ -299,7 +299,7 @@ def check_releases():
         # Extended Security Updates: the dates follow the servicing they extend, and a revision that marks ESU
         # updates needs the program it belongs to.
         known = {'Build', 'Name', 'HomePro', 'EntEdu', 'Ltsc', 'IotLtsc', 'EsuEnd', 'EsuConsumerEnd', 'EsuYears',
-                 'EsuAfterUbr', 'LtscEsuEnd', 'LtscEsuAfterUbr'}
+                 'EsuAfterUbr', 'LtscEsuEnd', 'LtscEsuYears', 'LtscEsuAfterUbr', 'LtscEsuIot'}
         for k in sorted(set(r) - known):
             problem('T5', 'build %s: unknown column %s' % (r.get('Build'), k))
         esu, cons, lesu = day(r, 'EsuEnd'), day(r, 'EsuConsumerEnd'), day(r, 'LtscEsuEnd')
@@ -312,15 +312,20 @@ def check_releases():
             problem('T5', 'build %s: consumer ESU needs an ESU end that is not earlier, and has to follow Home and Pro' % r.get('Build'))
         if lesu and (not lt or lesu <= lt):
             problem('T5', 'build %s: LTSC ESU needs an LTSC date that is earlier' % r.get('Build'))
-        years = [x for x in (r.get('EsuYears') or '').split(',') if x]
-        if years:
+        # The commercial years of each program: the GA editions, and LTSC.
+        for col, end, last in (('EsuYears', max(hp, ee), esu), ('LtscEsuYears', lt, lesu)):
+            years = [x for x in (r.get(col) or '').split(',') if x]
+            if not years:
+                continue
             try:
                 ys = [datetime.date.fromisoformat(x) for x in years]
             except ValueError:
-                problem('T5', 'build %s: EsuYears %r are not dates' % (r.get('Build'), r.get('EsuYears')))
-                ys = []
-            if ys and (ys != sorted(ys) or ys[-1] != esu or ys[0] <= max(hp, ee) or any(y.weekday() != 1 for y in ys)):
-                problem('T5', 'build %s: EsuYears must be Tuesdays in order after servicing ends, the last one EsuEnd' % r.get('Build'))
+                problem('T5', 'build %s: %s %r are not dates' % (r.get('Build'), col, r.get(col)))
+                continue
+            if ys != sorted(ys) or ys[-1] != last or not end or ys[0] <= end or any(y.weekday() != 1 for y in ys):
+                problem('T5', 'build %s: %s must be Tuesdays in order after servicing ends, the last one the end of the program' % (r.get('Build'), col))
+        if 'LtscEsuIot' in r and (not lesu or not isinstance(r['LtscEsuIot'], bool)):
+            problem('T5', 'build %s: LtscEsuIot needs LtscEsuEnd and $true or $false' % r.get('Build'))
         if 'EsuAfterUbr' in r and (not esu or not isinstance(r['EsuAfterUbr'], int)):
             problem('T5', 'build %s: EsuAfterUbr needs EsuEnd and a number' % r.get('Build'))
         if 'LtscEsuAfterUbr' in r and (not lesu or not isinstance(r['LtscEsuAfterUbr'], int)):

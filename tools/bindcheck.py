@@ -10,7 +10,7 @@ half, the names that only mean something together with the script.
 The rows of each list are objects built in one place, a [pscustomobject] literal in a function. ROWS says which:
 the function, a property that tells its row literals from other objects the function builds, and how many row
 literals it has (a literal that lost that property would otherwise drop out of the check unseen). A property
-added to finished rows (Add-Member) is listed with the function that adds it.
+added to finished rows (Add-Member, Set-PlRowFields) is listed with the function that adds it.
 
 Rules:
   D1  every Binding path in a list's columns, cell templates and row style is a property of every row literal
@@ -62,7 +62,8 @@ def find(rule, where, msg):
 # ---------------------------------------------------------------- the script side
 
 def script_shapes(text):
-    """([(function, line, keys)] for every [pscustomobject] literal, {(function, property)} added by Add-Member)."""
+    """([(function, line, keys)] for every [pscustomobject] literal, {(function, property)} added by Add-Member or
+    Set-PlRowFields)."""
     tree = compact._parse(text)
     raw = text.encode('ascii')
 
@@ -99,6 +100,10 @@ def script_shapes(text):
                 m = re.search(r'(?i)-NotePropertyName\s+[\'"]?(\w+)', t) or re.search(r'(?i)-Name\s+[\'"]?(\w+)', t)
                 if m:
                     added.add((fn, m.group(1)))
+            # The window's own way to add several at once (1.34.0): -Fields @{ Name = value; ... }.
+            m = re.match(r'(?is)Set-PlRowFields\b.*?-Fields\s+@\{(.*)\}\s*$', t)
+            if m:
+                added.update((fn, k) for k in re.findall(r'(?:^|;)\s*(\w+)\s*=', m.group(1)))
         for c in n.children:
             stack.append((c, fn))
     return shapes, added, functions
@@ -205,7 +210,7 @@ def check(script_text, xamls, rows):
                 later.add(prop)
                 STATS['added'] += 1
             else:
-                find('D2', 'ROWS', '%s: %s is said to be added by %s, which has no Add-Member for it' % (name, prop, fn))
+                find('D2', 'ROWS', '%s: %s is said to be added by %s, which does not add it' % (name, prop, fn))
         STATS['lists'] += 1
         STATS['literals'] += len(literals)
         for path, where in sorted(paths):
@@ -252,6 +257,10 @@ function Show-Rows {
     param($Rows)
     foreach ($r in $Rows) { $r | Add-Member -NotePropertyName CanTick -NotePropertyValue $true -Force }
 }
+function Set-Marks {
+    param($Row)
+    Set-PlRowFields -Row $Row -Fields @{ Mark = $true; Edge = '0' }
+}
 '''
 ONE = {'GridA': {'rows': [('Get-Rows', 'Name', 1)]}}
 SEEDS = [
@@ -278,6 +287,8 @@ SEEDS = [
     ('D2', 'a marker no literal of the function has', (SCRIPT, window(['Name']), {'GridA': {'rows': [('Get-Rows', 'Nam', 1)]}}), (SCRIPT, window(['Name']), ONE)),
     ('D2', 'a row literal the table does not count', (SCRIPT, window(['Name']), {'GridA': {'rows': [('Get-TwoKinds', 'Name', 1)]}}),
      (SCRIPT, window(['Name']), {'GridA': {'rows': [('Get-TwoKinds', 'Name', 2)]}})),
+    ('D2', 'one of several added properties nothing adds', (SCRIPT, window(['Name']), {'GridA': {'rows': [('Get-Rows', 'Name', 1)], 'added': {'Hint': 'Set-Marks'}}}),
+     (SCRIPT, window(['Name', 'Mark', 'Edge']), {'GridA': {'rows': [('Get-Rows', 'Name', 1)], 'added': {'Mark': 'Set-Marks', 'Edge': 'Set-Marks'}}})),
     ('D2', 'an added property nothing adds', (SCRIPT, window(['Name']), {'GridA': {'rows': [('Get-Rows', 'Name', 1)], 'added': {'Tick': 'Show-Rows'}}}),
      (SCRIPT, window(['Name']), {'GridA': {'rows': [('Get-Rows', 'Name', 1)], 'added': {'CanTick': 'Show-Rows'}}})),
 ]

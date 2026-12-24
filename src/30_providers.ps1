@@ -14,7 +14,7 @@ function Clear-PlCache {
     if (-not $Kind) { $script:Pl.Cache = (New-PlMap); return }
     $map = @{
         MpPref = @('MpPref', 'MpStatus'); MpAsr = @('MpPref', 'MpStatus'); FwProfile = @('FwActive', 'FwLocal')
-        Smb = @('SmbServer', 'SmbClient'); Feature = @('Features', 'Capabilities', 'CapabilityOrder', 'DismRun:Features', 'DismRun:Capabilities')
+        Smb = @('SmbServer', 'SmbClient'); Feature = @('Features', 'FeaturesIncomplete', 'Capabilities', 'CapabilityOrder', 'DismRun:Features', 'DismRun:Capabilities')
         Audit = @('Audit'); SecPol = @('SecPol')
         Service = @('Services'); LocalUser = @('LocalUsers')
     }
@@ -227,7 +227,8 @@ function Set-PlAsrState {
         return
     }
     $action = [int](Get-PlField $Desired 'Action')
-    $names = @{ 0 = 'Disabled'; 1 = 'Enabled'; 2 = 'AuditMode'; 6 = 'Warn' }
+    # 5 is the state of a rule that a tool set to "Not configured". Without it that state could not be put back.
+    $names = @{ 0 = 'Disabled'; 1 = 'Enabled'; 2 = 'AuditMode'; 5 = 'NotConfigured'; 6 = 'Warn' }
     if (-not $names.ContainsKey($action)) { throw "Unsupported ASR action value $action." }
     Add-MpPreference -AttackSurfaceReductionRules_Ids $Id -AttackSurfaceReductionRules_Actions $names[$action] -ErrorAction Stop
 }
@@ -287,12 +288,45 @@ function Get-PlServiceTable {
     <#
     .SYNOPSIS
         Reads every service (start mode, state, path, account) once per scan and caches it.
+    .DESCRIPTION
+        A service that lets this account see its state but not its configuration comes without a program, start mode
+        and account (LSM without elevation, for example). Those are then read from its registry key (1.34.0).
     #>
     return (Get-PlCachedValue -Key 'Services' -Fetch {
             $t = (New-PlMap)
-            foreach ($s in @(Get-CimInstance -ClassName Win32_Service -OperationTimeoutSec $script:PlCimTimeoutSec -ErrorAction Stop)) { $t[([string]$s.Name).ToUpperInvariant()] = $s }
+            foreach ($s in @(Get-CimInstance -ClassName Win32_Service -OperationTimeoutSec $script:PlCimTimeoutSec -ErrorAction Stop)) {
+                if (-not [string]$s.PathName) { $s = ConvertTo-PlServiceRow -Service $s }
+                $t[([string]$s.Name).ToUpperInvariant()] = $s
+            }
             $t
         })
+}
+
+function ConvertTo-PlServiceRow {
+    <#
+    .SYNOPSIS
+        Returns a service row whose program, start mode and account come from the registry.
+    .DESCRIPTION
+        The fields Palisade reads of a Win32_Service object. What the registry does not give either stays as it was.
+    .PARAMETER Service
+        Win32_Service object that came without its configuration.
+    #>
+    param($Service)
+    $key = 'HKLM\SYSTEM\CurrentControlSet\Services\' + [string]$Service.Name
+    $row = [pscustomobject]@{
+        Name = [string]$Service.Name; DisplayName = [string]$Service.DisplayName; State = [string]$Service.State; ProcessId = $Service.ProcessId
+        PathName = [string]$Service.PathName; StartMode = [string]$Service.StartMode; StartName = [string]$Service.StartName
+        DelayedAutoStart = [bool]$Service.DelayedAutoStart; ServiceType = [string]$Service.ServiceType; Description = [string]$Service.Description
+    }
+    $image = [string](Get-PlRegValue -Path $key -Name 'ImagePath' -Default '')
+    if (-not $image) { return $row }
+    $row.PathName = Expand-PlEnv $image
+    $modes = @('Boot', 'System', 'Auto', 'Manual', 'Disabled')
+    $start = Get-PlRegValue -Path $key -Name 'Start'
+    if ($start -is [int] -and $start -ge 0 -and $start -lt $modes.Count) { $row.StartMode = $modes[$start] }
+    $row.DelayedAutoStart = ([string](Get-PlRegValue -Path $key -Name 'DelayedAutostart' -Default 0) -eq '1')
+    if (-not $row.StartName) { $row.StartName = [string](Get-PlRegValue -Path $key -Name 'ObjectName' -Default '') }
+    return $row
 }
 
 function ConvertTo-PlStartType {
@@ -343,10 +377,33 @@ function Get-PlRunningDependents {
     catch { return @() }
 }
 
+function Get-PlServiceLinks {
+    <#
+    .SYNOPSIS
+        Lists the services that need a service, or the services it needs, whether they run or not.
+    .PARAMETER Name
+        Service name.
+    .PARAMETER Needs
+        List the services it needs; without it, those that need it.
+    #>
+    param([string]$Name, [switch]$Needs)
+    try {
+        $svc = Get-Service -Name $Name -ErrorAction Stop
+        $of = $svc.DependentServices
+        if ($Needs) { $of = $svc.ServicesDependedOn }
+        return @($of | ForEach-Object { [string]$_.Name })
+    }
+    catch { return @() }
+}
+
 function Set-PlServiceState {
     <#
     .SYNOPSIS
         Changes a service's start type and running state, logging any dependent services it stops.
+    .DESCRIPTION
+        The start type is written before the service is stopped, so one that refuses to stop does not start with the
+        next Windows. Windows starts no disabled service: one that has to run and be disabled (a restore of that
+        state) is set to manual for the start (1.34.0; before, the first stayed enabled and the second failed).
     .PARAMETER Name
         Service name.
     .PARAMETER Desired
@@ -357,15 +414,22 @@ function Set-PlServiceState {
     $map = @{ Automatic = 'auto'; AutomaticDelayed = 'delayed-auto'; Manual = 'demand'; Disabled = 'disabled'; Boot = 'boot'; System = 'system' }
     $start = [string](Get-PlField $Desired 'Start')
     $status = [string](Get-PlField $Desired 'Status')
+    if ($start -and -not $map.ContainsKey($start)) { throw "Unsupported start type '$start'." }
+    $config = {
+        param([string]$To)
+        $r = Invoke-PlNative -FilePath (Get-PlSystemTool 'sc.exe') -Arguments @('config', $Name, 'start=', $map[$To])
+        if ($r.ExitCode -ne 0) { throw ('sc.exe config failed with exit code {0}: {1}' -f $r.ExitCode, (($r.Output | Where-Object { $_ }) -join ' ')) }
+    }
+    if ($status -eq 'Running' -and $start -eq 'Disabled') {
+        & $config 'Manual'
+        try { Start-Service -Name $Name -ErrorAction Stop } finally { & $config 'Disabled' }
+        return
+    }
+    if ($start) { & $config $start }
     if ($status -eq 'Stopped') {
         $deps = @(Get-PlRunningDependents -Name $Name)
         if ($deps.Count -gt 0) { Write-PlLog ('Stopping {0} also stops dependent service(s): {1}' -f $Name, ($deps -join ', ')) 'Warn' }
         Stop-Service -Name $Name -Force -ErrorAction Stop
-    }
-    if ($start) {
-        if (-not $map.ContainsKey($start)) { throw "Unsupported start type '$start'." }
-        $r = Invoke-PlNative -FilePath (Get-PlSystemTool 'sc.exe') -Arguments @('config', $Name, 'start=', $map[$start])
-        if ($r.ExitCode -ne 0) { throw ('sc.exe config failed with exit code {0}: {1}' -f $r.ExitCode, (($r.Output | Where-Object { $_ }) -join ' ')) }
     }
     if ($status -eq 'Running') { Start-Service -Name $Name -ErrorAction Stop }
 }
@@ -672,31 +736,43 @@ function Set-PlDismFailed {
     Write-PlLog ('The DISM cmdlets failed ({0}); optional features are read and changed with dism.exe.' -f $Message) 'Warn'
 }
 
-function Get-PlDismListArguments {
+function Get-PlDismListCommand {
     <#
     .SYNOPSIS
-        Returns the arguments of dism.exe that list every optional feature or feature on demand as a table.
+        Returns the command that lists every optional feature or feature on demand as rows "name | state":
+        @{ Name; FilePath; Arguments }.
+    .DESCRIPTION
+        The features on demand come from dism.exe. The optional features come from the DISM cmdlet in a Windows
+        PowerShell 5.1 of their own, where it works whatever PowerShell runs Palisade: "dism.exe /Get-Features" leaves
+        out features that Windows has. On Windows 11 26H2 it did not list Remote Desktop Connection, which was on, and
+        Recall, so the checks of Recall could take it for not installed (1.34.0). It takes about 3 seconds longer, in
+        the background.
     .PARAMETER Kind
         Features or Capabilities.
+    .PARAMETER Tool
+        Use dism.exe for the optional features too: for when the cmdlet failed.
     #>
-    param([ValidateSet('Features', 'Capabilities')][string]$Kind)
-    return [string[]]@('/English', '/Online', ('/Get-' + $Kind), '/Format:Table')
+    param([ValidateSet('Features', 'Capabilities')][string]$Kind, [switch]$Tool)
+    if ($Kind -eq 'Features' -and -not $Tool) {
+        $c = Get-PlWinPSLine -Command "`$ErrorActionPreference='Stop'; Get-WindowsOptionalFeature -Online | ForEach-Object { `$_.FeatureName + ' | ' + `$_.State }"
+        return @{ Name = 'Get-WindowsOptionalFeature'; FilePath = $c.FilePath; Arguments = $c.Arguments }
+    }
+    return @{ Name = ('dism.exe /Get-' + $Kind); FilePath = (Get-PlSystemTool 'dism.exe'); Arguments = [string[]]@('/English', '/Online', ('/Get-' + $Kind), '/Format:Table') }
 }
 
 function Start-PlDismPrefetch {
     <#
     .SYNOPSIS
-        Starts dism.exe listing the optional features or the features on demand, so the list is ready when the
-        first check of the scan that reads one comes.
+        Starts listing the optional features or the features on demand (Get-PlDismListCommand), so the list is ready
+        when the first check of the scan that reads one comes.
     .DESCRIPTION
-        Each list takes dism.exe 5 to 7 seconds, which a scan used to wait before its first check (Windows 11
+        Each list takes 5 to 10 seconds, which a scan used to wait before its first check (Windows 11
         26H2 in a VM, 1.26.0). Started here, the list is read while the checks before the first feature check run,
         and that check waits only for what is left (Initialize-PlFeatureCache, Initialize-PlCapabilityCache).
-        dism.exe, not the DISM cmdlets, which would run in this process and hold the scan; the answers are the
-        same, and PowerShell from the Microsoft Store already read them this way. Both lists can be read at
+        In processes of their own: a DISM cmdlet in this process would hold the scan. Both lists can be read at
         once: two dism.exe started together each ended with exit code 0, in 6.6 s for both. A list that cannot
         be started, or fails, is read again the usual way when it is needed; a list no check waited for (a scan
-        stopped early) is left to finish on its own. Elevated only: without elevation dism.exe refuses.
+        stopped early) is left to finish on its own. Elevated only: without elevation DISM refuses.
     .PARAMETER Kinds
         Features, Capabilities or both.
     #>
@@ -705,15 +781,16 @@ function Start-PlDismPrefetch {
         if ($k -notin @('Features', 'Capabilities')) { continue }
         $key = 'DismRun:' + $k
         if ($script:Pl.Cache.ContainsKey($k) -or $script:Pl.Cache.ContainsKey($key)) { continue }
-        try { $script:Pl.Cache[$key] = Start-PlNative -FilePath (Get-PlSystemTool 'dism.exe') -Arguments (Get-PlDismListArguments -Kind $k) }
-        catch { Write-PlLog ('dism.exe /Get-{0} could not be started with the scan: {1}' -f $k, $_.Exception.Message) 'Warn' }
+        $c = Get-PlDismListCommand -Kind $k
+        try { $script:Pl.Cache[$key] = Start-PlNative -FilePath $c.FilePath -Arguments $c.Arguments }
+        catch { Write-PlLog ('{0} could not be started with the scan: {1}' -f $c.Name, $_.Exception.Message) 'Warn' }
     }
 }
 
 function Receive-PlDismPrefetch {
     <#
     .SYNOPSIS
-        Hands over the dism.exe that Start-PlDismPrefetch started for a list, once, or returns $null.
+        Hands over the process that Start-PlDismPrefetch started for a list, once, or returns $null.
     .PARAMETER Kind
         Features or Capabilities.
     #>
@@ -728,21 +805,30 @@ function Receive-PlDismPrefetch {
 function Get-PlDismList {
     <#
     .SYNOPSIS
-        Lists every optional feature or feature on demand with dism.exe: @{ Name; State }, the state spelled as
-        the DISM cmdlets spell it.
+        Lists every optional feature or feature on demand with a process of its own (Get-PlDismListCommand):
+        @{ Name; State }, the state spelled as the DISM cmdlets spell it.
     .DESCRIPTION
-        Reads the table of "dism.exe /English /Online /Get-Features" (or /Get-Capabilities): one row
-        "name | state" each, under a header row and between rows of dashes. "Disabled with Payload Removed"
-        becomes DisabledWithPayloadRemoved and "Not Present" NotPresent, the names of the cmdlets' states.
+        One row "name | state" each. The table of dism.exe has a header row and rows of dashes around them, and spells
+        two states in words: "Disabled with Payload Removed" becomes DisabledWithPayloadRemoved and "Not Present"
+        NotPresent, the names of the cmdlets' states.
     .PARAMETER Kind
         Features or Capabilities.
     .PARAMETER Run
-        The dism.exe that Start-PlDismPrefetch started for this list, to wait for instead of starting one.
+        The process that Start-PlDismPrefetch started for this list, to wait for instead of starting one.
     #>
     param([ValidateSet('Features', 'Capabilities')][string]$Kind, $Run)
+    $c = Get-PlDismListCommand -Kind $Kind -Tool:(-not $script:Pl.IsAdmin)
     if ($null -ne $Run) { $r = Wait-PlNative -Run $Run -TimeoutSec 600 }
-    else { $r = Invoke-PlNative -FilePath (Get-PlSystemTool 'dism.exe') -Arguments (Get-PlDismListArguments -Kind $Kind) -TimeoutSec 600 }
-    if ($r.ExitCode -ne 0) { throw ('dism.exe /Get-{0} failed with exit code {1}: {2}' -f $Kind, $r.ExitCode, ((@($r.Output) | Where-Object { $_ }) -join ' ')) }
+    else {
+        $r = Invoke-PlNative -FilePath $c.FilePath -Arguments $c.Arguments -TimeoutSec 600
+        if ($r.ExitCode -ne 0 -and $Kind -eq 'Features' -and $script:Pl.IsAdmin) {
+            Write-PlLog ('{0} failed with exit code {1}, so dism.exe lists the optional features, without those it leaves out: {2}' -f $c.Name, $r.ExitCode, ((@($r.Output) | Where-Object { $_ }) -join ' ')) 'Warn'
+            $c = Get-PlDismListCommand -Kind $Kind -Tool
+            $r = Invoke-PlNative -FilePath $c.FilePath -Arguments $c.Arguments -TimeoutSec 600
+            $script:Pl.Cache['FeaturesIncomplete'] = $true
+        }
+    }
+    if ($r.ExitCode -ne 0) { throw ('{0} failed with exit code {1}: {2}' -f $c.Name, $r.ExitCode, ((@($r.Output) | Where-Object { $_ }) -join ' ')) }
     $n = 0
     foreach ($line in @($r.Output)) {
         $parts = ([string]$line).Split('|')
@@ -753,7 +839,7 @@ function Get-PlDismList {
         $n++
         [pscustomobject]@{ Name = $name; State = ($words -join '') }
     }
-    if ($n -eq 0) { throw ('dism.exe /Get-{0} listed nothing.' -f $Kind) }
+    if ($n -eq 0) { throw ($c.Name + ' listed nothing.') }
 }
 
 function Invoke-PlDismChange {
@@ -775,9 +861,9 @@ function Initialize-PlFeatureCache {
     .SYNOPSIS
         Reads the state of all Windows optional features in one call and caches it.
     .DESCRIPTION
-        From the dism.exe that the scan started (Start-PlDismPrefetch) when there is one; else with the DISM
-        cmdlets where they work, else with dism.exe (Test-PlDismModuleUsable). Without elevation both refuse, and
-        the error is thrown.
+        From the list that the scan started (Start-PlDismPrefetch) when there is one; else with the DISM cmdlets
+        where they work in this process (Test-PlDismModuleUsable), else with a process of its own (Get-PlDismList).
+        Without elevation all refuse, and the error is thrown.
     #>
     $t = (New-PlMap)
     $run = Receive-PlDismPrefetch -Kind Features
@@ -788,13 +874,13 @@ function Initialize-PlFeatureCache {
             return
         }
         catch {
-            Write-PlLog ('The optional features dism.exe listed for this scan could not be read, so they are read again: ' + $_.Exception.Message) 'Warn'
+            Write-PlLog ('The optional features listed for this scan could not be read, so they are read again: ' + $_.Exception.Message) 'Warn'
             $t = (New-PlMap)
         }
     }
     if (Test-PlDismModuleUsable) {
         try {
-            foreach ($f in @(Get-WindowsOptionalFeature -Online -ErrorAction Stop)) { $t[([string]$f.FeatureName).ToUpperInvariant()] = [string]$f.State }
+            foreach ($f in @(Invoke-PlInProtectedTemp { Get-WindowsOptionalFeature -Online -ErrorAction Stop })) { $t[([string]$f.FeatureName).ToUpperInvariant()] = [string]$f.State }
             $script:Pl.Cache['Features'] = $t
             return
         }
@@ -851,7 +937,7 @@ function Initialize-PlCapabilityCache {
     .SYNOPSIS
         Reads all features on demand in one call and caches name and state by upper-case identity.
     .DESCRIPTION
-        From the dism.exe that the scan started (Start-PlDismPrefetch) when there is one; else as optional
+        From the list that the scan started (Start-PlDismPrefetch) when there is one; else as optional
         features are read (Initialize-PlFeatureCache).
     #>
     $t = (New-PlMap)
@@ -865,7 +951,7 @@ function Initialize-PlCapabilityCache {
         }
     }
     if ($null -eq $list -and (Test-PlDismModuleUsable)) {
-        try { $list = @(Get-WindowsCapability -Online -ErrorAction Stop) }
+        try { $list = @(Invoke-PlInProtectedTemp { Get-WindowsCapability -Online -ErrorAction Stop }) }
         catch {
             if (-not $script:Pl.IsAdmin) { throw }
             Set-PlDismFailed -Message $_.Exception.Message
@@ -938,8 +1024,8 @@ function Set-PlCapabilityState {
         else { Invoke-PlDismChange -Arguments @('/Remove-Capability', ('/CapabilityName:' + [string]$c.Name)) }
         return
     }
-    if ($add) { Add-WindowsCapability -Online -Name ([string]$c.Name) -ErrorAction Stop | Out-Null }
-    else { Remove-WindowsCapability -Online -Name ([string]$c.Name) -ErrorAction Stop | Out-Null }
+    if ($add) { Invoke-PlInProtectedTemp { Add-WindowsCapability -Online -Name ([string]$c.Name) -ErrorAction Stop } | Out-Null }
+    else { Invoke-PlInProtectedTemp { Remove-WindowsCapability -Online -Name ([string]$c.Name) -ErrorAction Stop } | Out-Null }
 }
 
 function Get-PlFeatureState {
@@ -962,7 +1048,7 @@ function Get-PlFeatureState {
         if ($t.ContainsKey($k)) { return [pscustomobject]@{ Exists = $true; State = (ConvertTo-PlFeatureState $t[$k]) } }
         return [pscustomobject]@{ Exists = $false; State = $null }
     }
-    try { $f = Get-WindowsOptionalFeature -Online -FeatureName $Name -ErrorAction Stop }
+    try { $f = Invoke-PlInProtectedTemp { Get-WindowsOptionalFeature -Online -FeatureName $Name -ErrorAction Stop } }
     catch {
         if (-not $script:Pl.IsAdmin) { throw }
         # Elevated, the cmdlet fails only when DISM cannot be used (a name it does not know gives nothing):
@@ -992,9 +1078,9 @@ function Set-PlFeatureState {
         else { Invoke-PlDismChange -Arguments @('/Disable-Feature', ('/FeatureName:' + $Name)) }
         return
     }
-    if ($state -eq 'Enabled') { Enable-WindowsOptionalFeature -Online -FeatureName $Name -All -NoRestart -ErrorAction Stop | Out-Null }
-    elseif ($state -eq 'DisabledWithPayloadRemoved') { Disable-WindowsOptionalFeature -Online -FeatureName $Name -Remove -NoRestart -ErrorAction Stop | Out-Null }
-    else { Disable-WindowsOptionalFeature -Online -FeatureName $Name -NoRestart -ErrorAction Stop | Out-Null }
+    if ($state -eq 'Enabled') { Invoke-PlInProtectedTemp { Enable-WindowsOptionalFeature -Online -FeatureName $Name -All -NoRestart -ErrorAction Stop } | Out-Null }
+    elseif ($state -eq 'DisabledWithPayloadRemoved') { Invoke-PlInProtectedTemp { Disable-WindowsOptionalFeature -Online -FeatureName $Name -Remove -NoRestart -ErrorAction Stop } | Out-Null }
+    else { Invoke-PlInProtectedTemp { Disable-WindowsOptionalFeature -Online -FeatureName $Name -NoRestart -ErrorAction Stop } | Out-Null }
 }
 #endregion
 
@@ -1367,24 +1453,43 @@ function Set-PlLocalUserState {
 }
 #endregion
 
-#region ---- App packages (Quick Assist). Appx cmdlets are not native to PowerShell 7, so a
+#region ---- App packages (Quick Assist)
+# The Appx cmdlets are not native to PowerShell 7, so a Windows PowerShell child process runs them.
+function Get-PlWinPSLine {
+    <#
+    .SYNOPSIS
+        Returns the program and the arguments that run a short command in a Windows PowerShell 5.1 of its own:
+        @{ FilePath; Arguments }.
+    .DESCRIPTION
+        The command loads modules only from the Windows folder. A new Windows PowerShell puts the modules folder in
+        the Documents of the user first on its module path whenever it is started with the path of the computer, which
+        is what Palisade runs with (Get-PlProtectedModulePath). A program without rights could put a module Appx
+        there, and an elevated Palisade ran it (1.34.0). The caller checks every name that goes into the command.
+    .PARAMETER Command
+        PowerShell command text.
+    #>
+    param([string]$Command)
+    $modules = ([Environment]::GetFolderPath('System') + '\WindowsPowerShell\v1.0\Modules').Replace("'", "''")
+    return @{
+        FilePath  = (Get-PlSystemTool 'WindowsPowerShell\v1.0\powershell.exe')
+        Arguments = [string[]]@('-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', ("`$env:PSModulePath = '" + $modules + "'; " + $Command))
+    }
+}
+
 function Invoke-PlWinPS {
     <#
     .SYNOPSIS
         Runs a short command in a Windows PowerShell 5.1 child process (for modules that only exist there).
-    .DESCRIPTION
-        Windows PowerShell child process is used; the package name is validated first.
     .PARAMETER Command
-        PowerShell command text.
+        PowerShell command text (Get-PlWinPSLine).
     .PARAMETER Ahead
         Only start it, for the call without -Ahead that comes later in the scan (Start-PlAhead).
     #>
     param([string]$Command, [switch]$Ahead)
-    $exe = Get-PlSystemTool 'WindowsPowerShell\v1.0\powershell.exe'
-    $line = @('-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', $Command)
-    if ($Ahead) { Start-PlAhead -FilePath $exe -Arguments $line; return }
+    $c = Get-PlWinPSLine -Command $Command
+    if ($Ahead) { Start-PlAhead -FilePath $c.FilePath -Arguments $c.Arguments; return }
     # Listing the packages of every user, or removing one, can take minutes on a PC with many profiles.
-    return (Invoke-PlNative -FilePath $exe -Arguments $line -TimeoutSec 900)
+    return (Invoke-PlNative -FilePath $c.FilePath -Arguments $c.Arguments -TimeoutSec 900)
 }
 
 function Get-PlAppxStateCommand {
@@ -1402,7 +1507,7 @@ function Get-PlAppxStateCommand {
 function Get-PlAppxState {
     <#
     .SYNOPSIS
-        Reads whether an app package is installed for any user or provisioned.
+        Reads whether an app package is installed for any user.
     .PARAMETER Name
         App package name.
     #>
@@ -2904,6 +3009,12 @@ function Get-PlEffectiveValue {
     <#
     .SYNOPSIS
         Returns the value Windows actually applies for a target, given its current state.
+    .DESCRIPTION
+        A registry value that is not set takes its effective value from what the catalog names, in this order: the
+        local value that counts while a policy value is not set (local, see Get-PlPolicyOver), the value of another
+        program that does (unset, for example what winrm set wrote; 1.34.0), what a function
+        reads where Windows keeps the same setting elsewhere (unsetFn, for example the SmartScreen switch of
+        Windows Security), and the value Windows uses when nothing is set (eff).
     .PARAMETER Target
         The target definition: its kind plus the location fields of that kind.
     .PARAMETER State
@@ -2912,7 +3023,30 @@ function Get-PlEffectiveValue {
     param($Target, $State)
     $kind = [string]$Target.kind
     $exists = [bool]$State.Exists
-    if ($kind -eq 'Registry') { if ($exists) { return $State.Data }; return (Get-PlTargetEff $Target) }
+    if ($kind -eq 'Registry') {
+        if ($exists) { return $State.Data }
+        if ($null -ne $Target.local) {
+            $here = Get-PlTargetState ([pscustomobject]@{ kind = 'Registry'; path = [string]$Target.local.path; name = [string]$Target.local.name })
+            if ([bool]$here.Exists) { return $here.Data }
+        }
+        if ($null -ne $Target.unset) {
+            $there = $null
+            try { $there = Get-PlTargetState ([pscustomobject]@{ kind = 'Registry'; path = [string]$Target.unset.path; name = [string]$Target.unset.name }) }
+            catch {
+                # Windows keeps the settings of the WinRM service from standard users. What counts is then not known,
+                # and the default is not taken for it.
+                Add-PlRegUnread -Path ([string]$Target.unset.path) -ErrorRecord $_
+                return $null
+            }
+            if ([bool]$there.Exists) { return $there.Data }
+        }
+        $fn = [string]$Target.unsetFn
+        if ($fn) {
+            $v = & $fn
+            if ($null -ne $v) { return $v }
+        }
+        return (Get-PlTargetEff $Target)
+    }
     if ($kind -eq 'Service') { if ($exists) { return (Get-PlField $State 'Start') }; return $null }
     if ($kind -eq 'MpAsr') { if ($exists) { return [int](Get-PlField $State 'Action') }; return [int](Get-PlField $Target 'eff' 0) }
     if ($kind -eq 'FwProfile') {
@@ -2957,12 +3091,61 @@ function Test-PlFlagListMeets {
     return $true
 }
 
+function Test-PlRegTypeFits {
+    <#
+    .SYNOPSIS
+        Returns $true when a registry value is stored with the type its setting has, or when that is not known.
+    .DESCRIPTION
+        A program that asks for a REG_DWORD gets an error for a value of another type (RegGetValue with
+        RRF_RT_REG_DWORD, Microsoft Learn), so EnableMulticast as REG_SZ "0" may switch nothing off. REG_SZ and
+        REG_EXPAND_SZ are both read as text and count as one type. A state without a type (a wanted state that
+        names none) is not judged.
+    .PARAMETER Target
+        The target definition: its kind plus the location fields of that kind.
+    .PARAMETER State
+        Current state of the target.
+    #>
+    param($Target, $State)
+    if ([string]$Target.kind -ne 'Registry' -or -not [bool]$State.Exists) { return $true }
+    $have = [string]$State.Type
+    if (-not $have) { return $true }
+    $want = [string]$Target.type
+    if (-not $want) { $want = 'DWord' }
+    if ($have -eq $want) { return $true }
+    return ($have -in @('String', 'ExpandString') -and $want -in @('String', 'ExpandString'))
+}
+
+function Get-PlPolicyOver {
+    <#
+    .SYNOPSIS
+        Returns the state of a policy value that decides instead of a local registry value and meets the
+        recommendation, or $null.
+    .DESCRIPTION
+        For some settings Windows reads a Group Policy value first, and the local value only while that is not set.
+        The catalog names the policy value in the field policy of the local target (1.33.0). A policy that meets
+        the recommendation makes the setting pass, whatever the local value says. One that does not is judged on a
+        target of its own in the same check (Get-PlCheckTargets), so what is wrong is named, and changed, where it
+        is, and no plan holds a row for a local value that is right already.
+    .PARAMETER Target
+        The target definition: its kind plus the location fields of that kind.
+    #>
+    param($Target)
+    if ($null -eq $Target.policy) { return $null }
+    $own = [pscustomobject]@{ kind = 'Registry'; path = [string]$Target.policy.path; name = [string]$Target.policy.name
+        type = $Target.type; rec = $Target.rec; cmp = $Target.cmp; ok = $Target.ok }
+    $state = Get-PlTargetState $own
+    if ([bool]$state.Exists -and (Test-PlTargetPass -Target $own -State $state) -eq 'Pass') { return $state }
+    return $null
+}
+
 function Test-PlTargetPass {
     <#
     .SYNOPSIS
         Decides whether one target passes, fails, warns or is informational in its current state.
     .DESCRIPTION
-        Returns Pass, Fail, Warn or Info for one target given its current state.
+        Returns Pass, Fail, Warn or Info for one target given its current state. A registry value that holds
+        the right data under another type than the setting has gets Warn, not Pass: Windows may not read it
+        (Test-PlRegTypeFits), and hardening writes it with the right type.
     .PARAMETER Target
         The target definition: its kind plus the location fields of that kind.
     .PARAMETER State
@@ -2987,6 +3170,7 @@ function Test-PlTargetPass {
     if ($null -eq $cmp) { $cmp = Get-PlField $Target 'cmp' 'eq' }
     $cmp = [string]$cmp
     if ($cmp -eq 'absent') { if ($exists) { return 'Fail' }; return 'Pass' }
+    if ($null -ne $Target.policy -and $null -ne (Get-PlPolicyOver -Target $Target)) { return 'Pass' }
     # Generated baseline settings must be set; their transcribed defaults are not trusted to pass.
     if ($kind -eq 'Registry' -and -not $exists -and [bool]$Target.requireSet) { return [string](Get-PlField $Target 'absentStatus' 'Fail') }
     $value = Get-PlEffectiveValue -Target $Target -State $State
@@ -3009,6 +3193,8 @@ function Test-PlTargetPass {
     }
     elseif ($cmp -eq 'ge' -or $cmp -eq 'le' -or $cmp -eq 'range') {
         $n = ConvertTo-PlNumber $value
+        # A DWORD of 0x80000000 or more arrives as a negative number, which would be below every limit (1.34.0).
+        if ($null -ne $n -and $kind -eq 'Registry' -and $exists -and [string]$State.Type -eq 'DWord') { $n = [double](ConvertTo-PlUInt32Long $value) }
         if ($null -ne $n) {
             if ($cmp -eq 'ge') {
                 $limit = $rec; if ($ok.Count -gt 0) { $limit = $ok[0] }
@@ -3029,8 +3215,9 @@ function Test-PlTargetPass {
         $fn = [string](Get-PlField $Target 'fn')
         $pass = [bool](& $fn -Value $value)
     }
-    if ($pass) { return 'Pass' }
-    return 'Fail'
+    if (-not $pass) { return 'Fail' }
+    if ($exists -and $kind -eq 'Registry' -and -not (Test-PlRegTypeFits -Target $Target -State $State)) { return 'Warn' }
+    return 'Pass'
 }
 
 function Get-PlDesiredState {
@@ -3081,11 +3268,16 @@ function Get-PlDesiredState {
 function Resolve-PlDesiredType {
     <#
     .SYNOPSIS
-        Gives a desired registry state the value type of the value that is already there, for targets whose
-        catalog entry does not record a type.
+        Fits the state to apply to what is there: the type of expandable text, and the flags that are set already.
     .DESCRIPTION
-        The baseline transcription does not record value types, so an existing value's type wins. A plan and
-        the "would this change anything" flags of a check result both go through here, so they cannot disagree.
+        A text value that is stored as REG_EXPAND_SZ keeps that type when a REG_SZ is written over it.
+        Both are read as text, so the type alone is no reason to write a value again. Every other value gets the
+        type of the catalog: until 1.32.0 a baseline setting took the type of the value found, so a REG_DWORD
+        setting that was stored as REG_SZ stayed one after hardening. A plan and the "would this change anything"
+        flags of a check result both go through here, so they cannot disagree.
+        Where a check asks for flags (cmp bits: audit subcategories, NTLM session security), more flags than it asks
+        for pass it. So the recommended value adds what is missing and takes nothing away: until 1.34.0 hardening
+        "Failure" switched off the auditing of successes that was on.
     .PARAMETER Target
         The target definition: its kind plus the location fields of that kind.
     .PARAMETER Before
@@ -3094,9 +3286,22 @@ function Resolve-PlDesiredType {
         The state to apply: Exists plus the fields of the target kind (Data, Start, Enabled and so on).
     #>
     param($Target, $Before, $Desired)
-    if ($null -ne $Before -and $null -ne $Desired -and [bool]$Target.inferType -and [bool]$Before.Exists -and
-        [bool]$Desired.Exists -and [string]$Before.Type -in @('DWord', 'String', 'ExpandString', 'QWord')) {
-        return [pscustomobject]@{ Exists = $true; Type = [string]$Before.Type; Data = $Desired.Data }
+    if ($null -ne $Before -and $null -ne $Desired -and [string](Get-PlField $Target 'cmp' '') -eq 'bits' -and [bool](Get-PlField $Before 'Exists' $false)) {
+        $field = 'Value'
+        if ([string]$Target.kind -eq 'Registry') { $field = 'Data' }
+        $rec = Get-PlTargetRec $Target
+        $have = ConvertTo-PlUInt32Long (Get-PlField $Before $field)
+        if ($have -is [long] -and (Test-PlValueEqual (Get-PlField $Desired $field) $rec)) {
+            $all = $have -bor [long]$rec
+            if ($all -ne [long]$rec) {
+                if ($field -eq 'Data') { return [pscustomobject]@{ Exists = $true; Type = $Desired.Type; Data = $all } }
+                return [pscustomobject]@{ Exists = $true; Value = [int]$all }
+            }
+        }
+    }
+    if ($null -ne $Before -and $null -ne $Desired -and [string]$Target.kind -eq 'Registry' -and [bool]$Before.Exists -and [bool]$Desired.Exists -and
+        [string]$Before.Type -eq 'ExpandString' -and [string]$Desired.Type -eq 'String') {
+        return [pscustomobject]@{ Exists = $true; Type = 'ExpandString'; Data = $Desired.Data }
     }
     return $Desired
 }
@@ -3159,7 +3364,8 @@ function Test-PlStateEqual {
         $da = $A.Data; $db = $B.Data
         if ($da -is [int] -and $db -is [int]) { return ($da -eq $db) }
         if ($ta -eq 'DWord') { $da = ConvertTo-PlUInt32Long $da; $db = ConvertTo-PlUInt32Long $db }
-        if ($ta -eq 'String' -or $ta -eq 'ExpandString' -or $ta -eq 'Binary') { return [string]::Equals([string]$da, [string]$db, [StringComparison]::Ordinal) }
+        # Compared as text below: a binary value of any type, and a QWORD, which as a double loses its last digits.
+        if ($ta -eq 'String' -or $ta -eq 'ExpandString' -or $ta -eq 'Binary' -or $ta -eq 'None' -or $ta -eq 'QWord') { return [string]::Equals([string]$da, [string]$db, [StringComparison]::Ordinal) }
         if ($ta -eq 'MultiString') { return [string]::Equals((@($da) -join "`n"), (@($db) -join "`n"), [StringComparison]::Ordinal) }
         return (Test-PlValueEqual $da $db)
     }

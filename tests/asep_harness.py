@@ -37,6 +37,7 @@ import ntpath
 import pathlib
 import re
 import sys
+import urllib.parse
 
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -101,7 +102,8 @@ class Reg:
         return out
 
     def values(self, path):
-        return [{'Name': n, 'Type': t, 'Data': d} for (n, t, d) in self.keys.get(path.lower(), [])]
+        # A text ends at its first NUL, for Windows and for Get-PlRegValues (1.33.0).
+        return [{'Name': n, 'Type': t, 'Data': d.split('\0')[0] if isinstance(d, str) else d} for (n, t, d) in self.keys.get(path.lower(), [])]
 
     def state(self, path, name):
         for (n, t, d) in self.keys.get(path.lower(), []):
@@ -113,6 +115,8 @@ class Reg:
         st = self.state(path, name)
         if not st['Exists']:
             return default
+        if isinstance(st['Data'], str):
+            st['Data'] = st['Data'].split('\0')[0]
         if st['Type'] == 'ExpandString':
             return expand_env(st['Data'], env)
         return st['Data']
@@ -191,7 +195,7 @@ def program_without_extension(text, found):
 
 
 def executable_path(command, env=None):
-    c = command[:MAXCMD].strip()
+    c = command.split('\0')[0][:MAXCMD].strip()
     if not c:
         return ''
     c = expand_env(c, env)
@@ -377,7 +381,9 @@ def measure(it, persistence, sigs, env=None):
     elif path:
         # No PATH and no App Paths in the worlds of this model: the name is found nowhere.
         it['Origin'], it['PathClass'] = 'Unknown', 'Unknown'
-        if persistence:
+        if re.match(r'(?i)^(?:https?|ftp)://', path):
+            add_reason(it, 30, 'Loaded from an address')
+        elif persistence:
             add_reason(it, 10, 'Program named without a folder')
     cmd = it['Command']
     if cmd:
@@ -399,7 +405,7 @@ def measure(it, persistence, sigs, env=None):
                     w3 = RULES['sigWeights'].get(po, 0)
                     if w3 > 0:
                         add_reason(it, w3, 'Payload signature')
-                    if po in ('Unsigned', 'Invalid', 'ThirdParty', 'ThirdParty-WHQL'):
+                    if po in ('Unsigned', 'Untrusted', 'Invalid', 'ThirdParty', 'ThirdParty-WHQL'):
                         own = False
                 if re.match(r'^[A-Za-z]:[^:]+:', payload):
                     add_reason(it, RULES['ads']['w'], 'Payload: ' + RULES['ads']['why'])
@@ -452,6 +458,7 @@ PROGRAM_CASES = [
     ('system32\\drivers\\a.sys', 'C:\\Windows\\system32\\drivers\\a.sys'),
     ('evil.exe -x', 'evil.exe'), ('evil -x', 'evil'), ('', ''),
     ('https://host/a.exe', 'https://host/a.exe'),
+    ('C:\\Users\\Public\\evil.exe\0 C:\\Windows\\notepad.exe', 'C:\\Users\\Public\\evil.exe'), ('C:\\Users\\Public\\evil\0.txt', 'C:\\Users\\Public\\evil'),
 ]
 PAYLOAD_LINES = [
     ('cmd.exe', 'cmd.exe /c C:\\Users\\Public\\evil.exe&calc', 'C:\\Users\\Public\\evil.exe'),
@@ -498,27 +505,47 @@ def check_parsers():
 
 
 # ------------------------------------------------------------------ port: the collectors
-def resolve_class_id(text, reg, env=None):
+def code_base_file(text):
+    """ConvertFrom-PlCodeBase: the file an address names; an address of no file stays as it is."""
+    t = text.strip()
+    m = re.match(r'(?i)^file:([\\/]*)(.+)$', t)
+    if not m:
+        return t
+    rest = m.group(2).replace('/', '\\')
+    if re.match(r'^[A-Za-z][:|]\\', rest):
+        rest = rest[0] + ':' + rest[2:]
+    elif len(m.group(1)) >= 2:
+        rest = '\\\\' + rest
+    else:
+        return t
+    return urllib.parse.unquote(rest)
+
+
+def resolve_class_id(text, reg, env=None, machine=False):
     t = text.strip().strip('"')
     guid = r'^\{?[0-9A-Fa-f]{8}(?:-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}\}?$'
     if re.match(guid, t):
         return t
     if not re.match(r'^[A-Za-z0-9_.\-]{1,128}$', t):
         return ''
-    for root in ('HKCU\\Software\\Classes\\', 'HKLM\\SOFTWARE\\Classes\\'):
+    roots = ('HKCU\\Software\\Classes\\', 'HKLM\\SOFTWARE\\Classes\\')
+    for root in (roots[::-1] if machine else roots):
         c = str(reg.value(root + t + '\\CLSID', '', '', env)).strip()
         if re.match(guid, c):
             return c
     return ''
 
 
-def com_server_path(class_id, reg, env=None, wow=False):
+def com_server_path(class_id, reg, env=None, wow=False, machine=False):
     cid = class_id.strip()
     if not cid.startswith('{'):
         cid = '{' + cid + '}'
     roots = ['HKCU\\Software\\Classes\\CLSID\\', 'HKLM\\SOFTWARE\\Classes\\CLSID\\']
     if wow:
         roots = ['HKCU\\Software\\Classes\\WOW6432Node\\CLSID\\', 'HKLM\\SOFTWARE\\Classes\\WOW6432Node\\CLSID\\'] + roots
+    if machine:
+        # 1.33.0: what one user registers for the class must not hide what the computer registers.
+        roots = [r for r in roots if r.startswith('HKLM')] + [r for r in roots if r.startswith('HKCU')]
     for root in roots:
         for sub in ('\\InprocServer32', '\\LocalServer32'):
             v = reg.value(root + cid + sub, '', None, env)
@@ -527,9 +554,8 @@ def com_server_path(class_id, reg, env=None, wow=False):
             exe = executable_path(str(v), env)
             if leaf_name(exe).lower() == 'mscoree.dll':
                 cb = str(reg.value(root + cid + sub, 'CodeBase', '', env)).strip()
-                m = re.match(r'(?i)^file:///?([A-Za-z]:[\\/].{1,1024})$', cb)
-                if m:
-                    return m.group(1).replace('/', '\\')
+                if cb:
+                    return code_base_file(cb)
             return exe
     return ''
 
@@ -595,6 +621,21 @@ def watched_item(entry, key, name, typ, data, suffix, reg, sigs, env=None, verdi
         clsid = resolve_class_id(text, reg, env)
         if clsid:
             path = resolve_bare_path(com_server_path(clsid, reg, env, wow), wow)
+        if key.upper().startswith('HKLM\\') and not opts.get('user_class_first'):
+            # 1.33.0: of the user's and the computer's registration, the one with more against it.
+            every = ''
+            clsid = resolve_class_id(text, reg, env, True)
+            if clsid:
+                every = resolve_bare_path(com_server_path(clsid, reg, env, wow, True), wow)
+
+            def against(p):
+                if not p:
+                    return -1
+                if '\\' not in p:
+                    return 100
+                return RULES['sigWeights'].get(sig_of(p, sigs)[0], 0) + path_weight(tr.path_class(p))
+            if every and every.lower() != path.lower() and against(every) >= against(path):
+                path = every
     if (kind == 'dll' and path and '\\' not in path and bare == 'system' and path_chars_ok(path) and not opts.get('no_bare')
             and (key.upper().startswith('HKLM\\') or opts.get('bare_any_hive'))):
         if not re.search(r'\.[A-Za-z0-9]{2,4}$', path):
@@ -716,8 +757,8 @@ def packed_path(typ, data):
     return text if re.match(PACKED_RE, text) else ''
 
 
-def split_list(data, separators):
-    """Split-PlWatchedList: the elements of a list value, each once, at most 64."""
+def split_list(data, separators, over=None, limit=1000):
+    """Split-PlWatchedList: the elements of a list value, each once, at most 1,000; more is noted in the list over."""
     out, seen = [], set()
     for d in (data if isinstance(data, list) else [data]):
         parts = [str(d)]
@@ -725,8 +766,12 @@ def split_list(data, separators):
             parts = [x for part in parts for x in part.split(ch)]
         for part in parts:
             t = part.strip()
-            if not t or len(out) >= 64 or t.upper() in seen:
+            if not t or t.upper() in seen:
                 continue
+            if len(out) >= limit:
+                if over is not None:
+                    over.append(True)
+                return out
             seen.add(t.upper())
             out.append(t)
     return out
@@ -792,7 +837,11 @@ def watched_items(reg, sigs, errors, env=None, opts=None):
                         if it is not None:
                             out.append(it)
                         continue
-                    for part in split_list(c['Data'], each):
+                    many = []
+                    parts = split_list(c['Data'], each, many, opts.get('list_limit', 1000))
+                    if many and not opts.get('list_limit'):
+                        errors.setdefault(e['check'], []).append('%s [%s] lists more than 1,000 names; the rest was not read.' % (c['Key'], c['Name']))
+                    for part in parts:
                         sfx = (c['Suffix'] + ': ' if c['Suffix'] else '') + part
                         it = watched_item(e, c['Key'], c['Name'], c['Type'], part, sfx, reg, sigs, env, vf, opts)
                         if it is not None:
@@ -816,9 +865,8 @@ def network_provider_items(reg, sigs, env=None, opts=None):
         return out
     for order in ('HKLM\\SYSTEM\\CurrentControlSet\\Control\\NetworkProvider\\Order', 'HKLM\\SYSTEM\\CurrentControlSet\\Control\\NetworkProvider\\HwOrder'):
         listing = str(reg.value(order, 'ProviderOrder', '', env))
-        for part in listing.split(',')[:64]:
-            name = part.strip()
-            if not name or len(name) > 256 or name.upper() in seen:
+        for name in split_list(listing, ',', None, opts.get('list_limit', 1000)):
+            if len(name) > 256 or name.upper() in seen:
                 continue
             seen.add(name.upper())
             key = 'HKLM\\SYSTEM\\CurrentControlSet\\Services\\' + name + '\\NetworkProvider'
@@ -1191,6 +1239,10 @@ world('network provider: NPPSpy under a look-alike name', 'positive',
       [K(NP_ORDER, S('ProviderOrder', 'RDPNP,LanmanWorkstation,webclient,logincontroll'))] + STOCK_NP[1:] +
       [K(SVC + 'logincontroll\\NetworkProvider', S('Class', 2, 'DWord'), S('Name', 'logincontroll'), S('ProviderPath', '%SystemRoot%\\System32\\NPPSpy.dll', 'ExpandString'))],
       sigs=dict(STOCK_NP_SIGS, **{'nppspy.dll': UNSIGNED}), flag={'Network provider: logincontroll': 'High'}, quiet=STOCK_NP_QUIET, src='T1556.008, S1131')
+world('network provider: NPPSpy behind 70 names without a registration (1.33.0)', 'variation',
+      [K(NP_ORDER, S('ProviderOrder', ','.join(['RDPNP', 'LanmanWorkstation', 'webclient'] + ['pad%d' % i for i in range(70)] + ['logincontroll'])))] + STOCK_NP[1:] +
+      [K(SVC + 'logincontroll\\NetworkProvider', S('ProviderPath', '%SystemRoot%\\System32\\NPPSpy.dll', 'ExpandString'))],
+      sigs=dict(STOCK_NP_SIGS, **{'nppspy.dll': UNSIGNED}), flag={'Network provider: logincontroll': 'High'}, quiet=STOCK_NP_QUIET, of='network provider: NPPSpy under a look-alike name')
 world('network provider: signed, of virtual machine software', 'review',
       [K(NP_ORDER, S('ProviderOrder', 'RDPNP,LanmanWorkstation,webclient,VBoxSF'))] + STOCK_NP[1:] +
       [K(SVC + 'VBoxSF\\NetworkProvider', S('Name', 'VirtualBox Shared Folders'), S('ProviderPath', '%SystemRoot%\\System32\\VBoxMRXNP.dll', 'ExpandString'))],
@@ -1389,6 +1441,15 @@ world('Group Policy extension: a signed product', 'review', [K(WL + '\\GPExtensi
 world('security providers: the stock value', 'negative', [K(CCS + '\\Control\\SecurityProviders', S('SecurityProviders', 'credssp.dll'))], sigs={'credssp.dll': WIN})
 world('security providers: the list of an older Windows, files gone', 'negative',
       [K(CCS + '\\Control\\SecurityProviders', S('SecurityProviders', 'msapsspc.dll, schannel.dll, digest.dll, msnsspc.dll, credssp.dll'))], sigs={'credssp.dll': WIN, 'schannel.dll': WIN})
+world('security providers: a DLL behind 70 names that are not there (1.33.0)', 'variation',
+      [K(CCS + '\\Control\\SecurityProviders', S('SecurityProviders', ', '.join(['pad%d.dll' % i for i in range(70)] + ['credssp.dll', 'evilssp.dll'])))],
+      sigs={'credssp.dll': WIN, 'evilssp.dll': UNSIGNED}, flag={'Security provider: evilssp.dll': 'High'}, src='T1547.005')
+world('security providers: more names than are read (1.33.0)', 'gap',
+      [K(CCS + '\\Control\\SecurityProviders', S('SecurityProviders', ', '.join(['pad%d.dll' % i for i in range(1001)] + ['evilssp.dll'])))],
+      sigs={'evilssp.dll': UNSIGNED}, errors=['PERS-ASEP'], src='T1547.005')
+world('security providers: a DLL in front of a NUL, which regedit shows with the stock one (1.33.0)', 'variation',
+      [K(CCS + '\\Control\\SecurityProviders', S('SecurityProviders', 'evilssp.dll\0, credssp.dll'))],
+      sigs={'credssp.dll': WIN, 'evilssp.dll': UNSIGNED}, flag={'Security provider: evilssp.dll': 'High'}, src='T1547.005')
 world('security providers: a DLL added after the stock one', 'positive', [K(CCS + '\\Control\\SecurityProviders', S('SecurityProviders', 'credssp.dll, evilssp.dll'))],
       sigs={'credssp.dll': WIN, 'evilssp.dll': UNSIGNED}, flag={'Security provider: evilssp.dll': 'High'}, src='Autoruns LSA Providers; Sigma asep currentcontrolset')
 world('LSA extensions: Windows ones', 'negative', [K(CCS + '\\Control\\LsaExtensionConfig\\LsaSrv', S('Extensions', ['lsasrv.dll', 'efslsaext.dll'], 'MultiString'))],
@@ -1582,6 +1643,31 @@ world('Office add-in written in .NET: the assembly is what is judged', 'variatio
       [K('HKCU\\Software\\Microsoft\\Office\\Excel\\Addins\\Net.Connect', S('LoadBehavior', 3, 'DWord')), K(CLS_U + 'Net.Connect\\CLSID', S('', G2)),
        com(G2, 'mscoree.dll', root=CLS_U, CodeBase='file:///C:/Users/alice/AppData/Local/net/addin.dll')], sigs={'addin.dll': UNSIGNED, 'mscoree.dll': WIN},
       flag={'Office add-in: Net.Connect': 'High'}, of='Office add-in: an unsigned DLL in the roaming profile')
+world('Office add-in written in .NET: an assembly .NET downloads', 'variation',
+      [K('HKLM\\SOFTWARE\\Microsoft\\Office\\Excel\\Addins\\Net.Connect', S('LoadBehavior', 3, 'DWord')), K(CLS_M + 'Net.Connect\\CLSID', S('', G2)),
+       com(G2, 'mscoree.dll', CodeBase='http://203.0.113.7/addin.dll')], sigs={'mscoree.dll': WIN},
+      flag={'Office add-in: Net.Connect': 'Medium'}, of='Office add-in: an unsigned DLL in the roaming profile')
+world('Office add-in written in .NET: an assembly on a share', 'variation',
+      [K('HKLM\\SOFTWARE\\Microsoft\\Office\\Excel\\Addins\\Net.Connect', S('LoadBehavior', 3, 'DWord')), K(CLS_M + 'Net.Connect\\CLSID', S('', G2)),
+       com(G2, 'mscoree.dll', CodeBase='file://203.0.113.7/pub/addin.dll')], sigs={'mscoree.dll': WIN},
+      flag={'Office add-in: Net.Connect': 'Medium'}, of='Office add-in: an unsigned DLL in the roaming profile')
+world('Office add-in written in .NET: a signed assembly in a folder with a space', 'negative',
+      [K('HKLM\\SOFTWARE\\Microsoft\\Office\\Excel\\Addins\\Net.Connect', S('LoadBehavior', 3, 'DWord')), K(CLS_M + 'Net.Connect\\CLSID', S('', G2)),
+       com(G2, 'mscoree.dll', CodeBase='file:///C:/Program%20Files/Vendor/addin.dll')], sigs={'addin.dll': tp('Vendor GmbH'), 'mscoree.dll': WIN},
+      quiet=['Office add-in: Net.Connect'])
+world('Office add-in for every user: a harmless class of one user in front of it', 'variation',
+      [K('HKLM\\SOFTWARE\\Microsoft\\Office\\Outlook\\Addins\\Upd.Connect', S('LoadBehavior', 3, 'DWord')), K(CLS_M + 'Upd.Connect\\CLSID', S('', G1)),
+       com(G1, 'C:\\ProgramData\\x\\addin.dll'), com(G1, 'C:\\Windows\\System32\\shell32.dll', root=CLS_U)], sigs={'addin.dll': UNSIGNED, 'shell32.dll': WIN},
+      flag={'Office add-in: Upd.Connect': 'High'}, of='Office add-in: an unsigned DLL in the roaming profile')
+world('Office add-in for every user: its name leads one user to another class', 'variation',
+      [K('HKLM\\SOFTWARE\\Microsoft\\Office\\Outlook\\Addins\\Good.Connect', S('LoadBehavior', 3, 'DWord')), K(CLS_M + 'Good.Connect\\CLSID', S('', G3)),
+       com(G3, 'C:\\Program Files\\Vendor\\wordaddin.dll'), K(CLS_U + 'Good.Connect\\CLSID', S('', G1)), com(G1, 'C:\\Users\\alice\\AppData\\Roaming\\addin.dll', root=CLS_U)],
+      sigs={'addin.dll': UNSIGNED, 'wordaddin.dll': tp('Vendor GmbH')},
+      flag={'Office add-in: Good.Connect': 'High'}, of='Office add-in: an unsigned DLL in the roaming profile')
+world('Office add-in signed with a certificate this PC does not trust', 'variation',
+      [K('HKCU\\Software\\Microsoft\\Office\\Outlook\\Addins\\Upd.Connect', S('LoadBehavior', 3, 'DWord')), K(CLS_U + 'Upd.Connect\\CLSID', S('', G1)),
+       com(G1, 'C:\\Program Files\\x\\addin.dll', root=CLS_U)], sigs={'addin.dll': ['Untrusted', 'Microsoft Corporation', 'Microsoft Corporation']},
+      flag={'Office add-in: Upd.Connect': 'Medium'}, of='Office add-in: an unsigned DLL in the roaming profile')
 world('Office add-in of a signed product, and one whose class Windows cannot see', 'negative',
       [K('HKLM\\SOFTWARE\\Microsoft\\Office\\Word\\Addins\\Vendor.WordAddin', S('LoadBehavior', 3, 'DWord')), K(CLS_M + 'Vendor.WordAddin\\CLSID', S('', G3)),
        com(G3, 'C:\\Program Files\\Vendor\\wordaddin.dll'), K('HKLM\\SOFTWARE\\Microsoft\\Office\\Word\\Addins\\OneNote.WordAddinTakeNotesService', S('LoadBehavior', 3, 'DWord'))],
@@ -1814,7 +1900,8 @@ def wrong_variants():
         ('W23 the DLL a function name belongs to is not looked at (Windows 11 24H2 telemetry)', {'no_dll_value': True}),
         ('W24 a tree is read one level down only', {'tree_one_level': True}), ('W25 a tree is read without its own key', {'tree_no_root': True}),
         ('W26 the key itself is read beside its deep key', {'no_deep_only': True}), ('W27 the middle key of three levels is not walked', {'no_mid': True}),
-        ('W28 every subkey is read, whatever its name', {'no_only_sub': True}),
+        ('W28 every subkey is read, whatever its name', {'no_only_sub': True}), ('W29 the class of one user hides the computer\'s', {'user_class_first': True}),
+        ('W30 a list is read up to its 64th name', {'list_limit': 64}),
     ]
     caught = 0
     for name, opts in variants:

@@ -92,7 +92,10 @@ PATH_RULES = [
 ]
 USER_WRITABLE_CLASSES = ['RecycleBin', 'UserTemp', 'WindowsWritable', 'UserPublic', 'UserDownloads', 'UserAppData', 'UserProfile', 'ProgramData', 'DriveRoot']
 
-SIG_WEIGHTS = {'Unsigned': 25, 'Invalid': 50, 'Missing': 10, 'ThirdParty': 0, 'ThirdParty-WHQL': 0, 'Microsoft': 0, 'Windows': 0, 'Unknown': 10}
+# Untrusted (1.33.0): there is a signature and Windows does not trust it, as with a certificate anyone can make for
+# themselves. It weighs as much as none. Not as much as a tampered file: old software whose certificate ran out and
+# that was signed without a time stamp reads the same.
+SIG_WEIGHTS = {'Unsigned': 25, 'Untrusted': 25, 'Invalid': 50, 'Missing': 10, 'ThirdParty': 0, 'ThirdParty-WHQL': 0, 'Microsoft': 0, 'Windows': 0, 'Unknown': 10}
 
 # A program signed as part of Windows is part of Windows only where Windows installs it (1.26.4): the path classes
 # below, and Microsoft's folders under ProgramData, where Defender keeps its platform. A copy anywhere else is a
@@ -112,8 +115,14 @@ LOLBINS = ['powershell.exe', 'pwsh.exe', 'powershell_ise.exe', 'cmd.exe', 'wscri
            'control.exe', 'infdefaultinstall.exe', 'msconfig.exe', 'xwizard.exe']
 
 # Programs that open what they are given (1.32.0): the file is rated, and they add no weight of their own, since
-# Windows starts both itself all the time.
-OPENERS = ['explorer.exe', 'mmc.exe']
+# Windows starts the first two itself all the time, and people install the others: script interpreters, which run the
+# file they are given as wscript.exe does (1.34.0).
+OPENERS = ['explorer.exe', 'mmc.exe', 'node.exe', 'python.exe', 'pythonw.exe', 'py.exe', 'pyw.exe', 'java.exe', 'javaw.exe',
+           'perl.exe', 'wperl.exe', 'ruby.exe', 'rubyw.exe', 'php.exe', 'php-win.exe', 'deno.exe', 'bun.exe',
+           'autohotkey.exe', 'autohotkey32.exe', 'autohotkey64.exe', 'autohotkeyu32.exe', 'autohotkeyu64.exe', 'autohotkeya32.exe',
+           'autoit3.exe', 'autoit3_x64.exe', 'python3.exe', 'pythonw3.exe']
+# The Python of the Microsoft Store also starts under the name of its version.
+OPENERS += ['python%s3.%d.exe' % (w, n) for w in ('', 'w') for n in range(7, 20)]
 
 # A program or a payload inside an alternate data stream of another file (ATT&CK T1564.004): Explorer and dir do not
 # show the stream, and nothing installs a program that way.
@@ -157,11 +166,22 @@ RMM = [
     ('Iperius Remote', 'rmm', r'(?i)iperius\s*remote'),
     ('FleetDeck', 'rmm', r'(?i)fleetdeck'),
     ('Getscreen', 'rmm', r'(?i)getscreen'),
+    # 1.33.0. Velociraptor is a forensics tool that ransomware groups installed to run commands
+    # (https://blog.talosintelligence.com/velociraptor-leveraged-in-ransomware-attacks/); the vendor's names are in
+    # https://docs.velociraptor.app/docs/deployment/clients/. The hard disk of that name (WD VelociRaptor) is not it.
+    ('Velociraptor', 'rmm', r'(?i)(?<!wd )\bvelociraptor'),
     ('Tailscale', 'tunnel', r'(?i)tailscale'),
     ('ZeroTier', 'tunnel', r'(?i)zerotier'),
     ('ngrok', 'tunnel', r'(?i)\bngrok\b'),
     ('cloudflared', 'tunnel', r'(?i)cloudflared'),
     ('VS Code tunnel', 'tunnel', r'(?i)\bcode(?:\.exe)?\s+tunnel\b|code-tunnel'),
+    # 1.33.0. NetBird: https://netbird.io/knowledge-hub/netbird-response-to-spear-phishing-campaign-targeting-financial-executives
+    # and https://docs.netbird.io/get-started/install/windows. QEMU: a hidden virtual machine as a way into the network
+    # (https://www.sophos.com/en-us/blog/qemu-abused-to-evade-detection-and-enable-ransomware-delivery); the names of
+    # its programs are in https://www.qemu.org/docs/master/system/invocation.html. Not the guest agent (qemu-ga.exe),
+    # and not the emulator of the Android SDK, which is a QEMU (its folder is INFERENCE).
+    ('NetBird', 'tunnel', r'(?i)\bnetbird\b'),
+    ('QEMU virtual machine', 'tunnel', r'(?i)^(?!.*\\(?:android-)?sdk\\emulator\\qemu\\).*\bqemu-system-'),
 ]
 
 POLICY_WEAK = [
@@ -177,15 +197,23 @@ POLICY_WEAK = [
     {'keyRe': r'(?i)\\policies\\microsoft\\windows\\windowsupdate$', 'name': 'DisableWindowsUpdateAccess', 'bad': [1], 'sev': 'High', 'why': 'Windows Update access blocked by policy'},
     {'keyRe': r'(?i)\\policies\\microsoft\\windows\\system$', 'name': 'EnableSmartScreen', 'bad': [0], 'sev': 'High', 'why': 'SmartScreen disabled by policy'},
     {'keyRe': r'(?i)\\policies\\microsoft\\edge$', 'name': 'SmartScreenEnabled', 'bad': [0], 'sev': 'Medium', 'why': 'Edge SmartScreen disabled by policy'},
+    # 1.33.0, https://learn.microsoft.com/en-us/deployedge/microsoft-edge-browser-policies/applicationboundencryptionenabled
+    # and the policy of the same name in the source of Chromium (policy_definitions/Miscellaneous).
+    {'keyRe': r'(?i)\\policies\\microsoft\\edge$', 'name': 'ApplicationBoundEncryptionEnabled', 'bad': [0], 'sev': 'Medium', 'why': 'Edge no longer ties the keys of cookies and passwords to itself, so another program of the user can take them (App-Bound Encryption off by policy)'},
+    {'keyRe': r'(?i)\\policies\\google\\chrome$', 'name': 'ApplicationBoundEncryptionEnabled', 'bad': [0], 'sev': 'Medium', 'why': 'Chrome no longer ties the keys of cookies and passwords to itself, so another program of the user can take them (App-Bound Encryption off by policy)'},
     {'keyRe': r'(?i)\\policies\\microsoft\\windows\\powershell\\scriptblocklogging$', 'name': 'EnableScriptBlockLogging', 'bad': [0], 'sev': 'Medium', 'why': 'Script block logging explicitly disabled'},
     {'keyRe': r'(?i)\\policies\\microsoft\\windows\\installer$', 'name': 'AlwaysInstallElevated', 'bad': [1], 'sev': 'Critical', 'why': 'MSI packages install as SYSTEM for everyone'},
     {'keyRe': r'(?i)\\policies\\microsoft\\windows\\installer$', 'name': 'SafeForScripting', 'bad': [1], 'sev': 'Medium', 'why': 'Web pages can run Windows Installer scripts without the security prompt'},
+    # 1.33.0, https://support.microsoft.com/en-us/help/5067315: 2 turns the prompt off for the products on the list.
+    {'keyRe': r'(?i)\\policies\\microsoft\\windows\\installer$', 'name': 'SecureRepairPolicy', 'bad': [2], 'sev': 'Low', 'why': 'Windows Installer repairs the products on a list without asking for an administrator (check the product codes in SecureRepairAllowlist or SecureRepairWhitelist)'},
     {'keyRe': r'(?i)\\policies\\microsoft\\windows\\credentialsdelegation$', 'name': 'AllowDefCredentialsWhenNTLMOnly', 'bad': [1], 'sev': 'High', 'why': 'Signed-in credentials are handed to servers authenticated only with NTLM'},
     {'keyRe': r'(?i)\\policies\\microsoft\\windows\\credentialsdelegation$', 'name': 'AllowDefaultCredentials', 'bad': [1], 'sev': 'Medium', 'why': 'Signed-in credentials are handed to the servers in the delegation list (check the list)'},
     {'keyRe': r'(?i)\\policies\\microsoft\\windows\\lanmanworkstation$', 'name': 'AllowInsecureGuestAuth', 'bad': [1], 'sev': 'Medium', 'why': 'Insecure SMB guest logons allowed'},
     {'keyRe': r'(?i)\\policies\\microsoft\\windows\\winrm\\(?:client|service)$', 'name': 'AllowBasic', 'bad': [1], 'sev': 'Medium', 'why': 'WinRM Basic authentication allowed'},
     {'keyRe': r'(?i)\\policies\\microsoft\\windows\\winrm\\(?:client|service)$', 'name': 'AllowUnencryptedTraffic', 'bad': [1], 'sev': 'Medium', 'why': 'Unencrypted WinRM allowed'},
     {'keyRe': r'(?i)\\policies\\microsoft\\windows nt\\terminal services$', 'name': 'fAllowUnsolicited', 'bad': [1], 'sev': 'Medium', 'why': 'Unsolicited Remote Assistance allowed'},
+    # 1.33.0, https://learn.microsoft.com/en-us/windows-server/remote/remote-desktop-services/remotepc/understanding-security-warnings
+    {'keyRe': r'(?i)\\policies\\microsoft\\windows nt\\terminal services\\client$', 'name': 'RedirectionWarningDialogVersion', 'bad': [1], 'sev': 'Medium', 'why': 'Remote Desktop files open with the previous warning, which does not list each resource of this PC they ask for'},
     {'keyRe': r'(?i)\\policies\\microsoft\\windows nt\\printers\\pointandprint$', 'name': 'RestrictDriverInstallationToAdministrators', 'bad': [0], 'sev': 'High', 'why': 'Non-admins may install print drivers (PrintNightmare exposure)'},
     {'keyRe': r'(?i)\\policies\\microsoft\\windows nt\\printers\\pointandprint$', 'name': 'NoWarningNoElevationOnInstall', 'bad': [1], 'sev': 'High', 'why': 'Point and Print installs without elevation prompt'},
 ]
@@ -831,7 +859,8 @@ ASEP_EXTRA = [
     {'id': 'x-lsa-os', 'label': 'LSA packages (OSConfig)', 'mode': 'value', 'names': ['Security Packages'], 'keys': [CCS + r'\Control\Lsa\OSConfig']},
     {'id': 'x-netsh', 'label': 'Netsh helper', 'mode': 'values', 'names': [], 'keys': [r'HKLM\SOFTWARE\Microsoft\NetSh', r'HKLM\SOFTWARE\WOW6432Node\Microsoft\NetSh']},
     {'id': 'x-print', 'label': 'Print monitor or processor', 'mode': 'subkeys', 'names': ['Driver'],
-     'keys': [CCS + r'\Control\Print\Monitors', CCS + r'\Control\Print\Environments\Windows x64\Print Processors']},
+     'keys': [CCS + r'\Control\Print\Monitors', CCS + r'\Control\Print\Environments\Windows x64\Print Processors',
+              CCS + r'\Control\Print\Environments\Windows ARM64\Print Processors']},
     {'id': 'x-time', 'label': 'Time provider', 'mode': 'subkeys', 'names': ['DllName'], 'keys': [CCS + r'\Services\W32Time\TimeProviders']},
     {'id': 'x-bootexec', 'label': 'Boot execute', 'mode': 'value', 'names': ['BootExecute', 'BootExecuteNoPnpSync', 'SetupExecute', 'SetupExecuteNoPnpSync', 'PlatformExecute', 'Execute', 'S0InitialCommand'], 'keys': [SESSMGR]},
     {'id': 'x-netprovider', 'label': 'Network provider order (hardware)', 'mode': 'value', 'names': ['ProviderOrder'],
@@ -892,6 +921,33 @@ HOSTS_VENDOR_RE = r'(?i)(?:microsoft|windowsupdate|windows\.com|msftncsi|msftcon
 ROOTCA_BAD_RE = r'(?i)(?:superfish|edellroot|komodia|privdog|do_not_trust|fiddler|mitmproxy|portswigger|burp|charles proxy|sennheiser)'
 ROOTCA_INSPECT_RE = r'(?i)(?:zscaler|netskope|palo alto|fortinet|fortigate|cisco umbrella|blue coat|forcepoint|websense|iboss|menlo security|lightspeed|securly|goguardian|sophos ssl|cato networks)'
 
+# 1.33.0: roots every Windows trusts, by SHA-1 thumbprint. Windows keeps Microsoft's list of trusted roots in the
+# registry (EncodedCtl, https://learn.microsoft.com/en-us/windows-server/identity/ad-cs/certificate-trust), and that list
+# is what a root is compared with; these are for a PC that has no copy of it yet. Which roots Windows needs is
+# https://learn.microsoft.com/en-us/troubleshoot/windows-server/certificates-and-public-key-infrastructure-pki/trusted-root-certificates-are-required
+# and every thumbprint was read in the list Microsoft signs and publishes
+# (http://ctldl.windowsupdate.com/msdownload/update/v3/static/trustedr/en/authrootstl.cab, 2026-12-23); those of 2010 and
+# later are on https://www.microsoft.com/pkiops/docs/repository.htm as well. [VERIFIED]
+ROOTCA_WINDOWS = {
+    'CDD4EEAE6000AC7F40C3802C171E30148030C072': 'Microsoft Root Certificate Authority',
+    'A43489159A520F0D93D032CCAF37E7FE20A8B419': 'Microsoft Root Authority',
+    '3B1EFD3A66EA28B16697394703A72CA340A05BD5': 'Microsoft Root Certificate Authority 2010',
+    '8F43288AD272F3103B6FB1428485EA3014C0BCFE': 'Microsoft Root Certificate Authority 2011',
+    '0119E81BE9A14CD8E22F40AC118C687ECBA3F4D8': 'Microsoft Time Stamp Root Certificate Authority 2014',
+    '06F1AA330B927B753A40E68CDF22E34BCBEF3352': 'Microsoft ECC Product Root Certificate Authority 2018',
+    '31F9FC8BA3805986B721EA7295C65B3A44534274': 'Microsoft ECC TS Root Certificate Authority 2018',
+    'F40042E2E5F7E8EF8189FED15519AECE42C3BFA2': 'Microsoft Identity Verification Root Certificate Authority 2020',
+    '92B46C76E13054E104F230517E6E504D43AB10B5': 'Symantec Enterprise Mobile Root for Microsoft',
+    'BE36A4562FB2EE05DBB3D32323ADF445084ED656': 'Thawte Timestamping CA',
+    '18F7C1FCC3090203FD5BAA2F861A754976C8DD25': 'NO LIABILITY ACCEPTED, (c)97 VeriSign, Inc.',
+}
+# Two roots of the 1990s that Windows still needs and Microsoft's list does not hold. Microsoft gives their names, serial
+# numbers and last days on the page of required roots, not their thumbprints; all three have to match.
+ROOTCA_OLD = [
+    {'text': 'Microsoft Authenticode(tm) Root Authority', 'serial': '01', 'year': 1999},
+    {'text': 'Copyright (c) 1997 Microsoft Corp.', 'serial': '01', 'year': 1999},
+]
+
 # 1.24.0: voiceaccess.exe and eoaexperiences.exe (the text cursor indicator) of Windows 11. Their assistive technology
 # entries hold CopySettingsToLockedDesktop = 1, as those of Magnifier, Narrator and the on-screen keyboard do, and
 # Live Captions' does not (read on Windows 11 26H2, docs/REVIEW.md 1.24.0). A missing file is skipped (Windows 10).
@@ -921,10 +977,12 @@ PRIV_EXPECTED = {
 }
 PRIV_SERVICE_SID_PREFIXES = ['S-1-5-80-', 'S-1-5-82-', 'S-1-5-90-', 'S-1-5-83-']
 
-DEFAULT_SHARES_RE = r'(?i)^(?:admin\$|ipc\$|print\$|[a-z]\$)$'
+# The drive shares (C$) are not among them: Windows marks its own as special, and one that is not was made by
+# somebody, under a name that looks like it (1.34.0).
+DEFAULT_SHARES_RE = r'(?i)^(?:admin\$|ipc\$|print\$)$'
 # Shares the "Stop sharing" action refuses: the ones Windows creates itself (they come back when the Server service
 # starts) and the two a domain controller cannot work without.
-KEEP_SHARES_RE = r'(?i)^(?:admin\$|ipc\$|print\$|[a-z]\$|netlogon|sysvol)$'
+KEEP_SHARES_RE = r'(?i)^(?:admin\$|ipc\$|print\$|netlogon|sysvol)$'
 
 # ---------------------------------------------------------------- processes Palisade does not end
 # "End process" is offered for every listed process except the rows below. where says in which place a name counts:
@@ -1048,6 +1106,7 @@ RULES = {
     'asep': ASEP, 'asepExtra': ASEP_EXTRA,
     'eol': EOL, 'eolOldDays': EOL_OLD_DAYS,
     'hostsVendorRe': HOSTS_VENDOR_RE, 'rootCaBadRe': ROOTCA_BAD_RE, 'rootCaInspectRe': ROOTCA_INSPECT_RE,
+    'rootCaWindows': ROOTCA_WINDOWS, 'rootCaOld': ROOTCA_OLD,
     'accessibility': ACCESSIBILITY, 'unattendPaths': UNATTEND_PATHS,
     'privExpected': PRIV_EXPECTED, 'privServiceSidPrefixes': PRIV_SERVICE_SID_PREFIXES,
     'defaultSharesRe': DEFAULT_SHARES_RE, 'keepSharesRe': KEEP_SHARES_RE, 'listenRisk': WELLKNOWN_LISTEN_RISK,
