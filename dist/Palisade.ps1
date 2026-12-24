@@ -12728,7 +12728,7 @@ function New-PlActionPlan {
     return $items.ToArray()
 }
 function Get-PlNotEffectiveHint {
-    param([string]$Kind, [string]$Path)
+    param([string]$Kind)
     if ($Kind -eq 'MpPref' -or $Kind -eq 'MpAsr') { return 'Defender did not keep the new value. Tamper Protection, Intune/Group Policy, or a third-party AV (Defender passive) can block local changes.' }
     if ($Kind -eq 'FwProfile') { return 'Local value changed but Group Policy firewall settings may take precedence.' }
     if ($Kind -eq 'Service') { return 'Start type changed but the service did not reach the requested status (dependent services, or the service is protected).' }
@@ -15094,9 +15094,12 @@ function Get-PlInvServices {
         }
         $exe = Resolve-PlBarePath (Get-PlExecutablePath -Command $u.Image)
         $path = $exe
+        $kept = $false
         if (Test-PlServiceHostImage -Path $exe) {
+            $unread = [int]$script:Pl.RegUnreadCount
             $dll = Invoke-PlReadFor -CheckIds @('PERS-SERVICES', 'RA-RMM') -Body { Get-PlServiceDll -Name $u.Name }
             if ($dll) { $path = $dll }
+            elseif (-not $script:Pl.IsAdmin -and [int]$script:Pl.RegUnreadCount -gt $unread) { $kept = $true }
         }
         $it = New-PlInvItem -Kind 'Service' -Name ($u.Name + ' (not listed by the service manager)') -Path $path -Command $u.Image -Location $u.Key
         $it.State = ('{0} / not listed' -f $u.Start)
@@ -15105,6 +15108,10 @@ function Get-PlInvServices {
             $it.Detail = ('Image: {0}. The service manager knows this service but does not show it to this account: its security descriptor keeps it from accounts that are not administrators (sc.exe sdshow {1} shows it to an administrator). Its program is part of Windows.' -f $u.Image, $u.Name)
             $it.ReasonList.Add('A Windows service that its own permissions keep from this account')
             $it.NonDefault = $false
+        }
+        elseif ($kept -and $scm -in @('Known', 'Shown') -and [int]$it.Score -lt 15) {
+            $it.Detail = ('Image: {0}. The service manager knows this service but does not show it to this account, and this account may not read which DLL the service host runs for it. Not judged: run Palisade as administrator. Windows 11 has such services of its own, for example ZTHELPER.' -f $u.Image)
+            $it.ReasonList.Add('Not judged: this account may not read what the service runs')
         }
         else {
             $why = 'Service the service manager does not list: hidden by its permissions, or written into the registry directly'

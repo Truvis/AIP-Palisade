@@ -1989,6 +1989,9 @@ function Test-PlUserWritable {
         File or folder to test.
     .PARAMETER Directory
         Test the folder rather than the file.
+    .PARAMETER CheckIds
+        The checks that asked, for one that reads the inventory: permissions that cannot be read leave these
+        checks unanswered. Without it the reason is thrown.
     #>
     param([string]$Path, [switch]$Directory, [string[]]$CheckIds)
     if (-not $script:Pl.Cache.ContainsKey('UserWritable')) { $script:Pl.Cache['UserWritable'] = (New-PlMap) }

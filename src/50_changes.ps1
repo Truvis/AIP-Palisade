@@ -858,10 +858,8 @@ function Get-PlNotEffectiveHint {
         AV).
     .PARAMETER Kind
         Target kind.
-    .PARAMETER Path
-        Registry path of the target, used to spot policy keys.
     #>
-    param([string]$Kind, [string]$Path)
+    param([string]$Kind)
     if ($Kind -eq 'MpPref' -or $Kind -eq 'MpAsr') { return 'Defender did not keep the new value. Tamper Protection, Intune/Group Policy, or a third-party AV (Defender passive) can block local changes.' }
     if ($Kind -eq 'FwProfile') { return 'Local value changed but Group Policy firewall settings may take precedence.' }
     if ($Kind -eq 'Service') { return 'Start type changed but the service did not reach the requested status (dependent services, or the service is protected).' }

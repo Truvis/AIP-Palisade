@@ -3046,6 +3046,31 @@ Describe 'Reads that hang have a limit, a read that failed is read once, and a s
         [string]$h.FindingText | Should -Match 'PERS-SERVICES'
         (@($h.ReasonList) -join ' | ') | Should -Match 'hides from this account by its permissions'
     }
+    It 'does not judge a hidden service whose DLL this account may not read, and leaves PERS-SERVICES unanswered (1.34.0): <What>' -TestCases @(
+        @{ What = 'as a standard user'; Admin = $false; Scm = 'Known'; Denied = $true; Sev = 'Info'; Finding = $false }
+        @{ What = 'as an administrator it stays High'; Admin = $true; Scm = 'Known'; Denied = $true; Sev = 'High'; Finding = $true }
+        @{ What = 'one the service manager does not know stays High'; Admin = $false; Scm = 'NotInstalled'; Denied = $true; Sev = 'High'; Finding = $true }
+        @{ What = 'one that was read and names no DLL stays High'; Admin = $false; Scm = 'Known'; Denied = $false; Sev = 'High'; Finding = $true }
+    ) {
+        param($What, $Admin, $Scm, $Denied, $Sev, $Finding)
+        $script:DllDenied = $Denied
+        $script:Pl.IsAdmin = $Admin
+        Mock Get-PlServiceTable { $t = New-PlMap; return $t }
+        Mock Get-PlUnlistedServices { [pscustomobject]@{ Name = 'Hidden'; Key = 'HKLM\SYSTEM\CurrentControlSet\Services\Hidden'; Image = 'C:\Windows\system32\svchost.exe -k hidden -p'; Type = 16; Start = 'Manual' } }
+        Mock Get-PlServiceDll { if ($script:DllDenied) { Add-PlRegUnread -Path 'HKLM\SYSTEM\CurrentControlSet\Services\Hidden\Parameters' -ErrorRecord $null }; return '' }
+        Mock Invoke-PlSignaturePrefetch { return }
+        Mock Add-PlWritableChecks { return }
+        Mock Get-PlSignatureInfo { [pscustomobject]@{ Origin = 'Windows'; Signer = 'Microsoft Windows'; Status = 'Valid'; Company = 'Microsoft Corporation' } }
+        Mock Get-PlServiceManagerState { $Scm }
+        $inv = @(Get-PlInventory -Only 'Services')
+        $h = $inv | Where-Object Name -eq 'Hidden (not listed by the service manager)'
+        $h.Severity | Should -Be $Sev
+        ([string]$h.FindingText -match 'PERS-SERVICES') | Should -Be $Finding
+        if (-not $Finding) { $h.Detail | Should -Match 'run Palisade as administrator' }
+        # Never a Pass: with no finding the check says that it could not be answered.
+        $r = Test-PlInventoryFinding -Check (Get-PlCheckById 'PERS-SERVICES') -Inventory $inv
+        $r.Status | Should -Be $(if ($Finding) { 'Fail' } else { 'Error' })
+    }
     It 'asks sc.exe and reads its exit code: 0 a service the service manager shows, 5 one it knows and hides, 1060 one it does not know, anything else unknown' -TestCases @(
         @{ Code = 0; Want = 'Shown' }, @{ Code = 5; Want = 'Known' }, @{ Code = 1060; Want = 'NotInstalled' }, @{ Code = 1722; Want = 'Unknown' }
     ) {
