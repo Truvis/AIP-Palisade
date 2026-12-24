@@ -42,7 +42,12 @@ On the Windows 11 test PC (Windows 11 Enterprise 26H2, build 26300.10251, x64, a
 - The false alarm, live: a program closed its connection and ended while the other side stayed. 1.35.0 reports the process id as High, in both PowerShells; 1.35.1 reports nothing.
 - What has to stay, live: a program that listened, one that held a connection and one with a UDP endpoint were taken out of both process lists, as a rootkit would do. 1.35.1 reports each of the three as High, in both PowerShells.
 - Twelve new Pester tests in `tests/Hiding.Tests.ps1`: six closing states, each also as the state of the second read; `Established`, `Listen`, `CloseWait` and `SynSent` beside a closing connection of the same process; UDP; and the names of the states against those of `Get-NetTCPConnection`. Nine of them fail with the code of 1.35.0.
-- `tools/build.py`: exit 0, 664 checks, 837 functions and 0 findings from every check and harness. The two builds have the same syntax tree (848,169 nodes).
+- `tools/build.py`: exit 0, 664 checks, 837 functions and 0 findings from every check and harness. The two builds have the same syntax tree (848,169 nodes). `tests/combo_harness.py`: 0 problems.
+- The fifteen Pester suites: 8,230 passed, 0 failed, 10 skipped in Windows PowerShell 5.1, and 8,234 passed, 0 failed, 6 skipped in PowerShell 7. That is the 8,228 tests of 1.35.0 and the twelve new ones.
+- Full scans with 1.35.0 and 1.35.1 at the same time, in both PowerShells: the same status, current value and findings for each of the 664 checks. Once more in PowerShell 7 while three programs that had ended left connections in `FinWait2`: `PERS-ROOTKIT` is Fail with three findings in 1.35.0 and Pass in 1.35.1, and nothing else differs.
+- On GitHub, on Windows Server 2025 (x64) and Windows 11 (ARM64), in Windows PowerShell 5.1 and PowerShell 7.6.11: 8,240 tests elevated and 5,465 as the standard user in each, none failed. 5,465 is the sum over the three parts of R-566, and the 5,453 of 1.35.0 with the twelve new ones, so the split leaves none out. The slowest of the parts took 22 minutes. All eight scans, elevated and as the standard user, answer as before the change.
+
+**Not done:** Windows 10; the states over a real network, where the other side is another PC; and a scan as a standard user on the test PC, which the workflow on GitHub covers.
 
 ## 1.35.0: everything taken for wrong until a source or a test proves it
 
