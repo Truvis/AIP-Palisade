@@ -17,7 +17,8 @@ Rules:
       toggles, built-in profiles, the ATT&CK version) are the counts of the catalog and the profiles, and every
       count of startup and load locations in the README is the number of rows of the rules (it said 81 from
       1.20.0 to 1.25.0, when there were 92 and then 91)
-  K5  one version: the script variable, the script help, and a section of README and of docs/REVIEW.md
+  K5  one version: the script variable, the script help, the README with its section "What is new in", and a section
+      of docs/REVIEW.md
   K6  the README's layout names every tool, table, harness, corpus, suite, document and file of the deployment
       package (deploy/) that exists, and no file that does not
   K7  every data table under tools/ (*.json) is named in docs/THIRD-PARTY-NOTICES.md with where it came from
@@ -25,6 +26,11 @@ Rules:
       -Confirm:$false: Windows PowerShell 5.1 stops at it with "Cannot convert 'System.String' to the type
       'System.Management.Automation.SwitchParameter'" before the script runs (the -Restore example of the help
       did, up to 1.26.2). "-Command" and "pwsh.exe -File" take it.
+  K9  the figures the README repeats are those of the data, wherever they stand: the checks in every profile (its
+      table gave 122 for Essential when the profile had 132), the kinds of target, the checks Palisade writes and
+      only reads, the checks in the Lockdown category, those that read the inventory and those that compare user
+      rights, and the notes that were verified
+  K10 every picture and every link inside the README leads somewhere, and every picture in docs/screens is shown
 
     python3 tools/doccheck.py                 # check the project, exit 1 on any finding
     python3 tools/doccheck.py --selftest      # every rule must catch its seeded defect and pass the clean twin
@@ -33,6 +39,8 @@ import json
 import pathlib
 import re
 import sys
+
+import profiles_src
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 COMMON = {'Confirm', 'WhatIf', 'Verbose', 'Debug', 'ErrorAction', 'WarningAction', 'ErrorVariable', 'OutVariable'}
@@ -207,6 +215,60 @@ def k4(facts, readme, catalog, profiles, rules):
             find('K4', 'README', 'says %s startup and load locations, the rules have %s' % (got, want['asep']))
 
 
+def slug(heading):
+    """The anchor GitHub gives a heading: lower case, punctuation dropped, blanks as hyphens."""
+    return re.sub(r'[^\w\- ]', '', heading.lower()).strip().replace(' ', '-')
+
+
+def figures(catalog, resolved, kinds):
+    """What the README may say for each figure: name -> (pattern whose groups are the figures, their values)."""
+    checks = catalog['checks']
+    # targetsFn: the settings are worked out on the PC (NET-NETBT per network card, ACCT-PWREQ per account).
+    writes = sum(1 for c in checks if c.get('targetsFn') or any(not t.get('readonly') for t in c.get('targets', [])))
+    evals = [str(c.get('eval') or '') for c in checks]
+    verified = sum(1 for c in checks if c.get('effBasis') == 'VERIFIED')
+    fig = {
+        'the kinds of target': (r'(\d+) (?:kinds of target|target kinds)|There are (\d+) kinds', (kinds, kinds)),
+        'the checks Palisade writes': (r'A check Palisade writes \((\d+) of (\d+)\)', (writes, len(checks))),
+        'the checks Palisade only reads': (r'A check Palisade only reads \((\d+)\)', (len(checks) - writes,)),
+        'the checks of the Lockdown category': (r'Lockdown \(opt-in\)\*\* holds (\w+) switches', (sum(1 for c in checks if c['id'].startswith('LOCK-')),)),
+        'the checks that read the inventory': (r'(\d+) read the inventory', (evals.count('Test-PlInventoryFinding'),)),
+        'the checks that compare user rights': (r'(\d+) compare user rights', (evals.count('Test-PlUserRightBaseline'),)),
+        'the verified notes': (r'(\d+) of the (\d+) notes are verified', (verified, len(checks))),
+    }
+    for name, count in resolved.items():
+        fig['the profile ' + name] = (r'(?m)^\| ' + re.escape(name) + r' \| [^|]*\| (\d+) \|', (count,))
+    return fig
+
+
+def k9(readme, fig):
+    # The release history says what was true then, so it is left out.
+    text = re.sub(r'(?ms)^## Release history.*?(?=^## )', '', readme)
+    for name, (pattern, want) in fig.items():
+        hits = list(re.finditer(pattern, text))
+        if not hits:
+            find('K9', 'README', 'no sentence states %s (pattern %s); reword the check with the document' % (name, pattern))
+        for m in hits:
+            for got, have in zip(m.groups(), want):
+                if got is None:
+                    continue
+                STATS['counts'] += 1
+                if number(got) != have:
+                    find('K9', 'README', 'says %s for %s, the data have %s' % (got, name, have))
+
+
+def k10(readme, pictures):
+    anchors = {slug(h) for h in re.findall(r'(?m)^#+ (.+)$', readme)}
+    for a in re.findall(r'(?:\]\(|href=")#([^)"]+)', readme):
+        if a not in anchors:
+            find('K10', 'README', 'the link #%s leads to no heading' % a)
+    shown = set(re.findall(r'(?:\]\(|src=")docs/screens/([^)"]+)', readme))
+    for f in sorted(shown - pictures):
+        find('K10', 'README', 'the picture docs/screens/%s does not exist' % f)
+    for f in sorted(pictures - shown):
+        find('K10', 'README', 'the picture docs/screens/%s is not shown' % f)
+
+
 def k5(facts, readme, review):
     v = facts['version']
     if not v:
@@ -216,6 +278,8 @@ def k5(facts, readme, review):
         find('K5', 'script help', 'Version : %s, the script says %s' % (facts['helpversion'], v))
     if v not in readme:
         find('K5', 'README', 'does not mention version %s' % v)
+    if not re.search(r'(?m)^## What is new in ' + re.escape(v) + r'$', readme):
+        find('K5', 'README', 'has no section "What is new in %s"' % v)
     if not re.search(r'(?m)^#+ .*' + re.escape(v), review):
         find('K5', 'docs/REVIEW.md', 'has no heading for version %s' % v)
 
@@ -273,6 +337,12 @@ def check_project():
     k5(facts, readme, review)
     k6(readme, files)
     k7(notices, {f for f in files if f.startswith('tools/') and f.endswith('.json')})
+    index = {c['id']: c for c in catalog['checks']}
+    resolved = {p['profile']['name']: len(profiles_src.resolve(p['profile'], catalog, index)) for p in profiles}
+    changes = (ROOT / 'src' / '50_changes.ps1').read_text(encoding='ascii')
+    kinds = len(re.findall(r"'\w+'", re.search(r'\$script:PlKnownKinds = @\((.*?)\)', changes, re.S).group(1)))
+    k9(readme, figures(catalog, resolved, kinds))
+    k10(readme, {f.name for f in (ROOT / 'docs' / 'screens').iterdir()})
 
 
 # ---------------------------------------------------------------- seeded defects
@@ -303,10 +373,16 @@ param(
 $script:PlVersion = '9.1.0'
 '''
 README = '''# Seed
+## What is new in 9.1.0
 It runs 3 checks: 2 curated checks with notes, plus 1 checks generated from the baseline. Enterprise ATT&CK v1.0. Version 9.1.0.
 It reads 2 startup and load locations.
 | Quick hardening | 1 switches |
 | Running | the 2 startup and load locations |
+There are 2 kinds. [Layout](#layout) ![one](docs/screens/a.png)
+| A check Palisade writes (1 of 3) | x |
+| A check Palisade only reads (2) | x |
+**Lockdown (opt-in)** holds one switches, 1 read the inventory, 0 compare user rights, 1 of the 3 notes are verified.
+| Basic | Essential | 2 | x |
 ```powershell
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\\Palisade.ps1 -NoGui
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\\Install-Palisade.ps1 -Destination D:\\P
@@ -322,7 +398,8 @@ tools/a.py       a tool;  tools/t.json  a table
 '''
 REVIEW = '# Review\n## 9.1.0\n'
 NOTICES = 'tools/t.json comes from somewhere.\n'
-CATALOG = {'attackVersion': '1.0', 'checks': [{'id': 'A-1', 'toggle': 'x'}, {'id': 'A-2'}, {'id': 'MSB-1'}]}
+CATALOG = {'attackVersion': '1.0', 'checks': [{'id': 'A-1', 'toggle': 'x', 'targets': [{'kind': 'Registry'}], 'effBasis': 'VERIFIED'},
+                                               {'id': 'LOCK-2', 'eval': 'Test-PlInventoryFinding'}, {'id': 'MSB-1'}]}
 RULES = {'asep': [{'id': 'R1'}, {'id': 'R2'}]}
 GUIDE = ('```powershell\npowershell.exe -NoProfile -File "C:\\P\\Palisade.ps1" -Scan\n'
          'powershell.exe -NoProfile -Command "& \'C:\\P\\Palisade.ps1\' -Apply -Confirm:$false; exit $LASTEXITCODE"\n'
@@ -331,7 +408,7 @@ ABOUT = "$script:PlAboutCommands = @(\n    [pscustomobject]@{ What = 'Scan'; Arg
 FILES = {'tools/a.py', 'tools/t.json'}
 
 
-def run_seed(header=HEADER, readme=README, review=REVIEW, notices=NOTICES, catalog=None, profiles=(1, 2), about=ABOUT, files=None, rules=None, guide=GUIDE):
+def run_seed(header=HEADER, readme=README, review=REVIEW, notices=NOTICES, catalog=None, profiles=(1, 2), about=ABOUT, files=None, rules=None, guide=GUIDE, kinds=2, resolved=2, pictures=('a.png',)):
     del FINDINGS[:]
     facts = script_facts(header)
     files = FILES if files is None else files
@@ -342,6 +419,8 @@ def run_seed(header=HEADER, readme=README, review=REVIEW, notices=NOTICES, catal
     k5(facts, readme, review)
     k6(readme, files)
     k7(notices, {f for f in files if f.endswith('.json')})
+    k9(readme, figures(catalog or CATALOG, {'Basic': resolved}, kinds))
+    k10(readme, set(pictures))
     return list(FINDINGS)
 
 
@@ -364,6 +443,7 @@ SEEDS = [
     ('K4', 'startup locations added to the rules and not to the README', dict(rules={'asep': [{'id': 'R1'}, {'id': 'R2'}, {'id': 'R3'}]})),
     ('K4', 'no sentence states the startup location count', dict(readme=README.replace(' startup and load locations', ' places'))),
     ('K5', 'a help version that lags', dict(header=HEADER.replace('Version : 9.1.0', 'Version : 9.0.0'))),
+    ('K5', 'a README whose news are those of the version before', dict(readme=README.replace('new in 9.1.0', 'new in 9.0.0'))),
     ('K5', 'a review without a section for the version', dict(review='# Review\n## 9.0.0\n')),
     ('K6', 'a tool the layout does not name', dict(files=FILES | {'tools/b.py'})),
     ('K6', 'a file of the deployment package the layout does not name', dict(files=FILES | {'deploy/Setup.ps1'})),
@@ -371,6 +451,15 @@ SEEDS = [
     ('K7', 'a data table without a notice', dict(notices='nothing\n')),
     ('K8', 'a help example that passes -Confirm:$false after powershell.exe -File', dict(header=HEADER.replace('Palisade.ps1 -NoGui', 'Palisade.ps1 -NoGui -Confirm:$false'))),
     ('K8', 'a guide command line that does the same', dict(guide=GUIDE.replace('Palisade.ps1" -Scan', 'Palisade.ps1" -Scan -WhatIf:$false'))),
+    ('K9', 'a profile that grew and a table that did not', dict(resolved=3)),
+    ('K9', 'a kind of target added and not counted', dict(kinds=3)),
+    ('K9', 'a stale count of the checks Palisade writes', dict(readme=README.replace('(1 of 3)', '(2 of 3)'))),
+    ('K9', 'a stale count of the Lockdown switches', dict(readme=README.replace('holds one', 'holds two'))),
+    ('K9', 'a stale count of verified notes', dict(readme=README.replace('1 of the 3 notes', '2 of the 3 notes'))),
+    ('K9', 'a figure whose sentence is gone', dict(readme=README.replace('1 read the inventory', 'some read the inventory'))),
+    ('K10', 'a link to a heading that is gone', dict(readme=README.replace('(#layout)', '(#lay-out)'))),
+    ('K10', 'a picture that does not exist', dict(pictures=())),
+    ('K10', 'a picture nobody shows', dict(pictures=('a.png', 'b.png'))),
 ]
 
 

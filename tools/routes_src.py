@@ -2,7 +2,7 @@
 """
 Where a check that Palisade only reads is changed (the catalog field "routes").
 
-Every listed row must offer a way to change it. For 467 checks that way is a value Palisade writes. The other
+Every listed row must offer a way to change it. For 546 checks that way is a value Palisade writes. The other
 checks are read by an evaluator, or their targets are read-only: for those this table says which Windows page
 changes the thing, which list in Palisade holds the items to act on, or, where nothing on the PC can change it
 from a program, why not. The window shows each route as a command of the row (src/77_commands.ps1).
